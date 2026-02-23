@@ -26,7 +26,7 @@ export function createTeammateMessageTool(agentId?: string) {
       }
 
       const allAgentIds = [team.coordinator.agentId, ...team.members.map((m) => m.agentId)];
-      if (!allAgentIds.includes(input.toAgentId)) {
+      if (input.toAgentId !== "operator" && !allAgentIds.includes(input.toAgentId)) {
         return {
           content: [{ type: "text", text: JSON.stringify({ error: "not_member", message: `${input.toAgentId} is not a member of this team.` }) }],
         };

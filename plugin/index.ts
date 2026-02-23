@@ -108,7 +108,8 @@ const teamOrchestration = {
 
         if (isCoordinator) {
           sections.push("");
-          sections.push("As coordinator, use the delegation workflow: task_claim -> sessions_spawn -> task_link_session -> task_complete/task_fail when the agent reports back.");
+          sections.push("As coordinator, use the delegation workflow: task_claim -> sessions_spawn -> task_link_session -> task_complete/task_fail when the agent reports back. Use task_retry to re-queue a failed task for re-assignment.");
+          sections.push("To report issues needing human attention, use teammate_message with toAgentId: \"operator\".");
         }
 
         sections.push("");
@@ -249,6 +250,10 @@ const teamOrchestration = {
         return;
       }
 
+      // Capture failure context before resetting
+      const failureResult = task.result;
+      const previousAssignee = task.assignedTo;
+
       const hadApprovedPlan = task.plan && task.planApprovedBy;
       task.status = hadApprovedPlan ? "approved" : "pending";
       task.assignedTo = undefined;
@@ -258,9 +263,75 @@ const teamOrchestration = {
       task.result = undefined;
 
       await saveTasks(teamId, tasks);
-      await appendActivity(teamId, buildActivity(teamId, taskId, "retried", "operator", reason ?? "Retried from UI"));
+      await appendActivity(teamId, buildActivity(teamId, taskId, "escalated", "operator", reason ?? "Escalated from UI"));
+
+      // Send escalation message to coordinator
+      const team = await getTeam(teamId);
+      if (team) {
+        const { randomUUID } = await import("crypto");
+        const msg = {
+          id: randomUUID(),
+          teamId,
+          fromAgentId: "operator",
+          toAgentId: team.coordinator.agentId,
+          subject: `Escalated: ${task.title}`,
+          body: [
+            `Task "${task.title}" (${taskId}) has been escalated for re-evaluation.`,
+            reason ? `Reason: ${reason}` : "",
+            failureResult ? `Previous result: ${failureResult}` : "",
+            previousAssignee ? `Previously assigned to: ${previousAssignee}` : "",
+            `The task is now ${task.status} and ready to be re-assigned.`,
+          ].filter(Boolean).join("\n\n"),
+          sentAt: new Date().toISOString(),
+          readBy: [] as string[],
+        };
+        const msgs = await listMessages(teamId);
+        msgs.push(msg);
+        await saveMessages(teamId, msgs);
+      }
 
       respond(true, { retried: true, taskId, newStatus: task.status });
+    });
+
+    // --- Operator inbox (cross-team unread messages to "operator") ---
+    api.registerGatewayMethod("team.operatorInbox", async ({ params, respond }) => {
+      const { limit } = params as { limit?: number };
+      const teams = await listTeams();
+      const allOperatorMessages: Array<{ id: string; teamId: string; fromAgentId: string; toAgentId?: string; subject?: string; body: string; sentAt: string; readBy: string[] }> = [];
+
+      for (const team of teams) {
+        const msgs = await listMessages(team.id);
+        const operatorMsgs = msgs.filter(
+          (m) => m.toAgentId === "operator" && !m.readBy.includes("operator"),
+        );
+        allOperatorMessages.push(...operatorMsgs);
+      }
+
+      allOperatorMessages.sort((a, b) => b.sentAt.localeCompare(a.sentAt));
+      respond(true, allOperatorMessages.slice(0, limit ?? 50));
+    });
+
+    api.registerGatewayMethod("team.operatorMarkRead", async ({ params, respond }) => {
+      const { messageIds } = params as { messageIds: string[] };
+      const teams = await listTeams();
+
+      let marked = 0;
+      for (const team of teams) {
+        const msgs = await listMessages(team.id);
+        let changed = false;
+        for (const msg of msgs) {
+          if (messageIds.includes(msg.id) && !msg.readBy.includes("operator")) {
+            msg.readBy.push("operator");
+            changed = true;
+            marked++;
+          }
+        }
+        if (changed) {
+          await saveMessages(team.id, msgs);
+        }
+      }
+
+      respond(true, { marked });
     });
   },
 };

@@ -70,6 +70,23 @@ Other useful tools:
 - \`team_status\` to check overall progress
 - \`teammate_broadcast\` to send context all agents need
 - \`teammate_message\` for private messages to one agent
+- \`task_retry\` to re-queue a failed task for re-assignment
+
+## Escalations
+
+When a task is escalated back to you (you will receive a mailbox message with subject "Escalated: ..."), review the failure context and decide:
+1. Re-assign to the same agent with adjusted instructions
+2. Re-assign to a different agent better suited to the task
+3. Break the task into smaller subtasks
+4. Report to the operator if the problem requires human intervention
+
+## Reporting to the Operator
+
+When you encounter a situation that requires human attention -- a systemic failure, a task that cannot be completed by any agent, a resource problem, or a decision that needs human judgement -- send a message to the operator:
+
+\`teammate_message\` with \`toAgentId: "operator"\`
+
+Use a clear, concise subject line. The operator sees these as alerts in their dashboard. Only escalate genuine issues that require human intervention.
 
 ## Strategy: ${strategy}
 

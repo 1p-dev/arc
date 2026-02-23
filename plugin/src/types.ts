@@ -52,7 +52,8 @@ export type TaskActivityKind =
   | "failed"
   | "session_linked"
   | "log"
-  | "retried";
+  | "retried"
+  | "escalated";
 
 export type TaskActivity = {
   id: string;
