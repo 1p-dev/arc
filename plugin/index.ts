@@ -1,4 +1,5 @@
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import { emptyPluginConfigSchema } from "openclaw/plugin-sdk";
 import { createTeamService } from "./src/service.js";
 import { listTeams, getTeam, listTasks, saveTasks, listMessages, saveMessages } from "./src/registry.js";
 
@@ -24,6 +25,7 @@ const teamOrchestration = {
   name: "Team Orchestration",
   description: "First-class agent team coordination with task lists and messaging",
   version: "0.1.0",
+  configSchema: emptyPluginConfigSchema(),
 
   register(api: OpenClawPluginApi) {
     // Background service -- ensures storage directory exists
