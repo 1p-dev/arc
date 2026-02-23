@@ -62,6 +62,59 @@ const teamOrchestration = {
     // --- HTTP handler (serves UI dashboard) ---
     api.registerHttpHandler(teamsHttpHandler);
 
+    // --- Prompt injection: tell every agent about the team system ---
+    api.on("before_prompt_build", async (_event, ctx) => {
+      const teams = await listTeams();
+      if (teams.length === 0) return;
+
+      const agentId = ctx.agentId ?? "unknown";
+      const relevantTeams = teams.filter(
+        (t) =>
+          t.coordinator.agentId === agentId ||
+          t.members.some((m) => m.agentId === agentId),
+      );
+      if (relevantTeams.length === 0) return;
+
+      const sections: string[] = [
+        "## Team System",
+        "",
+        "You are part of a team coordination system. Use the team tools to collaborate.",
+        "",
+      ];
+
+      for (const team of relevantTeams) {
+        const tasks = await listTasks(team.id);
+        const myTasks = tasks.filter((t) => t.assignedTo === agentId);
+        const pendingCount = tasks.filter((t) => t.status === "pending").length;
+        const inProgressCount = tasks.filter((t) => ["planning", "approved", "claimed"].includes(t.status)).length;
+        const doneCount = tasks.filter((t) => t.status === "done").length;
+        const isCoordinator = team.coordinator.agentId === agentId;
+
+        sections.push(`### Team: ${team.name} (ID: ${team.id})`);
+        sections.push(`Role: ${isCoordinator ? `coordinator (${team.coordinator.role})` : team.members.find((m) => m.agentId === agentId)?.role ?? "member"}`);
+        sections.push(`Tasks: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done`);
+
+        if (myTasks.length > 0) {
+          sections.push("");
+          sections.push("Your assigned tasks:");
+          for (const t of myTasks) {
+            sections.push(`- [${t.status}] ${t.title} (ID: ${t.id})`);
+          }
+        }
+
+        if (isCoordinator) {
+          sections.push("");
+          sections.push("As coordinator, use the delegation workflow: task_claim -> sessions_spawn -> task_link_session -> task_complete/task_fail when the agent reports back.");
+        }
+
+        sections.push("");
+      }
+
+      sections.push("Available team tools: team_create, team_list, team_status, team_run, task_add, task_claim, task_complete, task_fail, task_log, task_attach, task_link_session, teammate_message, teammate_broadcast, teammate_inbox, task_submit_plan, task_approve_plan, task_reject_plan");
+
+      return { prependContext: sections.join("\n") };
+    });
+
     // --- Gateway methods (callable from UI over WS) ---
     api.registerGatewayMethod("team.ping", async ({ respond }) => {
       const teams = await listTeams();
