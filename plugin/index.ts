@@ -11,6 +11,9 @@ import { createTaskAddTool } from "./src/tools/task-add.js";
 import { createTaskClaimTool } from "./src/tools/task-claim.js";
 import { createTaskCompleteTool } from "./src/tools/task-complete.js";
 import { createTaskFailTool } from "./src/tools/task-fail.js";
+import { createTeammateMessageTool } from "./src/tools/teammate-message.js";
+import { createTeammateBroadcastTool } from "./src/tools/teammate-broadcast.js";
+import { createTeammateInboxTool } from "./src/tools/teammate-inbox.js";
 
 const teamOrchestration = {
   id: "team-orchestration",
@@ -31,6 +34,11 @@ const teamOrchestration = {
     api.registerTool((ctx) => createTaskClaimTool(ctx.agentId));
     api.registerTool((ctx) => createTaskCompleteTool());
     api.registerTool((ctx) => createTaskFailTool());
+
+    // --- Mailbox tools ---
+    api.registerTool((ctx) => createTeammateMessageTool(ctx.agentId));
+    api.registerTool((ctx) => createTeammateBroadcastTool(ctx.agentId));
+    api.registerTool((ctx) => createTeammateInboxTool(ctx.agentId));
 
     // --- Gateway methods (callable from UI over WS) ---
     api.registerGatewayMethod("team.ping", async ({ respond }) => {
