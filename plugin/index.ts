@@ -14,6 +14,7 @@ import { createTaskFailTool } from "./src/tools/task-fail.js";
 import { createTeammateMessageTool } from "./src/tools/teammate-message.js";
 import { createTeammateBroadcastTool } from "./src/tools/teammate-broadcast.js";
 import { createTeammateInboxTool } from "./src/tools/teammate-inbox.js";
+import { teamsHttpHandler } from "./src/http-handler.js";
 
 const teamOrchestration = {
   id: "team-orchestration",
@@ -39,6 +40,9 @@ const teamOrchestration = {
     api.registerTool((ctx) => createTeammateMessageTool(ctx.agentId));
     api.registerTool((ctx) => createTeammateBroadcastTool(ctx.agentId));
     api.registerTool((ctx) => createTeammateInboxTool(ctx.agentId));
+
+    // --- HTTP handler (serves UI dashboard) ---
+    api.registerHttpHandler(teamsHttpHandler);
 
     // --- Gateway methods (callable from UI over WS) ---
     api.registerGatewayMethod("team.ping", async ({ respond }) => {
