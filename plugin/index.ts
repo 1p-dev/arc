@@ -21,6 +21,7 @@ import { createTaskRejectPlanTool } from "./src/tools/task-reject-plan.js";
 import { createTaskLogTool } from "./src/tools/task-log.js";
 import { createTaskAttachTool } from "./src/tools/task-attach.js";
 import { createTaskLinkSessionTool } from "./src/tools/task-link-session.js";
+import { createTaskRetryTool } from "./src/tools/task-retry.js";
 import { teamsHttpHandler } from "./src/http-handler.js";
 
 const teamOrchestration = {
@@ -58,6 +59,7 @@ const teamOrchestration = {
     api.registerTool((ctx) => createTaskLogTool(ctx.agentId));
     api.registerTool((ctx) => createTaskAttachTool(ctx.agentId));
     api.registerTool((ctx) => createTaskLinkSessionTool(ctx.agentId, ctx.sessionKey));
+    api.registerTool((ctx) => createTaskRetryTool(ctx.agentId));
 
     // --- HTTP handler (serves UI dashboard) ---
     api.registerHttpHandler(teamsHttpHandler);
@@ -112,7 +114,7 @@ const teamOrchestration = {
         sections.push("");
       }
 
-      sections.push("Available team tools: team_create, team_list, team_status, team_run, task_add, task_claim, task_complete, task_fail, task_log, task_attach, task_link_session, teammate_message, teammate_broadcast, teammate_inbox, task_submit_plan, task_approve_plan, task_reject_plan");
+      sections.push("Available team tools: team_create, team_list, team_status, team_run, task_add, task_claim, task_complete, task_fail, task_retry, task_log, task_attach, task_link_session, teammate_message, teammate_broadcast, teammate_inbox, task_submit_plan, task_approve_plan, task_reject_plan");
 
       return { prependContext: sections.join("\n") };
     });
@@ -232,6 +234,33 @@ const teamOrchestration = {
       }
 
       respond(true, { rejected: true, taskId });
+    });
+
+    api.registerGatewayMethod("team.retryTask", async ({ params, respond }) => {
+      const { taskId, teamId, reason } = params as { taskId: string; teamId: string; reason?: string };
+      const tasks = await listTasks(teamId);
+      const task = tasks.find((t) => t.id === taskId);
+      if (!task) {
+        respond(false, { error: "not_found", message: `Task ${taskId} not found.` });
+        return;
+      }
+      if (task.status === "done") {
+        respond(false, { error: "invalid", message: "Cannot retry a completed task." });
+        return;
+      }
+
+      const hadApprovedPlan = task.plan && task.planApprovedBy;
+      task.status = hadApprovedPlan ? "approved" : "pending";
+      task.assignedTo = undefined;
+      task.claimedAt = undefined;
+      task.completedAt = undefined;
+      task.sessionKey = undefined;
+      task.result = undefined;
+
+      await saveTasks(teamId, tasks);
+      await appendActivity(teamId, buildActivity(teamId, taskId, "retried", "operator", reason ?? "Retried from UI"));
+
+      respond(true, { retried: true, taskId, newStatus: task.status });
     });
   },
 };
