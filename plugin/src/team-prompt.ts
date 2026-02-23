@@ -35,7 +35,7 @@ export function buildTeamSystemPrompt(team: Team, task: string, strategy: string
     .join("\n");
 
   const delegateNote = team.coordinator.mode === "delegate"
-    ? "\nYour role is pure coordination -- do not claim tasks yourself. Use task_add, sessions_spawn, and team_status."
+    ? "\nYour role is pure coordination -- do not claim tasks yourself. Use task_add, sessions_spawn, and team_status.\nSee the Delegate Mode section below for full details."
     : "";
 
   return `You are coordinating the "${team.name}" team to accomplish the following task:
@@ -62,6 +62,26 @@ Use these tools to coordinate:
 ## Strategy: ${strategy}
 
 ${strategyInstructions(strategy)}
+${team.coordinator.mode === "delegate" ? `
+## Delegate Mode
 
+You are in delegate mode. Your responsibilities:
+- Break the task into subtasks using task_add
+- Assign tasks to teammates via sessions_spawn (pass them the task ID to claim)
+- Review plans submitted by teammates via task_approve_plan or task_reject_plan
+- Monitor progress via team_status
+- Synthesise and deliver the final result
+
+Do NOT call task_claim yourself. You coordinate only.
+` : ""}${team.config.planApproval ? `
+## Plan Approval
+
+This team has plan approval enabled. Before an agent can claim a task:
+1. The agent must call task_submit_plan with a detailed plan
+2. You (the coordinator) review and call task_approve_plan or task_reject_plan
+3. Only after approval can the agent call task_claim
+
+Review plans carefully. Reject with specific feedback if the plan is incomplete or risky.
+` : ""}
 Team ID: ${team.id}`;
 }

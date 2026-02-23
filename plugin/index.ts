@@ -1,6 +1,6 @@
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { createTeamService } from "./src/service.js";
-import { listTeams, getTeam, listTasks, listMessages } from "./src/registry.js";
+import { listTeams, getTeam, listTasks, saveTasks, listMessages, saveMessages } from "./src/registry.js";
 
 // Tool factories
 import { createTeamCreateTool } from "./src/tools/team-create.js";
@@ -14,6 +14,9 @@ import { createTaskFailTool } from "./src/tools/task-fail.js";
 import { createTeammateMessageTool } from "./src/tools/teammate-message.js";
 import { createTeammateBroadcastTool } from "./src/tools/teammate-broadcast.js";
 import { createTeammateInboxTool } from "./src/tools/teammate-inbox.js";
+import { createTaskSubmitPlanTool } from "./src/tools/task-submit-plan.js";
+import { createTaskApprovePlanTool } from "./src/tools/task-approve-plan.js";
+import { createTaskRejectPlanTool } from "./src/tools/task-reject-plan.js";
 import { teamsHttpHandler } from "./src/http-handler.js";
 
 const teamOrchestration = {
@@ -40,6 +43,11 @@ const teamOrchestration = {
     api.registerTool((ctx) => createTeammateMessageTool(ctx.agentId));
     api.registerTool((ctx) => createTeammateBroadcastTool(ctx.agentId));
     api.registerTool((ctx) => createTeammateInboxTool(ctx.agentId));
+
+    // --- Plan approval tools ---
+    api.registerTool((ctx) => createTaskSubmitPlanTool(ctx.agentId));
+    api.registerTool((ctx) => createTaskApprovePlanTool(ctx.agentId));
+    api.registerTool((ctx) => createTaskRejectPlanTool(ctx.agentId));
 
     // --- HTTP handler (serves UI dashboard) ---
     api.registerHttpHandler(teamsHttpHandler);
@@ -74,6 +82,73 @@ const teamOrchestration = {
       const { teamId, limit } = params as { teamId: string; limit?: number };
       const msgs = await listMessages(teamId);
       respond(true, msgs.slice(-(limit ?? 50)));
+    });
+
+    // Plan approval from UI (human operator -- no agent identity)
+    api.registerGatewayMethod("team.approvePlan", async ({ params, respond }) => {
+      const { taskId, teamId, notes } = params as { taskId: string; teamId: string; notes?: string };
+      const tasks = await listTasks(teamId);
+      const task = tasks.find((t) => t.id === taskId);
+      if (!task || task.status !== "planning") {
+        respond(false, { error: "invalid", message: "Task not found or not in planning status." });
+        return;
+      }
+      task.status = "approved";
+      task.planApprovedBy = "operator";
+      await saveTasks(teamId, tasks);
+
+      if (notes && task.assignedTo) {
+        const { randomUUID } = await import("crypto");
+        const msg = {
+          id: randomUUID(),
+          teamId,
+          fromAgentId: "operator",
+          toAgentId: task.assignedTo,
+          subject: `Plan approved: ${task.title}`,
+          body: `Your plan has been approved by the operator.\n\nNotes: ${notes}`,
+          sentAt: new Date().toISOString(),
+          readBy: [] as string[],
+        };
+        const msgs = await listMessages(teamId);
+        msgs.push(msg);
+        await saveMessages(teamId, msgs);
+      }
+
+      respond(true, { approved: true, taskId });
+    });
+
+    api.registerGatewayMethod("team.rejectPlan", async ({ params, respond }) => {
+      const { taskId, teamId, reason } = params as { taskId: string; teamId: string; reason: string };
+      const tasks = await listTasks(teamId);
+      const task = tasks.find((t) => t.id === taskId);
+      if (!task || task.status !== "planning") {
+        respond(false, { error: "invalid", message: "Task not found or not in planning status." });
+        return;
+      }
+      const submitter = task.assignedTo;
+      task.status = "pending";
+      task.plan = undefined;
+      task.assignedTo = undefined;
+      await saveTasks(teamId, tasks);
+
+      if (submitter) {
+        const { randomUUID } = await import("crypto");
+        const msg = {
+          id: randomUUID(),
+          teamId,
+          fromAgentId: "operator",
+          toAgentId: submitter,
+          subject: `Plan rejected: ${task.title}`,
+          body: `Your plan was rejected by the operator.\n\nReason: ${reason}`,
+          sentAt: new Date().toISOString(),
+          readBy: [] as string[],
+        };
+        const msgs = await listMessages(teamId);
+        msgs.push(msg);
+        await saveMessages(teamId, msgs);
+      }
+
+      respond(true, { rejected: true, taskId });
     });
   },
 };
