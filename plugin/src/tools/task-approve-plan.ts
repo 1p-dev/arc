@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { TaskApprovePlanInput } from "../tool-schemas.js";
-import { getTeam, listTasks, saveTasks, listMessages, saveMessages } from "../registry.js";
+import { getTeam, listTasks, saveTasks, listMessages, saveMessages, appendActivity, buildActivity } from "../registry.js";
 import type { MailboxMessage } from "../types.js";
 
 export function createTaskApprovePlanTool(agentId?: string) {
@@ -41,6 +41,7 @@ export function createTaskApprovePlanTool(agentId?: string) {
       task.status = "approved";
       task.planApprovedBy = agentId ?? "operator";
       await saveTasks(teamId, tasks);
+      await appendActivity(teamId, buildActivity(teamId, taskId, "plan_approved", agentId ?? "operator", task.title));
 
       // Notify the assigned agent if there are notes
       if (notes && task.assignedTo) {

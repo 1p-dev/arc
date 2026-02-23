@@ -1,7 +1,7 @@
 import { TaskClaimInput } from "../tool-schemas.js";
-import { getTeam, listTasks, saveTasks } from "../registry.js";
+import { getTeam, listTasks, saveTasks, appendActivity, buildActivity } from "../registry.js";
 
-export function createTaskClaimTool(agentId?: string) {
+export function createTaskClaimTool(agentId?: string, ctxSessionKey?: string) {
   return {
     name: "task_claim",
     label: "Claim Task",
@@ -63,7 +63,9 @@ export function createTaskClaimTool(agentId?: string) {
       task.status = "claimed";
       task.assignedTo = agentId ?? "unknown";
       task.claimedAt = new Date().toISOString();
+      if (ctxSessionKey) task.sessionKey = ctxSessionKey;
       await saveTasks(teamId, tasks);
+      await appendActivity(teamId, buildActivity(teamId, taskId, "claimed", agentId ?? "unknown", task.title, ctxSessionKey));
 
       return {
         content: [{ type: "text", text: JSON.stringify(task, null, 2) }],

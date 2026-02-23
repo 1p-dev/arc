@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { TaskSubmitPlanInput } from "../tool-schemas.js";
-import { getTeam, listTasks, saveTasks, listMessages, saveMessages } from "../registry.js";
+import { getTeam, listTasks, saveTasks, listMessages, saveMessages, appendActivity, buildActivity } from "../registry.js";
 import type { MailboxMessage } from "../types.js";
 
 export function createTaskSubmitPlanTool(agentId?: string) {
@@ -42,6 +42,7 @@ export function createTaskSubmitPlanTool(agentId?: string) {
       task.plan = plan;
       task.assignedTo = agentId ?? "unknown";
       await saveTasks(teamId, tasks);
+      await appendActivity(teamId, buildActivity(teamId, taskId, "plan_submitted", agentId ?? "unknown", task.title));
 
       // Notify the coordinator via mailbox
       const msg: MailboxMessage = {

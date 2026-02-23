@@ -1,7 +1,7 @@
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { emptyPluginConfigSchema } from "openclaw/plugin-sdk";
 import { createTeamService } from "./src/service.js";
-import { listTeams, getTeam, listTasks, saveTasks, listMessages, saveMessages } from "./src/registry.js";
+import { listTeams, getTeam, listTasks, saveTasks, listMessages, saveMessages, listActivities, appendActivity, buildActivity } from "./src/registry.js";
 
 // Tool factories
 import { createTeamCreateTool } from "./src/tools/team-create.js";
@@ -18,6 +18,9 @@ import { createTeammateInboxTool } from "./src/tools/teammate-inbox.js";
 import { createTaskSubmitPlanTool } from "./src/tools/task-submit-plan.js";
 import { createTaskApprovePlanTool } from "./src/tools/task-approve-plan.js";
 import { createTaskRejectPlanTool } from "./src/tools/task-reject-plan.js";
+import { createTaskLogTool } from "./src/tools/task-log.js";
+import { createTaskAttachTool } from "./src/tools/task-attach.js";
+import { createTaskLinkSessionTool } from "./src/tools/task-link-session.js";
 import { teamsHttpHandler } from "./src/http-handler.js";
 
 const teamOrchestration = {
@@ -37,7 +40,7 @@ const teamOrchestration = {
     api.registerTool((ctx) => createTeamStatusTool());
     api.registerTool((ctx) => createTeamRunTool());
     api.registerTool((ctx) => createTaskAddTool(ctx.agentId));
-    api.registerTool((ctx) => createTaskClaimTool(ctx.agentId));
+    api.registerTool((ctx) => createTaskClaimTool(ctx.agentId, ctx.sessionKey));
     api.registerTool((ctx) => createTaskCompleteTool());
     api.registerTool((ctx) => createTaskFailTool());
 
@@ -50,6 +53,11 @@ const teamOrchestration = {
     api.registerTool((ctx) => createTaskSubmitPlanTool(ctx.agentId));
     api.registerTool((ctx) => createTaskApprovePlanTool(ctx.agentId));
     api.registerTool((ctx) => createTaskRejectPlanTool(ctx.agentId));
+
+    // --- Work visibility tools ---
+    api.registerTool((ctx) => createTaskLogTool(ctx.agentId));
+    api.registerTool((ctx) => createTaskAttachTool(ctx.agentId));
+    api.registerTool((ctx) => createTaskLinkSessionTool(ctx.agentId, ctx.sessionKey));
 
     // --- HTTP handler (serves UI dashboard) ---
     api.registerHttpHandler(teamsHttpHandler);
@@ -86,6 +94,22 @@ const teamOrchestration = {
       respond(true, msgs.slice(-(limit ?? 50)));
     });
 
+    api.registerGatewayMethod("team.activities", async ({ params, respond }) => {
+      const { teamId, taskId, limit } = params as { teamId: string; taskId?: string; limit?: number };
+      let activities = await listActivities(teamId);
+      if (taskId) activities = activities.filter((a) => a.taskId === taskId);
+      respond(true, activities.slice(-(limit ?? 100)));
+    });
+
+    api.registerGatewayMethod("team.taskDetail", async ({ params, respond }) => {
+      const { teamId, taskId } = params as { teamId: string; taskId: string };
+      const tasks = await listTasks(teamId);
+      const task = tasks.find((t) => t.id === taskId);
+      if (!task) { respond(false, { error: "not_found" }); return; }
+      const activities = (await listActivities(teamId)).filter((a) => a.taskId === taskId);
+      respond(true, { task, activities });
+    });
+
     // Plan approval from UI (human operator -- no agent identity)
     api.registerGatewayMethod("team.approvePlan", async ({ params, respond }) => {
       const { taskId, teamId, notes } = params as { taskId: string; teamId: string; notes?: string };
@@ -98,6 +122,7 @@ const teamOrchestration = {
       task.status = "approved";
       task.planApprovedBy = "operator";
       await saveTasks(teamId, tasks);
+      await appendActivity(teamId, buildActivity(teamId, taskId, "plan_approved", "operator", task.title));
 
       if (notes && task.assignedTo) {
         const { randomUUID } = await import("crypto");
@@ -132,6 +157,7 @@ const teamOrchestration = {
       task.plan = undefined;
       task.assignedTo = undefined;
       await saveTasks(teamId, tasks);
+      await appendActivity(teamId, buildActivity(teamId, taskId, "plan_rejected", "operator", reason.slice(0, 120)));
 
       if (submitter) {
         const { randomUUID } = await import("crypto");

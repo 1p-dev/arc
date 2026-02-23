@@ -1,5 +1,5 @@
 import { TaskFailInput } from "../tool-schemas.js";
-import { listTasks, saveTasks } from "../registry.js";
+import { listTasks, saveTasks, appendActivity, buildActivity } from "../registry.js";
 
 export function createTaskFailTool() {
   return {
@@ -26,6 +26,7 @@ export function createTaskFailTool() {
       task.completedAt = new Date().toISOString();
       task.result = reason;
       await saveTasks(teamId, tasks);
+      await appendActivity(teamId, buildActivity(teamId, taskId, "failed", task.assignedTo ?? "unknown", reason.slice(0, 120)));
 
       return {
         content: [{ type: "text", text: JSON.stringify(task, null, 2) }],

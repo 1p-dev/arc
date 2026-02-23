@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { TaskRejectPlanInput } from "../tool-schemas.js";
-import { getTeam, listTasks, saveTasks, listMessages, saveMessages } from "../registry.js";
+import { getTeam, listTasks, saveTasks, listMessages, saveMessages, appendActivity, buildActivity } from "../registry.js";
 import type { MailboxMessage } from "../types.js";
 
 export function createTaskRejectPlanTool(agentId?: string) {
@@ -43,6 +43,7 @@ export function createTaskRejectPlanTool(agentId?: string) {
       task.plan = undefined;
       task.assignedTo = undefined;
       await saveTasks(teamId, tasks);
+      await appendActivity(teamId, buildActivity(teamId, taskId, "plan_rejected", agentId ?? "operator", reason.slice(0, 120)));
 
       // Notify the submitter
       if (submitter) {

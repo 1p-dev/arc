@@ -36,6 +36,51 @@ export type Task = {
   result?: string;
   plan?: string;
   planApprovedBy?: string;
+  sessionKey?: string;
+  artifacts?: TaskArtifact[];
+};
+
+// --- Activity log ---
+
+export type TaskActivityKind =
+  | "created"
+  | "plan_submitted"
+  | "plan_approved"
+  | "plan_rejected"
+  | "claimed"
+  | "completed"
+  | "failed"
+  | "session_linked"
+  | "log";
+
+export type TaskActivity = {
+  id: string;
+  teamId: string;
+  taskId: string;
+  kind: TaskActivityKind;
+  agent: string;
+  message?: string;
+  timestamp: string;
+  sessionKey?: string;
+};
+
+// --- Artifacts ---
+
+export type TaskArtifactKind =
+  | "file_diff"
+  | "test_result"
+  | "generated_file"
+  | "reference"
+  | "text";
+
+export type TaskArtifact = {
+  id: string;
+  kind: TaskArtifactKind;
+  title: string;
+  content: string;
+  mimeType?: string;
+  createdAt: string;
+  createdBy: string;
 };
 
 export type MailboxMessage = {

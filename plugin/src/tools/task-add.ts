@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { TaskAddInput } from "../tool-schemas.js";
-import { getTeam, listTasks, saveTasks } from "../registry.js";
+import { getTeam, listTasks, saveTasks, appendActivity, buildActivity } from "../registry.js";
 import type { Task } from "../types.js";
 
 export function createTaskAddTool(agentId?: string) {
@@ -50,6 +50,7 @@ export function createTaskAddTool(agentId?: string) {
 
       tasks.push(task);
       await saveTasks(input.teamId, tasks);
+      await appendActivity(input.teamId, buildActivity(input.teamId, task.id, "created", agentId ?? "unknown", task.title));
 
       return {
         content: [{ type: "text", text: JSON.stringify(task, null, 2) }],

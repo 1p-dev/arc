@@ -1,5 +1,5 @@
 import { TaskCompleteInput } from "../tool-schemas.js";
-import { listTasks, saveTasks } from "../registry.js";
+import { listTasks, saveTasks, appendActivity, buildActivity } from "../registry.js";
 
 export function createTaskCompleteTool() {
   return {
@@ -33,6 +33,7 @@ export function createTaskCompleteTool() {
       task.completedAt = new Date().toISOString();
       task.result = result;
       await saveTasks(teamId, tasks);
+      await appendActivity(teamId, buildActivity(teamId, taskId, "completed", task.assignedTo ?? "unknown", result.slice(0, 120)));
 
       // Find newly unblocked tasks
       const unblocked = tasks.filter(
