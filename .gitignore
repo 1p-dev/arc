@@ -22,6 +22,9 @@ Thumbs.db
 wrapper/bin/
 wrapper/obj/
 
+# OpenClaw local config (symlinks to plugin/)
+.openclaw/
+
 # Temp
 *.swp
 *.swo
