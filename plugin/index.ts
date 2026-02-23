@@ -80,6 +80,8 @@ const teamOrchestration = {
         "",
         "You are part of a team coordination system. Use the team tools to collaborate.",
         "",
+        "CRITICAL -- SYSTEM ERRORS: If you encounter a system-level error (pairing failure, connection error, configuration problem, missing tools, authentication issue, or infrastructure problem) that you cannot fix yourself, call `task_fail` immediately with a clear description and STOP. Do not retry blindly -- if the error is not something you can resolve (e.g. a missing API key, a service that is down, a pairing issue), report it and halt. Retrying wastes resources and obscures the real problem. Only attempt recovery if you have a concrete fix.",
+        "",
       ];
 
       for (const team of relevantTeams) {

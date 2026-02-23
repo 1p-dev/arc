@@ -63,6 +63,8 @@ For each task you delegate:
    - If successful: call \`task_complete\` with a summary of the result
    - If failed or timed out: call \`task_fail\` with the reason
 
+SYSTEM ERRORS: If an agent announcement reports a system error (pairing failure, connection problem, missing tools, configuration issue, or infrastructure problem), call \`task_fail\` immediately with the full error details. Do not re-spawn the agent for the same task unless you have a concrete fix for the underlying issue. These errors typically require operator intervention.
+
 Other useful tools:
 - \`task_add\` to create tasks (with dependencies where needed)
 - \`team_status\` to check overall progress
