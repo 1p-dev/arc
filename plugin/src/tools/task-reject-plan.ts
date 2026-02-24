@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { TaskRejectPlanInput } from "../tool-schemas.js";
-import { getTeam, listTasks, saveTasks, listMessages, saveMessages, appendActivity, buildActivity } from "../registry.js";
+import { appendActivity, buildActivity, getJob, listMessages, listTasks, saveMessages, saveTasks } from "../registry.js";
 import type { MailboxMessage } from "../types.js";
 
 export function createTaskRejectPlanTool(agentId?: string) {
@@ -11,21 +11,21 @@ export function createTaskRejectPlanTool(agentId?: string) {
       "Reject a submitted plan. The task returns to pending so the agent can revise and resubmit.",
     parameters: TaskRejectPlanInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { taskId, teamId, reason } = params as {
+      const { taskId, jobId, reason } = params as {
         taskId: string;
-        teamId: string;
+        jobId: string;
         reason: string;
       };
 
-      const team = await getTeam(teamId);
-      if (!team) {
+      const job = await getJob(jobId);
+      if (!job) {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Team ${teamId} not found.` }) }],
+          content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Job ${jobId} not found.` }) }],
         };
       }
 
-      const tasks = await listTasks(teamId);
-      const task = tasks.find((t) => t.id === taskId);
+      const tasks = await listTasks(jobId);
+      const task = tasks.find((candidate) => candidate.id === taskId);
       if (!task) {
         return {
           content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Task ${taskId} not found.` }) }],
@@ -42,14 +42,13 @@ export function createTaskRejectPlanTool(agentId?: string) {
       task.status = "pending";
       task.plan = undefined;
       task.assignedTo = undefined;
-      await saveTasks(teamId, tasks);
-      await appendActivity(teamId, buildActivity(teamId, taskId, "plan_rejected", agentId ?? "operator", reason.slice(0, 120)));
+      await saveTasks(jobId, tasks);
+      await appendActivity(jobId, buildActivity(jobId, taskId, "plan_rejected", agentId ?? "operator", reason.slice(0, 120)));
 
-      // Notify the submitter
       if (submitter) {
         const msg: MailboxMessage = {
           id: randomUUID(),
-          teamId,
+          jobId,
           fromAgentId: agentId ?? "operator",
           toAgentId: submitter,
           subject: `Plan rejected: ${task.title}`,
@@ -58,9 +57,9 @@ export function createTaskRejectPlanTool(agentId?: string) {
           readBy: [],
         };
 
-        const messages = await listMessages(teamId);
+        const messages = await listMessages(jobId);
         messages.push(msg);
-        await saveMessages(teamId, messages);
+        await saveMessages(jobId, messages);
       }
 
       return {

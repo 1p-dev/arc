@@ -1,12 +1,12 @@
-import type { Team, Task } from "./types.js";
+import type { Job, Task, Run } from "./types.js";
 
 function strategyInstructions(strategy: string): string {
   switch (strategy) {
     case "parallel":
       return [
         "Spawn agents simultaneously for tasks that have no unresolved dependencies.",
-        "For each task: task_claim, sessions_spawn (include taskId+teamId and task_complete/task_fail instruction), task_link_session.",
-        "As announcements arrive, verify completion via team_status and dispatch newly unblocked tasks.",
+        "For each task: task_claim, sessions_spawn (include taskId+jobId and task_complete/task_fail instruction), task_link_session.",
+        "As announcements arrive, verify completion via job_status and dispatch newly unblocked tasks.",
         "Dependent tasks become claimable once their blockers are done.",
         "Use teammate_broadcast to share context all agents need.",
       ].join("\n");
@@ -14,8 +14,8 @@ function strategyInstructions(strategy: string): string {
     case "pipeline":
       return [
         "Tasks run sequentially, each depending on the previous one.",
-        "Claim and spawn one task at a time (include taskId+teamId and task_complete/task_fail instruction in spawn prompt).",
-        "When the announcement arrives, verify completion via team_status, then claim and spawn the next task.",
+        "Claim and spawn one task at a time (include taskId+jobId and task_complete/task_fail instruction in spawn prompt).",
+        "When the announcement arrives, verify completion via job_status, then claim and spawn the next task.",
       ].join("\n");
 
     case "captain":
@@ -24,28 +24,46 @@ function strategyInstructions(strategy: string): string {
         "You are the captain. Break the work into tasks, then delegate:",
         "1. Use task_add to create all tasks (with dependencies where needed)",
         "2. For each task you delegate, follow the delegation workflow below",
-        "3. Monitor progress with team_status",
+        "3. Monitor progress with job_status",
         "4. When all tasks are done, synthesise and deliver the final result",
       ].join("\n");
   }
 }
 
-export function buildTeamSystemPrompt(team: Team, task: string, strategy: string): string {
-  const memberList = team.members
+export function buildJobSystemPrompt(job: Job, run: Run, strategy: string): string {
+  const memberList = job.team.members
     .map((m) => `- ${m.agentId} (${m.role})${m.capabilities?.length ? ": " + m.capabilities.join(", ") : ""}`)
     .join("\n");
 
-  const delegateNote = team.coordinator.mode === "delegate"
-    ? "\nYour role is pure coordination -- do not do the work yourself. You manage task state and delegate actual work via sessions_spawn.\nSee the Delegate Mode section below for full details."
-    : "";
+  const delegateNote =
+    job.team.coordinator.mode === "delegate"
+      ? "\nYour role is pure coordination -- do not do the work yourself. You manage task state and delegate actual work via sessions_spawn.\nSee the Delegate Mode section below for full details."
+      : "";
 
-  return `You are coordinating the "${team.name}" team to accomplish the following task:
+  return `You are coordinating job: "${job.title}" to accomplish the following task:
 
-${task}
+${run.instruction}
 
-## Your Team
+## Current Run
 
-You are the ${team.coordinator.role}.${delegateNote}
+Run ID: ${run.id}
+Instruction: ${run.instruction}
+
+When creating tasks, use this run ID: ${run.id}
+All tasks in this run should contribute to the instruction above.
+
+## Workspace
+
+Provider: ${job.workspace.provider}
+Path: ${job.workspace.uri}
+${job.workspace.mountPath ? `Mount path: ${job.workspace.mountPath}` : ""}
+
+All files produced by this job should be placed in this workspace directory.
+Tell agents to write output files here.
+
+## Internal Team
+
+You are the ${job.team.coordinator.role}.${delegateNote}
 
 Team members:
 ${memberList}
@@ -53,14 +71,14 @@ ${memberList}
 ## Delegation Workflow
 
 For each task you delegate:
-1. Call \`task_claim\` with the task ID and team ID -- this marks it as in-progress
-2. Call \`sessions_spawn\` targeting the agent. IMPORTANT: In the task description, always include the taskId and teamId, and add this instruction:
-   "When finished, call task_complete(taskId, teamId, result). If you cannot complete the task, call task_fail(taskId, teamId, reason). This is mandatory -- do not end without calling one of these."
+1. Call \`task_claim\` with the task ID and job ID -- this marks it as in-progress
+2. Call \`sessions_spawn\` targeting the agent. IMPORTANT: In the task description, always include the taskId and jobId, include runId (${run.id}), workspace path (${job.workspace.uri}), and add this instruction:
+   "When finished, call task_complete(taskId, jobId, result). If you cannot complete the task, call task_fail(taskId, jobId, reason). This is mandatory -- do not end without calling one of these."
 3. Note the \`childSessionKey\` from the spawn response
 4. Call \`task_link_session\` with the task ID and the childSessionKey
 5. When the agent's result is announced back to you:
    - The agent should have already called \`task_complete\` or \`task_fail\` itself.
-   - Call \`team_status\` to verify the task state updated.
+   - Call \`job_status\` to verify the task state updated.
    - If the task is still "claimed" (agent forgot), call \`task_complete\` or \`task_fail\` yourself.
    - Then immediately proceed to the next pending/unblocked task.
 
@@ -68,7 +86,7 @@ SYSTEM ERRORS: If an agent announcement reports a system error (pairing failure,
 
 Other useful tools:
 - \`task_add\` to create tasks (with dependencies where needed)
-- \`team_status\` to check overall progress
+- \`job_status\` to check overall progress
 - \`teammate_broadcast\` to send context all agents need
 - \`teammate_message\` for private messages to one agent
 - \`task_retry\` to re-queue a failed task for re-assignment
@@ -77,14 +95,14 @@ Other useful tools:
 
 After dispatching tasks, do NOT passively wait. Enter a monitoring loop:
 
-1. Call \`team_status\` to check progress
+1. Call \`job_status\` to check progress
 2. For each task now "done" that you haven't processed, acknowledge it and check for newly unblocked tasks
 3. For each newly unblocked task, follow the delegation workflow above (claim, spawn, link)
 4. Call \`teammate_inbox\` to check for messages from agents or the orchestrator
 5. If tasks are still in progress, the next announcement will trigger you -- process it immediately
 6. When ALL tasks are "done" or "failed", synthesise the results and deliver the final report
 
-CRITICAL: Do not stop or end your session until ALL tasks are done or failed and you have delivered the final result. After each announcement or status check, immediately look for the next action to take. Never assume you are finished until team_status confirms it.
+CRITICAL: Do not stop or end your session until ALL tasks are done or failed and you have delivered the final result. After each announcement or status check, immediately look for the next action to take. Never assume you are finished until job_status confirms it.
 
 ## Escalations
 
@@ -105,46 +123,54 @@ Use a clear, concise subject line. The operator sees these as alerts in their da
 ## Strategy: ${strategy}
 
 ${strategyInstructions(strategy)}
-${team.coordinator.mode === "delegate" ? `
+${job.team.coordinator.mode === "delegate" ? `
 ## Delegate Mode
 
 You are in delegate mode. Do not do the work yourself -- delegate everything.
-- Break the task into subtasks using task_add
+- Break the task into subtasks using task_add (always include runId: ${run.id})
 - Follow the delegation workflow above for each task
 - Review plans submitted by teammates via task_approve_plan or task_reject_plan
-- Monitor progress via team_status
+- Monitor progress via job_status
 - Synthesise and deliver the final result
-` : ""}${team.config.planApproval ? `
+` : ""}${job.team.config.planApproval ? `
 ## Plan Approval
 
-This team has plan approval enabled. Before you can claim a task:
+This job requires plan approval. Before you can claim a task:
 1. The assigned agent must call task_submit_plan with a detailed plan
 2. You review and call task_approve_plan or task_reject_plan
 3. Only after approval should you call task_claim and spawn the agent
 
 Review plans carefully. Reject with specific feedback if the plan is incomplete or risky.
 ` : ""}
-Team ID: ${team.id}`;
+Job ID: ${job.id}`;
 }
 
-export function buildTeamResumePrompt(team: Team, pendingTasks: Task[]): string {
-  const memberList = team.members
+export function buildJobResumePrompt(job: Job, pendingTasks: Task[]): string {
+  const memberList = job.team.members
     .map((m) => `- ${m.agentId} (${m.role})${m.capabilities?.length ? ": " + m.capabilities.join(", ") : ""}`)
     .join("\n");
 
-  const taskLines = pendingTasks.map((t) => {
-    const parts = [`- [${t.status}] "${t.title}" (ID: ${t.id})`];
-    if (t.description) parts.push(`  Description: ${t.description}`);
-    if (t.plan) parts.push(`  Approved plan: ${t.plan.slice(0, 200)}${t.plan.length > 200 ? "..." : ""}`);
-    if (t.dependsOn.length > 0) parts.push(`  Depends on: ${t.dependsOn.join(", ")}`);
-    return parts.join("\n");
-  }).join("\n");
+  const taskLines = pendingTasks
+    .map((t) => {
+      const parts = [`- [${t.status}] "${t.title}" (ID: ${t.id}, Run: ${t.runId})`];
+      if (t.description) parts.push(`  Description: ${t.description}`);
+      if (t.plan) parts.push(`  Approved plan: ${t.plan.slice(0, 200)}${t.plan.length > 200 ? "..." : ""}`);
+      if (t.dependsOn.length > 0) parts.push(`  Depends on: ${t.dependsOn.join(", ")}`);
+      return parts.join("\n");
+    })
+    .join("\n");
 
-  return `You are resuming coordination of the "${team.name}" team. Tasks were escalated or retried and need to be picked up.
+  return `You are resuming coordination of job: "${job.title}". Tasks were escalated or retried and need to be picked up.
 
-## Your Team
+## Workspace
 
-You are the ${team.coordinator.role}.${team.coordinator.mode === "delegate" ? " You are in delegate mode -- do not do the work yourself." : ""}
+Provider: ${job.workspace.provider}
+Path: ${job.workspace.uri}
+${job.workspace.mountPath ? `Mount path: ${job.workspace.mountPath}` : ""}
+
+## Internal Team
+
+You are the ${job.team.coordinator.role}.${job.team.coordinator.mode === "delegate" ? " You are in delegate mode -- do not do the work yourself." : ""}
 
 Team members:
 ${memberList}
@@ -155,16 +181,16 @@ ${taskLines || "No pending tasks."}
 
 ## What To Do
 
-Check \`team_status\` first to see the full picture before acting.
+Check \`job_status\` first to see the full picture before acting.
 
 For each pending/approved task above, follow the delegation workflow:
-1. Call \`task_claim\` with the task ID and team ID
-2. Call \`sessions_spawn\` targeting the appropriate agent. In the task description, always include the taskId and teamId, and add:
-   "When finished, call task_complete(taskId, teamId, result). If you cannot complete the task, call task_fail(taskId, teamId, reason). This is mandatory."
+1. Call \`task_claim\` with the task ID and job ID
+2. Call \`sessions_spawn\` targeting the appropriate agent. In the task description, always include the taskId and jobId, include runId and workspace path (${job.workspace.uri}), and add:
+   "When finished, call task_complete(taskId, jobId, result). If you cannot complete the task, call task_fail(taskId, jobId, reason). This is mandatory."
 3. Note the \`childSessionKey\` from the spawn response
 4. Call \`task_link_session\` with the task ID and the childSessionKey
 5. When the agent's result is announced back to you:
-   - Call \`team_status\` to verify the task state updated
+   - Call \`job_status\` to verify the task state updated
    - If still "claimed", call \`task_complete\` or \`task_fail\` yourself
    - Immediately proceed to the next pending/unblocked task
 
@@ -174,5 +200,5 @@ If a problem requires human intervention, use \`teammate_message\` with \`toAgen
 
 CRITICAL: Do not stop until ALL tasks are done or failed and you have delivered the final result. After each announcement, immediately check for more work.
 
-Team ID: ${team.id}`;
+Job ID: ${job.id}`;
 }

@@ -3,7 +3,7 @@ import { stat } from "fs/promises";
 import { join, extname, resolve } from "path";
 
 const DIST = resolve(__dirname, "../../ui/dist");
-const PREFIX = "/__teams__";
+const PREFIX = "/__jobs__";
 
 const MIME: Record<string, string> = {
   ".html": "text/html",
@@ -20,13 +20,13 @@ const MIME: Record<string, string> = {
   ".webp": "image/webp",
 };
 
-export async function teamsHttpHandler(req: any, res: any): Promise<boolean> {
+export async function jobsHttpHandler(req: any, res: any): Promise<boolean> {
   const url = new URL(req.url ?? "/", "http://localhost");
   if (!url.pathname.startsWith(PREFIX)) return false;
 
   let rel = url.pathname.slice(PREFIX.length) || "/index.html";
   if (rel === "/") rel = "/index.html";
-  if (!extname(rel)) rel = "/index.html"; // SPA fallback
+  if (!extname(rel)) rel = "/index.html";
 
   const abs = resolve(DIST, "." + rel);
   if (!abs.startsWith(DIST)) {
@@ -38,7 +38,6 @@ export async function teamsHttpHandler(req: any, res: any): Promise<boolean> {
   try {
     await stat(abs);
   } catch {
-    // File not found -- serve index.html for SPA routing
     const idx = join(DIST, "index.html");
     res.writeHead(200, { "Content-Type": "text/html", "Cache-Control": "no-store" });
     createReadStream(idx).pipe(res);

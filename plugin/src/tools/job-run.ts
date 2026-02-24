@@ -1,0 +1,88 @@
+import { randomUUID } from "crypto";
+import { JobRunInput } from "../tool-schemas.js";
+import { getJob, listRuns, saveJob, saveRuns } from "../registry.js";
+import { buildJobSystemPrompt } from "../job-prompt.js";
+import type { Run } from "../types.js";
+
+const MIN_SPAWN_DEPTH = 2;
+
+export function createJobRunTool(maxSpawnDepth?: number) {
+  return {
+    name: "job_run",
+    label: "Run Job",
+    description:
+      "Create a run for a job and return a coordinator prompt to pass to sessions_spawn.",
+    parameters: JobRunInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { jobId, task, strategy: rawStrategy } = params as {
+        jobId: string;
+        task: string;
+        strategy?: string;
+      };
+      const strategy = rawStrategy ?? "captain";
+
+      const job = await getJob(jobId);
+      if (!job) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Job ${jobId} not found.` }) }],
+        };
+      }
+
+      if (maxSpawnDepth !== undefined && maxSpawnDepth < MIN_SPAWN_DEPTH) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              error: "config_required",
+              message: `Job delegation requires agents.defaults.subagents.maxSpawnDepth >= ${MIN_SPAWN_DEPTH} in the gateway config (currently ${maxSpawnDepth}). Without this, the coordinator cannot spawn sub-agents and tasks will not be delegated. Set it in ~/.openclaw/openclaw.json and restart the gateway.`,
+            }),
+          }],
+        };
+      }
+
+      const now = new Date().toISOString();
+      const runs = await listRuns(jobId);
+
+      // Dedup: if a run with the same instruction was created in the last 60s, reuse it
+      const recent = runs.find(
+        (r) =>
+          r.instruction === task &&
+          Date.now() - new Date(r.createdAt).getTime() < 60_000,
+      );
+
+      let run: Run;
+      if (recent) {
+        run = recent;
+      } else {
+        run = {
+          id: randomUUID(),
+          jobId,
+          instruction: task,
+          createdAt: now,
+          status: "active",
+          tasks: [],
+        };
+        runs.push(run);
+        await saveRuns(jobId, runs);
+
+        job.runs.push(run.id);
+        job.updatedAt = now;
+        await saveJob(job);
+      }
+
+      const prompt = buildJobSystemPrompt(job, run, strategy);
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            coordinatorAgentId: job.team.coordinator.agentId,
+            runId: run.id,
+            suggestedTask: prompt,
+            hint: "Pass suggestedTask as the task parameter to sessions_spawn targeting coordinatorAgentId.",
+          }, null, 2),
+        }],
+      };
+    },
+  };
+}

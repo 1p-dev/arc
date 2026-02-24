@@ -9,13 +9,13 @@ export function createTaskLogTool(agentId?: string) {
       "Add a custom log entry to a task's activity timeline. Use for significant events: decisions made, blockers hit, approaches taken.",
     parameters: TaskLogInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { taskId, teamId, message } = params as {
+      const { taskId, jobId, message } = params as {
         taskId: string;
-        teamId: string;
+        jobId: string;
         message: string;
       };
 
-      const tasks = await listTasks(teamId);
+      const tasks = await listTasks(jobId);
       const task = tasks.find((t) => t.id === taskId);
       if (!task) {
         return {
@@ -23,7 +23,7 @@ export function createTaskLogTool(agentId?: string) {
         };
       }
 
-      await appendActivity(teamId, buildActivity(teamId, taskId, "log", agentId ?? "unknown", message));
+      await appendActivity(jobId, buildActivity(jobId, taskId, "log", agentId ?? "unknown", message));
 
       return {
         content: [{ type: "text", text: JSON.stringify({ logged: true, taskId }) }],
@@ -31,3 +31,4 @@ export function createTaskLogTool(agentId?: string) {
     },
   };
 }
+

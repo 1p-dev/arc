@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { TeammateBroadcastInput } from "../tool-schemas.js";
-import { getTeam, listMessages, saveMessages } from "../registry.js";
+import { getJob, listMessages, saveMessages } from "../registry.js";
 import type { MailboxMessage } from "../types.js";
 
 export function createTeammateBroadcastTool(agentId?: string) {
@@ -8,25 +8,25 @@ export function createTeammateBroadcastTool(agentId?: string) {
     name: "teammate_broadcast",
     label: "Broadcast Message",
     description:
-      "Broadcast an async message to all team members. Everyone sees it in their teammate_inbox.",
+      "Broadcast an async message to all job team members. Everyone sees it in their teammate_inbox.",
     parameters: TeammateBroadcastInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as {
-        teamId: string;
+        jobId: string;
         body: string;
         subject?: string;
       };
 
-      const team = await getTeam(input.teamId);
-      if (!team) {
+      const job = await getJob(input.jobId);
+      if (!job) {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Team ${input.teamId} not found.` }) }],
+          content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Job ${input.jobId} not found.` }) }],
         };
       }
 
       const msg: MailboxMessage = {
         id: randomUUID(),
-        teamId: input.teamId,
+        jobId: input.jobId,
         fromAgentId: agentId ?? "unknown",
         toAgentId: undefined,
         subject: input.subject,
@@ -35,11 +35,11 @@ export function createTeammateBroadcastTool(agentId?: string) {
         readBy: [],
       };
 
-      const messages = await listMessages(input.teamId);
+      const messages = await listMessages(input.jobId);
       messages.push(msg);
-      await saveMessages(input.teamId, messages);
+      await saveMessages(input.jobId, messages);
 
-      const recipientCount = team.members.length + 1; // members + coordinator
+      const recipientCount = job.team.members.length + 1;
 
       return {
         content: [{

@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { TeammateMessageInput } from "../tool-schemas.js";
-import { getTeam, listMessages, saveMessages } from "../registry.js";
+import { getJob, listMessages, saveMessages } from "../registry.js";
 import type { MailboxMessage } from "../types.js";
 
 export function createTeammateMessageTool(agentId?: string) {
@@ -8,33 +8,33 @@ export function createTeammateMessageTool(agentId?: string) {
     name: "teammate_message",
     label: "Send Message",
     description:
-      "Send a private async message to a team member. The recipient reads it via teammate_inbox.",
+      "Send a private async message to a job team member. The recipient reads it via teammate_inbox.",
     parameters: TeammateMessageInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as {
-        teamId: string;
+        jobId: string;
         toAgentId: string;
         body: string;
         subject?: string;
       };
 
-      const team = await getTeam(input.teamId);
-      if (!team) {
+      const job = await getJob(input.jobId);
+      if (!job) {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Team ${input.teamId} not found.` }) }],
+          content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Job ${input.jobId} not found.` }) }],
         };
       }
 
-      const allAgentIds = [team.coordinator.agentId, ...team.members.map((m) => m.agentId)];
+      const allAgentIds = [job.team.coordinator.agentId, ...job.team.members.map((member) => member.agentId)];
       if (input.toAgentId !== "operator" && !allAgentIds.includes(input.toAgentId)) {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "not_member", message: `${input.toAgentId} is not a member of this team.` }) }],
+          content: [{ type: "text", text: JSON.stringify({ error: "not_member", message: `${input.toAgentId} is not a member of this job.` }) }],
         };
       }
 
       const msg: MailboxMessage = {
         id: randomUUID(),
-        teamId: input.teamId,
+        jobId: input.jobId,
         fromAgentId: agentId ?? "unknown",
         toAgentId: input.toAgentId,
         subject: input.subject,
@@ -43,9 +43,9 @@ export function createTeammateMessageTool(agentId?: string) {
         readBy: [],
       };
 
-      const messages = await listMessages(input.teamId);
+      const messages = await listMessages(input.jobId);
       messages.push(msg);
-      await saveMessages(input.teamId, messages);
+      await saveMessages(input.jobId, messages);
 
       return {
         content: [{ type: "text", text: JSON.stringify({ messageId: msg.id, sentAt: msg.sentAt }) }],

@@ -8,13 +8,13 @@ export function createTaskFailTool() {
     description: "Mark a task as failed with a reason.",
     parameters: TaskFailInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { taskId, teamId, reason } = params as {
+      const { taskId, jobId, reason } = params as {
         taskId: string;
-        teamId: string;
+        jobId: string;
         reason: string;
       };
 
-      const tasks = await listTasks(teamId);
+      const tasks = await listTasks(jobId);
       const task = tasks.find((t) => t.id === taskId);
       if (!task) {
         return {
@@ -25,8 +25,8 @@ export function createTaskFailTool() {
       task.status = "failed";
       task.completedAt = new Date().toISOString();
       task.result = reason;
-      await saveTasks(teamId, tasks);
-      await appendActivity(teamId, buildActivity(teamId, taskId, "failed", task.assignedTo ?? "unknown", reason.slice(0, 120)));
+      await saveTasks(jobId, tasks);
+      await appendActivity(jobId, buildActivity(jobId, taskId, "failed", task.assignedTo ?? "unknown", reason.slice(0, 120)));
 
       return {
         content: [{ type: "text", text: JSON.stringify(task, null, 2) }],
@@ -34,3 +34,4 @@ export function createTaskFailTool() {
     },
   };
 }
+

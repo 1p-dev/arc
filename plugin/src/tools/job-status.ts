@@ -1,0 +1,67 @@
+import { JobIdInput } from "../tool-schemas.js";
+import { getJob, listMessages, listRuns, listTasks } from "../registry.js";
+import type { Run, Task } from "../types.js";
+
+function deriveRunStatus(run: Run, tasks: Task[]): Run["status"] {
+  const runTasks = tasks.filter((task) => task.runId === run.id);
+  if (runTasks.length === 0) return "pending";
+  if (runTasks.every((task) => task.status === "done")) return "done";
+  if (runTasks.some((task) => ["planning", "approved", "claimed"].includes(task.status))) return "active";
+  if (runTasks.some((task) => task.status === "failed")) return "failed";
+  return "pending";
+}
+
+export function createJobStatusTool() {
+  return {
+    name: "job_status",
+    label: "Job Status",
+    description: "Get the current status of a job: team, runs, tasks, and recent messages.",
+    parameters: JobIdInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { jobId } = params as { jobId: string };
+
+      const job = await getJob(jobId);
+      if (!job) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Job ${jobId} not found.` }) }],
+        };
+      }
+
+      const tasks = await listTasks(jobId);
+      const runs = await listRuns(jobId);
+      const messages = await listMessages(jobId);
+
+      const tasksByStatus: Record<string, number> = {
+        pending: 0,
+        planning: 0,
+        approved: 0,
+        claimed: 0,
+        done: 0,
+        failed: 0,
+      };
+
+      for (const task of tasks) {
+        tasksByStatus[task.status] = (tasksByStatus[task.status] ?? 0) + 1;
+      }
+
+      const runsById = new Map(runs.map((run) => [run.id, run]));
+      const orderedRuns = job.runs
+        .map((runId) => runsById.get(runId))
+        .filter((run): run is Run => Boolean(run))
+        .map((run) => ({ ...run, status: deriveRunStatus(run, tasks) }));
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            job,
+            runs: orderedRuns,
+            tasks: tasksByStatus,
+            taskList: tasks,
+            recentMessages: messages.slice(-10),
+          }, null, 2),
+        }],
+      };
+    },
+  };
+}

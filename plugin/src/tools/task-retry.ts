@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { TaskRetryInput } from "../tool-schemas.js";
-import { listTasks, saveTasks, appendActivity, buildActivity, getTeam, listMessages, saveMessages } from "../registry.js";
+import { appendActivity, buildActivity, getJob, listMessages, listTasks, saveMessages, saveTasks } from "../registry.js";
 import type { MailboxMessage } from "../types.js";
 
 export function createTaskRetryTool(agentId?: string) {
@@ -11,14 +11,14 @@ export function createTaskRetryTool(agentId?: string) {
       "Reset a failed or stalled task back to pending so it can be claimed again. Sends an escalation message to the coordinator with the failure context. Preserves the plan if one was approved.",
     parameters: TaskRetryInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { taskId, teamId, reason } = params as {
+      const { taskId, jobId, reason } = params as {
         taskId: string;
-        teamId: string;
+        jobId: string;
         reason?: string;
       };
 
-      const tasks = await listTasks(teamId);
-      const task = tasks.find((t) => t.id === taskId);
+      const tasks = await listTasks(jobId);
+      const task = tasks.find((candidate) => candidate.id === taskId);
       if (!task) {
         return {
           content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Task ${taskId} not found.` }) }],
@@ -31,11 +31,9 @@ export function createTaskRetryTool(agentId?: string) {
         };
       }
 
-      // Capture failure context before resetting
       const failureResult = task.result;
       const previousAssignee = task.assignedTo;
 
-      // Preserve approved plan -- reset to "approved" so it can be claimed directly
       const hadApprovedPlan = task.plan && task.planApprovedBy;
       task.status = hadApprovedPlan ? "approved" : "pending";
       task.assignedTo = undefined;
@@ -44,20 +42,19 @@ export function createTaskRetryTool(agentId?: string) {
       task.sessionKey = undefined;
       task.result = undefined;
 
-      await saveTasks(teamId, tasks);
+      await saveTasks(jobId, tasks);
       await appendActivity(
-        teamId,
-        buildActivity(teamId, taskId, "escalated", agentId ?? "operator", reason ?? "Task escalated for re-evaluation"),
+        jobId,
+        buildActivity(jobId, taskId, "escalated", agentId ?? "operator", reason ?? "Task escalated for re-evaluation"),
       );
 
-      // Send escalation message to coordinator
-      const team = await getTeam(teamId);
-      if (team) {
+      const job = await getJob(jobId);
+      if (job) {
         const msg: MailboxMessage = {
           id: randomUUID(),
-          teamId,
+          jobId,
           fromAgentId: agentId ?? "operator",
-          toAgentId: team.coordinator.agentId,
+          toAgentId: job.team.coordinator.agentId,
           subject: `Escalated: ${task.title}`,
           body: [
             `Task "${task.title}" (${taskId}) has been escalated for re-evaluation.`,
@@ -69,9 +66,10 @@ export function createTaskRetryTool(agentId?: string) {
           sentAt: new Date().toISOString(),
           readBy: [],
         };
-        const msgs = await listMessages(teamId);
-        msgs.push(msg);
-        await saveMessages(teamId, msgs);
+
+        const messages = await listMessages(jobId);
+        messages.push(msg);
+        await saveMessages(jobId, messages);
       }
 
       return {

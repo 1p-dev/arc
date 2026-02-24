@@ -11,16 +11,16 @@ export function createTaskAttachTool(agentId?: string) {
       "Attach a structured output to a task (file diff, test result, generated file, reference, or text).",
     parameters: TaskAttachInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { taskId, teamId, kind, title, content, mimeType } = params as {
+      const { taskId, jobId, kind, title, content, mimeType } = params as {
         taskId: string;
-        teamId: string;
+        jobId: string;
         kind: string;
         title: string;
         content: string;
         mimeType?: string;
       };
 
-      const tasks = await listTasks(teamId);
+      const tasks = await listTasks(jobId);
       const task = tasks.find((t) => t.id === taskId);
       if (!task) {
         return {
@@ -40,7 +40,7 @@ export function createTaskAttachTool(agentId?: string) {
 
       task.artifacts = task.artifacts ?? [];
       task.artifacts.push(artifact);
-      await saveTasks(teamId, tasks);
+      await saveTasks(jobId, tasks);
 
       return {
         content: [{ type: "text", text: JSON.stringify({ attached: true, artifactId: artifact.id, taskId }) }],
@@ -48,3 +48,4 @@ export function createTaskAttachTool(agentId?: string) {
     },
   };
 }
+

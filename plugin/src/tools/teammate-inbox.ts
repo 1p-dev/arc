@@ -9,11 +9,11 @@ export function createTeammateInboxTool(agentId?: string) {
       "Read unread messages addressed to you (private or broadcast). By default marks them as read.",
     parameters: TeammateInboxInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const input = params as { teamId: string; markRead?: boolean };
+      const input = params as { jobId: string; markRead?: boolean };
       const markRead = input.markRead !== false;
       const me = agentId ?? "unknown";
 
-      const messages = await listMessages(input.teamId);
+      const messages = await listMessages(input.jobId);
 
       const unread = messages.filter((msg) => {
         const isForMe = msg.toAgentId === me || msg.toAgentId === undefined;
@@ -26,10 +26,9 @@ export function createTeammateInboxTool(agentId?: string) {
         for (const msg of unread) {
           msg.readBy.push(me);
         }
-        await saveMessages(input.teamId, messages);
+        await saveMessages(input.jobId, messages);
       }
 
-      // Sort oldest first
       unread.sort((a, b) => a.sentAt.localeCompare(b.sentAt));
 
       return {

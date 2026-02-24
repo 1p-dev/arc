@@ -1,7 +1,16 @@
-export type Team = {
-  id: string;
-  name: string;
-  createdAt: string;
+export type WorkspaceRef = {
+  provider: string;
+  uri: string;
+  mountPath?: string;
+};
+
+export type TeamMember = {
+  agentId: string;
+  role: string;
+  capabilities?: string[];
+};
+
+export type JobTeam = {
   coordinator: {
     agentId: string;
     role: string;
@@ -14,24 +23,42 @@ export type Team = {
     planApproval: boolean;
     maxPingPongTurns?: number;
   };
-  orchestrator?: {
-    needsResume?: boolean;
-    needsResumeReason?: string;
-    needsResumeSince?: string;
-    lastResumedAt?: string;
-    resumeAttempts?: number;
-  };
 };
 
-export type TeamMember = {
-  agentId: string;
-  role: string;
-  capabilities?: string[];
+export type OrchestratorState = {
+  needsResume?: boolean;
+  needsResumeReason?: string;
+  needsResumeSince?: string;
+  lastResumedAt?: string;
+  resumeAttempts?: number;
+};
+
+export type Job = {
+  id: string;
+  title: string;
+  description: string;
+  status: "active" | "completed" | "archived";
+  createdAt: string;
+  updatedAt: string;
+  workspace: WorkspaceRef;
+  team: JobTeam;
+  orchestrator?: OrchestratorState;
+  runs: string[];
+};
+
+export type Run = {
+  id: string;
+  jobId: string;
+  instruction: string;
+  createdAt: string;
+  status: "pending" | "active" | "done" | "failed";
+  tasks: string[];
 };
 
 export type Task = {
   id: string;
-  teamId: string;
+  jobId: string;
+  runId: string;
   title: string;
   description: string;
   status: "pending" | "planning" | "approved" | "claimed" | "done" | "failed";
@@ -65,7 +92,7 @@ export type TaskActivityKind =
 
 export type TaskActivity = {
   id: string;
-  teamId: string;
+  jobId: string;
   taskId: string;
   kind: TaskActivityKind;
   agent: string;
@@ -95,7 +122,7 @@ export type TaskArtifact = {
 
 export type MailboxMessage = {
   id: string;
-  teamId: string;
+  jobId: string;
   fromAgentId: string;
   toAgentId?: string;
   subject?: string;

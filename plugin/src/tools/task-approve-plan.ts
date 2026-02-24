@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { TaskApprovePlanInput } from "../tool-schemas.js";
-import { getTeam, listTasks, saveTasks, listMessages, saveMessages, appendActivity, buildActivity } from "../registry.js";
+import { appendActivity, buildActivity, getJob, listMessages, listTasks, saveMessages, saveTasks } from "../registry.js";
 import type { MailboxMessage } from "../types.js";
 
 export function createTaskApprovePlanTool(agentId?: string) {
@@ -11,21 +11,21 @@ export function createTaskApprovePlanTool(agentId?: string) {
       "Approve a submitted plan so the agent can claim and execute the task. Coordinator only.",
     parameters: TaskApprovePlanInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { taskId, teamId, notes } = params as {
+      const { taskId, jobId, notes } = params as {
         taskId: string;
-        teamId: string;
+        jobId: string;
         notes?: string;
       };
 
-      const team = await getTeam(teamId);
-      if (!team) {
+      const job = await getJob(jobId);
+      if (!job) {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Team ${teamId} not found.` }) }],
+          content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Job ${jobId} not found.` }) }],
         };
       }
 
-      const tasks = await listTasks(teamId);
-      const task = tasks.find((t) => t.id === taskId);
+      const tasks = await listTasks(jobId);
+      const task = tasks.find((candidate) => candidate.id === taskId);
       if (!task) {
         return {
           content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Task ${taskId} not found.` }) }],
@@ -40,14 +40,13 @@ export function createTaskApprovePlanTool(agentId?: string) {
 
       task.status = "approved";
       task.planApprovedBy = agentId ?? "operator";
-      await saveTasks(teamId, tasks);
-      await appendActivity(teamId, buildActivity(teamId, taskId, "plan_approved", agentId ?? "operator", task.title));
+      await saveTasks(jobId, tasks);
+      await appendActivity(jobId, buildActivity(jobId, taskId, "plan_approved", agentId ?? "operator", task.title));
 
-      // Notify the assigned agent if there are notes
       if (notes && task.assignedTo) {
         const msg: MailboxMessage = {
           id: randomUUID(),
-          teamId,
+          jobId,
           fromAgentId: agentId ?? "operator",
           toAgentId: task.assignedTo,
           subject: `Plan approved: ${task.title}`,
@@ -56,9 +55,9 @@ export function createTaskApprovePlanTool(agentId?: string) {
           readBy: [],
         };
 
-        const messages = await listMessages(teamId);
+        const messages = await listMessages(jobId);
         messages.push(msg);
-        await saveMessages(teamId, messages);
+        await saveMessages(jobId, messages);
       }
 
       return {

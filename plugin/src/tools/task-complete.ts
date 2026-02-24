@@ -9,13 +9,13 @@ export function createTaskCompleteTool() {
       "Mark a claimed task as done. Returns the updated task and a list of tasks that are now unblocked.",
     parameters: TaskCompleteInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { taskId, teamId, result } = params as {
+      const { taskId, jobId, result } = params as {
         taskId: string;
-        teamId: string;
+        jobId: string;
         result: string;
       };
 
-      const tasks = await listTasks(teamId);
+      const tasks = await listTasks(jobId);
       const task = tasks.find((t) => t.id === taskId);
       if (!task) {
         return {
@@ -32,8 +32,8 @@ export function createTaskCompleteTool() {
       task.status = "done";
       task.completedAt = new Date().toISOString();
       task.result = result;
-      await saveTasks(teamId, tasks);
-      await appendActivity(teamId, buildActivity(teamId, taskId, "completed", task.assignedTo ?? "unknown", result.slice(0, 120)));
+      await saveTasks(jobId, tasks);
+      await appendActivity(jobId, buildActivity(jobId, taskId, "completed", task.assignedTo ?? "unknown", result.slice(0, 120)));
 
       // Find newly unblocked tasks
       const unblocked = tasks.filter(
@@ -58,3 +58,4 @@ export function createTaskCompleteTool() {
     },
   };
 }
+
