@@ -1,7 +1,8 @@
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { emptyPluginConfigSchema } from "openclaw/plugin-sdk";
-import { createTeamService } from "./src/service.js";
-import { listTeams, getTeam, listTasks, saveTasks, listMessages, saveMessages, listActivities, appendActivity, buildActivity } from "./src/registry.js";
+import { createOrchestrationService } from "./src/orchestrator.js";
+import { listTeams, getTeam, saveTeam, listTasks, saveTasks, listMessages, saveMessages, listActivities, appendActivity, buildActivity } from "./src/registry.js";
+import { buildTeamSystemPrompt, buildTeamResumePrompt } from "./src/team-prompt.js";
 
 // Tool factories
 import { createTeamCreateTool } from "./src/tools/team-create.js";
@@ -32,14 +33,14 @@ const teamOrchestration = {
   configSchema: emptyPluginConfigSchema(),
 
   register(api: OpenClawPluginApi) {
-    // Background service -- ensures storage directory exists
-    api.registerService(createTeamService());
+    // Background service -- orchestrator with startup recovery + polling
+    api.registerService(createOrchestrationService());
 
     // --- Agent tools (factory pattern for agentId access) ---
     api.registerTool((ctx) => createTeamCreateTool());
     api.registerTool((ctx) => createTeamListTool());
     api.registerTool((ctx) => createTeamStatusTool());
-    api.registerTool((ctx) => createTeamRunTool());
+    api.registerTool((ctx) => createTeamRunTool(ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
     api.registerTool((ctx) => createTaskAddTool(ctx.agentId));
     api.registerTool((ctx) => createTaskClaimTool(ctx.agentId, ctx.sessionKey));
     api.registerTool((ctx) => createTaskCompleteTool());
@@ -108,8 +109,16 @@ const teamOrchestration = {
 
         if (isCoordinator) {
           sections.push("");
-          sections.push("As coordinator, use the delegation workflow: task_claim -> sessions_spawn -> task_link_session -> task_complete/task_fail when the agent reports back. Use task_retry to re-queue a failed task for re-assignment.");
+          const isDedicatedTeamSession = ctx.sessionKey && /^agent:[^:]+:subagent:team-/.test(ctx.sessionKey);
+          if (isDedicatedTeamSession) {
+            sections.push("As coordinator, use the delegation workflow: task_claim -> sessions_spawn (include taskId+teamId in spawn prompt with task_complete/task_fail instruction) -> task_link_session. After each announcement, call team_status and proceed to next task. Do NOT stop until all tasks are done. Use task_retry to re-queue a failed task for re-assignment.");
+          } else {
+            sections.push("IMPORTANT: You are in the main chat thread. Do NOT claim or work on tasks directly here. Instead, use `team_run` to get the coordinator prompt, then call `sessions_spawn` targeting the coordinator agent with that prompt. This runs the team in a dedicated background session with proper orchestration coverage. Report back to the user that the team run has been dispatched.");
+          }
           sections.push("To report issues needing human attention, use teammate_message with toAgentId: \"operator\".");
+        } else {
+          sections.push("");
+          sections.push("TASK COMPLETION OBLIGATION: When you are given a task with a taskId and teamId, you MUST call `task_complete(taskId, teamId, result)` when finished, or `task_fail(taskId, teamId, reason)` if you cannot complete it. This is mandatory -- do not end your session without calling one of these. The coordinator and orchestrator depend on this to track progress.");
         }
 
         sections.push("");
@@ -290,7 +299,26 @@ const teamOrchestration = {
         await saveMessages(teamId, msgs);
       }
 
-      respond(true, { retried: true, taskId, newStatus: task.status });
+      // Build resume prompt and generate a dedicated session key for the coordinator
+      const pendingTasks = tasks.filter((t) => ["pending", "approved"].includes(t.status));
+      const resumePrompt = team ? buildTeamResumePrompt(team, pendingTasks) : undefined;
+
+      let sessionKey: string | undefined;
+      if (team) {
+        const { randomUUID: genId } = await import("crypto");
+        sessionKey = `agent:${team.coordinator.agentId}:subagent:team-${teamId}-${genId()}`;
+        team.coordinator.sessionKey = sessionKey;
+        await saveTeam(team);
+      }
+
+      respond(true, {
+        retried: true,
+        taskId,
+        newStatus: task.status,
+        coordinatorAgentId: team?.coordinator.agentId,
+        resumePrompt,
+        sessionKey,
+      });
     });
 
     // --- Operator inbox (cross-team unread messages to "operator") ---
@@ -332,6 +360,72 @@ const teamOrchestration = {
       }
 
       respond(true, { marked });
+    });
+
+    // --- team.run: start a team run from the UI ---
+    api.registerGatewayMethod("team.run", async ({ params, respond }) => {
+      const { teamId, task, strategy } = params as { teamId: string; task: string; strategy?: string };
+      const team = await getTeam(teamId);
+      if (!team) { respond(false, { error: "not_found" }); return; }
+
+      const prompt = buildTeamSystemPrompt(team, task, strategy ?? "captain");
+
+      const { randomUUID } = await import("crypto");
+      const sessionKey = `agent:${team.coordinator.agentId}:subagent:team-${teamId}-${randomUUID()}`;
+      team.coordinator.sessionKey = sessionKey;
+      await saveTeam(team);
+
+      respond(true, {
+        coordinatorAgentId: team.coordinator.agentId,
+        prompt,
+        sessionKey,
+      });
+    });
+
+    // --- team.healthCheck: UI polls this, gets alerts for coordinators that need resuming ---
+    api.registerGatewayMethod("team.healthCheck", async ({ respond }) => {
+      const teams = await listTeams();
+      const alerts: Array<{
+        teamId: string;
+        teamName: string;
+        coordinatorAgentId: string;
+        resumePrompt: string;
+        sessionKey: string;
+        reason: string;
+      }> = [];
+
+      for (const team of teams) {
+        if (!team.orchestrator?.needsResume) continue;
+
+        const reason = team.orchestrator.needsResumeReason ?? "Unknown";
+        const tasks = await listTasks(team.id);
+        const pendingTasks = tasks.filter((t) => ["pending", "approved"].includes(t.status));
+        const resumePrompt = buildTeamResumePrompt(team, pendingTasks);
+
+        const { randomUUID } = await import("crypto");
+        const sessionKey = `agent:${team.coordinator.agentId}:subagent:team-${team.id}-${randomUUID()}`;
+        team.coordinator.sessionKey = sessionKey;
+
+        // Clear the flag and record the attempt
+        team.orchestrator = {
+          ...team.orchestrator,
+          needsResume: false,
+          lastResumedAt: new Date().toISOString(),
+          resumeAttempts: (team.orchestrator.resumeAttempts ?? 0) + 1,
+        };
+        await saveTeam(team);
+
+        alerts.push({
+          teamId: team.id,
+          teamName: team.name,
+          coordinatorAgentId: team.coordinator.agentId,
+          resumePrompt,
+          sessionKey,
+          reason,
+        });
+      }
+
+      respond(true, { alerts });
     });
   },
 };

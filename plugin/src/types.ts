@@ -6,12 +6,20 @@ export type Team = {
     agentId: string;
     role: string;
     mode: "normal" | "delegate";
+    sessionKey?: string;
   };
   members: TeamMember[];
   config: {
     maxSpawnDepth?: number;
     planApproval: boolean;
     maxPingPongTurns?: number;
+  };
+  orchestrator?: {
+    needsResume?: boolean;
+    needsResumeReason?: string;
+    needsResumeSince?: string;
+    lastResumedAt?: string;
+    resumeAttempts?: number;
   };
 };
 

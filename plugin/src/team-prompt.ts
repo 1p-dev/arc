@@ -1,12 +1,12 @@
-import type { Team } from "./types.js";
+import type { Team, Task } from "./types.js";
 
 function strategyInstructions(strategy: string): string {
   switch (strategy) {
     case "parallel":
       return [
         "Spawn agents simultaneously for tasks that have no unresolved dependencies.",
-        "For each task: task_claim, sessions_spawn, task_link_session.",
-        "As announcements arrive, call task_complete or task_fail for each.",
+        "For each task: task_claim, sessions_spawn (include taskId+teamId and task_complete/task_fail instruction), task_link_session.",
+        "As announcements arrive, verify completion via team_status and dispatch newly unblocked tasks.",
         "Dependent tasks become claimable once their blockers are done.",
         "Use teammate_broadcast to share context all agents need.",
       ].join("\n");
@@ -14,8 +14,8 @@ function strategyInstructions(strategy: string): string {
     case "pipeline":
       return [
         "Tasks run sequentially, each depending on the previous one.",
-        "Claim and spawn one task at a time.",
-        "When the announcement arrives, complete it and pass the result forward to the next task.",
+        "Claim and spawn one task at a time (include taskId+teamId and task_complete/task_fail instruction in spawn prompt).",
+        "When the announcement arrives, verify completion via team_status, then claim and spawn the next task.",
       ].join("\n");
 
     case "captain":
@@ -52,16 +52,17 @@ ${memberList}
 
 ## Delegation Workflow
 
-You own the full task lifecycle. Sub-agents just do the work -- they do not call team tools.
-
 For each task you delegate:
 1. Call \`task_claim\` with the task ID and team ID -- this marks it as in-progress
-2. Call \`sessions_spawn\` targeting the agent, describing what they need to do
+2. Call \`sessions_spawn\` targeting the agent. IMPORTANT: In the task description, always include the taskId and teamId, and add this instruction:
+   "When finished, call task_complete(taskId, teamId, result). If you cannot complete the task, call task_fail(taskId, teamId, reason). This is mandatory -- do not end without calling one of these."
 3. Note the \`childSessionKey\` from the spawn response
 4. Call \`task_link_session\` with the task ID and the childSessionKey
 5. When the agent's result is announced back to you:
-   - If successful: call \`task_complete\` with a summary of the result
-   - If failed or timed out: call \`task_fail\` with the reason
+   - The agent should have already called \`task_complete\` or \`task_fail\` itself.
+   - Call \`team_status\` to verify the task state updated.
+   - If the task is still "claimed" (agent forgot), call \`task_complete\` or \`task_fail\` yourself.
+   - Then immediately proceed to the next pending/unblocked task.
 
 SYSTEM ERRORS: If an agent announcement reports a system error (pairing failure, connection problem, missing tools, configuration issue, or infrastructure problem), call \`task_fail\` immediately with the full error details. Do not re-spawn the agent for the same task unless you have a concrete fix for the underlying issue. These errors typically require operator intervention.
 
@@ -71,6 +72,19 @@ Other useful tools:
 - \`teammate_broadcast\` to send context all agents need
 - \`teammate_message\` for private messages to one agent
 - \`task_retry\` to re-queue a failed task for re-assignment
+
+## Monitoring Loop
+
+After dispatching tasks, do NOT passively wait. Enter a monitoring loop:
+
+1. Call \`team_status\` to check progress
+2. For each task now "done" that you haven't processed, acknowledge it and check for newly unblocked tasks
+3. For each newly unblocked task, follow the delegation workflow above (claim, spawn, link)
+4. Call \`teammate_inbox\` to check for messages from agents or the orchestrator
+5. If tasks are still in progress, the next announcement will trigger you -- process it immediately
+6. When ALL tasks are "done" or "failed", synthesise the results and deliver the final report
+
+CRITICAL: Do not stop or end your session until ALL tasks are done or failed and you have delivered the final result. After each announcement or status check, immediately look for the next action to take. Never assume you are finished until team_status confirms it.
 
 ## Escalations
 
@@ -110,5 +124,55 @@ This team has plan approval enabled. Before you can claim a task:
 
 Review plans carefully. Reject with specific feedback if the plan is incomplete or risky.
 ` : ""}
+Team ID: ${team.id}`;
+}
+
+export function buildTeamResumePrompt(team: Team, pendingTasks: Task[]): string {
+  const memberList = team.members
+    .map((m) => `- ${m.agentId} (${m.role})${m.capabilities?.length ? ": " + m.capabilities.join(", ") : ""}`)
+    .join("\n");
+
+  const taskLines = pendingTasks.map((t) => {
+    const parts = [`- [${t.status}] "${t.title}" (ID: ${t.id})`];
+    if (t.description) parts.push(`  Description: ${t.description}`);
+    if (t.plan) parts.push(`  Approved plan: ${t.plan.slice(0, 200)}${t.plan.length > 200 ? "..." : ""}`);
+    if (t.dependsOn.length > 0) parts.push(`  Depends on: ${t.dependsOn.join(", ")}`);
+    return parts.join("\n");
+  }).join("\n");
+
+  return `You are resuming coordination of the "${team.name}" team. Tasks were escalated or retried and need to be picked up.
+
+## Your Team
+
+You are the ${team.coordinator.role}.${team.coordinator.mode === "delegate" ? " You are in delegate mode -- do not do the work yourself." : ""}
+
+Team members:
+${memberList}
+
+## Pending Tasks
+
+${taskLines || "No pending tasks."}
+
+## What To Do
+
+Check \`team_status\` first to see the full picture before acting.
+
+For each pending/approved task above, follow the delegation workflow:
+1. Call \`task_claim\` with the task ID and team ID
+2. Call \`sessions_spawn\` targeting the appropriate agent. In the task description, always include the taskId and teamId, and add:
+   "When finished, call task_complete(taskId, teamId, result). If you cannot complete the task, call task_fail(taskId, teamId, reason). This is mandatory."
+3. Note the \`childSessionKey\` from the spawn response
+4. Call \`task_link_session\` with the task ID and the childSessionKey
+5. When the agent's result is announced back to you:
+   - Call \`team_status\` to verify the task state updated
+   - If still "claimed", call \`task_complete\` or \`task_fail\` yourself
+   - Immediately proceed to the next pending/unblocked task
+
+If a task previously failed, consider assigning it to a different agent or adjusting the instructions.
+
+If a problem requires human intervention, use \`teammate_message\` with \`toAgentId: "operator"\`.
+
+CRITICAL: Do not stop until ALL tasks are done or failed and you have delivered the final result. After each announcement, immediately check for more work.
+
 Team ID: ${team.id}`;
 }
