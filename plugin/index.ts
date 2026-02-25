@@ -18,6 +18,7 @@ import {
   saveTasks,
 } from "./src/registry.js";
 import { buildJobResumePrompt, buildJobSystemPrompt } from "./src/job-prompt.js";
+import { isCoordinatorAgent } from "./src/tool-schemas.js";
 
 // Tool factories
 import { createJobCreateTool } from "./src/tools/job-create.js";
@@ -275,47 +276,46 @@ const teamOrchestration = {
       const jobs = (await listJobs()).filter(isActiveJob);
       if (jobs.length === 0) return;
 
-      const relevantJobs = jobs.filter(
-        (job) =>
-          job.team.coordinator.agentId === agentId ||
-          job.team.members.some((member) => member.agentId === agentId),
-      );
-      if (relevantJobs.length === 0) return;
+      // --- Coordinator agent: always gets full job context for any session ---
+      if (isCoordinatorAgent(agentId)) {
+        // Find which job this session belongs to (by session key pattern or coordinator match)
+        const coordinatorJobs = jobs.filter((job) => job.team.coordinator.agentId === agentId);
+        if (coordinatorJobs.length === 0) return;
 
-      const jobsWithTasks = await Promise.all(
-        relevantJobs.map(async (job) => ({ job, tasks: await listTasks(job.id) })),
-      );
+        // Try to match a specific job from the session key
+        const matchedJob = coordinatorJobs.find((job) => {
+          if (job.team.coordinator.sessionKey && job.team.coordinator.sessionKey === sessionKey) return true;
+          const pattern = new RegExp(`^agent:${escapeRegex(agentId)}:subagent:job-${escapeRegex(job.id)}-`);
+          return pattern.test(sessionKey);
+        });
 
-      const coordinatorSession = jobsWithTasks.find(({ job }) => {
-        if (job.team.coordinator.agentId !== agentId || !sessionKey) return false;
-        if (job.team.coordinator.sessionKey && job.team.coordinator.sessionKey === sessionKey) return true;
-        const pattern = new RegExp(`^agent:${escapeRegex(agentId)}:subagent:job-${escapeRegex(job.id)}-`);
-        return pattern.test(sessionKey);
-      });
-
-      if (coordinatorSession) {
-        const { job, tasks } = coordinatorSession;
+        const job = matchedJob ?? coordinatorJobs[0];
         await ensureJobWorkspace(job);
 
-        const runPrefix = `agent:${job.team.coordinator.agentId}:subagent:job-${job.id}-`;
-        const runIdFromSession = sessionKey.startsWith(runPrefix) ? sessionKey.slice(runPrefix.length) : undefined;
         const runs = await listRuns(job.id);
-        const runFromSession = runIdFromSession ? runs.find((candidate) => candidate.id === runIdFromSession) : undefined;
+        const runPrefix = `agent:${agentId}:subagent:job-${job.id}-`;
+        const runIdFromSession = sessionKey.startsWith(runPrefix) ? sessionKey.slice(runPrefix.length) : undefined;
+        const runFromSession = runIdFromSession ? runs.find((r) => r.id === runIdFromSession) : undefined;
         const newestRun = job.runs
-          .map((runId) => runs.find((candidate) => candidate.id === runId))
-          .filter((run): run is Run => Boolean(run))
+          .map((runId) => runs.find((r) => r.id === runId))
+          .filter((r): r is Run => Boolean(r))
           .at(-1);
 
         if (runFromSession || newestRun) {
-          const prompt = buildJobSystemPrompt(job, runFromSession ?? newestRun!, "captain");
-          return { prependContext: prompt };
+          return { prependContext: buildJobSystemPrompt(job, runFromSession ?? newestRun!, "captain") };
         }
 
+        const tasks = await listTasks(job.id);
         return { prependContext: buildCoordinatorContext(job, tasks, agentId) };
       }
 
+      // --- Task worker: agent with an active task in this session ---
       if (sessionKey) {
-        for (const { job, tasks } of jobsWithTasks) {
+        const memberJobs = jobs.filter((job) =>
+          job.team.members.some((m) => m.agentId === agentId),
+        );
+        for (const job of memberJobs) {
+          const tasks = await listTasks(job.id);
           const match = tasks.find(
             (task) =>
               task.assignedTo === agentId &&
@@ -328,6 +328,14 @@ const teamOrchestration = {
         }
       }
 
+      // --- Main chat / planner: lightweight summary of active jobs ---
+      const memberJobs = jobs.filter((job) =>
+        job.team.members.some((m) => m.agentId === agentId),
+      );
+      if (memberJobs.length === 0) return;
+      const jobsWithTasks = await Promise.all(
+        memberJobs.map(async (job) => ({ job, tasks: await listTasks(job.id) })),
+      );
       const summary = buildLightweightSummary(jobsWithTasks);
       if (!summary) return;
       return { prependContext: summary };

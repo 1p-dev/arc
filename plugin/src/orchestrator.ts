@@ -1,6 +1,4 @@
-import * as fs from "fs/promises";
 import { randomUUID } from "crypto";
-import { jobsDir } from "./paths.js";
 import {
   appendActivity,
   buildActivity,
@@ -216,7 +214,6 @@ export function createOrchestrationService() {
     id: "team-orchestration",
 
     async start(ctx: { logger: Logger }) {
-      await fs.mkdir(jobsDir(), { recursive: true });
       await startupRecovery(ctx.logger);
 
       timer = setInterval(async () => {

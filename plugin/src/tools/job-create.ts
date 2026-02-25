@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import * as path from "path";
-import { JobCreateInput } from "../tool-schemas.js";
+import { JobCreateInput, COORDINATOR_AGENT_ID } from "../tool-schemas.js";
 import { listJobs, saveJob } from "../registry.js";
 import { initLocalWorkspace } from "../workspace.js";
 import type { Job, WorkspaceRef } from "../types.js";
@@ -15,7 +15,6 @@ export function createJobCreateTool() {
       const input = params as {
         title: string;
         description: string;
-        coordinator: { agentId: string; role: string; mode?: string };
         members: Array<{ agentId: string; role: string; capabilities?: string[] }>;
         config?: { planApproval?: boolean; maxSpawnDepth?: number; maxPingPongTurns?: number };
         workspaces?: WorkspaceRef[];
@@ -52,7 +51,7 @@ export function createJobCreateTool() {
         }
       }
 
-      const coordinationSessionKey = `agent:${input.coordinator.agentId}:subagent:job-${id}-init`;
+      const coordinationSessionKey = `agent:${COORDINATOR_AGENT_ID}:subagent:job-${id}-init`;
 
       const job: Job = {
         id,
@@ -64,9 +63,9 @@ export function createJobCreateTool() {
         workspaces,
         team: {
           coordinator: {
-            agentId: input.coordinator.agentId,
-            role: input.coordinator.role,
-            mode: input.coordinator.mode === "delegate" ? "delegate" : "normal",
+            agentId: COORDINATOR_AGENT_ID,
+            role: "coordinator",
+            mode: "delegate",
             sessionKey: coordinationSessionKey,
           },
           members: input.members,
