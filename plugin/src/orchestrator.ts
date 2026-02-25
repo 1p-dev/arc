@@ -5,6 +5,7 @@ import {
   listActivities,
   listJobs,
   listMessages,
+  listRuns,
   listTasks,
   saveJob,
   saveMessages,
@@ -91,6 +92,7 @@ async function resetTask(job: Job, task: Task, tasks: Task[], reason: string): P
 
 async function checkJob(job: Job, logger: Logger): Promise<void> {
   const tasks = await listTasks(job.id);
+  const runs = await listRuns(job.id);
   const activities = await listActivities(job.id);
   const now = Date.now();
   let needsResume = false;
@@ -165,6 +167,16 @@ async function checkJob(job: Job, logger: Logger): Promise<void> {
         resumeReason = `${pendingCount} pending task(s) with no active work`;
         logger.info(`orchestrator: idle coordinator -- ${resumeReason} in job "${job.title}"`);
       }
+    }
+  }
+
+  if (!needsResume) {
+    const pendingRuns = runs.filter((run) => run.status === "pending").length;
+    const activeRuns = runs.filter((run) => run.status === "active").length;
+    if (pendingRuns > 0 && activeRuns === 0) {
+      needsResume = true;
+      resumeReason = `${pendingRuns} pending run(s) awaiting coordinator start`;
+      logger.info(`orchestrator: run dependency trigger -- ${resumeReason} in job "${job.title}"`);
     }
   }
 

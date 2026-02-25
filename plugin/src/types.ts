@@ -23,6 +23,7 @@ export type JobTeam = {
     maxSpawnDepth?: number;
     planApproval: boolean;
     maxPingPongTurns?: number;
+    requirePlanning?: boolean;
   };
 };
 
@@ -45,6 +46,14 @@ export type Job = {
   team: JobTeam;
   orchestrator?: OrchestratorState;
   runs: string[];
+  /** Agent that requested this job's creation. */
+  createdByAgent?: string;
+  /** Session key of the conversation where this job was created. */
+  createdBySession?: string;
+  /** Living plan document that can evolve as runs complete. */
+  plan?: string;
+  /** Last update timestamp for the living plan. */
+  planUpdatedAt?: string;
 };
 
 export type Run = {
@@ -52,8 +61,13 @@ export type Run = {
   jobId: string;
   instruction: string;
   createdAt: string;
-  status: "pending" | "active" | "done" | "failed";
+  status: "planned" | "pending" | "active" | "done" | "failed";
   tasks: string[];
+  dependsOn: string[];
+  plan?: string;
+  summary?: string;
+  order: number;
+  coordinatorSessionKey?: string;
 };
 
 export type Task = {

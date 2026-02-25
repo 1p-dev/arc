@@ -3,8 +3,10 @@ import { getJob, listMessages, listRuns, listTasks } from "../registry.js";
 import type { Run, Task } from "../types.js";
 
 function deriveRunStatus(run: Run, tasks: Task[]): Run["status"] {
+  if (run.status === "planned") return "planned";
+
   const runTasks = tasks.filter((task) => task.runId === run.id);
-  if (runTasks.length === 0) return "pending";
+  if (runTasks.length === 0) return run.status === "active" ? "active" : run.status === "done" ? "done" : run.status === "failed" ? "failed" : "pending";
   if (runTasks.every((task) => task.status === "done")) return "done";
   if (runTasks.some((task) => ["planning", "approved", "claimed"].includes(task.status))) return "active";
   if (runTasks.some((task) => task.status === "failed")) return "failed";

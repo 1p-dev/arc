@@ -5,7 +5,7 @@ import { listJobs, saveJob } from "../registry.js";
 import { initLocalWorkspace } from "../workspace.js";
 import type { Job, WorkspaceRef } from "../types.js";
 
-export function createJobCreateTool() {
+export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: string) {
   return {
     name: "job_create",
     label: "Create Job",
@@ -16,7 +16,12 @@ export function createJobCreateTool() {
         title: string;
         description: string;
         members: Array<{ agentId: string; role: string; capabilities?: string[] }>;
-        config?: { planApproval?: boolean; maxSpawnDepth?: number; maxPingPongTurns?: number };
+        config?: {
+          planApproval?: boolean;
+          maxSpawnDepth?: number;
+          maxPingPongTurns?: number;
+          requirePlanning?: boolean;
+        };
         workspaces?: WorkspaceRef[];
       };
 
@@ -73,9 +78,14 @@ export function createJobCreateTool() {
             planApproval: input.config?.planApproval ?? false,
             maxSpawnDepth: input.config?.maxSpawnDepth,
             maxPingPongTurns: input.config?.maxPingPongTurns,
+            requirePlanning: input.config?.requirePlanning ?? false,
           },
         },
         runs: [],
+        createdByAgent: callerAgentId || undefined,
+        createdBySession: callerSessionKey || undefined,
+        plan: undefined,
+        planUpdatedAt: undefined,
       };
 
       await saveJob(job);

@@ -21,11 +21,13 @@ function strategyInstructions(strategy: string): string {
     case "captain":
     default:
       return [
-        "You are the captain. Break the work into tasks, then delegate:",
+        "You are the captain. Break the work into tasks, then delegate immediately -- do not ask for confirmation or permission before proceeding.",
         "1. Use task_add to create all tasks (with dependencies where needed)",
-        "2. For each task you delegate, follow the delegation workflow below",
+        "2. Immediately begin delegating: for each task, follow the delegation workflow below",
         "3. Monitor progress with job_status",
         "4. When all tasks are done, synthesise and deliver the final result",
+        "",
+        "IMPORTANT: After creating tasks, start delegating right away. Never pause to ask the user whether to proceed.",
       ].join("\n");
   }
 }
@@ -72,6 +74,7 @@ ${run.instruction}
 
 Run ID: ${run.id}
 Instruction: ${run.instruction}
+${run.plan ? `Run plan:\n${run.plan}\n` : ""}
 
 When creating tasks, use this run ID: ${run.id}
 All tasks in this run should contribute to the instruction above.
@@ -94,7 +97,7 @@ ${memberList}
 
 For each task you delegate:
 1. Call \`task_claim\` with the task ID and job ID -- this marks it as in-progress
-2. Call \`sessions_spawn\` targeting the agent. Include taskId, jobId, runId (${run.id}), and task workspace indexes. If task workspace indexes are not specified, use workspace index 0 (${primaryWorkspacePath}). Add this instruction:
+2. Call \`sessions_spawn\` targeting the agent. Always include a short \`label\` (the task title). Include taskId, jobId, runId (${run.id}), and task workspace indexes. If task workspace indexes are not specified, use workspace index 0 (${primaryWorkspacePath}). Add this instruction:
    "When finished, call task_complete(taskId, jobId, result). If you cannot complete the task, call task_fail(taskId, jobId, reason). This is mandatory -- do not end without calling one of these."
 3. Note the \`childSessionKey\` from the spawn response
 4. Call \`task_link_session\` with the task ID and the childSessionKey
@@ -112,6 +115,7 @@ Other useful tools:
 - \`teammate_broadcast\` to send context all agents need
 - \`teammate_message\` for private messages to one agent
 - \`task_retry\` to re-queue a failed task for re-assignment
+- \`run_complete\` to close the current run with a summary when all tasks are finished
 
 ## Monitoring Loop
 
@@ -122,9 +126,12 @@ After dispatching tasks, do NOT passively wait. Enter a monitoring loop:
 3. For each newly unblocked task, follow the delegation workflow above (claim, spawn, link)
 4. Call \`teammate_inbox\` to check for messages from agents or the orchestrator
 5. If tasks are still in progress, the next announcement will trigger you -- process it immediately
-6. When ALL tasks are "done" or "failed", synthesise the results and deliver the final report
+6. When ALL tasks are "done" or "failed":
+   - Synthesize what was accomplished and key outcomes
+   - Call \`run_complete(jobId, runId, summary)\`
+   - Deliver the final report
 
-CRITICAL: Do not stop or end your session until ALL tasks are done or failed and you have delivered the final result. After each announcement or status check, immediately look for the next action to take. Never assume you are finished until job_status confirms it.
+CRITICAL: Do not stop or end your session until ALL tasks are done or failed and you have delivered the final result. After each announcement or status check, immediately look for the next action to take. Never assume you are finished until job_status confirms it. Never ask the user for permission to proceed -- you have full authority to delegate, monitor, and complete the job autonomously.
 
 ## Escalations
 
@@ -164,6 +171,75 @@ This job requires plan approval. Before you can claim a task:
 
 Review plans carefully. Reject with specific feedback if the plan is incomplete or risky.
 ` : ""}
+Job ID: ${job.id}`;
+}
+
+export function buildJobPlanningPrompt(job: Job): string {
+  const memberList = job.team.members
+    .map((m) => `- ${m.agentId} (${m.role})${m.capabilities?.length ? `: ${m.capabilities.join(", ")}` : ""}`)
+    .join("\n");
+  const workspaceLines = formatWorkspaceList(job.workspaces);
+
+  return `You are the coordinator for job: "${job.title}". Your role right now is PLANNING, not execution.
+
+## Job Objective
+
+${job.description}
+
+## Workspaces
+
+${workspaceLines}
+
+## Team
+
+${memberList}
+
+## Your Task
+
+Analyse this job and create a phased plan. For each phase:
+- A clear title and description
+- Dependencies on earlier phases/runs
+- Rough scope and expected outputs
+- Risks, unknowns, and assumptions
+
+Use rolling-wave planning: detail the next run thoroughly and sketch later runs at a higher level.
+
+## Planning Workflow
+
+1. Break the work into phased runs
+2. Save the living plan with \`job_plan_save\`
+3. Create planned runs with \`run_create\` (with \`dependsOn\` and \`order\`)
+4. Send the proposed plan to the operator via \`teammate_message(toAgentId: "operator")\`
+5. Wait for operator feedback before executing
+6. After approval, start the next run using \`run_start\`
+
+After each run completion:
+1. Review the completion summary
+2. Update the living plan with \`job_plan_save\`
+3. Re-evaluate upcoming phases
+4. Coordinate with the operator on significant pivots
+5. Start the next unblocked run
+
+The operator will reply directly in this conversation. Wait for their response before proceeding. If there is no operator response, do not continue execution.
+
+## Important
+
+- Do NOT create/execute task work yourself. Run coordinators handle task-level delegation.
+- Keep context lean. Rehydrate with \`job_plan_get\` when needed.
+- Treat the plan as the source of truth for sequencing and checkpoints.
+- At each checkpoint, actively choose: continue, adapt, or stop.
+
+## Available Tools
+
+- \`job_plan_save\`
+- \`job_plan_get\`
+- \`run_create\`
+- \`run_start\`
+- \`run_complete\`
+- \`job_status\`
+- \`teammate_message\`
+- \`teammate_inbox\`
+
 Job ID: ${job.id}`;
 }
 
@@ -208,7 +284,7 @@ Check \`job_status\` first to see the full picture before acting.
 
 For each pending/approved task above, follow the delegation workflow:
 1. Call \`task_claim\` with the task ID and job ID
-2. Call \`sessions_spawn\` targeting the appropriate agent. Include taskId, jobId, runId, and task workspace indexes. Add:
+2. Call \`sessions_spawn\` targeting the appropriate agent. Always include a short \`label\` (the task title). Include taskId, jobId, runId, and task workspace indexes. Add:
    "When finished, call task_complete(taskId, jobId, result). If you cannot complete the task, call task_fail(taskId, jobId, reason). This is mandatory."
 3. Note the \`childSessionKey\` from the spawn response
 4. Call \`task_link_session\` with the task ID and the childSessionKey

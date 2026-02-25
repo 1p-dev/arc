@@ -28,6 +28,19 @@ export function createJobRunTool(maxSpawnDepth?: number) {
         };
       }
 
+      if (job.team.config?.requirePlanning && !job.plan) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              error: "planning_required",
+              message:
+                "This job requires planning before execution. Use job_plan to enter planning mode first.",
+            }),
+          }],
+        };
+      }
+
       if (maxSpawnDepth !== undefined && maxSpawnDepth < MIN_SPAWN_DEPTH) {
         return {
           content: [{
@@ -53,6 +66,10 @@ export function createJobRunTool(maxSpawnDepth?: number) {
       let run: Run;
       if (recent) {
         run = recent;
+        if (run.status === "planned" || run.status === "pending") {
+          run.status = "active";
+          await saveRuns(jobId, runs);
+        }
       } else {
         run = {
           id: randomUUID(),
@@ -61,6 +78,11 @@ export function createJobRunTool(maxSpawnDepth?: number) {
           createdAt: now,
           status: "active",
           tasks: [],
+          dependsOn: [],
+          plan: undefined,
+          summary: undefined,
+          order: runs.length,
+          coordinatorSessionKey: undefined,
         };
         runs.push(run);
         await saveRuns(jobId, runs);
@@ -72,6 +94,8 @@ export function createJobRunTool(maxSpawnDepth?: number) {
 
       const prompt = buildJobSystemPrompt(job, run, strategy);
       const sessionKey = `agent:${job.team.coordinator.agentId}:subagent:job-${jobId}-${run.id}`;
+      run.coordinatorSessionKey = sessionKey;
+      await saveRuns(jobId, runs);
       job.team.coordinator.sessionKey = sessionKey;
       job.updatedAt = new Date().toISOString();
       await saveJob(job);

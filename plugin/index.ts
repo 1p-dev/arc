@@ -17,7 +17,7 @@ import {
   saveRuns,
   saveTasks,
 } from "./src/registry.js";
-import { buildJobResumePrompt, buildJobSystemPrompt } from "./src/job-prompt.js";
+import { buildJobPlanningPrompt, buildJobResumePrompt, buildJobSystemPrompt } from "./src/job-prompt.js";
 import { isCoordinatorAgent } from "./src/tool-schemas.js";
 
 // Tool factories
@@ -25,6 +25,12 @@ import { createJobCreateTool } from "./src/tools/job-create.js";
 import { createJobListTool } from "./src/tools/job-list.js";
 import { createJobStatusTool } from "./src/tools/job-status.js";
 import { createJobRunTool } from "./src/tools/job-run.js";
+import { createJobPlanTool } from "./src/tools/job-plan.js";
+import { createJobPlanGetTool } from "./src/tools/job-plan-get.js";
+import { createJobPlanSaveTool } from "./src/tools/job-plan-save.js";
+import { createRunCreateTool } from "./src/tools/run-create.js";
+import { createRunStartTool } from "./src/tools/run-start.js";
+import { createRunCompleteTool } from "./src/tools/run-complete.js";
 import { createTaskAddTool } from "./src/tools/task-add.js";
 import { createTaskAttachTool } from "./src/tools/task-attach.js";
 import { createTaskApprovePlanTool } from "./src/tools/task-approve-plan.js";
@@ -50,8 +56,15 @@ import {
 } from "./src/workspace.js";
 
 function deriveRunStatus(run: Run, tasks: Task[]): Run["status"] {
+  if (run.status === "planned") return "planned";
+
   const runTasks = tasks.filter((task) => task.runId === run.id);
-  if (runTasks.length === 0) return "pending";
+  if (runTasks.length === 0) {
+    if (run.status === "active") return "active";
+    if (run.status === "done") return "done";
+    if (run.status === "failed") return "failed";
+    return "pending";
+  }
   if (runTasks.every((task) => task.status === "done")) return "done";
   if (runTasks.some((task) => ["planning", "approved", "claimed"].includes(task.status))) return "active";
   if (runTasks.some((task) => task.status === "failed")) return "failed";
@@ -172,7 +185,7 @@ function buildCoordinatorContext(job: Job, tasks: Task[], agentId: string): stri
   }
 
   lines.push("");
-  lines.push("Available job tools: job_create, job_list, job_status, job_run, task_add, task_claim, task_complete, task_fail, task_retry, task_log, task_attach, task_link_session, teammate_message, teammate_broadcast, teammate_inbox, task_submit_plan, task_approve_plan, task_reject_plan");
+  lines.push("Available job tools: job_create, job_list, job_status, job_run, job_plan, job_plan_save, job_plan_get, run_create, run_start, run_complete, task_add, task_claim, task_complete, task_fail, task_retry, task_log, task_attach, task_link_session, teammate_message, teammate_broadcast, teammate_inbox, task_submit_plan, task_approve_plan, task_reject_plan");
 
   return lines.join("\n");
 }
@@ -246,10 +259,16 @@ const teamOrchestration = {
     api.registerService(createOrchestrationService());
 
     // --- Agent tools ---
-    api.registerTool((_ctx: any) => createJobCreateTool());
+    api.registerTool((ctx: any) => createJobCreateTool(ctx.agentId, ctx.sessionKey));
     api.registerTool((_ctx: any) => createJobListTool());
     api.registerTool((_ctx: any) => createJobStatusTool());
     api.registerTool((ctx: any) => createJobRunTool(ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
+    api.registerTool((_ctx: any) => createJobPlanTool());
+    api.registerTool((_ctx: any) => createJobPlanSaveTool());
+    api.registerTool((_ctx: any) => createJobPlanGetTool());
+    api.registerTool((_ctx: any) => createRunCreateTool());
+    api.registerTool((ctx: any) => createRunStartTool(ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
+    api.registerTool((_ctx: any) => createRunCompleteTool());
     api.registerTool((ctx: any) => createTaskAddTool(ctx.agentId));
     api.registerTool((ctx: any) => createTaskClaimTool(ctx.agentId, ctx.sessionKey));
     api.registerTool((_ctx: any) => createTaskCompleteTool());
@@ -292,17 +311,74 @@ const teamOrchestration = {
         const job = matchedJob ?? coordinatorJobs[0];
         await ensureJobWorkspace(job);
 
+        // Keep the job's coordinator.sessionKey in sync with the actual session key
+        // (the gateway may canonicalise or derive a different key than what we generated)
+        if (sessionKey && job.team.coordinator.sessionKey !== sessionKey) {
+          job.team.coordinator.sessionKey = sessionKey;
+          job.updatedAt = new Date().toISOString();
+          await saveJob(job);
+        }
+
         const runs = await listRuns(job.id);
+        const planningSessionKey = `agent:${agentId}:subagent:job-${job.id}-plan`;
+        const isPlanningSession = sessionKey === planningSessionKey;
         const runPrefix = `agent:${agentId}:subagent:job-${job.id}-`;
-        const runIdFromSession = sessionKey.startsWith(runPrefix) ? sessionKey.slice(runPrefix.length) : undefined;
+        const runIdFromSession =
+          !isPlanningSession && sessionKey.startsWith(runPrefix) ? sessionKey.slice(runPrefix.length) : undefined;
         const runFromSession = runIdFromSession ? runs.find((r) => r.id === runIdFromSession) : undefined;
         const newestRun = job.runs
           .map((runId) => runs.find((r) => r.id === runId))
           .filter((r): r is Run => Boolean(r))
           .at(-1);
 
+        const event = _event as { messages?: unknown[] };
+        const isFirstTurn = !event.messages || event.messages.length === 0;
+
+        if (isPlanningSession) {
+          if (isFirstTurn) {
+            return { prependContext: buildJobPlanningPrompt(job) };
+          }
+
+          const plannedCount = runs.filter((run) => run.status === "planned").length;
+          const pendingCount = runs.filter((run) => run.status === "pending").length;
+          const activeCount = runs.filter((run) => run.status === "active").length;
+          const doneCount = runs.filter((run) => run.status === "done").length;
+          let planningLine = `[Job "${job.title}" planning mode | ${plannedCount} planned, ${pendingCount} pending, ${activeCount} active, ${doneCount} done runs | Job ID: ${job.id}]`;
+          if (job.planUpdatedAt) {
+            planningLine += `\n[Plan last updated: ${job.planUpdatedAt}. Use job_plan_get to review.]`;
+          }
+          return { prependContext: planningLine };
+        }
+
+        // If the session key matches the subagent pattern, the coordinator was spawned
+        // with the full job instructions already in the spawn message -- skip prepending.
+        const isSubagentSession = Boolean(runIdFromSession);
+
         if (runFromSession || newestRun) {
-          return { prependContext: buildJobSystemPrompt(job, runFromSession ?? newestRun!, "captain") };
+          // First turn: inject full job instructions unless this is a subagent session
+          // (where the spawn message already contains them).
+          // Subsequent turns: only inject a lightweight status line.
+          if (isFirstTurn && !isSubagentSession) {
+            return { prependContext: buildJobSystemPrompt(job, runFromSession ?? newestRun!, "captain") };
+          }
+          const tasks = await listTasks(job.id);
+          const pendingCount = tasks.filter((t) => t.status === "pending").length;
+          const inProgressCount = tasks.filter((t) => ["planning", "approved", "claimed"].includes(t.status)).length;
+          const doneCount = tasks.filter((t) => t.status === "done").length;
+          const failedCount = tasks.filter((t) => t.status === "failed").length;
+          const plannedRunCount = runs.filter((run) => run.status === "planned").length;
+          const pendingRunCount = runs.filter((run) => run.status === "pending").length;
+          const activeRunCount = runs.filter((run) => run.status === "active").length;
+          const doneRunCount = runs.filter((run) => run.status === "done").length;
+
+          let statusLine = `[Job "${job.title}" status: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done, ${failedCount} failed | Job ID: ${job.id}]`;
+          if (job.plan || runs.length > 1) {
+            statusLine += `\n[Runs: ${plannedRunCount} planned, ${pendingRunCount} pending, ${activeRunCount} active, ${doneRunCount} done]`;
+            if (job.planUpdatedAt) {
+              statusLine += `\n[Plan last updated: ${job.planUpdatedAt}. Use job_plan_get to review.]`;
+            }
+          }
+          return { prependContext: statusLine };
         }
 
         const tasks = await listTasks(job.id);
@@ -323,8 +399,14 @@ const teamOrchestration = {
               ["planning", "approved", "claimed"].includes(task.status),
           );
           if (!match) continue;
-          const { workspaces } = await ensureJobWorkspaceSelection(job);
-          return { prependContext: buildTaskWorkerContext(job, match, workspaces) };
+          // Only inject full task context on the first turn; subsequent turns already have it in history
+          const workerEvent = _event as { messages?: unknown[] };
+          const workerFirstTurn = !workerEvent.messages || workerEvent.messages.length === 0;
+          if (workerFirstTurn) {
+            const { workspaces } = await ensureJobWorkspaceSelection(job);
+            return { prependContext: buildTaskWorkerContext(job, match, workspaces) };
+          }
+          return { prependContext: `[Task: "${match.title}" (${match.status}) | Job: "${job.title}" | Job ID: ${job.id}]` };
         }
       }
 
@@ -390,6 +472,117 @@ const teamOrchestration = {
         .map((run) => ({ ...run, status: deriveRunStatus(run, tasks) }));
 
       respond(true, orderedRuns);
+    });
+
+    api.registerGatewayMethod("job.planGet", async ({ params, respond }: any) => {
+      const { jobId } = params as { jobId: string };
+      const job = await getJob(jobId);
+      if (!job) {
+        respond(false, { error: "not_found" });
+        return;
+      }
+
+      const runs = await listRuns(jobId);
+      const tasks = await listTasks(jobId);
+      const runSummaries = runs
+        .slice()
+        .sort((left, right) => (left.order ?? 0) - (right.order ?? 0))
+        .map((run) => {
+          const runTasks = tasks.filter((task) => task.runId === run.id);
+          return {
+            runId: run.id,
+            order: run.order,
+            status: deriveRunStatus(run, tasks),
+            instruction: run.instruction,
+            dependsOn: run.dependsOn,
+            plan: run.plan ?? null,
+            summary: run.summary ?? null,
+            taskCount: runTasks.length,
+            doneTasks: runTasks.filter((task) => task.status === "done").length,
+          };
+        });
+
+      respond(true, {
+        jobId: job.id,
+        plan: job.plan ?? null,
+        planUpdatedAt: job.planUpdatedAt ?? null,
+        runs: runSummaries,
+      });
+    });
+
+    api.registerGatewayMethod("job.planStart", async ({ params, respond }: any) => {
+      const { jobId } = params as { jobId: string };
+      const job = await getJob(jobId);
+      if (!job) {
+        respond(false, { error: "not_found" });
+        return;
+      }
+      await ensureJobWorkspace(job);
+
+      const prompt = buildJobPlanningPrompt(job);
+      const sessionKey = `agent:${job.team.coordinator.agentId}:subagent:job-${job.id}-plan`;
+      job.team.coordinator.sessionKey = sessionKey;
+      job.updatedAt = new Date().toISOString();
+      await saveJob(job);
+
+      respond(true, {
+        coordinatorAgentId: job.team.coordinator.agentId,
+        prompt,
+        sessionKey,
+        coordinationSessionKey: sessionKey,
+        mode: "planning",
+      });
+    });
+
+    api.registerGatewayMethod("job.runStart", async ({ params, respond }: any) => {
+      const { jobId, runId, strategy } = params as { jobId: string; runId: string; strategy?: string };
+      const job = await getJob(jobId);
+      if (!job) {
+        respond(false, { error: "not_found" });
+        return;
+      }
+      await ensureJobWorkspace(job);
+
+      const runs = await listRuns(jobId);
+      const run = runs.find((candidate) => candidate.id === runId);
+      if (!run) {
+        respond(false, { error: "not_found", message: `Run ${runId} not found.` });
+        return;
+      }
+
+      if (run.status === "done" || run.status === "failed") {
+        respond(false, { error: "invalid_status", message: `Run ${runId} is ${run.status}.` });
+        return;
+      }
+
+      const runsById = new Map<string, Run>(runs.map((candidate) => [candidate.id, candidate]));
+      const unresolvedDeps = run.dependsOn.filter((depId) => runsById.get(depId)?.status !== "done");
+      if (unresolvedDeps.length > 0) {
+        respond(false, {
+          error: "dependencies_blocked",
+          message: "Run dependencies are not completed.",
+          waitingOn: unresolvedDeps,
+        });
+        return;
+      }
+
+      run.status = "active";
+      const sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
+      run.coordinatorSessionKey = sessionKey;
+      await saveRuns(jobId, runs);
+
+      job.team.coordinator.sessionKey = sessionKey;
+      job.updatedAt = new Date().toISOString();
+      await saveJob(job);
+
+      const prompt = buildJobSystemPrompt(job, run, strategy ?? "captain");
+      respond(true, {
+        coordinatorAgentId: job.team.coordinator.agentId,
+        prompt,
+        sessionKey,
+        coordinationSessionKey: sessionKey,
+        runId: run.id,
+      });
     });
 
     api.registerGatewayMethod("job.workspace.list", async ({ params, respond }: any) => {
@@ -727,6 +920,13 @@ const teamOrchestration = {
         respond(false, { error: "not_found" });
         return;
       }
+      if (job.team.config?.requirePlanning && !job.plan) {
+        respond(false, {
+          error: "planning_required",
+          message: "This job requires planning before execution. Use job.planStart or job_plan first.",
+        });
+        return;
+      }
       await ensureJobWorkspace(job);
 
       const runs = await listRuns(jobId);
@@ -741,6 +941,10 @@ const teamOrchestration = {
       let run: Run;
       if (recent) {
         run = recent;
+        if (run.status === "planned" || run.status === "pending") {
+          run.status = "active";
+          await saveRuns(jobId, runs);
+        }
       } else {
         run = {
           id: randomUUID(),
@@ -749,6 +953,11 @@ const teamOrchestration = {
           createdAt: new Date().toISOString(),
           status: "active",
           tasks: [],
+          dependsOn: [],
+          plan: undefined,
+          summary: undefined,
+          order: runs.length,
+          coordinatorSessionKey: undefined,
         };
         runs.push(run);
         await saveRuns(jobId, runs);
@@ -758,6 +967,8 @@ const teamOrchestration = {
       const prompt = buildJobSystemPrompt(job, run, strategy ?? "captain");
 
       const sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
+      run.coordinatorSessionKey = sessionKey;
+      await saveRuns(jobId, runs);
       job.team.coordinator.sessionKey = sessionKey;
       job.updatedAt = new Date().toISOString();
       await saveJob(job);

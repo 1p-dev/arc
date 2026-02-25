@@ -82,12 +82,21 @@ export function createTaskAddTool(agentId?: string) {
           createdAt: now,
           status: "active",
           tasks: [],
+          dependsOn: [],
+          plan: undefined,
+          summary: undefined,
+          order: runs.length,
+          coordinatorSessionKey: undefined,
         };
         runs.push(run);
         job.runs.push(run.id);
         job.updatedAt = now;
         await saveRuns(input.jobId, runs);
         await saveJob(job);
+      }
+
+      if (run.status === "planned" || run.status === "pending") {
+        run.status = "active";
       }
 
       const task: Task = {
