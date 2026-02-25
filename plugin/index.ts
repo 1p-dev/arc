@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import * as path from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { emptyPluginConfigSchema } from "openclaw/plugin-sdk";
 import { createOrchestrationService } from "./src/orchestrator.js";
@@ -38,7 +39,7 @@ import { createTeammateBroadcastTool } from "./src/tools/teammate-broadcast.js";
 import { createTeammateInboxTool } from "./src/tools/teammate-inbox.js";
 import { createTeammateMessageTool } from "./src/tools/teammate-message.js";
 import { jobsHttpHandler } from "./src/http-handler.js";
-import type { Run, Task } from "./src/types.js";
+import type { Job, Run, Task, WorkspaceRef } from "./src/types.js";
 import {
   listWorkspaceDirectory,
   initLocalWorkspace,
@@ -73,6 +74,8 @@ function workspaceErrorMessage(error: unknown): string {
       return "Target file already exists.";
     case "invalid_workspace_config":
       return "Workspace configuration is invalid for this job.";
+    case "invalid_workspace_selector":
+      return "Invalid workspace selector. Provide a valid workspaceIndex or workspaceLabel.";
     default:
       if (error.message.startsWith("unsupported_workspace_provider:")) {
         return `Unsupported workspace provider: ${error.message.split(":")[1] ?? "unknown"}`;
@@ -82,30 +85,153 @@ function workspaceErrorMessage(error: unknown): string {
 }
 
 async function ensureJobWorkspace(job: any): Promise<{ provider: string; uri: string; mountPath?: string }> {
-  let workspace = job.workspace as { provider?: string; uri?: string; mountPath?: string } | undefined;
-  let changed = false;
+  return ensureJobWorkspaceSelection(job).then((result) => result.workspace);
+}
 
-  if (!workspace || typeof workspace !== "object") {
-    workspace = await initLocalWorkspace(job.id);
-    changed = true;
-  } else if (workspace.provider === "local") {
-    const uri = typeof workspace.uri === "string" && workspace.uri.trim().length > 0 ? workspace.uri : undefined;
-    const ensured = await initLocalWorkspace(job.id, uri);
-    workspace = { ...workspace, ...ensured };
-    if (!uri) changed = true;
-  } else {
-    if (typeof workspace.provider !== "string" || typeof workspace.uri !== "string" || workspace.uri.trim().length === 0) {
-      throw new Error("invalid_workspace_config");
+function isActiveJob(job: Job): boolean {
+  return job.status !== "completed" && job.status !== "archived";
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function makeCoordinationSessionKey(coordinatorId: string, jobId: string, runId: string): string {
+  return `agent:${coordinatorId}:subagent:job-${jobId}-${runId}`;
+}
+
+function buildLightweightSummary(relevantJobs: Array<{ job: Job; tasks: Task[] }>): string | undefined {
+  if (relevantJobs.length === 0) return undefined;
+
+  const lines: string[] = ["## Active Jobs", ""];
+  lines.push(`You have ${relevantJobs.length} active job${relevantJobs.length === 1 ? "" : "s"}. Use \`job_list\` and \`job_status\` for details, or \`job_run\` to start a run.`);
+
+  for (const { job, tasks } of relevantJobs) {
+    const pendingCount = tasks.filter((task) => task.status === "pending").length;
+    const inProgressCount = tasks.filter((task) => ["planning", "approved", "claimed"].includes(task.status)).length;
+    lines.push(`- "${job.title}" (${pendingCount} pending, ${inProgressCount} in progress)`);
+  }
+
+  return lines.join("\n");
+}
+
+function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs: WorkspaceRef[]): string {
+  const indexes = task.workspaceIndexes?.length ? task.workspaceIndexes : [0];
+  const workspaceLines = indexes
+    .map((index) => workspaceRefs[index])
+    .filter((workspace): workspace is WorkspaceRef => Boolean(workspace))
+    .map((workspace, idx) => {
+      const realIndex = indexes[idx] ?? 0;
+      const label = workspace.label?.trim() ? ` (${workspace.label.trim()})` : "";
+      return `- [${realIndex}] ${workspace.provider}:${workspace.uri}${label}${workspace.mountPath ? ` [mount: ${workspace.mountPath}]` : ""}`;
+    });
+
+  return [
+    "## Task Assignment",
+    "",
+    `Job: ${job.title} (${job.id})`,
+    `Task: ${task.title} (${task.id})`,
+    `Run: ${task.runId}`,
+    "",
+    task.description ? `Task details: ${task.description}` : "Task details: (none provided)",
+    "",
+    "Task workspaces:",
+    ...(workspaceLines.length > 0 ? workspaceLines : ["- [0] primary workspace"]),
+    "",
+    "TASK COMPLETION OBLIGATION: You MUST call `task_complete(taskId, jobId, result)` when finished, or `task_fail(taskId, jobId, reason)` if blocked.",
+  ].join("\n");
+}
+
+function buildCoordinatorContext(job: Job, tasks: Task[], agentId: string): string {
+  const myTasks = tasks.filter((task) => task.assignedTo === agentId);
+  const pendingCount = tasks.filter((task) => task.status === "pending").length;
+  const inProgressCount = tasks.filter((task) => ["planning", "approved", "claimed"].includes(task.status)).length;
+  const doneCount = tasks.filter((task) => task.status === "done").length;
+  const role = job.team.members.find((member) => member.agentId === agentId)?.role ?? "member";
+
+  const lines: string[] = [
+    "## Job System",
+    "",
+    "You are in a job coordination session. Use the delegation workflow and keep work moving until completion.",
+    "",
+    `### Job: ${job.title} (ID: ${job.id})`,
+    `Role: coordinator (${job.team.coordinator.role || role})`,
+    `Tasks: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done`,
+    "",
+    "As coordinator, use the delegation workflow: task_claim -> sessions_spawn (include taskId+jobId+runId and task_complete/task_fail instruction) -> task_link_session. After each announcement, call job_status and proceed to the next task. Do NOT stop until all tasks are done. Use task_retry to re-queue failed tasks.",
+    "To report issues needing human attention, use teammate_message with toAgentId: \"operator\".",
+  ];
+
+  if (myTasks.length > 0) {
+    lines.push("");
+    lines.push("Current assigned tasks:");
+    for (const task of myTasks) {
+      lines.push(`- [${task.status}] ${task.title} (ID: ${task.id}, Run: ${task.runId})`);
     }
   }
 
+  lines.push("");
+  lines.push("Available job tools: job_create, job_list, job_status, job_run, task_add, task_claim, task_complete, task_fail, task_retry, task_log, task_attach, task_link_session, teammate_message, teammate_broadcast, teammate_inbox, task_submit_plan, task_approve_plan, task_reject_plan");
+
+  return lines.join("\n");
+}
+
+async function ensureJobWorkspaceSelection(
+  job: Job,
+  selector?: { workspaceIndex?: number; workspaceLabel?: string },
+): Promise<{ workspace: WorkspaceRef; workspaceIndex: number; workspaces: WorkspaceRef[] }> {
+  let workspaces = Array.isArray(job.workspaces) ? [...job.workspaces] : [];
+  let changed = false;
+
+  if (workspaces.length === 0) {
+    workspaces = [await initLocalWorkspace(job.id)];
+    changed = true;
+  }
+
+  const ensured: WorkspaceRef[] = [];
+  const primaryLocal = workspaces.find((workspace) => workspace.provider === "local" && workspace.uri.trim().length > 0);
+
+  for (let index = 0; index < workspaces.length; index += 1) {
+    const workspace = workspaces[index];
+    if (!workspace || typeof workspace.provider !== "string" || typeof workspace.uri !== "string") {
+      throw new Error("invalid_workspace_config");
+    }
+
+    if (workspace.provider === "local") {
+      const hasUri = workspace.uri.trim().length > 0;
+      const defaultUri = primaryLocal?.uri ? path.join(primaryLocal.uri, `workspace-${index + 1}`) : undefined;
+      const localWorkspace = await initLocalWorkspace(
+        hasUri ? job.id : `${job.id}-${index + 1}`,
+        hasUri ? workspace.uri : index === 0 ? undefined : defaultUri,
+      );
+      ensured.push({ ...localWorkspace, mountPath: workspace.mountPath, label: workspace.label });
+      if (!hasUri) changed = true;
+    } else {
+      if (workspace.uri.trim().length === 0) throw new Error("invalid_workspace_config");
+      ensured.push(workspace);
+    }
+  }
+
+  let resolvedIndex = typeof selector?.workspaceIndex === "number" ? selector.workspaceIndex : 0;
+  if (selector?.workspaceLabel) {
+    const byLabel = ensured.findIndex(
+      (workspace) => workspace.label?.toLowerCase() === selector.workspaceLabel?.toLowerCase(),
+    );
+    if (byLabel < 0) throw new Error("invalid_workspace_selector");
+    resolvedIndex = byLabel;
+  }
+
+  if (!Number.isInteger(resolvedIndex) || resolvedIndex < 0 || resolvedIndex >= ensured.length) {
+    throw new Error("invalid_workspace_selector");
+  }
+
   if (changed) {
-    job.workspace = workspace;
+    job.workspaces = ensured;
     job.updatedAt = new Date().toISOString();
     await saveJob(job);
   }
 
-  return workspace as { provider: string; uri: string; mountPath?: string };
+  return { workspace: ensured[resolvedIndex], workspaceIndex: resolvedIndex, workspaces: ensured };
 }
 
 const teamOrchestration = {
@@ -144,10 +270,11 @@ const teamOrchestration = {
     api.registerHttpHandler(jobsHttpHandler);
 
     api.on("before_prompt_build", async (_event: any, ctx: any) => {
-      const jobs = await listJobs();
+      const agentId = ctx.agentId ?? "unknown";
+      const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
+      const jobs = (await listJobs()).filter(isActiveJob);
       if (jobs.length === 0) return;
 
-      const agentId = ctx.agentId ?? "unknown";
       const relevantJobs = jobs.filter(
         (job) =>
           job.team.coordinator.agentId === agentId ||
@@ -155,55 +282,55 @@ const teamOrchestration = {
       );
       if (relevantJobs.length === 0) return;
 
-      const sections: string[] = [
-        "## Job System",
-        "",
-        "You are part of a job coordination system. Use the job tools to collaborate.",
-        "",
-        "CRITICAL -- SYSTEM ERRORS: If you encounter a system-level error (pairing failure, connection error, configuration problem, missing tools, authentication issue, or infrastructure problem) that you cannot fix yourself, call `task_fail` immediately with a clear description and STOP. Do not retry blindly. Only attempt recovery if you have a concrete fix.",
-        "",
-      ];
+      const jobsWithTasks = await Promise.all(
+        relevantJobs.map(async (job) => ({ job, tasks: await listTasks(job.id) })),
+      );
 
-      for (const job of relevantJobs) {
-        const tasks = await listTasks(job.id);
-        const myTasks = tasks.filter((task) => task.assignedTo === agentId);
-        const pendingCount = tasks.filter((task) => task.status === "pending").length;
-        const inProgressCount = tasks.filter((task) => ["planning", "approved", "claimed"].includes(task.status)).length;
-        const doneCount = tasks.filter((task) => task.status === "done").length;
-        const isCoordinator = job.team.coordinator.agentId === agentId;
+      const coordinatorSession = jobsWithTasks.find(({ job }) => {
+        if (job.team.coordinator.agentId !== agentId || !sessionKey) return false;
+        if (job.team.coordinator.sessionKey && job.team.coordinator.sessionKey === sessionKey) return true;
+        const pattern = new RegExp(`^agent:${escapeRegex(agentId)}:subagent:job-${escapeRegex(job.id)}-`);
+        return pattern.test(sessionKey);
+      });
 
-        sections.push(`### Job: ${job.title} (ID: ${job.id})`);
-        sections.push(`Role: ${isCoordinator ? `coordinator (${job.team.coordinator.role})` : job.team.members.find((member) => member.agentId === agentId)?.role ?? "member"}`);
-        sections.push(`Tasks: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done`);
+      if (coordinatorSession) {
+        const { job, tasks } = coordinatorSession;
+        await ensureJobWorkspace(job);
 
-        if (myTasks.length > 0) {
-          sections.push("");
-          sections.push("Your assigned tasks:");
-          for (const task of myTasks) {
-            sections.push(`- [${task.status}] ${task.title} (ID: ${task.id}, Run: ${task.runId})`);
-          }
+        const runPrefix = `agent:${job.team.coordinator.agentId}:subagent:job-${job.id}-`;
+        const runIdFromSession = sessionKey.startsWith(runPrefix) ? sessionKey.slice(runPrefix.length) : undefined;
+        const runs = await listRuns(job.id);
+        const runFromSession = runIdFromSession ? runs.find((candidate) => candidate.id === runIdFromSession) : undefined;
+        const newestRun = job.runs
+          .map((runId) => runs.find((candidate) => candidate.id === runId))
+          .filter((run): run is Run => Boolean(run))
+          .at(-1);
+
+        if (runFromSession || newestRun) {
+          const prompt = buildJobSystemPrompt(job, runFromSession ?? newestRun!, "captain");
+          return { prependContext: prompt };
         }
 
-        if (isCoordinator) {
-          sections.push("");
-          const isDedicatedJobSession = ctx.sessionKey && /^agent:[^:]+:subagent:job-/.test(ctx.sessionKey);
-          if (isDedicatedJobSession) {
-            sections.push("As coordinator, use the delegation workflow: task_claim -> sessions_spawn (include taskId+jobId+runId and task_complete/task_fail instruction) -> task_link_session. After each announcement, call job_status and proceed to the next task. Do NOT stop until all tasks are done. Use task_retry to re-queue failed tasks.");
-          } else {
-            sections.push("IMPORTANT: You are in the main chat thread. Do NOT claim or work on tasks directly here. Instead, use `job_run` to get the coordinator prompt, then call `sessions_spawn` targeting the coordinator agent with that prompt. This runs the job in a dedicated background session with orchestration coverage.");
-          }
-          sections.push("To report issues needing human attention, use teammate_message with toAgentId: \"operator\".");
-        } else {
-          sections.push("");
-          sections.push("TASK COMPLETION OBLIGATION: When you are given a task with taskId and jobId, you MUST call `task_complete(taskId, jobId, result)` when finished, or `task_fail(taskId, jobId, reason)` if you cannot complete it.");
-        }
-
-        sections.push("");
+        return { prependContext: buildCoordinatorContext(job, tasks, agentId) };
       }
 
-      sections.push("Available job tools: job_create, job_list, job_status, job_run, task_add, task_claim, task_complete, task_fail, task_retry, task_log, task_attach, task_link_session, teammate_message, teammate_broadcast, teammate_inbox, task_submit_plan, task_approve_plan, task_reject_plan");
+      if (sessionKey) {
+        for (const { job, tasks } of jobsWithTasks) {
+          const match = tasks.find(
+            (task) =>
+              task.assignedTo === agentId &&
+              task.sessionKey === sessionKey &&
+              ["planning", "approved", "claimed"].includes(task.status),
+          );
+          if (!match) continue;
+          const { workspaces } = await ensureJobWorkspaceSelection(job);
+          return { prependContext: buildTaskWorkerContext(job, match, workspaces) };
+        }
+      }
 
-      return { prependContext: sections.join("\n") };
+      const summary = buildLightweightSummary(jobsWithTasks);
+      if (!summary) return;
+      return { prependContext: summary };
     });
 
     // --- Gateway methods ---
@@ -258,10 +385,12 @@ const teamOrchestration = {
     });
 
     api.registerGatewayMethod("job.workspace.list", async ({ params, respond }: any) => {
-      const { jobId, path, includeHidden } = params as {
+      const { jobId, path, includeHidden, workspaceIndex, workspaceLabel } = params as {
         jobId: string;
         path?: string;
         includeHidden?: boolean;
+        workspaceIndex?: number;
+        workspaceLabel?: string;
       };
 
       const job = await getJob(jobId);
@@ -271,7 +400,7 @@ const teamOrchestration = {
       }
 
       try {
-        const workspace = await ensureJobWorkspace(job);
+        const { workspace } = await ensureJobWorkspaceSelection(job, { workspaceIndex, workspaceLabel });
         const result = await listWorkspaceDirectory(workspace, path, includeHidden === true);
         respond(true, result);
       } catch (error) {
@@ -280,11 +409,13 @@ const teamOrchestration = {
     });
 
     api.registerGatewayMethod("job.workspace.search", async ({ params, respond }: any) => {
-      const { jobId, query, path, limit } = params as {
+      const { jobId, query, path, limit, workspaceIndex, workspaceLabel } = params as {
         jobId: string;
         query: string;
         path?: string;
         limit?: number;
+        workspaceIndex?: number;
+        workspaceLabel?: string;
       };
 
       const job = await getJob(jobId);
@@ -294,7 +425,7 @@ const teamOrchestration = {
       }
 
       try {
-        const workspace = await ensureJobWorkspace(job);
+        const { workspace } = await ensureJobWorkspaceSelection(job, { workspaceIndex, workspaceLabel });
         const result = await searchWorkspace(workspace, query, path, limit ?? 100);
         respond(true, result);
       } catch (error) {
@@ -303,29 +434,11 @@ const teamOrchestration = {
     });
 
     api.registerGatewayMethod("job.workspace.download", async ({ params, respond }: any) => {
-      const { jobId, path } = params as { jobId: string; path: string };
-
-      const job = await getJob(jobId);
-      if (!job) {
-        respond(false, { error: "not_found", message: `Job ${jobId} not found.` });
-        return;
-      }
-
-      try {
-        const workspace = await ensureJobWorkspace(job);
-        const result = await readWorkspaceFileForDownload(workspace, path);
-        respond(true, result);
-      } catch (error) {
-        respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
-      }
-    });
-
-    api.registerGatewayMethod("job.workspace.upload", async ({ params, respond }: any) => {
-      const { jobId, path, contentBase64, overwrite } = params as {
+      const { jobId, path, workspaceIndex, workspaceLabel } = params as {
         jobId: string;
         path: string;
-        contentBase64: string;
-        overwrite?: boolean;
+        workspaceIndex?: number;
+        workspaceLabel?: string;
       };
 
       const job = await getJob(jobId);
@@ -335,7 +448,32 @@ const teamOrchestration = {
       }
 
       try {
-        const workspace = await ensureJobWorkspace(job);
+        const { workspace } = await ensureJobWorkspaceSelection(job, { workspaceIndex, workspaceLabel });
+        const result = await readWorkspaceFileForDownload(workspace, path);
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+      }
+    });
+
+    api.registerGatewayMethod("job.workspace.upload", async ({ params, respond }: any) => {
+      const { jobId, path, contentBase64, overwrite, workspaceIndex, workspaceLabel } = params as {
+        jobId: string;
+        path: string;
+        contentBase64: string;
+        overwrite?: boolean;
+        workspaceIndex?: number;
+        workspaceLabel?: string;
+      };
+
+      const job = await getJob(jobId);
+      if (!job) {
+        respond(false, { error: "not_found", message: `Job ${jobId} not found.` });
+        return;
+      }
+
+      try {
+        const { workspace } = await ensureJobWorkspaceSelection(job, { workspaceIndex, workspaceLabel });
         const result = await writeWorkspaceFileFromBase64(
           workspace,
           path,
@@ -508,7 +646,7 @@ const teamOrchestration = {
 
       let sessionKey: string | undefined;
       if (job) {
-        sessionKey = `agent:${job.team.coordinator.agentId}:subagent:job-${jobId}-${randomUUID()}`;
+        sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, task.runId);
         job.team.coordinator.sessionKey = sessionKey;
         job.updatedAt = new Date().toISOString();
         await saveJob(job);
@@ -611,7 +749,7 @@ const teamOrchestration = {
 
       const prompt = buildJobSystemPrompt(job, run, strategy ?? "captain");
 
-      const sessionKey = `agent:${job.team.coordinator.agentId}:subagent:job-${jobId}-${randomUUID()}`;
+      const sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
       job.team.coordinator.sessionKey = sessionKey;
       job.updatedAt = new Date().toISOString();
       await saveJob(job);
@@ -620,6 +758,7 @@ const teamOrchestration = {
         coordinatorAgentId: job.team.coordinator.agentId,
         prompt,
         sessionKey,
+        coordinationSessionKey: sessionKey,
         runId: run.id,
       });
     });
@@ -644,7 +783,8 @@ const teamOrchestration = {
         const pendingTasks = tasks.filter((task) => ["pending", "approved"].includes(task.status));
         const resumePrompt = buildJobResumePrompt(job, pendingTasks);
 
-        const sessionKey = `agent:${job.team.coordinator.agentId}:subagent:job-${job.id}-${randomUUID()}`;
+        const runIdForResume = pendingTasks[0]?.runId ?? `resume-${randomUUID()}`;
+        const sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, job.id, runIdForResume);
         job.team.coordinator.sessionKey = sessionKey;
 
         job.orchestrator = {

@@ -71,6 +71,10 @@ export function createJobRunTool(maxSpawnDepth?: number) {
       }
 
       const prompt = buildJobSystemPrompt(job, run, strategy);
+      const sessionKey = `agent:${job.team.coordinator.agentId}:subagent:job-${jobId}-${run.id}`;
+      job.team.coordinator.sessionKey = sessionKey;
+      job.updatedAt = new Date().toISOString();
+      await saveJob(job);
 
       return {
         content: [{
@@ -78,6 +82,7 @@ export function createJobRunTool(maxSpawnDepth?: number) {
           text: JSON.stringify({
             coordinatorAgentId: job.team.coordinator.agentId,
             runId: run.id,
+            coordinationSessionKey: sessionKey,
             suggestedTask: prompt,
             hint: "Pass suggestedTask as the task parameter to sessions_spawn targeting coordinatorAgentId.",
           }, null, 2),

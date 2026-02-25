@@ -21,6 +21,7 @@ export function createTaskAddTool(agentId?: string) {
         title: string;
         description: string;
         dependsOn?: string[];
+        workspaceIndexes?: number[];
       };
 
       const job = await getJob(input.jobId);
@@ -37,6 +38,17 @@ export function createTaskAddTool(agentId?: string) {
         if (missing.length) {
           return {
             content: [{ type: "text", text: JSON.stringify({ error: "invalid_dependency", message: `Unknown task IDs in dependsOn: ${missing.join(", ")}` }) }],
+          };
+        }
+      }
+
+      if (input.workspaceIndexes?.length) {
+        const invalid = input.workspaceIndexes.filter(
+          (index) => !Number.isInteger(index) || index < 0 || index >= job.workspaces.length,
+        );
+        if (invalid.length) {
+          return {
+            content: [{ type: "text", text: JSON.stringify({ error: "invalid_workspace_index", message: `Invalid workspace index values: ${invalid.join(", ")}` }) }],
           };
         }
       }
@@ -88,6 +100,7 @@ export function createTaskAddTool(agentId?: string) {
         dependsOn: input.dependsOn ?? [],
         createdBy: agentId ?? "unknown",
         createdAt: new Date().toISOString(),
+        workspaceIndexes: input.workspaceIndexes?.length ? input.workspaceIndexes : [0],
       };
 
       tasks.push(task);

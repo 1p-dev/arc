@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import * as path from "path";
 import { JobCreateInput } from "../tool-schemas.js";
 import { listJobs, saveJob } from "../registry.js";
 import { initLocalWorkspace } from "../workspace.js";
@@ -17,7 +18,7 @@ export function createJobCreateTool() {
         coordinator: { agentId: string; role: string; mode?: string };
         members: Array<{ agentId: string; role: string; capabilities?: string[] }>;
         config?: { planApproval?: boolean; maxSpawnDepth?: number; maxPingPongTurns?: number };
-        workspace?: WorkspaceRef;
+        workspaces?: WorkspaceRef[];
       };
 
       const existing = await listJobs();
@@ -29,11 +30,29 @@ export function createJobCreateTool() {
 
       const id = randomUUID();
       const now = new Date().toISOString();
-      const workspace = input.workspace
-        ? input.workspace.provider === "local"
-          ? await initLocalWorkspace(id, input.workspace.uri)
-          : input.workspace
-        : await initLocalWorkspace(id);
+      const requested = input.workspaces?.length ? input.workspaces : [{ provider: "local", uri: "" } as WorkspaceRef];
+      const primary = requested[0];
+      const primaryWorkspace =
+        primary.provider === "local"
+          ? await initLocalWorkspace(id, primary.uri || undefined)
+          : primary;
+      const baseLocalUri = primaryWorkspace.provider === "local" ? primaryWorkspace.uri : undefined;
+
+      const workspaces: WorkspaceRef[] = [];
+      for (let index = 0; index < requested.length; index += 1) {
+        const item = requested[index];
+        if (item.provider === "local") {
+          const explicitUri = typeof item.uri === "string" && item.uri.trim().length > 0;
+          const autoUri = baseLocalUri ? path.join(baseLocalUri, `workspace-${index + 1}`) : undefined;
+          const localJobId = explicitUri || autoUri ? id : `${id}-${index + 1}`;
+          const ensured = await initLocalWorkspace(localJobId, explicitUri ? item.uri : index === 0 ? primaryWorkspace.uri : autoUri);
+          workspaces.push({ ...ensured, mountPath: item.mountPath, label: item.label });
+        } else {
+          workspaces.push(item);
+        }
+      }
+
+      const coordinationSessionKey = `agent:${input.coordinator.agentId}:subagent:job-${id}-init`;
 
       const job: Job = {
         id,
@@ -42,12 +61,13 @@ export function createJobCreateTool() {
         status: "active",
         createdAt: now,
         updatedAt: now,
-        workspace,
+        workspaces,
         team: {
           coordinator: {
             agentId: input.coordinator.agentId,
             role: input.coordinator.role,
             mode: input.coordinator.mode === "delegate" ? "delegate" : "normal",
+            sessionKey: coordinationSessionKey,
           },
           members: input.members,
           config: {
@@ -62,7 +82,7 @@ export function createJobCreateTool() {
       await saveJob(job);
 
       return {
-        content: [{ type: "text", text: JSON.stringify(job, null, 2) }],
+        content: [{ type: "text", text: JSON.stringify({ ...job, coordinationSessionKey }, null, 2) }],
       };
     },
   };

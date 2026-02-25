@@ -1,11 +1,11 @@
-import type { Job, Task, Run } from "./types.js";
+import type { Job, Run, Task, WorkspaceRef } from "./types.js";
 
 function strategyInstructions(strategy: string): string {
   switch (strategy) {
     case "parallel":
       return [
         "Spawn agents simultaneously for tasks that have no unresolved dependencies.",
-        "For each task: task_claim, sessions_spawn (include taskId+jobId and task_complete/task_fail instruction), task_link_session.",
+        "For each task: task_claim, sessions_spawn (include taskId+jobId+runId and task_complete/task_fail instruction), task_link_session.",
         "As announcements arrive, verify completion via job_status and dispatch newly unblocked tasks.",
         "Dependent tasks become claimable once their blockers are done.",
         "Use teammate_broadcast to share context all agents need.",
@@ -14,7 +14,7 @@ function strategyInstructions(strategy: string): string {
     case "pipeline":
       return [
         "Tasks run sequentially, each depending on the previous one.",
-        "Claim and spawn one task at a time (include taskId+jobId and task_complete/task_fail instruction in spawn prompt).",
+        "Claim and spawn one task at a time (include taskId+jobId+runId and task_complete/task_fail instruction in spawn prompt).",
         "When the announcement arrives, verify completion via job_status, then claim and spawn the next task.",
       ].join("\n");
 
@@ -30,15 +30,39 @@ function strategyInstructions(strategy: string): string {
   }
 }
 
+function formatWorkspaceLine(workspace: WorkspaceRef, index: number): string {
+  const label = workspace.label?.trim() ? ` (${workspace.label.trim()})` : "";
+  return `- [${index}] ${workspace.provider}:${workspace.uri}${label}${workspace.mountPath ? ` [mount: ${workspace.mountPath}]` : ""}`;
+}
+
+function formatWorkspaceList(workspaces: WorkspaceRef[]): string {
+  return workspaces.map((workspace, index) => formatWorkspaceLine(workspace, index)).join("\n");
+}
+
+function formatTaskWorkspaceRefs(task: Task, workspaces: WorkspaceRef[]): string {
+  const indexes = task.workspaceIndexes?.length ? task.workspaceIndexes : [0];
+  const lines = indexes
+    .map((index) => {
+      const workspace = workspaces[index];
+      if (!workspace) return `- [${index}] (invalid workspace index)`;
+      return formatWorkspaceLine(workspace, index);
+    })
+    .join("\n");
+  return lines || "- [0] primary workspace";
+}
+
 export function buildJobSystemPrompt(job: Job, run: Run, strategy: string): string {
   const memberList = job.team.members
-    .map((m) => `- ${m.agentId} (${m.role})${m.capabilities?.length ? ": " + m.capabilities.join(", ") : ""}`)
+    .map((m) => `- ${m.agentId} (${m.role})${m.capabilities?.length ? `: ${m.capabilities.join(", ")}` : ""}`)
     .join("\n");
 
   const delegateNote =
     job.team.coordinator.mode === "delegate"
       ? "\nYour role is pure coordination -- do not do the work yourself. You manage task state and delegate actual work via sessions_spawn.\nSee the Delegate Mode section below for full details."
       : "";
+
+  const workspaceLines = formatWorkspaceList(job.workspaces);
+  const primaryWorkspacePath = job.workspaces[0]?.uri ?? "(no workspace configured)";
 
   return `You are coordinating job: "${job.title}" to accomplish the following task:
 
@@ -52,14 +76,12 @@ Instruction: ${run.instruction}
 When creating tasks, use this run ID: ${run.id}
 All tasks in this run should contribute to the instruction above.
 
-## Workspace
+## Workspaces
 
-Provider: ${job.workspace.provider}
-Path: ${job.workspace.uri}
-${job.workspace.mountPath ? `Mount path: ${job.workspace.mountPath}` : ""}
+${workspaceLines}
 
-All files produced by this job should be placed in this workspace directory.
-Tell agents to write output files here.
+Index 0 is the primary workspace.
+When adding tasks, set \`workspaceIndexes\` to indicate which workspace(s) each task should use.
 
 ## Internal Team
 
@@ -72,7 +94,7 @@ ${memberList}
 
 For each task you delegate:
 1. Call \`task_claim\` with the task ID and job ID -- this marks it as in-progress
-2. Call \`sessions_spawn\` targeting the agent. IMPORTANT: In the task description, always include the taskId and jobId, include runId (${run.id}), workspace path (${job.workspace.uri}), and add this instruction:
+2. Call \`sessions_spawn\` targeting the agent. Include taskId, jobId, runId (${run.id}), and task workspace indexes. If task workspace indexes are not specified, use workspace index 0 (${primaryWorkspacePath}). Add this instruction:
    "When finished, call task_complete(taskId, jobId, result). If you cannot complete the task, call task_fail(taskId, jobId, reason). This is mandatory -- do not end without calling one of these."
 3. Note the \`childSessionKey\` from the spawn response
 4. Call \`task_link_session\` with the task ID and the childSessionKey
@@ -85,7 +107,7 @@ For each task you delegate:
 SYSTEM ERRORS: If an agent announcement reports a system error (pairing failure, connection problem, missing tools, configuration issue, or infrastructure problem), call \`task_fail\` immediately with the full error details. Do not re-spawn the agent for the same task unless you have a concrete fix for the underlying issue. These errors typically require operator intervention.
 
 Other useful tools:
-- \`task_add\` to create tasks (with dependencies where needed)
+- \`task_add\` to create tasks (with dependencies and \`workspaceIndexes\` where needed)
 - \`job_status\` to check overall progress
 - \`teammate_broadcast\` to send context all agents need
 - \`teammate_message\` for private messages to one agent
@@ -147,8 +169,9 @@ Job ID: ${job.id}`;
 
 export function buildJobResumePrompt(job: Job, pendingTasks: Task[]): string {
   const memberList = job.team.members
-    .map((m) => `- ${m.agentId} (${m.role})${m.capabilities?.length ? ": " + m.capabilities.join(", ") : ""}`)
+    .map((m) => `- ${m.agentId} (${m.role})${m.capabilities?.length ? `: ${m.capabilities.join(", ")}` : ""}`)
     .join("\n");
+  const workspaceLines = formatWorkspaceList(job.workspaces);
 
   const taskLines = pendingTasks
     .map((t) => {
@@ -156,17 +179,17 @@ export function buildJobResumePrompt(job: Job, pendingTasks: Task[]): string {
       if (t.description) parts.push(`  Description: ${t.description}`);
       if (t.plan) parts.push(`  Approved plan: ${t.plan.slice(0, 200)}${t.plan.length > 200 ? "..." : ""}`);
       if (t.dependsOn.length > 0) parts.push(`  Depends on: ${t.dependsOn.join(", ")}`);
+      parts.push("  Workspaces:");
+      parts.push(formatTaskWorkspaceRefs(t, job.workspaces).split("\n").map((line) => `  ${line}`).join("\n"));
       return parts.join("\n");
     })
     .join("\n");
 
   return `You are resuming coordination of job: "${job.title}". Tasks were escalated or retried and need to be picked up.
 
-## Workspace
+## Workspaces
 
-Provider: ${job.workspace.provider}
-Path: ${job.workspace.uri}
-${job.workspace.mountPath ? `Mount path: ${job.workspace.mountPath}` : ""}
+${workspaceLines}
 
 ## Internal Team
 
@@ -185,7 +208,7 @@ Check \`job_status\` first to see the full picture before acting.
 
 For each pending/approved task above, follow the delegation workflow:
 1. Call \`task_claim\` with the task ID and job ID
-2. Call \`sessions_spawn\` targeting the appropriate agent. In the task description, always include the taskId and jobId, include runId and workspace path (${job.workspace.uri}), and add:
+2. Call \`sessions_spawn\` targeting the appropriate agent. Include taskId, jobId, runId, and task workspace indexes. Add:
    "When finished, call task_complete(taskId, jobId, result). If you cannot complete the task, call task_fail(taskId, jobId, reason). This is mandatory."
 3. Note the \`childSessionKey\` from the spawn response
 4. Call \`task_link_session\` with the task ID and the childSessionKey

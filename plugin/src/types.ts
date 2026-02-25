@@ -2,6 +2,7 @@ export type WorkspaceRef = {
   provider: string;
   uri: string;
   mountPath?: string;
+  label?: string;
 };
 
 export type TeamMember = {
@@ -40,7 +41,7 @@ export type Job = {
   status: "active" | "completed" | "archived";
   createdAt: string;
   updatedAt: string;
-  workspace: WorkspaceRef;
+  workspaces: WorkspaceRef[];
   team: JobTeam;
   orchestrator?: OrchestratorState;
   runs: string[];
@@ -72,6 +73,7 @@ export type Task = {
   plan?: string;
   planApprovedBy?: string;
   sessionKey?: string;
+  workspaceIndexes?: number[];
   artifacts?: TaskArtifact[];
 };
 
