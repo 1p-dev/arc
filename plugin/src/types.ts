@@ -141,6 +141,10 @@ export type MailboxMessage = {
   jobId: string;
   fromAgentId: string;
   toAgentId?: string;
+  /** True when operator action/response is required. */
+  inputNeeded?: boolean;
+  /** Optional alert category for notification filtering. */
+  alertKind?: "task_failure";
   subject?: string;
   body: string;
   sentAt: string;

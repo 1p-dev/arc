@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { RunCompleteInput } from "../tool-schemas.js";
-import { getJob, listMessages, listRuns, saveMessages, saveRuns } from "../registry.js";
+import { getJob, listMessages, listRuns, saveJob, saveMessages, saveRuns } from "../registry.js";
 
 export function createRunCompleteTool() {
   return {
@@ -58,6 +58,14 @@ export function createRunCompleteTool() {
 
       await saveRuns(jobId, runs);
 
+      // Auto-complete job when all runs are terminal (done or failed)
+      const allTerminal = runs.length > 0 && runs.every((r) => r.status === "done" || r.status === "failed");
+      if (allTerminal && job.status === "active") {
+        job.status = "completed";
+        job.updatedAt = new Date().toISOString();
+        await saveJob(job);
+      }
+
       const unblockedDescriptions = unblockedRuns
         .map((id) => runs.find((candidate) => candidate.id === id))
         .filter((candidate): candidate is NonNullable<typeof candidate> => Boolean(candidate))
@@ -81,6 +89,7 @@ export function createRunCompleteTool() {
           jobId,
           fromAgentId: "orchestrator",
           toAgentId: coordinatorId,
+          inputNeeded: false,
           subject,
           body,
           sentAt: new Date().toISOString(),
@@ -92,6 +101,7 @@ export function createRunCompleteTool() {
           jobId,
           fromAgentId: "orchestrator",
           toAgentId: "operator",
+          inputNeeded: false,
           subject,
           body,
           sentAt: new Date().toISOString(),

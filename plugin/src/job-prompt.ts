@@ -145,9 +145,9 @@ When a task is escalated back to you (you will receive a mailbox message with su
 
 When you encounter a situation that requires human attention -- a systemic failure, a task that cannot be completed by any agent, a resource problem, or a decision that needs human judgement -- send a message to the operator:
 
-\`teammate_message\` with \`toAgentId: "operator"\`
+\`teammate_message\` with \`toAgentId: "operator", inputNeeded: true\`
 
-Use a clear, concise subject line. The operator sees these as alerts in their dashboard. Only escalate genuine issues that require human intervention.
+Use a clear, concise subject line. Only messages with \`inputNeeded: true\` appear in operator alert notifications, so set it only for genuine human-intervention cases.
 
 ## Strategy: ${strategy}
 
@@ -209,7 +209,7 @@ Use rolling-wave planning: detail the next run thoroughly and sketch later runs 
 1. Break the work into phased runs
 2. Save the living plan with \`job_plan_save\`
 3. Create planned runs with \`run_create\` (with \`dependsOn\` and \`order\`)
-4. Send the proposed plan to the operator via \`teammate_message(toAgentId: "operator")\`
+4. Send the proposed plan to the operator via \`teammate_message(toAgentId: "operator", inputNeeded: true)\`
 5. Wait for operator feedback before executing
 6. After approval, start the next run using \`run_start\`
 
@@ -295,7 +295,7 @@ For each pending/approved task above, follow the delegation workflow:
 
 If a task previously failed, consider assigning it to a different agent or adjusting the instructions.
 
-If a problem requires human intervention, use \`teammate_message\` with \`toAgentId: "operator"\`.
+If a problem requires human intervention, use \`teammate_message\` with \`toAgentId: "operator", inputNeeded: true\`.
 
 CRITICAL: Do not stop until ALL tasks are done or failed and you have delivered the final result. After each announcement, immediately check for more work.
 

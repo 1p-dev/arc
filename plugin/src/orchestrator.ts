@@ -50,6 +50,7 @@ async function alertOperator(job: Job, message: string): Promise<void> {
     jobId: job.id,
     fromAgentId: AGENT,
     toAgentId: "operator",
+    inputNeeded: true,
     subject: `Orchestrator alert: ${job.title}`,
     body: message,
     sentAt: new Date().toISOString(),
@@ -95,6 +96,16 @@ async function checkJob(job: Job, logger: Logger): Promise<void> {
   const runs = await listRuns(job.id);
   const activities = await listActivities(job.id);
   const now = Date.now();
+
+  // Auto-complete job when all runs are terminal
+  if (runs.length > 0 && runs.every((r) => r.status === "done" || r.status === "failed")) {
+    job.status = "completed";
+    job.updatedAt = new Date().toISOString();
+    await saveJob(job);
+    logger.info(`orchestrator: job "${job.title}" auto-completed (all runs terminal)`);
+    return;
+  }
+
   let needsResume = false;
   let resumeReason = "";
 
@@ -232,6 +243,7 @@ export function createOrchestrationService() {
         try {
           const jobs = await listJobs();
           for (const job of jobs) {
+            if (job.status !== "active") continue;
             await checkJob(job, ctx.logger);
           }
         } catch (err) {

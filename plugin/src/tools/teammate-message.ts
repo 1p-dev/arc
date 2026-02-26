@@ -14,6 +14,7 @@ export function createTeammateMessageTool(agentId?: string) {
       const input = params as {
         jobId: string;
         toAgentId: string;
+        inputNeeded?: boolean;
         body: string;
         subject?: string;
       };
@@ -37,6 +38,7 @@ export function createTeammateMessageTool(agentId?: string) {
         jobId: input.jobId,
         fromAgentId: agentId ?? "unknown",
         toAgentId: input.toAgentId,
+        inputNeeded: input.toAgentId === "operator" ? input.inputNeeded === true : false,
         subject: input.subject,
         body: input.body,
         sentAt: new Date().toISOString(),

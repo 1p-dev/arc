@@ -1,7 +1,9 @@
+import { randomUUID } from "crypto";
 import { TaskFailInput } from "../tool-schemas.js";
-import { listTasks, saveTasks, appendActivity, buildActivity } from "../registry.js";
+import { appendActivity, buildActivity, getJob, listMessages, listTasks, saveMessages, saveTasks } from "../registry.js";
+import type { MailboxMessage } from "../types.js";
 
-export function createTaskFailTool() {
+export function createTaskFailTool(agentId?: string) {
   return {
     name: "task_fail",
     label: "Fail Task",
@@ -26,7 +28,31 @@ export function createTaskFailTool() {
       task.completedAt = new Date().toISOString();
       task.result = reason;
       await saveTasks(jobId, tasks);
-      await appendActivity(jobId, buildActivity(jobId, taskId, "failed", task.assignedTo ?? "unknown", reason.slice(0, 120)));
+      const reporter = agentId ?? task.assignedTo ?? "unknown";
+      await appendActivity(jobId, buildActivity(jobId, taskId, "failed", reporter, reason.slice(0, 120)));
+
+      const job = await getJob(jobId);
+      if (job) {
+        const messages = await listMessages(jobId);
+        const msg: MailboxMessage = {
+          id: randomUUID(),
+          jobId,
+          fromAgentId: reporter,
+          toAgentId: "operator",
+          inputNeeded: true,
+          alertKind: "task_failure",
+          subject: `Task failed: ${task.title}`,
+          body: [
+            `Task "${task.title}" (${taskId}) failed.`,
+            `Run: ${task.runId}`,
+            `Reason: ${reason}`,
+          ].join("\n\n"),
+          sentAt: new Date().toISOString(),
+          readBy: [],
+        };
+        messages.push(msg);
+        await saveMessages(jobId, messages);
+      }
 
       return {
         content: [{ type: "text", text: JSON.stringify(task, null, 2) }],

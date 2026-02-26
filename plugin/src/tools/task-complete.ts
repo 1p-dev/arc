@@ -1,5 +1,5 @@
 import { TaskCompleteInput } from "../tool-schemas.js";
-import { listTasks, saveTasks, appendActivity, buildActivity } from "../registry.js";
+import { getJob, listRuns, listTasks, saveJob, saveTasks, appendActivity, buildActivity } from "../registry.js";
 
 export function createTaskCompleteTool() {
   return {
@@ -45,6 +45,21 @@ export function createTaskCompleteTool() {
             return dep?.status === "done";
           })
       );
+
+      // Auto-complete job when all tasks are terminal and no runs remain active
+      const allTasksTerminal = tasks.length > 0 && tasks.every((t) => t.status === "done" || t.status === "failed");
+      if (allTasksTerminal) {
+        const runs = await listRuns(jobId);
+        const allRunsTerminal = runs.length === 0 || runs.every((r) => r.status === "done" || r.status === "failed");
+        if (allRunsTerminal) {
+          const job = await getJob(jobId);
+          if (job && job.status === "active") {
+            job.status = "completed";
+            job.updatedAt = new Date().toISOString();
+            await saveJob(job);
+          }
+        }
+      }
 
       return {
         content: [{

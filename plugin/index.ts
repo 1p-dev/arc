@@ -6,9 +6,11 @@ import { createOrchestrationService } from "./src/orchestrator.js";
 import {
   appendActivity,
   buildActivity,
+  clearJobs,
   getJob,
   listActivities,
   listJobs,
+  listJobsPaged,
   listMessages,
   listRuns,
   listTasks,
@@ -173,7 +175,7 @@ function buildCoordinatorContext(job: Job, tasks: Task[], agentId: string): stri
     `Tasks: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done`,
     "",
     "As coordinator, use the delegation workflow: task_claim -> sessions_spawn (include taskId+jobId+runId and task_complete/task_fail instruction) -> task_link_session. After each announcement, call job_status and proceed to the next task. Do NOT stop until all tasks are done. Use task_retry to re-queue failed tasks.",
-    "To report issues needing human attention, use teammate_message with toAgentId: \"operator\".",
+    "To report issues needing human attention, use teammate_message with toAgentId: \"operator\" and inputNeeded: true.",
   ];
 
   if (myTasks.length > 0) {
@@ -272,7 +274,7 @@ const teamOrchestration = {
     api.registerTool((ctx: any) => createTaskAddTool(ctx.agentId));
     api.registerTool((ctx: any) => createTaskClaimTool(ctx.agentId, ctx.sessionKey));
     api.registerTool((_ctx: any) => createTaskCompleteTool());
-    api.registerTool((_ctx: any) => createTaskFailTool());
+    api.registerTool((ctx: any) => createTaskFailTool(ctx.agentId));
 
     api.registerTool((ctx: any) => createTeammateMessageTool(ctx.agentId));
     api.registerTool((ctx: any) => createTeammateBroadcastTool(ctx.agentId));
@@ -429,9 +431,35 @@ const teamOrchestration = {
       respond(true, { ok: true, jobCount: jobs.length });
     });
 
-    api.registerGatewayMethod("job.list", async ({ respond }: any) => {
-      const jobs = await listJobs();
-      respond(true, jobs);
+    api.registerGatewayMethod("job.list", async ({ params, respond }: any) => {
+      try {
+        const { search, status, offset, limit } = (params ?? {}) as {
+          search?: string;
+          status?: string;
+          offset?: number;
+          limit?: number;
+        };
+        // If any filter/pagination params are provided, use paged query
+        if (search || status || typeof offset === "number" || typeof limit === "number") {
+          const result = await listJobsPaged({ search, status: status as any, offset, limit });
+          respond(true, result);
+        } else {
+          // Backward compat: return plain array when no params
+          const jobs = await listJobs();
+          respond(true, jobs);
+        }
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to list jobs" });
+      }
+    });
+
+    api.registerGatewayMethod("job.clear", async ({ respond }: any) => {
+      try {
+        const result = await clearJobs();
+        respond(true, result);
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to clear jobs" });
+      }
     });
 
     api.registerGatewayMethod("job.get", async ({ params, respond }: any) => {
@@ -864,13 +892,29 @@ const teamOrchestration = {
     });
 
     api.registerGatewayMethod("job.operatorInbox", async ({ params, respond }: any) => {
-      const { limit } = params as { limit?: number };
+      const {
+        limit = 50,
+        offset = 0,
+        includeRead = false,
+        onlyInputNeeded = true,
+        toOperatorOnly = true,
+        onlyTaskFailureAlerts = false,
+      } = (params ?? {}) as {
+        limit?: number;
+        offset?: number;
+        includeRead?: boolean;
+        onlyInputNeeded?: boolean;
+        toOperatorOnly?: boolean;
+        onlyTaskFailureAlerts?: boolean;
+      };
       const jobs = await listJobs();
       const allOperatorMessages: Array<{
         id: string;
         jobId: string;
         fromAgentId: string;
         toAgentId?: string;
+        inputNeeded?: boolean;
+        alertKind?: "task_failure";
         subject?: string;
         body: string;
         sentAt: string;
@@ -879,14 +923,28 @@ const teamOrchestration = {
 
       for (const job of jobs) {
         const msgs = await listMessages(job.id);
-        const operatorMsgs = msgs.filter(
-          (msg) => msg.toAgentId === "operator" && !msg.readBy.includes("operator"),
-        );
+        const operatorMsgs = msgs.filter((msg) => {
+          if (toOperatorOnly && msg.toAgentId !== "operator") return false;
+          if (!includeRead) {
+            if (msg.toAgentId !== "operator") return false;
+            if (msg.readBy.includes("operator")) return false;
+          }
+          if (onlyInputNeeded && msg.toAgentId === "operator" && msg.inputNeeded !== true) return false;
+          if (onlyTaskFailureAlerts && msg.alertKind !== "task_failure") return false;
+          return true;
+        });
         allOperatorMessages.push(...operatorMsgs);
       }
 
       allOperatorMessages.sort((a, b) => b.sentAt.localeCompare(a.sentAt));
-      respond(true, allOperatorMessages.slice(0, limit ?? 50));
+      const safeOffset = Math.max(0, offset);
+      const safeLimit = Math.max(1, limit);
+      respond(true, {
+        messages: allOperatorMessages.slice(safeOffset, safeOffset + safeLimit),
+        total: allOperatorMessages.length,
+        offset: safeOffset,
+        limit: safeLimit,
+      });
     });
 
     api.registerGatewayMethod("job.operatorMarkRead", async ({ params, respond }: any) => {
