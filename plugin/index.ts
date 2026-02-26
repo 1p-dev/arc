@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import * as path from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { emptyPluginConfigSchema, registerPluginHttpRoute } from "openclaw/plugin-sdk";
+import { emptyPluginConfigSchema } from "openclaw/plugin-sdk";
 import { createOrchestrationService } from "./src/orchestrator.js";
 import {
   appendActivity,
@@ -51,6 +51,7 @@ import { createTeammateMessageTool } from "./src/tools/teammate-message.js";
 import { workspaceOAuthStart } from "./src/tools/workspace-oauth-start.js";
 import { workspaceOAuthStatus } from "./src/tools/workspace-oauth-status.js";
 import { workspaceRemotesList } from "./src/tools/workspace-remotes-list.js";
+import { workspaceRemotesDisconnect } from "./src/tools/workspace-remotes-disconnect.js";
 import { workspaceSyncStatus } from "./src/tools/workspace-sync-status.js";
 import { workspaceRcloneStatus } from "./src/tools/workspace-rclone-status.js";
 import { workspaceProvidersList } from "./src/tools/workspace-providers-list.js";
@@ -319,19 +320,24 @@ const teamOrchestration = {
     api.registerTool((ctx: any) => createTaskRetryTool(ctx.agentId));
 
     api.registerHttpHandler(jobsHttpHandler);
-    registerPluginHttpRoute({
+    const oauthCallbackHandler = async (req: any, res: any) => {
+      const parsedUrl = new URL(req.url ?? "/", "http://localhost");
+      const result = await handleWorkspaceOAuthCallback({
+        code: parsedUrl.searchParams.get("code") ?? undefined,
+        error: parsedUrl.searchParams.get("error") ?? undefined,
+        state: parsedUrl.searchParams.get("state") ?? undefined,
+      });
+      res.writeHead(result.statusCode, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(result.html);
+    };
+    api.registerHttpRoute({
       path: "/oauth/callback",
-      pluginId: "team-orchestration",
-      handler: async (req: any, res: any) => {
-        const parsedUrl = new URL(req.url ?? "/", "http://localhost");
-        const result = await handleWorkspaceOAuthCallback({
-          code: parsedUrl.searchParams.get("code") ?? undefined,
-          error: parsedUrl.searchParams.get("error") ?? undefined,
-          state: parsedUrl.searchParams.get("state") ?? undefined,
-        });
-        res.writeHead(result.statusCode, { "Content-Type": "text/html; charset=utf-8" });
-        res.end(result.html);
-      },
+      handler: oauthCallbackHandler,
+    });
+    // Backward-compatible alias for older generated callback URLs.
+    api.registerHttpRoute({
+      path: "/plugin/team-orchestration/oauth/callback",
+      handler: oauthCallbackHandler,
     });
 
     api.on("before_prompt_build", async (_event: any, ctx: any) => {
@@ -808,6 +814,20 @@ const teamOrchestration = {
         respond(true, result);
       } catch (error) {
         respond(false, { error: "workspace_remotes_list_failed", message: parseSyncError(error) });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.remotes.disconnect", async ({ params, respond }: any) => {
+      const { jobId, remoteId, removeConfig } = params as {
+        jobId: string;
+        remoteId: string;
+        removeConfig?: boolean;
+      };
+      try {
+        const result = await workspaceRemotesDisconnect({ jobId, remoteId, removeConfig });
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_remotes_disconnect_failed", message: parseSyncError(error) });
       }
     });
 

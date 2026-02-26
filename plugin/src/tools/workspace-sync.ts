@@ -12,9 +12,6 @@ import type {
   WorkspaceRemote,
 } from "../types.js";
 
-const RCLONE_RC_URL = "http://127.0.0.1:5572";
-const PLUGIN_ID = "team-orchestration";
-
 type OAuthTokenResponse = {
   access_token: string;
   refresh_token?: string;
@@ -128,6 +125,23 @@ function optionalEnv(name: string): string | undefined {
   return value && value.length > 0 ? value : undefined;
 }
 
+function resolveRcloneRcUrl(): string {
+  const raw = optionalEnv("RCLONE_RC_URL") ?? "http://127.0.0.1:5572";
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error("invalid_rclone_rc_url");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("invalid_rclone_rc_url");
+  }
+  parsed.pathname = parsed.pathname.replace(/\/$/, "");
+  parsed.search = "";
+  parsed.hash = "";
+  return parsed.toString().replace(/\/$/, "");
+}
+
 function providerEnv(provider: OAuthProvider): { clientId: string; clientSecret: string } {
   if (provider === "gdrive") {
     return {
@@ -142,10 +156,16 @@ function providerEnv(provider: OAuthProvider): { clientId: string; clientSecret:
 }
 
 function resolveGatewayBaseUrl(): string {
-  const base = requiredEnv("OPENCLAW_GATEWAY_URL");
-  const parsed = new URL(base);
+  const publicBase = optionalEnv("OPENCLAW_GATEWAY_PUBLIC_URL");
+  const base = publicBase ?? requiredEnv("OPENCLAW_GATEWAY_URL");
+  let parsed: URL;
+  try {
+    parsed = new URL(base);
+  } catch {
+    throw new Error(publicBase ? "invalid_gateway_public_url" : "invalid_gateway_url");
+  }
   if (parsed.protocol !== "https:") {
-    throw new Error("invalid_gateway_url");
+    throw new Error(publicBase ? "invalid_gateway_public_url" : "invalid_gateway_url");
   }
   parsed.pathname = parsed.pathname.replace(/\/$/, "");
   parsed.search = "";
@@ -161,7 +181,7 @@ function relayCallbackUrl(): string {
 }
 
 function callbackReturnUrl(): string {
-  return `${resolveGatewayBaseUrl()}/plugin/${PLUGIN_ID}/oauth/callback`;
+  return `${resolveGatewayBaseUrl()}/oauth/callback`;
 }
 
 function hmacHex(secret: string, message: string): string {
@@ -259,7 +279,7 @@ function rowToSyncOperation(row: Record<string, unknown>): SyncOperation {
 }
 
 async function rcloneRc<T>(endpoint: string, payload: Record<string, unknown> = {}): Promise<T> {
-  const response = await fetch(`${RCLONE_RC_URL}/${endpoint}`, {
+  const response = await fetch(`${resolveRcloneRcUrl()}/${endpoint}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(payload),
@@ -352,6 +372,8 @@ async function createRcloneRemote(params: {
       client_id: params.clientId,
       client_secret: params.clientSecret,
       token: params.tokenJson,
+      // Force non-interactive backend config path (no local auth webserver bind).
+      config_is_local: false,
     },
   };
 
@@ -360,6 +382,21 @@ async function createRcloneRemote(params: {
   }
 
   await rcloneRc("config/create", payload);
+}
+
+function isRcloneMissingRemoteError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const message = error.message.toLowerCase();
+  return message.includes("didn't find section in config file") || message.includes("not found");
+}
+
+async function deleteRcloneRemote(remoteName: string): Promise<void> {
+  try {
+    await rcloneRc("config/delete", { name: remoteName });
+  } catch (error) {
+    if (isRcloneMissingRemoteError(error)) return;
+    throw error;
+  }
 }
 
 function extractRcloneJobId(payload: unknown): number | undefined {
@@ -429,12 +466,18 @@ export function parseSyncError(error: unknown): string {
   switch (error.message) {
     case "invalid_gateway_url":
       return "OPENCLAW_GATEWAY_URL must be a valid https URL.";
+    case "invalid_gateway_public_url":
+      return "OPENCLAW_GATEWAY_PUBLIC_URL must be a valid https URL.";
     case "invalid_relay_callback_url":
       return "RELAY_CALLBACK_URL must be a valid https URL.";
+    case "invalid_rclone_rc_url":
+      return "RCLONE_RC_URL must be a valid http(s) URL.";
     case "local_workspace_required":
       return "A local workspace is required for cloud sync.";
     case "invalid_state_payload":
       return "OAuth callback state was invalid.";
+    case "remote_subpath_required":
+      return "Please provide a remote folder path before syncing.";
     default:
       return error.message;
   }
@@ -498,6 +541,33 @@ export async function workspaceRemotesList(params: { jobId?: string }): Promise<
       : db.prepare("SELECT * FROM workspace_remotes ORDER BY createdAt DESC").all()
   ) as Record<string, unknown>[];
   return rows.map(rowToWorkspaceRemote);
+}
+
+export async function workspaceRemotesDisconnect(params: {
+  jobId: string;
+  remoteId: string;
+  removeConfig?: boolean;
+}): Promise<{ disconnected: true; remoteId: string; remoteName: string }> {
+  const db = getDb();
+  const remoteRow = db.prepare("SELECT * FROM workspace_remotes WHERE id = ?").get(params.remoteId) as Record<string, unknown> | undefined;
+  if (!remoteRow) throw new Error("remote_not_found");
+
+  const remote = rowToWorkspaceRemote(remoteRow);
+  if (remote.jobId && remote.jobId !== params.jobId) {
+    throw new Error("remote_job_mismatch");
+  }
+
+  if (params.removeConfig !== false) {
+    await deleteRcloneRemote(remote.remoteName);
+  }
+
+  db.prepare("DELETE FROM workspace_remotes WHERE id = ?").run(remote.id);
+
+  return {
+    disconnected: true,
+    remoteId: remote.id,
+    remoteName: remote.remoteName,
+  };
 }
 
 export async function workspaceProvidersList(): Promise<Array<{ provider: OAuthProvider; configured: boolean }>> {
@@ -638,6 +708,10 @@ export async function workspaceSync(params: {
 
   if (remote.jobId && remote.jobId !== params.jobId) {
     throw new Error("remote_job_mismatch");
+  }
+
+  if (!params.subPath || params.subPath.trim().length === 0) {
+    throw new Error("remote_subpath_required");
   }
 
   const localPath = resolveLocalWorkspacePath(job, params.subPath);

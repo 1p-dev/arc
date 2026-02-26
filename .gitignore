@@ -28,6 +28,9 @@ dev-certs/
 # OpenClaw local config (symlinks to plugin/)
 .openclaw/
 
+# Cloudflare Wrangler local cache
+relay/.wrangler/
+
 # Temp
 *.swp
 *.swo
