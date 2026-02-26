@@ -64,11 +64,13 @@ export function createJobRunTool(maxSpawnDepth?: number) {
       );
 
       let run: Run;
+      let runsChanged = false;
+      let jobChanged = false;
       if (recent) {
         run = recent;
         if (run.status === "planned" || run.status === "pending") {
           run.status = "active";
-          await saveRuns(jobId, runs);
+          runsChanged = true;
         }
       } else {
         run = {
@@ -85,15 +87,25 @@ export function createJobRunTool(maxSpawnDepth?: number) {
           coordinatorSessionKey: undefined,
         };
         runs.push(run);
-        await saveRuns(jobId, runs);
+        runsChanged = true;
 
         job.runs.push(run.id);
         job.updatedAt = now;
-        await saveJob(job);
+        jobChanged = true;
       }
 
       const prompt = buildJobSystemPrompt(job, run, strategy);
       const sessionKey = `agent:${job.team.coordinator.agentId}:subagent:job-${jobId}-${run.id}`;
+      if (run.coordinatorSessionKey !== sessionKey) {
+        run.coordinatorSessionKey = sessionKey;
+        runsChanged = true;
+      }
+      if (runsChanged) {
+        await saveRuns(jobId, runs);
+      }
+      if (jobChanged) {
+        await saveJob(job);
+      }
 
       return {
         content: [{

@@ -1,6 +1,6 @@
 import { JobIdInput } from "../tool-schemas.js";
-import { getJob, listMessages, listRuns, listTasks } from "../registry.js";
-import type { Run, Task } from "../types.js";
+import { getJob, listMessages, listRuns, listTasks, saveRuns } from "../registry.js";
+import type { Job, Run, Task } from "../types.js";
 
 function deriveRunStatus(run: Run, tasks: Task[]): Run["status"] {
   if (run.status === "planned") return "planned";
@@ -11,6 +11,31 @@ function deriveRunStatus(run: Run, tasks: Task[]): Run["status"] {
   if (runTasks.some((task) => ["planning", "approved", "claimed"].includes(task.status))) return "active";
   if (runTasks.some((task) => task.status === "failed")) return "failed";
   return "pending";
+}
+
+function makeCoordinationSessionKey(coordinatorId: string, jobId: string, runId: string): string {
+  return `agent:${coordinatorId}:subagent:job-${jobId}-${runId}`;
+}
+
+function shouldBackfillRunSession(run: Run): boolean {
+  return run.status === "active" || run.status === "done" || run.status === "failed";
+}
+
+async function backfillRunSessionKeys(job: Job, runs: Run[]): Promise<void> {
+  const coordinatorId = job.team?.coordinator?.agentId?.trim();
+  if (!coordinatorId) return;
+
+  let changed = false;
+  for (const run of runs) {
+    if (run.coordinatorSessionKey?.trim()) continue;
+    if (!shouldBackfillRunSession(run)) continue;
+    run.coordinatorSessionKey = makeCoordinationSessionKey(coordinatorId, job.id, run.id);
+    changed = true;
+  }
+
+  if (changed) {
+    await saveRuns(job.id, runs);
+  }
 }
 
 export function createJobStatusTool() {
@@ -31,6 +56,7 @@ export function createJobStatusTool() {
 
       const tasks = await listTasks(jobId);
       const runs = await listRuns(jobId);
+      await backfillRunSessionKeys(job, runs);
       const messages = await listMessages(jobId);
 
       const tasksByStatus: Record<string, number> = {

@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import * as path from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { emptyPluginConfigSchema } from "openclaw/plugin-sdk";
+import { emptyPluginConfigSchema, registerPluginHttpRoute } from "openclaw/plugin-sdk";
 import { createOrchestrationService } from "./src/orchestrator.js";
 import {
   appendActivity,
@@ -48,8 +48,15 @@ import { createTaskSubmitPlanTool } from "./src/tools/task-submit-plan.js";
 import { createTeammateBroadcastTool } from "./src/tools/teammate-broadcast.js";
 import { createTeammateInboxTool } from "./src/tools/teammate-inbox.js";
 import { createTeammateMessageTool } from "./src/tools/teammate-message.js";
+import { workspaceOAuthStart } from "./src/tools/workspace-oauth-start.js";
+import { workspaceOAuthStatus } from "./src/tools/workspace-oauth-status.js";
+import { workspaceRemotesList } from "./src/tools/workspace-remotes-list.js";
+import { workspaceSyncStatus } from "./src/tools/workspace-sync-status.js";
+import { workspaceRcloneStatus } from "./src/tools/workspace-rclone-status.js";
+import { workspaceProvidersList } from "./src/tools/workspace-providers-list.js";
 import { jobsHttpHandler } from "./src/http-handler.js";
-import type { Job, Run, Task, WorkspaceRef } from "./src/types.js";
+import { handleWorkspaceOAuthCallback, parseSyncError, workspaceSync } from "./src/tools/workspace-sync.js";
+import type { Job, OAuthProvider, Run, SyncDirection, Task, WorkspaceRef } from "./src/types.js";
 import {
   listWorkspaceDirectory,
   initLocalWorkspace,
@@ -115,6 +122,27 @@ function escapeRegex(value: string): string {
 
 function makeCoordinationSessionKey(coordinatorId: string, jobId: string, runId: string): string {
   return `agent:${coordinatorId}:subagent:job-${jobId}-${runId}`;
+}
+
+function shouldBackfillRunSession(run: Run): boolean {
+  return run.status === "active" || run.status === "done" || run.status === "failed";
+}
+
+async function backfillRunSessionKeys(job: Job, runs: Run[]): Promise<void> {
+  const coordinatorId = job.team?.coordinator?.agentId?.trim();
+  if (!coordinatorId) return;
+
+  let changed = false;
+  for (const run of runs) {
+    if (run.coordinatorSessionKey?.trim()) continue;
+    if (!shouldBackfillRunSession(run)) continue;
+    run.coordinatorSessionKey = makeCoordinationSessionKey(coordinatorId, job.id, run.id);
+    changed = true;
+  }
+
+  if (changed) {
+    await saveRuns(job.id, runs);
+  }
 }
 
 function buildLightweightSummary(relevantJobs: Array<{ job: Job; tasks: Task[] }>): string | undefined {
@@ -291,6 +319,20 @@ const teamOrchestration = {
     api.registerTool((ctx: any) => createTaskRetryTool(ctx.agentId));
 
     api.registerHttpHandler(jobsHttpHandler);
+    registerPluginHttpRoute({
+      path: "/oauth/callback",
+      pluginId: "team-orchestration",
+      handler: async (req: any, res: any) => {
+        const parsedUrl = new URL(req.url ?? "/", "http://localhost");
+        const result = await handleWorkspaceOAuthCallback({
+          code: parsedUrl.searchParams.get("code") ?? undefined,
+          error: parsedUrl.searchParams.get("error") ?? undefined,
+          state: parsedUrl.searchParams.get("state") ?? undefined,
+        });
+        res.writeHead(result.statusCode, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(result.html);
+      },
+    });
 
     api.on("before_prompt_build", async (_event: any, ctx: any) => {
       const agentId = ctx.agentId ?? "unknown";
@@ -496,6 +538,7 @@ const teamOrchestration = {
       const tasks = await listTasks(jobId);
       const messages = await listMessages(jobId);
       const runs = await listRuns(jobId);
+      await backfillRunSessionKeys(job, runs);
       const runsById = new Map(runs.map((run) => [run.id, run]));
       const orderedRuns = job.runs
         .map((runId) => runsById.get(runId))
@@ -515,6 +558,7 @@ const teamOrchestration = {
 
       const tasks = await listTasks(jobId);
       const runs = await listRuns(jobId);
+      await backfillRunSessionKeys(job, runs);
       const runsById = new Map(runs.map((run) => [run.id, run]));
       const orderedRuns = job.runs
         .map((runId) => runsById.get(runId))
@@ -618,6 +662,7 @@ const teamOrchestration = {
 
       run.status = "active";
       const sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
+      run.coordinatorSessionKey = sessionKey;
       await saveRuns(jobId, runs);
 
       const prompt = buildJobSystemPrompt(job, run, strategy ?? "captain");
@@ -729,6 +774,87 @@ const teamOrchestration = {
         respond(true, result);
       } catch (error) {
         respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.oauth.start", async ({ params, respond }: any) => {
+      const { provider, jobId } = params as { provider: OAuthProvider; jobId?: string };
+      try {
+        if (provider !== "gdrive" && provider !== "dropbox") {
+          respond(false, { error: "invalid_provider", message: `Unsupported provider: ${provider}` });
+          return;
+        }
+        const result = await workspaceOAuthStart({ provider, jobId });
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_oauth_start_failed", message: parseSyncError(error) });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.oauth.status", async ({ params, respond }: any) => {
+      const { stateToken } = params as { stateToken: string };
+      try {
+        const result = await workspaceOAuthStatus({ stateToken });
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_oauth_status_failed", message: parseSyncError(error) });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.remotes.list", async ({ params, respond }: any) => {
+      const { jobId } = (params ?? {}) as { jobId?: string };
+      try {
+        const result = await workspaceRemotesList({ jobId });
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_remotes_list_failed", message: parseSyncError(error) });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.sync", async ({ params, respond }: any) => {
+      const { jobId, remoteId, direction, subPath } = params as {
+        jobId: string;
+        remoteId: string;
+        direction: SyncDirection;
+        subPath?: string;
+      };
+      try {
+        const result = await workspaceSync({ jobId, remoteId, direction, subPath });
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_sync_failed", message: parseSyncError(error) });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.sync.status", async ({ params, respond }: any) => {
+      const { operationId } = params as { operationId: string };
+      try {
+        const result = await workspaceSyncStatus({ operationId });
+        if (!result) {
+          respond(false, { error: "not_found", message: `Sync operation ${operationId} not found.` });
+          return;
+        }
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_sync_status_failed", message: parseSyncError(error) });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.rclone.status", async ({ respond }: any) => {
+      try {
+        const result = await workspaceRcloneStatus();
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_rclone_status_failed", message: parseSyncError(error) });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.providers.list", async ({ respond }: any) => {
+      try {
+        const result = await workspaceProvidersList();
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_providers_list_failed", message: parseSyncError(error) });
       }
     });
 
@@ -1011,11 +1137,13 @@ const teamOrchestration = {
       );
 
       let run: Run;
+      let runsChanged = false;
+      let jobChanged = false;
       if (recent) {
         run = recent;
         if (run.status === "planned" || run.status === "pending") {
           run.status = "active";
-          await saveRuns(jobId, runs);
+          runsChanged = true;
         }
       } else {
         run = {
@@ -1032,15 +1160,25 @@ const teamOrchestration = {
           coordinatorSessionKey: undefined,
         };
         runs.push(run);
-        await saveRuns(jobId, runs);
+        runsChanged = true;
         job.runs.push(run.id);
         job.updatedAt = new Date().toISOString();
-        await saveJob(job);
+        jobChanged = true;
       }
 
       const prompt = buildJobSystemPrompt(job, run, strategy ?? "captain");
 
       const sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
+      if (run.coordinatorSessionKey !== sessionKey) {
+        run.coordinatorSessionKey = sessionKey;
+        runsChanged = true;
+      }
+      if (runsChanged) {
+        await saveRuns(jobId, runs);
+      }
+      if (jobChanged) {
+        await saveJob(job);
+      }
 
       respond(true, {
         coordinatorAgentId: job.team.coordinator.agentId,

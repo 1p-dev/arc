@@ -5,6 +5,48 @@ export type WorkspaceRef = {
   label?: string;
 };
 
+export type OAuthProvider = "gdrive" | "dropbox";
+
+export type OAuthSessionStatus = "pending" | "complete" | "failed";
+
+export type OAuthSession = {
+  id: string;
+  provider: OAuthProvider;
+  jobId?: string;
+  returnUrl: string;
+  status: OAuthSessionStatus;
+  remoteName?: string;
+  error?: string;
+  createdAt: string;
+  completedAt?: string;
+};
+
+export type WorkspaceRemote = {
+  id: string;
+  jobId?: string;
+  remoteName: string;
+  provider: OAuthProvider;
+  label?: string;
+  createdAt: string;
+};
+
+export type SyncDirection = "push" | "pull" | "bisync";
+
+export type SyncOperationStatus = "running" | "done" | "failed";
+
+export type SyncOperation = {
+  id: string;
+  jobId: string;
+  remoteId: string;
+  direction: SyncDirection;
+  status: SyncOperationStatus;
+  startedAt: string;
+  completedAt?: string;
+  error?: string;
+  bytesTransferred?: number;
+  rcloneJobId?: number;
+};
+
 export type TeamMember = {
   agentId: string;
   role: string;

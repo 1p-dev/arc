@@ -98,7 +98,7 @@ ${memberList}
 For each task you delegate:
 1. Call \`task_claim\` with the task ID and job ID -- this marks it as in-progress
 2. Call \`sessions_spawn\` targeting the agent. Always include a short \`label\` (the task title). Include taskId, jobId, runId (${run.id}), and task workspace indexes. If task workspace indexes are not specified, use workspace index 0 (${primaryWorkspacePath}). Add this instruction:
-   "When finished, call task_complete(taskId, jobId, result). If you cannot complete the task, call task_fail(taskId, jobId, reason). This is mandatory -- do not end without calling one of these."
+   "Before ending, decide: Did every part of this task succeed without errors? YES → call task_complete(taskId, jobId, result). NO → call task_fail(taskId, jobId, reason). Call task_fail if ANY of the following is true: an error or exception occurred, a file/resource was missing, a command returned a non-zero exit code, output was wrong or unexpected, the task only partially completed, or you had to skip or work around any requirement. Do not call task_complete as a fallback when things went wrong. Do not end your session without calling one of these two tools."
 3. Note the \`childSessionKey\` from the spawn response
 4. Call \`task_link_session\` with the task ID and the childSessionKey
 5. When the agent's result is announced back to you:
@@ -285,7 +285,7 @@ Check \`job_status\` first to see the full picture before acting.
 For each pending/approved task above, follow the delegation workflow:
 1. Call \`task_claim\` with the task ID and job ID
 2. Call \`sessions_spawn\` targeting the appropriate agent. Always include a short \`label\` (the task title). Include taskId, jobId, runId, and task workspace indexes. Add:
-   "When finished, call task_complete(taskId, jobId, result). If you cannot complete the task, call task_fail(taskId, jobId, reason). This is mandatory."
+   "Before ending, decide: Did every part of this task succeed without errors? YES → call task_complete(taskId, jobId, result). NO → call task_fail(taskId, jobId, reason). Call task_fail if ANY of the following is true: an error or exception occurred, a file/resource was missing, a command returned a non-zero exit code, output was wrong or unexpected, the task only partially completed, or you had to skip or work around any requirement. Do not call task_complete as a fallback when things went wrong. Do not end your session without calling one of these two tools."
 3. Note the \`childSessionKey\` from the spawn response
 4. Call \`task_link_session\` with the task ID and the childSessionKey
 5. When the agent's result is announced back to you:

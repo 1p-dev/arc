@@ -11,6 +11,7 @@ import {
   saveMessages,
   saveTasks,
 } from "./registry.js";
+import { pollRunningSyncOperations } from "./tools/workspace-sync.js";
 import type { Job, Task } from "./types.js";
 
 const POLL_INTERVAL_MS = 30_000;
@@ -241,6 +242,7 @@ export function createOrchestrationService() {
 
       timer = setInterval(async () => {
         try {
+          await pollRunningSyncOperations(ctx.logger);
           const jobs = await listJobs();
           for (const job of jobs) {
             if (job.status !== "active") continue;

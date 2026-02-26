@@ -93,6 +93,7 @@ export function createRunStartTool(maxSpawnDepth?: number) {
 
       run.status = "active";
       const sessionKey = coordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
+      run.coordinatorSessionKey = sessionKey;
       await saveRuns(jobId, runs);
 
       if (!job.runs.includes(run.id)) {
