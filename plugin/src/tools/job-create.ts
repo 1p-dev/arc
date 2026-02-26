@@ -5,15 +5,86 @@ import { listJobs, saveJob } from "../registry.js";
 import { initLocalWorkspace } from "../workspace.js";
 import type { Job, WorkspaceRef } from "../types.js";
 
+function normalizeWhitespace(value: string): string {
+  return value.replace(/\s+/g, " ").trim();
+}
+
+function toSlug(value: string): string {
+  const normalized = value
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  const slug = normalized
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64);
+  return slug || "job";
+}
+
+function looksLikeSlugOrId(value: string): boolean {
+  return /^[a-z0-9]+(?:[-_][a-z0-9]+)+$/.test(value) || /[0-9a-f]{8,}/i.test(value);
+}
+
+function toTitleCase(value: string): string {
+  return value
+    .split(" ")
+    .filter(Boolean)
+    .map((word) => word[0].toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+function humanTitleFromSlug(slug: string): string {
+  const parts = slug
+    .split("-")
+    .filter((part) => part.length > 0 && !/^\d{8,}$/.test(part));
+  if (parts.length === 0) return "Untitled Job";
+  return toTitleCase(parts.slice(0, 8).join(" "));
+}
+
+function clipText(value: string, max: number): string {
+  if (value.length <= max) return value;
+  const clipped = value.slice(0, max);
+  const boundary = Math.max(clipped.lastIndexOf(". "), clipped.lastIndexOf(", "), clipped.lastIndexOf(" "));
+  const cut = boundary > Math.floor(max * 0.6) ? clipped.slice(0, boundary).trimEnd() : clipped.trimEnd();
+  return `${cut}...`;
+}
+
+function buildJobMetadata(input: { title: string; description: string; slug?: string; shortDescription?: string }) {
+  const rawTitle = normalizeWhitespace(input.title || "");
+  const rawDescription = normalizeWhitespace(input.description || "");
+  const explicitSlug = normalizeWhitespace(input.slug || "");
+  const autoSlugSeed = rawTitle || rawDescription || "job";
+  let slug = toSlug(explicitSlug || autoSlugSeed);
+  if (!explicitSlug) {
+    const cleaned = slug
+      .split("-")
+      .filter((part) => !/^\d{7,}$/.test(part))
+      .join("-");
+    slug = cleaned || toSlug(autoSlugSeed.replace(/\d+/g, " "));
+  }
+
+  const titleSource = rawTitle && !looksLikeSlugOrId(rawTitle) ? rawTitle : humanTitleFromSlug(slug);
+  const title = clipText(titleSource, 90);
+
+  const shortSource = normalizeWhitespace(input.shortDescription || rawDescription || `Work for ${title}`);
+  const shortDescription = clipText(shortSource, 160);
+
+  const description = rawDescription || shortDescription;
+  return { slug, title, shortDescription, description };
+}
+
 export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: string) {
   return {
     name: "job_create",
     label: "Create Job",
-    description: "Create a new job for coordinated agent work.",
+    description: "Create a new job with high-quality metadata (title, slug, short summary).",
     parameters: JobCreateInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as {
         title: string;
+        slug?: string;
+        shortDescription?: string;
         description: string;
         members: Array<{ agentId: string; role: string; capabilities?: string[] }>;
         config?: {
@@ -24,11 +95,12 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
         };
         workspaces?: WorkspaceRef[];
       };
+      const metadata = buildJobMetadata(input);
 
       const existing = await listJobs();
-      if (existing.some((j) => j.title === input.title)) {
+      if (existing.some((j) => (j.slug ?? toSlug(j.title)) === metadata.slug)) {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "job_exists", message: `A job titled "${input.title}" already exists.` }) }],
+          content: [{ type: "text", text: JSON.stringify({ error: "job_exists", message: `A job with slug "${metadata.slug}" already exists.` }) }],
         };
       }
 
@@ -60,8 +132,10 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
 
       const job: Job = {
         id,
-        title: input.title,
-        description: input.description,
+        slug: metadata.slug,
+        title: metadata.title,
+        shortDescription: metadata.shortDescription,
+        description: metadata.description,
         status: "active",
         createdAt: now,
         updatedAt: now,
@@ -71,7 +145,6 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
             agentId: COORDINATOR_AGENT_ID,
             role: "coordinator",
             mode: "delegate",
-            sessionKey: coordinationSessionKey,
           },
           members: input.members,
           config: {

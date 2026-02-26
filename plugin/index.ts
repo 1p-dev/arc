@@ -21,6 +21,7 @@ import {
 } from "./src/registry.js";
 import { buildJobPlanningPrompt, buildJobResumePrompt, buildJobSystemPrompt } from "./src/job-prompt.js";
 import { isCoordinatorAgent } from "./src/tool-schemas.js";
+import { getDb } from "./src/db.js";
 
 // Tool factories
 import { createJobCreateTool } from "./src/tools/job-create.js";
@@ -352,6 +353,23 @@ const teamOrchestration = {
           return { prependContext: planningLine };
         }
 
+        // Keep run-level coordinator session keys in sync with actual coordinator sessions.
+        // We only persist confirmed keys observed during prompt build, never speculative ones.
+        const runToSync =
+          runFromSession ??
+          (
+            !runIdFromSession
+              ? (() => {
+                const activeRuns = runs.filter((run) => run.status === "active");
+                return activeRuns.length === 1 ? activeRuns[0] : undefined;
+              })()
+              : undefined
+          );
+        if (sessionKey && runToSync && runToSync.coordinatorSessionKey !== sessionKey) {
+          runToSync.coordinatorSessionKey = sessionKey;
+          await saveRuns(job.id, runs);
+        }
+
         // If the session key matches the subagent pattern, the coordinator was spawned
         // with the full job instructions already in the spawn message -- skip prepending.
         const isSubagentSession = Boolean(runIdFromSession);
@@ -412,7 +430,11 @@ const teamOrchestration = {
         }
       }
 
-      // --- Main chat / planner: lightweight summary of active jobs ---
+      // --- Main chat / planner: lightweight summary of active jobs (first turn only) ---
+      const mainChatEvent = _event as { messages?: unknown[] };
+      const isMainChatFirstTurn = !mainChatEvent.messages || mainChatEvent.messages.length === 0;
+      if (!isMainChatFirstTurn) return;
+
       const memberJobs = jobs.filter((job) =>
         job.team.members.some((m) => m.agentId === agentId),
       );
@@ -596,12 +618,7 @@ const teamOrchestration = {
 
       run.status = "active";
       const sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
-      run.coordinatorSessionKey = sessionKey;
       await saveRuns(jobId, runs);
-
-      job.team.coordinator.sessionKey = sessionKey;
-      job.updatedAt = new Date().toISOString();
-      await saveJob(job);
 
       const prompt = buildJobSystemPrompt(job, run, strategy ?? "captain");
       respond(true, {
@@ -876,9 +893,6 @@ const teamOrchestration = {
       let sessionKey: string | undefined;
       if (job) {
         sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, task.runId);
-        job.team.coordinator.sessionKey = sessionKey;
-        job.updatedAt = new Date().toISOString();
-        await saveJob(job);
       }
 
       respond(true, {
@@ -1020,16 +1034,13 @@ const teamOrchestration = {
         runs.push(run);
         await saveRuns(jobId, runs);
         job.runs.push(run.id);
+        job.updatedAt = new Date().toISOString();
+        await saveJob(job);
       }
 
       const prompt = buildJobSystemPrompt(job, run, strategy ?? "captain");
 
       const sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
-      run.coordinatorSessionKey = sessionKey;
-      await saveRuns(jobId, runs);
-      job.team.coordinator.sessionKey = sessionKey;
-      job.updatedAt = new Date().toISOString();
-      await saveJob(job);
 
       respond(true, {
         coordinatorAgentId: job.team.coordinator.agentId,
@@ -1038,6 +1049,110 @@ const teamOrchestration = {
         coordinationSessionKey: sessionKey,
         runId: run.id,
       });
+    });
+
+    api.registerGatewayMethod("job.usage", async ({ params, respond }: any) => {
+      try {
+        const { since, until } = (params ?? {}) as { since?: string; until?: string };
+
+        const db = getDb();
+
+        // Build WHERE clause for date filtering
+        const conditions: string[] = [];
+        const bindings: unknown[] = [];
+        if (since) { conditions.push("createdAt >= ?"); bindings.push(since); }
+        if (until) { conditions.push("createdAt <= ?"); bindings.push(until); }
+        const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
+        // Jobs in range
+        const jobRows = db.prepare(`SELECT id, title, status, createdAt, createdByAgent FROM jobs ${where} ORDER BY createdAt ASC`).all(...bindings) as Array<Record<string, unknown>>;
+
+        // Tasks -- filter by date window using createdAt
+        const taskConditions: string[] = [];
+        const taskBindings: unknown[] = [];
+        if (since) { taskConditions.push("createdAt >= ?"); taskBindings.push(since); }
+        if (until) { taskConditions.push("createdAt <= ?"); taskBindings.push(until); }
+        const taskWhere = taskConditions.length > 0 ? `WHERE ${taskConditions.join(" AND ")}` : "";
+        const taskRows = db.prepare(`SELECT id, jobId, status, assignedTo, createdAt, completedAt FROM tasks ${taskWhere} ORDER BY createdAt ASC`).all(...taskBindings) as Array<Record<string, unknown>>;
+
+        // Activities in range -- for timeline
+        const activityBindings: unknown[] = [];
+        const activityConditions: string[] = [];
+        if (since) { activityConditions.push("timestamp >= ?"); activityBindings.push(since); }
+        if (until) { activityConditions.push("timestamp <= ?"); activityBindings.push(until); }
+        const activityWhere = activityConditions.length > 0 ? `WHERE ${activityConditions.join(" AND ")}` : "";
+        const activityRows = db.prepare(`SELECT kind, agent, timestamp FROM activities ${activityWhere} ORDER BY timestamp ASC`).all(...activityBindings) as Array<Record<string, unknown>>;
+
+        // --- Daily buckets (for chart) ---
+        const dayMap = new Map<string, { jobs: number; tasks: number; activity: number }>();
+
+        const dayKey = (ts: string): string | null => {
+          const d = new Date(ts);
+          if (Number.isNaN(d.getTime())) return null;
+          return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        };
+
+        const ensureDay = (key: string) => {
+          if (!dayMap.has(key)) dayMap.set(key, { jobs: 0, tasks: 0, activity: 0 });
+          return dayMap.get(key)!;
+        };
+
+        for (const row of jobRows) {
+          const key = dayKey(row.createdAt as string);
+          if (key) ensureDay(key).jobs++;
+        }
+        for (const row of taskRows) {
+          const ts = (row.completedAt as string) || (row.createdAt as string);
+          const key = dayKey(ts);
+          if (key) ensureDay(key).tasks++;
+        }
+        for (const row of activityRows) {
+          const key = dayKey(row.timestamp as string);
+          if (key) ensureDay(key).activity++;
+        }
+
+        const chartData = Array.from(dayMap.entries())
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([date, counts]) => ({ date, ...counts }));
+
+        // --- By-agent breakdown ---
+        const agentTaskMap = new Map<string, number>();
+        const agentJobMap = new Map<string, number>();
+
+        for (const row of taskRows) {
+          if (row.assignedTo) {
+            agentTaskMap.set(row.assignedTo as string, (agentTaskMap.get(row.assignedTo as string) ?? 0) + 1);
+          }
+        }
+        for (const row of jobRows) {
+          const agent = (row.createdByAgent as string) || "unknown";
+          agentJobMap.set(agent, (agentJobMap.get(agent) ?? 0) + 1);
+        }
+
+        const allAgents = new Set([...agentTaskMap.keys(), ...agentJobMap.keys()]);
+        const totalTasks = Math.max(taskRows.length, 1);
+        const byAgent = Array.from(allAgents)
+          .map((agent) => ({
+            agent,
+            tasks: agentTaskMap.get(agent) ?? 0,
+            jobs: agentJobMap.get(agent) ?? 0,
+            pct: Math.round(((agentTaskMap.get(agent) ?? 0) / totalTasks) * 1000) / 10,
+          }))
+          .sort((a, b) => b.tasks - a.tasks);
+
+        // --- Totals ---
+        const totals = {
+          jobs: jobRows.length,
+          tasks: taskRows.length,
+          completedTasks: taskRows.filter((r) => r.status === "done").length,
+          failedTasks: taskRows.filter((r) => r.status === "failed").length,
+          activities: activityRows.length,
+        };
+
+        respond(true, { chartData, byAgent, totals });
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to compute usage" });
+      }
     });
 
     api.registerGatewayMethod("job.healthCheck", async ({ respond }: any) => {
@@ -1062,7 +1177,6 @@ const teamOrchestration = {
 
         const runIdForResume = pendingTasks[0]?.runId ?? `resume-${randomUUID()}`;
         const sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, job.id, runIdForResume);
-        job.team.coordinator.sessionKey = sessionKey;
 
         job.orchestrator = {
           ...job.orchestrator,

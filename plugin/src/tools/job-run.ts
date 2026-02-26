@@ -94,11 +94,6 @@ export function createJobRunTool(maxSpawnDepth?: number) {
 
       const prompt = buildJobSystemPrompt(job, run, strategy);
       const sessionKey = `agent:${job.team.coordinator.agentId}:subagent:job-${jobId}-${run.id}`;
-      run.coordinatorSessionKey = sessionKey;
-      await saveRuns(jobId, runs);
-      job.team.coordinator.sessionKey = sessionKey;
-      job.updatedAt = new Date().toISOString();
-      await saveJob(job);
 
       return {
         content: [{

@@ -93,13 +93,13 @@ export function createRunStartTool(maxSpawnDepth?: number) {
 
       run.status = "active";
       const sessionKey = coordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
-      run.coordinatorSessionKey = sessionKey;
       await saveRuns(jobId, runs);
 
-      if (!job.runs.includes(run.id)) job.runs.push(run.id);
-      job.team.coordinator.sessionKey = sessionKey;
-      job.updatedAt = new Date().toISOString();
-      await saveJob(job);
+      if (!job.runs.includes(run.id)) {
+        job.runs.push(run.id);
+        job.updatedAt = new Date().toISOString();
+        await saveJob(job);
+      }
 
       const prompt = buildJobSystemPrompt(job, run, strategy);
       return {

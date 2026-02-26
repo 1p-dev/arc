@@ -37,7 +37,13 @@ export type OrchestratorState = {
 
 export type Job = {
   id: string;
+  /** Stable machine-friendly identifier for links/search (kebab-case). */
+  slug?: string;
+  /** Human-readable title shown in the UI. */
   title: string;
+  /** Short one-line summary for job cards/lists. */
+  shortDescription?: string;
+  /** Full job description and objective. */
   description: string;
   status: "active" | "completed" | "archived";
   createdAt: string;

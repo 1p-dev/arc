@@ -22,6 +22,9 @@ Thumbs.db
 wrapper/bin/
 wrapper/obj/
 
+# Local dev TLS certs
+dev-certs/
+
 # OpenClaw local config (symlinks to plugin/)
 .openclaw/
 
