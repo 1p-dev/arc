@@ -72,6 +72,8 @@ import {
   workspaceMountList,
   workspaceSyncAll,
   ensureDefaultWorkspace,
+  ensureNamedWorkspaceForLocalPath,
+  workspaceFindByLocalPath,
   migrateJobsToDefaultWorkspace,
 } from "./src/tools/workspace-manager.js";
 import { jobsHttpHandler } from "./src/http-handler.js";
@@ -302,6 +304,10 @@ function makeCoordinationSessionKey(coordinatorId: string, jobId: string, runId:
   return `agent:${coordinatorId}:subagent:job-${jobId}-${runId}`;
 }
 
+function normaliseLocalPath(localPath: string): string {
+  return path.resolve(localPath).replace(/[\\/]+$/, "");
+}
+
 function shouldBackfillRunSession(run: Run): boolean {
   return run.status === "active" || run.status === "done" || run.status === "failed";
 }
@@ -445,6 +451,7 @@ async function ensureJobWorkspaceSelection(
         hasUri ? workspace.uri : index === 0 ? undefined : defaultUri,
       );
       ensured.push({ ...localWorkspace, mountPath: workspace.mountPath, label: workspace.label });
+      ensured[ensured.length - 1].workspaceId = workspace.workspaceId;
       if (!hasUri) changed = true;
     } else {
       if (workspace.uri.trim().length === 0) throw new Error("invalid_workspace_config");
@@ -820,7 +827,42 @@ const teamOrchestration = {
       try {
         const job = await getJob(jobId);
         if (!job) { respond(false, { error: "not_found" }); return; }
-        job.workspaces = workspaces;
+        const resolvedWorkspaces: WorkspaceRef[] = [];
+        for (const workspace of workspaces) {
+          if (workspace.provider !== "local") {
+            resolvedWorkspaces.push(workspace);
+            continue;
+          }
+
+          let workspaceId = workspace.workspaceId;
+          if (!workspaceId) {
+            const directMatch = await workspaceFindByLocalPath(workspace.uri);
+            if (directMatch) {
+              workspaceId = directMatch.id;
+            } else {
+              const existingMatch = (job.workspaces ?? []).find((candidate) =>
+                candidate.provider === "local"
+                && candidate.workspaceId
+                && normaliseLocalPath(candidate.uri) === normaliseLocalPath(workspace.uri),
+              );
+              if (existingMatch?.workspaceId) {
+                workspaceId = existingMatch.workspaceId;
+              } else {
+                const namedWorkspace = await ensureNamedWorkspaceForLocalPath({
+                  localPath: workspace.uri,
+                  name: workspace.label?.trim() || job.title,
+                  description: `Workspace for job "${job.title}"`,
+                  isManual: false,
+                });
+                workspaceId = namedWorkspace.id;
+              }
+            }
+          }
+
+          resolvedWorkspaces.push({ ...workspace, workspaceId });
+        }
+
+        job.workspaces = resolvedWorkspaces;
         job.updatedAt = new Date().toISOString();
         await saveJob(job);
         emitJobUpdated(jobId, { field: "workspaces" });
@@ -1077,7 +1119,7 @@ const teamOrchestration = {
         );
         if (workspace.provider === "local") {
           const workspaceId = await findOwningWorkspaceIdForLocalPath(workspace.uri);
-          if (workspaceId) emitWorkspaceFilesUpdated(workspaceId, { action: "job_upload" });
+          if (workspaceId) emitWorkspaceFilesUpdated(workspaceId, { action: "upload", origin: "user", path });
         }
         respond(true, result);
       } catch (error) {
@@ -1389,7 +1431,7 @@ const teamOrchestration = {
       try {
         const ref = { provider: "local" as const, uri: ws.localPath };
         const result = await writeWorkspaceFileFromBase64(ref, path, contentBase64, overwrite !== false);
-        emitWorkspaceFilesUpdated(workspaceId, { action: "upload" });
+        emitWorkspaceFilesUpdated(workspaceId, { action: "upload", origin: "user", path });
         respond(true, result);
       } catch (error) {
         respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
@@ -1403,7 +1445,7 @@ const teamOrchestration = {
       try {
         const ref = { provider: "local" as const, uri: ws.localPath };
         const result = await mkdirWorkspace(ref, path);
-        emitWorkspaceFilesUpdated(workspaceId, { action: "mkdir" });
+        emitWorkspaceFilesUpdated(workspaceId, { action: "mkdir", origin: "user", path });
         respond(true, result);
       } catch (error) {
         respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
@@ -1420,7 +1462,7 @@ const teamOrchestration = {
       try {
         const ref = { provider: "local" as const, uri: ws.localPath };
         await deleteWorkspacePath(ref, path);
-        emitWorkspaceFilesUpdated(workspaceId, { action: "delete" });
+        emitWorkspaceFilesUpdated(workspaceId, { action: "delete", origin: "user", path });
         respond(true, { deleted: true });
       } catch (error) {
         respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
@@ -1437,7 +1479,7 @@ const teamOrchestration = {
       try {
         const ref = { provider: "local" as const, uri: ws.localPath };
         const result = await renameWorkspacePath(ref, path, newName);
-        emitWorkspaceFilesUpdated(workspaceId, { action: "rename" });
+        emitWorkspaceFilesUpdated(workspaceId, { action: "rename", origin: "user", path, newName });
         respond(true, result);
       } catch (error) {
         respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
@@ -1454,7 +1496,7 @@ const teamOrchestration = {
       try {
         const ref = { provider: "local" as const, uri: ws.localPath };
         const result = await moveWorkspacePath(ref, path, destPath);
-        emitWorkspaceFilesUpdated(workspaceId, { action: "move" });
+        emitWorkspaceFilesUpdated(workspaceId, { action: "move", origin: "user", path, destPath });
         respond(true, result);
       } catch (error) {
         respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });

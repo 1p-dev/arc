@@ -26,6 +26,10 @@ function toSlug(name: string): string {
     .slice(0, 64) || "workspace";
 }
 
+function normaliseLocalPath(localPath: string): string {
+  return nodePath.resolve(localPath).replace(/[\\/]+$/, "");
+}
+
 function rowToWorkspace(row: Record<string, unknown>): Workspace {
   return {
     id: row.id as string,
@@ -196,6 +200,7 @@ export async function workspaceCreate(params: {
   description?: string;
   isDefault?: boolean;
   isManual?: boolean;
+  localPath?: string;
 }): Promise<Workspace> {
   const name = params.name.trim();
   if (!name) throw new Error("workspace_name_required");
@@ -203,7 +208,9 @@ export async function workspaceCreate(params: {
   const db = getDb();
   const base = resolveWorkspaceBase();
   const slug = toSlug(name);
-  const localPath = nodePath.join(base, slug);
+  const localPath = params.localPath?.trim()
+    ? nodePath.resolve(params.localPath)
+    : nodePath.join(base, slug);
 
   // Create the workspace root directory
   await fs.mkdir(localPath, { recursive: true });
@@ -226,6 +233,34 @@ export async function workspaceCreate(params: {
   emitWorkspaceFilesUpdated(id);
 
   return { id, slug, name, description: params.description?.trim() || undefined, localPath, isDefault, isManual, createdAt: now, updatedAt: now };
+}
+
+export async function workspaceFindByLocalPath(localPath: string): Promise<Workspace | null> {
+  const target = normaliseLocalPath(localPath);
+  const workspaces = await workspaceList();
+  for (const workspace of workspaces) {
+    if (!workspace.localPath) continue;
+    if (normaliseLocalPath(workspace.localPath) === target) {
+      return workspace;
+    }
+  }
+  return null;
+}
+
+export async function ensureNamedWorkspaceForLocalPath(params: {
+  localPath: string;
+  name: string;
+  description?: string;
+  isManual?: boolean;
+}): Promise<Workspace> {
+  const existing = await workspaceFindByLocalPath(params.localPath);
+  if (existing) return existing;
+  return workspaceCreate({
+    name: params.name,
+    description: params.description,
+    isManual: params.isManual,
+    localPath: params.localPath,
+  });
 }
 
 export async function workspaceList(): Promise<Workspace[]> {
@@ -405,7 +440,7 @@ export async function workspaceSyncAll(params: {
     }
   }
 
-  emitWorkspaceUpdated(params.workspaceId, { action: "sync_all" });
-  emitWorkspaceFilesUpdated(params.workspaceId, { action: "sync_all" });
+  emitWorkspaceUpdated(params.workspaceId, { action: "sync_all", origin: "sync" });
+  emitWorkspaceFilesUpdated(params.workspaceId, { action: "sync_all", origin: "sync" });
   return results;
 }

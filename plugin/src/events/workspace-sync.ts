@@ -1,0 +1,224 @@
+import type { PluginLogger } from "openclaw/plugin-sdk";
+import { getDb } from "../db.js";
+import { workspaceSyncAll } from "../tools/workspace-manager.js";
+import type { DomainEvent, DomainEventSink } from "./types.js";
+
+type WorkspaceFileAction = "upload" | "mkdir" | "delete" | "rename" | "move";
+type WorkspaceFileOrigin = "user" | "sync" | "system";
+
+type WorkspaceSyncSchedulerConfig = {
+  enabled: boolean;
+  debounceMs: number;
+  maxWaitMs: number;
+  followupDebounceMs: number;
+};
+
+type WorkspaceFileEventPayload = {
+  action?: string;
+  origin?: string;
+  path?: string;
+};
+
+type WorkspaceSyncEntry = {
+  workspaceId: string;
+  timer?: ReturnType<typeof setTimeout>;
+  pendingSince?: number;
+  lastEventAt?: number;
+  running: boolean;
+  rerunRequested: boolean;
+  lastPayloads: WorkspaceFileEventPayload[];
+};
+
+const DEFAULT_DEBOUNCE_MS = 5000;
+const DEFAULT_MAX_WAIT_MS = 30000;
+const DEFAULT_FOLLOWUP_DEBOUNCE_MS = 1000;
+const TRIGGER_ACTIONS = new Set<WorkspaceFileAction>(["upload", "mkdir", "delete", "rename", "move"]);
+const IGNORED_ORIGINS = new Set<WorkspaceFileOrigin>(["sync", "system"]);
+
+function readBooleanEnv(name: string, fallback: boolean): boolean {
+  const raw = process.env[name]?.trim().toLowerCase();
+  if (!raw) return fallback;
+  return raw === "1" || raw === "true" || raw === "yes" || raw === "on";
+}
+
+function readNumberEnv(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function resolveConfig(): WorkspaceSyncSchedulerConfig {
+  const debounceMs = readNumberEnv("WORKSPACE_SYNC_DEBOUNCE_MS", DEFAULT_DEBOUNCE_MS);
+  return {
+    enabled: readBooleanEnv("WORKSPACE_SYNC_EVENTS_ENABLED", false),
+    debounceMs,
+    maxWaitMs: Math.max(debounceMs, readNumberEnv("WORKSPACE_SYNC_MAX_WAIT_MS", DEFAULT_MAX_WAIT_MS)),
+    followupDebounceMs: Math.min(
+      debounceMs,
+      readNumberEnv("WORKSPACE_SYNC_FOLLOWUP_DEBOUNCE_MS", DEFAULT_FOLLOWUP_DEBOUNCE_MS),
+    ),
+  };
+}
+
+function getMountCount(workspaceId: string): number {
+  const db = getDb();
+  const row = db.prepare("SELECT COUNT(*) AS count FROM workspace_mount_points WHERE workspaceId = ?").get(workspaceId) as
+    | Record<string, unknown>
+    | undefined;
+  return Number(row?.count ?? 0);
+}
+
+function summarizePayloads(payloads: WorkspaceFileEventPayload[]): string {
+  const actions = payloads
+    .map((payload) => payload.action?.trim())
+    .filter((value): value is string => Boolean(value));
+  if (actions.length === 0) return "unknown";
+  const unique = Array.from(new Set(actions));
+  return unique.join(",");
+}
+
+function normalizePayload(event: DomainEvent): WorkspaceFileEventPayload {
+  const payload = event.payload ?? {};
+  return {
+    action: typeof payload.action === "string" ? payload.action : undefined,
+    origin: typeof payload.origin === "string" ? payload.origin : undefined,
+    path: typeof payload.path === "string" ? payload.path : undefined,
+  };
+}
+
+function shouldTriggerSync(event: DomainEvent, payload: WorkspaceFileEventPayload): payload is WorkspaceFileEventPayload & {
+  action: WorkspaceFileAction;
+} {
+  if (event.type !== "workspace.files.updated" || !event.workspaceId) return false;
+  if (!payload.action || !TRIGGER_ACTIONS.has(payload.action as WorkspaceFileAction)) return false;
+  if (payload.origin && IGNORED_ORIGINS.has(payload.origin as WorkspaceFileOrigin)) return false;
+  return true;
+}
+
+export function createWorkspaceSyncSink(logger?: PluginLogger): DomainEventSink {
+  const config = resolveConfig();
+  const entries = new Map<string, WorkspaceSyncEntry>();
+
+  function getOrCreateEntry(workspaceId: string): WorkspaceSyncEntry {
+    const existing = entries.get(workspaceId);
+    if (existing) return existing;
+    const created: WorkspaceSyncEntry = {
+      workspaceId,
+      running: false,
+      rerunRequested: false,
+      lastPayloads: [],
+    };
+    entries.set(workspaceId, created);
+    return created;
+  }
+
+  function clearTimer(entry: WorkspaceSyncEntry): void {
+    if (!entry.timer) return;
+    clearTimeout(entry.timer);
+    entry.timer = undefined;
+  }
+
+  function cleanupEntryIfIdle(entry: WorkspaceSyncEntry): void {
+    if (entry.running || entry.timer || entry.pendingSince !== undefined) return;
+    if (entry.lastPayloads.length > 0 || entry.rerunRequested) return;
+    entries.delete(entry.workspaceId);
+  }
+
+  function scheduleTimer(entry: WorkspaceSyncEntry, reason: "debounce" | "rerun"): void {
+    const now = Date.now();
+    if (entry.pendingSince === undefined) {
+      entry.pendingSince = now;
+    }
+    const elapsed = now - entry.pendingSince;
+    const delay =
+      reason === "rerun"
+        ? config.followupDebounceMs
+        : elapsed >= config.maxWaitMs
+          ? 0
+          : Math.min(config.debounceMs, Math.max(0, config.maxWaitMs - elapsed));
+
+    clearTimer(entry);
+    entry.timer = setTimeout(() => {
+      void runScheduledSync(entry.workspaceId);
+    }, delay);
+
+    logger?.info?.(
+      `[workspace-sync] scheduled workspace=${entry.workspaceId} reason=${reason} delayMs=${delay} actions=${summarizePayloads(entry.lastPayloads)}`,
+    );
+  }
+
+  async function runScheduledSync(workspaceId: string): Promise<void> {
+    const entry = entries.get(workspaceId);
+    if (!entry) return;
+    if (entry.running) {
+      entry.rerunRequested = true;
+      logger?.info?.(`[workspace-sync] sync already running workspace=${workspaceId}; queued follow-up`);
+      return;
+    }
+
+    clearTimer(entry);
+    entry.running = true;
+    entry.rerunRequested = false;
+    const startedAt = Date.now();
+    const payloadSnapshot = [...entry.lastPayloads];
+    entry.lastPayloads = [];
+    entry.pendingSince = undefined;
+
+    try {
+      logger?.info?.(
+        `[workspace-sync] starting workspace=${workspaceId} actions=${summarizePayloads(payloadSnapshot)} count=${payloadSnapshot.length}`,
+      );
+      const results = await workspaceSyncAll({ workspaceId, jobId: workspaceId });
+      const failed = results.filter((result) => result.status === "failed").length;
+      logger?.info?.(
+        `[workspace-sync] completed workspace=${workspaceId} mounts=${results.length} failed=${failed} durationMs=${Date.now() - startedAt}`,
+      );
+    } catch (error) {
+      logger?.warn?.(
+        `[workspace-sync] failed workspace=${workspaceId} durationMs=${Date.now() - startedAt} error=${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      entry.running = false;
+      if (entry.rerunRequested || entry.lastPayloads.length > 0) {
+        entry.rerunRequested = false;
+        logger?.info?.(`[workspace-sync] scheduling follow-up workspace=${workspaceId}`);
+        scheduleTimer(entry, "rerun");
+      } else {
+        cleanupEntryIfIdle(entry);
+      }
+    }
+  }
+
+  return {
+    name: "workspace-sync",
+    mode: "background",
+    handle: async (event) => {
+      if (!config.enabled) return;
+      const payload = normalizePayload(event);
+      if (!shouldTriggerSync(event, payload)) return;
+      if (!event.workspaceId) return;
+
+      const workspaceId = event.workspaceId;
+      if (getMountCount(workspaceId) === 0) {
+        logger?.info?.(`[workspace-sync] skipped workspace=${workspaceId} reason=no-mounts`);
+        return;
+      }
+
+      const entry = getOrCreateEntry(workspaceId);
+      entry.lastEventAt = Date.now();
+      entry.lastPayloads.push(payload);
+      if (entry.lastPayloads.length > 8) {
+        entry.lastPayloads.shift();
+      }
+
+      if (entry.running) {
+        entry.rerunRequested = true;
+        logger?.info?.(`[workspace-sync] marked dirty during active sync workspace=${workspaceId}`);
+        return;
+      }
+
+      scheduleTimer(entry, "debounce");
+    },
+  };
+}
