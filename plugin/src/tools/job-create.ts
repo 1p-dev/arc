@@ -2,8 +2,9 @@ import { randomUUID } from "crypto";
 import * as path from "path";
 import { JobCreateInput, COORDINATOR_AGENT_ID } from "../tool-schemas.js";
 import { listJobs, saveJob } from "../registry.js";
-import { initLocalWorkspace } from "../workspace.js";
-import type { Job, WorkspaceRef } from "../types.js";
+import { initLocalWorkspace, jobDirInWorkspace } from "../workspace.js";
+import { ensureDefaultWorkspace } from "./workspace-manager.js";
+import type { Job, SandboxConfig, WorkspaceRef } from "../types.js";
 
 function normalizeWhitespace(value: string): string {
   return value.replace(/\s+/g, " ").trim();
@@ -92,6 +93,7 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
           maxSpawnDepth?: number;
           maxPingPongTurns?: number;
           requirePlanning?: boolean;
+          sandbox?: SandboxConfig;
         };
         workspaces?: WorkspaceRef[];
       };
@@ -108,10 +110,19 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
       const now = new Date().toISOString();
       const requested = input.workspaces?.length ? input.workspaces : [{ provider: "local", uri: "" } as WorkspaceRef];
       const primary = requested[0];
-      const primaryWorkspace =
-        primary.provider === "local"
-          ? await initLocalWorkspace(id, primary.uri || undefined)
-          : primary;
+
+      // For a local workspace with no explicit URI, use the default workspace's jobs/ subdir
+      let primaryWorkspace: WorkspaceRef;
+      if (primary.provider === "local" && (!primary.uri || !primary.uri.trim())) {
+        const defaultWs = await ensureDefaultWorkspace();
+        const jobDir = jobDirInWorkspace(defaultWs.localPath, metadata.slug);
+        primaryWorkspace = await initLocalWorkspace(id, jobDir);
+      } else if (primary.provider === "local") {
+        primaryWorkspace = await initLocalWorkspace(id, primary.uri);
+      } else {
+        primaryWorkspace = primary;
+      }
+
       const baseLocalUri = primaryWorkspace.provider === "local" ? primaryWorkspace.uri : undefined;
 
       const workspaces: WorkspaceRef[] = [];
@@ -152,6 +163,7 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
             maxSpawnDepth: input.config?.maxSpawnDepth,
             maxPingPongTurns: input.config?.maxPingPongTurns,
             requirePlanning: input.config?.requirePlanning ?? false,
+            sandbox: input.config?.sandbox?.enabled ? input.config.sandbox : undefined,
           },
         },
         runs: [],

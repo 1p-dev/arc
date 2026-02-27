@@ -728,15 +728,76 @@ export async function workspaceSync(params: {
   let endpoint = "sync/sync";
   const payload: Record<string, unknown> = { _async: true };
   if (params.direction === "bisync") {
+    // rclone RC sync/bisync uses path1/path2 (not srcFs/dstFs)
     endpoint = "sync/bisync";
-    payload.srcFs = localPath;
-    payload.dstFs = remotePath;
+    payload.path1 = localPath;
+    payload.path2 = remotePath;
     payload.createEmptySrcDirs = true;
+    payload.maxDelete = 100;
   } else if (params.direction === "push") {
     payload.srcFs = localPath;
     payload.dstFs = remotePath;
   } else {
     payload.srcFs = remotePath;
+    payload.dstFs = localPath;
+  }
+
+  try {
+    const rc = await rcloneRc<Record<string, unknown>>(endpoint, payload);
+    const rcloneJobId = extractRcloneJobId(rc);
+    db.prepare("UPDATE sync_operations SET rcloneJobId = ? WHERE id = ?").run(rcloneJobId ?? null, operationId);
+    return { operationId };
+  } catch (error) {
+    db.prepare(
+      "UPDATE sync_operations SET status = ?, error = ?, completedAt = ? WHERE id = ?",
+    ).run("failed", parseSyncError(error), toIsoNow(), operationId);
+    throw error;
+  }
+}
+
+// Sync a named-workspace mount point directly (no job context needed).
+export async function workspaceSyncMount(params: {
+  workspaceId: string;
+  localBasePath: string;  // workspace.localPath
+  remoteId: string;
+  remotePath: string;     // mount.remotePath  (cloud folder)
+  localSubPath: string;   // mount.localSubPath (workspace sub-folder, may be "")
+  direction: SyncDirection;
+  resync?: boolean;       // pass true to force bisync --resync (first-run initialisation)
+}): Promise<{ operationId: string }> {
+  const db = getDb();
+  const remoteRow = db.prepare("SELECT * FROM workspace_remotes WHERE id = ?").get(params.remoteId) as Record<string, unknown> | undefined;
+  if (!remoteRow) throw new Error("remote_not_found");
+  const remote = rowToWorkspaceRemote(remoteRow);
+
+  const cleanLocal = normalizeRemotePath(params.localSubPath);
+  const localPath = cleanLocal ? path.join(params.localBasePath, cleanLocal) : params.localBasePath;
+  const cleanRemote = normalizeRemotePath(params.remotePath);
+  const remoteFsPath = `${remote.remoteName}:${cleanRemote}`;
+
+  const operationId = randomUUID();
+  const startedAt = toIsoNow();
+
+  db.prepare(
+    `INSERT INTO sync_operations (id, jobId, remoteId, direction, status, startedAt)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run(operationId, params.workspaceId, params.remoteId, params.direction, "running", startedAt);
+
+  let endpoint = "sync/sync";
+  const payload: Record<string, unknown> = { _async: true };
+  if (params.direction === "bisync") {
+    // rclone RC sync/bisync uses path1/path2 (not srcFs/dstFs)
+    endpoint = "sync/bisync";
+    payload.path1 = localPath;
+    payload.path2 = remoteFsPath;
+    payload.createEmptySrcDirs = true;
+    payload.maxDelete = 100;
+    if (params.resync) payload.resync = true;
+  } else if (params.direction === "push") {
+    payload.srcFs = localPath;
+    payload.dstFs = remoteFsPath;
+  } else {
+    payload.srcFs = remoteFsPath;
     payload.dstFs = localPath;
   }
 
@@ -787,4 +848,33 @@ export async function pollRunningSyncOperations(logger?: Logger): Promise<void> 
       logger?.warn?.(`[workspace-sync] poll failed for operation ${operation.id}: ${parseSyncError(error)}`);
     }
   }
+}
+
+export async function workspaceRemoteListDir(params: {
+  remoteName: string;
+  path?: string;
+}): Promise<Array<{ name: string; path: string }>> {
+  const { remoteName, path } = params;
+  const remotePath = path ? path.replace(/^\/+|\/+$/g, "") : "";
+  const fsPath = remotePath ? `${remoteName}:${remotePath}` : `${remoteName}:`;
+  const result = await rcloneRc<{ list?: Array<Record<string, unknown>> }>("operations/list", {
+    fs: fsPath,
+    remote: "",
+    opt: { dirsOnly: true, noModTime: true, noMimeType: true },
+  });
+  return (result.list ?? [])
+    .filter((item) => item.IsDir)
+    .map((item) => ({
+      name: item.Name as string,
+      path: remotePath ? `${remotePath}/${item.Name as string}` : item.Name as string,
+    }));
+}
+
+export async function workspaceRemoteMkdir(params: {
+  remoteName: string;
+  path: string;
+}): Promise<void> {
+  const { remoteName, path } = params;
+  const cleanPath = path.replace(/^\/+|\/+$/g, "");
+  await rcloneRc("operations/mkdir", { fs: `${remoteName}:`, remote: cleanPath });
 }

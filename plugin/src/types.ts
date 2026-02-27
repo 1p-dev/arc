@@ -30,6 +30,29 @@ export type WorkspaceRemote = {
   createdAt: string;
 };
 
+export type Workspace = {
+  id: string;
+  slug: string;
+  name: string;
+  description?: string;
+  localPath: string;
+  isDefault: boolean;
+  isManual: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type WorkspaceMountPoint = {
+  id: string;
+  workspaceId: string;
+  remoteId: string;
+  remotePath: string;
+  localSubPath: string;
+  direction: SyncDirection;
+  label?: string;
+  createdAt: string;
+};
+
 export type SyncDirection = "push" | "pull" | "bisync";
 
 export type SyncOperationStatus = "running" | "done" | "failed";
@@ -53,6 +76,49 @@ export type TeamMember = {
   capabilities?: string[];
 };
 
+/**
+ * Linux-native sandbox configuration for job execution.
+ *
+ * When enabled, task workers are restricted to a dedicated workspace
+ * directory and optionally run under a separate OS user. This uses
+ * Linux permissions, chroot, or systemd-run -- no Docker required.
+ */
+export type SandboxConfig = {
+  /** Master switch: enable sandboxed execution for this job's agents. */
+  enabled: boolean;
+  /**
+   * Execution strategy for sandboxed commands.
+   *
+   * - "sudo":        Run commands via `sudo -u <runAsUser>`.
+   * - "systemd-run": Run commands via `systemd-run --user` with DynamicUser
+   *                  and ProtectHome/ProtectSystem hardening.
+   * - "chroot":      Run commands inside a chroot jail at `chrootPath`.
+   * - "gateway":     Delegate to the gateway's built-in sandbox mechanism
+   *                  (agents.list[].sandbox config). Requires no extra
+   *                  OS-level setup; relies on gateway Docker sandbox or
+   *                  tool policy.
+   *
+   * Default: "gateway"
+   */
+  strategy?: "sudo" | "systemd-run" | "chroot" | "gateway";
+  /** OS user to execute commands as (for "sudo" and "chroot" strategies). */
+  runAsUser?: string;
+  /** Chroot jail path (for "chroot" strategy). */
+  chrootPath?: string;
+  /** Restrict the agent's filesystem access to these workspace paths only. */
+  allowedPaths?: string[];
+  /** Deny list of commands the agent must not run (glob patterns). */
+  deniedCommands?: string[];
+  /** Whether to deny network access (where supported by strategy). */
+  denyNetwork?: boolean;
+  /**
+   * Gateway sandbox overrides to inject into agent config.
+   * Only used with strategy "gateway". Passed to the gateway's
+   * `agents.list[].sandbox` when spawning the agent session.
+   */
+  gatewayOverrides?: Record<string, unknown>;
+};
+
 export type JobTeam = {
   coordinator: {
     agentId: string;
@@ -66,6 +132,8 @@ export type JobTeam = {
     planApproval: boolean;
     maxPingPongTurns?: number;
     requirePlanning?: boolean;
+    /** Linux-native sandbox configuration for this job's task agents. */
+    sandbox?: SandboxConfig;
   };
 };
 

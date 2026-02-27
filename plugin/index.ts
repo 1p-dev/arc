@@ -1,12 +1,17 @@
 import { randomUUID } from "crypto";
+import * as fs from "fs/promises";
+import * as nodePath from "path";
+import * as zlib from "zlib";
 import * as path from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { emptyPluginConfigSchema } from "openclaw/plugin-sdk";
 import { createOrchestrationService } from "./src/orchestrator.js";
+import { buildSandboxConstraints, buildSandboxStatusLine } from "./src/sandbox.js";
 import {
   appendActivity,
   buildActivity,
   clearJobs,
+  deleteJob,
   getJob,
   listActivities,
   listJobs,
@@ -55,12 +60,30 @@ import { workspaceRemotesDisconnect } from "./src/tools/workspace-remotes-discon
 import { workspaceSyncStatus } from "./src/tools/workspace-sync-status.js";
 import { workspaceRcloneStatus } from "./src/tools/workspace-rclone-status.js";
 import { workspaceProvidersList } from "./src/tools/workspace-providers-list.js";
+import {
+  workspaceCreate,
+  workspaceList,
+  workspaceGet,
+  workspaceGetDefault,
+  workspaceSetDefault,
+  workspaceDelete,
+  workspaceMountAdd,
+  workspaceMountRemove,
+  workspaceMountList,
+  workspaceSyncAll,
+  ensureDefaultWorkspace,
+  migrateJobsToDefaultWorkspace,
+} from "./src/tools/workspace-manager.js";
 import { jobsHttpHandler } from "./src/http-handler.js";
-import { handleWorkspaceOAuthCallback, parseSyncError, workspaceSync } from "./src/tools/workspace-sync.js";
+import { handleWorkspaceOAuthCallback, parseSyncError, workspaceRemoteListDir, workspaceRemoteMkdir, workspaceSync } from "./src/tools/workspace-sync.js";
 import type { Job, OAuthProvider, Run, SyncDirection, Task, WorkspaceRef } from "./src/types.js";
 import {
   listWorkspaceDirectory,
   initLocalWorkspace,
+  mkdirWorkspace,
+  deleteWorkspacePath,
+  renameWorkspacePath,
+  moveWorkspacePath,
   readWorkspaceFileForDownload,
   searchWorkspace,
   writeWorkspaceFileFromBase64,
@@ -113,6 +136,154 @@ async function ensureJobWorkspace(job: any): Promise<{ provider: string; uri: st
   return ensureJobWorkspaceSelection(job).then((result) => result.workspace);
 }
 
+// ---------------------------------------------------------------------------
+// ZIP builder (pure Node.js, no external deps)
+// ---------------------------------------------------------------------------
+
+function writeUint32LE(buf: Buffer, offset: number, value: number): void {
+  buf.writeUInt32LE(value >>> 0, offset);
+}
+
+function writeUint16LE(buf: Buffer, offset: number, value: number): void {
+  buf.writeUInt16LE(value & 0xffff, offset);
+}
+
+/** Compute a simple CRC-32 */
+function crc32(data: Buffer): number {
+  const table = crc32.table;
+  let crc = 0xffffffff;
+  for (let i = 0; i < data.length; i += 1) {
+    crc = (crc >>> 8) ^ table[(crc ^ data[i]) & 0xff];
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+crc32.table = (() => {
+  const t = new Uint32Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    let c = i;
+    for (let j = 0; j < 8; j += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[i] = c;
+  }
+  return t;
+})();
+
+/** DOS date encoding used by ZIP */
+function dosDateTime(date: Date): { date: number; time: number } {
+  const d = ((date.getFullYear() - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate();
+  const t = (date.getHours() << 11) | (date.getMinutes() << 5) | Math.floor(date.getSeconds() / 2);
+  return { date: d, time: t };
+}
+
+interface ZipEntry {
+  name: string;          // relative posix path inside zip
+  data: Buffer;          // compressed data (deflate raw)
+  uncompressed: number;  // original size
+  crc: number;
+  localOffset: number;
+  mtime: Date;
+}
+
+async function collectFiles(dir: string, base: string, entries: Array<{ absPath: string; relPath: string; mtime: Date }>): Promise<void> {
+  const items = await fs.readdir(dir, { withFileTypes: true });
+  for (const item of items) {
+    const absPath = nodePath.join(dir, item.name);
+    const relPath = base ? `${base}/${item.name}` : item.name;
+    if (item.isDirectory()) {
+      await collectFiles(absPath, relPath, entries);
+    } else if (item.isFile()) {
+      const stat = await fs.stat(absPath);
+      entries.push({ absPath, relPath, mtime: stat.mtime });
+    }
+  }
+}
+
+async function buildZipFromDir(dirPath: string, _root: string): Promise<Buffer> {
+  const fileList: Array<{ absPath: string; relPath: string; mtime: Date }> = [];
+  await collectFiles(dirPath, "", fileList);
+
+  const MAX_ZIP_SIZE = 500 * 1024 * 1024; // 500 MB guard
+  const parts: Buffer[] = [];
+  const central: ZipEntry[] = [];
+  let offset = 0;
+
+  for (const { absPath, relPath, mtime } of fileList) {
+    const raw = await fs.readFile(absPath);
+    if (offset + raw.length > MAX_ZIP_SIZE) throw new Error("workspace_zip_too_large");
+
+    const compressed = zlib.deflateRawSync(raw, { level: 6 });
+    // Use stored if compression doesn't help
+    const useDeflate = compressed.length < raw.length;
+    const data = useDeflate ? compressed : raw;
+    const method = useDeflate ? 8 : 0;
+
+    const crc = crc32(raw);
+    const nameBytes = Buffer.from(relPath, "utf-8");
+    const { date: dosDate, time: dosTime } = dosDateTime(mtime);
+
+    // Local file header (30 bytes + name)
+    const localHeader = Buffer.allocUnsafe(30 + nameBytes.length);
+    writeUint32LE(localHeader, 0, 0x04034b50);  // signature
+    writeUint16LE(localHeader, 4, 20);           // version needed
+    writeUint16LE(localHeader, 6, 0x0800);       // flags: UTF-8
+    writeUint16LE(localHeader, 8, method);
+    writeUint16LE(localHeader, 10, dosTime);
+    writeUint16LE(localHeader, 12, dosDate);
+    writeUint32LE(localHeader, 14, crc);
+    writeUint32LE(localHeader, 18, data.length);
+    writeUint32LE(localHeader, 22, raw.length);
+    writeUint16LE(localHeader, 26, nameBytes.length);
+    writeUint16LE(localHeader, 28, 0);           // extra field length
+    nameBytes.copy(localHeader, 30);
+
+    central.push({ name: relPath, data, uncompressed: raw.length, crc, localOffset: offset, mtime });
+    parts.push(localHeader, data);
+    offset += localHeader.length + data.length;
+  }
+
+  // Central directory
+  const centralStart = offset;
+  for (const entry of central) {
+    const nameBytes = Buffer.from(entry.name, "utf-8");
+    const { date: dosDate, time: dosTime } = dosDateTime(entry.mtime);
+    const method = entry.data.length < entry.uncompressed ? 8 : 0;
+    const cdHeader = Buffer.allocUnsafe(46 + nameBytes.length);
+    writeUint32LE(cdHeader, 0, 0x02014b50);  // CD signature
+    writeUint16LE(cdHeader, 4, 20);          // version made by
+    writeUint16LE(cdHeader, 6, 20);          // version needed
+    writeUint16LE(cdHeader, 8, 0x0800);      // flags: UTF-8
+    writeUint16LE(cdHeader, 10, method);
+    writeUint16LE(cdHeader, 12, dosTime);
+    writeUint16LE(cdHeader, 14, dosDate);
+    writeUint32LE(cdHeader, 16, entry.crc);
+    writeUint32LE(cdHeader, 20, entry.data.length);
+    writeUint32LE(cdHeader, 24, entry.uncompressed);
+    writeUint16LE(cdHeader, 28, nameBytes.length);
+    writeUint16LE(cdHeader, 30, 0);          // extra
+    writeUint16LE(cdHeader, 32, 0);          // comment
+    writeUint16LE(cdHeader, 34, 0);          // disk start
+    writeUint16LE(cdHeader, 36, 0);          // internal attr
+    writeUint32LE(cdHeader, 38, 0);          // external attr
+    writeUint32LE(cdHeader, 42, entry.localOffset);
+    nameBytes.copy(cdHeader, 46);
+    parts.push(cdHeader);
+    offset += cdHeader.length;
+  }
+
+  // End of central directory record
+  const eocd = Buffer.allocUnsafe(22);
+  writeUint32LE(eocd, 0, 0x06054b50);
+  writeUint16LE(eocd, 4, 0);
+  writeUint16LE(eocd, 6, 0);
+  writeUint16LE(eocd, 8, central.length);
+  writeUint16LE(eocd, 10, central.length);
+  writeUint32LE(eocd, 12, offset - centralStart);
+  writeUint32LE(eocd, 16, centralStart);
+  writeUint16LE(eocd, 20, 0);
+  parts.push(eocd);
+
+  return Buffer.concat(parts);
+}
+
 function isActiveJob(job: Job): boolean {
   return job.status !== "completed" && job.status !== "archived";
 }
@@ -146,6 +317,18 @@ async function backfillRunSessionKeys(job: Job, runs: Run[]): Promise<void> {
   }
 }
 
+function buildArtifactCapabilityNote(): string {
+  return [
+    "## Web Artifacts",
+    "",
+    "You can create rich artifacts (documents, code, HTML demos) that render in a side panel for webchat users.",
+    'To create one, emit a fenced block: :::artifact{identifier="my-doc" type="text/markdown" title="My Document"} ...content... :::',
+    "Supported types: text/markdown, text/html, application/javascript, text/csv, application/json, image/svg+xml, text/plain.",
+    "Use artifacts for documents, runnable demos, structured data, or anything best viewed in an editor pane.",
+    "Reuse the same identifier to update an existing artifact. Do NOT use the canvas tool for this -- that is for paired hardware nodes only.",
+  ].join("\n");
+}
+
 function buildLightweightSummary(relevantJobs: Array<{ job: Job; tasks: Task[] }>): string | undefined {
   if (relevantJobs.length === 0) return undefined;
 
@@ -172,6 +355,10 @@ function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs: WorkspaceRe
       return `- [${realIndex}] ${workspace.provider}:${workspace.uri}${label}${workspace.mountPath ? ` [mount: ${workspace.mountPath}]` : ""}`;
     });
 
+  const sandboxBlock = job.team.config.sandbox?.enabled
+    ? buildSandboxConstraints(job.team.config.sandbox, workspaceRefs)
+    : "";
+
   return [
     "## Task Assignment",
     "",
@@ -184,6 +371,7 @@ function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs: WorkspaceRe
     "Task workspaces:",
     ...(workspaceLines.length > 0 ? workspaceLines : ["- [0] primary workspace"]),
     "",
+    ...(sandboxBlock ? [sandboxBlock, ""] : []),
     "TASK COMPLETION OBLIGATION: You MUST call `task_complete(taskId, jobId, result)` when finished, or `task_fail(taskId, jobId, reason)` if blocked.",
   ].join("\n");
 }
@@ -288,6 +476,11 @@ const teamOrchestration = {
   configSchema: emptyPluginConfigSchema(),
 
   register(api: OpenClawPluginApi) {
+    // Bootstrap: ensure default workspace exists and migrate legacy job dirs
+    ensureDefaultWorkspace()
+      .then(() => migrateJobsToDefaultWorkspace())
+      .catch((err: unknown) => console.error("[workspace] startup migration failed:", err));
+
     api.registerService(createOrchestrationService());
 
     // --- Agent tools ---
@@ -344,7 +537,15 @@ const teamOrchestration = {
       const agentId = ctx.agentId ?? "unknown";
       const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
       const jobs = (await listJobs()).filter(isActiveJob);
-      if (jobs.length === 0) return;
+      if (jobs.length === 0) {
+        // Even with no active jobs, inject artifact capability note on main chat first turns
+        const bareEvent = _event as { messages?: unknown[] };
+        const isFirstTurn = !bareEvent.messages || bareEvent.messages.length === 0;
+        if (isFirstTurn && !isCoordinatorAgent(agentId)) {
+          return { prependContext: buildArtifactCapabilityNote() };
+        }
+        return;
+      }
 
       // --- Coordinator agent: always gets full job context for any session ---
       if (isCoordinatorAgent(agentId)) {
@@ -440,6 +641,9 @@ const teamOrchestration = {
           const doneRunCount = runs.filter((run) => run.status === "done").length;
 
           let statusLine = `[Job "${job.title}" status: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done, ${failedCount} failed | Job ID: ${job.id}]`;
+          if (job.team.config.sandbox?.enabled) {
+            statusLine += " " + buildSandboxStatusLine(job.team.config.sandbox);
+          }
           if (job.plan || runs.length > 1) {
             statusLine += `\n[Runs: ${plannedRunCount} planned, ${pendingRunCount} pending, ${activeRunCount} active, ${doneRunCount} done]`;
             if (job.planUpdatedAt) {
@@ -474,7 +678,8 @@ const teamOrchestration = {
             const { workspaces } = await ensureJobWorkspaceSelection(job);
             return { prependContext: buildTaskWorkerContext(job, match, workspaces) };
           }
-          return { prependContext: `[Task: "${match.title}" (${match.status}) | Job: "${job.title}" | Job ID: ${job.id}]` };
+          const sandboxLine = job.team.config.sandbox?.enabled ? " " + buildSandboxStatusLine(job.team.config.sandbox) : "";
+          return { prependContext: `[Task: "${match.title}" (${match.status}) | Job: "${job.title}" | Job ID: ${job.id}]${sandboxLine}` };
         }
       }
 
@@ -483,16 +688,19 @@ const teamOrchestration = {
       const isMainChatFirstTurn = !mainChatEvent.messages || mainChatEvent.messages.length === 0;
       if (!isMainChatFirstTurn) return;
 
+      const artifactNote = buildArtifactCapabilityNote();
+
       const memberJobs = jobs.filter((job) =>
         job.team.members.some((m) => m.agentId === agentId),
       );
-      if (memberJobs.length === 0) return;
+      if (memberJobs.length === 0) {
+        return { prependContext: artifactNote };
+      }
       const jobsWithTasks = await Promise.all(
         memberJobs.map(async (job) => ({ job, tasks: await listTasks(job.id) })),
       );
       const summary = buildLightweightSummary(jobsWithTasks);
-      if (!summary) return;
-      return { prependContext: summary };
+      return { prependContext: summary ? `${summary}\n\n${artifactNote}` : artifactNote };
     });
 
     // --- Gateway methods ---
@@ -529,6 +737,17 @@ const teamOrchestration = {
         respond(true, result);
       } catch (err: any) {
         respond(false, { message: err?.message ?? "Failed to clear jobs" });
+      }
+    });
+
+    api.registerGatewayMethod("job.delete", async ({ params, respond }: any) => {
+      const { jobId } = params as { jobId: string };
+      if (!jobId) { respond(false, { error: "missing jobId" }); return; }
+      try {
+        const result = await deleteJob(jobId);
+        respond(true, result);
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to delete job" });
       }
     });
 
@@ -875,6 +1094,309 @@ const teamOrchestration = {
         respond(true, result);
       } catch (error) {
         respond(false, { error: "workspace_providers_list_failed", message: parseSyncError(error) });
+      }
+    });
+
+    // --- Named workspace management ---
+
+    api.registerGatewayMethod("workspace.create", async ({ params, respond }: any) => {
+      const { name, description, isManual } = params as { name: string; description?: string; isManual?: boolean };
+      try {
+        const result = await workspaceCreate({ name, description, isManual: isManual ?? true });
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_create_failed", message: (error as Error).message });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.list", async ({ respond }: any) => {
+      try {
+        const result = await workspaceList();
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_list_failed", message: (error as Error).message });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.get", async ({ params, respond }: any) => {
+      const { id } = params as { id: string };
+      try {
+        const result = await workspaceGet(id);
+        if (!result) {
+          respond(false, { error: "not_found", message: `Workspace ${id} not found.` });
+          return;
+        }
+        const mounts = await workspaceMountList(id);
+        respond(true, { workspace: result, mounts });
+      } catch (error) {
+        respond(false, { error: "workspace_get_failed", message: (error as Error).message });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.getDefault", async ({ respond }: any) => {
+      try {
+        const result = await workspaceGetDefault();
+        if (!result) {
+          respond(false, { error: "not_found", message: "No default workspace configured." });
+          return;
+        }
+        const mounts = await workspaceMountList(result.id);
+        respond(true, { workspace: result, mounts });
+      } catch (error) {
+        respond(false, { error: "workspace_get_default_failed", message: (error as Error).message });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.setDefault", async ({ params, respond }: any) => {
+      const { id } = params as { id: string };
+      try {
+        const result = await workspaceSetDefault(id);
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_set_default_failed", message: (error as Error).message });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.delete", async ({ params, respond }: any) => {
+      const { id } = params as { id: string };
+      try {
+        const result = await workspaceDelete(id);
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_delete_failed", message: (error as Error).message });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.mount.add", async ({ params, respond }: any) => {
+      const { workspaceId, remoteId, remotePath, localSubPath, direction, label } = params as {
+        workspaceId: string;
+        remoteId: string;
+        remotePath: string;
+        localSubPath?: string;
+        direction?: SyncDirection;
+        label?: string;
+      };
+      try {
+        const result = await workspaceMountAdd({ workspaceId, remoteId, remotePath, localSubPath, direction, label });
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_mount_add_failed", message: (error as Error).message });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.mount.remove", async ({ params, respond }: any) => {
+      const { workspaceId, mountId } = params as { workspaceId: string; mountId: string };
+      try {
+        const result = await workspaceMountRemove({ workspaceId, mountId });
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_mount_remove_failed", message: (error as Error).message });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.mount.list", async ({ params, respond }: any) => {
+      const { workspaceId } = params as { workspaceId: string };
+      try {
+        const result = await workspaceMountList(workspaceId);
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_mount_list_failed", message: (error as Error).message });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.syncAll", async ({ params, respond }: any) => {
+      const { workspaceId, jobId, mountId } = params as {
+        workspaceId: string;
+        jobId?: string;
+        mountId?: string;
+      };
+      try {
+        // jobId is used by the rclone sync engine to resolve the local path.
+        // If not provided, fall back to workspaceId as a synthetic reference
+        // (workspace-level sync doesn't need a specific job dir).
+        const effectiveJobId = jobId || workspaceId;
+        const result = await workspaceSyncAll({ workspaceId, jobId: effectiveJobId, mountId });
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_sync_all_failed", message: parseSyncError(error) });
+      }
+    });
+
+    // Named workspace file browser (not job-scoped)
+    api.registerGatewayMethod("workspace.files.list", async ({ params, respond }: any) => {
+      const { workspaceId, path, includeHidden } = params as {
+        workspaceId: string;
+        path?: string;
+        includeHidden?: boolean;
+      };
+      const ws = await workspaceGet(workspaceId);
+      if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+      try {
+        const ref = { provider: "local" as const, uri: ws.localPath };
+        const result = await listWorkspaceDirectory(ref, path, includeHidden === true);
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.files.search", async ({ params, respond }: any) => {
+      const { workspaceId, query, path, limit } = params as {
+        workspaceId: string;
+        query: string;
+        path?: string;
+        limit?: number;
+      };
+      const ws = await workspaceGet(workspaceId);
+      if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+      try {
+        const ref = { provider: "local" as const, uri: ws.localPath };
+        const result = await searchWorkspace(ref, query, path, limit ?? 100);
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.files.download", async ({ params, respond }: any) => {
+      const { workspaceId, path } = params as { workspaceId: string; path: string };
+      const ws = await workspaceGet(workspaceId);
+      if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+      try {
+        const ref = { provider: "local" as const, uri: ws.localPath };
+        const result = await readWorkspaceFileForDownload(ref, path);
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.files.downloadDir", async ({ params, respond }: any) => {
+      const { workspaceId, path: dirPath } = params as { workspaceId: string; path?: string };
+      const ws = await workspaceGet(workspaceId);
+      if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+      try {
+        const root = nodePath.resolve(ws.localPath);
+        const target = dirPath ? nodePath.resolve(root, dirPath) : root;
+        const rootPrefix = `${root}${nodePath.sep}`;
+        if (target !== root && !target.startsWith(rootPrefix)) {
+          respond(false, { error: "invalid_path", message: "Path is outside workspace root." }); return;
+        }
+        const stat = await fs.stat(target);
+        if (!stat.isDirectory()) {
+          respond(false, { error: "not_a_directory", message: "Path is not a directory." }); return;
+        }
+        const zipBuffer = await buildZipFromDir(target, root);
+        const folderName = dirPath ? nodePath.basename(target) : nodePath.basename(root);
+        respond(true, { fileName: `${folderName}.zip`, mimeType: "application/zip", contentBase64: zipBuffer.toString("base64") });
+      } catch (error) {
+        respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.files.upload", async ({ params, respond }: any) => {
+      const { workspaceId, path, contentBase64, overwrite } = params as {
+        workspaceId: string;
+        path: string;
+        contentBase64: string;
+        overwrite?: boolean;
+      };
+      const ws = await workspaceGet(workspaceId);
+      if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+      try {
+        const ref = { provider: "local" as const, uri: ws.localPath };
+        const result = await writeWorkspaceFileFromBase64(ref, path, contentBase64, overwrite !== false);
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.files.mkdir", async ({ params, respond }: any) => {
+      const { workspaceId, path } = params as { workspaceId: string; path: string };
+      const ws = await workspaceGet(workspaceId);
+      if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+      try {
+        const ref = { provider: "local" as const, uri: ws.localPath };
+        const result = await mkdirWorkspace(ref, path);
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.files.delete", async ({ params, respond }: any) => {
+      const { workspaceId, path } = params as { workspaceId: string; path: string };
+      const ws = await workspaceGet(workspaceId);
+      if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+      if (ws.isDefault && path === "jobs") {
+        respond(false, { error: "protected", message: "The jobs folder is protected and cannot be deleted." }); return;
+      }
+      try {
+        const ref = { provider: "local" as const, uri: ws.localPath };
+        await deleteWorkspacePath(ref, path);
+        respond(true, { deleted: true });
+      } catch (error) {
+        respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.files.rename", async ({ params, respond }: any) => {
+      const { workspaceId, path, newName } = params as { workspaceId: string; path: string; newName: string };
+      const ws = await workspaceGet(workspaceId);
+      if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+      if (ws.isDefault && path === "jobs") {
+        respond(false, { error: "protected", message: "The jobs folder is protected and cannot be renamed." }); return;
+      }
+      try {
+        const ref = { provider: "local" as const, uri: ws.localPath };
+        const result = await renameWorkspacePath(ref, path, newName);
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.files.move", async ({ params, respond }: any) => {
+      const { workspaceId, path, destPath } = params as { workspaceId: string; path: string; destPath: string };
+      const ws = await workspaceGet(workspaceId);
+      if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+      if (ws.isDefault && path === "jobs") {
+        respond(false, { error: "protected", message: "The jobs folder is protected and cannot be moved." }); return;
+      }
+      try {
+        const ref = { provider: "local" as const, uri: ws.localPath };
+        const result = await moveWorkspacePath(ref, path, destPath);
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+      }
+    });
+
+    // List directories inside a cloud remote (uses rclone RC operations/list)
+    api.registerGatewayMethod("workspace.remote.listDir", async ({ params, respond }: any) => {
+      const { remoteId, path } = params as { remoteId: string; path?: string };
+      try {
+        const remotes = await workspaceRemotesList({ jobId: undefined });
+        const remote = remotes.find((r: any) => r.id === remoteId);
+        if (!remote) { respond(false, { error: "not_found", message: `Remote ${remoteId} not found.` }); return; }
+        const entries = await workspaceRemoteListDir({ remoteName: remote.remoteName, path });
+        respond(true, { entries });
+      } catch (error) {
+        respond(false, { error: "remote_list_failed", message: error instanceof Error ? error.message : "Failed to list remote directory." });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.remote.mkdir", async ({ params, respond }: any) => {
+      const { remoteId, path } = params as { remoteId: string; path: string };
+      try {
+        const remotes = await workspaceRemotesList({ jobId: undefined });
+        const remote = remotes.find((r: any) => r.id === remoteId);
+        if (!remote) { respond(false, { error: "not_found", message: `Remote ${remoteId} not found.` }); return; }
+        await workspaceRemoteMkdir({ remoteName: remote.remoteName, path });
+        respond(true, { created: true });
+      } catch (error) {
+        respond(false, { error: "remote_mkdir_failed", message: error instanceof Error ? error.message : "Failed to create remote folder." });
       }
     });
 

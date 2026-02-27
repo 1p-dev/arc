@@ -1,4 +1,5 @@
 import type { Job, Run, Task, WorkspaceRef } from "./types.js";
+import { buildExecWrapper } from "./sandbox.js";
 
 function strategyInstructions(strategy: string): string {
   switch (strategy) {
@@ -51,6 +52,62 @@ function formatTaskWorkspaceRefs(task: Task, workspaces: WorkspaceRef[]): string
     })
     .join("\n");
   return lines || "- [0] primary workspace";
+}
+
+function buildCoordinatorSandboxSection(job: Job): string {
+  const sandbox = job.team.config.sandbox;
+  if (!sandbox?.enabled) return "";
+
+  const strategy = sandbox.strategy ?? "gateway";
+  const execPrefix = buildExecWrapper(sandbox);
+  const lines: string[] = [
+    "",
+    "## Sandbox Mode",
+    "",
+    "This job runs in **sandbox mode**. All task agents are restricted.",
+    "",
+  ];
+
+  if (execPrefix) {
+    lines.push(
+      "When spawning task agents, include this instruction in the spawn prompt:",
+      "",
+      `> All shell commands must be prefixed with: \`${execPrefix}\``,
+      `> Example: \`${execPrefix} ls /workspace\``,
+      "",
+    );
+  }
+
+  if (strategy === "gateway") {
+    lines.push("The gateway sandbox is active for all spawned sessions. Task agents run inside isolated containers.");
+    lines.push("");
+  }
+
+  const allowedPaths = sandbox.allowedPaths?.length
+    ? sandbox.allowedPaths
+    : job.workspaces.filter((w) => w.provider === "local").map((w) => w.uri);
+
+  if (allowedPaths.length > 0) {
+    lines.push("Task agents may ONLY access these filesystem paths:");
+    for (const p of allowedPaths) {
+      lines.push(`- \`${p}\``);
+    }
+    lines.push("");
+  }
+
+  if (sandbox.denyNetwork) {
+    lines.push("Network access is **disabled** for task agents.");
+    lines.push("");
+  }
+
+  if (sandbox.deniedCommands?.length) {
+    lines.push("Task agents must NOT run these commands: " + sandbox.deniedCommands.map((c) => `\`${c}\``).join(", "));
+    lines.push("");
+  }
+
+  lines.push("Include the sandbox constraints in every spawn prompt so the task agent knows its boundaries.");
+
+  return lines.join("\n");
 }
 
 export function buildJobSystemPrompt(job: Job, run: Run, strategy: string): string {
@@ -170,7 +227,7 @@ This job requires plan approval. Before you can claim a task:
 3. Only after approval should you call task_claim and spawn the agent
 
 Review plans carefully. Reject with specific feedback if the plan is incomplete or risky.
-` : ""}
+` : ""}${job.team.config.sandbox?.enabled ? buildCoordinatorSandboxSection(job) : ""}
 Job ID: ${job.id}`;
 }
 
@@ -298,6 +355,6 @@ If a task previously failed, consider assigning it to a different agent or adjus
 If a problem requires human intervention, use \`teammate_message\` with \`toAgentId: "operator", inputNeeded: true\`.
 
 CRITICAL: Do not stop until ALL tasks are done or failed and you have delivered the final result. After each announcement, immediately check for more work.
-
+${job.team.config.sandbox?.enabled ? "\n" + buildCoordinatorSandboxSection(job) : ""}
 Job ID: ${job.id}`;
 }

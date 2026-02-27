@@ -3,7 +3,12 @@ import * as path from "path";
 import { homedir } from "os";
 import type { WorkspaceRef } from "./types.js";
 
-const WORKSPACE_BASE = path.join(homedir(), ".openclaw", "workspaces");
+export function resolveWorkspaceBase(): string {
+  const env = process.env.WORKSPACE_BASE_PATH?.trim();
+  return env && env.length > 0 ? env : path.join(homedir(), ".openclaw", "workspaces");
+}
+
+const WORKSPACE_BASE = resolveWorkspaceBase();
 const MAX_SEARCH_FILE_SIZE = 1_000_000; // 1MB
 const MAX_DOWNLOAD_FILE_SIZE = 1_000_000_000; // 1GB
 const MAX_UPLOAD_FILE_SIZE = 1_000_000_000; // 1GB
@@ -29,7 +34,31 @@ const MIME_BY_EXT: Record<string, string> = {
   ".webp": "image/webp",
   ".svg": "image/svg+xml",
   ".pdf": "application/pdf",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".xls": "application/vnd.ms-excel",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".doc": "application/msword",
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".ico": "image/x-icon",
+  ".bmp": "image/bmp",
   ".zip": "application/zip",
+  // Audio
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".ogg": "audio/ogg",
+  ".flac": "audio/flac",
+  ".aac": "audio/aac",
+  ".m4a": "audio/mp4",
+  ".opus": "audio/opus",
+  ".weba": "audio/webm",
+  // Video
+  ".mp4": "video/mp4",
+  ".m4v": "video/mp4",
+  ".mov": "video/quicktime",
+  ".avi": "video/x-msvideo",
+  ".mkv": "video/x-matroska",
+  ".ogv": "video/ogg",
+  ".webm": "video/webm",
 };
 
 export type WorkspaceDirEntry = {
@@ -37,6 +66,7 @@ export type WorkspaceDirEntry = {
   path: string;
   kind: "directory" | "file";
   size?: number;
+  childCount?: number; // directories only
   modifiedAt: string;
 };
 
@@ -45,6 +75,11 @@ export type WorkspaceSearchHit = {
   match: "name" | "content";
   snippet?: string;
 };
+
+/** Build the canonical job directory path within a named workspace. */
+export function jobDirInWorkspace(workspaceLocalPath: string, jobSlug: string): string {
+  return path.join(workspaceLocalPath, "jobs", jobSlug);
+}
 
 export async function initLocalWorkspace(jobId: string, uri?: string): Promise<WorkspaceRef> {
   const dir = uri || path.join(WORKSPACE_BASE, jobId);
@@ -98,13 +133,36 @@ function isLikelyText(buffer: Buffer): boolean {
   return zeroCount === 0;
 }
 
-function buildSnippet(content: string, query: string): string | undefined {
-  const lowerContent = content.toLowerCase();
-  const idx = lowerContent.indexOf(query.toLowerCase());
-  if (idx < 0) return undefined;
+function hasWildcard(query: string): boolean {
+  return query.includes("*") || query.includes("?");
+}
 
+// Anchored regex for glob-style filename matching (*.md matches only names ending in .md)
+function globToNameRegex(query: string): RegExp {
+  const escaped = query
+    .split(/(\*|\?)/)
+    .map((part) => {
+      if (part === "*") return ".*";
+      if (part === "?") return ".";
+      return part.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+    })
+    .join("");
+  return new RegExp(`^${escaped}$`, "i");
+}
+
+// Unanchored regex for substring content search
+function queryToContentRegex(query: string): RegExp {
+  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(escaped, "i");
+}
+
+function buildSnippet(content: string, re: RegExp): string | undefined {
+  const match = re.exec(content);
+  if (!match) return undefined;
+
+  const idx = match.index;
   const start = Math.max(0, idx - 60);
-  const end = Math.min(content.length, idx + query.length + 60);
+  const end = Math.min(content.length, idx + match[0].length + 60);
   return content.slice(start, end).replace(/\s+/g, " ").trim();
 }
 
@@ -136,11 +194,22 @@ export async function listWorkspaceDirectory(
     const childAbs = path.resolve(abs, dirent.name);
     const stat = await fs.stat(childAbs);
 
+    let childCount: number | undefined;
+    if (dirent.isDirectory()) {
+      try {
+        const children = await fs.readdir(childAbs);
+        childCount = children.filter((c) => !c.startsWith(".")).length;
+      } catch {
+        childCount = undefined;
+      }
+    }
+
     entries.push({
       name: dirent.name,
       path: childRel.replaceAll("\\", "/"),
       kind: dirent.isDirectory() ? "directory" : "file",
       size: dirent.isFile() ? stat.size : undefined,
+      childCount,
       modifiedAt: stat.mtime.toISOString(),
     });
   }
@@ -169,7 +238,9 @@ export async function searchWorkspace(
   }
 
   const stack: string[] = [abs];
-  const queryLower = trimmedQuery.toLowerCase();
+  const isGlob = hasWildcard(trimmedQuery);
+  const nameRe = globToNameRegex(trimmedQuery);
+  const contentRe = isGlob ? null : queryToContentRegex(trimmedQuery);
   const hits: WorkspaceSearchHit[] = [];
 
   while (stack.length > 0 && hits.length < limit) {
@@ -190,10 +261,13 @@ export async function searchWorkspace(
 
       if (!dirent.isFile()) continue;
 
-      if (dirent.name.toLowerCase().includes(queryLower)) {
+      if (nameRe.test(dirent.name)) {
         hits.push({ path: entryRel, match: "name" });
         if (hits.length >= limit) break;
       }
+
+      // Glob patterns are filename-only; skip content search for them
+      if (!contentRe) continue;
 
       try {
         const stat = await fs.stat(entryAbs);
@@ -203,7 +277,7 @@ export async function searchWorkspace(
         if (!isLikelyText(raw)) continue;
 
         const text = raw.toString("utf-8");
-        const snippet = buildSnippet(text, trimmedQuery);
+        const snippet = buildSnippet(text, contentRe);
         if (snippet) {
           hits.push({ path: entryRel, match: "content", snippet });
           if (hits.length >= limit) break;
@@ -277,4 +351,68 @@ export async function writeWorkspaceFileFromBase64(
     size: stat.size,
     modifiedAt: stat.mtime.toISOString(),
   };
+}
+
+export async function deleteWorkspacePath(
+  ref: WorkspaceRef,
+  relativePath: string,
+): Promise<void> {
+  const { abs } = resolveWorkspacePath(ref, relativePath);
+  await fs.rm(abs, { recursive: true, force: false });
+}
+
+export async function renameWorkspacePath(
+  ref: WorkspaceRef,
+  relativePath: string,
+  newName: string,
+): Promise<{ path: string }> {
+  if (!newName || newName.includes("/") || newName.includes("\\")) {
+    throw new Error("invalid_name");
+  }
+  const { abs, root } = resolveWorkspacePath(ref, relativePath);
+  const parentDir = path.dirname(abs);
+  const destAbs = path.join(parentDir, newName);
+  // Safety: dest must remain inside the workspace root
+  if (!destAbs.startsWith(root)) throw new Error("invalid_name");
+  try { await fs.stat(destAbs); throw new Error("name_exists"); } catch (err) {
+    if (err instanceof Error && err.message === "name_exists") throw err;
+  }
+  await fs.rename(abs, destAbs);
+  const destRel = path.relative(root, destAbs).replace(/\\/g, "/");
+  return { path: destRel };
+}
+
+export async function moveWorkspacePath(
+  ref: WorkspaceRef,
+  relativePath: string,
+  destRelativePath: string,
+): Promise<{ path: string }> {
+  const { abs: srcAbs, root } = resolveWorkspacePath(ref, relativePath);
+  const { abs: destAbs } = resolveWorkspacePath(ref, destRelativePath);
+  // destRelativePath should be the target directory; move src into it
+  const destFile = path.join(destAbs, path.basename(srcAbs));
+  if (!destFile.startsWith(root)) throw new Error("invalid_destination");
+  // Prevent moving into own subtree
+  if (destFile.startsWith(srcAbs + path.sep) || destFile === srcAbs) throw new Error("invalid_destination");
+  try { await fs.stat(destFile); throw new Error("name_exists"); } catch (err) {
+    if (err instanceof Error && (err.message === "name_exists" || err.message === "invalid_destination")) throw err;
+  }
+  await fs.rename(srcAbs, destFile);
+  const destRel = path.relative(root, destFile).replace(/\\/g, "/");
+  return { path: destRel };
+}
+
+export async function mkdirWorkspace(
+  ref: WorkspaceRef,
+  relativePath: string,
+): Promise<{ root: string; path: string }> {
+  const { root, abs, relative } = resolveWorkspacePath(ref, relativePath);
+  try {
+    await fs.stat(abs);
+    throw new Error("workspace_dir_exists");
+  } catch (error) {
+    if (error instanceof Error && error.message === "workspace_dir_exists") throw error;
+  }
+  await fs.mkdir(abs, { recursive: true });
+  return { root, path: relative };
 }
