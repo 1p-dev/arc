@@ -14,6 +14,45 @@ export type SearchIndexerStatusResult = {
   ok: boolean;
   url?: string;
   error?: string;
+  indexName?: string;
+  documents?: {
+    total: number;
+    lastIndexedAt?: string;
+    meiliNumberOfDocuments?: number;
+    byType?: Record<string, number>;
+  };
+  runs?: {
+    total: number;
+    successful: number;
+    failed: number;
+    lastFinishedAt?: string;
+    latest?: {
+      id?: string;
+      runType?: string;
+      source?: string;
+      status?: string;
+      startedAt?: string;
+      finishedAt?: string;
+      processedCount?: number;
+      upsertedCount?: number;
+      deletedCount?: number;
+      errorCount?: number;
+      errorText?: string;
+    } | null;
+    recent?: Array<{
+      id?: string;
+      runType?: string;
+      source?: string;
+      status?: string;
+      startedAt?: string;
+      finishedAt?: string;
+      processedCount?: number;
+      upsertedCount?: number;
+      deletedCount?: number;
+      errorCount?: number;
+      errorText?: string;
+    }>;
+  };
 };
 
 export type SearchIndexerReindexResult = {
@@ -85,11 +124,14 @@ export async function getSearchIndexerStatus(): Promise<SearchIndexerStatusResul
 
   try {
     const endpoint = new URL("/admin/status", config.url);
-    const payload = await requestJson<{ ok?: boolean }>(endpoint, undefined, config.apiKey, "GET");
+    const payload = await requestJson<SearchIndexerStatusResult>(endpoint, undefined, config.apiKey, "GET");
     return {
       configured: true,
       ok: payload?.ok === true,
       url: config.url,
+      indexName: payload?.indexName,
+      documents: payload?.documents,
+      runs: payload?.runs,
     };
   } catch (error) {
     return {

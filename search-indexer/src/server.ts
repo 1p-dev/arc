@@ -6,7 +6,16 @@ import { readPluginDocuments } from "./sources/plugin-db.js";
 import { readOpenClawDocuments } from "./sources/openclaw.js";
 import { deleteDocuments, deleteDocumentsByFilter, upsertDocuments } from "./meili.js";
 import type { SearchIndexerConfig } from "./config.js";
-import { beginRun, completeRun, createRunId, deleteScopeRows, deleteStaleDocumentRows, upsertDocumentRows } from "./tracking.js";
+import {
+  beginRun,
+  completeRun,
+  createRunId,
+  deleteScopeRows,
+  deleteStaleDocumentRows,
+  loadExistingDocumentStates,
+  resolveStalenessKey,
+  upsertDocumentRows,
+} from "./tracking.js";
 import type { SearchDocument, SearchRunStats } from "./types.js";
 
 export function createServer(params: {
@@ -18,8 +27,9 @@ export function createServer(params: {
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
 
     if (req.method === "GET" && url.pathname === "/admin/status") {
+      const status = await getAdminStatus(params.pool, params.meili, params.config.meiliIndex);
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ ok: true }));
+      res.end(JSON.stringify(status));
       return;
     }
 
@@ -40,14 +50,24 @@ export function createServer(params: {
         });
         const documents = normalizeDocuments(collectAllDocuments(params.config));
         stats.processed = documents.length;
+        const existingStates = await loadExistingDocumentStates(params.pool);
+        const documentsToUpsert = documents.filter((doc) => {
+          const existing = existingStates.get(doc.id);
+          if (!existing) return true;
+          const nextStalenessKey = resolveStalenessKey(doc);
+          if (existing.stalenessKey) {
+            return existing.stalenessKey !== nextStalenessKey;
+          }
+          return existing.contentHash !== hashDocument(doc);
+        });
         await upsertDocuments({
           client: params.meili,
           indexName: params.config.meiliIndex,
-          documents,
+          documents: documentsToUpsert,
         });
         await upsertDocumentRows({
           pool: params.pool,
-          documents,
+          documents: documentsToUpsert,
         });
         const activeIds = new Set(documents.map((doc) => doc.id));
         const staleIds = await deleteStaleDocumentRows({
@@ -59,7 +79,7 @@ export function createServer(params: {
           indexName: params.config.meiliIndex,
           ids: staleIds,
         });
-        stats.upserted = documents.length;
+        stats.upserted = documentsToUpsert.length;
         stats.deleted = staleIds.length;
         await completeRun({
           pool: params.pool,
@@ -68,7 +88,7 @@ export function createServer(params: {
           stats,
         });
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ ok: true, runId, indexed: documents.length, deleted: staleIds.length }));
+        res.end(JSON.stringify({ ok: true, runId, indexed: documentsToUpsert.length, deleted: staleIds.length }));
       } catch (error) {
         stats.errors += 1;
         await completeRun({
@@ -155,6 +175,141 @@ export function createServer(params: {
   });
 }
 
+async function getAdminStatus(
+  pool: mysql.Pool,
+  meili: MeiliSearch,
+  indexName: string,
+): Promise<Record<string, unknown>> {
+  const [[documentsRow], [runsRow], [lastRunRows], [typeRows], [recentRunRows]] = await Promise.all([
+    pool.query(`
+      SELECT
+        COUNT(*) AS total_documents,
+        MAX(indexed_at) AS last_indexed_at
+      FROM search_documents
+    `),
+    pool.query(`
+      SELECT
+        COUNT(*) AS total_runs,
+        SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS successful_runs,
+        SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed_runs,
+        MAX(finished_at) AS last_finished_at
+      FROM search_sync_runs
+    `),
+    pool.query(`
+      SELECT
+        id,
+        run_type,
+        source,
+        status,
+        started_at,
+        finished_at,
+        processed_count,
+        upserted_count,
+        deleted_count,
+        error_count,
+        error_text
+      FROM search_sync_runs
+      ORDER BY started_at DESC
+      LIMIT 1
+    `),
+    pool.query(`
+      SELECT
+        type,
+        COUNT(*) AS total
+      FROM search_documents
+      GROUP BY type
+      ORDER BY type ASC
+    `),
+    pool.query(`
+      SELECT
+        id,
+        run_type,
+        source,
+        status,
+        started_at,
+        finished_at,
+        processed_count,
+        upserted_count,
+        deleted_count,
+        error_count,
+        error_text
+      FROM search_sync_runs
+      ORDER BY started_at DESC
+      LIMIT 20
+    `),
+  ]);
+
+  const index = meili.index(indexName);
+  const typedIndex = index as unknown as {
+    getStats?: () => Promise<Record<string, unknown>>;
+  };
+  const meiliStats = typedIndex.getStats ? await typedIndex.getStats() : undefined;
+
+  const docs = Array.isArray(documentsRow) ? (documentsRow[0] as Record<string, unknown> | undefined) : undefined;
+  const runs = Array.isArray(runsRow) ? (runsRow[0] as Record<string, unknown> | undefined) : undefined;
+  const lastRun = Array.isArray(lastRunRows) && lastRunRows.length > 0 ? lastRunRows[0] as Record<string, unknown> : null;
+  const documentsByType = Array.isArray(typeRows)
+    ? Object.fromEntries(
+        typeRows.map((row) => [stringValue((row as Record<string, unknown>).type) ?? "unknown", numberValue((row as Record<string, unknown>).total)]),
+      )
+    : {};
+  const recentRuns = Array.isArray(recentRunRows)
+    ? recentRunRows.map((row) => mapRunRow(row as Record<string, unknown>))
+    : [];
+
+  return {
+    ok: true,
+    indexName,
+    documents: {
+      total: numberValue(docs?.total_documents),
+      lastIndexedAt: stringValue(docs?.last_indexed_at),
+      meiliNumberOfDocuments: numberValue(meiliStats?.numberOfDocuments),
+      byType: documentsByType,
+      meiliRaw: meiliStats ?? null,
+    },
+    runs: {
+      total: numberValue(runs?.total_runs),
+      successful: numberValue(runs?.successful_runs),
+      failed: numberValue(runs?.failed_runs),
+      lastFinishedAt: stringValue(runs?.last_finished_at),
+      latest: lastRun ? mapRunRow(lastRun) : null,
+      recent: recentRuns,
+    },
+  };
+}
+
+function mapRunRow(row: Record<string, unknown>) {
+  return {
+    id: stringValue(row.id),
+    runType: stringValue(row.run_type),
+    source: stringValue(row.source),
+    status: stringValue(row.status),
+    startedAt: stringValue(row.started_at),
+    finishedAt: stringValue(row.finished_at),
+    processedCount: numberValue(row.processed_count),
+    upsertedCount: numberValue(row.upserted_count),
+    deletedCount: numberValue(row.deleted_count),
+    errorCount: numberValue(row.error_count),
+    errorText: stringValue(row.error_text),
+  };
+}
+
+function numberValue(value: unknown): number {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "bigint") return Number(value);
+  if (typeof value === "string" && value.trim()) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
+}
+
+function stringValue(value: unknown): string | undefined {
+  if (typeof value === "string" && value.trim()) return value;
+  if (value instanceof Date) return value.toISOString();
+  return undefined;
+}
+
 function collectAllDocuments(config: SearchIndexerConfig): SearchDocument[] {
   return [
     ...readPluginDocuments(config.pluginDbPath, config.workspaceBasePath),
@@ -179,6 +334,22 @@ function normalizeDocumentId(value: string): string {
   }
 
   return `doc_${crypto.createHash("sha256").update(value).digest("hex")}`;
+}
+
+function hashDocument(doc: SearchDocument): string {
+  return crypto
+    .createHash("sha256")
+    .update(
+      JSON.stringify({
+        type: doc.type,
+        source_id: doc.source_id,
+        title: doc.title,
+        body: doc.body,
+        updated_at: doc.updated_at,
+        tags: doc.tags ?? [],
+      }),
+    )
+    .digest("hex");
 }
 
 function isAuthorized(req: http.IncomingMessage, config: SearchIndexerConfig): boolean {

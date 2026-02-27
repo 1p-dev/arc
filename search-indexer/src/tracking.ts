@@ -47,11 +47,31 @@ export async function completeRun(params: {
       params.runId,
     ],
   );
+
+  await pruneOldRuns(params.pool, 20);
 }
 
 export async function loadExistingDocumentIds(pool: mysql.Pool): Promise<Set<string>> {
   const [rows] = await pool.query("SELECT doc_id FROM search_documents");
   return new Set((rows as Array<{ doc_id: string }>).map((row) => row.doc_id));
+}
+
+export async function loadExistingDocumentStates(pool: mysql.Pool): Promise<
+  Map<string, { stalenessKey?: string; contentHash?: string }>
+> {
+  const [rows] = await pool.query(
+    "SELECT doc_id, staleness_key, content_hash FROM search_documents",
+  );
+
+  return new Map(
+    (rows as Array<{ doc_id: string; staleness_key?: string | null; content_hash?: string | null }>).map((row) => [
+      row.doc_id,
+      {
+        stalenessKey: row.staleness_key ?? undefined,
+        contentHash: row.content_hash ?? undefined,
+      },
+    ]),
+  );
 }
 
 export async function upsertDocumentRows(params: {
@@ -62,14 +82,16 @@ export async function upsertDocumentRows(params: {
   const now = new Date();
   for (const doc of params.documents) {
     const contentHash = hashDocument(doc);
+    const stalenessKey = resolveStalenessKey(doc, contentHash);
     await params.pool.query(
       `INSERT INTO search_documents
-        (doc_id, type, source_id, scope_key, content_hash, source_updated_at, indexed_at, status, last_error)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'indexed', NULL)
+        (doc_id, type, source_id, scope_key, staleness_key, content_hash, source_updated_at, indexed_at, status, last_error)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'indexed', NULL)
        ON DUPLICATE KEY UPDATE
          type = VALUES(type),
          source_id = VALUES(source_id),
          scope_key = VALUES(scope_key),
+         staleness_key = VALUES(staleness_key),
          content_hash = VALUES(content_hash),
          source_updated_at = VALUES(source_updated_at),
          indexed_at = VALUES(indexed_at),
@@ -80,6 +102,7 @@ export async function upsertDocumentRows(params: {
         doc.type,
         doc.source_id,
         doc.scope_key ?? null,
+        stalenessKey,
         contentHash,
         doc.updated_at ?? null,
         now,
@@ -122,4 +145,31 @@ function hashDocument(doc: SearchDocument): string {
       }),
     )
     .digest("hex");
+}
+
+export function resolveStalenessKey(doc: SearchDocument, contentHash = hashDocument(doc)): string {
+  if (typeof doc.staleness_key === "string" && doc.staleness_key.trim()) {
+    return doc.staleness_key.trim();
+  }
+  if (typeof doc.updated_at === "string" && doc.updated_at.trim()) {
+    return `updated:${doc.updated_at.trim()}`;
+  }
+  return `hash:${contentHash}`;
+}
+
+async function pruneOldRuns(pool: mysql.Pool, keepLatest: number): Promise<void> {
+  await pool.query(
+    `
+      DELETE FROM search_sync_runs
+      WHERE id IN (
+        SELECT id FROM (
+          SELECT id
+          FROM search_sync_runs
+          ORDER BY COALESCE(finished_at, started_at) DESC
+          LIMIT 18446744073709551615 OFFSET ?
+        ) AS stale_runs
+      )
+    `,
+    [keepLatest],
+  );
 }

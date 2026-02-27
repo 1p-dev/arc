@@ -94,6 +94,11 @@ async function main() {
     assert(initialReindex.ok === true, "initial full reindex failed");
     console.log(JSON.stringify({ phase: "initial-reindex", initialReindex }, null, 2));
 
+    const unchangedReindex = await postJson(`http://127.0.0.1:${INDEXER_PORT}/admin/reindex/full`, {}, API_KEY);
+    assert(unchangedReindex.ok === true, "unchanged full reindex failed");
+    assert(unchangedReindex.indexed === 0, `expected unchanged reindex to upsert 0 docs, got ${unchangedReindex.indexed}`);
+    console.log(JSON.stringify({ phase: "unchanged-reindex", unchangedReindex }, null, 2));
+
     const initialProof = await collectProof("initial");
     await mutateFixture(fixture);
     const updatedReindex = await postJson(`http://127.0.0.1:${INDEXER_PORT}/admin/reindex/full`, {}, API_KEY);
@@ -105,6 +110,7 @@ async function main() {
       ok: true,
       status,
       initialReindex,
+      unchangedReindex,
       updatedReindex,
       initialProof,
       updatedProof,

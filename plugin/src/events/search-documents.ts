@@ -13,6 +13,7 @@ export type SearchDocument = {
   title: string;
   body: string;
   scope_key?: string;
+  staleness_key?: string;
   created_at?: string;
   updated_at?: string;
   job_id?: string;

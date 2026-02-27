@@ -35,9 +35,10 @@ export function readOpenClawDocuments(params: {
   homeDir?: string;
 }): SearchDocument[] {
   const config = loadOpenClawConfig(params.configPath);
+  const configUpdatedAt = safeFileMtimeIso(params.configPath);
   const docs: SearchDocument[] = [];
 
-  docs.push(...readAgentDocuments({ config, stateDir: params.stateDir }));
+  docs.push(...readAgentDocuments({ config, stateDir: params.stateDir, configUpdatedAt }));
   docs.push(...readSkillDocuments({ config, stateDir: params.stateDir, homeDir: params.homeDir }));
   docs.push(...readSessionDocuments({ config, stateDir: params.stateDir }));
 
@@ -47,6 +48,7 @@ export function readOpenClawDocuments(params: {
 function readAgentDocuments(params: {
   config: OpenClawConfigLite;
   stateDir: string;
+  configUpdatedAt?: string;
 }): SearchDocument[] {
   const docs: SearchDocument[] = [];
   for (const agentId of resolveAgentIds(params.config)) {
@@ -71,6 +73,7 @@ function readAgentDocuments(params: {
       title,
       body,
       scope_key: `agent:${agentId}`,
+      updated_at: params.configUpdatedAt,
       agent_id: agentId,
       tags: ["agent"],
     });
@@ -100,6 +103,7 @@ function readSkillDocuments(params: {
 
       const title = skillName;
       const description = extractSkillDescription(raw);
+      const skillUpdatedAt = safeFileMtimeIso(skillFile);
       const body = [
         extractSkillTitle(raw),
         description,
@@ -120,6 +124,7 @@ function readSkillDocuments(params: {
         title,
         body,
         scope_key: `skill:${skillName}`,
+        updated_at: skillUpdatedAt,
         skill_key: stringField(frontmatter["skill-key"]) || skillName,
         tags: ["skill", sourceTagForSkillPath(root, skillFile)],
       });
@@ -283,12 +288,14 @@ function sessionStoreToDocs(params: {
       sessionId: entry.sessionId,
       sessionFile: entry.sessionFile,
     });
+    const transcriptUpdatedAt = safeFileMtimeIso(transcriptPath);
     const messages = readTranscriptMessages(transcriptPath);
     const messageDocs = buildSessionMessageDocuments({
       sessionKey,
       messages,
       scopeKey: `session:${sessionKey}`,
       agentId: deriveAgentIdFromSessionKey(sessionKey) || params.agentId,
+      fallbackUpdatedAt: transcriptUpdatedAt,
     });
     const body = messageDocs
       .map((message) => `${message.message_role ?? "unknown"}: ${message.body}`)
@@ -305,7 +312,10 @@ function sessionStoreToDocs(params: {
       title,
       body: [entry.displayName?.trim(), entry.subject?.trim(), body].filter(Boolean).join("\n"),
       scope_key: `session:${sessionKey}`,
-      updated_at: typeof entry.updatedAt === "number" ? new Date(entry.updatedAt).toISOString() : undefined,
+      updated_at:
+        typeof entry.updatedAt === "number"
+          ? new Date(entry.updatedAt).toISOString()
+          : transcriptUpdatedAt,
       session_key: sessionKey,
       agent_id: deriveAgentIdFromSessionKey(sessionKey) || params.agentId,
       tags: ["session"],
@@ -367,12 +377,13 @@ function buildSessionMessageDocuments(params: {
   messages: TranscriptMessage[];
   scopeKey: string;
   agentId: string;
+  fallbackUpdatedAt?: string;
 }): SearchDocument[] {
   const docs: SearchDocument[] = [];
   params.messages.forEach((message, index) => {
     const text = extractMessageText(message);
     if (!text) return;
-    const messageCreatedAt = coerceTimestamp(message);
+    const messageCreatedAt = coerceTimestamp(message) ?? params.fallbackUpdatedAt;
     docs.push({
       id: `session_message:${params.sessionKey}:${index}`,
       type: "session_message",
@@ -390,6 +401,14 @@ function buildSessionMessageDocuments(params: {
     });
   });
   return docs;
+}
+
+function safeFileMtimeIso(filePath: string): string | undefined {
+  try {
+    return fs.statSync(filePath).mtime.toISOString();
+  } catch {
+    return undefined;
+  }
 }
 
 function buildSessionMessageTitle(sessionKey: string, index: number, role?: string): string {
