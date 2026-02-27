@@ -3,7 +3,7 @@ import * as path from "path";
 import { JobCreateInput, COORDINATOR_AGENT_ID } from "../tool-schemas.js";
 import { listJobs, saveJob } from "../registry.js";
 import { initLocalWorkspace, jobDirInWorkspace } from "../workspace.js";
-import { ensureDefaultWorkspace } from "./workspace-manager.js";
+import { ensureDefaultWorkspace, ensureNamedWorkspaceForLocalPath } from "./workspace-manager.js";
 import type { Job, SandboxConfig, WorkspaceRef } from "../types.js";
 
 function normalizeWhitespace(value: string): string {
@@ -75,6 +75,12 @@ function buildJobMetadata(input: { title: string; description: string; slug?: st
   return { slug, title, shortDescription, description };
 }
 
+function workspaceNameForIndex(metadata: { title: string }, item: WorkspaceRef, index: number): string {
+  const label = item.label?.trim();
+  if (index === 0 && !label) return metadata.title;
+  return label ? `${metadata.title} - ${label}` : `${metadata.title} - Workspace ${index + 1}`;
+}
+
 export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: string) {
   return {
     name: "job_create",
@@ -133,7 +139,18 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
           const autoUri = baseLocalUri ? path.join(baseLocalUri, `workspace-${index + 1}`) : undefined;
           const localJobId = explicitUri || autoUri ? id : `${id}-${index + 1}`;
           const ensured = await initLocalWorkspace(localJobId, explicitUri ? item.uri : index === 0 ? primaryWorkspace.uri : autoUri);
-          workspaces.push({ ...ensured, mountPath: item.mountPath, label: item.label });
+          const namedWorkspace = await ensureNamedWorkspaceForLocalPath({
+            localPath: ensured.uri,
+            name: workspaceNameForIndex(metadata, item, index),
+            description: `Workspace for job "${metadata.title}"`,
+            isManual: false,
+          });
+          workspaces.push({
+            ...ensured,
+            mountPath: item.mountPath,
+            label: item.label,
+            workspaceId: namedWorkspace.id,
+          });
         } else {
           workspaces.push(item);
         }

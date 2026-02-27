@@ -3,6 +3,7 @@ export type WorkspaceRef = {
   uri: string;
   mountPath?: string;
   label?: string;
+  workspaceId?: string;
 };
 
 export type OAuthProvider = "gdrive" | "dropbox";
