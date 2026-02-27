@@ -76,6 +76,12 @@ import {
 } from "./src/tools/workspace-manager.js";
 import { jobsHttpHandler } from "./src/http-handler.js";
 import { handleWorkspaceOAuthCallback, parseSyncError, workspaceRemoteListDir, workspaceRemoteMkdir, workspaceSync } from "./src/tools/workspace-sync.js";
+import { initializePluginEvents } from "./src/events/init.js";
+import { emitJobDeleted, emitJobUpdated, emitWorkspaceFilesUpdated } from "./src/events/publishers.js";
+import { findOwningWorkspaceIdForLocalPath } from "./src/events/search-documents.js";
+import { getSearchIndexerStatus, triggerSearchIndexerFullReindex } from "./src/events/search-indexer.js";
+import { getLatestDomainEventSeq, listDomainEventsSince } from "./src/events/store.js";
+import type { DomainEventType } from "./src/events/types.js";
 import type { Job, OAuthProvider, Run, SyncDirection, Task, WorkspaceRef } from "./src/types.js";
 import {
   listWorkspaceDirectory,
@@ -476,6 +482,8 @@ const teamOrchestration = {
   configSchema: emptyPluginConfigSchema(),
 
   register(api: OpenClawPluginApi) {
+    initializePluginEvents(api);
+
     // Bootstrap: ensure default workspace exists and migrate legacy job dirs
     ensureDefaultWorkspace()
       .then(() => migrateJobsToDefaultWorkspace())
@@ -709,6 +717,56 @@ const teamOrchestration = {
       respond(true, { ok: true, jobCount: jobs.length });
     });
 
+    api.registerGatewayMethod("orchestration.events.since", async ({ params, respond }: any) => {
+      try {
+        const { cursor, limit, types } = (params ?? {}) as {
+          cursor?: number;
+          limit?: number;
+          types?: DomainEventType[];
+        };
+        const events = await listDomainEventsSince({
+          cursor,
+          limit,
+          types: Array.isArray(types) ? types : undefined,
+        });
+        const nextCursor = events.length > 0 ? events[events.length - 1]?.seq ?? (cursor ?? 0) : (cursor ?? 0);
+        respond(true, { events, nextCursor });
+      } catch (error) {
+        respond(false, { error: "events_read_failed", message: error instanceof Error ? error.message : String(error) });
+      }
+    });
+
+    api.registerGatewayMethod("orchestration.events.cursor", async ({ respond }: any) => {
+      try {
+        const cursor = await getLatestDomainEventSeq();
+        respond(true, { cursor });
+      } catch (error) {
+        respond(false, { error: "events_cursor_failed", message: error instanceof Error ? error.message : String(error) });
+      }
+    });
+
+    api.registerGatewayMethod("search.index.status", async ({ respond }: any) => {
+      try {
+        const result = await getSearchIndexerStatus();
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "search_index_status_failed", message: error instanceof Error ? error.message : String(error) });
+      }
+    });
+
+    api.registerGatewayMethod("search.index.reindexFull", async ({ respond }: any) => {
+      try {
+        const result = await triggerSearchIndexerFullReindex();
+        if (!result.ok) {
+          respond(false, result);
+          return;
+        }
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "search_index_reindex_failed", message: error instanceof Error ? error.message : String(error) });
+      }
+    });
+
     api.registerGatewayMethod("job.list", async ({ params, respond }: any) => {
       try {
         const { search, status, offset, limit } = (params ?? {}) as {
@@ -733,7 +791,11 @@ const teamOrchestration = {
 
     api.registerGatewayMethod("job.clear", async ({ respond }: any) => {
       try {
+        const jobs = await listJobs();
         const result = await clearJobs();
+        for (const job of jobs) {
+          emitJobDeleted(job.id, { action: "clear" });
+        }
         respond(true, result);
       } catch (err: any) {
         respond(false, { message: err?.message ?? "Failed to clear jobs" });
@@ -748,6 +810,23 @@ const teamOrchestration = {
         respond(true, result);
       } catch (err: any) {
         respond(false, { message: err?.message ?? "Failed to delete job" });
+      }
+    });
+
+    api.registerGatewayMethod("job.workspaces.update", async ({ params, respond }: any) => {
+      const { jobId, workspaces } = params as { jobId: string; workspaces: WorkspaceRef[] };
+      if (!jobId) { respond(false, { error: "missing jobId" }); return; }
+      if (!Array.isArray(workspaces)) { respond(false, { error: "invalid_workspaces" }); return; }
+      try {
+        const job = await getJob(jobId);
+        if (!job) { respond(false, { error: "not_found" }); return; }
+        job.workspaces = workspaces;
+        job.updatedAt = new Date().toISOString();
+        await saveJob(job);
+        emitJobUpdated(jobId, { field: "workspaces" });
+        respond(true, { ok: true, workspaces: job.workspaces });
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to update job workspaces" });
       }
     });
 
@@ -996,6 +1075,10 @@ const teamOrchestration = {
           contentBase64,
           overwrite !== false,
         );
+        if (workspace.provider === "local") {
+          const workspaceId = await findOwningWorkspaceIdForLocalPath(workspace.uri);
+          if (workspaceId) emitWorkspaceFilesUpdated(workspaceId, { action: "job_upload" });
+        }
         respond(true, result);
       } catch (error) {
         respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
@@ -1306,6 +1389,7 @@ const teamOrchestration = {
       try {
         const ref = { provider: "local" as const, uri: ws.localPath };
         const result = await writeWorkspaceFileFromBase64(ref, path, contentBase64, overwrite !== false);
+        emitWorkspaceFilesUpdated(workspaceId, { action: "upload" });
         respond(true, result);
       } catch (error) {
         respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
@@ -1319,6 +1403,7 @@ const teamOrchestration = {
       try {
         const ref = { provider: "local" as const, uri: ws.localPath };
         const result = await mkdirWorkspace(ref, path);
+        emitWorkspaceFilesUpdated(workspaceId, { action: "mkdir" });
         respond(true, result);
       } catch (error) {
         respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
@@ -1335,6 +1420,7 @@ const teamOrchestration = {
       try {
         const ref = { provider: "local" as const, uri: ws.localPath };
         await deleteWorkspacePath(ref, path);
+        emitWorkspaceFilesUpdated(workspaceId, { action: "delete" });
         respond(true, { deleted: true });
       } catch (error) {
         respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
@@ -1351,6 +1437,7 @@ const teamOrchestration = {
       try {
         const ref = { provider: "local" as const, uri: ws.localPath };
         const result = await renameWorkspacePath(ref, path, newName);
+        emitWorkspaceFilesUpdated(workspaceId, { action: "rename" });
         respond(true, result);
       } catch (error) {
         respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
@@ -1367,6 +1454,7 @@ const teamOrchestration = {
       try {
         const ref = { provider: "local" as const, uri: ws.localPath };
         const result = await moveWorkspacePath(ref, path, destPath);
+        emitWorkspaceFilesUpdated(workspaceId, { action: "move" });
         respond(true, result);
       } catch (error) {
         respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });

@@ -2,6 +2,11 @@ import { randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { getDb } from "../db.js";
+import {
+  emitWorkspaceDeleted,
+  emitWorkspaceFilesUpdated,
+  emitWorkspaceUpdated,
+} from "../events/publishers.js";
 import type { SyncDirection, Workspace, WorkspaceMountPoint } from "../types.js";
 import { resolveWorkspaceBase } from "../workspace.js";
 import { workspaceSyncMount, workspaceSyncStatus } from "./workspace-sync.js";
@@ -217,6 +222,9 @@ export async function workspaceCreate(params: {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(id, slug, name, params.description?.trim() || null, localPath, isDefault ? 1 : 0, isManual ? 1 : 0, now, now);
 
+  emitWorkspaceUpdated(id);
+  emitWorkspaceFilesUpdated(id);
+
   return { id, slug, name, description: params.description?.trim() || undefined, localPath, isDefault, isManual, createdAt: now, updatedAt: now };
 }
 
@@ -247,6 +255,7 @@ export async function workspaceSetDefault(id: string): Promise<Workspace> {
   db.prepare("UPDATE workspaces SET isDefault = 0, updatedAt = ? WHERE isDefault = 1").run(now);
   db.prepare("UPDATE workspaces SET isDefault = 1, updatedAt = ? WHERE id = ?").run(now, id);
 
+  emitWorkspaceUpdated(id, { isDefault: true });
   return rowToWorkspace({ ...row, isDefault: 1, updatedAt: now });
 }
 
@@ -259,6 +268,7 @@ export async function workspaceDelete(id: string): Promise<{ deleted: true; id: 
   db.prepare("DELETE FROM workspace_mount_points WHERE workspaceId = ?").run(id);
   db.prepare("DELETE FROM workspaces WHERE id = ?").run(id);
 
+  emitWorkspaceDeleted(id);
   return { deleted: true, id };
 }
 
@@ -297,6 +307,7 @@ export async function workspaceMountAdd(params: {
 
   db.prepare("UPDATE workspaces SET updatedAt = ? WHERE id = ?").run(now, params.workspaceId);
 
+  emitWorkspaceUpdated(params.workspaceId, { mountId: id, action: "add" });
   return { id, workspaceId: params.workspaceId, remoteId: params.remoteId, remotePath, localSubPath, direction, label: params.label?.trim() || undefined, createdAt: now };
 }
 
@@ -311,6 +322,7 @@ export async function workspaceMountRemove(params: {
   db.prepare("DELETE FROM workspace_mount_points WHERE id = ?").run(params.mountId);
   db.prepare("UPDATE workspaces SET updatedAt = ? WHERE id = ?").run(toIsoNow(), params.workspaceId);
 
+  emitWorkspaceUpdated(params.workspaceId, { mountId: params.mountId, action: "remove" });
   return { removed: true, mountId: params.mountId };
 }
 
@@ -393,5 +405,7 @@ export async function workspaceSyncAll(params: {
     }
   }
 
+  emitWorkspaceUpdated(params.workspaceId, { action: "sync_all" });
+  emitWorkspaceFilesUpdated(params.workspaceId, { action: "sync_all" });
   return results;
 }

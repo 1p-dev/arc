@@ -1,0 +1,48 @@
+export type SearchDocumentType =
+  | "job"
+  | "task"
+  | "workspace_file"
+  | "agent"
+  | "skill"
+  | "session"
+  | "session_message";
+
+export type SearchDocument = {
+  id: string;
+  type: SearchDocumentType;
+  source_id: string;
+  title: string;
+  body: string;
+  scope_key?: string;
+  created_at?: string;
+  updated_at?: string;
+  job_id?: string;
+  run_id?: string;
+  task_id?: string;
+  agent_id?: string;
+  workspace_id?: string;
+  workspace_path?: string;
+  skill_key?: string;
+  session_key?: string;
+  session_title?: string;
+  message_index?: number;
+  message_role?: string;
+  message_created_at?: string;
+  tags?: string[];
+};
+
+export type SearchRunSource =
+  | "all"
+  | "jobs"
+  | "tasks"
+  | "workspaces"
+  | "agents"
+  | "skills"
+  | "sessions";
+
+export type SearchRunStats = {
+  processed: number;
+  upserted: number;
+  deleted: number;
+  errors: number;
+};

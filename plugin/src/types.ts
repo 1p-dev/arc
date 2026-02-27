@@ -170,6 +170,16 @@ export type Job = {
   plan?: string;
   /** Last update timestamp for the living plan. */
   planUpdatedAt?: string;
+  /** Summary counts for list views (populated by listJobs, not persisted). */
+  counts?: {
+    tasks: number;
+    tasksDone: number;
+    tasksFailed: number;
+    runs: number;
+    runsActive: number;
+    runsDone: number;
+    runsFailed: number;
+  };
 };
 
 export type Run = {

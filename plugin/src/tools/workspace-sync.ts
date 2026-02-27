@@ -733,7 +733,7 @@ export async function workspaceSync(params: {
     payload.path1 = localPath;
     payload.path2 = remotePath;
     payload.createEmptySrcDirs = true;
-    payload.maxDelete = -1;
+    payload.force = true;
   } else if (params.direction === "push") {
     payload.srcFs = localPath;
     payload.dstFs = remotePath;
@@ -791,7 +791,7 @@ export async function workspaceSyncMount(params: {
     payload.path1 = localPath;
     payload.path2 = remoteFsPath;
     payload.createEmptySrcDirs = true;
-    payload.maxDelete = -1;
+    payload.force = true;
     if (params.resync) payload.resync = true;
   } else if (params.direction === "push") {
     payload.srcFs = localPath;
