@@ -63,6 +63,24 @@ export type SearchIndexerReindexResult = {
   error?: string;
 };
 
+export type SearchQueryParams = {
+  q: string;
+  type?: string;
+  filter?: string;
+  limit?: number;
+  offset?: number;
+  sort?: string[];
+};
+
+export type SearchQueryResult = {
+  hits: Array<Record<string, unknown>>;
+  query: string;
+  processingTimeMs: number;
+  estimatedTotalHits?: number;
+  offset?: number;
+  limit?: number;
+};
+
 export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink | null {
   const config = resolveConfig();
   if (!config.url) {
@@ -167,6 +185,30 @@ export async function triggerSearchIndexerFullReindex(): Promise<SearchIndexerRe
     indexed: payload?.indexed,
     deleted: payload?.deleted,
     error: payload?.error,
+  };
+}
+
+export async function querySearchIndex(params: SearchQueryParams): Promise<SearchQueryResult> {
+  const config = resolveConfig();
+  if (!config.url) {
+    return { hits: [], query: params.q, processingTimeMs: 0 };
+  }
+
+  const endpoint = new URL("/search", config.url);
+  endpoint.searchParams.set("q", params.q);
+  if (params.type) endpoint.searchParams.set("type", params.type);
+  if (params.filter) endpoint.searchParams.set("filter", params.filter);
+  if (typeof params.limit === "number") endpoint.searchParams.set("limit", String(params.limit));
+  if (typeof params.offset === "number") endpoint.searchParams.set("offset", String(params.offset));
+
+  const payload = await requestJson<SearchQueryResult>(endpoint, undefined, config.apiKey, "GET");
+  return {
+    hits: Array.isArray(payload?.hits) ? payload.hits : [],
+    query: payload?.query ?? params.q,
+    processingTimeMs: typeof payload?.processingTimeMs === "number" ? payload.processingTimeMs : 0,
+    estimatedTotalHits: typeof payload?.estimatedTotalHits === "number" ? payload.estimatedTotalHits : undefined,
+    offset: typeof payload?.offset === "number" ? payload.offset : undefined,
+    limit: typeof payload?.limit === "number" ? payload.limit : undefined,
   };
 }
 

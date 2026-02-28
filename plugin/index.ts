@@ -78,10 +78,12 @@ import {
 } from "./src/tools/workspace-manager.js";
 import { jobsHttpHandler } from "./src/http-handler.js";
 import { handleWorkspaceOAuthCallback, parseSyncError, workspaceRemoteListDir, workspaceRemoteMkdir, workspaceSync } from "./src/tools/workspace-sync.js";
+import { ensureToolsDenied, registerToolDenyHook } from "./src/tool-deny.js";
 import { initializePluginEvents } from "./src/events/init.js";
 import { emitJobDeleted, emitJobUpdated, emitWorkspaceFilesUpdated } from "./src/events/publishers.js";
 import { findOwningWorkspaceIdForLocalPath } from "./src/events/search-documents.js";
-import { getSearchIndexerStatus, triggerSearchIndexerFullReindex } from "./src/events/search-indexer.js";
+import { getSearchIndexerStatus, querySearchIndex, triggerSearchIndexerFullReindex } from "./src/events/search-indexer.js";
+import type { SearchQueryParams } from "./src/events/search-indexer.js";
 import { getLatestDomainEventSeq, listDomainEventsSince } from "./src/events/store.js";
 import type { DomainEventType } from "./src/events/types.js";
 import type { Job, OAuthProvider, Run, SyncDirection, Task, WorkspaceRef } from "./src/types.js";
@@ -329,17 +331,6 @@ async function backfillRunSessionKeys(job: Job, runs: Run[]): Promise<void> {
   }
 }
 
-function buildArtifactCapabilityNote(): string {
-  return [
-    "## Web Artifacts",
-    "",
-    "You can create rich artifacts (documents, code, HTML demos) that render in a side panel for webchat users.",
-    'To create one, emit a fenced block: :::artifact{identifier="my-doc" type="text/markdown" title="My Document"} ...content... :::',
-    "Supported types: text/markdown, text/html, application/javascript, text/csv, application/json, image/svg+xml, text/plain.",
-    "Use artifacts for documents, runnable demos, structured data, or anything best viewed in an editor pane.",
-    "Reuse the same identifier to update an existing artifact. Do NOT use the canvas tool for this -- that is for paired hardware nodes only.",
-  ].join("\n");
-}
 
 function buildLightweightSummary(relevantJobs: Array<{ job: Job; tasks: Task[] }>): string | undefined {
   if (relevantJobs.length === 0) return undefined;
@@ -491,6 +482,10 @@ const teamOrchestration = {
   register(api: OpenClawPluginApi) {
     initializePluginEvents(api);
 
+    // Ensure denied tools are in the config (persisted) and register runtime guard
+    ensureToolsDenied(api.logger).catch(() => {});
+    registerToolDenyHook(api);
+
     // Bootstrap: ensure default workspace exists and migrate legacy job dirs
     ensureDefaultWorkspace()
       .then(() => migrateJobsToDefaultWorkspace())
@@ -551,171 +546,149 @@ const teamOrchestration = {
     api.on("before_prompt_build", async (_event: any, ctx: any) => {
       const agentId = ctx.agentId ?? "unknown";
       const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
-      const jobs = (await listJobs()).filter(isActiveJob);
-      if (jobs.length === 0) {
-        // Even with no active jobs, inject artifact capability note on main chat first turns
-        const bareEvent = _event as { messages?: unknown[] };
-        const isFirstTurn = !bareEvent.messages || bareEvent.messages.length === 0;
-        if (isFirstTurn && !isCoordinatorAgent(agentId)) {
-          return { prependContext: buildArtifactCapabilityNote() };
-        }
-        return;
-      }
+      const event = _event as { messages?: unknown[] };
+      const isFirstTurn = !event.messages || event.messages.length === 0;
 
-      // --- Coordinator agent: always gets full job context for any session ---
-      if (isCoordinatorAgent(agentId)) {
-        // Find which job this session belongs to (by session key pattern or coordinator match)
-        const coordinatorJobs = jobs.filter((job) => job.team.coordinator.agentId === agentId);
-        if (coordinatorJobs.length === 0) return;
+      // Inner function collects the job-context result (preserves all early returns).
+      const buildJobContext = async (): Promise<{ prependContext: string } | undefined> => {
+        const jobs = (await listJobs()).filter(isActiveJob);
+        if (jobs.length === 0) return undefined;
 
-        // Try to match a specific job from the session key
-        const matchedJob = coordinatorJobs.find((job) => {
-          if (job.team.coordinator.sessionKey && job.team.coordinator.sessionKey === sessionKey) return true;
-          const pattern = new RegExp(`^agent:${escapeRegex(agentId)}:subagent:job-${escapeRegex(job.id)}-`);
-          return pattern.test(sessionKey);
-        });
+        // --- Coordinator agent: always gets full job context for any session ---
+        if (isCoordinatorAgent(agentId)) {
+          const coordinatorJobs = jobs.filter((job) => job.team.coordinator.agentId === agentId);
+          if (coordinatorJobs.length === 0) return undefined;
 
-        const job = matchedJob ?? coordinatorJobs[0];
-        await ensureJobWorkspace(job);
+          const matchedJob = coordinatorJobs.find((job) => {
+            if (job.team.coordinator.sessionKey && job.team.coordinator.sessionKey === sessionKey) return true;
+            const pattern = new RegExp(`^agent:${escapeRegex(agentId)}:subagent:job-${escapeRegex(job.id)}-`);
+            return pattern.test(sessionKey);
+          });
 
-        // Keep the job's coordinator.sessionKey in sync with the actual session key
-        // (the gateway may canonicalise or derive a different key than what we generated)
-        if (sessionKey && job.team.coordinator.sessionKey !== sessionKey) {
-          job.team.coordinator.sessionKey = sessionKey;
-          job.updatedAt = new Date().toISOString();
-          await saveJob(job);
-        }
+          const job = matchedJob ?? coordinatorJobs[0];
+          await ensureJobWorkspace(job);
 
-        const runs = await listRuns(job.id);
-        const planningSessionKey = `agent:${agentId}:subagent:job-${job.id}-plan`;
-        const isPlanningSession = sessionKey === planningSessionKey;
-        const runPrefix = `agent:${agentId}:subagent:job-${job.id}-`;
-        const runIdFromSession =
-          !isPlanningSession && sessionKey.startsWith(runPrefix) ? sessionKey.slice(runPrefix.length) : undefined;
-        const runFromSession = runIdFromSession ? runs.find((r) => r.id === runIdFromSession) : undefined;
-        const newestRun = job.runs
-          .map((runId) => runs.find((r) => r.id === runId))
-          .filter((r): r is Run => Boolean(r))
-          .at(-1);
-
-        const event = _event as { messages?: unknown[] };
-        const isFirstTurn = !event.messages || event.messages.length === 0;
-
-        if (isPlanningSession) {
-          if (isFirstTurn) {
-            return { prependContext: buildJobPlanningPrompt(job) };
+          if (sessionKey && job.team.coordinator.sessionKey !== sessionKey) {
+            job.team.coordinator.sessionKey = sessionKey;
+            job.updatedAt = new Date().toISOString();
+            await saveJob(job);
           }
 
-          const plannedCount = runs.filter((run) => run.status === "planned").length;
-          const pendingCount = runs.filter((run) => run.status === "pending").length;
-          const activeCount = runs.filter((run) => run.status === "active").length;
-          const doneCount = runs.filter((run) => run.status === "done").length;
-          let planningLine = `[Job "${job.title}" planning mode | ${plannedCount} planned, ${pendingCount} pending, ${activeCount} active, ${doneCount} done runs | Job ID: ${job.id}]`;
-          if (job.planUpdatedAt) {
-            planningLine += `\n[Plan last updated: ${job.planUpdatedAt}. Use job_plan_get to review.]`;
-          }
-          return { prependContext: planningLine };
-        }
+          const runs = await listRuns(job.id);
+          const planningSessionKey = `agent:${agentId}:subagent:job-${job.id}-plan`;
+          const isPlanningSession = sessionKey === planningSessionKey;
+          const runPrefix = `agent:${agentId}:subagent:job-${job.id}-`;
+          const runIdFromSession =
+            !isPlanningSession && sessionKey.startsWith(runPrefix) ? sessionKey.slice(runPrefix.length) : undefined;
+          const runFromSession = runIdFromSession ? runs.find((r) => r.id === runIdFromSession) : undefined;
+          const newestRun = job.runs
+            .map((runId) => runs.find((r) => r.id === runId))
+            .filter((r): r is Run => Boolean(r))
+            .at(-1);
 
-        // Keep run-level coordinator session keys in sync with actual coordinator sessions.
-        // We only persist confirmed keys observed during prompt build, never speculative ones.
-        const runToSync =
-          runFromSession ??
-          (
-            !runIdFromSession
-              ? (() => {
-                const activeRuns = runs.filter((run) => run.status === "active");
-                return activeRuns.length === 1 ? activeRuns[0] : undefined;
-              })()
-              : undefined
-          );
-        if (sessionKey && runToSync && runToSync.coordinatorSessionKey !== sessionKey) {
-          runToSync.coordinatorSessionKey = sessionKey;
-          await saveRuns(job.id, runs);
-        }
-
-        // If the session key matches the subagent pattern, the coordinator was spawned
-        // with the full job instructions already in the spawn message -- skip prepending.
-        const isSubagentSession = Boolean(runIdFromSession);
-
-        if (runFromSession || newestRun) {
-          // First turn: inject full job instructions unless this is a subagent session
-          // (where the spawn message already contains them).
-          // Subsequent turns: only inject a lightweight status line.
-          if (isFirstTurn && !isSubagentSession) {
-            return { prependContext: buildJobSystemPrompt(job, runFromSession ?? newestRun!, "captain") };
-          }
-          const tasks = await listTasks(job.id);
-          const pendingCount = tasks.filter((t) => t.status === "pending").length;
-          const inProgressCount = tasks.filter((t) => ["planning", "approved", "claimed"].includes(t.status)).length;
-          const doneCount = tasks.filter((t) => t.status === "done").length;
-          const failedCount = tasks.filter((t) => t.status === "failed").length;
-          const plannedRunCount = runs.filter((run) => run.status === "planned").length;
-          const pendingRunCount = runs.filter((run) => run.status === "pending").length;
-          const activeRunCount = runs.filter((run) => run.status === "active").length;
-          const doneRunCount = runs.filter((run) => run.status === "done").length;
-
-          let statusLine = `[Job "${job.title}" status: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done, ${failedCount} failed | Job ID: ${job.id}]`;
-          if (job.team.config.sandbox?.enabled) {
-            statusLine += " " + buildSandboxStatusLine(job.team.config.sandbox);
-          }
-          if (job.plan || runs.length > 1) {
-            statusLine += `\n[Runs: ${plannedRunCount} planned, ${pendingRunCount} pending, ${activeRunCount} active, ${doneRunCount} done]`;
-            if (job.planUpdatedAt) {
-              statusLine += `\n[Plan last updated: ${job.planUpdatedAt}. Use job_plan_get to review.]`;
+          if (isPlanningSession) {
+            if (isFirstTurn) {
+              return { prependContext: buildJobPlanningPrompt(job) };
             }
+
+            const plannedCount = runs.filter((run) => run.status === "planned").length;
+            const pendingCount = runs.filter((run) => run.status === "pending").length;
+            const activeCount = runs.filter((run) => run.status === "active").length;
+            const doneCount = runs.filter((run) => run.status === "done").length;
+            let planningLine = `[Job "${job.title}" planning mode | ${plannedCount} planned, ${pendingCount} pending, ${activeCount} active, ${doneCount} done runs | Job ID: ${job.id}]`;
+            if (job.planUpdatedAt) {
+              planningLine += `\n[Plan last updated: ${job.planUpdatedAt}. Use job_plan_get to review.]`;
+            }
+            return { prependContext: planningLine };
           }
-          return { prependContext: statusLine };
+
+          const runToSync =
+            runFromSession ??
+            (
+              !runIdFromSession
+                ? (() => {
+                  const activeRuns = runs.filter((run) => run.status === "active");
+                  return activeRuns.length === 1 ? activeRuns[0] : undefined;
+                })()
+                : undefined
+            );
+          if (sessionKey && runToSync && runToSync.coordinatorSessionKey !== sessionKey) {
+            runToSync.coordinatorSessionKey = sessionKey;
+            await saveRuns(job.id, runs);
+          }
+
+          const isSubagentSession = Boolean(runIdFromSession);
+
+          if (runFromSession || newestRun) {
+            if (isFirstTurn && !isSubagentSession) {
+              return { prependContext: buildJobSystemPrompt(job, runFromSession ?? newestRun!, "captain") };
+            }
+            const tasks = await listTasks(job.id);
+            const pendingCount = tasks.filter((t) => t.status === "pending").length;
+            const inProgressCount = tasks.filter((t) => ["planning", "approved", "claimed"].includes(t.status)).length;
+            const doneCount = tasks.filter((t) => t.status === "done").length;
+            const failedCount = tasks.filter((t) => t.status === "failed").length;
+            const plannedRunCount = runs.filter((run) => run.status === "planned").length;
+            const pendingRunCount = runs.filter((run) => run.status === "pending").length;
+            const activeRunCount = runs.filter((run) => run.status === "active").length;
+            const doneRunCount = runs.filter((run) => run.status === "done").length;
+
+            let statusLine = `[Job "${job.title}" status: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done, ${failedCount} failed | Job ID: ${job.id}]`;
+            if (job.team.config.sandbox?.enabled) {
+              statusLine += " " + buildSandboxStatusLine(job.team.config.sandbox);
+            }
+            if (job.plan || runs.length > 1) {
+              statusLine += `\n[Runs: ${plannedRunCount} planned, ${pendingRunCount} pending, ${activeRunCount} active, ${doneRunCount} done]`;
+              if (job.planUpdatedAt) {
+                statusLine += `\n[Plan last updated: ${job.planUpdatedAt}. Use job_plan_get to review.]`;
+              }
+            }
+            return { prependContext: statusLine };
+          }
+
+          const tasks = await listTasks(job.id);
+          return { prependContext: buildCoordinatorContext(job, tasks, agentId) };
         }
 
-        const tasks = await listTasks(job.id);
-        return { prependContext: buildCoordinatorContext(job, tasks, agentId) };
-      }
+        // --- Task worker: agent with an active task in this session ---
+        if (sessionKey) {
+          const memberJobs = jobs.filter((job) =>
+            job.team.members.some((m) => m.agentId === agentId),
+          );
+          for (const job of memberJobs) {
+            const tasks = await listTasks(job.id);
+            const match = tasks.find(
+              (task) =>
+                task.assignedTo === agentId &&
+                task.sessionKey === sessionKey &&
+                ["planning", "approved", "claimed"].includes(task.status),
+            );
+            if (!match) continue;
+            const workerFirstTurn = !event.messages || event.messages.length === 0;
+            if (workerFirstTurn) {
+              const { workspaces } = await ensureJobWorkspaceSelection(job);
+              return { prependContext: buildTaskWorkerContext(job, match, workspaces) };
+            }
+            const sandboxLine = job.team.config.sandbox?.enabled ? " " + buildSandboxStatusLine(job.team.config.sandbox) : "";
+            return { prependContext: `[Task: "${match.title}" (${match.status}) | Job: "${job.title}" | Job ID: ${job.id}]${sandboxLine}` };
+          }
+        }
 
-      // --- Task worker: agent with an active task in this session ---
-      if (sessionKey) {
+        // --- Main chat / planner: lightweight summary of active jobs (first turn only) ---
+        if (!isFirstTurn) return undefined;
+
         const memberJobs = jobs.filter((job) =>
           job.team.members.some((m) => m.agentId === agentId),
         );
-        for (const job of memberJobs) {
-          const tasks = await listTasks(job.id);
-          const match = tasks.find(
-            (task) =>
-              task.assignedTo === agentId &&
-              task.sessionKey === sessionKey &&
-              ["planning", "approved", "claimed"].includes(task.status),
-          );
-          if (!match) continue;
-          // Only inject full task context on the first turn; subsequent turns already have it in history
-          const workerEvent = _event as { messages?: unknown[] };
-          const workerFirstTurn = !workerEvent.messages || workerEvent.messages.length === 0;
-          if (workerFirstTurn) {
-            const { workspaces } = await ensureJobWorkspaceSelection(job);
-            return { prependContext: buildTaskWorkerContext(job, match, workspaces) };
-          }
-          const sandboxLine = job.team.config.sandbox?.enabled ? " " + buildSandboxStatusLine(job.team.config.sandbox) : "";
-          return { prependContext: `[Task: "${match.title}" (${match.status}) | Job: "${job.title}" | Job ID: ${job.id}]${sandboxLine}` };
-        }
-      }
+        if (memberJobs.length === 0) return undefined;
+        const jobsWithTasks = await Promise.all(
+          memberJobs.map(async (job) => ({ job, tasks: await listTasks(job.id) })),
+        );
+        const summary = buildLightweightSummary(jobsWithTasks);
+        return summary ? { prependContext: summary } : undefined;
+      };
 
-      // --- Main chat / planner: lightweight summary of active jobs (first turn only) ---
-      const mainChatEvent = _event as { messages?: unknown[] };
-      const isMainChatFirstTurn = !mainChatEvent.messages || mainChatEvent.messages.length === 0;
-      if (!isMainChatFirstTurn) return;
-
-      const artifactNote = buildArtifactCapabilityNote();
-
-      const memberJobs = jobs.filter((job) =>
-        job.team.members.some((m) => m.agentId === agentId),
-      );
-      if (memberJobs.length === 0) {
-        return { prependContext: artifactNote };
-      }
-      const jobsWithTasks = await Promise.all(
-        memberJobs.map(async (job) => ({ job, tasks: await listTasks(job.id) })),
-      );
-      const summary = buildLightweightSummary(jobsWithTasks);
-      return { prependContext: summary ? `${summary}\n\n${artifactNote}` : artifactNote };
+      return await buildJobContext();
     });
 
     // --- Gateway methods ---
@@ -771,6 +744,16 @@ const teamOrchestration = {
         respond(true, result);
       } catch (error) {
         respond(false, { error: "search_index_reindex_failed", message: error instanceof Error ? error.message : String(error) });
+      }
+    });
+
+    api.registerGatewayMethod("search.query", async ({ params, respond }: any) => {
+      try {
+        const { q, type, filter, limit, offset, sort } = (params ?? {}) as SearchQueryParams;
+        const result = await querySearchIndex({ q: q || "", type, filter, limit, offset, sort });
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "search_query_failed", message: error instanceof Error ? error.message : String(error) });
       }
     });
 

@@ -156,11 +156,24 @@ export function createServer(params: {
     if (req.method === "GET" && url.pathname === "/search") {
       const query = url.searchParams.get("q") ?? "";
       const type = url.searchParams.get("type") ?? undefined;
-      const filter = type ? `type = "${type}"` : undefined;
+      const filterParam = url.searchParams.get("filter") ?? undefined;
+      const limitParam = url.searchParams.get("limit");
+      const offsetParam = url.searchParams.get("offset");
+
+      // Build filter: combine type shorthand with explicit filter
+      const filters: string[] = [];
+      if (type) filters.push(`type = "${type}"`);
+      if (filterParam) filters.push(filterParam);
+      const filter = filters.length > 0 ? filters : undefined;
+
+      const limit = limitParam ? Math.min(Math.max(parseInt(limitParam, 10) || 25, 1), 100) : 25;
+      const offset = offsetParam ? Math.max(parseInt(offsetParam, 10) || 0, 0) : 0;
+
       const index = params.meili.index(params.config.meiliIndex);
       const result = await index.search(query, {
         filter,
-        limit: 25,
+        limit,
+        offset,
         attributesToHighlight: ["title", "body", "session_title"],
         highlightPreTag: "<mark>",
         highlightPostTag: "</mark>",
