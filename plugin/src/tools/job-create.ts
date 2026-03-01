@@ -93,7 +93,7 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
         slug?: string;
         shortDescription?: string;
         description: string;
-        members: Array<{ agentId: string; role: string; capabilities?: string[] }>;
+        members?: Array<{ agentId: string; role: string; capabilities?: string[] }>;
         config?: {
           planApproval?: boolean;
           maxSpawnDepth?: number;
@@ -174,7 +174,7 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
             role: "coordinator",
             mode: "delegate",
           },
-          members: input.members,
+          members: input.members ?? [],
           config: {
             planApproval: input.config?.planApproval ?? false,
             maxSpawnDepth: input.config?.maxSpawnDepth,

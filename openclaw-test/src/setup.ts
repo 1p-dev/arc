@@ -1,0 +1,131 @@
+/**
+ * Environment configuration and test context lifecycle.
+ */
+
+import { readFileSync } from "fs";
+import { resolve } from "path";
+import { homedir } from "os";
+import type { TestConfig } from "./types.js";
+import { GatewayTestClient, PairingRequiredError } from "./gateway-client.js";
+import { GatewaySSH } from "./ssh-client.js";
+import { TraceCollector } from "./trace-collector.js";
+
+function normaliseHttpUrl(raw: string): string {
+  let value = raw.trim();
+  if (!value) return "";
+  if (!/^https?:\/\//i.test(value) && !/^wss?:\/\//i.test(value)) value = `https://${value}`;
+  const url = new URL(value);
+  if (url.protocol === "ws:") url.protocol = "http:";
+  if (url.protocol === "wss:") url.protocol = "https:";
+  url.pathname = "";
+  url.search = "";
+  url.hash = "";
+  return url.toString().replace(/\/$/, "");
+}
+
+function normaliseWsUrl(raw: string): string {
+  let value = raw.trim();
+  if (!value) return "";
+  if (!/^https?:\/\//i.test(value) && !/^wss?:\/\//i.test(value)) value = `wss://${value}`;
+  const url = new URL(value);
+  if (url.protocol === "http:") url.protocol = "ws:";
+  if (url.protocol === "https:") url.protocol = "wss:";
+  url.pathname = "";
+  url.search = "";
+  url.hash = "";
+  return url.toString().replace(/\/$/, "");
+}
+
+/**
+ * Load test configuration from environment variables.
+ * Reads from process.env; call with a .env loader if needed.
+ */
+export function loadConfig(): TestConfig {
+  const rawUrl = process.env.OPENCLAW_URL ?? "";
+  const token = (process.env.OPENCLAW_TOKEN ?? "").trim();
+
+  if (!rawUrl) throw new Error("OPENCLAW_URL is required");
+  if (!token) throw new Error("OPENCLAW_TOKEN is required");
+
+  return {
+    gatewayUrl: normaliseHttpUrl(rawUrl),
+    gatewayWsUrl: normaliseWsUrl(rawUrl),
+    gatewayToken: token,
+    sshHost: process.env.GATEWAY_SSH_HOST ?? "host.example.com",
+    sshUser: process.env.GATEWAY_SSH_USER ?? "operator",
+    sshKeyPath: process.env.GATEWAY_SSH_KEY ?? resolve(homedir(), ".ssh", "id_ed25519"),
+    requestTimeoutMs: parseInt(process.env.TEST_TIMEOUT_MS ?? "30000", 10),
+  };
+}
+
+export type TestContext = {
+  config: TestConfig;
+  client: GatewayTestClient;
+  ssh: GatewaySSH;
+  collector: TraceCollector;
+};
+
+/**
+ * Create a full test context with gateway client, SSH, and trace collector.
+ * Call `teardown()` when done.
+ */
+export async function createTestContext(
+  opts: { connectWs?: boolean; connectSsh?: boolean } = {},
+): Promise<TestContext> {
+  const config = loadConfig();
+  const client = new GatewayTestClient({
+    wsUrl: config.gatewayWsUrl,
+    httpUrl: config.gatewayUrl,
+    token: config.gatewayToken,
+    requestTimeoutMs: config.requestTimeoutMs,
+  });
+  const ssh = new GatewaySSH({
+    host: config.sshHost,
+    username: config.sshUser,
+    privateKeyPath: config.sshKeyPath,
+  });
+  const collector = new TraceCollector(client);
+
+  // Connect SSH first -- we may need it to approve device pairing
+  if (opts.connectSsh !== false) {
+    await ssh.connect();
+  }
+
+  if (opts.connectWs !== false) {
+    try {
+      await client.connect();
+    } catch (err) {
+      if (err instanceof PairingRequiredError && ssh.isConnected) {
+        // Auto-approve the pairing request via SSH, then reconnect
+        console.log(`[openclaw-test] Device pairing required. Auto-approving via SSH (requestId: ${err.requestId})...`);
+        await ssh.exec(
+          `cd ~/.npm-global/lib/node_modules/clawdbot && node -e "
+            const { approveDevicePairing } = require('./dist/infra/device-pairing.js');
+            approveDevicePairing('${err.requestId}').then(r => console.log(JSON.stringify(r))).catch(e => console.error(e));
+          "`,
+        ).catch(async () => {
+          // Fallback: try the openclaw CLI
+          await ssh.exec(`openclaw devices approve --request-id ${err.requestId} 2>/dev/null || true`);
+        });
+        // Brief pause for pairing to propagate
+        await new Promise((r) => setTimeout(r, 1000));
+        // Reconnect with the same device identity
+        await client.connect();
+        console.log("[openclaw-test] Device paired and connected successfully.");
+      } else {
+        throw err;
+      }
+    }
+  }
+
+  return { config, client, ssh, collector };
+}
+
+/**
+ * Tear down a test context, closing all connections.
+ */
+export async function teardownTestContext(ctx: TestContext): Promise<void> {
+  ctx.collector.stop();
+  ctx.client.close();
+  ctx.ssh.close();
+}

@@ -79,6 +79,7 @@ import {
 import { jobsHttpHandler } from "./src/http-handler.js";
 import { handleWorkspaceOAuthCallback, parseSyncError, workspaceRemoteListDir, workspaceRemoteMkdir, workspaceSync } from "./src/tools/workspace-sync.js";
 import { ensureToolsDenied, registerToolDenyHook } from "./src/tool-deny.js";
+import { ensureOrchestrationSkills } from "./src/skills-sync.js";
 import { initializePluginEvents } from "./src/events/init.js";
 import { emitJobDeleted, emitJobUpdated, emitWorkspaceFilesUpdated } from "./src/events/publishers.js";
 import { findOwningWorkspaceIdForLocalPath } from "./src/events/search-documents.js";
@@ -332,21 +333,6 @@ async function backfillRunSessionKeys(job: Job, runs: Run[]): Promise<void> {
 }
 
 
-function buildLightweightSummary(relevantJobs: Array<{ job: Job; tasks: Task[] }>): string | undefined {
-  if (relevantJobs.length === 0) return undefined;
-
-  const lines: string[] = ["## Active Jobs", ""];
-  lines.push(`You have ${relevantJobs.length} active job${relevantJobs.length === 1 ? "" : "s"}. Use \`job_list\` and \`job_status\` for details, or \`job_run\` to start a run.`);
-
-  for (const { job, tasks } of relevantJobs) {
-    const pendingCount = tasks.filter((task) => task.status === "pending").length;
-    const inProgressCount = tasks.filter((task) => ["planning", "approved", "claimed"].includes(task.status)).length;
-    lines.push(`- "${job.title}" (${pendingCount} pending, ${inProgressCount} in progress)`);
-  }
-
-  return lines.join("\n");
-}
-
 function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs: WorkspaceRef[]): string {
   const indexes = task.workspaceIndexes?.length ? task.workspaceIndexes : [0];
   const workspaceLines = indexes
@@ -485,6 +471,9 @@ const teamOrchestration = {
     // Ensure denied tools are in the config (persisted) and register runtime guard
     ensureToolsDenied(api.logger).catch(() => {});
     registerToolDenyHook(api);
+
+    // Ensure orchestration skills are deployed and enabled
+    ensureOrchestrationSkills(api.logger).catch(() => {});
 
     // Bootstrap: ensure default workspace exists and migrate legacy job dirs
     ensureDefaultWorkspace()
@@ -674,18 +663,10 @@ const teamOrchestration = {
           }
         }
 
-        // --- Main chat / planner: lightweight summary of active jobs (first turn only) ---
-        if (!isFirstTurn) return undefined;
-
-        const memberJobs = jobs.filter((job) =>
-          job.team.members.some((m) => m.agentId === agentId),
-        );
-        if (memberJobs.length === 0) return undefined;
-        const jobsWithTasks = await Promise.all(
-          memberJobs.map(async (job) => ({ job, tasks: await listTasks(job.id) })),
-        );
-        const summary = buildLightweightSummary(jobsWithTasks);
-        return summary ? { prependContext: summary } : undefined;
+        // --- Main chat / other agents: no job context injected ---
+        // The job-triage skill in the skills list handles orchestration decisions.
+        // Agents can query active jobs on demand via job_list / job_status tools.
+        return undefined;
       };
 
       return await buildJobContext();

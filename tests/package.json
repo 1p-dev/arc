@@ -1,0 +1,23 @@
+{
+  "name": "agency-agent-tests",
+  "version": "0.1.0",
+  "private": true,
+  "description": "E2E test suites for the Agency Agent platform",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "test:smoke": "vitest run --dir smoke",
+    "test:agent": "vitest run --dir agent",
+    "test:e2e": "vitest run --dir e2e",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "openclaw-test": "file:../openclaw-test"
+  },
+  "devDependencies": {
+    "@types/node": "^25.3.3",
+    "dotenv": "^16.4.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}
