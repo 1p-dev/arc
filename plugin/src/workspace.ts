@@ -78,7 +78,10 @@ export type WorkspaceSearchHit = {
 
 /** Build the canonical job directory path within a named workspace. */
 export function jobDirInWorkspace(workspaceLocalPath: string, jobSlug: string): string {
-  return path.join(workspaceLocalPath, "jobs", jobSlug);
+  const now = new Date();
+  const year = String(now.getFullYear());
+  const month = now.toLocaleString("en-GB", { month: "short" }); // "Jan", "Feb", ...
+  return path.join(workspaceLocalPath, "jobs", year, month, jobSlug);
 }
 
 export async function initLocalWorkspace(jobId: string, uri?: string): Promise<WorkspaceRef> {
