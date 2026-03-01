@@ -248,7 +248,7 @@ export class GatewayTestClient {
         client: CLIENT,
         role: ROLE,
         scopes: SCOPES,
-        caps: [],
+        caps: ["tool-events"],
         auth: { token: this.token },
         device: {
           id: this.deviceIdentity.deviceId,

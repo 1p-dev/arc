@@ -1,25 +1,86 @@
 /**
  * Trace collector -- subscribes to gateway agent events and builds
  * structured trace trees from lifecycle + tool call events.
+ *
+ * Gateway event format (stream-based):
+ *   { stream: "lifecycle", data: { phase: "start"|"end" }, sessionKey, runId, seq, ts }
+ *   { stream: "assistant", data: { text, delta }, sessionKey, runId, seq, ts }
+ *   { stream: "tool",      data: { phase: "start"|"result", name, ... }, sessionKey, runId, seq, ts }
+ *   { event: "chat",       state: "delta"|"final", message: { role, content }, sessionKey, runId, seq }
  */
 
 import type { GatewayTestClient } from "./gateway-client.js";
 import type { AgentEvent, Trace, TraceEvent, TraceEventType, Unsubscribe } from "./types.js";
 
 function classifyEvent(event: AgentEvent): TraceEventType {
+  // Gateway events use two conventions:
+  //   1. stream-based: { stream: "lifecycle"|"assistant"|"tool", data: { phase, ... } }
+  //   2. event-based:  { event: "chat"|"lifecycle:start"|"tool_call"|... }
+  const stream = (event as Record<string, unknown>).stream as string | undefined;
+  const data = (event as Record<string, unknown>).data as Record<string, unknown> | undefined;
   const e = event.event ?? "";
-  if (e === "lifecycle:start" || e === "lifecycle") {
+
+  // Stream-based format (primary gateway format)
+  if (stream === "lifecycle") {
+    const phase = data?.phase as string | undefined;
+    if (phase === "start") return "lifecycle:start";
+    if (phase === "end" || phase === "error") return "lifecycle:end";
+    return "lifecycle:start"; // fallback
+  }
+  if (stream === "tool") {
+    const phase = data?.phase as string | undefined;
+    if (phase === "start") return "tool_call";
+    if (phase === "result" || phase === "end") return "tool_result";
+    if (phase === "update") return "tool_call"; // partial update
+    return "tool_call";
+  }
+  if (stream === "assistant") return "text";
+  if (stream === "spawn") return "spawn";
+
+  // Event-based format (legacy/alternative)
+  if (e === "lifecycle:start") return "lifecycle:start";
+  if (e === "lifecycle:end") return "lifecycle:end";
+  if (e === "lifecycle") {
     const stage = (event.payload as Record<string, unknown>)?.stage;
     if (stage === "start") return "lifecycle:start";
     if (stage === "end") return "lifecycle:end";
-    return e === "lifecycle:start" ? "lifecycle:start" : "lifecycle:end";
+    return "lifecycle:end";
   }
-  if (e === "lifecycle:end") return "lifecycle:end";
   if (e === "tool_call" || e === "tool_use") return "tool_call";
   if (e === "tool_result") return "tool_result";
   if (e === "text" || e === "content_block_delta" || e === "text_delta") return "text";
   if (e === "spawn" || e === "session_spawn") return "spawn";
+  if (e === "chat") return "text"; // chat delta/final events
   return "unknown";
+}
+
+/** Extract tool name from an event, handling both stream and event formats. */
+function extractToolName(event: AgentEvent): string | undefined {
+  const data = (event as Record<string, unknown>).data as Record<string, unknown> | undefined;
+  if (data?.name) return data.name as string;
+  if (data?.toolName) return data.toolName as string;
+  if (data?.tool_name) return data.tool_name as string;
+  // Legacy payload format
+  const p = event.payload as Record<string, unknown> | undefined;
+  return (p?.name ?? p?.tool_name ?? p?.toolName) as string | undefined;
+}
+
+/** Extract tool args from an event. */
+function extractToolArgs(event: AgentEvent): Record<string, unknown> | undefined {
+  const data = (event as Record<string, unknown>).data as Record<string, unknown> | undefined;
+  if (data?.input) return data.input as Record<string, unknown>;
+  if (data?.args) return data.args as Record<string, unknown>;
+  if (data?.arguments) return data.arguments as Record<string, unknown>;
+  const p = event.payload as Record<string, unknown> | undefined;
+  return (p?.input ?? p?.args ?? p?.arguments) as Record<string, unknown> | undefined;
+}
+
+/** Extract tool result from an event. */
+function extractToolResult(event: AgentEvent): unknown {
+  const data = (event as Record<string, unknown>).data as Record<string, unknown> | undefined;
+  if (data) return data.result ?? data.output ?? data.content;
+  const p = event.payload as Record<string, unknown> | undefined;
+  return p?.output ?? p?.result ?? p?.content;
 }
 
 function createEmptyTrace(sessionKey: string): Trace {
@@ -81,22 +142,21 @@ export class TraceCollector {
 
     // Extract tool call details
     if (traceEvent.type === "tool_call") {
-      const p = event.payload as Record<string, unknown> | undefined;
-      traceEvent.toolName = (p?.name ?? p?.tool_name ?? p?.toolName) as string | undefined;
-      traceEvent.toolArgs = (p?.input ?? p?.args ?? p?.arguments) as Record<string, unknown> | undefined;
+      traceEvent.toolName = extractToolName(event);
+      traceEvent.toolArgs = extractToolArgs(event);
     }
 
     // Extract tool result details
     if (traceEvent.type === "tool_result") {
-      const p = event.payload as Record<string, unknown> | undefined;
-      traceEvent.toolName = (p?.name ?? p?.tool_name ?? p?.toolName) as string | undefined;
-      traceEvent.toolResult = p?.output ?? p?.result ?? p?.content;
+      traceEvent.toolName = extractToolName(event);
+      traceEvent.toolResult = extractToolResult(event);
     }
 
     // Handle spawn events -- register child traces
     if (traceEvent.type === "spawn") {
+      const data = (event as Record<string, unknown>).data as Record<string, unknown> | undefined;
       const p = event.payload as Record<string, unknown> | undefined;
-      const childKey = (p?.sessionKey ?? p?.childSessionKey ?? p?.session_key) as string | undefined;
+      const childKey = (data?.sessionKey ?? data?.childSessionKey ?? p?.sessionKey ?? p?.childSessionKey ?? p?.session_key) as string | undefined;
       if (childKey && !this.traces.has(childKey)) {
         const childTrace = createEmptyTrace(childKey);
         this.traces.set(childKey, childTrace);
