@@ -25,7 +25,7 @@ import {
   saveTasks,
 } from "./src/registry.js";
 import { buildJobPlanningPrompt, buildJobResumePrompt, buildJobSystemPrompt } from "./src/job-prompt.js";
-import { isCoordinatorAgent } from "./src/tool-schemas.js";
+import { isCoordinatorAgent, isOrchestrationAgent } from "./src/tool-schemas.js";
 import { getDb } from "./src/db.js";
 
 // Tool factories
@@ -81,7 +81,8 @@ import { jobsHttpHandler } from "./src/http-handler.js";
 import { handleWorkspaceOAuthCallback, parseSyncError, workspaceRemoteListDir, workspaceRemoteMkdir, workspaceSync } from "./src/tools/workspace-sync.js";
 import { ensureToolsDenied, registerToolDenyHook } from "./src/tool-deny.js";
 import { ensureOrchestrationSkills } from "./src/skills-sync.js";
-import { ensurePlannerAgents } from "./src/agent-provision.js";
+import { ensureCoreAgents } from "./src/agent-provision.js";
+import { handleOnboardAuthToken, checkOnboardStatus, handleOnboardOAuthStart, handleOnboardOAuthCallback } from "./src/onboard-auth.js";
 import { initializePluginEvents } from "./src/events/init.js";
 import { emitJobDeleted, emitJobUpdated, emitWorkspaceFilesUpdated } from "./src/events/publishers.js";
 import { findOwningWorkspaceIdForLocalPath } from "./src/events/search-documents.js";
@@ -477,8 +478,8 @@ const teamOrchestration = {
     // Ensure orchestration skills are deployed and enabled
     ensureOrchestrationSkills(api.logger).catch(() => {});
 
-    // Ensure core planner agents are provisioned
-    ensurePlannerAgents(api.logger).catch(() => {});
+    // Ensure core agents are provisioned (coordinator + planners)
+    ensureCoreAgents(api.logger).catch(() => {});
 
     // Bootstrap: ensure default workspace exists and migrate legacy job dirs
     ensureDefaultWorkspace()
@@ -545,6 +546,10 @@ const teamOrchestration = {
       const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
       const event = _event as { messages?: unknown[] };
       const isFirstTurn = !event.messages || event.messages.length === 0;
+
+      // Only orchestration agents get prompt injection. Engram, planners,
+      // and other utility agents are left untouched.
+      if (!isOrchestrationAgent(agentId)) return undefined;
 
       // Inner function collects the job-context result (preserves all early returns).
       const buildJobContext = async (): Promise<{ prependContext: string } | undefined> => {
@@ -712,6 +717,79 @@ const teamOrchestration = {
       };
 
       return await buildJobContext();
+    });
+
+    // --- Onboard auth ---
+    const stateDir = api.runtime.state.resolveStateDir();
+    api.registerGatewayMethod("onboard.auth.token", async ({ params, respond }: any) => {
+      try {
+        const result = await handleOnboardAuthToken({
+          provider: params?.provider,
+          token: params?.token,
+          profileName: params?.profileName,
+          stateDir,
+          log: api.logger,
+        });
+        if (result.ok) {
+          respond(true, { profileId: result.profileId });
+        } else {
+          respond(false, undefined, { code: "onboard_auth_failed", message: result.error });
+        }
+      } catch (error) {
+        respond(false, undefined, {
+          code: "onboard_auth_error",
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    });
+
+    api.registerGatewayMethod("onboard.status", async ({ respond }: any) => {
+      try {
+        const result = checkOnboardStatus(stateDir);
+        respond(true, result);
+      } catch (error) {
+        respond(false, undefined, {
+          code: "onboard_status_error",
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    });
+
+    api.registerGatewayMethod("onboard.oauth.start", async ({ params, respond }: any) => {
+      try {
+        const result = handleOnboardOAuthStart({ provider: params?.provider });
+        if (result.ok) {
+          respond(true, { authUrl: result.authUrl, sessionId: result.sessionId });
+        } else {
+          respond(false, undefined, { code: "onboard_oauth_failed", message: result.error });
+        }
+      } catch (error) {
+        respond(false, undefined, {
+          code: "onboard_oauth_error",
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    });
+
+    api.registerGatewayMethod("onboard.oauth.callback", async ({ params, respond }: any) => {
+      try {
+        const result = await handleOnboardOAuthCallback({
+          sessionId: params?.sessionId,
+          callbackUrl: params?.callbackUrl,
+          stateDir,
+          log: api.logger,
+        });
+        if (result.ok) {
+          respond(true, { profileId: result.profileId });
+        } else {
+          respond(false, undefined, { code: "onboard_oauth_failed", message: result.error });
+        }
+      } catch (error) {
+        respond(false, undefined, {
+          code: "onboard_oauth_error",
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
     });
 
     // --- Gateway methods ---
