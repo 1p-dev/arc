@@ -1,7 +1,7 @@
 /**
- * Agent provisioning -- ensures core planner agents exist on plugin startup.
+ * Agent provisioning -- ensures core agents exist on plugin startup.
  *
- * Call `ensurePlannerAgents(logger)` from plugin register().
+ * Call `ensureCoreAgents(logger)` from plugin register().
  * This creates agent entries in openclaw.json and bootstraps their workspaces
  * with all standard files (AGENTS.md, SOUL.md, TOOLS.md, IDENTITY.md,
  * USER.md, HEARTBEAT.md) plus Engram directory structure.
@@ -13,14 +13,14 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import * as os from "os";
-import { bootstrapAgentWorkspace } from "./agent-workspace-bootstrap.js";
+import { bootstrapAgentWorkspace, cleanPassthroughWorkspace, updateAgentWorkspaceFiles, type AgentRole } from "./agent-workspace-bootstrap.js";
 
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
 
 const AVATAR_FILENAME = "avatar.webp";
 
-type PlannerDef = {
+type AgentDef = {
   id: string;
   name: string;
   domain: string;
@@ -29,48 +29,75 @@ type PlannerDef = {
   /** Filename inside plugin/assets/avatars/ */
   avatarAsset: string;
   emoji: string;
+  role: AgentRole;
 };
 
-const CORE_PLANNERS: PlannerDef[] = [
+const CORE_AGENTS: AgentDef[] = [
   {
-    id: "planner",
-    name: "Planner",
+    id: "coordinator",
+    name: "Coordinator",
+    domain: "orchestration",
+    description:
+      "Autonomous job orchestration process. Delegates all work to specialist agents, monitors progress, handles failures, and drives jobs to completion. Never performs task work directly.",
+    skills: ["job-coordinator"],
+    avatarAsset: "coordinator.png",
+    emoji: "🎬",
+    role: "coordinator",
+  },
+  {
+    id: "general",
+    name: "General",
     domain: "general",
     description:
-      "General-purpose planner agent. Handles any job that does not fit a specialist domain. Analyses objectives, breaks work into phases, and produces structured plans.",
-    skills: ["job-planner"],
+      "General-purpose agent. Handles any task that does not fit a specialist domain. Versatile worker that can plan, execute, and adapt to a wide range of objectives.",
+    skills: ["job-worker"],
     avatarAsset: "planner.png",
     emoji: "📋",
+    role: "worker",
   },
   {
-    id: "planner-code",
-    name: "Code Planner",
+    id: "coder",
+    name: "Coder",
     domain: "code",
     description:
-      "Specialist planner for software engineering tasks. Analyses codebase architecture, identifies dependencies, designs implementation phases, and plans testing strategy.",
-    skills: ["job-planner", "job-planner-code"],
+      "Software engineering agent. Writes, reviews, refactors, and tests code. Understands architecture, dependencies, build systems, and deployment pipelines.",
+    skills: ["job-worker", "job-worker-code"],
     avatarAsset: "coder.png",
     emoji: "💻",
+    role: "worker",
   },
   {
-    id: "planner-research",
-    name: "Research Planner",
+    id: "researcher",
+    name: "Researcher",
     domain: "research",
     description:
-      "Specialist planner for research and analysis tasks. Designs research methodology, evaluates sources, structures information gathering, and plans synthesis.",
-    skills: ["job-planner", "job-planner-research"],
+      "Research and analysis agent. Investigates topics, evaluates sources, compares options, synthesises findings, and produces structured reports.",
+    skills: ["job-worker", "job-worker-research"],
     avatarAsset: "research-planner.png",
     emoji: "🔍",
+    role: "worker",
   },
   {
-    id: "planner-creative",
-    name: "Creative Planner",
+    id: "designer",
+    name: "Designer",
     domain: "creative",
     description:
-      "Specialist planner for creative and content tasks. Analyses audience, defines tone and format, structures creative workflows, and plans review cycles.",
-    skills: ["job-planner", "job-planner-creative"],
+      "Creative and design agent. Produces content, designs interfaces, writes copy, and handles any task requiring creative judgement and aesthetic sensibility.",
+    skills: ["job-worker", "job-worker-creative"],
     avatarAsset: "creative-planner.png",
     emoji: "🎨",
+    role: "worker",
+  },
+  {
+    id: "passthrough",
+    name: "Passthrough",
+    domain: "utility",
+    description:
+      "Pure LLM relay with no system prompt or tools. Used internally for provider credential testing.",
+    skills: [],
+    avatarAsset: "planner.png",
+    emoji: "⚡",
+    role: "passthrough",
   },
 ];
 
@@ -82,10 +109,10 @@ function agentDir(agentId: string): string {
   return path.join(OPENCLAW_DIR, "agents", agentId);
 }
 
-function findAgent(config: Record<string, any>, agentId: string): boolean {
+function findAgent(config: Record<string, any>, agentId: string): Record<string, any> | undefined {
   const list = config?.agents?.list;
-  if (!Array.isArray(list)) return false;
-  return list.some((a: any) => a.id === agentId);
+  if (!Array.isArray(list)) return undefined;
+  return list.find((a: any) => a.id === agentId);
 }
 
 /** Resolve the avatars asset directory relative to this module. */
@@ -123,7 +150,10 @@ async function copyAvatarToWorkspace(
   }
 }
 
-export async function ensurePlannerAgents(
+/** @deprecated Use ensureCoreAgents instead. */
+export const ensurePlannerAgents = ensureCoreAgents;
+
+export async function ensureCoreAgents(
   log: { info: (msg: string) => void; warn: (msg: string) => void },
 ): Promise<void> {
   // Read config
@@ -148,14 +178,53 @@ export async function ensurePlannerAgents(
 
   let configChanged = false;
 
-  for (const def of CORE_PLANNERS) {
-    // Skip if agent already registered
-    if (findAgent(config, def.id)) continue;
+  for (const def of CORE_AGENTS) {
+    const existing = findAgent(config, def.id);
 
+    if (existing) {
+      // Use the actual workspace path from config (may differ from default)
+      const existingWorkspace = typeof existing.workspace === "string"
+        ? existing.workspace
+        : agentWorkspaceDir(def.id);
+
+      // Passthrough agent: clean up any stale bootstrap/engram files.
+      if (def.role === "passthrough") {
+        try {
+          const removed = await cleanPassthroughWorkspace(existingWorkspace);
+          if (removed.length > 0) {
+            log.info(`agent-provision: cleaned passthrough workspace (${removed.join(", ")})`);
+          }
+        } catch (err) {
+          log.warn(`agent-provision: failed to clean passthrough workspace: ${err}`);
+        }
+        continue;
+      }
+
+      // For coordinator and worker roles, force-update workspace files every
+      // startup so changes in code are always deployed.
+      if (def.role === "coordinator" || def.role === "worker") {
+        try {
+          const updated = await updateAgentWorkspaceFiles({
+            workspace: existingWorkspace,
+            name: def.name,
+            domain: def.domain,
+            description: def.description,
+            role: def.role,
+          });
+          if (updated.length > 0) {
+            log.info(`agent-provision: updated coordinator workspace files (${updated.join(", ")})`);
+          }
+        } catch (err) {
+          log.warn(`agent-provision: failed to update coordinator workspace: ${err}`);
+        }
+      }
+      continue;
+    }
+
+    // New agent -- add to config
     const workspace = agentWorkspaceDir(def.id);
     const agDir = agentDir(def.id);
 
-    // Add to config (with identity)
     config.agents.list.push({
       id: def.id,
       name: def.name,
@@ -179,6 +248,7 @@ export async function ensurePlannerAgents(
         name: def.name,
         domain: def.domain,
         description: def.description,
+        role: def.role,
       });
       log.info(`agent-provision: created '${def.id}' (${result.filesWritten.length} files at ${workspace})`);
     } catch (err) {
@@ -192,7 +262,7 @@ export async function ensurePlannerAgents(
   if (configChanged) {
     try {
       await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");
-      log.info("agent-provision: updated openclaw.json with planner agents");
+      log.info("agent-provision: updated openclaw.json with core agents");
     } catch (err) {
       log.warn(`agent-provision: failed to write openclaw.json: ${err}`);
     }
