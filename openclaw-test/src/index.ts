@@ -6,7 +6,7 @@
  */
 
 // Core clients
-export { GatewayTestClient, PairingRequiredError } from "./gateway-client.js";
+export { GatewayTestClient, PairingRequiredError, loadOrCreateDeviceIdentity } from "./gateway-client.js";
 export { GatewaySSH } from "./ssh-client.js";
 export { TraceCollector } from "./trace-collector.js";
 

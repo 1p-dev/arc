@@ -33,6 +33,9 @@ dev-certs/
 # Cloudflare Wrangler local cache
 relay/.wrangler/
 
+# Test device identity (persisted to skip pairing)
+.test-device.json
+
 # Temp
 *.swp
 *.swo

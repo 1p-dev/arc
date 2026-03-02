@@ -6,6 +6,8 @@
  */
 
 import { randomUUID, createHash, generateKeyPairSync, createPublicKey, createPrivateKey, sign } from "crypto";
+import { readFileSync, writeFileSync, mkdirSync } from "fs";
+import { resolve, dirname } from "path";
 import WebSocket from "ws";
 import type {
   GatewayFrame,
@@ -58,6 +60,36 @@ function generateDeviceIdentity(): DeviceIdentity {
   const publicKeyRaw = derivePublicKeyRaw(publicKeyPem);
   const deviceId = createHash("sha256").update(publicKeyRaw).digest("hex");
   return { deviceId, publicKey: base64UrlEncode(publicKeyRaw), privateKeyPem };
+}
+
+/**
+ * Default path for persisted device identity.
+ * Lives alongside the consuming test project (e.g. tests/.test-device.json).
+ */
+const DEFAULT_IDENTITY_PATH = resolve(process.cwd(), ".test-device.json");
+
+/**
+ * Load a persisted device identity from disk, or generate a new one and save it.
+ * This avoids a pairing round-trip on every test run.
+ */
+export function loadOrCreateDeviceIdentity(filePath: string = DEFAULT_IDENTITY_PATH): DeviceIdentity {
+  try {
+    const raw = readFileSync(filePath, "utf-8");
+    const stored = JSON.parse(raw) as DeviceIdentity;
+    if (stored.deviceId && stored.publicKey && stored.privateKeyPem) {
+      return stored;
+    }
+  } catch {
+    // File missing or malformed -- generate fresh
+  }
+  const identity = generateDeviceIdentity();
+  try {
+    mkdirSync(dirname(filePath), { recursive: true });
+    writeFileSync(filePath, JSON.stringify(identity, null, 2) + "\n", "utf-8");
+  } catch {
+    // Non-fatal -- identity still works for this run, just won't persist
+  }
+  return identity;
 }
 
 function buildDeviceAuthPayload(params: {
@@ -126,12 +158,12 @@ export class GatewayTestClient {
   private helloPayload: HelloPayload | null = null;
   private connected = false;
 
-  constructor(config: { wsUrl: string; httpUrl: string; token: string; requestTimeoutMs?: number }) {
+  constructor(config: { wsUrl: string; httpUrl: string; token: string; requestTimeoutMs?: number; deviceIdentity?: DeviceIdentity }) {
     this.wsUrl = config.wsUrl;
     this.httpUrl = config.httpUrl;
     this.token = config.token;
     this.requestTimeoutMs = config.requestTimeoutMs ?? 30_000;
-    this.deviceIdentity = generateDeviceIdentity();
+    this.deviceIdentity = config.deviceIdentity ?? loadOrCreateDeviceIdentity();
   }
 
   /** The device ID for this client (needed for pairing approval). */

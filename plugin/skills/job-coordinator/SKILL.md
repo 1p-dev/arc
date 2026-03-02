@@ -28,10 +28,33 @@ Before creating tasks, decide whether this job needs planning.
 - Cross-cutting concerns (security, performance, compatibility)
 - The user explicitly asked for a plan
 
-To spawn the planner:
-1. Call `sessions_spawn` targeting any available agent. Include a short `label` like "Planning: <job title>".
-2. In the spawn prompt, tell the planner to invoke the `job-planner` skill and include the job ID and run ID.
-3. Wait for the planner's result before creating tasks.
+### How to spawn the planner:
+
+Use the `job_plan` tool. It selects a specialist planner agent automatically based on the job description:
+- **Code tasks** (build, implement, refactor, API, deploy) → `planner-code`
+- **Research tasks** (research, analyse, investigate, compare) → `planner-research`
+- **Creative tasks** (write, draft, content, campaign, design) → `planner-creative`
+
+You can also override the selection:
+```
+job_plan(jobId, plannerAgentId: "planner-code")
+```
+
+The tool returns `plannerAgentId`, `coordinationSessionKey`, and `suggestedTask`. Use these with `sessions_spawn`:
+```
+sessions_spawn(agentId: plannerAgentId, task: suggestedTask, label: "Planning: <job title>")
+```
+
+Wait for the planner's result before creating tasks.
+
+### Creating new planner types
+
+If no existing planner fits the job's domain, create one with `agent_create`:
+```
+agent_create(agentId: "planner-devops", name: "DevOps Planner", domain: "devops", description: "Plans infrastructure, CI/CD, and deployment tasks.")
+```
+
+The new agent is provisioned with its own workspace and Engram memory. It will be available after a gateway restart.
 
 If you skip planning, proceed directly to task creation below.
 
@@ -128,4 +151,6 @@ Use a clear, concise subject line. Only messages with `inputNeeded: true` appear
 - `teammate_message` -- send a message to a specific agent or the operator
 - `teammate_broadcast` -- send context all agents need
 - `teammate_inbox` -- check for incoming messages
+- `job_plan` -- enter planning mode (auto-selects specialist planner agent)
 - `job_plan_save` / `job_plan_get` -- manage the living plan
+- `agent_create` -- provision a new specialist agent (planner, worker, etc.)

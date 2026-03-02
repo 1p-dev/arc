@@ -53,6 +53,7 @@ import { createTaskSubmitPlanTool } from "./src/tools/task-submit-plan.js";
 import { createTeammateBroadcastTool } from "./src/tools/teammate-broadcast.js";
 import { createTeammateInboxTool } from "./src/tools/teammate-inbox.js";
 import { createTeammateMessageTool } from "./src/tools/teammate-message.js";
+import { createAgentCreateTool } from "./src/tools/agent-create.js";
 import { workspaceOAuthStart } from "./src/tools/workspace-oauth-start.js";
 import { workspaceOAuthStatus } from "./src/tools/workspace-oauth-status.js";
 import { workspaceRemotesList } from "./src/tools/workspace-remotes-list.js";
@@ -80,6 +81,7 @@ import { jobsHttpHandler } from "./src/http-handler.js";
 import { handleWorkspaceOAuthCallback, parseSyncError, workspaceRemoteListDir, workspaceRemoteMkdir, workspaceSync } from "./src/tools/workspace-sync.js";
 import { ensureToolsDenied, registerToolDenyHook } from "./src/tool-deny.js";
 import { ensureOrchestrationSkills } from "./src/skills-sync.js";
+import { ensurePlannerAgents } from "./src/agent-provision.js";
 import { initializePluginEvents } from "./src/events/init.js";
 import { emitJobDeleted, emitJobUpdated, emitWorkspaceFilesUpdated } from "./src/events/publishers.js";
 import { findOwningWorkspaceIdForLocalPath } from "./src/events/search-documents.js";
@@ -475,6 +477,9 @@ const teamOrchestration = {
     // Ensure orchestration skills are deployed and enabled
     ensureOrchestrationSkills(api.logger).catch(() => {});
 
+    // Ensure core planner agents are provisioned
+    ensurePlannerAgents(api.logger).catch(() => {});
+
     // Bootstrap: ensure default workspace exists and migrate legacy job dirs
     ensureDefaultWorkspace()
       .then(() => migrateJobsToDefaultWorkspace())
@@ -510,6 +515,9 @@ const teamOrchestration = {
     api.registerTool((ctx: any) => createTaskAttachTool(ctx.agentId));
     api.registerTool((ctx: any) => createTaskLinkSessionTool(ctx.agentId, ctx.sessionKey));
     api.registerTool((ctx: any) => createTaskRetryTool(ctx.agentId));
+
+    // --- Agent provisioning ---
+    api.registerTool((_ctx: any) => createAgentCreateTool());
 
     api.registerHttpHandler(jobsHttpHandler);
     const oauthCallbackHandler = async (req: any, res: any) => {
@@ -663,9 +671,43 @@ const teamOrchestration = {
           }
         }
 
-        // --- Main chat / other agents: no job context injected ---
-        // The job-triage skill in the skills list handles orchestration decisions.
-        // Agents can query active jobs on demand via job_list / job_status tools.
+        // --- Planner agent: specialist planner running a planning session ---
+        // Planner agents (planner-code, planner-research, etc.) have session keys
+        // like agent:planner-code:subagent:job-<id>-plan. Nudge Engram loading.
+        if (sessionKey && sessionKey.includes(":subagent:job-") && sessionKey.endsWith("-plan")) {
+          if (isFirstTurn) {
+            return {
+              prependContext:
+                "[System: You are a specialist planner agent. Load engram/memory.md in your workspace before planning. Invoke the job-planner skill (and your domain-specific planner skill if available) for the full planning protocol.]",
+            };
+          }
+          // Subsequent turns: lightweight status
+          const plannerJobIdMatch = sessionKey.match(/:subagent:job-(.+)-plan$/);
+          if (plannerJobIdMatch) {
+            const plannerJob = jobs.find((j) => j.id === plannerJobIdMatch[1]);
+            if (plannerJob) {
+              let line = `[Planning job: "${plannerJob.title}" | Job ID: ${plannerJob.id}]`;
+              if (plannerJob.planUpdatedAt) {
+                line += `\n[Plan last updated: ${plannerJob.planUpdatedAt}]`;
+              }
+              return { prependContext: line };
+            }
+          }
+          return undefined;
+        }
+
+        // --- Main chat: nudge the agent to read the triage skill ---
+        // Without this, the agent sees the job-triage skill in the skills list but
+        // the OpenClaw system prompt says "if none clearly apply, do not read any
+        // SKILL.md" -- so the agent answers inline for seemingly simple requests
+        // even when the user explicitly asks to plan.  A short first-turn nudge
+        // ensures the skill is always read for task-like messages.
+        if (isFirstTurn) {
+          return {
+            prependContext:
+              "[System: You have the job-triage skill. Before responding to any task, project, or work request, read and follow the job-triage skill. This is mandatory -- do not skip it even if the task seems simple.]",
+          };
+        }
         return undefined;
       };
 
