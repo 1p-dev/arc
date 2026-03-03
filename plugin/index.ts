@@ -74,6 +74,7 @@ import {
   workspaceSyncAll,
   ensureDefaultWorkspace,
   ensureNamedWorkspaceForLocalPath,
+  ensureAgentWorkspaces,
   workspaceFindByLocalPath,
   migrateJobsToDefaultWorkspace,
 } from "./src/tools/workspace-manager.js";
@@ -82,7 +83,7 @@ import { handleWorkspaceOAuthCallback, parseSyncError, workspaceRemoteListDir, w
 import { ensureToolsDenied, registerToolDenyHook } from "./src/tool-deny.js";
 import { ensureOrchestrationSkills } from "./src/skills-sync.js";
 import { ensureCoreAgents } from "./src/agent-provision.js";
-import { handleOnboardAuthToken, checkOnboardStatus, handleOnboardOAuthStart, handleOnboardOAuthCallback } from "./src/onboard-auth.js";
+import { handleOnboardAuthToken, checkOnboardStatus, handleOnboardOAuthStart, handleOnboardOAuthCallback, handleOnboardAuthRemove } from "./src/onboard-auth.js";
 import { initializePluginEvents } from "./src/events/init.js";
 import { emitJobDeleted, emitJobUpdated, emitWorkspaceFilesUpdated } from "./src/events/publishers.js";
 import { findOwningWorkspaceIdForLocalPath } from "./src/events/search-documents.js";
@@ -101,6 +102,8 @@ import {
   readWorkspaceFileForDownload,
   searchWorkspace,
   writeWorkspaceFileFromBase64,
+  getWorkspaceProtection,
+  isProtectedPath,
 } from "./src/workspace.js";
 
 function deriveRunStatus(run: Run, tasks: Task[]): Run["status"] {
@@ -478,8 +481,30 @@ const teamOrchestration = {
     // Ensure orchestration skills are deployed and enabled
     ensureOrchestrationSkills(api.logger).catch(() => {});
 
-    // Ensure core agents are provisioned (coordinator + planners)
-    ensureCoreAgents(api.logger).catch(() => {});
+    // Ensure core agents are provisioned (coordinator + planners),
+    // then register their workspaces as named workspaces in the DB.
+    ensureCoreAgents(api.logger)
+      .then(async () => {
+        try {
+          const raw = await fs.readFile(nodePath.join(process.env.HOME || require("os").homedir(), ".openclaw", "openclaw.json"), "utf-8");
+          const config = JSON.parse(raw);
+          const agents: Array<{ id: string; name: string; workspace: string }> = [];
+          for (const entry of config?.agents?.list ?? []) {
+            if (entry?.id && entry?.workspace) {
+              agents.push({ id: entry.id, name: entry.name || entry.id, workspace: entry.workspace });
+            }
+          }
+          if (agents.length > 0) {
+            const result = await ensureAgentWorkspaces(agents);
+            if (result.registered > 0) {
+              api.logger.info(`[workspace] registered ${result.registered} agent workspace(s)`);
+            }
+          }
+        } catch (err) {
+          api.logger.warn(`[workspace] agent workspace registration failed: ${err}`);
+        }
+      })
+      .catch(() => {});
 
     // Bootstrap: ensure default workspace exists and migrate legacy job dirs
     ensureDefaultWorkspace()
@@ -541,18 +566,53 @@ const teamOrchestration = {
       handler: oauthCallbackHandler,
     });
 
+    // -----------------------------------------------------------------------
+    // Passthrough agent: model override and prompt stripping for provider tests
+    // -----------------------------------------------------------------------
+
+    // Map of sessionKey → { provider, model } for pending provider tests.
+    // Set by the UI via the test session key convention:
+    //   agent:passthrough:test:<provider>/<model>
+    const PASSTHROUGH_AGENT_ID = "passthrough";
+    const PASSTHROUGH_TEST_PREFIX = `agent:${PASSTHROUGH_AGENT_ID}:test:`;
+
+    api.on("before_model_resolve", (_event: any, ctx: any) => {
+      if (ctx.agentId !== PASSTHROUGH_AGENT_ID) return undefined;
+      const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
+      if (!sessionKey.startsWith(PASSTHROUGH_TEST_PREFIX)) return undefined;
+
+      // Session key format: agent:passthrough:test:<provider>/<model>
+      const suffix = sessionKey.slice(PASSTHROUGH_TEST_PREFIX.length);
+      const slashIdx = suffix.indexOf("/");
+      if (slashIdx < 0) return undefined;
+
+      const providerOverride = suffix.slice(0, slashIdx);
+      const modelOverride = suffix.slice(slashIdx + 1);
+      if (!providerOverride || !modelOverride) return undefined;
+
+      api.logger.info(`passthrough: model override → ${providerOverride}/${modelOverride}`);
+      return { providerOverride, modelOverride };
+    });
+
     api.on("before_prompt_build", async (_event: any, ctx: any) => {
       const agentId = ctx.agentId ?? "unknown";
       const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
       const event = _event as { messages?: unknown[] };
       const isFirstTurn = !event.messages || event.messages.length === 0;
 
+      // Passthrough agent: strip system prompt entirely (pure LLM relay).
+      // The gateway trims the systemPrompt override, so a single space is
+      // discarded. Use a minimal non-empty string that survives trim().
+      if (agentId === PASSTHROUGH_AGENT_ID) {
+        return { systemPrompt: "." };
+      }
+
       // Only orchestration agents get prompt injection. Engram, planners,
       // and other utility agents are left untouched.
       if (!isOrchestrationAgent(agentId)) return undefined;
 
       // Inner function collects the job-context result (preserves all early returns).
-      const buildJobContext = async (): Promise<{ prependContext: string } | undefined> => {
+      const buildJobContext = async (): Promise<{ extraSystemPrompt: string } | undefined> => {
         const jobs = (await listJobs()).filter(isActiveJob);
         if (jobs.length === 0) return undefined;
 
@@ -590,7 +650,7 @@ const teamOrchestration = {
 
           if (isPlanningSession) {
             if (isFirstTurn) {
-              return { prependContext: buildJobPlanningPrompt(job) };
+              return { extraSystemPrompt: buildJobPlanningPrompt(job) };
             }
 
             const plannedCount = runs.filter((run) => run.status === "planned").length;
@@ -601,7 +661,7 @@ const teamOrchestration = {
             if (job.planUpdatedAt) {
               planningLine += `\n[Plan last updated: ${job.planUpdatedAt}. Use job_plan_get to review.]`;
             }
-            return { prependContext: planningLine };
+            return { extraSystemPrompt: planningLine };
           }
 
           const runToSync =
@@ -623,7 +683,7 @@ const teamOrchestration = {
 
           if (runFromSession || newestRun) {
             if (isFirstTurn && !isSubagentSession) {
-              return { prependContext: buildJobSystemPrompt(job, runFromSession ?? newestRun!, "captain") };
+              return { extraSystemPrompt: buildJobSystemPrompt(job, runFromSession ?? newestRun!, "captain") };
             }
             const tasks = await listTasks(job.id);
             const pendingCount = tasks.filter((t) => t.status === "pending").length;
@@ -645,11 +705,18 @@ const teamOrchestration = {
                 statusLine += `\n[Plan last updated: ${job.planUpdatedAt}. Use job_plan_get to review.]`;
               }
             }
-            return { prependContext: statusLine };
+            return { extraSystemPrompt: statusLine };
           }
 
           const tasks = await listTasks(job.id);
-          return { prependContext: buildCoordinatorContext(job, tasks, agentId) };
+          if (isFirstTurn) {
+            return { extraSystemPrompt: buildCoordinatorContext(job, tasks, agentId) };
+          }
+          // Subsequent turns: lightweight status only
+          const pendingCount = tasks.filter((t) => t.status === "pending").length;
+          const inProgressCount = tasks.filter((t) => ["planning", "approved", "claimed"].includes(t.status)).length;
+          const doneCount = tasks.filter((t) => t.status === "done").length;
+          return { extraSystemPrompt: `[Job "${job.title}" | Tasks: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done | Job ID: ${job.id}]` };
         }
 
         // --- Task worker: agent with an active task in this session ---
@@ -669,21 +736,21 @@ const teamOrchestration = {
             const workerFirstTurn = !event.messages || event.messages.length === 0;
             if (workerFirstTurn) {
               const { workspaces } = await ensureJobWorkspaceSelection(job);
-              return { prependContext: buildTaskWorkerContext(job, match, workspaces) };
+              return { extraSystemPrompt: buildTaskWorkerContext(job, match, workspaces) };
             }
             const sandboxLine = job.team.config.sandbox?.enabled ? " " + buildSandboxStatusLine(job.team.config.sandbox) : "";
-            return { prependContext: `[Task: "${match.title}" (${match.status}) | Job: "${job.title}" | Job ID: ${job.id}]${sandboxLine}` };
+            return { extraSystemPrompt: `[Task: "${match.title}" (${match.status}) | Job: "${job.title}" | Job ID: ${job.id}]${sandboxLine}` };
           }
         }
 
-        // --- Planner agent: specialist planner running a planning session ---
-        // Planner agents (planner-code, planner-research, etc.) have session keys
-        // like agent:planner-code:subagent:job-<id>-plan. Nudge Engram loading.
+        // --- Agent planning session ---
+        // Agents (coder, researcher, etc.) may run planning sessions with keys
+        // like agent:coder:subagent:job-<id>-plan. Nudge Engram loading.
         if (sessionKey && sessionKey.includes(":subagent:job-") && sessionKey.endsWith("-plan")) {
           if (isFirstTurn) {
             return {
-              prependContext:
-                "[System: You are a specialist planner agent. Load engram/memory.md in your workspace before planning. Invoke the job-planner skill (and your domain-specific planner skill if available) for the full planning protocol.]",
+              extraSystemPrompt:
+                "[System: You are running a planning session. Load engram/memory.md in your workspace before planning. Invoke the job-planner skill for the full planning protocol.]",
             };
           }
           // Subsequent turns: lightweight status
@@ -695,24 +762,18 @@ const teamOrchestration = {
               if (plannerJob.planUpdatedAt) {
                 line += `\n[Plan last updated: ${plannerJob.planUpdatedAt}]`;
               }
-              return { prependContext: line };
+              return { extraSystemPrompt: line };
             }
           }
           return undefined;
         }
 
-        // --- Main chat: nudge the agent to read the triage skill ---
-        // Without this, the agent sees the job-triage skill in the skills list but
-        // the OpenClaw system prompt says "if none clearly apply, do not read any
-        // SKILL.md" -- so the agent answers inline for seemingly simple requests
-        // even when the user explicitly asks to plan.  A short first-turn nudge
-        // ensures the skill is always read for task-like messages.
-        if (isFirstTurn) {
-          return {
-            prependContext:
-              "[System: You have the job-triage skill. Before responding to any task, project, or work request, read and follow the job-triage skill. This is mandatory -- do not skip it even if the task seems simple.]",
-          };
-        }
+        // ⚠️  All job context now uses extraSystemPrompt (appended to system
+        // prompt via our gateway patch). Never use prependContext -- it
+        // concatenates into the user's message text and pollutes chat history.
+        //
+        // The triage nudge for main chat lives in the UI's
+        // ChatArtifactWorkspace.tsx transformUserMessage callback.
         return undefined;
       };
 
@@ -791,6 +852,28 @@ const teamOrchestration = {
         });
       }
     });
+
+    api.registerGatewayMethod("onboard.auth.remove", async ({ params, respond }: any) => {
+      try {
+        const result = await handleOnboardAuthRemove({
+          profileId: params?.profileId,
+          stateDir,
+          log: api.logger,
+        });
+        if (result.ok) {
+          respond(true, { ok: true });
+        } else {
+          respond(false, undefined, { code: "onboard_auth_remove_failed", message: result.error });
+        }
+      } catch (error) {
+        respond(false, undefined, {
+          code: "onboard_auth_remove_error",
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    });
+
+
 
     // --- Gateway methods ---
     api.registerGatewayMethod("job.ping", async ({ respond }: any) => {
@@ -1336,7 +1419,8 @@ const teamOrchestration = {
           return;
         }
         const mounts = await workspaceMountList(id);
-        respond(true, { workspace: result, mounts });
+        const protection = getWorkspaceProtection(result);
+        respond(true, { workspace: result, mounts, protectedPaths: protection.protectedPaths });
       } catch (error) {
         respond(false, { error: "workspace_get_failed", message: (error as Error).message });
       }
@@ -1540,8 +1624,9 @@ const teamOrchestration = {
       const { workspaceId, path } = params as { workspaceId: string; path: string };
       const ws = await workspaceGet(workspaceId);
       if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
-      if (ws.isDefault && path === "jobs") {
-        respond(false, { error: "protected", message: "The jobs folder is protected and cannot be deleted." }); return;
+      const protection = getWorkspaceProtection(ws);
+      if (isProtectedPath(protection, path)) {
+        respond(false, undefined, { code: "protected_path", message: `"${path}" is protected and cannot be deleted.` }); return;
       }
       try {
         const ref = { provider: "local" as const, uri: ws.localPath };
@@ -1557,8 +1642,9 @@ const teamOrchestration = {
       const { workspaceId, path, newName } = params as { workspaceId: string; path: string; newName: string };
       const ws = await workspaceGet(workspaceId);
       if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
-      if (ws.isDefault && path === "jobs") {
-        respond(false, { error: "protected", message: "The jobs folder is protected and cannot be renamed." }); return;
+      const protection = getWorkspaceProtection(ws);
+      if (isProtectedPath(protection, path)) {
+        respond(false, undefined, { code: "protected_path", message: `"${path}" is protected and cannot be renamed.` }); return;
       }
       try {
         const ref = { provider: "local" as const, uri: ws.localPath };
@@ -1574,8 +1660,9 @@ const teamOrchestration = {
       const { workspaceId, path, destPath } = params as { workspaceId: string; path: string; destPath: string };
       const ws = await workspaceGet(workspaceId);
       if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
-      if (ws.isDefault && path === "jobs") {
-        respond(false, { error: "protected", message: "The jobs folder is protected and cannot be moved." }); return;
+      const protection = getWorkspaceProtection(ws);
+      if (isProtectedPath(protection, path)) {
+        respond(false, undefined, { code: "protected_path", message: `"${path}" is protected and cannot be moved.` }); return;
       }
       try {
         const ref = { provider: "local" as const, uri: ws.localPath };

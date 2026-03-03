@@ -187,7 +187,7 @@ export async function ensureCoreAgents(
         ? existing.workspace
         : agentWorkspaceDir(def.id);
 
-      // Passthrough agent: clean up any stale bootstrap/engram files.
+      // Passthrough agent: clean up stale files and ensure tools are denied.
       if (def.role === "passthrough") {
         try {
           const removed = await cleanPassthroughWorkspace(existingWorkspace);
@@ -196,6 +196,12 @@ export async function ensureCoreAgents(
           }
         } catch (err) {
           log.warn(`agent-provision: failed to clean passthrough workspace: ${err}`);
+        }
+        // Ensure tools deny-all is set on existing passthrough agents.
+        if (!existing.tools || !Array.isArray(existing.tools.deny) || !existing.tools.deny.includes("*")) {
+          existing.tools = { deny: ["*"] };
+          configChanged = true;
+          log.info("agent-provision: set tools.deny=['*'] on passthrough agent");
         }
         continue;
       }
@@ -225,7 +231,7 @@ export async function ensureCoreAgents(
     const workspace = agentWorkspaceDir(def.id);
     const agDir = agentDir(def.id);
 
-    config.agents.list.push({
+    const entry: Record<string, any> = {
       id: def.id,
       name: def.name,
       workspace,
@@ -237,7 +243,12 @@ export async function ensureCoreAgents(
         emoji: def.emoji,
         avatar: AVATAR_FILENAME,
       },
-    });
+    };
+    // Passthrough agents get no tools -- pure LLM relay.
+    if (def.role === "passthrough") {
+      entry.tools = { deny: ["*"] };
+    }
+    config.agents.list.push(entry);
     configChanged = true;
 
     // Bootstrap workspace with all files
