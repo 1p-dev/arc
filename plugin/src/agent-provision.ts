@@ -40,7 +40,7 @@ const CORE_AGENTS: AgentDef[] = [
     description:
       "Autonomous job orchestration process. Delegates all work to specialist agents, monitors progress, handles failures, and drives jobs to completion. Never performs task work directly.",
     skills: ["job-coordinator"],
-    avatarAsset: "coordinator.png",
+    avatarAsset: "coordinator.webp",
     emoji: "🎬",
     role: "coordinator",
   },
@@ -50,8 +50,8 @@ const CORE_AGENTS: AgentDef[] = [
     domain: "general",
     description:
       "General-purpose agent. Handles any task that does not fit a specialist domain. Versatile worker that can plan, execute, and adapt to a wide range of objectives.",
-    skills: ["job-worker"],
-    avatarAsset: "planner.png",
+    skills: ["job-worker", "job-planner"],
+    avatarAsset: "planner.webp",
     emoji: "📋",
     role: "worker",
   },
@@ -61,8 +61,8 @@ const CORE_AGENTS: AgentDef[] = [
     domain: "code",
     description:
       "Software engineering agent. Writes, reviews, refactors, and tests code. Understands architecture, dependencies, build systems, and deployment pipelines.",
-    skills: ["job-worker", "job-worker-code"],
-    avatarAsset: "coder.png",
+    skills: ["job-worker", "job-worker-code", "job-planner"],
+    avatarAsset: "coder.webp",
     emoji: "💻",
     role: "worker",
   },
@@ -72,8 +72,8 @@ const CORE_AGENTS: AgentDef[] = [
     domain: "research",
     description:
       "Research and analysis agent. Investigates topics, evaluates sources, compares options, synthesises findings, and produces structured reports.",
-    skills: ["job-worker", "job-worker-research"],
-    avatarAsset: "research-planner.png",
+    skills: ["job-worker", "job-worker-research", "job-planner"],
+    avatarAsset: "research-planner.webp",
     emoji: "🔍",
     role: "worker",
   },
@@ -83,9 +83,31 @@ const CORE_AGENTS: AgentDef[] = [
     domain: "creative",
     description:
       "Creative and design agent. Produces content, designs interfaces, writes copy, and handles any task requiring creative judgement and aesthetic sensibility.",
-    skills: ["job-worker", "job-worker-creative"],
-    avatarAsset: "creative-planner.png",
+    skills: ["job-worker", "job-worker-creative", "job-planner"],
+    avatarAsset: "creative-planner.webp",
     emoji: "🎨",
+    role: "worker",
+  },
+  {
+    id: "full-stack-dev",
+    name: "Full-Stack Dev",
+    domain: "fullstack",
+    description:
+      "Full-stack development agent. Delivers end-to-end features spanning frontend, backend, APIs, databases, and infrastructure. Thinks across layers.",
+    skills: ["job-worker", "job-worker-fullstack", "job-planner"],
+    avatarAsset: "full-stack-dev.webp",
+    emoji: "🧑‍💻",
+    role: "worker",
+  },
+  {
+    id: "writer",
+    name: "Writer",
+    domain: "writing",
+    description:
+      "Technical writing and documentation agent. Produces guides, reports, documentation, articles, and structured content. Prioritises clarity and accuracy.",
+    skills: ["job-worker", "job-worker-writing", "job-planner"],
+    avatarAsset: "writer.webp",
+    emoji: "✍️",
     role: "worker",
   },
   {
@@ -95,7 +117,7 @@ const CORE_AGENTS: AgentDef[] = [
     description:
       "Pure LLM relay with no system prompt or tools. Used internally for provider credential testing.",
     skills: [],
-    avatarAsset: "planner.png",
+    avatarAsset: "planner.webp",
     emoji: "⚡",
     role: "passthrough",
   },

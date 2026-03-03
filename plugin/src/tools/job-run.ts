@@ -28,19 +28,6 @@ export function createJobRunTool(maxSpawnDepth?: number) {
         };
       }
 
-      if (job.team.config?.requirePlanning && !job.plan) {
-        return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: "planning_required",
-              message:
-                "This job requires planning before execution. Use job_plan to enter planning mode first.",
-            }),
-          }],
-        };
-      }
-
       if (maxSpawnDepth !== undefined && maxSpawnDepth < MIN_SPAWN_DEPTH) {
         return {
           content: [{
@@ -100,11 +87,19 @@ export function createJobRunTool(maxSpawnDepth?: number) {
         run.coordinatorSessionKey = sessionKey;
         runsChanged = true;
       }
-      if (runsChanged) {
-        await saveRuns(jobId, runs);
-      }
-      if (jobChanged) {
-        await saveJob(job);
+      try {
+        if (runsChanged) {
+          await saveRuns(jobId, runs);
+        }
+        if (jobChanged) {
+          await saveJob(job);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`[job_run] save failed for job ${jobId}:`, msg);
+        console.error(`[job_run] run keys:`, Object.entries(run).map(([k, v]) => `${k}=${typeof v}`).join(", "));
+        console.error(`[job_run] job keys:`, Object.entries(job).map(([k, v]) => `${k}=${typeof v}`).join(", "));
+        throw err;
       }
 
       return {

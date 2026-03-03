@@ -544,7 +544,7 @@ export async function workspaceRemotesList(params: { jobId?: string }): Promise<
 }
 
 export async function workspaceRemotesDisconnect(params: {
-  jobId: string;
+  jobId?: string;
   remoteId: string;
   removeConfig?: boolean;
 }): Promise<{ disconnected: true; remoteId: string; remoteName: string }> {
@@ -553,7 +553,7 @@ export async function workspaceRemotesDisconnect(params: {
   if (!remoteRow) throw new Error("remote_not_found");
 
   const remote = rowToWorkspaceRemote(remoteRow);
-  if (remote.jobId && remote.jobId !== params.jobId) {
+  if (params.jobId && remote.jobId && remote.jobId !== params.jobId) {
     throw new Error("remote_job_mismatch");
   }
 
@@ -561,6 +561,8 @@ export async function workspaceRemotesDisconnect(params: {
     await deleteRcloneRemote(remote.remoteName);
   }
 
+  // Remove all mount points that reference this remote before deleting it
+  db.prepare("DELETE FROM workspace_mount_points WHERE remoteId = ?").run(remote.id);
   db.prepare("DELETE FROM workspace_remotes WHERE id = ?").run(remote.id);
 
   return {

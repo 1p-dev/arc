@@ -233,7 +233,6 @@ function buildCoordinatorToolsMd(): string {
 ## Job management
 - \`job_status\` -- check overall progress (call after every state change)
 - \`run_complete\` -- close the current run with a summary
-- \`job_plan\` -- enter planning mode (auto-selects specialist planner)
 - \`job_plan_save\` / \`job_plan_get\` -- manage the living plan
 
 ## Communication

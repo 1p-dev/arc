@@ -7,7 +7,7 @@ export default defineConfig({
     setupFiles: ["./setup.ts"],
     // Generous timeouts -- we're talking to a real gateway
     testTimeout: 60_000,
-    hookTimeout: 30_000,
+    hookTimeout: 60_000,
     // Sequential by default -- tests share a gateway
     pool: "forks",
     poolOptions: {

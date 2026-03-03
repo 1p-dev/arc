@@ -9,7 +9,7 @@ export function createTaskClaimTool(agentId?: string, ctxSessionKey?: string) {
       "Claim a pending task. Blocks if dependency tasks are not done. Returns the updated task or a blocked status.",
     parameters: TaskClaimInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { taskId, jobId } = params as { taskId: string; jobId: string };
+      const { taskId, jobId, agentId: explicitAgentId } = params as { taskId: string; jobId: string; agentId?: string };
 
       const job = await getJob(jobId);
       if (!job) {
@@ -59,12 +59,13 @@ export function createTaskClaimTool(agentId?: string, ctxSessionKey?: string) {
       }
 
       task.status = "claimed";
-      task.assignedTo = agentId ?? "unknown";
+      const resolvedAgentId = explicitAgentId || agentId || "unknown";
+      task.assignedTo = resolvedAgentId;
       task.claimedAt = new Date().toISOString();
       if (ctxSessionKey) task.sessionKey = ctxSessionKey;
 
       await saveTasks(jobId, tasks);
-      await appendActivity(jobId, buildActivity(jobId, taskId, "claimed", agentId ?? "unknown", task.title, ctxSessionKey));
+      await appendActivity(jobId, buildActivity(jobId, taskId, "claimed", resolvedAgentId, task.title, ctxSessionKey));
 
       return {
         content: [{ type: "text", text: JSON.stringify(task, null, 2) }],

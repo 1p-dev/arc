@@ -183,6 +183,8 @@ export type Job = {
     runsDone: number;
     runsFailed: number;
   };
+  /** Distinct worker agent IDs that participated in this job (populated by listJobs, not persisted). */
+  agents?: string[];
 };
 
 export type Run = {

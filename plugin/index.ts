@@ -24,7 +24,7 @@ import {
   saveRuns,
   saveTasks,
 } from "./src/registry.js";
-import { buildJobPlanningPrompt, buildJobResumePrompt, buildJobSystemPrompt } from "./src/job-prompt.js";
+import { buildJobResumePrompt, buildJobSystemPrompt } from "./src/job-prompt.js";
 import { isCoordinatorAgent, isOrchestrationAgent } from "./src/tool-schemas.js";
 import { getDb } from "./src/db.js";
 
@@ -33,7 +33,6 @@ import { createJobCreateTool } from "./src/tools/job-create.js";
 import { createJobListTool } from "./src/tools/job-list.js";
 import { createJobStatusTool } from "./src/tools/job-status.js";
 import { createJobRunTool } from "./src/tools/job-run.js";
-import { createJobPlanTool } from "./src/tools/job-plan.js";
 import { createJobPlanGetTool } from "./src/tools/job-plan-get.js";
 import { createJobPlanSaveTool } from "./src/tools/job-plan-save.js";
 import { createRunCreateTool } from "./src/tools/run-create.js";
@@ -81,6 +80,8 @@ import {
 import { jobsHttpHandler } from "./src/http-handler.js";
 import { handleWorkspaceOAuthCallback, parseSyncError, workspaceRemoteListDir, workspaceRemoteMkdir, workspaceSync } from "./src/tools/workspace-sync.js";
 import { ensureToolsDenied, registerToolDenyHook } from "./src/tool-deny.js";
+import { getGitStatus } from "./src/git-status.js";
+import { createWorkspaceCreateTool } from "./src/tools/workspace-create.js";
 import { ensureOrchestrationSkills } from "./src/skills-sync.js";
 import { ensureCoreAgents } from "./src/agent-provision.js";
 import { handleOnboardAuthToken, checkOnboardStatus, handleOnboardOAuthStart, handleOnboardOAuthCallback, handleOnboardAuthRemove } from "./src/onboard-auth.js";
@@ -388,7 +389,9 @@ function buildCoordinatorContext(job: Job, tasks: Task[], agentId: string): stri
     `Tasks: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done`,
     "",
     "As coordinator, use the delegation workflow: task_claim -> sessions_spawn (include taskId+jobId+runId and task_complete/task_fail instruction) -> task_link_session. After each announcement, call job_status and proceed to the next task. Do NOT stop until all tasks are done. Use task_retry to re-queue failed tasks.",
-    "To report issues needing human attention, use teammate_message with toAgentId: \"operator\" and inputNeeded: true.",
+    "NEVER do task work yourself. You coordinate and delegate only. Spawn specialist agents (coder, researcher, designer, general) to do the work.",
+    "Always call sessions_spawn -- the gateway is correctly configured for agent spawning. Do NOT assume spawn will fail.",
+    "If sessions_spawn returns status: \"error\" or \"forbidden\": call task_fail, then teammate_message(toAgentId: \"operator\", inputNeeded: true).",
   ];
 
   if (myTasks.length > 0) {
@@ -400,7 +403,7 @@ function buildCoordinatorContext(job: Job, tasks: Task[], agentId: string): stri
   }
 
   lines.push("");
-  lines.push("Available job tools: job_create, job_list, job_status, job_run, job_plan, job_plan_save, job_plan_get, run_create, run_start, run_complete, task_add, task_claim, task_complete, task_fail, task_retry, task_log, task_attach, task_link_session, teammate_message, teammate_broadcast, teammate_inbox, task_submit_plan, task_approve_plan, task_reject_plan");
+  lines.push("Available job tools: job_create, job_list, job_status, job_run, job_plan_save, job_plan_get, run_create, run_start, run_complete, task_add, task_claim, task_complete, task_fail, task_retry, task_log, task_attach, task_link_session, teammate_message, teammate_broadcast, teammate_inbox, task_submit_plan, task_approve_plan, task_reject_plan");
 
   return lines.join("\n");
 }
@@ -518,7 +521,6 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createJobListTool());
     api.registerTool((_ctx: any) => createJobStatusTool());
     api.registerTool((ctx: any) => createJobRunTool(ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
-    api.registerTool((_ctx: any) => createJobPlanTool());
     api.registerTool((_ctx: any) => createJobPlanSaveTool());
     api.registerTool((_ctx: any) => createJobPlanGetTool());
     api.registerTool((_ctx: any) => createRunCreateTool());
@@ -545,7 +547,15 @@ const teamOrchestration = {
     // --- Agent provisioning ---
     api.registerTool((_ctx: any) => createAgentCreateTool());
 
-    api.registerHttpHandler(jobsHttpHandler);
+    // --- Workspace management (agent tool) ---
+    api.registerTool((_ctx: any) => createWorkspaceCreateTool());
+
+    api.registerHttpRoute({
+      path: "/__jobs__",
+      handler: jobsHttpHandler,
+      auth: "plugin",
+      match: "prefix",
+    });
     const oauthCallbackHandler = async (req: any, res: any) => {
       const parsedUrl = new URL(req.url ?? "/", "http://localhost");
       const result = await handleWorkspaceOAuthCallback({
@@ -559,11 +569,13 @@ const teamOrchestration = {
     api.registerHttpRoute({
       path: "/oauth/callback",
       handler: oauthCallbackHandler,
+      auth: "plugin",
     });
     // Backward-compatible alias for older generated callback URLs.
     api.registerHttpRoute({
       path: "/plugin/team-orchestration/oauth/callback",
       handler: oauthCallbackHandler,
+      auth: "plugin",
     });
 
     // -----------------------------------------------------------------------
@@ -637,32 +649,14 @@ const teamOrchestration = {
           }
 
           const runs = await listRuns(job.id);
-          const planningSessionKey = `agent:${agentId}:subagent:job-${job.id}-plan`;
-          const isPlanningSession = sessionKey === planningSessionKey;
           const runPrefix = `agent:${agentId}:subagent:job-${job.id}-`;
           const runIdFromSession =
-            !isPlanningSession && sessionKey.startsWith(runPrefix) ? sessionKey.slice(runPrefix.length) : undefined;
+            sessionKey?.startsWith(runPrefix) ? sessionKey.slice(runPrefix.length) : undefined;
           const runFromSession = runIdFromSession ? runs.find((r) => r.id === runIdFromSession) : undefined;
           const newestRun = job.runs
             .map((runId) => runs.find((r) => r.id === runId))
             .filter((r): r is Run => Boolean(r))
             .at(-1);
-
-          if (isPlanningSession) {
-            if (isFirstTurn) {
-              return { extraSystemPrompt: buildJobPlanningPrompt(job) };
-            }
-
-            const plannedCount = runs.filter((run) => run.status === "planned").length;
-            const pendingCount = runs.filter((run) => run.status === "pending").length;
-            const activeCount = runs.filter((run) => run.status === "active").length;
-            const doneCount = runs.filter((run) => run.status === "done").length;
-            let planningLine = `[Job "${job.title}" planning mode | ${plannedCount} planned, ${pendingCount} pending, ${activeCount} active, ${doneCount} done runs | Job ID: ${job.id}]`;
-            if (job.planUpdatedAt) {
-              planningLine += `\n[Plan last updated: ${job.planUpdatedAt}. Use job_plan_get to review.]`;
-            }
-            return { extraSystemPrompt: planningLine };
-          }
 
           const runToSync =
             runFromSession ??
@@ -741,31 +735,6 @@ const teamOrchestration = {
             const sandboxLine = job.team.config.sandbox?.enabled ? " " + buildSandboxStatusLine(job.team.config.sandbox) : "";
             return { extraSystemPrompt: `[Task: "${match.title}" (${match.status}) | Job: "${job.title}" | Job ID: ${job.id}]${sandboxLine}` };
           }
-        }
-
-        // --- Agent planning session ---
-        // Agents (coder, researcher, etc.) may run planning sessions with keys
-        // like agent:coder:subagent:job-<id>-plan. Nudge Engram loading.
-        if (sessionKey && sessionKey.includes(":subagent:job-") && sessionKey.endsWith("-plan")) {
-          if (isFirstTurn) {
-            return {
-              extraSystemPrompt:
-                "[System: You are running a planning session. Load engram/memory.md in your workspace before planning. Invoke the job-planner skill for the full planning protocol.]",
-            };
-          }
-          // Subsequent turns: lightweight status
-          const plannerJobIdMatch = sessionKey.match(/:subagent:job-(.+)-plan$/);
-          if (plannerJobIdMatch) {
-            const plannerJob = jobs.find((j) => j.id === plannerJobIdMatch[1]);
-            if (plannerJob) {
-              let line = `[Planning job: "${plannerJob.title}" | Job ID: ${plannerJob.id}]`;
-              if (plannerJob.planUpdatedAt) {
-                line += `\n[Plan last updated: ${plannerJob.planUpdatedAt}]`;
-              }
-              return { extraSystemPrompt: line };
-            }
-          }
-          return undefined;
         }
 
         // ⚠️  All job context now uses extraSystemPrompt (appended to system
@@ -1058,6 +1027,9 @@ const teamOrchestration = {
         .filter((run): run is Run => Boolean(run))
         .map((run) => ({ ...run, status: deriveRunStatus(run, tasks) }));
 
+      const SKIP_AGENTS = new Set(["coordinator", "unknown"]);
+      job.agents = [...new Set(tasks.map((t) => t.assignedTo).filter((a): a is string => !!a && !SKIP_AGENTS.has(a)))];
+
       respond(true, { job, tasks, messages: messages.slice(-50), runs: orderedRuns });
     });
 
@@ -1114,30 +1086,6 @@ const teamOrchestration = {
         plan: job.plan ?? null,
         planUpdatedAt: job.planUpdatedAt ?? null,
         runs: runSummaries,
-      });
-    });
-
-    api.registerGatewayMethod("job.planStart", async ({ params, respond }: any) => {
-      const { jobId } = params as { jobId: string };
-      const job = await getJob(jobId);
-      if (!job) {
-        respond(false, { error: "not_found" });
-        return;
-      }
-      await ensureJobWorkspace(job);
-
-      const prompt = buildJobPlanningPrompt(job);
-      const sessionKey = `agent:${job.team.coordinator.agentId}:subagent:job-${job.id}-plan`;
-      job.team.coordinator.sessionKey = sessionKey;
-      job.updatedAt = new Date().toISOString();
-      await saveJob(job);
-
-      respond(true, {
-        coordinatorAgentId: job.team.coordinator.agentId,
-        prompt,
-        sessionKey,
-        coordinationSessionKey: sessionKey,
-        mode: "planning",
       });
     });
 
@@ -1330,7 +1278,7 @@ const teamOrchestration = {
 
     api.registerGatewayMethod("workspace.remotes.disconnect", async ({ params, respond }: any) => {
       const { jobId, remoteId, removeConfig } = params as {
-        jobId: string;
+        jobId?: string;
         remoteId: string;
         removeConfig?: boolean;
       };
@@ -1404,7 +1352,10 @@ const teamOrchestration = {
     api.registerGatewayMethod("workspace.list", async ({ respond }: any) => {
       try {
         const result = await workspaceList();
-        respond(true, result);
+        const enriched = await Promise.all(
+          result.map(async (ws) => ({ ...ws, git: await getGitStatus(ws.localPath) })),
+        );
+        respond(true, enriched);
       } catch (error) {
         respond(false, { error: "workspace_list_failed", message: (error as Error).message });
       }
@@ -1420,7 +1371,8 @@ const teamOrchestration = {
         }
         const mounts = await workspaceMountList(id);
         const protection = getWorkspaceProtection(result);
-        respond(true, { workspace: result, mounts, protectedPaths: protection.protectedPaths });
+        const git = await getGitStatus(result.localPath);
+        respond(true, { workspace: result, mounts, protectedPaths: protection.protectedPaths, git });
       } catch (error) {
         respond(false, { error: "workspace_get_failed", message: (error as Error).message });
       }
@@ -1959,13 +1911,6 @@ const teamOrchestration = {
       const job = await getJob(jobId);
       if (!job) {
         respond(false, { error: "not_found" });
-        return;
-      }
-      if (job.team.config?.requirePlanning && !job.plan) {
-        respond(false, {
-          error: "planning_required",
-          message: "This job requires planning before execution. Use job.planStart or job_plan first.",
-        });
         return;
       }
       await ensureJobWorkspace(job);

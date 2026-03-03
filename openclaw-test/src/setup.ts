@@ -66,8 +66,36 @@ export type TestContext = {
 };
 
 /**
+ * Retry a function up to `maxAttempts` times with a delay between attempts.
+ */
+async function retry<T>(
+  fn: () => Promise<T>,
+  maxAttempts: number,
+  delayMs: number,
+  label: string,
+): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastError = err;
+      if (attempt < maxAttempts) {
+        console.warn(
+          `[openclaw-test] ${label} failed (attempt ${attempt}/${maxAttempts}), retrying in ${delayMs}ms...`,
+        );
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
+    }
+  }
+  throw lastError;
+}
+
+/**
  * Create a full test context with gateway client, SSH, and trace collector.
  * Call `teardown()` when done.
+ *
+ * SSH and WebSocket connections are retried once on transient failures.
  */
 export async function createTestContext(
   opts: { connectWs?: boolean; connectSsh?: boolean } = {},
@@ -86,14 +114,15 @@ export async function createTestContext(
   });
   const collector = new TraceCollector(client);
 
-  // Connect SSH first -- we may need it to approve device pairing
+  // Connect SSH first -- we may need it to approve device pairing.
+  // Retry once on transient connection failures.
   if (opts.connectSsh !== false) {
-    await ssh.connect();
+    await retry(() => ssh.connect(), 2, 2000, "SSH connect");
   }
 
   if (opts.connectWs !== false) {
     try {
-      await client.connect();
+      await retry(() => client.connect(), 2, 2000, "WebSocket connect");
     } catch (err) {
       if (err instanceof PairingRequiredError && ssh.isConnected) {
         // Auto-approve the pairing request via SSH, then reconnect
