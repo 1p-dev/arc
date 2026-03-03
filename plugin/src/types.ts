@@ -41,6 +41,8 @@ export type Workspace = {
   isManual: boolean;
   /** Agent ID if this workspace belongs to a provisioned agent. */
   agentId?: string;
+  /** Distinguishes standard workspaces, agent working dirs, and agent config dirs. */
+  kind?: "workspace" | "agent" | "files";
   createdAt: string;
   updatedAt: string;
 };

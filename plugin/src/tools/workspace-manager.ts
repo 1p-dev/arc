@@ -40,6 +40,7 @@ function rowToWorkspace(row: Record<string, unknown>): Workspace {
     isDefault: Boolean(row.isDefault),
     isManual: Boolean(row.isManual),
     agentId: (row.agentId as string) || undefined,
+    kind: ((row.kind as string) || "workspace") as Workspace["kind"],
     createdAt: row.createdAt as string,
     updatedAt: row.updatedAt as string,
   };
@@ -93,34 +94,73 @@ export async function ensureDefaultWorkspace(): Promise<Workspace> {
 /**
  * Register agent workspaces as named workspaces in the DB.
  * Called at plugin startup after ensureCoreAgents().
- * Idempotent: skips agents whose workspace is already registered.
+ *
+ * Each agent gets up to two named workspaces:
+ *   - kind="agent"  → the agent's working directory (workspace)
+ *   - kind="files"  → the agent's config directory (agentDir)
+ *
+ * Idempotent: skips entries that already exist for the given agentId + kind.
  */
 export async function ensureAgentWorkspaces(
-  agents: Array<{ id: string; name: string; workspace: string }>,
+  agents: Array<{ id: string; name: string; workspace: string; agentDir?: string }>,
 ): Promise<{ registered: number; skipped: number }> {
   const db = getDb();
   let registered = 0;
   let skipped = 0;
 
   for (const agent of agents) {
-    // Skip if already registered by agentId
-    const existing = db.prepare("SELECT id FROM workspaces WHERE agentId = ?").get(agent.id) as { id: string } | undefined;
-    if (existing) {
+    // --- Agent working directory (kind = "agent") ---
+    const existingAgent = db.prepare(
+      "SELECT id FROM workspaces WHERE agentId = ? AND kind = 'agent'",
+    ).get(agent.id) as { id: string } | undefined;
+
+    if (existingAgent) {
       skipped++;
-      continue;
+    } else {
+      // Check for a legacy row (agentId set but kind still "workspace") and upgrade it
+      const legacy = db.prepare(
+        "SELECT id FROM workspaces WHERE agentId = ? AND kind = 'workspace'",
+      ).get(agent.id) as { id: string } | undefined;
+
+      if (legacy) {
+        const now = toIsoNow();
+        db.prepare("UPDATE workspaces SET kind = 'agent', updatedAt = ? WHERE id = ?").run(now, legacy.id);
+        registered++;
+      } else {
+        const ws = await ensureNamedWorkspaceForLocalPath({
+          localPath: agent.workspace,
+          name: agent.name,
+          description: `Workspace for the ${agent.name} agent`,
+        });
+        const now = toIsoNow();
+        db.prepare("UPDATE workspaces SET agentId = ?, kind = 'agent', updatedAt = ? WHERE id = ?").run(
+          agent.id, now, ws.id,
+        );
+        registered++;
+      }
     }
 
-    // Check if a workspace already exists at this path (from manual creation or prior registration)
-    const ws = await ensureNamedWorkspaceForLocalPath({
-      localPath: agent.workspace,
-      name: agent.name,
-      description: `Workspace for the ${agent.name} agent`,
-    });
+    // --- Agent config directory (kind = "files") ---
+    if (agent.agentDir) {
+      const existingFiles = db.prepare(
+        "SELECT id FROM workspaces WHERE agentId = ? AND kind = 'files'",
+      ).get(agent.id) as { id: string } | undefined;
 
-    // Set the agentId on the workspace row
-    const now = toIsoNow();
-    db.prepare("UPDATE workspaces SET agentId = ?, updatedAt = ? WHERE id = ?").run(agent.id, now, ws.id);
-    registered++;
+      if (existingFiles) {
+        skipped++;
+      } else {
+        const ws = await ensureNamedWorkspaceForLocalPath({
+          localPath: agent.agentDir,
+          name: `${agent.name} (Files)`,
+          description: `Config files for the ${agent.name} agent`,
+        });
+        const now = toIsoNow();
+        db.prepare("UPDATE workspaces SET agentId = ?, kind = 'files', updatedAt = ? WHERE id = ?").run(
+          agent.id, now, ws.id,
+        );
+        registered++;
+      }
+    }
   }
 
   return { registered, skipped };

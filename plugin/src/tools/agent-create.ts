@@ -161,18 +161,29 @@ export function createAgentCreateTool() {
       const avatarCopied = await copyAvatarToWorkspace(workspace, domain);
       if (avatarCopied) result.filesWritten.push(AVATAR_FILENAME);
 
-      // --- d) Register as a named workspace ---
+      // --- d) Register as named workspaces (agent working dir + config dir) ---
       try {
+        const db = getDb();
+        const now = new Date().toISOString();
+
+        // Agent working directory (kind = "agent")
         const ws = await ensureNamedWorkspaceForLocalPath({
           localPath: workspace,
           name,
           description: `Workspace for the ${name} agent`,
         });
-        const db = getDb();
-        db.prepare("UPDATE workspaces SET agentId = ?, updatedAt = ? WHERE id = ?").run(
-          normalised,
-          new Date().toISOString(),
-          ws.id,
+        db.prepare("UPDATE workspaces SET agentId = ?, kind = 'agent', updatedAt = ? WHERE id = ?").run(
+          normalised, now, ws.id,
+        );
+
+        // Agent config directory (kind = "files")
+        const filesWs = await ensureNamedWorkspaceForLocalPath({
+          localPath: agDir,
+          name: `${name} (Files)`,
+          description: `Config files for the ${name} agent`,
+        });
+        db.prepare("UPDATE workspaces SET agentId = ?, kind = 'files', updatedAt = ? WHERE id = ?").run(
+          normalised, now, filesWs.id,
         );
       } catch {
         // Non-fatal: workspace registration failure should not block agent creation

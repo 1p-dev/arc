@@ -82,6 +82,16 @@ import { handleWorkspaceOAuthCallback, parseSyncError, workspaceRemoteListDir, w
 import { ensureToolsDenied, registerToolDenyHook } from "./src/tool-deny.js";
 import { getGitStatus } from "./src/git-status.js";
 import { createWorkspaceCreateTool } from "./src/tools/workspace-create.js";
+import {
+  createWorkspaceListTool,
+  createWorkspaceGetTool,
+  createWorkspaceDeleteTool,
+  createWorkspaceListFilesTool,
+  createWorkspaceReadFileTool,
+  createWorkspaceWriteFileTool,
+  createWorkspaceSearchTool,
+  createWorkspaceShowTool,
+} from "./src/tools/workspace-files.js";
 import { ensureOrchestrationSkills } from "./src/skills-sync.js";
 import { ensureCoreAgents } from "./src/agent-provision.js";
 import { handleOnboardAuthToken, checkOnboardStatus, handleOnboardOAuthStart, handleOnboardOAuthCallback, handleOnboardAuthRemove } from "./src/onboard-auth.js";
@@ -100,6 +110,8 @@ import {
   deleteWorkspacePath,
   renameWorkspacePath,
   moveWorkspacePath,
+  copyWorkspacePath,
+  crossMoveWorkspacePath,
   readWorkspaceFileForDownload,
   searchWorkspace,
   writeWorkspaceFileFromBase64,
@@ -491,10 +503,10 @@ const teamOrchestration = {
         try {
           const raw = await fs.readFile(nodePath.join(process.env.HOME || require("os").homedir(), ".openclaw", "openclaw.json"), "utf-8");
           const config = JSON.parse(raw);
-          const agents: Array<{ id: string; name: string; workspace: string }> = [];
+          const agents: Array<{ id: string; name: string; workspace: string; agentDir?: string }> = [];
           for (const entry of config?.agents?.list ?? []) {
             if (entry?.id && entry?.workspace) {
-              agents.push({ id: entry.id, name: entry.name || entry.id, workspace: entry.workspace });
+              agents.push({ id: entry.id, name: entry.name || entry.id, workspace: entry.workspace, agentDir: entry.agentDir });
             }
           }
           if (agents.length > 0) {
@@ -547,8 +559,16 @@ const teamOrchestration = {
     // --- Agent provisioning ---
     api.registerTool((_ctx: any) => createAgentCreateTool());
 
-    // --- Workspace management (agent tool) ---
+    // --- Workspace management (agent tools) ---
     api.registerTool((_ctx: any) => createWorkspaceCreateTool());
+    api.registerTool((_ctx: any) => createWorkspaceListTool());
+    api.registerTool((_ctx: any) => createWorkspaceGetTool());
+    api.registerTool((_ctx: any) => createWorkspaceDeleteTool());
+    api.registerTool((_ctx: any) => createWorkspaceListFilesTool());
+    api.registerTool((_ctx: any) => createWorkspaceReadFileTool());
+    api.registerTool((_ctx: any) => createWorkspaceWriteFileTool());
+    api.registerTool((_ctx: any) => createWorkspaceSearchTool());
+    api.registerTool((_ctx: any) => createWorkspaceShowTool());
 
     api.registerHttpRoute({
       path: "/__jobs__",
@@ -1620,6 +1640,51 @@ const teamOrchestration = {
         const ref = { provider: "local" as const, uri: ws.localPath };
         const result = await moveWorkspacePath(ref, path, destPath);
         emitWorkspaceFilesUpdated(workspaceId, { action: "move", origin: "user", path, destPath });
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+      }
+    });
+
+    // Cross-workspace copy (works within the same workspace or across workspaces)
+    api.registerGatewayMethod("workspace.files.copy", async ({ params, respond }: any) => {
+      const { sourceWorkspaceId, sourcePath, destWorkspaceId, destPath } = params as {
+        sourceWorkspaceId: string; sourcePath: string; destWorkspaceId: string; destPath: string;
+      };
+      const srcWs = await workspaceGet(sourceWorkspaceId);
+      if (!srcWs) { respond(false, { error: "not_found", message: `Source workspace ${sourceWorkspaceId} not found.` }); return; }
+      const destWs = await workspaceGet(destWorkspaceId);
+      if (!destWs) { respond(false, { error: "not_found", message: `Destination workspace ${destWorkspaceId} not found.` }); return; }
+      try {
+        const srcRef = { provider: "local" as const, uri: srcWs.localPath };
+        const destRef = { provider: "local" as const, uri: destWs.localPath };
+        const result = await copyWorkspacePath(srcRef, sourcePath, destRef, destPath);
+        emitWorkspaceFilesUpdated(destWorkspaceId, { action: "copy", origin: "user", path: result.path });
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+      }
+    });
+
+    // Cross-workspace move (cut + paste across workspaces)
+    api.registerGatewayMethod("workspace.files.crossMove", async ({ params, respond }: any) => {
+      const { sourceWorkspaceId, sourcePath, destWorkspaceId, destPath } = params as {
+        sourceWorkspaceId: string; sourcePath: string; destWorkspaceId: string; destPath: string;
+      };
+      const srcWs = await workspaceGet(sourceWorkspaceId);
+      if (!srcWs) { respond(false, { error: "not_found", message: `Source workspace ${sourceWorkspaceId} not found.` }); return; }
+      const destWs = await workspaceGet(destWorkspaceId);
+      if (!destWs) { respond(false, { error: "not_found", message: `Destination workspace ${destWorkspaceId} not found.` }); return; }
+      const protection = getWorkspaceProtection(srcWs);
+      if (isProtectedPath(protection, sourcePath)) {
+        respond(false, undefined, { code: "protected_path", message: `"${sourcePath}" is protected and cannot be moved.` }); return;
+      }
+      try {
+        const srcRef = { provider: "local" as const, uri: srcWs.localPath };
+        const destRef = { provider: "local" as const, uri: destWs.localPath };
+        const result = await crossMoveWorkspacePath(srcRef, sourcePath, destRef, destPath);
+        emitWorkspaceFilesUpdated(sourceWorkspaceId, { action: "move", origin: "user", path: sourcePath });
+        emitWorkspaceFilesUpdated(destWorkspaceId, { action: "move", origin: "user", path: result.path });
         respond(true, result);
       } catch (error) {
         respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });

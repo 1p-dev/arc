@@ -405,6 +405,60 @@ export async function moveWorkspacePath(
   return { path: destRel };
 }
 
+/**
+ * Copy a file or directory from one workspace to another (or within the same workspace).
+ * Uses recursive copy. Works across filesystem mount points (unlike fs.rename).
+ */
+export async function copyWorkspacePath(
+  srcRef: WorkspaceRef,
+  srcRelativePath: string,
+  destRef: WorkspaceRef,
+  destRelativePath: string,
+): Promise<{ path: string }> {
+  const { abs: srcAbs } = resolveWorkspacePath(srcRef, srcRelativePath);
+  const { abs: destDir, root: destRoot } = resolveWorkspacePath(destRef, destRelativePath);
+  const destFile = path.join(destDir, path.basename(srcAbs));
+  if (!destFile.startsWith(destRoot)) throw new Error("invalid_destination");
+  try { await fs.stat(destFile); throw new Error("name_exists"); } catch (err) {
+    if (err instanceof Error && (err.message === "name_exists" || err.message === "invalid_destination")) throw err;
+  }
+  await fs.cp(srcAbs, destFile, { recursive: true });
+  const destRel = path.relative(destRoot, destFile).replace(/\\/g, "/");
+  return { path: destRel };
+}
+
+/**
+ * Move a file or directory from one workspace to another.
+ * Tries fs.rename first (fast, same filesystem), falls back to copy + delete.
+ */
+export async function crossMoveWorkspacePath(
+  srcRef: WorkspaceRef,
+  srcRelativePath: string,
+  destRef: WorkspaceRef,
+  destRelativePath: string,
+): Promise<{ path: string }> {
+  const { abs: srcAbs, root: srcRoot } = resolveWorkspacePath(srcRef, srcRelativePath);
+  const { abs: destDir, root: destRoot } = resolveWorkspacePath(destRef, destRelativePath);
+  const destFile = path.join(destDir, path.basename(srcAbs));
+  if (!destFile.startsWith(destRoot)) throw new Error("invalid_destination");
+  // Prevent moving into own subtree (same workspace only)
+  if (srcRoot === destRoot) {
+    if (destFile.startsWith(srcAbs + path.sep) || destFile === srcAbs) throw new Error("invalid_destination");
+  }
+  try { await fs.stat(destFile); throw new Error("name_exists"); } catch (err) {
+    if (err instanceof Error && (err.message === "name_exists" || err.message === "invalid_destination")) throw err;
+  }
+  try {
+    await fs.rename(srcAbs, destFile);
+  } catch {
+    // Cross-device: copy then remove
+    await fs.cp(srcAbs, destFile, { recursive: true });
+    await fs.rm(srcAbs, { recursive: true, force: true });
+  }
+  const destRel = path.relative(destRoot, destFile).replace(/\\/g, "/");
+  return { path: destRel };
+}
+
 export async function mkdirWorkspace(
   ref: WorkspaceRef,
   relativePath: string,

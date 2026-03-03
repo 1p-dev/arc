@@ -1,0 +1,301 @@
+import type { WorkspaceRef } from "../types.js";
+import {
+  workspaceCreate,
+  workspaceDelete,
+  workspaceGet,
+  workspaceList,
+} from "./workspace-manager.js";
+import {
+  listWorkspaceDirectory,
+  readWorkspaceFileForDownload,
+  searchWorkspace,
+  writeWorkspaceFileFromBase64,
+} from "../workspace.js";
+import {
+  WorkspaceListFilesInput,
+  WorkspaceReadFileInput,
+  WorkspaceSearchInput,
+  WorkspaceShowInput,
+  WorkspaceWriteFileInput,
+} from "../tool-schemas.js";
+
+// ---------------------------------------------------------------------------
+// Shared helper
+// ---------------------------------------------------------------------------
+
+async function resolveRef(workspaceId: string): Promise<WorkspaceRef> {
+  const ws = await workspaceGet(workspaceId);
+  if (!ws) throw new Error("workspace_not_found");
+  return { provider: "local", uri: ws.localPath };
+}
+
+function ok(data: unknown) {
+  return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
+}
+
+function err(code: string, message: string) {
+  return { content: [{ type: "text" as const, text: JSON.stringify({ error: code, message }) }] };
+}
+
+// Text MIME prefixes that should be decoded to UTF-8 rather than returned as base64
+const TEXT_MIME_PREFIXES = ["text/", "application/json", "application/xml", "application/javascript", "application/typescript", "application/yaml", "application/toml", "application/x-sh"];
+
+function isTextMime(mimeType: string): boolean {
+  const lower = mimeType.toLowerCase();
+  return TEXT_MIME_PREFIXES.some((p) => lower.startsWith(p));
+}
+
+// ---------------------------------------------------------------------------
+// workspace_list — list all workspaces
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceListTool() {
+  return {
+    name: "workspace_list",
+    label: "List Workspaces",
+    description:
+      "List all workspaces with their IDs, names, paths, and types. Use this to discover available workspaces before operating on files.",
+    parameters: {},
+    async execute() {
+      try {
+        const all = await workspaceList();
+        const summary = all.map((ws) => ({
+          id: ws.id,
+          name: ws.name,
+          slug: ws.slug,
+          localPath: ws.localPath,
+          isDefault: ws.isDefault,
+          agentId: ws.agentId || undefined,
+          kind: ws.kind || "workspace",
+          description: ws.description || undefined,
+        }));
+        return ok(summary);
+      } catch (error) {
+        return err("workspace_list_failed", (error as Error).message);
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_get — get a single workspace by ID
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceGetTool() {
+  return {
+    name: "workspace_get",
+    label: "Get Workspace",
+    description:
+      "Get details of a single workspace by ID. Returns name, path, type, and description.",
+    parameters: {
+      type: "object",
+      required: ["workspaceId"],
+      properties: {
+        workspaceId: { type: "string", description: "Workspace ID" },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { workspaceId } = params as { workspaceId: string };
+      try {
+        const ws = await workspaceGet(workspaceId);
+        if (!ws) return err("not_found", `Workspace ${workspaceId} not found.`);
+        return ok({
+          id: ws.id,
+          name: ws.name,
+          slug: ws.slug,
+          localPath: ws.localPath,
+          isDefault: ws.isDefault,
+          agentId: ws.agentId || undefined,
+          kind: ws.kind || "workspace",
+          description: ws.description || undefined,
+        });
+      } catch (error) {
+        return err("workspace_get_failed", (error as Error).message);
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_delete — delete a workspace
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceDeleteTool() {
+  return {
+    name: "workspace_delete",
+    label: "Delete Workspace",
+    description:
+      "Delete a workspace by ID. Cannot delete the default workspace or agent workspaces. Does not remove files from disk -- only removes the workspace record.",
+    parameters: {
+      type: "object",
+      required: ["workspaceId"],
+      properties: {
+        workspaceId: { type: "string", description: "Workspace ID to delete" },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { workspaceId } = params as { workspaceId: string };
+      try {
+        const result = await workspaceDelete(workspaceId);
+        return ok({ deleted: true, id: result.id, message: "Workspace deleted." });
+      } catch (error) {
+        return err("workspace_delete_failed", (error as Error).message);
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_list_files — list directory contents
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceListFilesTool() {
+  return {
+    name: "workspace_list_files",
+    label: "List Workspace Files",
+    description:
+      "List files and directories in a workspace. Returns name, path, kind (file/directory), size, and modification date.",
+    parameters: WorkspaceListFilesInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { workspaceId, path } = params as { workspaceId: string; path?: string };
+      try {
+        const ref = await resolveRef(workspaceId);
+        const result = await listWorkspaceDirectory(ref, path, false);
+        return ok(result.entries);
+      } catch (error) {
+        return err("workspace_list_files_failed", (error as Error).message);
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_read_file — read file contents
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceReadFileTool() {
+  return {
+    name: "workspace_read_file",
+    label: "Read Workspace File",
+    description:
+      "Read a file from a workspace. Returns text content for text files, base64 for binary files.",
+    parameters: WorkspaceReadFileInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { workspaceId, path } = params as { workspaceId: string; path: string };
+      try {
+        const ref = await resolveRef(workspaceId);
+        const result = await readWorkspaceFileForDownload(ref, path);
+
+        let content: string;
+        if (isTextMime(result.mimeType)) {
+          // Decode base64 to UTF-8 text
+          content = Buffer.from(result.contentBase64, "base64").toString("utf-8");
+        } else {
+          content = result.contentBase64;
+        }
+
+        return ok({
+          fileName: result.fileName,
+          mimeType: result.mimeType,
+          size: result.size,
+          encoding: isTextMime(result.mimeType) ? "utf-8" : "base64",
+          content,
+        });
+      } catch (error) {
+        return err("workspace_read_file_failed", (error as Error).message);
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_write_file — write/overwrite a file
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceWriteFileTool() {
+  return {
+    name: "workspace_write_file",
+    label: "Write Workspace File",
+    description:
+      "Write text content to a file in a workspace. Creates the file if it does not exist, overwrites if it does. Parent directories are created automatically.",
+    parameters: WorkspaceWriteFileInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { workspaceId, path, content } = params as {
+        workspaceId: string;
+        path: string;
+        content: string;
+      };
+      try {
+        const ref = await resolveRef(workspaceId);
+        const contentBase64 = Buffer.from(content, "utf-8").toString("base64");
+        const result = await writeWorkspaceFileFromBase64(ref, path, contentBase64, true);
+        return ok({
+          path: result.path,
+          size: result.size,
+          modifiedAt: result.modifiedAt,
+          message: `File written: ${result.path}`,
+        });
+      } catch (error) {
+        return err("workspace_write_file_failed", (error as Error).message);
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_search — search files by name and content
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceSearchTool() {
+  return {
+    name: "workspace_search",
+    label: "Search Workspace",
+    description:
+      "Search for files by name or content within a workspace. Returns matching file paths with snippets.",
+    parameters: WorkspaceSearchInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { workspaceId, query, path } = params as {
+        workspaceId: string;
+        query: string;
+        path?: string;
+      };
+      try {
+        const ref = await resolveRef(workspaceId);
+        const result = await searchWorkspace(ref, query, path, 50);
+        return ok(result.hits);
+      } catch (error) {
+        return err("workspace_search_failed", (error as Error).message);
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_show — open the workspace browser in the operator's UI
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceShowTool() {
+  return {
+    name: "workspace_show",
+    label: "Show Workspace",
+    description:
+      "Open the workspace file browser in the operator's UI. Optionally navigate to a specific directory. Use this after writing files so the operator can see the results, or to point the operator at relevant existing files.",
+    parameters: WorkspaceShowInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { workspaceId, path } = params as { workspaceId: string; path?: string };
+      try {
+        const ws = await workspaceGet(workspaceId);
+        if (!ws) return err("not_found", `Workspace ${workspaceId} not found.`);
+        return ok({
+          action: "show_workspace",
+          workspaceId: ws.id,
+          workspaceName: ws.name,
+          path: path || "",
+          message: `Opened workspace "${ws.name}"${path ? ` at ${path}` : ""} in the file browser.`,
+        });
+      } catch (error) {
+        return err("workspace_show_failed", (error as Error).message);
+      }
+    },
+  };
+}
