@@ -39,6 +39,8 @@ export type Workspace = {
   localPath: string;
   isDefault: boolean;
   isManual: boolean;
+  /** Agent ID if this workspace belongs to a provisioned agent. */
+  agentId?: string;
   createdAt: string;
   updatedAt: string;
 };

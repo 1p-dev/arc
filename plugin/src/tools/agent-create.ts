@@ -4,6 +4,8 @@ import * as os from "os";
 import { AgentCreateInput } from "../tool-schemas.js";
 import { bootstrapAgentWorkspace } from "../agent-workspace-bootstrap.js";
 import { avatarAssetsDir } from "../agent-provision.js";
+import { ensureNamedWorkspaceForLocalPath } from "./workspace-manager.js";
+import { getDb } from "../db.js";
 
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
@@ -12,8 +14,8 @@ const AVATAR_FILENAME = "avatar.webp";
 /** Map domain to a bundled avatar asset filename. Falls back to planner.png. */
 const DOMAIN_AVATAR: Record<string, string> = {
   code: "coder.png",
-  research: "research-planner.png",
-  creative: "creative-planner.png",
+  research: "research-planner.png",  // TODO: rename asset to researcher.png
+  creative: "creative-planner.png",  // TODO: rename asset to designer.png
 };
 
 const DOMAIN_EMOJI: Record<string, string> = {
@@ -69,7 +71,7 @@ export function createAgentCreateTool() {
     name: "agent_create",
     label: "Create Agent",
     description:
-      "Provision a new OpenClaw agent with its own workspace, bootstrap files, and Engram memory. Use for creating specialist planner agents or other autonomous agents.",
+      "Provision a new OpenClaw agent with its own workspace, bootstrap files, and Engram memory. Use for creating specialist agents or other autonomous agents.",
     parameters: AgentCreateInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { agentId, name, domain, description, skills } = params as {
@@ -122,7 +124,7 @@ export function createAgentCreateTool() {
 
       const skillList = skills?.length
         ? skills
-        : ["job-planner", `job-planner-${domain}`];
+        : ["job-worker", `job-worker-${domain}`];
 
       const emoji = DOMAIN_EMOJI[domain] || "📋";
 
@@ -154,6 +156,23 @@ export function createAgentCreateTool() {
       // --- c) Copy avatar into workspace ---
       const avatarCopied = await copyAvatarToWorkspace(workspace, domain);
       if (avatarCopied) result.filesWritten.push(AVATAR_FILENAME);
+
+      // --- d) Register as a named workspace ---
+      try {
+        const ws = await ensureNamedWorkspaceForLocalPath({
+          localPath: workspace,
+          name,
+          description: `Workspace for the ${name} agent`,
+        });
+        const db = getDb();
+        db.prepare("UPDATE workspaces SET agentId = ?, updatedAt = ? WHERE id = ?").run(
+          normalised,
+          new Date().toISOString(),
+          ws.id,
+        );
+      } catch {
+        // Non-fatal: workspace registration failure should not block agent creation
+      }
 
       return {
         content: [{

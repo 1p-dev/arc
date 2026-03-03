@@ -1,7 +1,7 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { homedir } from "os";
-import type { WorkspaceRef } from "./types.js";
+import type { Workspace, WorkspaceRef } from "./types.js";
 
 export function resolveWorkspaceBase(): string {
   const env = process.env.WORKSPACE_BASE_PATH?.trim();
@@ -418,4 +418,49 @@ export async function mkdirWorkspace(
   }
   await fs.mkdir(abs, { recursive: true });
   return { root, path: relative };
+}
+
+// ---------------------------------------------------------------------------
+// Workspace protection -- prevent deletion/rename/move of structural files
+// ---------------------------------------------------------------------------
+
+const AGENT_PROTECTED_PATHS = [
+  "AGENTS.md",
+  "SOUL.md",
+  "TOOLS.md",
+  "IDENTITY.md",
+  "USER.md",
+  "HEARTBEAT.md",
+  "MEMORY.md",
+  "engram",
+];
+
+const DEFAULT_PROTECTED_PATHS = ["jobs"];
+
+export type WorkspaceProtection = { protectedPaths: string[] };
+
+/** Return the list of protected relative paths for a workspace. */
+export function getWorkspaceProtection(ws: Workspace): WorkspaceProtection {
+  if (ws.agentId) return { protectedPaths: AGENT_PROTECTED_PATHS };
+  if (ws.isDefault) return { protectedPaths: DEFAULT_PROTECTED_PATHS };
+  return { protectedPaths: [] };
+}
+
+/**
+ * Check whether a relative path is protected (matches or is a child of a
+ * protected path). Paths are compared case-insensitively and normalised
+ * to forward slashes.
+ */
+export function isProtectedPath(
+  protection: WorkspaceProtection,
+  relativePath: string,
+): boolean {
+  if (protection.protectedPaths.length === 0) return false;
+  const norm = relativePath.replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase();
+  if (!norm) return false;
+  for (const p of protection.protectedPaths) {
+    const pNorm = p.toLowerCase();
+    if (norm === pNorm || norm.startsWith(pNorm + "/")) return true;
+  }
+  return false;
 }

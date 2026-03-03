@@ -39,6 +39,7 @@ function rowToWorkspace(row: Record<string, unknown>): Workspace {
     localPath: (row.localPath as string) || "",
     isDefault: Boolean(row.isDefault),
     isManual: Boolean(row.isManual),
+    agentId: (row.agentId as string) || undefined,
     createdAt: row.createdAt as string,
     updatedAt: row.updatedAt as string,
   };
@@ -83,6 +84,46 @@ export async function ensureDefaultWorkspace(): Promise<Workspace> {
   ).run(id, slug, "Default", "Default workspace for all jobs", localPath, now, now);
 
   return { id, slug, name: "Default", description: "Default workspace for all jobs", localPath, isDefault: true, isManual: false, createdAt: now, updatedAt: now };
+}
+
+// ---------------------------------------------------------------------------
+// Agent workspace registration
+// ---------------------------------------------------------------------------
+
+/**
+ * Register agent workspaces as named workspaces in the DB.
+ * Called at plugin startup after ensureCoreAgents().
+ * Idempotent: skips agents whose workspace is already registered.
+ */
+export async function ensureAgentWorkspaces(
+  agents: Array<{ id: string; name: string; workspace: string }>,
+): Promise<{ registered: number; skipped: number }> {
+  const db = getDb();
+  let registered = 0;
+  let skipped = 0;
+
+  for (const agent of agents) {
+    // Skip if already registered by agentId
+    const existing = db.prepare("SELECT id FROM workspaces WHERE agentId = ?").get(agent.id) as { id: string } | undefined;
+    if (existing) {
+      skipped++;
+      continue;
+    }
+
+    // Check if a workspace already exists at this path (from manual creation or prior registration)
+    const ws = await ensureNamedWorkspaceForLocalPath({
+      localPath: agent.workspace,
+      name: agent.name,
+      description: `Workspace for the ${agent.name} agent`,
+    });
+
+    // Set the agentId on the workspace row
+    const now = toIsoNow();
+    db.prepare("UPDATE workspaces SET agentId = ?, updatedAt = ? WHERE id = ?").run(agent.id, now, ws.id);
+    registered++;
+  }
+
+  return { registered, skipped };
 }
 
 // ---------------------------------------------------------------------------
