@@ -19,10 +19,15 @@ import {
   listMessages,
   listRuns,
   listTasks,
+  listTasksByAgent,
   saveJob,
   saveMessages,
   saveRuns,
   saveTasks,
+  listPinnedSessions,
+  pinSession,
+  unpinSession,
+  updatePinnedSessionLabel,
 } from "./src/registry.js";
 import { buildJobResumePrompt, buildJobSystemPrompt } from "./src/job-prompt.js";
 import { isCoordinatorAgent, isOrchestrationAgent } from "./src/tool-schemas.js";
@@ -1724,6 +1729,12 @@ const teamOrchestration = {
       respond(true, tasks);
     });
 
+    api.registerGatewayMethod("agent.tasks", async ({ params, respond }: any) => {
+      const { agentId, offset, limit } = params as { agentId: string; offset?: number; limit?: number };
+      const result = await listTasksByAgent({ agentId, offset, limit });
+      respond(true, result);
+    });
+
     api.registerGatewayMethod("job.messages", async ({ params, respond }: any) => {
       const { jobId, limit } = params as { jobId: string; limit?: number };
       const msgs = await listMessages(jobId);
@@ -2189,6 +2200,50 @@ const teamOrchestration = {
       }
 
       respond(true, { alerts });
+    });
+
+    // --- Pinned sessions ---
+
+    api.registerGatewayMethod("sessions.pin.list", async ({ respond }: any) => {
+      try {
+        const pins = listPinnedSessions();
+        respond(true, { pins });
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to list pinned sessions" });
+      }
+    });
+
+    api.registerGatewayMethod("sessions.pin", async ({ params, respond }: any) => {
+      const { sessionKey, label } = (params ?? {}) as { sessionKey?: string; label?: string };
+      if (!sessionKey) { respond(false, { error: "missing sessionKey" }); return; }
+      try {
+        const pin = pinSession(sessionKey, label);
+        respond(true, pin);
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to pin session" });
+      }
+    });
+
+    api.registerGatewayMethod("sessions.unpin", async ({ params, respond }: any) => {
+      const { sessionKey } = (params ?? {}) as { sessionKey?: string };
+      if (!sessionKey) { respond(false, { error: "missing sessionKey" }); return; }
+      try {
+        const deleted = unpinSession(sessionKey);
+        respond(true, { ok: deleted });
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to unpin session" });
+      }
+    });
+
+    api.registerGatewayMethod("sessions.pin.update", async ({ params, respond }: any) => {
+      const { sessionKey, label } = (params ?? {}) as { sessionKey?: string; label?: string };
+      if (!sessionKey || !label) { respond(false, { error: "missing sessionKey or label" }); return; }
+      try {
+        const updated = updatePinnedSessionLabel(sessionKey, label);
+        respond(true, { ok: updated });
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to update pinned session label" });
+      }
     });
   },
 };
