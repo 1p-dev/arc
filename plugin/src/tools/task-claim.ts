@@ -1,5 +1,5 @@
 import { TaskClaimInput } from "../tool-schemas.js";
-import { appendActivity, buildActivity, getJob, listTasks, saveTasks } from "../registry.js";
+import { appendActivity, buildActivity, getJob, saveJob, listTasks, saveTasks } from "../registry.js";
 
 export function createTaskClaimTool(agentId?: string, ctxSessionKey?: string) {
   return {
@@ -63,6 +63,16 @@ export function createTaskClaimTool(agentId?: string, ctxSessionKey?: string) {
       task.assignedTo = resolvedAgentId;
       task.claimedAt = new Date().toISOString();
       if (ctxSessionKey) task.sessionKey = ctxSessionKey;
+
+      // Auto-register the agent as a team member if not already present
+      if (
+        resolvedAgentId !== "unknown" &&
+        resolvedAgentId !== job.team.coordinator.agentId &&
+        !job.team.members.some((m) => m.agentId === resolvedAgentId)
+      ) {
+        job.team.members.push({ agentId: resolvedAgentId, role: "worker" });
+        await saveJob(job);
+      }
 
       await saveTasks(jobId, tasks);
       await appendActivity(jobId, buildActivity(jobId, taskId, "claimed", resolvedAgentId, task.title, ctxSessionKey));

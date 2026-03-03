@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { TeammateMessageInput } from "../tool-schemas.js";
-import { getJob, listMessages, saveMessages } from "../registry.js";
+import { getJob, listMessages, listTasks, saveMessages } from "../registry.js";
 import type { MailboxMessage } from "../types.js";
 
 export function createTeammateMessageTool(agentId?: string) {
@@ -26,11 +26,16 @@ export function createTeammateMessageTool(agentId?: string) {
         };
       }
 
-      const allAgentIds = [job.team.coordinator.agentId, ...job.team.members.map((member) => member.agentId)];
-      if (input.toAgentId !== "operator" && !allAgentIds.includes(input.toAgentId)) {
-        return {
-          content: [{ type: "text", text: JSON.stringify({ error: "not_member", message: `${input.toAgentId} is not a member of this job.` }) }],
-        };
+      const teamAgentIds = new Set([job.team.coordinator.agentId, ...job.team.members.map((member) => member.agentId)]);
+      if (input.toAgentId !== "operator" && !teamAgentIds.has(input.toAgentId)) {
+        // Fallback: check if the agent has been assigned any tasks in this job
+        const tasks = await listTasks(input.jobId);
+        const assignedToJob = tasks.some((t) => t.assignedTo === input.toAgentId);
+        if (!assignedToJob) {
+          return {
+            content: [{ type: "text", text: JSON.stringify({ error: "not_member", message: `${input.toAgentId} is not a member of this job.` }) }],
+          };
+        }
       }
 
       const msg: MailboxMessage = {
