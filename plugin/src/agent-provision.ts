@@ -62,7 +62,7 @@ const CORE_AGENTS: AgentDef[] = [
     description:
       "Software engineering agent. Writes, reviews, refactors, and tests code. Understands architecture, dependencies, build systems, and deployment pipelines.",
     skills: ["job-worker", "job-worker-code", "job-planner"],
-    avatarAsset: "coder.webp",
+    avatarAsset: "full-stack-dev.webp",
     emoji: "💻",
     role: "worker",
   },
@@ -89,14 +89,14 @@ const CORE_AGENTS: AgentDef[] = [
     role: "worker",
   },
   {
-    id: "full-stack-dev",
-    name: "Full-Stack Dev",
-    domain: "fullstack",
+    id: "sysadmin",
+    name: "Sysadmin",
+    domain: "sysadmin",
     description:
-      "Full-stack development agent. Delivers end-to-end features spanning frontend, backend, APIs, databases, and infrastructure. Thinks across layers.",
-    skills: ["job-worker", "job-worker-fullstack", "frontend-design", "laws-of-ux", "job-planner"],
-    avatarAsset: "full-stack-dev.webp",
-    emoji: "🧑‍💻",
+      "Systems administration agent. Handles server administration, deployments, DNS, networking, CI/CD pipelines, compilation, monitoring, containers, and infrastructure security.",
+    skills: ["job-worker", "job-worker-sysadmin", "job-planner"],
+    avatarAsset: "coder.webp",
+    emoji: "🛠️",
     role: "worker",
   },
   {

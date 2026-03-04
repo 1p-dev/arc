@@ -38,8 +38,6 @@ import { createJobCreateTool } from "./src/tools/job-create.js";
 import { createJobListTool } from "./src/tools/job-list.js";
 import { createJobStatusTool } from "./src/tools/job-status.js";
 import { createJobRunTool } from "./src/tools/job-run.js";
-import { createJobPlanGetTool } from "./src/tools/job-plan-get.js";
-import { createJobPlanSaveTool } from "./src/tools/job-plan-save.js";
 import { createRunCreateTool } from "./src/tools/run-create.js";
 import { createRunStartTool } from "./src/tools/run-start.js";
 import { createRunCompleteTool } from "./src/tools/run-complete.js";
@@ -404,7 +402,15 @@ function extractPlanContext(plan: string | undefined, taskTitle: string): string
   return `\n\n## Plan Context\n\n${capped}`;
 }
 
-function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs: WorkspaceRef[]): string {
+async function readPlanFile(workspaceUri: string): Promise<string | null> {
+  try {
+    return await fs.readFile(path.join(workspaceUri, "plan.md"), "utf-8");
+  } catch {
+    return null;
+  }
+}
+
+async function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs: WorkspaceRef[]): Promise<string> {
   const indexes = task.workspaceIndexes?.length ? task.workspaceIndexes : [0];
   const workspaceLines = indexes
     .map((index) => workspaceRefs[index])
@@ -419,7 +425,9 @@ function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs: WorkspaceRe
     ? buildSandboxConstraints(job.team.config.sandbox, workspaceRefs)
     : "";
 
-  const planContext = extractPlanContext(job.plan, task.title);
+  const primaryUri = workspaceRefs[0]?.uri;
+  const planText = primaryUri ? await readPlanFile(primaryUri) : null;
+  const planContext = extractPlanContext(planText ?? undefined, task.title);
 
   return [
     "## Task Assignment",
@@ -435,7 +443,7 @@ function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs: WorkspaceRe
     "",
     ...(sandboxBlock ? [sandboxBlock, ""] : []),
     "TASK COMPLETION OBLIGATION: You MUST call `task_complete(taskId, jobId, result)` when finished, or `task_fail(taskId, jobId, reason)` if blocked.",
-    "PLAN UPDATE OBLIGATION: After completing or failing, update the living plan. Read the `plan-update` skill, then call `job_plan_get` and `job_plan_save`.",
+    "PLAN UPDATE OBLIGATION: After completing or failing, update the living plan. Read the `plan-update` skill, then use `workspace_read_file` and `workspace_write_file` to update `plan.md` in the job workspace.",
     ...(planContext ? [planContext] : []),
   ].join("\n");
 }
@@ -471,7 +479,7 @@ function buildCoordinatorContext(job: Job, tasks: Task[], agentId: string): stri
   }
 
   lines.push("");
-  lines.push("Available job tools: job_create, job_list, job_status, job_run, job_plan_save, job_plan_get, run_create, run_start, run_complete, task_add, task_claim, task_complete, task_fail, task_retry, task_log, task_attach, task_link_session, teammate_message, teammate_broadcast, teammate_inbox, task_submit_plan, task_approve_plan, task_reject_plan");
+  lines.push("Available job tools: job_create, job_list, job_status, job_run, run_create, run_start, run_complete, task_add, task_claim, task_complete, task_fail, task_retry, task_log, task_attach, task_link_session, teammate_message, teammate_broadcast, teammate_inbox, task_submit_plan, task_approve_plan, task_reject_plan");
 
   return lines.join("\n");
 }
@@ -589,8 +597,6 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createJobListTool());
     api.registerTool((_ctx: any) => createJobStatusTool());
     api.registerTool((ctx: any) => createJobRunTool(ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
-    api.registerTool((_ctx: any) => createJobPlanSaveTool());
-    api.registerTool((_ctx: any) => createJobPlanGetTool());
     api.registerTool((_ctx: any) => createRunCreateTool());
     api.registerTool((ctx: any) => createRunStartTool(ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
     api.registerTool((_ctx: any) => createRunCompleteTool());
@@ -753,7 +759,9 @@ const teamOrchestration = {
 
           if (runFromSession || newestRun) {
             if (isFirstTurn && !isSubagentSession) {
-              return { extraSystemPrompt: buildJobSystemPrompt(job, runFromSession ?? newestRun!, "captain") };
+              const { workspace } = await ensureJobWorkspaceSelection(job);
+              const planText = await readPlanFile(workspace.uri);
+              return { extraSystemPrompt: buildJobSystemPrompt(job, runFromSession ?? newestRun!, "captain", planText) };
             }
             const tasks = await listTasks(job.id);
             const pendingCount = tasks.filter((t) => t.status === "pending").length;
@@ -769,10 +777,10 @@ const teamOrchestration = {
             if (job.team.config.sandbox?.enabled) {
               statusLine += " " + buildSandboxStatusLine(job.team.config.sandbox);
             }
-            if (job.plan || runs.length > 1) {
+            if (job.planUpdatedAt || runs.length > 1) {
               statusLine += `\n[Runs: ${plannedRunCount} planned, ${pendingRunCount} pending, ${activeRunCount} active, ${doneRunCount} done]`;
               if (job.planUpdatedAt) {
-                statusLine += `\n[Plan last updated: ${job.planUpdatedAt}. Use job_plan_get to review.]`;
+                statusLine += `\n[Plan last updated: ${job.planUpdatedAt}. Check plan.md in workspace.]`;
               }
             }
             return { extraSystemPrompt: statusLine };
@@ -806,7 +814,7 @@ const teamOrchestration = {
             const workerFirstTurn = !event.messages || event.messages.length === 0;
             if (workerFirstTurn) {
               const { workspaces } = await ensureJobWorkspaceSelection(job);
-              return { extraSystemPrompt: buildTaskWorkerContext(job, match, workspaces) };
+              return { extraSystemPrompt: await buildTaskWorkerContext(job, match, workspaces) };
             }
             const sandboxLine = job.team.config.sandbox?.enabled ? " " + buildSandboxStatusLine(job.team.config.sandbox) : "";
             return { extraSystemPrompt: `[Task: "${match.title}" (${match.status}) | Job: "${job.title}" | Job ID: ${job.id}]${sandboxLine}` };
@@ -1134,41 +1142,6 @@ const teamOrchestration = {
       respond(true, orderedRuns);
     });
 
-    api.registerGatewayMethod("job.planGet", async ({ params, respond }: any) => {
-      const { jobId } = params as { jobId: string };
-      const job = await getJob(jobId);
-      if (!job) {
-        respond(false, { error: "not_found" });
-        return;
-      }
-
-      const runs = await listRuns(jobId);
-      const tasks = await listTasks(jobId);
-      const runSummaries = runs
-        .slice()
-        .sort((left, right) => (left.order ?? 0) - (right.order ?? 0))
-        .map((run) => {
-          const runTasks = tasks.filter((task) => task.runId === run.id);
-          return {
-            runId: run.id,
-            order: run.order,
-            status: deriveRunStatus(run, tasks),
-            instruction: run.instruction,
-            dependsOn: run.dependsOn,
-            plan: run.plan ?? null,
-            summary: run.summary ?? null,
-            taskCount: runTasks.length,
-            doneTasks: runTasks.filter((task) => task.status === "done").length,
-          };
-        });
-
-      respond(true, {
-        jobId: job.id,
-        plan: job.plan ?? null,
-        planUpdatedAt: job.planUpdatedAt ?? null,
-        runs: runSummaries,
-      });
-    });
 
     api.registerGatewayMethod("job.runStart", async ({ params, respond }: any) => {
       const { jobId, runId, strategy } = params as { jobId: string; runId: string; strategy?: string };
@@ -1207,7 +1180,9 @@ const teamOrchestration = {
       run.coordinatorSessionKey = sessionKey;
       await saveRuns(jobId, runs);
 
-      const prompt = buildJobSystemPrompt(job, run, strategy ?? "captain");
+      const { workspace: ws } = await ensureJobWorkspaceSelection(job);
+      const planText = await readPlanFile(ws.uri);
+      const prompt = buildJobSystemPrompt(job, run, strategy ?? "captain", planText);
       respond(true, {
         coordinatorAgentId: job.team.coordinator.agentId,
         prompt,
@@ -2086,7 +2061,9 @@ const teamOrchestration = {
         jobChanged = true;
       }
 
-      const prompt = buildJobSystemPrompt(job, run, strategy ?? "captain");
+      const { workspace: runWs } = await ensureJobWorkspaceSelection(job);
+      const runPlanText = await readPlanFile(runWs.uri);
+      const prompt = buildJobSystemPrompt(job, run, strategy ?? "captain", runPlanText);
 
       const sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
       if (run.coordinatorSessionKey !== sessionKey) {

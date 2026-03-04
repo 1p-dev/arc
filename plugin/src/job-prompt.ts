@@ -94,7 +94,7 @@ function formatMemberList(job: Job): string {
  * Embeds the full delegation protocol inline so the coordinator follows
  * it without needing to read a separate skill file.
  */
-export function buildJobSystemPrompt(job: Job, run: Run, strategy: string): string {
+export function buildJobSystemPrompt(job: Job, run: Run, strategy: string, plan?: string | null): string {
   const workspaceLines = formatWorkspaceList(job.workspaces);
 
   const sections: string[] = [
@@ -142,7 +142,7 @@ export function buildJobSystemPrompt(job: Job, run: Run, strategy: string): stri
     "",
     "### Plan Creation",
     "",
-    "Before delegating tasks, create a living plan via `job_plan_save`. You MUST use this exact format:",
+    "Before delegating tasks, create a living plan via `workspace_write_file(workspaceId, \"plan.md\", content)`. You MUST use this exact format:",
     "",
     "```",
     "# Plan: <Job Title>",
@@ -190,8 +190,9 @@ export function buildJobSystemPrompt(job: Job, run: Run, strategy: string): stri
     "- Use GFM checkboxes: `- [ ]` for pending, `- [x]` for done",
     "- Each task line: `- [ ] Title [agent-type] -- description`",
     "- Phase statuses: `done`, `active`, `ready`, `sketch`",
-    "- Always call `job_plan_save` before spawning your first task agent",
-    "- If a plan already exists, update it rather than replacing it",
+    "- Write the plan to `plan.md` in the job workspace using `workspace_write_file(workspaceId, \"plan.md\", content)` before spawning your first task agent",
+    "- If `plan.md` already exists, read it with `workspace_read_file` first, then update it rather than replacing it",
+    "- For large jobs (20+ tasks), split phases into `plan/phase-N.md` files and link from the root `plan.md`",
     "",
     "## Job Objective",
     "",
@@ -207,9 +208,9 @@ export function buildJobSystemPrompt(job: Job, run: Run, strategy: string): stri
     sections.push(`Run plan:\n${run.plan}`);
   }
 
-  if (job.plan?.trim()) {
+  if (plan?.trim()) {
     // Include the Status block and first ~600 chars of the plan for coordinator context
-    const planLines = job.plan.split("\n");
+    const planLines = plan.split("\n");
     const statusAndPhases: string[] = [];
     let collecting = false;
     for (const line of planLines) {
@@ -221,7 +222,7 @@ export function buildJobSystemPrompt(job: Job, run: Run, strategy: string): stri
     const capped = excerpt.length > 600 ? excerpt.slice(0, 600) + "\n..." : excerpt;
     if (capped) {
       sections.push("", "## Living Plan (current)", "", capped);
-      sections.push("", "PLAN MANAGEMENT: After each task completes, verify the worker updated the plan (`job_plan_get`). If they missed it, update it yourself. When the operator gives direction, record it in the Operator Decisions section.");
+      sections.push("", "PLAN MANAGEMENT: After each task completes, check `plan.md` in the workspace (`workspace_read_file`). If the worker didn't update it, update it yourself. When the operator gives direction, record it in the Operator Decisions section.");
     }
   }
 

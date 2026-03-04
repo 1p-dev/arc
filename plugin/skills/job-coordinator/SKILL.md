@@ -32,7 +32,7 @@ Plan directly. Skip to Step 3.
 Spawn planning sessions to get domain expertise:
 
 ```
-sessions_spawn(agentId: "coder", task: "Read the job-planner skill. Plan the code architecture for: <objective>. Job ID: <jobId>. Save your plan with job_plan_save.", label: "Planning: code")
+sessions_spawn(agentId: "coder", task: "Read the job-planner skill. Plan the code architecture for: <objective>. Job ID: <jobId>. Save the plan to plan.md in the workspace using workspace_write_file.", label: "Planning: code")
 ```
 
 You can spawn multiple planners in parallel for cross-domain jobs:
@@ -41,7 +41,7 @@ You can spawn multiple planners in parallel for cross-domain jobs:
 - `designer` -- for content strategy, UI design, creative direction
 - `general` -- for anything that does not fit a specialist domain
 
-Each planning agent will save its plan via `job_plan_save`. Wait for all planning sessions to complete, then synthesise the plans into a unified task graph.
+Each planning agent will save its plan to `plan.md` in the workspace via `workspace_write_file`. Wait for all planning sessions to complete, then synthesise the plans into a unified task graph.
 
 ### What planners produce
 
@@ -77,7 +77,7 @@ For every task:
    - Task ID, job ID, run ID
    - Workspace paths and indexes
    - Full task description (agent must be able to start without questions)
-   - **Plan context**: fetch the current plan (`job_plan_get`) and include the relevant phase section -- the Status block plus the phase containing this task. Keep it concise (the active phase only, not the full plan).
+   - **Plan context**: read the current plan from `plan.md` in the workspace (`workspace_read_file`) and include the relevant phase section -- the Status block plus the phase containing this task. Keep it concise (the active phase only, not the full plan).
    - This exact instruction: "Before ending, decide: Did every part of this task succeed without errors? YES -> call task_complete(taskId, jobId, result). NO -> call task_fail(taskId, jobId, reason). Call task_fail if ANY of the following is true: an error or exception occurred, a file/resource was missing, a command returned a non-zero exit code, output was wrong or unexpected, the task only partially completed, or you had to skip or work around any requirement. Do not call task_complete as a fallback when things went wrong. Do not end your session without calling one of these two tools."
    - This exact instruction: "After completing or failing your task, read the `plan-update` skill and update the living plan. Tick your task checkbox, add your outcome, and append any decisions or risks you discovered. Do not skip this step."
 4. **Link** -- `task_link_session(taskId, childSessionKey)` from the spawn response.
@@ -85,7 +85,7 @@ For every task:
    - Agent should have called `task_complete` or `task_fail`.
    - Call `job_status` to verify.
    - If task is still "claimed" (agent forgot), call `task_complete` or `task_fail` yourself based on the announcement.
-   - **Verify plan update**: call `job_plan_get` and check the agent updated its task line. If the agent skipped the plan update, do it yourself -- tick the checkbox, add the outcome, update the Status block.
+   - **Verify plan update**: read `plan.md` from the workspace (`workspace_read_file`) and check the agent updated its task line. If the agent skipped the plan update, do it yourself -- tick the checkbox, add the outcome, update the Status block (`workspace_write_file`).
    - Immediately proceed to the next unblocked task. Do not pause.
 
 ### System errors
@@ -142,17 +142,17 @@ When a task fails:
 `teammate_message(toAgentId: "operator", inputNeeded: true)` -- only for genuine blockers requiring human judgement. Clear, concise subject. Do not contact for progress updates or confirmations.
 
 When the operator replies with a decision or direction, immediately update the plan:
-1. `job_plan_get(jobId)` to fetch the current plan
+1. `workspace_read_file(workspaceId, "plan.md")` to fetch the current plan
 2. Prepend the operator's decision to the **Operator Decisions** section with today's date
 3. If the decision changes scope, update the relevant phase tasks and Status block
-4. `job_plan_save(jobId, updatedPlan)`
+4. `workspace_write_file(workspaceId, "plan.md", updatedPlan)`
 
 ## Living Plan Management
 
 The plan is the source of truth for job progress. You are responsible for keeping it accurate.
 
 ### Plan verification (after every task completion)
-1. `job_plan_get(jobId)` -- check the worker updated their task line
+1. `workspace_read_file(workspaceId, "plan.md")` -- check the worker updated their task line
 2. If not updated: update it yourself (tick checkbox, add outcome, update Status block progress count)
 3. If a phase is now fully complete: update the phase status to `done` and advance the Status block to the next phase
 
@@ -184,5 +184,5 @@ When the plan grows too large, split it:
 - `teammate_message` -- message specific agent or operator
 - `teammate_broadcast` -- message all agents
 - `teammate_inbox` -- check incoming messages
-- `job_plan_save` / `job_plan_get` -- manage living plan
+- `workspace_read_file` / `workspace_write_file` -- manage `plan.md` in the job workspace
 - `agent_create` -- provision new specialist agent

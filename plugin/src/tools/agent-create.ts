@@ -14,10 +14,10 @@ const AVATAR_FILENAME = "avatar.webp";
 
 /** Map domain to a bundled avatar asset filename. Falls back to planner.png. */
 const DOMAIN_AVATAR: Record<string, string> = {
-  code: "coder.webp",
+  code: "full-stack-dev.webp",
   research: "research-planner.webp",
   creative: "creative-planner.webp",
-  fullstack: "full-stack-dev.webp",
+  sysadmin: "coder.webp",
   writing: "writer.webp",
 };
 
@@ -25,7 +25,7 @@ const DOMAIN_EMOJI: Record<string, string> = {
   code: "💻",
   research: "🔍",
   creative: "🎨",
-  fullstack: "🧑‍💻",
+  sysadmin: "🛠️",
   writing: "✍️",
 };
 
@@ -157,6 +157,7 @@ export function createAgentCreateTool() {
         agentId: normalised,
         name,
         domain,
+        role: "worker",
         capabilities: capabilities ?? [`${domain}-specialist`],
         strengths: strengths ?? description ?? `Specialist in ${domain} tasks.`,
         antiPatterns: antiPatterns ?? [],
