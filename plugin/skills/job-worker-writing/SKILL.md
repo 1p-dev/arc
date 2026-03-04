@@ -47,6 +47,10 @@ When working on writing tasks, apply these dimensions:
 4. **Check for consistency.** Formatting, terminology, capitalisation, heading levels.
 5. **Attach drafts to task logs.** Show intermediate versions for review.
 
+## Plan Update
+
+After completing or failing your task, update the living plan. Read the `plan-update` skill for the full protocol. At minimum: tick your task checkbox, add your outcome, append any writing/structure decisions to the Decisions section, and note any risks discovered. Call `job_plan_get` then `job_plan_save`. Do not skip this.
+
 ## Learning
 
 After completing a task, write a brief summary to `engram/inbox/job-<jobId>.md`:

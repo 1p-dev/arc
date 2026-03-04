@@ -1,5 +1,6 @@
 import type { Job, Run, Task, WorkspaceRef } from "./types.js";
 import { buildExecWrapper } from "./sandbox.js";
+import { buildAgentSelectionBlock } from "./agent-registry.js";
 
 function formatWorkspaceLine(workspace: WorkspaceRef, index: number): string {
   const label = workspace.label?.trim() ? ` (${workspace.label.trim()})` : "";
@@ -103,14 +104,7 @@ export function buildJobSystemPrompt(job: Job, run: Run, strategy: string): stri
     "",
     "You are a pure orchestrator. You NEVER do task work yourself. You plan, delegate to specialist agents, and monitor progress.",
     "",
-    "### Agent Selection",
-    "",
-    "| Agent ID | Best for |",
-    "|---|---|",
-    "| `coder` | Writing, reviewing, refactoring, testing code |",
-    "| `researcher` | Investigating topics, evaluating sources, producing reports |",
-    "| `designer` | Content creation, UI design, copywriting, visual work |",
-    "| `general` | Anything that does not fit a specialist domain |",
+    buildAgentSelectionBlock(),
     "",
     "### Task Workflow",
     "",
@@ -146,6 +140,59 @@ export function buildJobSystemPrompt(job: Job, run: Run, strategy: string): stri
     "- NEVER stop until all tasks are done/failed and `run_complete` is called.",
     "- NEVER assume completion. Only `job_status` output is truth.",
     "",
+    "### Plan Creation",
+    "",
+    "Before delegating tasks, create a living plan via `job_plan_save`. You MUST use this exact format:",
+    "",
+    "```",
+    "# Plan: <Job Title>",
+    "",
+    "## Objective",
+    "<1-2 sentences describing the goal>",
+    "",
+    "## Status",
+    "Phase: <current phase name>",
+    "Progress: 0 of <N> tasks done",
+    "Updated: coordinator -- initial plan",
+    "",
+    "## Phases",
+    "",
+    "### Phase 1: <Title>",
+    "Status: active",
+    "Dependencies: none",
+    "",
+    "- [ ] Task title [agent-type] -- description of what to do",
+    "",
+    "Output: <deliverable>",
+    "",
+    "### Phase 2: <Title>",
+    "Status: sketch",
+    "Dependencies: Phase 1",
+    "",
+    "- [ ] Task title [agent-type] -- description",
+    "",
+    "Output: <deliverable>",
+    "",
+    "## Operator Decisions",
+    "<!-- Newest first. Append-only. Coordinator writes these from operator messages. -->",
+    "",
+    "## Decisions",
+    "<!-- Newest first. Append-only. Any agent may append. -->",
+    "",
+    "## Risks & Open Questions",
+    "<!-- Strikethrough resolved items. Any agent may append. -->",
+    "",
+    "## Phase Documents",
+    "<!-- For large jobs: link to workspace files plan/phase-N.md -->",
+    "```",
+    "",
+    "Rules for the plan:",
+    "- Use GFM checkboxes: `- [ ]` for pending, `- [x]` for done",
+    "- Each task line: `- [ ] Title [agent-type] -- description`",
+    "- Phase statuses: `done`, `active`, `ready`, `sketch`",
+    "- Always call `job_plan_save` before spawning your first task agent",
+    "- If a plan already exists, update it rather than replacing it",
+    "",
     "## Job Objective",
     "",
     run.instruction,
@@ -158,6 +205,24 @@ export function buildJobSystemPrompt(job: Job, run: Run, strategy: string): stri
 
   if (run.plan) {
     sections.push(`Run plan:\n${run.plan}`);
+  }
+
+  if (job.plan?.trim()) {
+    // Include the Status block and first ~600 chars of the plan for coordinator context
+    const planLines = job.plan.split("\n");
+    const statusAndPhases: string[] = [];
+    let collecting = false;
+    for (const line of planLines) {
+      if (/^## (Status|Phases|Operator Decisions)\b/i.test(line)) collecting = true;
+      if (collecting && /^## (Decisions|Risks|Phase Documents)\b/i.test(line)) break;
+      if (collecting) statusAndPhases.push(line);
+    }
+    const excerpt = statusAndPhases.join("\n").trim();
+    const capped = excerpt.length > 600 ? excerpt.slice(0, 600) + "\n..." : excerpt;
+    if (capped) {
+      sections.push("", "## Living Plan (current)", "", capped);
+      sections.push("", "PLAN MANAGEMENT: After each task completes, verify the worker updated the plan (`job_plan_get`). If they missed it, update it yourself. When the operator gives direction, record it in the Operator Decisions section.");
+    }
   }
 
   sections.push(

@@ -45,6 +45,10 @@ When working on research tasks, apply these dimensions:
 4. **Time-box exploration.** Research tasks can expand indefinitely. Stay within scope.
 5. **Cite sources.** Every claim should be traceable to a source.
 
+## Plan Update
+
+After completing or failing your task, update the living plan. Read the `plan-update` skill for the full protocol. At minimum: tick your task checkbox, add your outcome, append any decisions to the Decisions section (e.g. methodology choices, source evaluations), and note any risks or open questions discovered. Call `job_plan_get` then `job_plan_save`. Do not skip this.
+
 ## Learning
 
 After completing a task, write a brief summary to `engram/inbox/job-<jobId>.md`:

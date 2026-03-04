@@ -1,6 +1,7 @@
 import { JobIdInput } from "../tool-schemas.js";
 import { getJob, listMessages, listRuns, listTasks, saveRuns } from "../registry.js";
 import type { Job, Run, Task } from "../types.js";
+import { getAllAgentProfiles, getAgentProfile } from "../agent-registry.js";
 
 function deriveRunStatus(run: Run, tasks: Task[]): Run["status"] {
   if (run.status === "planned") return "planned";
@@ -78,15 +79,29 @@ export function createJobStatusTool() {
         .filter((run): run is Run => Boolean(run))
         .map((run) => ({ ...run, status: deriveRunStatus(run, tasks) }));
 
+      // Enrich team members with capability data from the registry
+      const enrichedMembers = job.team.members.map((m) => {
+        const profile = getAgentProfile(m.agentId);
+        if (profile && !m.capabilities?.length) {
+          return { ...m, capabilities: profile.capabilities };
+        }
+        return m;
+      });
+      const enrichedJob = {
+        ...job,
+        team: { ...job.team, members: enrichedMembers },
+      };
+
       return {
         content: [{
           type: "text",
           text: JSON.stringify({
-            job,
+            job: enrichedJob,
             runs: orderedRuns,
             tasks: tasksByStatus,
             taskList: tasks,
             recentMessages: messages.slice(-10),
+            availableAgents: getAllAgentProfiles(),
           }, null, 2),
         }],
       };

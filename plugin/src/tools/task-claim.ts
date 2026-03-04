@@ -1,5 +1,6 @@
 import { TaskClaimInput } from "../tool-schemas.js";
 import { appendActivity, buildActivity, getJob, saveJob, listTasks, saveTasks } from "../registry.js";
+import { getAgentProfile } from "../agent-registry.js";
 
 export function createTaskClaimTool(agentId?: string, ctxSessionKey?: string) {
   return {
@@ -70,7 +71,12 @@ export function createTaskClaimTool(agentId?: string, ctxSessionKey?: string) {
         resolvedAgentId !== job.team.coordinator.agentId &&
         !job.team.members.some((m) => m.agentId === resolvedAgentId)
       ) {
-        job.team.members.push({ agentId: resolvedAgentId, role: "worker" });
+        const profile = getAgentProfile(resolvedAgentId);
+        job.team.members.push({
+          agentId: resolvedAgentId,
+          role: "worker",
+          capabilities: profile?.capabilities,
+        });
         await saveJob(job);
       }
 

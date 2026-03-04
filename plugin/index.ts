@@ -357,6 +357,53 @@ async function backfillRunSessionKeys(job: Job, runs: Run[]): Promise<void> {
 }
 
 
+/** Extract the Status block and the active phase from a plan for worker context injection. */
+function extractPlanContext(plan: string | undefined, taskTitle: string): string {
+  if (!plan?.trim()) return "";
+
+  const lines = plan.split("\n");
+  const parts: string[] = [];
+
+  // Extract Status block (## Status until next ##)
+  let inStatus = false;
+  for (const line of lines) {
+    if (/^## Status\b/i.test(line)) { inStatus = true; parts.push(line); continue; }
+    if (inStatus && /^## /.test(line)) { inStatus = false; break; }
+    if (inStatus) parts.push(line);
+  }
+
+  // Find the phase containing this task (match by task title substring)
+  const normTitle = taskTitle.toLowerCase().trim();
+  let phaseStart = -1;
+  let phaseEnd = lines.length;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^### Phase \d/i.test(lines[i])) {
+      if (phaseStart >= 0 && phaseEnd === lines.length) phaseEnd = i;
+      // Check if this phase contains our task
+      for (let j = i + 1; j < lines.length && !/^### Phase \d/i.test(lines[j]); j++) {
+        if (lines[j].toLowerCase().includes(normTitle)) {
+          phaseStart = i;
+          phaseEnd = lines.length;
+          break;
+        }
+      }
+    }
+  }
+  // Find end of matched phase
+  if (phaseStart >= 0) {
+    for (let i = phaseStart + 1; i < lines.length; i++) {
+      if (/^### Phase \d/i.test(lines[i]) || /^## /.test(lines[i])) { phaseEnd = i; break; }
+    }
+    parts.push("", ...lines.slice(phaseStart, phaseEnd));
+  }
+
+  if (parts.length === 0) return "";
+  const excerpt = parts.join("\n").trim();
+  // Cap at 800 chars to keep worker context lean
+  const capped = excerpt.length > 800 ? excerpt.slice(0, 800) + "\n..." : excerpt;
+  return `\n\n## Plan Context\n\n${capped}`;
+}
+
 function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs: WorkspaceRef[]): string {
   const indexes = task.workspaceIndexes?.length ? task.workspaceIndexes : [0];
   const workspaceLines = indexes
@@ -372,6 +419,8 @@ function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs: WorkspaceRe
     ? buildSandboxConstraints(job.team.config.sandbox, workspaceRefs)
     : "";
 
+  const planContext = extractPlanContext(job.plan, task.title);
+
   return [
     "## Task Assignment",
     "",
@@ -386,6 +435,8 @@ function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs: WorkspaceRe
     "",
     ...(sandboxBlock ? [sandboxBlock, ""] : []),
     "TASK COMPLETION OBLIGATION: You MUST call `task_complete(taskId, jobId, result)` when finished, or `task_fail(taskId, jobId, reason)` if blocked.",
+    "PLAN UPDATE OBLIGATION: After completing or failing, update the living plan. Read the `plan-update` skill, then call `job_plan_get` and `job_plan_save`.",
+    ...(planContext ? [planContext] : []),
   ].join("\n");
 }
 
@@ -873,6 +924,11 @@ const teamOrchestration = {
     api.registerGatewayMethod("job.ping", async ({ respond }: any) => {
       const jobs = await listJobs();
       respond(true, { ok: true, jobCount: jobs.length });
+    });
+
+    api.registerGatewayMethod("agents.profiles", async ({ respond }: any) => {
+      const { getAllAgentProfiles } = await import("./src/agent-registry.js");
+      respond(true, { profiles: getAllAgentProfiles() });
     });
 
     api.registerGatewayMethod("orchestration.events.since", async ({ params, respond }: any) => {

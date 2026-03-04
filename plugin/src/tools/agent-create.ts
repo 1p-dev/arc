@@ -6,6 +6,7 @@ import { bootstrapAgentWorkspace } from "../agent-workspace-bootstrap.js";
 import { avatarAssetsDir } from "../agent-provision.js";
 import { ensureNamedWorkspaceForLocalPath } from "./workspace-manager.js";
 import { getDb } from "../db.js";
+import { registerAgent } from "../agent-registry.js";
 
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
@@ -78,11 +79,14 @@ export function createAgentCreateTool() {
       "Provision a new OpenClaw agent with its own workspace, bootstrap files, and Engram memory. Use for creating specialist agents or other autonomous agents.",
     parameters: AgentCreateInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { agentId, name, domain, description, skills } = params as {
+      const { agentId, name, domain, description, capabilities, strengths, antiPatterns, skills } = params as {
         agentId: string;
         name: string;
         domain: string;
         description?: string;
+        capabilities?: string[];
+        strengths?: string;
+        antiPatterns?: string[];
         skills?: string[];
       };
 
@@ -148,7 +152,17 @@ export function createAgentCreateTool() {
 
       await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");
 
-      // --- b) Bootstrap workspace with all files + Engram ---
+      // --- b) Register in the capability registry ---
+      registerAgent({
+        agentId: normalised,
+        name,
+        domain,
+        capabilities: capabilities ?? [`${domain}-specialist`],
+        strengths: strengths ?? description ?? `Specialist in ${domain} tasks.`,
+        antiPatterns: antiPatterns ?? [],
+      });
+
+      // --- c) Bootstrap workspace with all files + Engram ---
       const result = await bootstrapAgentWorkspace({
         workspace,
         agentDir: agDir,
@@ -157,11 +171,11 @@ export function createAgentCreateTool() {
         description,
       });
 
-      // --- c) Copy avatar into workspace ---
+      // --- d) Copy avatar into workspace ---
       const avatarCopied = await copyAvatarToWorkspace(workspace, domain);
       if (avatarCopied) result.filesWritten.push(AVATAR_FILENAME);
 
-      // --- d) Register as named workspaces (agent working dir + config dir) ---
+      // --- e) Register as named workspaces (agent working dir + config dir) ---
       try {
         const db = getDb();
         const now = new Date().toISOString();

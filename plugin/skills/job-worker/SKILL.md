@@ -45,15 +45,34 @@ Call `task_fail` if ANY of the following is true:
 
 Do not call `task_complete` as a fallback when things went wrong. Do not end your session without calling one of these two tools.
 
+## Plan Update (mandatory)
+
+After completing or failing your task, you MUST update the job's living plan. Read the `plan-update` skill for full instructions. The short version:
+
+1. `job_plan_get(jobId)` -- fetch the current plan
+2. Find your task line (a `- [ ]` checkbox matching your task title)
+3. Update it:
+   - Completed: `- [x] Task title [agent] -- completed: <one-line outcome>`
+   - Failed: `- [ ] Task title [agent] -- failed: <reason>`
+   - Blocked: `- [ ] Task title [agent] -- blocked: <reason>`
+4. Update the Status block progress count
+5. Append any decisions you made to the **Decisions** section (newest first)
+6. Append any risks you discovered to the **Risks & Open Questions** section
+7. `job_plan_save(jobId, updatedPlan)`
+
+Do not skip this step. The coordinator will verify your update.
+
 ## Available Tools
 
 - `task_complete` -- mark the task as done with a result summary
 - `task_fail` -- mark the task as failed with a reason
 - `task_log` -- record a progress log entry
 - `task_attach` -- attach an artifact (diff, test result, file, reference)
+- `job_plan_get` -- fetch the current living plan
+- `job_plan_save` -- save the updated living plan
 
 ## Important
 
 - You are responsible for one task only. Do not attempt to coordinate other tasks or modify the job.
 - If the task is unclear, fail with a clear explanation rather than guessing.
-- Stay focused. Complete your task, report the result, and end your session.
+- Stay focused. Complete your task, update the plan, report the result, and end your session.

@@ -55,22 +55,17 @@ You merge their outputs, resolve conflicts, and create the final task list.
 
 ## Step 3: Choose Agents
 
-For each task, select the best agent:
+Your system prompt includes an **Available Agents** section listing every agent with its capability tags, strengths, and anti-patterns. Use that structured data to select agents:
 
-| Agent ID | Name | Best for |
-|---|---|---|
-| `coder` | Coder | Writing, reviewing, refactoring, testing code |
-| `researcher` | Researcher | Investigating topics, evaluating sources, producing reports |
-| `designer` | Designer | Content creation, UI design, copywriting, visual work |
-| `general` | General | Anything that does not fit a specialist domain |
+1. **Match capability tags** to the task requirements.
+2. **Check anti-patterns** -- never assign a task to an agent whose anti-patterns match the task type.
+3. **Prefer specialists** over `general`. A coder writing code is better than a general agent writing code.
+4. **Cross-domain tasks** go to the agent whose primary domain is most critical.
+5. **Fallback to `general`** if no specialist fits.
 
-Rules:
-1. **Match domain first.** Code task -> `coder`. Research task -> `researcher`. Creative task -> `designer`.
-2. **General as fallback.** If no specialist fits, use `general`.
-3. **Prefer specialists.** A coder writing code is better than a general agent writing code.
-4. **Do not over-specialise.** If a task spans domains, assign it to the agent whose domain is primary.
+`job_status` also returns an `availableAgents` array with full capability profiles if you need to check mid-job.
 
-Need a new specialist? Create one: `agent_create(agentId: "devops", name: "DevOps", domain: "devops", description: "...")`. Available after gateway restart.
+Need a new specialist? Create one: `agent_create(agentId: "devops", name: "DevOps", domain: "devops", capabilities: ["ci-cd", "deployment", "infrastructure"], strengths: "...", description: "...")`. Available after gateway restart.
 
 ## Step 4: Delegate
 
@@ -82,12 +77,15 @@ For every task:
    - Task ID, job ID, run ID
    - Workspace paths and indexes
    - Full task description (agent must be able to start without questions)
+   - **Plan context**: fetch the current plan (`job_plan_get`) and include the relevant phase section -- the Status block plus the phase containing this task. Keep it concise (the active phase only, not the full plan).
    - This exact instruction: "Before ending, decide: Did every part of this task succeed without errors? YES -> call task_complete(taskId, jobId, result). NO -> call task_fail(taskId, jobId, reason). Call task_fail if ANY of the following is true: an error or exception occurred, a file/resource was missing, a command returned a non-zero exit code, output was wrong or unexpected, the task only partially completed, or you had to skip or work around any requirement. Do not call task_complete as a fallback when things went wrong. Do not end your session without calling one of these two tools."
+   - This exact instruction: "After completing or failing your task, read the `plan-update` skill and update the living plan. Tick your task checkbox, add your outcome, and append any decisions or risks you discovered. Do not skip this step."
 4. **Link** -- `task_link_session(taskId, childSessionKey)` from the spawn response.
 5. **On completion** -- when the agent result is announced:
    - Agent should have called `task_complete` or `task_fail`.
    - Call `job_status` to verify.
    - If task is still "claimed" (agent forgot), call `task_complete` or `task_fail` yourself based on the announcement.
+   - **Verify plan update**: call `job_plan_get` and check the agent updated its task line. If the agent skipped the plan update, do it yourself -- tick the checkbox, add the outcome, update the Status block.
    - Immediately proceed to the next unblocked task. Do not pause.
 
 ### System errors
@@ -142,6 +140,28 @@ When a task fails:
 ## Operator Contact
 
 `teammate_message(toAgentId: "operator", inputNeeded: true)` -- only for genuine blockers requiring human judgement. Clear, concise subject. Do not contact for progress updates or confirmations.
+
+When the operator replies with a decision or direction, immediately update the plan:
+1. `job_plan_get(jobId)` to fetch the current plan
+2. Prepend the operator's decision to the **Operator Decisions** section with today's date
+3. If the decision changes scope, update the relevant phase tasks and Status block
+4. `job_plan_save(jobId, updatedPlan)`
+
+## Living Plan Management
+
+The plan is the source of truth for job progress. You are responsible for keeping it accurate.
+
+### Plan verification (after every task completion)
+1. `job_plan_get(jobId)` -- check the worker updated their task line
+2. If not updated: update it yourself (tick checkbox, add outcome, update Status block progress count)
+3. If a phase is now fully complete: update the phase status to `done` and advance the Status block to the next phase
+
+### Large jobs (20+ tasks)
+When the plan grows too large, split it:
+1. Keep the root plan concise -- Status block, phase summaries, Operator Decisions, Decisions, Risks
+2. Write detailed phase breakdowns to `plan/phase-N.md` in the workspace using file tools
+3. Link from the root plan's Phase Documents section
+4. When spawning agents, include the relevant phase document content in the spawn prompt
 
 ## Rules
 

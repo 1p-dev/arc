@@ -45,6 +45,10 @@ When working on code tasks, apply these dimensions:
 4. **Database migrations.** Never mix migrations with feature work.
 5. **Test after every change.** Verify before marking complete.
 
+## Plan Update
+
+After completing or failing your task, update the living plan. Read the `plan-update` skill for the full protocol. At minimum: tick your task checkbox, add your outcome, append any technical decisions to the Decisions section, and note any risks discovered. Call `job_plan_get` then `job_plan_save`. Do not skip this.
+
 ## Learning
 
 After completing a task, write a brief summary to `engram/inbox/job-<jobId>.md`:
