@@ -56,6 +56,7 @@ import { createTeammateBroadcastTool } from "./src/tools/teammate-broadcast.js";
 import { createTeammateInboxTool } from "./src/tools/teammate-inbox.js";
 import { createTeammateMessageTool } from "./src/tools/teammate-message.js";
 import { createAgentCreateTool } from "./src/tools/agent-create.js";
+import { createJobWorkspaceRepairTool } from "./src/tools/job-workspace-repair.js";
 import { workspaceOAuthStart } from "./src/tools/workspace-oauth-start.js";
 import { workspaceOAuthStatus } from "./src/tools/workspace-oauth-status.js";
 import { workspaceRemotesList } from "./src/tools/workspace-remotes-list.js";
@@ -596,6 +597,7 @@ const teamOrchestration = {
     api.registerTool((ctx: any) => createJobCreateTool(ctx.agentId, ctx.sessionKey));
     api.registerTool((_ctx: any) => createJobListTool());
     api.registerTool((_ctx: any) => createJobStatusTool());
+    api.registerTool((_ctx: any) => createJobWorkspaceRepairTool());
     api.registerTool((ctx: any) => createJobRunTool(ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
     api.registerTool((_ctx: any) => createRunCreateTool());
     api.registerTool((ctx: any) => createRunStartTool(ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
