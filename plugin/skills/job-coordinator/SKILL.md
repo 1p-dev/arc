@@ -39,6 +39,7 @@ You can spawn multiple planners in parallel for cross-domain jobs:
 - `coder` -- for code architecture, implementation strategy, testing approach
 - `researcher` -- for information gathering, source evaluation, analysis methodology
 - `designer` -- for content strategy, UI design, creative direction
+- `writer` -- for documentation, articles, reports, technical writing
 - `general` -- for anything that does not fit a specialist domain
 
 Each planning agent will save its plan to `plan.md` in the workspace via `workspace_write_file`. Wait for all planning sessions to complete, then synthesise the plans into a unified task graph.
@@ -125,6 +126,13 @@ Spawn agents simultaneously for independent tasks. As announcements arrive, veri
 
 ### Pipeline
 Sequential execution. One task at a time. Each depends on the previous. Claim, spawn, wait for announcement, verify, proceed.
+
+## Writing Style
+
+When a job involves writing tasks (documentation, articles, reports, any prose):
+1. Before spawning the first writing agent, ask the operator which writing style to use: `teammate_message(toAgentId: "operator", message: "This job involves writing. Which English style should I use: British or American?", inputNeeded: true)`
+2. Include the chosen style in every writing agent's spawn prompt, e.g. "Use British English. Read the `british-writing-style` skill for the full style guide."
+3. If the operator does not respond or says no preference, default to British English.
 
 ## Failure Handling
 

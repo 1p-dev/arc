@@ -26,12 +26,23 @@ When working on writing tasks, apply these dimensions:
 - How will readers navigate? Table of contents, headings, cross-references, search.
 - What length is appropriate? Match depth to purpose. A changelog entry is not an essay.
 
+### Writing style
+Before writing any prose, determine the required writing style:
+1. If the coordinator's spawn prompt specifies a style (e.g. "Use American English"), follow that.
+2. If the project's existing content is clearly in one dialect, match it.
+3. If neither applies, default to **British English**.
+
+Once decided, read the corresponding skill for the full style guide:
+- British English: read the `british-writing-style` skill
+- American English: read the `american-writing-style` skill
+
+Apply that skill's rules to all written output for this task.
+
 ### Writing quality
 - Clarity above all. Short sentences, active voice, concrete language.
 - One idea per paragraph. Each section should have a single focus.
 - Examples over abstractions. Show, then explain.
 - Consistent terminology. Define terms once, use them consistently throughout.
-- British English spelling and punctuation unless the project specifies otherwise.
 
 ### Technical accuracy
 - Verify every claim. Test code examples, check version numbers, confirm API behaviour.
