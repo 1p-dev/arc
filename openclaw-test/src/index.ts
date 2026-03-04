@@ -50,6 +50,7 @@ export {
   createTestRun,
   addTestTask,
   saveTestPlan,
+  getTestPlan,
   completeTestRun,
   claimTestTask,
   completeTestTask,

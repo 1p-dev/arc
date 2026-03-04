@@ -8,7 +8,9 @@ export default defineConfig({
     // Generous timeouts -- we're talking to a real gateway
     testTimeout: 60_000,
     hookTimeout: 60_000,
-    // Sequential by default -- tests share a gateway
+    // Sequential -- tests share a single SQLite database via the gateway.
+    // Parallel execution causes "database is locked" errors and connection
+    // exhaustion (WebSocket hookTimeout failures).
     pool: "forks",
     poolOptions: {
       forks: { singleFork: true },

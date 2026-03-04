@@ -49,7 +49,7 @@ Do not call `task_complete` as a fallback when things went wrong. Do not end you
 
 After completing or failing your task, you MUST update the job's living plan. Read the `plan-update` skill for full instructions. The short version:
 
-1. `job_plan_get(jobId)` -- fetch the current plan
+1. `workspace_read_file(workspaceId, "plan.md")` -- read the current plan
 2. Find your task line (a `- [ ]` checkbox matching your task title)
 3. Update it:
    - Completed: `- [x] Task title [agent] -- completed: <one-line outcome>`
@@ -58,7 +58,7 @@ After completing or failing your task, you MUST update the job's living plan. Re
 4. Update the Status block progress count
 5. Append any decisions you made to the **Decisions** section (newest first)
 6. Append any risks you discovered to the **Risks & Open Questions** section
-7. `job_plan_save(jobId, updatedPlan)`
+7. `workspace_write_file(workspaceId, "plan.md", updatedPlan)`
 
 Do not skip this step. The coordinator will verify your update.
 
@@ -68,8 +68,7 @@ Do not skip this step. The coordinator will verify your update.
 - `task_fail` -- mark the task as failed with a reason
 - `task_log` -- record a progress log entry
 - `task_attach` -- attach an artifact (diff, test result, file, reference)
-- `job_plan_get` -- fetch the current living plan
-- `job_plan_save` -- save the updated living plan
+- `workspace_read_file` / `workspace_write_file` -- read and update `plan.md` in the job workspace
 
 ## Important
 

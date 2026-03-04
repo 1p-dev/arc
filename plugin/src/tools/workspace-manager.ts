@@ -132,11 +132,17 @@ export async function ensureAgentWorkspaces(
           name: agent.name,
           description: `Workspace for the ${agent.name} agent`,
         });
-        const now = toIsoNow();
-        db.prepare("UPDATE workspaces SET agentId = ?, kind = 'agent', updatedAt = ? WHERE id = ?").run(
-          agent.id, now, ws.id,
-        );
-        registered++;
+        // Don't stamp the default workspace with an agentId -- it would
+        // override its protectedPaths (should be ["jobs"], not agent files).
+        if (ws.isDefault) {
+          skipped++;
+        } else {
+          const now = toIsoNow();
+          db.prepare("UPDATE workspaces SET agentId = ?, kind = 'agent', updatedAt = ? WHERE id = ?").run(
+            agent.id, now, ws.id,
+          );
+          registered++;
+        }
       }
     }
 

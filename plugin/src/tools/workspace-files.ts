@@ -18,6 +18,7 @@ import {
   WorkspaceShowInput,
   WorkspaceWriteFileInput,
 } from "../tool-schemas.js";
+import { updatePlanTimestampForWorkspace } from "../registry.js";
 
 // ---------------------------------------------------------------------------
 // Shared helper
@@ -229,6 +230,12 @@ export function createWorkspaceWriteFileTool() {
         const ref = await resolveRef(workspaceId);
         const contentBase64 = Buffer.from(content, "utf-8").toString("base64");
         const result = await writeWorkspaceFileFromBase64(ref, path, contentBase64, true);
+
+        // Update planUpdatedAt when plan.md is written
+        if (path === "plan.md") {
+          updatePlanTimestampForWorkspace(workspaceId).catch(() => {});
+        }
+
         return ok({
           path: result.path,
           size: result.size,

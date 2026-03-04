@@ -233,7 +233,7 @@ function buildCoordinatorToolsMd(): string {
 ## Job management
 - \`job_status\` -- check overall progress (call after every state change)
 - \`run_complete\` -- close the current run with a summary
-- \`job_plan_save\` / \`job_plan_get\` -- manage the living plan
+- \`workspace_read_file\` / \`workspace_write_file\` -- manage \`plan.md\` in the job workspace
 
 ## Communication
 - \`teammate_message\` -- send to a specific agent or operator

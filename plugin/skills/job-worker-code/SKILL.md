@@ -47,7 +47,7 @@ When working on code tasks, apply these dimensions:
 
 ## Plan Update
 
-After completing or failing your task, update the living plan. Read the `plan-update` skill for the full protocol. At minimum: tick your task checkbox, add your outcome, append any technical decisions to the Decisions section, and note any risks discovered. Call `job_plan_get` then `job_plan_save`. Do not skip this.
+After completing or failing your task, update the living plan. Read the `plan-update` skill for the full protocol. At minimum: tick your task checkbox, add your outcome, append any technical decisions to the Decisions section, and note any risks discovered. Use `workspace_read_file` and `workspace_write_file` on `plan.md` in the job workspace. Do not skip this.
 
 ## Learning
 

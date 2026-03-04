@@ -1,7 +1,19 @@
+import * as fs from "fs/promises";
+import * as path from "path";
 import { RunStartInput } from "../tool-schemas.js";
 import { getJob, listRuns, saveJob, saveRuns } from "../registry.js";
 import { buildJobSystemPrompt } from "../job-prompt.js";
-import type { Run } from "../types.js";
+import type { Job, Run } from "../types.js";
+
+async function readPlanFromWorkspace(job: Job): Promise<string | null> {
+  const ws = job.workspaces?.find((w) => w.provider === "local" && w.uri?.trim());
+  if (!ws) return null;
+  try {
+    return await fs.readFile(path.join(ws.uri, "plan.md"), "utf-8");
+  } catch {
+    return null;
+  }
+}
 
 const MIN_SPAWN_DEPTH = 2;
 
@@ -102,7 +114,8 @@ export function createRunStartTool(maxSpawnDepth?: number) {
         await saveJob(job);
       }
 
-      const prompt = buildJobSystemPrompt(job, run, strategy);
+      const planText = await readPlanFromWorkspace(job);
+      const prompt = buildJobSystemPrompt(job, run, strategy, planText);
       return {
         content: [{
           type: "text",

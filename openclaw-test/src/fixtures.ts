@@ -29,7 +29,10 @@ export async function createTestJob(
     ...overrides,
   };
 
-  const result = await client.invokeTool<{ id: string; title: string }>("job_create", input);
+  const result = await client.invokeTool<{ id: string; title: string; error?: string; message?: string }>("job_create", input);
+  if (result.error || !result.id) {
+    throw new Error(`job_create failed: ${JSON.stringify(result)}`);
+  }
   return result;
 }
 
@@ -69,13 +72,48 @@ export async function addTestTask(
   return result;
 }
 
-/** Save a plan to a job. */
+/** Save a plan to the job's workspace as plan.md. */
 export async function saveTestPlan(
   client: GatewayTestClient,
   jobId: string,
   plan = "# Test Plan\n\n1. Step one\n2. Step two",
 ): Promise<void> {
-  await client.invokeTool("job_plan_save", { jobId, plan });
+  const workspaceId = await getJobWorkspaceId(client, jobId);
+  await client.invokeTool("workspace_write_file", {
+    workspaceId,
+    path: "plan.md",
+    content: plan,
+  });
+}
+
+/** Read plan.md from the job's workspace. Returns null if not found. */
+export async function getTestPlan(
+  client: GatewayTestClient,
+  jobId: string,
+): Promise<{ plan: string | null; planUpdatedAt?: string }> {
+  const workspaceId = await getJobWorkspaceId(client, jobId);
+  try {
+    const result = await client.invokeTool<{
+      content: string;
+      encoding: string;
+    }>("workspace_read_file", { workspaceId, path: "plan.md" });
+    return { plan: result.content };
+  } catch {
+    return { plan: null };
+  }
+}
+
+/** Get the primary workspace ID for a job. */
+async function getJobWorkspaceId(
+  client: GatewayTestClient,
+  jobId: string,
+): Promise<string> {
+  const result = await client.invokeTool<{
+    job: { workspaces: Array<{ workspaceId?: string }> };
+  }>("job_status", { jobId });
+  const wsId = result.job?.workspaces?.[0]?.workspaceId;
+  if (!wsId) throw new Error(`Job ${jobId} has no workspace`);
+  return wsId;
 }
 
 /** Complete a run. */

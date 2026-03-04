@@ -1,6 +1,6 @@
 ---
 name: plan-update
-description: "Update the job's living plan document -- tick tasks, record decisions, log operator input, update phase status. Used by all agents after completing work."
+description: "Update the job's living plan document (plan.md) in the workspace -- tick tasks, record decisions, log operator input, update phase status. Used by all agents after completing work."
 metadata:
   {"openclaw": {"emoji": "📝", "always": true}}
 disable-model-invocation: true
@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 # Plan Update Protocol
 
-Every agent working on a job MUST update the living plan after completing significant work. This skill describes how to make surgical updates without rewriting the entire plan.
+Every agent working on a job MUST update the living plan (`plan.md` in the job workspace) after completing significant work. This skill describes how to make surgical updates without rewriting the entire plan.
 
 ## When to Update
 
@@ -21,9 +21,11 @@ Every agent working on a job MUST update the living plan after completing signif
 
 ## How to Update
 
-1. **Fetch** the current plan: `job_plan_get(jobId)`
+1. **Read** the current plan: `workspace_read_file(workspaceId, "plan.md")`
 2. **Patch** only the relevant sections (see Update Types below)
-3. **Save** the updated plan: `job_plan_save(jobId, updatedPlan)`
+3. **Write** the updated plan: `workspace_write_file(workspaceId, "plan.md", updatedPlan)`
+
+The workspace ID is available via `workspace_list`. Use the job's primary workspace (first one listed).
 
 Rules:
 - Do NOT rewrite the entire plan. Only modify the lines relevant to your update.
@@ -113,7 +115,7 @@ If all tasks in a phase are complete, mark it `done`. If any task is active, mar
 
 ## Plan Template Reference
 
-New plans should follow this structure. The planner creates the initial version; all agents maintain it.
+New plans should follow this structure. The coordinator creates the initial version; all agents maintain it.
 
 ```markdown
 # Plan: <Job Title>
@@ -155,13 +157,8 @@ Output: <expected deliverable>
 ## Risks & Open Questions
 
 ## Phase Documents
-<!-- For large jobs only. Coordinator links to workspace files. -->
+<!-- For large jobs only. Coordinator links to workspace files plan/phase-N.md. -->
 ```
-
-## Available Tools
-
-- `job_plan_get` -- retrieve the current plan and run summary
-- `job_plan_save` -- save the updated plan
 
 ## Important
 

@@ -81,7 +81,7 @@ export function createRunCompleteTool() {
           unblockedDescriptions.length > 0
             ? `Unblocked runs:\n- ${unblockedDescriptions.join("\n- ")}`
             : "No downstream runs were unblocked.",
-          "Use job_plan_get to review the current plan state and run_start for the next phase.",
+          "Use workspace_read_file to review plan.md and run_start for the next phase.",
         ].join("\n\n");
 
         messages.push({

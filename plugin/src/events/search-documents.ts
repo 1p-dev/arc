@@ -203,7 +203,6 @@ function buildJobBody(job: Job, runs: Run[]): string {
   const sections = [
     job.shortDescription,
     job.description,
-    job.plan,
     job.workspaces.length > 0
       ? `Workspaces:\n${job.workspaces
           .map((workspace) => [
@@ -255,7 +254,7 @@ function buildTaskBody(params: {
 }
 
 function buildJobContext(job: Job): string | undefined {
-  const parts = [job.title, job.shortDescription, job.description, job.plan].filter(Boolean);
+  const parts = [job.title, job.shortDescription, job.description].filter(Boolean);
   return parts.length > 0 ? `Job Context:\n${parts.join("\n")}` : undefined;
 }
 

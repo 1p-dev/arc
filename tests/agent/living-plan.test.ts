@@ -82,25 +82,48 @@ async function pollDb(
   return [];
 }
 
-/** Poll until the plan field contains a specific substring. */
+/** Get the workspace path for a job (reads from DB). */
+async function getJobWorkspacePath(jobId: string): Promise<string | null> {
+  const rows = await ctx.ssh.queryDb(
+    `SELECT workspaces FROM jobs WHERE id = '${jobId}'`,
+  );
+  if (rows.length === 0) return null;
+  const workspaces = JSON.parse((rows[0] as { workspaces: string }).workspaces || "[]");
+  return workspaces[0]?.uri ?? null;
+}
+
+/** Poll until plan.md in the workspace contains a specific substring. */
 async function pollPlanContains(
   jobId: string,
   substring: string,
   timeoutMs = 180_000,
   intervalMs = 5_000,
 ): Promise<string | null> {
+  const wsPath = await getJobWorkspacePath(jobId);
+  if (!wsPath) return null;
+
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const rows = await ctx.ssh.queryDb(
-      `SELECT plan FROM jobs WHERE id = '${jobId}'`,
-    );
-    if (rows.length > 0) {
-      const plan = (rows[0] as { plan: string | null }).plan;
+    try {
+      const plan = await ctx.ssh.exec(`cat "${wsPath}/plan.md" 2>/dev/null`);
       if (plan && plan.includes(substring)) return plan;
+    } catch {
+      // File may not exist yet
     }
     await new Promise((r) => setTimeout(r, intervalMs));
   }
   return null;
+}
+
+/** Read plan.md from the workspace via SSH. */
+async function readPlanFile(jobId: string): Promise<string | null> {
+  const wsPath = await getJobWorkspacePath(jobId);
+  if (!wsPath) return null;
+  try {
+    return await ctx.ssh.exec(`cat "${wsPath}/plan.md" 2>/dev/null`);
+  } catch {
+    return null;
+  }
 }
 
 type JobRunResult = {
@@ -128,15 +151,12 @@ async function startCoordinatorWithPlan(opts: {
   }
   jobIds.push(job.id);
 
-  // Save the initial plan
+  // Save the initial plan to workspace
   await saveTestPlan(ctx.client, job.id, opts.plan);
 
   // Verify plan was saved
-  const planCheck = await ctx.client.invokeTool<{ plan: string }>(
-    "job_plan_get",
-    { jobId: job.id },
-  );
-  expect(planCheck.plan).toBe(opts.plan);
+  const planContent = await readPlanFile(job.id);
+  expect(planContent).toBe(opts.plan);
 
   const runResult = await ctx.client.invokeTool<JobRunResult>("job_run", {
     jobId: job.id,
@@ -234,7 +254,7 @@ Output: A haiku
 
 ## Risks & Open Questions`;
 
-    const { trace, jobId } = await startCoordinatorWithPlan({
+    const { jobId } = await startCoordinatorWithPlan({
       title: "Plan Update Worker Test",
       description: "Write a haiku about rain. Single simple task.",
       task: "Write a haiku about rain.",
@@ -279,14 +299,10 @@ Output: A haiku
         console.warn(
           "[living-plan] WARNING: Plan was not updated after task completion. " +
             "This is expected on the first run -- agents need to discover the " +
-            "plan-update skill. Check the DB plan manually.",
+            "plan-update skill. Check the workspace plan.md manually.",
         );
-        // Soft assertion: at minimum, the plan should still exist
-        const rows = await ctx.ssh.queryDb(
-          `SELECT plan FROM jobs WHERE id = '${jobId}'`,
-        );
-        expect(rows.length).toBe(1);
-        const currentPlan = (rows[0] as { plan: string | null }).plan;
+        // Soft assertion: at minimum, the plan file should still exist
+        const currentPlan = await readPlanFile(jobId);
         expect(currentPlan, "Plan should still exist").toBeTruthy();
       }
     } else {
@@ -296,16 +312,13 @@ Output: A haiku
     }
 
     // Verify the plan still has the structural sections
-    const finalRows = await ctx.ssh.queryDb(
-      `SELECT plan FROM jobs WHERE id = '${jobId}'`,
-    );
-    const finalPlan = (finalRows[0] as { plan: string }).plan;
+    const finalPlan = await readPlanFile(jobId);
     expect(finalPlan).toContain("## Status");
     expect(finalPlan).toContain("## Phases");
     expect(finalPlan).toContain("## Operator Decisions");
   }, 420_000);
 
-  it("coordinator calls job_plan_get or job_plan_save during coordination", async () => {
+  it("coordinator or workers use workspace_write_file for plan updates", async () => {
     const plan = `# Plan: Limerick Job
 
 ## Objective
@@ -340,44 +353,38 @@ Output: A limerick
       timeout: 300_000,
     });
 
-    // Check if the coordinator or its children called plan tools
+    // Check if the coordinator or its children called workspace file tools
     const allTraces = [trace, ...trace.children];
-    const planGetCalled = allTraces.some((t) =>
-      t.toolCalls.includes("job_plan_get"),
+    const wsWriteCalled = allTraces.some((t) =>
+      t.toolCalls.includes("workspace_write_file"),
     );
-    const planSaveCalled = allTraces.some((t) =>
-      t.toolCalls.includes("job_plan_save"),
+    const wsReadCalled = allTraces.some((t) =>
+      t.toolCalls.includes("workspace_read_file"),
     );
 
-    // The coordinator should have used plan tools for verification
-    // Or the worker should have called them for the update
-    const anyPlanAccess = planGetCalled || planSaveCalled;
+    // The coordinator or workers should have used workspace tools for the plan
+    const anyPlanAccess = wsWriteCalled || wsReadCalled;
 
     if (!anyPlanAccess) {
       console.warn(
         "[living-plan] WARNING: Neither coordinator nor workers called " +
-          "job_plan_get or job_plan_save. This may be because agents haven't " +
-          "fully adopted the plan-update skill yet.",
+          "workspace_read_file or workspace_write_file for plan updates.",
       );
     }
 
-    // The plan should have been updated in the DB if the skill was followed
-    const rows = await ctx.ssh.queryDb(
-      `SELECT plan, planUpdatedAt FROM jobs WHERE id = '${jobId}'`,
-    );
-    expect(rows.length).toBe(1);
-    const dbPlan = rows[0] as { plan: string; planUpdatedAt: string };
-    expect(dbPlan.plan, "Plan should still exist in DB").toBeTruthy();
+    // The plan file should still exist in the workspace
+    const finalPlan = await readPlanFile(jobId);
+    expect(finalPlan, "Plan should still exist in workspace").toBeTruthy();
 
     // Log what we found for diagnostic purposes
-    console.log(`[living-plan] job_plan_get called: ${planGetCalled}`);
-    console.log(`[living-plan] job_plan_save called: ${planSaveCalled}`);
-    console.log(`[living-plan] Plan length: ${dbPlan.plan?.length ?? 0}`);
+    console.log(`[living-plan] workspace_read_file called: ${wsReadCalled}`);
+    console.log(`[living-plan] workspace_write_file called: ${wsWriteCalled}`);
+    console.log(`[living-plan] Plan length: ${finalPlan?.length ?? 0}`);
   }, 420_000);
 
   it("plan is created from scratch by coordinator/planner for a multi-step job", async () => {
-    // No pre-seeded plan. The coordinator should create one via the planner
-    // or directly via job_plan_save as part of its planning step.
+    // No pre-seeded plan. The coordinator should create one via workspace_write_file
+    // as part of its planning step.
     const uniqueTitle = `Plan From Scratch ${Date.now()}`;
     const job = await createTestJob(ctx.client, {
       title: uniqueTitle,
@@ -395,18 +402,15 @@ Output: A limerick
     jobIds.push(job.id);
 
     // Verify no plan exists yet
-    const beforePlan = await ctx.client.invokeTool<{ plan: string | null }>(
-      "job_plan_get",
-      { jobId: job.id },
-    );
-    expect(beforePlan.plan, "Plan should be null before the job runs").toBeNull();
+    const beforePlan = await readPlanFile(job.id);
+    expect(beforePlan, "Plan should not exist before the job runs").toBeFalsy();
 
     // Start the coordinator
     const runResult = await ctx.client.invokeTool<JobRunResult>("job_run", {
       jobId: job.id,
       task:
         "Plan and build a small web page with header, hero, and footer sections. " +
-        "Create a plan first using job_plan_save, then delegate tasks to workers.",
+        "Create a plan first using workspace_write_file to write plan.md, then delegate tasks to workers.",
     });
 
     const coordSessionKey = runResult.coordinationSessionKey;
@@ -420,13 +424,13 @@ Output: A limerick
 
     const trace = await waitOrPartial(360_000);
 
-    // Check if coordinator or its children called job_plan_save
+    // Check if coordinator or its children called workspace_write_file
     const allTraces = [trace, ...trace.children];
-    const planSaveCalled = allTraces.some((t) =>
-      t.toolCalls.includes("job_plan_save"),
+    const wsWriteCalled = allTraces.some((t) =>
+      t.toolCalls.includes("workspace_write_file"),
     );
 
-    // Poll the DB for a plan to appear
+    // Poll the workspace for plan.md to appear
     const planCreated = await pollPlanContains(
       job.id,
       "##",  // Any markdown heading means a plan was written
@@ -456,7 +460,7 @@ Output: A limerick
       // Plan wasn't created -- log diagnostic info
       console.warn(
         "[living-plan] WARNING: No plan was created from scratch. " +
-          `job_plan_save called: ${planSaveCalled}. ` +
+          `workspace_write_file called: ${wsWriteCalled}. ` +
           "The coordinator may have skipped planning for this job.",
       );
 
@@ -469,7 +473,7 @@ Output: A limerick
 
       // Soft assertion: either a plan was created OR tasks were delegated
       expect(
-        planSaveCalled || tasks.length > 0,
+        wsWriteCalled || tasks.length > 0,
         "Coordinator should have either created a plan or delegated tasks",
       ).toBe(true);
     }
