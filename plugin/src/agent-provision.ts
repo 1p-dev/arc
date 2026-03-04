@@ -82,8 +82,8 @@ const CORE_AGENTS: AgentDef[] = [
     name: "Designer",
     domain: "creative",
     description:
-      "Creative and design agent. Produces content, designs interfaces, writes copy, and handles any task requiring creative judgement and aesthetic sensibility.",
-    skills: ["job-worker", "job-worker-creative", "job-planner"],
+      "Frontend design and aesthetics agent. Builds distinctive, production-grade interfaces with function first and exceptional visual quality. Handles UI components, pages, layouts, and any task requiring design judgement -- always functional before beautiful.",
+    skills: ["job-worker", "job-worker-creative", "frontend-design", "job-planner"],
     avatarAsset: "creative-planner.webp",
     emoji: "🎨",
     role: "worker",
