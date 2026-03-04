@@ -83,7 +83,7 @@ const CORE_AGENTS: AgentDef[] = [
     domain: "creative",
     description:
       "Frontend design and aesthetics agent. Builds distinctive, production-grade interfaces with function first and exceptional visual quality. Handles UI components, pages, layouts, and any task requiring design judgement -- always functional before beautiful.",
-    skills: ["job-worker", "job-worker-creative", "frontend-design", "job-planner"],
+    skills: ["job-worker", "job-worker-creative", "frontend-design", "laws-of-ux", "job-planner"],
     avatarAsset: "creative-planner.webp",
     emoji: "🎨",
     role: "worker",
@@ -94,7 +94,7 @@ const CORE_AGENTS: AgentDef[] = [
     domain: "fullstack",
     description:
       "Full-stack development agent. Delivers end-to-end features spanning frontend, backend, APIs, databases, and infrastructure. Thinks across layers.",
-    skills: ["job-worker", "job-worker-fullstack", "job-planner"],
+    skills: ["job-worker", "job-worker-fullstack", "frontend-design", "laws-of-ux", "job-planner"],
     avatarAsset: "full-stack-dev.webp",
     emoji: "🧑‍💻",
     role: "worker",
