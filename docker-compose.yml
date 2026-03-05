@@ -40,14 +40,14 @@ services:
       # Paths (inside container)
       OPENCLAW_STATE_DIR: /data/state
       OPENCLAW_WORKSPACE_DIR: /data/workspaces
-      HOME: /home/agency
+      HOME: /home/node
     volumes:
       # Persistent data
-      - agency-state:/data/state
-      - agency-workspaces:/data/workspaces
+      # - agency-state:/data/state
+      # - agency-workspaces:/data/workspaces
       
-      # Config (mount your openclaw.json here)
-      - ${OPENCLAW_CONFIG_PATH:-./config/openclaw.json}:/home/agency/.openclaw/openclaw.json:ro
+      # Config directory
+      - ${OPENCLAW_CONFIG_DIR:-./config}:/home/node/.openclaw:ro
     healthcheck:
       test: ["CMD", "curl", "-f", "http://127.0.0.1:18789/healthz"]
       interval: 30s
