@@ -10,7 +10,6 @@ services:
   traefik:
     image: traefik:v3.3
     container_name: traefik
-    restart: unless-stopped
     command:
       - "--api.insecure=true"
       - "--providers.docker=true"
@@ -28,7 +27,6 @@ services:
       dockerfile: Dockerfile
     image: agency-agent:latest
     container_name: agency-agent
-    restart: unless-stopped
     labels:
       - "traefik.enable=true"
       # UI routes (default) -> Gateway
@@ -59,7 +57,7 @@ services:
       Sidecar__SeedUsername: ${SIDECAR_SEED_USERNAME:-admin}
       Sidecar__SeedPassword: ${SIDECAR_SEED_PASSWORD:-admin123}
       Sidecar__GatewayToken: ${OPENCLAW_GATEWAY_TOKEN}
-      Sidecar__GatewayUrl: http://localhost:18789
+      Sidecar__GatewayUrl: ${SIDECAR_GATEWAY_URL}
       
       # Model providers
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
