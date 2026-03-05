@@ -1,4 +1,4 @@
-# Agency Agent - Docker Compose
+# Agency Agent - Docker Compose with Traefik
 # 
 # Usage:
 #   docker compose up -d
@@ -7,19 +7,57 @@
 #   docker compose build
 
 services:
+  traefik:
+    image: traefik:v3.3
+    container_name: traefik
+    command:
+      - "--api.insecure=true"
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+      - "8081:8080"  # Traefik dashboard
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
   agency-agent:
     build:
       context: .
       dockerfile: Dockerfile
     image: agency-agent:latest
     container_name: agency-agent
-    restart: unless-stopped
-    ports:
-      - "${GATEWAY_PORT:-18789}:18789"
-      - "${BRIDGE_PORT:-18790}:18790"
+    labels:
+      - "traefik.enable=true"
+      # UI routes (default) -> Gateway
+      - "traefik.http.routers.ui.rule=PathPrefix(`/`)"
+      - "traefik.http.routers.ui.entrypoints=web"
+      - "traefik.http.routers.ui.service=gateway"
+      - "traefik.http.routers.ui.priority=1"
+      # API routes -> Sidecar
+      - "traefik.http.routers.api.rule=PathPrefix(`/api`)"
+      - "traefik.http.routers.api.entrypoints=web"
+      - "traefik.http.routers.api.service=sidecar"
+      - "traefik.http.routers.api.priority=10"
+      # Health route -> Sidecar
+      - "traefik.http.routers.health.rule=Path(`/health`)"
+      - "traefik.http.routers.health.entrypoints=web"
+      - "traefik.http.routers.health.service=sidecar"
+      - "traefik.http.routers.health.priority=10"
+      # Services
+      - "traefik.http.services.gateway.loadbalancer.server.port=18789"
+      - "traefik.http.services.sidecar.loadbalancer.server.port=8080"
     environment:
       # Gateway auth
       OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN:?Gateway token required}
+      
+      # Sidecar config
+      Sidecar__JwtSecret: ${SIDECAR_JWT_SECRET:?JWT secret required}
+      Sidecar__InternalSecret: ${SIDECAR_INTERNAL_SECRET:?Internal secret required}
+      Sidecar__SeedUsername: ${SIDECAR_SEED_USERNAME:-admin}
+      Sidecar__SeedPassword: ${SIDECAR_SEED_PASSWORD:-admin123}
+      Sidecar__GatewayToken: ${OPENCLAW_GATEWAY_TOKEN}
+      Sidecar__GatewayUrl: ${SIDECAR_GATEWAY_URL}
       
       # Model providers
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
@@ -42,17 +80,12 @@ services:
       OPENCLAW_WORKSPACE_DIR: /data/workspaces
       HOME: /home/node
     volumes:
-      # Persistent data
-      # - agency-state:/data/state
-      # - agency-workspaces:/data/workspaces
-      
-      # Config directory
       - ${OPENCLAW_CONFIG_DIR:-./config}:/home/node/.openclaw:ro
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://127.0.0.1:18789/healthz"]
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8080/health"]
       interval: 30s
       timeout: 10s
-      start_period: 15s
+      start_period: 20s
       retries: 3
 
 volumes:
