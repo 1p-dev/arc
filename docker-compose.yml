@@ -7,6 +7,29 @@
 #   docker compose build
 
 services:
+  sidecar:
+    build:
+      context: ./sidecar
+      dockerfile: Dockerfile
+    image: agency-sidecar:latest
+    container_name: agency-sidecar
+    restart: unless-stopped
+    ports:
+      - "${SIDECAR_PUBLIC_PORT:-8080}:8080"
+      - "${SIDECAR_INTERNAL_PORT:-8081}:8081"
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      Sidecar__PublicPort: 8080
+      Sidecar__InternalPort: 8081
+      Sidecar__JwtSecret: ${SIDECAR_JWT_SECRET:?JWT secret required}
+      Sidecar__InternalSecret: ${SIDECAR_INTERNAL_SECRET:?Internal secret required}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 10s
+      retries: 3
+
   agency-agent:
     build:
       context: .
