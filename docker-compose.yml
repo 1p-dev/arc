@@ -15,8 +15,8 @@ services:
     container_name: agency-sidecar
     restart: unless-stopped
     ports:
-      - "${SIDECAR_PUBLIC_PORT:-8080}:8080"
-      - "${SIDECAR_INTERNAL_PORT:-8081}:8081"
+      - "${SIDECAR_PUBLIC_PORT:-18780}:8080"
+      - "${SIDECAR_INTERNAL_PORT:-18781}:8081"
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
       Sidecar__PublicPort: 8080
