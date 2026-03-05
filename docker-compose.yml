@@ -10,6 +10,7 @@ services:
   traefik:
     image: traefik:v3.3
     container_name: traefik
+    restart: unless-stopped
     command:
       - "--api.insecure=true"
       - "--providers.docker=true"
@@ -27,6 +28,7 @@ services:
       dockerfile: Dockerfile
     image: agency-agent:latest
     container_name: agency-agent
+    restart: unless-stopped
     labels:
       - "traefik.enable=true"
       # UI routes (default) -> Gateway
