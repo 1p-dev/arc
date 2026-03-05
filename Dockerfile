@@ -41,11 +41,12 @@ RUN cd /app && \
     done
 
 # Create data directories
-RUN mkdir -p /data/state /data/workspaces \
-    && chown -R node:node /data
+RUN mkdir -p /data/state /data/workspaces /home/node/.openclaw \
+    && chown -R node:node /data /home/node/.openclaw
 
 ENV OPENCLAW_STATE_DIR=/data/state
 ENV OPENCLAW_WORKSPACE_DIR=/data/workspaces
+ENV HOME=/home/node
 
 USER node
 
