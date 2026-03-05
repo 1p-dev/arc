@@ -43,8 +43,8 @@ services:
       HOME: /home/node
     volumes:
       # Persistent data
-      - agency-state:/data/state
-      - agency-workspaces:/data/workspaces
+      # - agency-state:/data/state
+      # - agency-workspaces:/data/workspaces
       
       # Config directory
       - ${OPENCLAW_CONFIG_DIR:-./config}:/home/node/.openclaw:ro
