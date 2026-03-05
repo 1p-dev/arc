@@ -91,5 +91,6 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
 # Ports: Gateway (18789), Bridge (18790), Sidecar Public (8080), Sidecar Internal (8081)
 EXPOSE 18789 18790 8080 8081
 
-# Start both services
-CMD ["/app/start.sh"]
+# Override base image entrypoint and start both services
+ENTRYPOINT []
+CMD ["sh", "/app/start.sh"]
