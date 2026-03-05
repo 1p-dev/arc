@@ -12,7 +12,7 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        VITE_SIDECAR_URL: ${VITE_SIDECAR_URL:-}
+        VITE_API_URL: ${VITE_API_URL:-}
     image: agency-agent:latest
     container_name: agency-agent
     restart: unless-stopped

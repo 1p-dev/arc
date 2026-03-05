@@ -18,8 +18,8 @@ RUN --mount=type=cache,target=/root/.npm \
     npm ci --legacy-peer-deps
 
 COPY ui/ ./
-ARG VITE_SIDECAR_URL=""
-ENV VITE_SIDECAR_URL=$VITE_SIDECAR_URL
+ARG VITE_API_URL=""
+ENV VITE_API_URL=$VITE_API_URL
 RUN npm run build
 
 # ============================================
