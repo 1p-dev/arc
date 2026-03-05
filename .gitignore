@@ -40,3 +40,4 @@ relay/.wrangler/
 *.swp
 *.swo
 *~
+/.openclaw

@@ -80,7 +80,7 @@ services:
       OPENCLAW_WORKSPACE_DIR: /data/workspaces
       HOME: /home/node
     volumes:
-      - ${OPENCLAW_CONFIG_DIR:-./config}:/home/node/.openclaw:ro
+      - ${OPENCLAW_CONFIG_DIR:-./.openclaw}:/home/node/.openclaw:ro
     healthcheck:
       test: ["CMD", "curl", "-f", "http://127.0.0.1:8080/health"]
       interval: 30s

@@ -19,7 +19,9 @@ RUN --mount=type=cache,target=/root/.npm \
 
 COPY ui/ ./
 ARG VITE_API_URL=""
+ARG VITE_AUTH_MODE=""
 ENV VITE_API_URL=$VITE_API_URL
+ENV VITE_AUTH_MODE=$VITE_AUTH_MODE
 RUN npm run build
 
 # ============================================
