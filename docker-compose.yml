@@ -18,11 +18,15 @@ services:
       - "${SIDECAR_PUBLIC_PORT:-8080}:8080"
       - "${SIDECAR_INTERNAL_PORT:-8081}:8081"
     environment:
-      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
       Sidecar__PublicPort: 8080
       Sidecar__InternalPort: 8081
       Sidecar__JwtSecret: ${SIDECAR_JWT_SECRET:?JWT secret required}
       Sidecar__InternalSecret: ${SIDECAR_INTERNAL_SECRET:?Internal secret required}
+      Sidecar__SeedUsername: ${SIDECAR_SEED_USERNAME:-admin}
+      Sidecar__SeedPassword: ${SIDECAR_SEED_PASSWORD:-admin123}
+      Sidecar__GatewayToken: ${OPENCLAW_GATEWAY_TOKEN:?Gateway token required}
+      Sidecar__GatewayUrl: http://agency-agent:18789
     healthcheck:
       test: ["CMD", "curl", "-f", "http://127.0.0.1:8080/health"]
       interval: 30s
