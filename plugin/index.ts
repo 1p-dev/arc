@@ -875,7 +875,7 @@ const teamOrchestration = {
       try {
         const result = handleOnboardOAuthStart({ provider: params?.provider });
         if (result.ok) {
-          respond(true, { authUrl: result.authUrl, sessionId: result.sessionId });
+          respond(true, { authUrl: result.authUrl, sessionId: result.sessionId, flowType: result.flowType });
         } else {
           respond(false, undefined, { code: "onboard_oauth_failed", message: result.error });
         }

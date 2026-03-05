@@ -56,14 +56,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && apt-get autoremove -y \
     && rm -rf /var/lib/apt/lists/*
 
+# Install Claude Code CLI (for setup-token auth flow)
+RUN npm install -g @anthropic-ai/claude-code && npm cache clean --force
+
 # Copy built UI
 COPY --from=ui-builder --chown=node:node /build/ui/dist /app/ui-dist
 
 # Copy built Sidecar
 COPY --from=sidecar-builder --chown=node:node /build/publish /app/sidecar
 
-# Copy plugin
-COPY --chown=node:node plugin /app/plugin
+# Copy plugin (directory name must match manifest id)
+COPY --chown=node:node plugin /app/team-orchestration
 
 # Copy start script
 COPY --chown=node:node start.sh /app/start.sh
@@ -71,7 +74,7 @@ RUN chmod +x /app/start.sh
 
 # Apply plugin patches to gateway dist
 RUN cd /app && \
-    for patch in plugin/patches/gateway-*.mjs; do \
+    for patch in team-orchestration/patches/gateway-*.mjs; do \
       [ -f "$patch" ] && node "$patch" || true; \
     done
 
