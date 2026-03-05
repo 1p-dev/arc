@@ -5,9 +5,9 @@
 // --- Config ---
 
 export type TestConfig = {
-  /** Gateway HTTP base URL (e.g. https://host.example.com:18789) */
+  /** Gateway HTTP base URL (e.g. https://openclaw.gateway:18789) */
   gatewayUrl: string;
-  /** Gateway WebSocket URL (e.g. wss://host.example.com:18789) */
+  /** Gateway WebSocket URL (e.g. wss://openclaw.gateway:18789) */
   gatewayWsUrl: string;
   /** Gateway auth token */
   gatewayToken: string;

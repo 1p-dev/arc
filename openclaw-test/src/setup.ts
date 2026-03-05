@@ -51,7 +51,7 @@ export function loadConfig(): TestConfig {
     gatewayUrl: normaliseHttpUrl(rawUrl),
     gatewayWsUrl: normaliseWsUrl(rawUrl),
     gatewayToken: token,
-    sshHost: process.env.GATEWAY_SSH_HOST ?? "host.example.com",
+    sshHost: process.env.GATEWAY_SSH_HOST ?? "openclaw.gateway",
     sshUser: process.env.GATEWAY_SSH_USER ?? "operator",
     sshKeyPath: process.env.GATEWAY_SSH_KEY ?? resolve(homedir(), ".ssh", "id_ed25519"),
     requestTimeoutMs: parseInt(process.env.TEST_TIMEOUT_MS ?? "30000", 10),

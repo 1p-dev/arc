@@ -19,8 +19,8 @@ WebSocket + HTTP client. Handles Ed25519 device auth and v3 protocol.
 import { GatewayTestClient } from "openclaw-test";
 
 const client = new GatewayTestClient({
-  wsUrl: "wss://host.example.com:18789",
-  httpUrl: "https://host.example.com:18789",
+  wsUrl: "wss://openclaw.gateway:18789",
+  httpUrl: "https://openclaw.gateway:18789",
   token: "your-token",
 });
 
@@ -48,7 +48,7 @@ SSH shell into the gateway host. Query DB, read config, check processes.
 ```typescript
 import { GatewaySSH } from "openclaw-test";
 
-const ssh = new GatewaySSH({ host: "host.example.com", username: "operator" });
+const ssh = new GatewaySSH({ host: "openclaw.gateway", username: "operator" });
 await ssh.connect();
 
 // Run any command
@@ -152,9 +152,9 @@ await teardownTestContext(ctx);
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `OPENCLAW_URL` | Yes | -- | Gateway URL (e.g. `host.example.com:18789`) |
+| `OPENCLAW_URL` | Yes | -- | Gateway URL (e.g. `openclaw.gateway:18789`) |
 | `OPENCLAW_TOKEN` | Yes | -- | Gateway auth token |
-| `GATEWAY_SSH_HOST` | No | `host.example.com` | SSH host |
+| `GATEWAY_SSH_HOST` | No | `openclaw.gateway` | SSH host |
 | `GATEWAY_SSH_USER` | No | `operator` | SSH username |
 | `GATEWAY_SSH_KEY` | No | `~/.ssh/id_ed25519` | SSH private key path |
 | `TEST_TIMEOUT_MS` | No | `30000` | Default request timeout |
