@@ -941,6 +941,80 @@ const teamOrchestration = {
       respond(true, { profiles: getAllAgentProfiles() });
     });
 
+    api.registerGatewayMethod("agent.templates.list", async ({ respond }: any) => {
+      const { loadTemplates, templateToSummary } = await import("./src/template-registry.js");
+      const templates = await loadTemplates();
+      respond(true, { templates: templates.map(templateToSummary) });
+    });
+
+    api.registerGatewayMethod("agent.templates.get", async ({ params, respond }: any) => {
+      const { id } = (params ?? {}) as { id?: string };
+      if (!id) { respond(false, { error: "missing id" }); return; }
+      const { getTemplate } = await import("./src/template-registry.js");
+      const template = await getTemplate(id);
+      if (!template) { respond(false, { error: "not_found" }); return; }
+      respond(true, template);
+    });
+
+    api.registerGatewayMethod("agent.createFromTemplate", async ({ params, respond }: any) => {
+      const { templateId, agentId, name, description } = (params ?? {}) as {
+        templateId?: string;
+        agentId?: string;
+        name?: string;
+        description?: string;
+      };
+      if (!agentId) { respond(false, { error: "missing agentId" }); return; }
+      if (!name) { respond(false, { error: "missing name" }); return; }
+
+      // If a templateId is provided, load it; otherwise create a blank agent
+      let domain = "general";
+      let capabilities: string[] | undefined;
+      let strengths: string | undefined;
+      let antiPatterns: string[] | undefined;
+      let skills: string[] | undefined;
+      let templateBody: string | undefined;
+
+      if (templateId) {
+        const { getTemplate } = await import("./src/template-registry.js");
+        const template = await getTemplate(templateId);
+        if (!template) { respond(false, { error: "template_not_found" }); return; }
+        domain = template.domain;
+        capabilities = template.capabilities;
+        strengths = template.strengths;
+        antiPatterns = template.antiPatterns;
+        templateBody = template.body;
+      }
+
+      // Use the agent_create tool logic
+      const tool = createAgentCreateTool();
+      const result = await tool.execute("create-from-template", {
+        agentId,
+        name,
+        domain,
+        description: description ?? strengths,
+        capabilities,
+        strengths,
+        antiPatterns,
+        skills,
+      });
+
+      // If creation succeeded and we have a template body, overwrite AGENTS.md
+      const resultText = (result as any).content?.[0]?.text;
+      let parsed: any;
+      try { parsed = JSON.parse(resultText ?? "{}"); } catch { parsed = {}; }
+
+      if (parsed.created && templateBody) {
+        const agentsMdPath = nodePath.join(parsed.workspace, "AGENTS.md");
+        try {
+          await fs.writeFile(agentsMdPath, templateBody + "\n", "utf-8");
+        } catch {
+          // Non-fatal
+        }
+      }
+
+      respond(parsed.error ? false : true, parsed);
+    });
+
     api.registerGatewayMethod("orchestration.events.since", async ({ params, respond }: any) => {
       try {
         const { cursor, limit, types } = (params ?? {}) as {
