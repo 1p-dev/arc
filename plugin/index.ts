@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
+import * as os from "os";
 import * as zlib from "zlib";
 import * as path from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
@@ -56,6 +57,7 @@ import { createTeammateBroadcastTool } from "./src/tools/teammate-broadcast.js";
 import { createTeammateInboxTool } from "./src/tools/teammate-inbox.js";
 import { createTeammateMessageTool } from "./src/tools/teammate-message.js";
 import { createAgentCreateTool } from "./src/tools/agent-create.js";
+import { createAvatarSetTool } from "./src/tools/avatar-set.js";
 import { createJobWorkspaceRepairTool } from "./src/tools/job-workspace-repair.js";
 import { workspaceOAuthStart } from "./src/tools/workspace-oauth-start.js";
 import { workspaceOAuthStatus } from "./src/tools/workspace-oauth-status.js";
@@ -622,6 +624,7 @@ const teamOrchestration = {
 
     // --- Agent provisioning ---
     api.registerTool((_ctx: any) => createAgentCreateTool());
+    api.registerTool((_ctx: any) => createAvatarSetTool());
 
     // --- Workspace management (agent tools) ---
     api.registerTool((_ctx: any) => createWorkspaceCreateTool());
@@ -941,6 +944,51 @@ const teamOrchestration = {
       respond(true, { profiles: getAllAgentProfiles() });
     });
 
+    api.registerGatewayMethod("agent.avatar.upload", async ({ params, respond }: any) => {
+      const { agentId, dataUrl } = (params ?? {}) as { agentId?: string; dataUrl?: string };
+      if (!agentId || !dataUrl) { respond(false, { error: "missing agentId or dataUrl" }); return; }
+
+      // Validate data URL format
+      const match = /^data:image\/\w+;base64,(.+)$/.exec(dataUrl);
+      if (!match) { respond(false, { error: "invalid dataUrl format" }); return; }
+
+      const buffer = Buffer.from(match[1], "base64");
+      if (buffer.length > 2 * 1024 * 1024) { respond(false, { error: "avatar too large (max 2 MB)" }); return; }
+
+      // Resolve the agent's workspace directory from openclaw.json
+      const configPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
+      let config: any;
+      try {
+        config = JSON.parse(await fs.readFile(configPath, "utf-8"));
+      } catch {
+        respond(false, { error: "config_not_found" }); return;
+      }
+
+      const agentEntry = (config?.agents?.list ?? []).find((a: any) => a.id === agentId);
+      if (!agentEntry) { respond(false, { error: "agent_not_found" }); return; }
+
+      const workspace = agentEntry.workspace ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
+      const avatarPath = nodePath.join(workspace, "avatar.webp");
+
+      try {
+        await fs.mkdir(workspace, { recursive: true });
+        await fs.writeFile(avatarPath, buffer);
+      } catch (err: any) {
+        respond(false, { error: "write_failed", message: err.message }); return;
+      }
+
+      // Update identity.avatar in config if not already set
+      if (!agentEntry.identity) agentEntry.identity = {};
+      agentEntry.identity.avatar = "avatar.webp";
+      try {
+        await fs.writeFile(configPath, JSON.stringify(config, null, 2) + "\n", "utf-8");
+      } catch {
+        // Non-fatal -- file was written
+      }
+
+      respond(true, { ok: true, agentId });
+    });
+
     api.registerGatewayMethod("agent.templates.list", async ({ respond }: any) => {
       const { loadTemplates, templateToSummary } = await import("./src/template-registry.js");
       const templates = await loadTemplates();
@@ -957,32 +1005,34 @@ const teamOrchestration = {
     });
 
     api.registerGatewayMethod("agent.createFromTemplate", async ({ params, respond }: any) => {
-      const { templateId, agentId, name, description } = (params ?? {}) as {
+      const { templateId, agentId, name, description, domain: domainOverride, body: bodyOverride } = (params ?? {}) as {
         templateId?: string;
         agentId?: string;
         name?: string;
         description?: string;
+        domain?: string;
+        body?: string;
       };
       if (!agentId) { respond(false, { error: "missing agentId" }); return; }
       if (!name) { respond(false, { error: "missing name" }); return; }
 
       // If a templateId is provided, load it; otherwise create a blank agent
-      let domain = "general";
+      let domain = domainOverride ?? "general";
       let capabilities: string[] | undefined;
       let strengths: string | undefined;
       let antiPatterns: string[] | undefined;
       let skills: string[] | undefined;
-      let templateBody: string | undefined;
+      let templateBody: string | undefined = bodyOverride;
 
       if (templateId) {
         const { getTemplate } = await import("./src/template-registry.js");
         const template = await getTemplate(templateId);
         if (!template) { respond(false, { error: "template_not_found" }); return; }
-        domain = template.domain;
+        if (!domainOverride) domain = template.domain;
         capabilities = template.capabilities;
         strengths = template.strengths;
         antiPatterns = template.antiPatterns;
-        templateBody = template.body;
+        if (!bodyOverride) templateBody = template.body;
       }
 
       // Use the agent_create tool logic
@@ -998,7 +1048,7 @@ const teamOrchestration = {
         skills,
       });
 
-      // If creation succeeded and we have a template body, overwrite AGENTS.md
+      // If creation succeeded and we have a body, overwrite AGENTS.md
       const resultText = (result as any).content?.[0]?.text;
       let parsed: any;
       try { parsed = JSON.parse(resultText ?? "{}"); } catch { parsed = {}; }
