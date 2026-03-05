@@ -42,9 +42,10 @@ FROM ghcr.io/openclaw/openclaw:latest
 
 USER root
 
-# Install .NET ASP.NET Core runtime
+# Install .NET ASP.NET Core runtime and nginx
 RUN apt-get update && apt-get install -y --no-install-recommends \
     wget \
+    nginx \
     && wget https://dot.net/v1/dotnet-install.sh -O dotnet-install.sh \
     && chmod +x dotnet-install.sh \
     && ./dotnet-install.sh --channel 10.0 --runtime aspnetcore --install-dir /usr/share/dotnet \
@@ -53,6 +54,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && apt-get remove -y wget \
     && apt-get autoremove -y \
     && rm -rf /var/lib/apt/lists/*
+
+# Copy nginx config
+COPY nginx/nginx.conf /etc/nginx/nginx.conf
 
 # Copy built UI
 COPY --from=ui-builder --chown=node:node /build/ui/dist /app/ui-dist
@@ -84,12 +88,12 @@ ENV HOME=/home/node
 USER node
 WORKDIR /app
 
-# Health check (check both services)
+# Health check via nginx
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
-    CMD curl -f http://127.0.0.1:18789/healthz && curl -f http://127.0.0.1:8080/health || exit 1
+    CMD curl -f http://127.0.0.1:80/health || exit 1
 
-# Ports: Gateway (18789), Bridge (18790), Sidecar Public (8080), Sidecar Internal (8081)
-EXPOSE 18789 18790 8080 8081
+# Ports: nginx (80), Gateway WS (18789), Bridge (18790)
+EXPOSE 80 18789 18790
 
 # Override base image entrypoint and start both services
 ENTRYPOINT []

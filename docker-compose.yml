@@ -17,10 +17,9 @@ services:
     container_name: agency-agent
     restart: unless-stopped
     ports:
+      - "${HTTP_PORT:-8080}:80"
       - "${GATEWAY_PORT:-18789}:18789"
       - "${BRIDGE_PORT:-18790}:18790"
-      - "${SIDECAR_PUBLIC_PORT:-18780}:8080"
-      - "${SIDECAR_INTERNAL_PORT:-18781}:8081"
     environment:
       # Gateway auth
       OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN:?Gateway token required}
@@ -61,7 +60,7 @@ services:
       # Config directory
       - ${OPENCLAW_CONFIG_DIR:-./config}:/home/node/.openclaw:ro
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://127.0.0.1:18789/healthz && curl -f http://127.0.0.1:8080/health"]
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:80/health"]
       interval: 30s
       timeout: 10s
       start_period: 20s
