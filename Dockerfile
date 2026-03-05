@@ -20,7 +20,8 @@ WORKDIR /build/ui
 
 # Copy UI source
 COPY ui/package.json ui/package-lock.json ./
-RUN npm ci --legacy-peer-deps
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --legacy-peer-deps
 
 COPY ui/ ./
 RUN npm run build
@@ -44,7 +45,9 @@ COPY openclaw/patches ./patches
 COPY openclaw/scripts ./scripts
 COPY openclaw/ui/package.json ./ui/package.json
 
-RUN NODE_OPTIONS=--max-old-space-size=2048 pnpm install --frozen-lockfile
+# Use BuildKit cache for pnpm store
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
+    NODE_OPTIONS=--max-old-space-size=2048 pnpm install --frozen-lockfile
 
 COPY openclaw/ ./
 
