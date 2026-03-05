@@ -20,7 +20,7 @@ WORKDIR /build/ui
 
 # Copy UI source
 COPY ui/package.json ui/package-lock.json ./
-RUN npm ci
+RUN npm ci --legacy-peer-deps
 
 COPY ui/ ./
 RUN npm run build
