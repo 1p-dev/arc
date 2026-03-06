@@ -1,10 +1,12 @@
-import { createContext, useContext, useState, useCallback, useRef, type ReactNode } from "react";
+import { createContext, useContext, useState, useCallback, useEffect, useRef, useMemo, type ReactNode } from "react";
+import { useAgentList } from "@/monitors/hooks";
+import { useGateway } from "@/gateway/hooks";
 
 /**
  * Provides model selection for the chat composer.
  *
- * - `activeModel`: the currently selected model (persists across messages)
- * - `sendModelCommand`: sends `/model <id>` immediately when set by the parent
+ * - `activeModel`: session-level override (set via /model command)
+ * - `effectiveModel`: resolved model (session override > per-agent > global default)
  */
 
 type SendFn = (text: string, displayText?: string) => void;
@@ -12,6 +14,8 @@ type SendFn = (text: string, displayText?: string) => void;
 interface ChatModelContextValue {
   /** The model currently active for this session, or null (use default). */
   activeModel: string | null;
+  /** Resolved model: session override > per-agent model > global default. */
+  effectiveModel: string | null;
   /** Select a model -- sends the `/model` command immediately if a sender is wired. */
   selectModel: (modelId: string | null) => void;
 }
@@ -24,9 +28,45 @@ const ChatModelCtx = createContext<ChatModelContextValue | null>(null);
  */
 const SendRefCtx = createContext<React.RefObject<SendFn | null>>({ current: null });
 
-export function ChatModelProvider({ children }: { children: ReactNode }) {
+interface ConfigPayload {
+  config?: {
+    agents?: {
+      defaults?: {
+        model?: string | { primary?: string };
+      };
+    };
+  };
+}
+
+export function ChatModelProvider({ agentId, children }: { agentId?: string; children: ReactNode }) {
   const [activeModel, setActiveModel] = useState<string | null>(null);
   const sendRef = useRef<SendFn | null>(null);
+  const agents = useAgentList();
+  const gw = useGateway();
+  const [defaultModel, setDefaultModel] = useState<string | null>(null);
+
+  // Fetch global default model from config
+  useEffect(() => {
+    if (gw.status !== "connected") return;
+    gw.request("config.get", {}).then((res) => {
+      if (!res.ok) return;
+      const payload = res.payload as ConfigPayload;
+      const model = payload.config?.agents?.defaults?.model;
+      if (typeof model === "string") setDefaultModel(model);
+      else if (model?.primary) setDefaultModel(model.primary);
+      else setDefaultModel(null);
+    });
+  }, [gw]);
+
+  // Resolve per-agent model
+  const agentModel = useMemo(() => {
+    if (!agentId) return null;
+    const agent = agents.find((a) => a.id === agentId);
+    return agent?.model ?? null;
+  }, [agentId, agents]);
+
+  // Resolution chain: session override > per-agent > global default
+  const effectiveModel = activeModel ?? agentModel ?? defaultModel;
 
   const selectModel = useCallback((modelId: string | null) => {
     setActiveModel(modelId);
@@ -37,7 +77,7 @@ export function ChatModelProvider({ children }: { children: ReactNode }) {
 
   return (
     <SendRefCtx.Provider value={sendRef}>
-      <ChatModelCtx.Provider value={{ activeModel, selectModel }}>
+      <ChatModelCtx.Provider value={{ activeModel, effectiveModel, selectModel }}>
         {children}
       </ChatModelCtx.Provider>
     </SendRefCtx.Provider>

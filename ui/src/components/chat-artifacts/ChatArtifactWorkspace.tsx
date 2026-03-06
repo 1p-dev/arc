@@ -585,7 +585,7 @@ export default function ChatArtifactWorkspace({
   const hasWorkspace = Boolean(jobId && workspaces && workspaces.length > 0) || Boolean(workspaceTarget);
 
   return (
-    <ChatModelProvider>
+    <ChatModelProvider agentId={agentName}>
     <RightPanelProvider
       artifactCount={orderedArtifacts.length}
       hasWorkspace={hasWorkspace}
