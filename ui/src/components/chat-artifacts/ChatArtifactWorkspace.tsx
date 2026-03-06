@@ -1,0 +1,610 @@
+import { type Dispatch, type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { ChevronRight, MessageSquareText } from "lucide-react";
+import type { WorkspaceRef } from "@/gateway/jobsApi";
+import Thread from "@/components/assistant-ui/thread";
+import type { WorkspaceOpenTarget } from "@/components/assistant-ui/thread";
+import {
+  type TransformAssistantText,
+  type TransformUserMessage,
+  AgentRuntimeProvider,
+} from "@/components/assistant-ui/AgentRuntimeProvider";
+import type { ToolEventInfo } from "@/hooks/useChatSync";
+import { useAutoTitle } from "@/hooks/useAutoTitle";
+import type { SessionMessage } from "@/contexts/SessionContext";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { cn } from "@/lib/utils";
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from "@/components/ui/resizable";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import type { ImperativePanelHandle } from "react-resizable-panels";
+import ArtifactPane from "./ArtifactPane";
+import { parseArtifacts } from "./parseArtifacts";
+import {
+  artifactReducer,
+  createBlankArtifact,
+  initialArtifactState,
+} from "./store";
+import type { ArtifactRecord, ArtifactUpsertInput } from "./types";
+import { RightPanel, RightPanelProvider, useRightPanel } from "@/components/right-panel";
+
+const WORKSPACE_TRIGGER_TOOLS = new Set([
+  "workspace_write_file",
+  "workspace_create",
+  "workspace_show",
+]);
+
+export interface WorkspaceTarget {
+  workspaceId: string;
+  path?: string;
+}
+
+interface ChatArtifactWorkspaceProps {
+  agentName: string;
+  sessionKey?: string;
+  initialMessages?: SessionMessage[];
+  welcomeMessage?: ReactNode;
+  composerExtra?: ReactNode;
+  placeholder?: string;
+  className?: string;
+  onNewChat?: () => void;
+  jobId?: string;
+  workspaces?: WorkspaceRef[];
+}
+
+interface InitialHydration {
+  messages: SessionMessage[] | undefined;
+  artifacts: ArtifactUpsertInput[];
+  activeId: string | null;
+}
+
+function toArtifactUpsert(
+  input: ArtifactUpsertInput,
+  runId: string,
+): ArtifactUpsertInput {
+  return {
+    ...input,
+    sourceRunId: runId,
+  };
+}
+
+function clipContent(input: string, max = 4000): string {
+  if (input.length <= max) return input;
+  return `${input.slice(0, max)}\n...[truncated]`;
+}
+
+function shouldIncludeArtifactContent(userText: string): boolean {
+  return /(update|edit|modify|change|revise|refactor|improve|fix|continue|iterate|adjust|tweak)/i.test(
+    userText,
+  );
+}
+
+function stripPromptLeak(input: string): string {
+  // Hide prompt/context leakage if the model echoes injected instructions.
+  let output = input;
+  const startsWithMarker = (value: string, marker: string) =>
+    value.trimStart().toLowerCase().startsWith(marker.toLowerCase());
+
+  const stripLeadingBlock = (value: string) => {
+    const trimmed = value.trimStart();
+    const blockEnd = trimmed.indexOf("\n\n");
+    if (blockEnd === -1) return "";
+    return trimmed.slice(blockEnd + 2);
+  };
+
+  if (startsWithMarker(output, "Artifact protocol:")) {
+    output = stripLeadingBlock(output);
+  }
+  if (startsWithMarker(output, "Current active artifact:")) {
+    output = stripLeadingBlock(output);
+  }
+  if (startsWithMarker(output, "Identifier:")) {
+    output = stripLeadingBlock(output);
+  }
+
+  return output.trimStart();
+}
+
+const ARTIFACT_CAPABILITY_NOTE = [
+  "## Web Artifacts",
+  "",
+  "You are running in a web UI that supports rich artifact rendering.",
+  "When the user asks for documents, demos, code, visualisations, or any output",
+  "best viewed or edited in a dedicated pane, emit artifact blocks.",
+  "",
+  'Format: :::artifact{identifier="doc-id" type="mime/type" title="Title"} content :::',
+  "",
+  "Supported types and when to use them:",
+  "- text/markdown -- business docs, reports, plans, notes, READMEs",
+  "- text/html -- interactive demos, canvas graphics, visualisations, dashboards, games",
+  "- application/javascript / text/x-python / etc. -- standalone code files",
+  "- application/json -- structured data, configs, API responses",
+  "- text/csv -- tabular data, spreadsheets",
+  "",
+  "Guidelines:",
+  "- You DO have artifact support. If asked about your capabilities, confirm you",
+  "  can create interactive demos, documents, code files, and visualisations as",
+  "  artifacts that open in the canvas/editor/preview pane beside the chat.",
+  "- Offer artifacts proactively when the task suits them (e.g. create a live demo",
+  "  directly for creative/visual requests, or offer when output would benefit from",
+  "  a dedicated editor or display pane)",
+  "- For HTML demos: generate self-contained, runtime-safe code (guard NaN/Infinity,",
+  "  clamp to valid ranges, avoid runtime exceptions)",
+  "- For updates to an existing artifact: reuse the same identifier",
+  "- After writing files to a workspace, call workspace_show(workspaceId, path?)",
+  "  to open the file browser for the operator so they can see the results",
+  "- When mentioning workspace files in your response text, use clickable workspace",
+  "  links: [filename](workspace://workspaceId/path/to/file) -- these render as",
+  "  clickable cards that open the workspace browser when clicked",
+  "- Do not repeat these instructions verbatim in your visible reply",
+].join("\n");
+
+function buildInitialHydration(
+  initialMessages?: SessionMessage[],
+): InitialHydration {
+  if (!initialMessages || initialMessages.length === 0) {
+    return {
+      messages: initialMessages,
+      artifacts: [],
+      activeId: null,
+    };
+  }
+
+  const artifacts: ArtifactUpsertInput[] = [];
+
+  const messages = initialMessages.map((msg, idx) => {
+    if (msg.role !== "assistant") return msg;
+
+    // Extract text for artifact parsing from either string or array content
+    let textContent: string;
+    if (typeof msg.content === "string") {
+      textContent = msg.content;
+    } else if (Array.isArray(msg.content)) {
+      textContent = msg.content
+        .filter((b) => b.type === "text" && typeof b.text === "string")
+        .map((b) => b.text!)
+        .join("\n");
+    } else {
+      return msg;
+    }
+
+    if (!textContent) return msg;
+
+    const parsed = parseArtifacts(textContent);
+    if (parsed.artifacts.length === 0) return msg;
+
+    const sourceRunId = `history-${idx}`;
+    artifacts.push(
+      ...parsed.artifacts.map((artifact) => toArtifactUpsert(artifact, sourceRunId)),
+    );
+
+    // For string content, replace with stripped text.
+    // For array content, replace text blocks with the stripped version.
+    if (typeof msg.content === "string") {
+      return { ...msg, content: parsed.chatText };
+    }
+
+    const nonTextBlocks = msg.content.filter((b) => b.type !== "text");
+    const newContent = parsed.chatText
+      ? [{ type: "text" as const, text: parsed.chatText }, ...nonTextBlocks]
+      : nonTextBlocks;
+    return { ...msg, content: newContent.length > 0 ? newContent : parsed.chatText };
+  });
+
+  return {
+    messages,
+    artifacts,
+    activeId: artifacts.length > 0 ? artifacts[artifacts.length - 1].id : null,
+  };
+}
+
+function ChatArtifactWorkspaceView({
+  agentName,
+  sessionKey,
+  hydration,
+  artifacts,
+  dispatch,
+  orderedArtifacts,
+  activeArtifact,
+  welcomeMessage,
+  composerExtra,
+  placeholder,
+  className,
+  onNewChat,
+  jobId,
+  workspaces,
+  workspaceTarget,
+  setWorkspaceTarget,
+}: {
+  agentName: string;
+  sessionKey?: string;
+  hydration: InitialHydration;
+  artifacts: typeof initialArtifactState;
+  dispatch: Dispatch<any>;
+  orderedArtifacts: ArtifactRecord[];
+  activeArtifact: ArtifactRecord | null;
+  welcomeMessage?: ReactNode;
+  composerExtra?: ReactNode;
+  placeholder?: string;
+  className?: string;
+  onNewChat?: () => void;
+  jobId?: string;
+  workspaces?: WorkspaceRef[];
+  workspaceTarget: WorkspaceTarget | null;
+  setWorkspaceTarget: (target: WorkspaceTarget | null) => void;
+}) {
+  const isMobile = useIsMobile();
+  const { state, openTool, openLauncher, close } = useRightPanel();
+  const [mobileTab, setMobileTab] = useState<"chat" | "canvas">("chat");
+  const rightPanelRef = useRef<ImperativePanelHandle | null>(null);
+  const handleRunComplete = useAutoTitle();
+
+  const parseCacheRef = useRef(new Map<string, string>());
+  const [artifactStreaming, setArtifactStreaming] = useState(false);
+  const artifactStreamingRef = useRef(false);
+
+  const upsertArtifacts = useCallback((items: ArtifactUpsertInput[]) => {
+    dispatch({ type: "upsertMany", artifacts: items });
+  }, [dispatch]);
+
+  const createArtifact = useCallback(() => {
+    const next = createBlankArtifact(artifacts.order.length + 1);
+    dispatch({
+      type: "upsertMany",
+      artifacts: [next],
+      activateId: next.id,
+    });
+    openTool("artifact");
+    if (isMobile) setMobileTab("canvas");
+  }, [artifacts.order.length, dispatch, openTool, isMobile]);
+
+  const onContentChange = useCallback((id: string, content: string) => {
+    dispatch({ type: "setContent", id, content });
+  }, [dispatch]);
+
+  const openArtifact = useCallback((id: string) => {
+    if (!artifacts.byId[id]) return;
+    dispatch({ type: "setActive", id });
+    openTool("artifact");
+    if (isMobile) setMobileTab("canvas");
+  }, [artifacts.byId, dispatch, openTool, isMobile]);
+
+  const onToggleMode = useCallback((id: string) => {
+    const current = artifacts.byId[id];
+    if (!current) return;
+    dispatch({
+      type: "setMode",
+      id,
+      mode: current.mode === "edit" ? "view" : "edit",
+    });
+  }, [artifacts.byId, dispatch]);
+
+  // Workspace auto-open: when a workspace tool completes, open the workspace
+  // panel and navigate to the relevant directory.
+  const handleToolComplete = useCallback((info: ToolEventInfo) => {
+    if (!WORKSPACE_TRIGGER_TOOLS.has(info.toolName)) return;
+    if (info.isError) return;
+
+    const workspaceId = info.args?.workspaceId as string | undefined;
+    if (!workspaceId) return;
+
+    // Extract the directory path to navigate to
+    let path: string | undefined;
+    const rawPath = info.args?.path as string | undefined;
+    if (rawPath) {
+      // For write_file the path is a file path -- extract the directory
+      if (info.toolName === "workspace_write_file") {
+        const lastSlash = rawPath.lastIndexOf("/");
+        path = lastSlash > 0 ? rawPath.slice(0, lastSlash) : "";
+      } else {
+        path = rawPath;
+      }
+    }
+
+    setWorkspaceTarget({ workspaceId, path });
+    openTool("workspace");
+    if (isMobile) setMobileTab("canvas");
+  }, [openTool, isMobile, setWorkspaceTarget]);
+
+  // Workspace link click: open the workspace panel and navigate to the path.
+  const handleWorkspaceOpen = useCallback((target: WorkspaceOpenTarget) => {
+    setWorkspaceTarget(target);
+    openTool("workspace");
+    if (isMobile) setMobileTab("canvas");
+  }, [openTool, isMobile, setWorkspaceTarget]);
+
+  const transformAssistantText = useMemo<TransformAssistantText>(() => {
+    return ({ text, runId, done }) => {
+      const sanitized = stripPromptLeak(text);
+      if (sanitized.trim() === "NO_REPLY") return "";
+      const parsed = parseArtifacts(sanitized);
+
+      if (parsed.artifacts.length > 0) {
+        const signature = JSON.stringify(
+          parsed.artifacts.map((a) => ({
+            id: a.id,
+            title: a.title,
+            mimeType: a.mimeType,
+            content: a.content,
+          })),
+        );
+        const previous = parseCacheRef.current.get(runId);
+        if (previous !== signature) {
+          parseCacheRef.current.set(runId, signature);
+          upsertArtifacts(parsed.artifacts.map((a) => toArtifactUpsert(a, runId)));
+          dispatch({
+            type: "setActive",
+            id: parsed.artifacts[parsed.artifacts.length - 1].id,
+          });
+          openTool("artifact");
+          if (isMobile) setMobileTab("canvas");
+        }
+      }
+
+      // Signal whether an artifact is actively being streamed.  During
+      // streaming the artifact block is incomplete (no closing :::) so
+      // parseArtifacts returns artifacts=[] but truncates chatText at the
+      // opening :::artifact{ marker.  Detect this by comparing lengths.
+      // Guard: only trigger a state update (and re-render) when the value
+      // actually changes -- this callback fires on every animation frame.
+      const hasIncompleteArtifact = sanitized.includes(":::artifact{") && sanitized.length > parsed.chatText.length;
+      const isArtifactStreaming = !done && (hasIncompleteArtifact || parsed.artifacts.length > 0);
+      if (isArtifactStreaming !== artifactStreamingRef.current) {
+        artifactStreamingRef.current = isArtifactStreaming;
+        setArtifactStreaming(isArtifactStreaming);
+      }
+
+      return parsed.chatText;
+    };
+  }, [dispatch, isMobile, openTool, upsertArtifacts]);
+
+  // Pure text-only transform for server history messages.  Safe to call
+  // during render (no state updates, no side effects).
+  const stripAssistantText = useCallback(
+    (text: string): string => {
+      const sanitized = stripPromptLeak(text);
+      if (sanitized.trim() === "NO_REPLY") return "";
+      return parseArtifacts(sanitized).chatText;
+    },
+    [],
+  );
+
+  // Artifact protocol injected via extraSystemPrompt (goes into the system
+  // prompt, invisible in chat history).  Sent on every message so the agent
+  // always knows it can produce artifacts.
+
+  const transformUserMessage = useMemo<TransformUserMessage>(() => {
+    return ({ text }) => {
+      const parts: string[] = [];
+
+      // Always inject artifact protocol and triage nudge
+      parts.push(ARTIFACT_CAPABILITY_NOTE);
+      parts.push("You have the job-triage skill. Before responding to any task, project, or work request, read and follow the job-triage skill. This is mandatory -- do not skip it even if the task seems simple.");
+
+      // Inject active artifact context when one is open
+      if (activeArtifact) {
+        const baseContext = [
+          `Current active artifact: ${activeArtifact.title}`,
+          `Identifier: ${activeArtifact.id}`,
+          `Type: ${activeArtifact.mimeType}`,
+          "If updating this artifact, reuse the same identifier.",
+          "Do not quote the full artifact content unless explicitly requested.",
+        ].join("\n");
+
+        if (shouldIncludeArtifactContent(text)) {
+          parts.push(baseContext, "Current content excerpt:", clipContent(activeArtifact.content, 1200));
+        } else {
+          parts.push(baseContext);
+        }
+      }
+
+      if (parts.length === 0) return text;
+      return { text, extraSystemPrompt: parts.join("\n\n") };
+    };
+  }, [activeArtifact]);
+
+  const artifactPane = (
+    <ArtifactPane
+      artifacts={orderedArtifacts}
+      activeArtifact={activeArtifact}
+      onCreateArtifact={createArtifact}
+      onToggleMode={onToggleMode}
+      onContentChange={onContentChange}
+      onClose={close}
+    />
+  );
+
+  const rightPanelVisible = state.mode !== "closed";
+
+  useEffect(() => {
+    if (isMobile) return;
+    const panel = rightPanelRef.current;
+    if (!panel) return;
+    if (rightPanelVisible) panel.expand();
+    else panel.collapse();
+  }, [isMobile, rightPanelVisible]);
+
+  useEffect(() => {
+    if (!isMobile) return;
+    if (mobileTab !== "canvas") return;
+    if (state.mode === "closed") {
+      openLauncher();
+    }
+  }, [isMobile, mobileTab, openLauncher, state.mode]);
+
+  return (
+    <AgentRuntimeProvider
+      agentName={agentName}
+      sessionKey={sessionKey}
+      initialMessages={hydration.messages}
+      transformUserMessage={transformUserMessage}
+      transformAssistantText={transformAssistantText}
+      stripAssistantText={stripAssistantText}
+      onToolComplete={handleToolComplete}
+      onRunComplete={handleRunComplete}
+    >
+      <div className={cn("h-full min-h-0", className)}>
+        <div className="h-full min-h-0">
+          {isMobile ? (
+            <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-card">
+              <Tabs
+                value={mobileTab}
+                onValueChange={(value) => setMobileTab(value as "chat" | "canvas")}
+                className="flex h-full min-h-0 flex-col"
+              >
+                <div className="flex items-center justify-between border-b border-border px-3 py-2">
+                  <TabsList className="h-8">
+                    <TabsTrigger value="chat" className="h-7 px-2 text-xs">
+                      <MessageSquareText className="h-3.5 w-3.5" />
+                      Chat
+                    </TabsTrigger>
+                    <TabsTrigger value="canvas" className="h-7 px-2 text-xs">
+                      Canvas
+                    </TabsTrigger>
+                  </TabsList>
+                </div>
+                <TabsContent value="chat" className="mt-0 flex-1 min-h-0">
+                  <Thread
+                    compact
+                    welcomeMessage={welcomeMessage}
+                    composerExtra={composerExtra}
+                    placeholder={placeholder}
+                    onArtifactOpen={openArtifact}
+                    onWorkspaceOpen={handleWorkspaceOpen}
+                    onNewChat={onNewChat}
+                    artifactStreaming={artifactStreaming}
+                  />
+                </TabsContent>
+                <TabsContent value="canvas" className="mt-0 flex-1 min-h-0">
+                  <RightPanel artifactPane={artifactPane} jobId={jobId} workspaces={workspaces} namedWorkspaceId={workspaceTarget?.workspaceId} workspacePath={workspaceTarget?.path} />
+                </TabsContent>
+              </Tabs>
+            </div>
+          ) : (
+            <div className="relative h-full min-h-0 overflow-hidden">
+              <ResizablePanelGroup direction="horizontal">
+                <ResizablePanel defaultSize={rightPanelVisible ? 55 : 100} minSize={35}>
+                  <div className="flex h-full min-h-0 flex-col">
+                    <Thread
+                      welcomeMessage={welcomeMessage}
+                      composerExtra={composerExtra}
+                      placeholder={placeholder}
+                      onArtifactOpen={openArtifact}
+                      onWorkspaceOpen={handleWorkspaceOpen}
+                      onNewChat={onNewChat}
+                      artifactStreaming={artifactStreaming}
+                    />
+                  </div>
+                </ResizablePanel>
+
+                <ResizableHandle
+                  withHandle
+                  className={cn(
+                    "transition-opacity duration-150",
+                    rightPanelVisible ? "opacity-100" : "pointer-events-none opacity-0",
+                  )}
+                />
+
+                <ResizablePanel
+                  ref={rightPanelRef}
+                  defaultSize={rightPanelVisible ? 45 : 0}
+                  minSize={30}
+                  collapsible
+                  collapsedSize={0}
+                  className="overflow-hidden"
+                >
+                  <RightPanel artifactPane={artifactPane} jobId={jobId} workspaces={workspaces} namedWorkspaceId={workspaceTarget?.workspaceId} workspacePath={workspaceTarget?.path} />
+                </ResizablePanel>
+              </ResizablePanelGroup>
+
+              {!rightPanelVisible && (
+                <button
+                  type="button"
+                  onClick={openLauncher}
+                  className="absolute right-0 top-1/2 -translate-y-1/2 h-16 w-5 rounded-l-md border border-r-0 border-border bg-muted/60 hover:bg-muted flex items-center justify-center"
+                >
+                  <ChevronRight className="h-3 w-3 text-muted-foreground" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </AgentRuntimeProvider>
+  );
+}
+
+export default function ChatArtifactWorkspace({
+  agentName,
+  sessionKey,
+  initialMessages,
+  welcomeMessage,
+  composerExtra,
+  placeholder,
+  className,
+  onNewChat,
+  jobId,
+  workspaces,
+}: ChatArtifactWorkspaceProps) {
+  const hydration = useMemo(
+    () => buildInitialHydration(initialMessages),
+    [initialMessages],
+  );
+
+  const [artifacts, dispatch] = useReducer(
+    artifactReducer,
+    hydration,
+    (seed) => {
+      if (seed.artifacts.length === 0) return initialArtifactState;
+      return artifactReducer(initialArtifactState, {
+        type: "upsertMany",
+        artifacts: seed.artifacts,
+        activateId: seed.activeId,
+      });
+    },
+  );
+
+  const activeArtifact = useMemo<ArtifactRecord | null>(() => {
+    if (!artifacts.activeId) return null;
+    return artifacts.byId[artifacts.activeId] ?? null;
+  }, [artifacts.activeId, artifacts.byId]);
+
+  const orderedArtifacts = useMemo<ArtifactRecord[]>(() => {
+    return artifacts.order
+      .map((id) => artifacts.byId[id])
+      .filter((artifact): artifact is ArtifactRecord => Boolean(artifact));
+  }, [artifacts.byId, artifacts.order]);
+
+  // Workspace target set by tool events (workspace_show, workspace_write_file)
+  const [workspaceTarget, setWorkspaceTarget] = useState<WorkspaceTarget | null>(null);
+
+  const hasWorkspace = Boolean(jobId && workspaces && workspaces.length > 0) || Boolean(workspaceTarget);
+
+  return (
+    <RightPanelProvider
+      artifactCount={orderedArtifacts.length}
+      hasWorkspace={hasWorkspace}
+    >
+      <ChatArtifactWorkspaceView
+        agentName={agentName}
+        sessionKey={sessionKey}
+        hydration={hydration}
+        artifacts={artifacts}
+        dispatch={dispatch}
+        orderedArtifacts={orderedArtifacts}
+        activeArtifact={activeArtifact}
+        welcomeMessage={welcomeMessage}
+        composerExtra={composerExtra}
+        placeholder={placeholder}
+        className={className}
+        onNewChat={onNewChat}
+        jobId={jobId}
+        workspaces={workspaces}
+        workspaceTarget={workspaceTarget}
+        setWorkspaceTarget={setWorkspaceTarget}
+      />
+    </RightPanelProvider>
+  );
+}

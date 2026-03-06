@@ -1,0 +1,50 @@
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react-swc";
+import path from "path";
+import { componentTagger } from "lovable-tagger";
+import fs from "fs";
+
+// Load dev certs only in development mode
+const loadDevCerts = (mode: string) => {
+  if (mode !== "development") return undefined;
+  const keyPath = path.resolve(__dirname, "../dev-certs/_wildcard.localhost+1-key.pem");
+  const certPath = path.resolve(__dirname, "../dev-certs/_wildcard.localhost+1.pem");
+  if (!fs.existsSync(keyPath) || !fs.existsSync(certPath)) return undefined;
+  return {
+    key: fs.readFileSync(keyPath),
+    cert: fs.readFileSync(certPath),
+  };
+};
+
+// https://vitejs.dev/config/
+export default defineConfig(({ mode }) => ({
+  server: {
+    host: "::",
+    port: 3248,
+    https: loadDevCerts(mode),
+    proxy: {
+      "/oauth/callback": {
+        target: "https://openclaw.gateway",
+        changeOrigin: true,
+        secure: true,
+      },
+      "/plugin/team-orchestration/oauth/callback": {
+        target: "https://openclaw.gateway",
+        changeOrigin: true,
+        secure: true,
+      },
+    },
+    hmr: {
+      overlay: false,
+    },
+  },
+  plugins: [
+    react(),
+    mode === "development" && componentTagger(),
+  ].filter(Boolean),
+  resolve: {
+    alias: {
+      "@": path.resolve(__dirname, "./src"),
+    },
+  },
+}));

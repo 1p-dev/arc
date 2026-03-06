@@ -1,0 +1,530 @@
+import type {
+  ConnectionStatus,
+  EventFrame,
+  Frame,
+  GatewayConfig,
+  GatewayPolicy,
+  GatewaySnapshot,
+  HelloPayload,
+  ResponseFrame,
+  ServerInfo,
+} from "./types";
+import {
+  loadOrCreateDeviceIdentity,
+  signDevicePayload,
+  buildDeviceAuthPayload,
+  loadDeviceToken,
+  saveDeviceTokenStore,
+  clearDeviceTokenStore,
+  type DeviceIdentity,
+} from "./device-identity";
+
+// ---------------------------------------------------------------------------
+// Pending request tracker
+// ---------------------------------------------------------------------------
+
+interface PendingRequest {
+  resolve: (res: ResponseFrame) => void;
+  reject: (err: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+const REQUEST_TIMEOUT_MS = 30_000;
+
+// ---------------------------------------------------------------------------
+// Reconnect backoff
+// ---------------------------------------------------------------------------
+
+const BACKOFF_BASE_MS = 1000;
+const BACKOFF_MAX_MS = 30_000;
+
+function backoffDelay(attempt: number): number {
+  return Math.min(BACKOFF_BASE_MS * 2 ** attempt, BACKOFF_MAX_MS);
+}
+
+// ---------------------------------------------------------------------------
+// GatewayClient
+// ---------------------------------------------------------------------------
+
+export class GatewayClient {
+  // -- readable state -------------------------------------------------------
+  private _status: ConnectionStatus = "disconnected";
+  private _error: string | null = null;
+  private _snapshot: GatewaySnapshot | null = null;
+  private _serverInfo: ServerInfo | null = null;
+  private _policy: GatewayPolicy | null = null;
+  private _features: { methods: string[]; events: string[] } | null = null;
+
+  get status(): ConnectionStatus { return this._status; }
+  get error(): string | null { return this._error; }
+  get snapshot(): GatewaySnapshot | null { return this._snapshot; }
+  get serverInfo(): ServerInfo | null { return this._serverInfo; }
+  get features(): { methods: string[]; events: string[] } | null { return this._features; }
+
+  /** The token used for gateway auth (shared token or device token). */
+  get token(): string { return this.config?.token ?? ""; }
+
+  /**
+   * HTTP base URL derived from the WebSocket URL.
+   * e.g. wss://host:port -> https://host:port
+   */
+  get httpBaseUrl(): string {
+    const wsUrl = this.config?.url ?? "";
+    if (!wsUrl) return "";
+    return wsUrl.replace(/^ws:\/\//i, "http://").replace(/^wss:\/\//i, "https://");
+  }
+
+  /**
+   * Append a short-lived HMAC token to a workspace-file URL so it can be
+   * used directly as a <video src> or <img src> without an Authorization header.
+   *
+   * token = HMAC-SHA256(gatewayToken, "<window>:<workspaceId>:<path>")
+   * window = floor(unix_seconds / 300)  -- 5-minute window
+   */
+  async signedUrl(directUrl: string): Promise<string> {
+    const secret = this.config?.token ?? "";
+    if (!secret) return directUrl;
+
+    const u = new URL(directUrl);
+    const workspaceId = u.searchParams.get("workspaceId") ?? "";
+    const filePath = u.searchParams.get("path") ?? "";
+    const window = Math.floor(Date.now() / 1000 / 300);
+    const message = `${window}:${workspaceId}:${filePath}`;
+
+    const keyMaterial = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const sig = await crypto.subtle.sign("HMAC", keyMaterial, new TextEncoder().encode(message));
+    const hex = Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, "0")).join("");
+
+    u.searchParams.set("token", hex);
+    return u.toString();
+  }
+
+  // -- internal state -------------------------------------------------------
+  private ws: WebSocket | null = null;
+  private config: GatewayConfig | null = null;
+  private pending = new Map<string, PendingRequest>();
+  private eventSubs = new Map<string, Set<(payload: unknown) => void>>();
+  private statusSubs = new Set<(status: ConnectionStatus, error?: string) => void>();
+  private tickTimer: ReturnType<typeof setTimeout> | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private reconnectAttempt = 0;
+  private wasConnected = false;
+  private lastSeq = new Map<string, number>();
+  private connectNonce: string | null = null;
+  private deviceIdentity: DeviceIdentity | null = null;
+  private _silentRetry = false;
+
+  // -- lifecycle ------------------------------------------------------------
+
+  connect(config: GatewayConfig): void {
+    // Tear down any existing connection first
+    this._silentRetry = false;
+    this.teardown();
+
+    this.config = config;
+    this.wasConnected = false;
+    this.reconnectAttempt = 0;
+    this.setStatus("connecting");
+
+    this.openSocket(config);
+  }
+
+  /**
+   * Silently retry connection while staying in pairing-required state.
+   * Only updates status if the outcome changes (connected, error, etc.).
+   * Prevents the UI blink caused by cycling through connecting states.
+   */
+  retryPairing(): void {
+    if (this._status !== "pairing-required" || !this.config) return;
+    this._silentRetry = true;
+    this.teardown();
+    this.openSocket(this.config);
+  }
+
+  disconnect(): void {
+    this.wasConnected = false; // prevent auto-reconnect
+    this._silentRetry = false;
+    this.teardown();
+    this.setStatus("disconnected");
+  }
+
+  // -- request/response -----------------------------------------------------
+
+  request(method: string, params: Record<string, unknown> = {}): Promise<ResponseFrame> {
+    return new Promise((resolve, reject) => {
+      if (this._status !== "connected" || !this.ws) {
+        reject(new Error("Not connected"));
+        return;
+      }
+
+      const id = crypto.randomUUID();
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`Request ${method} timed out`));
+      }, REQUEST_TIMEOUT_MS);
+
+      this.pending.set(id, { resolve, reject, timer });
+
+      this.ws.send(JSON.stringify({ type: "req", id, method, params }));
+    });
+  }
+
+  // -- event subscriptions --------------------------------------------------
+
+  on(event: string, handler: (payload: unknown) => void): () => void {
+    let set = this.eventSubs.get(event);
+    if (!set) {
+      set = new Set();
+      this.eventSubs.set(event, set);
+    }
+    set.add(handler);
+    return () => { set!.delete(handler); };
+  }
+
+  onStatus(handler: (status: ConnectionStatus, error?: string) => void): () => void {
+    this.statusSubs.add(handler);
+    return () => { this.statusSubs.delete(handler); };
+  }
+
+  // -- internal: socket management ------------------------------------------
+
+  private openSocket(config: GatewayConfig): void {
+    const ws = new WebSocket(config.url);
+    this.ws = ws;
+
+    ws.onopen = () => {
+      this.setStatus("challenge");
+    };
+
+    ws.onmessage = (ev) => {
+      this.handleMessage(ev.data as string);
+    };
+
+    ws.onerror = () => {
+      // onerror is always followed by onclose, so we handle there
+    };
+
+    ws.onclose = () => {
+      this.ws = null;
+      this.clearTickTimer();
+
+      if (this._status === "connected" || this.wasConnected) {
+        this.scheduleReconnect();
+      } else if (this._status !== "disconnected" && this._status !== "error" && this._status !== "pairing-required") {
+        this.setStatus("error", "Connection closed unexpectedly");
+      }
+    };
+  }
+
+  private handleMessage(raw: string): void {
+    let frame: Frame;
+    try {
+      frame = JSON.parse(raw) as Frame;
+    } catch {
+      return;
+    }
+
+    // During handshake: handle challenge
+    if (this._status === "challenge" && frame.type === "event") {
+      const evt = frame as EventFrame;
+      if (evt.event === "connect.challenge") {
+        const payload = evt.payload as { nonce?: unknown } | undefined;
+        const nonce = payload && typeof payload.nonce === "string" ? payload.nonce : null;
+        if (!nonce || nonce.trim().length === 0) {
+          this.setStatus("error", "Challenge missing nonce");
+          this.ws?.close();
+          return;
+        }
+        this.connectNonce = nonce.trim();
+        void this.sendConnectRequest();
+        return;
+      }
+    }
+
+    // Response frames
+    if (frame.type === "res") {
+      const res = frame as ResponseFrame;
+
+      // During handshake: this is the hello-ok (or error)
+      if (this._status === "authenticating") {
+        this.handleConnectResponse(res);
+        return;
+      }
+
+      // Normal request/response matching
+      const req = this.pending.get(res.id);
+      if (req) {
+        clearTimeout(req.timer);
+        this.pending.delete(res.id);
+        req.resolve(res);
+      }
+      return;
+    }
+
+    // Event frames (post-handshake)
+    if (frame.type === "event") {
+      const evt = frame as EventFrame;
+
+      // Tick heartbeat
+      if (evt.event === "tick") {
+        this.resetTickTimer();
+      }
+
+      // Sequence tracking
+      if (evt.seq != null) {
+        const last = this.lastSeq.get(evt.event);
+        if (last != null && evt.seq > last + 1) {
+          this.dispatchEvent("seq-gap", { event: evt.event, expected: last + 1, got: evt.seq });
+        }
+        this.lastSeq.set(evt.event, evt.seq);
+      }
+
+      // Device pairing resolved while waiting
+      if (evt.event === "device.pair.resolved" && this._status === "pairing-required") {
+        if (this.config) {
+          this.teardown();
+          this.setStatus("connecting");
+          this.openSocket(this.config);
+        }
+        return;
+      }
+
+      this.dispatchEvent(evt.event, evt.payload);
+    }
+  }
+
+  private async sendConnectRequest(): Promise<void> {
+    if (!this.ws || !this.config || !this.connectNonce) return;
+
+    this.setStatus("authenticating");
+
+    try {
+      // Load or create device identity (persisted in localStorage)
+      if (!this.deviceIdentity) {
+        this.deviceIdentity = await loadOrCreateDeviceIdentity();
+      }
+
+      const identity = this.deviceIdentity;
+      const scopes = [
+        "operator.admin",
+        "operator.read",
+        "operator.write",
+        "operator.approvals",
+        "operator.pairing",
+      ];
+      const signedAtMs = Date.now();
+      const existingToken = loadDeviceToken(identity.deviceId);
+
+      // Build and sign the device auth payload.
+      // The server reconstructs the payload using: auth.token ?? auth.deviceToken ?? null
+      // so we must sign with the same value.
+      const payloadToken = this.config.token || existingToken || null;
+      const payload = buildDeviceAuthPayload({
+        deviceId: identity.deviceId,
+        clientId: "openclaw-control-ui",
+        clientMode: "backend",
+        role: "operator",
+        scopes,
+        signedAtMs,
+        token: payloadToken,
+        nonce: this.connectNonce,
+      });
+      const signature = await signDevicePayload(identity.privateKey, payload);
+
+      const params: Record<string, unknown> = {
+        minProtocol: 3,
+        maxProtocol: 3,
+        client: {
+          id: "openclaw-control-ui",
+          displayName: "Agency UI",
+          version: "0.1.0",
+          platform: "web",
+          mode: "backend",
+        },
+        role: "operator",
+        scopes,
+        caps: ["tool-events"],
+        commands: [],
+        permissions: {},
+        auth: {
+          token: this.config.token,
+        },
+        device: {
+          id: identity.deviceId,
+          publicKey: identity.publicKey,
+          signature,
+          signedAt: signedAtMs,
+          nonce: this.connectNonce,
+        },
+        locale: "en-GB",
+        userAgent: "agency-ui/0.1.0",
+      };
+
+      const id = crypto.randomUUID();
+      this.ws?.send(JSON.stringify({ type: "req", id, method: "connect", params }));
+    } catch (err) {
+      this.setStatus("error", `Device identity error: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  private handleConnectResponse(res: ResponseFrame): void {
+    if (res.ok && res.payload) {
+      const hello = res.payload as HelloPayload;
+      this._serverInfo = hello.server;
+      this._snapshot = hello.snapshot;
+      this._policy = hello.policy;
+      this._features = hello.features ?? null;
+      this.wasConnected = true;
+      this.reconnectAttempt = 0;
+      this.lastSeq.clear();
+
+      // Store device token if provided
+      if (hello.auth?.deviceToken && this.deviceIdentity) {
+        saveDeviceTokenStore({
+          deviceId: this.deviceIdentity.deviceId,
+          token: hello.auth.deviceToken,
+          role: "operator",
+          scopes: hello.auth?.scopes ?? [],
+        });
+      }
+
+      this.setStatus("connected");
+      this.startTickTimer();
+    } else if (res.error) {
+      // Clear device token on auth failure so we don't keep sending a bad one
+      if (this.deviceIdentity) {
+        clearDeviceTokenStore(this.deviceIdentity.deviceId);
+      }
+
+      if (res.error.code === "NOT_PAIRED") {
+        this.setStatus("pairing-required");
+      } else {
+        // Simplify raw schema validation errors for the UI
+        const raw = res.error.message ?? "";
+        const friendly = raw.startsWith("invalid connect params")
+          ? "Connection rejected -- reconnecting"
+          : raw;
+        this.setStatus("error", friendly);
+      }
+    } else {
+      this.setStatus("error", "Unknown connect error");
+    }
+  }
+
+  // -- tick monitoring ------------------------------------------------------
+
+  private startTickTimer(): void {
+    this.clearTickTimer();
+    if (!this._policy) return;
+    const timeout = this._policy.tickIntervalMs * 2;
+    this.tickTimer = setTimeout(() => {
+      // No tick received in time -- connection is dead
+      if (this.ws) {
+        this.ws.close();
+      }
+    }, timeout);
+  }
+
+  private resetTickTimer(): void {
+    this.startTickTimer();
+  }
+
+  private clearTickTimer(): void {
+    if (this.tickTimer) {
+      clearTimeout(this.tickTimer);
+      this.tickTimer = null;
+    }
+  }
+
+  // -- auto-reconnect -------------------------------------------------------
+
+  private scheduleReconnect(): void {
+    if (!this.config || !this.wasConnected) return;
+
+    this.setStatus("reconnecting");
+    const delay = backoffDelay(this.reconnectAttempt);
+    this.reconnectAttempt++;
+
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.config && this._status === "reconnecting") {
+        this.setStatus("connecting");
+        this.openSocket(this.config);
+      }
+    }, delay);
+  }
+
+  // -- teardown -------------------------------------------------------------
+
+  private teardown(): void {
+    // Cancel reconnect
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+
+    this.clearTickTimer();
+
+    // Close socket
+    if (this.ws) {
+      this.ws.onopen = null;
+      this.ws.onmessage = null;
+      this.ws.onerror = null;
+      this.ws.onclose = null;
+      if (this.ws.readyState < WebSocket.CLOSING) {
+        this.ws.close();
+      }
+      this.ws = null;
+    }
+
+    // Reject all pending requests
+    for (const [id, req] of this.pending) {
+      clearTimeout(req.timer);
+      req.reject(new Error("Disconnected"));
+      this.pending.delete(id);
+    }
+
+    this._snapshot = null;
+    this._serverInfo = null;
+    this._policy = null;
+    this._features = null;
+    this._error = null;
+    this.connectNonce = null;
+  }
+
+  // -- status + event dispatch ----------------------------------------------
+
+  private setStatus(status: ConnectionStatus, error?: string): void {
+    // During a silent pairing retry, suppress intermediate handshake states
+    // so the UI stays on the pairing screen without blinking.
+    if (this._silentRetry) {
+      if (status === "connecting" || status === "challenge" || status === "authenticating") {
+        this._status = status;
+        this._error = error ?? null;
+        return; // don't notify subscribers
+      }
+      // Definitive outcome reached -- end silent mode
+      this._silentRetry = false;
+    }
+
+    this._status = status;
+    this._error = error ?? null;
+    for (const handler of this.statusSubs) {
+      try { handler(status, error); } catch { /* subscriber error */ }
+    }
+  }
+
+  private dispatchEvent(event: string, payload: unknown): void {
+    const handlers = this.eventSubs.get(event);
+    if (!handlers) return;
+    for (const handler of handlers) {
+      try { handler(payload); } catch { /* subscriber error */ }
+    }
+  }
+}

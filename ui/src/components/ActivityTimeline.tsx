@@ -1,0 +1,112 @@
+import { useNavigate } from "react-router-dom";
+import { ExternalLink } from "lucide-react";
+import type { TaskActivity, TaskActivityKind } from "@/gateway/jobsApi";
+
+function relativeTime(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  const secs = Math.floor(diff / 1000);
+  if (secs < 60) return "just now";
+  const mins = Math.floor(secs / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
+}
+
+const kindMeta: Record<TaskActivityKind, { label: string; color: string }> = {
+  created: { label: "Created", color: "bg-muted text-muted-foreground" },
+  plan_submitted: { label: "Plan submitted", color: "bg-info/20 text-info" },
+  plan_approved: { label: "Plan approved", color: "bg-success/20 text-success" },
+  plan_rejected: { label: "Plan rejected", color: "bg-destructive/20 text-destructive" },
+  claimed: { label: "Claimed", color: "bg-warning/20 text-warning" },
+  completed: { label: "Completed", color: "bg-success/20 text-success" },
+  failed: { label: "Failed", color: "bg-destructive/20 text-destructive" },
+  session_linked: { label: "Session linked", color: "bg-info/20 text-info" },
+  log: { label: "Log", color: "bg-muted text-muted-foreground" },
+  retried: { label: "Retried", color: "bg-warning/20 text-warning" },
+  escalated: { label: "Escalated", color: "bg-destructive/20 text-destructive" },
+};
+
+const dotColor: Record<TaskActivityKind, string> = {
+  created: "bg-muted-foreground",
+  plan_submitted: "bg-info",
+  plan_approved: "bg-success",
+  plan_rejected: "bg-destructive",
+  claimed: "bg-warning",
+  completed: "bg-success",
+  failed: "bg-destructive",
+  session_linked: "bg-info",
+  log: "bg-muted-foreground",
+  retried: "bg-warning",
+  escalated: "bg-destructive",
+};
+
+interface Props {
+  activities: TaskActivity[];
+  showTaskId?: boolean;
+}
+
+export default function ActivityTimeline({ activities, showTaskId = false }: Props) {
+  const navigate = useNavigate();
+  if (activities.length === 0) {
+    return (
+      <div className="flex items-center justify-center py-16 text-sm text-muted-foreground">
+        No activity yet
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative space-y-0">
+      {activities.map((a, i) => {
+        const meta = kindMeta[a.kind] ?? kindMeta.log;
+        const dot = dotColor[a.kind] ?? "bg-muted-foreground";
+        const isLast = i === activities.length - 1;
+
+        return (
+          <div key={a.id} className="relative flex gap-3 pb-4">
+            {/* Timeline rail */}
+            <div className="flex flex-col items-center">
+              <div className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${dot}`} />
+              {!isLast && <div className="w-px flex-1 bg-border" />}
+            </div>
+
+            {/* Content */}
+            <div className="flex-1 min-w-0 pb-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                {a.kind !== "session_linked" && (
+                  <span className={`text-[11px] px-1.5 py-0.5 rounded font-medium ${meta.color}`}>
+                    {meta.label}
+                  </span>
+                )}
+                <span className="text-xs text-muted-foreground">{a.agent}</span>
+                {showTaskId && (
+                  <span className="text-[11px] text-muted-foreground font-mono">{a.taskId.slice(0, 8)}</span>
+                )}
+                <span className="text-xs text-muted-foreground ml-auto" title={a.timestamp}>
+                  {relativeTime(a.timestamp)}
+                </span>
+              </div>
+              {a.message && a.kind !== "session_linked" && (
+                <p className="text-sm text-card-foreground mt-0.5 whitespace-pre-wrap">{a.message}</p>
+              )}
+              {a.kind === "session_linked" && a.sessionKey && (
+                <button
+                  onClick={() => {
+                    navigate(`/?session=${encodeURIComponent(a.sessionKey!)}`);
+                  }}
+                  className="inline-flex items-center gap-1 mt-1 text-xs text-info underline hover:text-info/80 cursor-pointer"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  Session linked
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+

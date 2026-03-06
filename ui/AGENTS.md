@@ -1,0 +1,107 @@
+# Agency Agent UI
+
+React/TypeScript front-end for the Agency Agent platform.
+
+## Stack
+
+- **Framework**: React 18 + TypeScript, built with Vite (SWC)
+- **Styling**: Tailwind CSS 3 with HSL CSS custom properties
+- **Components**: shadcn/ui (Radix primitives underneath)
+- **Icons**: Lucide React
+- **Routing**: React Router DOM 6
+- **Data fetching**: TanStack React Query 5
+- **Forms**: React Hook Form + Zod
+- **Toasts**: Sonner
+- **Theming**: next-themes (light/dark via `.dark` class)
+- **Font**: System font stack (`ui-sans-serif`) -- no external font dependency
+
+## Design Rules
+
+### shadcn/ui only
+
+All UI components **must** come from [shadcn/ui](https://ui.shadcn.com/). Do not introduce any other component library (e.g. Material UI, Ant Design, Chakra, Mantine, or hand-rolled equivalents). If a component you need is not yet installed, add it from shadcn/ui using the CLI (`npx shadcn@latest add <component>`).
+
+Rationale: the project already has 50+ shadcn components installed in `src/components/ui/`. Every new piece of UI should compose from these primitives so the design stays unified.
+
+### Conform to the existing design
+
+Before building new UI, look at what already exists. Match the patterns, spacing, colours, and layout conventions that are already in place. Specifically:
+
+- **Colour palette**: use the CSS variables defined in `src/index.css` (`--background`, `--foreground`, `--primary`, `--secondary`, `--muted`, `--accent`, `--destructive`, etc.). Never hard-code hex/rgb values.
+- **Typography**: follow the type scale below. The font is the system `ui-sans-serif` stack -- do not add Google Fonts or other external fonts.
+- **Spacing & sizing**: follow the existing Tailwind spacing scale. Look at sibling components for reference.
+- **Border radius**: the design uses `rounded-lg` / the custom `--radius` variable (0.625rem). Keep it consistent.
+- **Layout**: the app uses a sidebar + main content layout (`src/components/Layout.tsx`, `src/components/Sidebar.tsx`). New pages slot into this layout via React Router.
+- **Responsive**: mobile-first with Tailwind breakpoints. Desktop sidebar collapses; mobile gets a hamburger/drawer. Check `use-mobile.tsx` for the breakpoint hook.
+- **Dark mode**: all new UI must work in both light and dark themes. Use the semantic CSS variables, not raw colours.
+- **Agent avatars**: use the stable pastel palette and first-letter convention from the existing agent components.
+
+### Type scale
+
+The project uses a fixed type scale. Do not introduce arbitrary font sizes outside this table.
+
+| Role | Tailwind class | Size | CSS variable |
+|------|---------------|------|--------------|
+| Avatar initials, tertiary meta (model name, token count, badges) | `text-[10px]` | 10px | -- |
+| Secondary labels (timestamps, subtitles, form labels) | `text-xs` | 12px | -- |
+| Primary content (list item names, body copy, sidebar nav, buttons) | `text-sm` | 14px | `--font-size-sidebar` |
+| Section headings, main body text | `text-base` | 16px | `--font-size-body` |
+| Page headings | `text-xl` | 20px | -- |
+| Hero/stat values | `text-2xl` | 24px | -- |
+
+The CSS variables `--font-size-sidebar` and `--font-size-body` are defined in `src/index.css` `:root` for use outside Tailwind contexts. The body element defaults to `--font-size-body` (16px).
+
+The font family is configured in `tailwind.config.ts` under `theme.extend.fontFamily.sans` and applied globally via `font-sans` on `body`. It resolves to the OS native sans-serif (San Francisco on Mac, Segoe UI on Windows, Roboto on Linux).
+
+### Do not over-style
+
+- Prefer composing existing shadcn components over creating custom styled elements.
+- Do not add CSS-in-JS libraries, styled-components, or inline style objects.
+- Keep custom CSS to a minimum -- Tailwind utility classes should cover nearly everything.
+- Do not add animations or transitions beyond what shadcn and Tailwind Animate already provide.
+
+### When adding new components
+
+1. Check whether a suitable shadcn/ui component already exists in `src/components/ui/`.
+2. If not, install it from shadcn/ui (`npx shadcn@latest add <component>`).
+3. Only if shadcn/ui genuinely does not cover the use case, build a custom component -- but compose it from shadcn primitives and follow the same patterns (forwardRef, cn() utility, variant props via class-variance-authority).
+4. Place shared components in `src/components/`. Page-specific components can live alongside their page or in a sub-folder.
+
+## Project Structure
+
+```
+src/
+├── App.tsx                  # Root: routing + providers
+├── main.tsx                 # Entry point
+├── index.css                # Global styles, Tailwind directives, CSS variables
+├── pages/                   # Route-level components
+├── components/
+│   ├── Layout.tsx           # Main layout (sidebar + content)
+│   ├── Sidebar.tsx          # Navigation sidebar
+│   ├── ui/                  # shadcn/ui components (do not hand-edit)
+│   ├── assistant-ui/        # AI assistant thread components
+│   └── setup/               # Onboarding/pairing flow
+├── contexts/                # React context providers
+├── gateway/                 # WebSocket client, types, store, hooks
+├── monitors/                # Agent/resource monitoring
+├── hooks/                   # Custom React hooks
+├── lib/
+│   └── utils.ts             # cn() helper (clsx + tailwind-merge)
+└── test/                    # Tests (Vitest + JSDOM)
+```
+
+## Conventions
+
+- **Path alias**: `@/` maps to `src/`.
+- **Naming**: `use*` for hooks, `*Provider` for context wrappers, `*Page` or just the noun for pages.
+- **State**: server state in React Query, UI state in React Context, form state in React Hook Form.
+- **Utilities**: use the `cn()` helper from `@/lib/utils` for conditional class merging.
+
+## Scripts
+
+```bash
+npm run dev      # Dev server on port 8080
+npm run build    # Production build
+npm run lint     # ESLint
+npm run test     # Vitest
+```

@@ -1,0 +1,324 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 40 20% 97%;
+    --foreground: 220 20% 10%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 220 20% 10%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 220 20% 10%;
+
+    --primary: 197 100% 50%;
+    --primary-foreground: 220 20% 10%;
+
+    --secondary: 40 15% 93%;
+    --secondary-foreground: 220 20% 10%;
+
+    --muted: 40 10% 94%;
+    --muted-foreground: 220 10% 46%;
+
+    --accent: 40 20% 95%;
+    --accent-foreground: 220 20% 10%;
+
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 40 10% 90%;
+    --input: 40 10% 90%;
+    --ring: 197 100% 50%;
+
+    --radius: 0.625rem;
+
+    --sidebar-background: 0 0% 100%;
+    --sidebar-foreground: 220 10% 30%;
+    --sidebar-primary: 197 100% 50%;
+    --sidebar-primary-foreground: 220 20% 10%;
+    --sidebar-accent: 40 20% 96%;
+    --sidebar-accent-foreground: 220 20% 10%;
+    --sidebar-border: 40 10% 92%;
+    --sidebar-ring: 197 100% 50%;
+
+    --warning: 38 92% 50%;
+    --warning-foreground: 0 0% 100%;
+    --success: 160 84% 39%;
+    --success-foreground: 0 0% 100%;
+    --info: 197 100% 50%;
+    --info-foreground: 220 20% 10%;
+
+    --chart-1: 197 100% 50%;
+    --chart-2: 197 100% 65%;
+    --chart-3: 197 80% 75%;
+    --chart-4: 38 92% 50%;
+    --chart-5: 160 84% 39%;
+    --highlight: oklch(0.852 0.199 91.936);
+    --brand: oklch(0.623 0.214 259.815);
+
+    /* Typography */
+    --font-size-sidebar: 0.9375rem; /* 15px */
+    --font-size-body: 1.0625rem;    /* 17px */
+  }
+
+  .dark {
+    --background: 220 20% 7%;
+    --foreground: 40 10% 94%;
+    --card: 220 18% 10%;
+    --card-foreground: 40 10% 94%;
+    --popover: 220 18% 10%;
+    --popover-foreground: 40 10% 94%;
+    --primary: 197 100% 50%;
+    --primary-foreground: 220 20% 10%;
+    --secondary: 220 15% 15%;
+    --secondary-foreground: 40 10% 94%;
+    --muted: 220 12% 16%;
+    --muted-foreground: 220 10% 55%;
+    --accent: 220 15% 15%;
+    --accent-foreground: 40 10% 94%;
+    --destructive: 0 62% 30%;
+    --destructive-foreground: 40 10% 94%;
+    --border: 220 12% 18%;
+    --input: 220 12% 18%;
+    --ring: 197 100% 50%;
+    --sidebar-background: 220 18% 8%;
+    --sidebar-foreground: 40 10% 80%;
+    --sidebar-primary: 197 100% 50%;
+    --sidebar-primary-foreground: 220 20% 10%;
+    --sidebar-accent: 220 12% 14%;
+    --sidebar-accent-foreground: 40 10% 94%;
+    --sidebar-border: 220 12% 16%;
+    --sidebar-ring: 197 100% 50%;
+    --highlight: oklch(0.852 0.199 91.936);
+    --brand: oklch(0.707 0.165 254.624);
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans;
+    font-size: var(--font-size-body);
+  }
+}
+
+/* Rotating border pulse for active task cards */
+@keyframes border-rotate {
+  from { --border-angle: 0deg; }
+  to { --border-angle: 360deg; }
+}
+
+@property --border-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+.border-pulse {
+  position: relative;
+  border-radius: var(--radius);
+  background: conic-gradient(
+    from var(--border-angle),
+    transparent 30%,
+    hsl(var(--info)) 50%,
+    transparent 70%
+  ) border-box;
+  border: 2px solid transparent;
+  animation: border-rotate 2.5s linear infinite;
+}
+
+.border-pulse::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: calc(var(--radius) - 2px);
+  background: hsl(var(--card));
+  z-index: 0;
+}
+
+.border-pulse > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* Overlay-only rotating border -- no size change to the host element */
+.search-border-glow {
+  position: relative;
+}
+.search-border-glow::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--border-angle),
+    transparent 30%,
+    hsl(var(--info)) 50%,
+    transparent 70%
+  );
+  animation: border-rotate 2.5s linear infinite;
+  z-index: 0;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  padding: 2px;
+}
+
+@keyframes alert-bell-flash {
+  0%, 100% {
+    box-shadow: 0 0 0 0 hsl(var(--destructive) / 0);
+    transform: scale(1);
+  }
+  25% {
+    box-shadow: 0 0 0 4px hsl(var(--destructive) / 0.2);
+    transform: scale(1.08);
+  }
+  50% {
+    box-shadow: 0 0 0 10px hsl(var(--destructive) / 0.08);
+    transform: scale(1.01);
+  }
+  75% {
+    box-shadow: 0 0 0 4px hsl(var(--destructive) / 0.24);
+    transform: scale(1.06);
+  }
+}
+
+@keyframes alert-bell-icon-flash {
+  0%, 100% {
+    transform: rotate(0deg);
+    opacity: 1;
+  }
+  20% {
+    transform: rotate(-14deg);
+    opacity: 0.95;
+  }
+  40% {
+    transform: rotate(14deg);
+    opacity: 1;
+  }
+  60% {
+    transform: rotate(-10deg);
+    opacity: 0.95;
+  }
+  80% {
+    transform: rotate(10deg);
+    opacity: 1;
+  }
+}
+
+.alert-bell-flash {
+  animation: alert-bell-flash 1.1s ease-in-out infinite;
+}
+
+.alert-bell-icon-flash {
+  transform-origin: 50% 10%;
+  animation: alert-bell-icon-flash 0.9s ease-in-out infinite;
+}
+
+/* Plyr video player -- workspace overrides */
+.plyr-workspace-video {
+  --plyr-color-main: hsl(var(--primary));
+  --plyr-video-control-color: #fff;
+  --plyr-video-control-color-hover: #fff;
+  --plyr-video-background: #000;
+  --plyr-control-icon-size: 18px;
+  --plyr-font-size-base: 14px;
+  --plyr-border-radius: 0.5rem;
+  isolation: isolate;
+}
+
+.plyr-workspace-video .plyr {
+  border-radius: 0.5rem;
+  overflow: hidden;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
+}
+
+/* Hide Plyr's own overlaid play button -- we use our own flash overlay */
+.plyr-workspace-video .plyr__control--overlaid {
+  display: none !important;
+}
+
+/* YouTube-style play/pause flash */
+@keyframes plyr-flash {
+  0%   { opacity: 0; transform: scale(0.5); }
+  12%  { opacity: 1; transform: scale(1.08); }
+  25%  { opacity: 1; transform: scale(1); }
+  70%  { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1); }
+}
+
+.plyr-flash-overlay {
+  z-index: 9999;
+}
+
+/* Circle is always in DOM but invisible until .plyr-flash-active is toggled on */
+.plyr-flash-circle {
+  width: 116px;
+  height: 116px;
+  opacity: 0;
+}
+
+.plyr-flash-circle.plyr-flash-active {
+  animation: plyr-flash 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+
+/* Prose: prevent long URLs / strings from overflowing containers */
+.prose {
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+/* Prose markdown tables -- visible borders and header background */
+.prose table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.prose th,
+.prose td {
+  border: 1px solid hsl(var(--border));
+  padding: 6px 10px;
+}
+.prose thead th {
+  background: hsl(var(--muted));
+  font-weight: 600;
+}
+.prose tbody tr:nth-child(even) {
+  background: hsl(var(--muted) / 0.3);
+}
+
+/* Overlay scrollbar -- doesn't reserve gutter space */
+.scrollbar-overlay {
+  overflow-y: overlay;
+  scrollbar-gutter: auto;
+}
+/* Fallback for browsers without overlay support */
+@supports not (overflow-y: overlay) {
+  .scrollbar-overlay {
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+}
+
+/* SheetJS / xlsx table output */
+.xlsx-table table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.xlsx-table td,
+.xlsx-table th {
+  border: 1px solid hsl(var(--border));
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+.xlsx-table tr:first-child td,
+.xlsx-table tr:first-child th {
+  background: hsl(var(--muted));
+  font-weight: 600;
+}

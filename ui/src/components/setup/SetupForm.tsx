@@ -1,0 +1,253 @@
+import { useState } from "react";
+import { Loader2, Eye, EyeOff, Radio, ChevronDown, ChevronUp } from "lucide-react";
+import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { saveConfig, defaultConfig, normaliseUrl, loadConfig, getApiUrl, isDirectMode } from "@/gateway/settings";
+import { createSidecarApi } from "@/gateway/sidecarApi";
+import type { GatewayConfig } from "@/gateway/types";
+import { ConnectionStatus } from "./ConnectionStatus";
+
+interface SetupFormProps {
+  initialError?: string | null;
+}
+
+export function SetupForm({ initialError }: SetupFormProps) {
+  const gateway = useGateway();
+  const { status, error } = useGatewayStatus();
+  const [form, setForm] = useState<GatewayConfig>(() => {
+    const saved = loadConfig();
+    return { ...defaultConfig, sidecarUrl: getApiUrl() };
+  });
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const apiUrl = getApiUrl();
+  const [showPassword, setShowPassword] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+
+  const isConnecting =
+    status === "connecting" || status === "challenge" || status === "authenticating";
+
+  function set(field: keyof GatewayConfig, value: string) {
+    setForm((f) => ({ ...f, [field]: value }));
+  }
+
+  const direct = isDirectMode();
+
+  async function handleLogin(e: React.FormEvent) {
+    e.preventDefault();
+    setLoginError(null);
+    setIsLoggingIn(true);
+
+    try {
+      if (direct) {
+        // Direct mode: connect straight to gateway with URL + token from form
+        const config: GatewayConfig = {
+          ...form,
+          url: normaliseUrl(form.url),
+        };
+        setForm(config);
+        saveConfig(config);
+        gateway.connect(config);
+      } else {
+        const sidecarApi = createSidecarApi(apiUrl, () => "");
+        const loginResponse = await sidecarApi.login(username, password);
+
+        const config: GatewayConfig = {
+          ...form,
+          url: normaliseUrl(loginResponse.gatewayUrl),
+          token: loginResponse.gatewayToken,
+          sidecarToken: loginResponse.token,
+        };
+
+        setForm(config);
+        saveConfig(config);
+        gateway.connect(config);
+      }
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : "Login failed");
+    } finally {
+      setIsLoggingIn(false);
+    }
+  }
+
+  const displayError = loginError ?? error ?? initialError ?? null;
+  const canSubmit = direct
+    ? form.url.trim() && form.token.trim()
+    : username.trim() && password.trim();
+
+  return (
+    <div className="min-h-screen flex bg-background">
+      {/* Left decorative panel */}
+      <div className="hidden lg:flex lg:w-[45%] relative overflow-hidden bg-foreground">
+        <div className="absolute inset-0 opacity-[0.07]" style={{
+          backgroundImage: `radial-gradient(circle at 1px 1px, hsl(var(--primary)) 1px, transparent 0)`,
+          backgroundSize: '32px 32px',
+        }} />
+        <div className="relative z-10 flex flex-col justify-between p-12 text-background w-full">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center">
+              <Radio className="w-5 h-5 text-primary-foreground" />
+            </div>
+            <span className="text-lg font-semibold tracking-tight">Agency</span>
+          </div>
+
+          <div className="space-y-6 max-w-sm">
+            <h2 className="text-3xl font-bold leading-tight tracking-tight">
+              Your AI operations,<br />one dashboard.
+            </h2>
+            <p className="text-base opacity-60 leading-relaxed">
+              Sign in to your instance to monitor agents, manage tasks, and track usage — all in one place.
+            </p>
+          </div>
+
+          <p className="text-xs opacity-30">
+            Secured with end-to-end encryption
+          </p>
+        </div>
+      </div>
+
+      {/* Right form panel */}
+      <div className="flex-1 flex items-center justify-center p-6 sm:p-12">
+        <div className="w-full max-w-sm">
+          {/* Mobile logo */}
+          <div className="lg:hidden flex items-center gap-3 mb-10">
+            <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center">
+              <Radio className="w-4.5 h-4.5 text-primary-foreground" />
+            </div>
+            <span className="text-lg font-semibold text-foreground tracking-tight">Agency</span>
+          </div>
+
+          <div className="space-y-2 mb-8">
+            <h1 className="text-2xl font-bold text-foreground tracking-tight">
+              {direct ? "Connect to gateway" : "Sign in"}
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              {direct
+                ? "Enter your gateway URL and token."
+                : "Enter your instance URL and credentials to get started."}
+            </p>
+          </div>
+
+          <form onSubmit={handleLogin} className="space-y-5">
+            {direct ? (<>
+            {/* Direct mode: Gateway URL + Token */}
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">Gateway URL</label>
+              <input
+                className={inputCls}
+                placeholder="wss://openclaw.gateway"
+                value={form.url}
+                onChange={(e) => set("url", e.target.value)}
+                autoFocus
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">Token</label>
+              <div className="relative">
+                <input
+                  className={inputCls + " pr-11 font-mono"}
+                  placeholder="Gateway auth token"
+                  type={showPassword ? "text" : "password"}
+                  value={form.token}
+                  onChange={(e) => set("token", e.target.value)}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+            </>) : (<>
+            {/* Sidecar mode: Username + Password */}
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">Username</label>
+              <input
+                className={inputCls}
+                placeholder="Enter your username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                autoFocus
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">Password</label>
+              <div className="relative">
+                <input
+                  className={inputCls + " pr-11"}
+                  placeholder="Enter your password"
+                  type={showPassword ? "text" : "password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+            </>)}
+
+            {/* Advanced toggle */}
+            <button
+              type="button"
+              onClick={() => setShowAdvanced(!showAdvanced)}
+              className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+            >
+              {showAdvanced ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              Advanced options
+            </button>
+
+            {showAdvanced && (
+              <div className="space-y-4 pt-1 border-t border-border">
+                <div className="space-y-2 pt-4">
+                  <label className="text-sm font-medium text-foreground">Session Key</label>
+                  <input
+                    className="w-full h-11 rounded-lg border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    placeholder="team-agent-main"
+                    value={form.sessionKey}
+                    onChange={(e) => set("sessionKey", e.target.value)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm font-medium text-foreground">Language</label>
+                  <input
+                    className="w-full h-11 rounded-lg border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    placeholder="English"
+                    value={form.language}
+                    onChange={(e) => set("language", e.target.value)}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Sign in button */}
+            <button
+              type="submit"
+              disabled={isLoggingIn || isConnecting || !canSubmit}
+              className="w-full h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+            >
+              {(isLoggingIn || isConnecting) && <Loader2 className="w-4 h-4 animate-spin" />}
+              {isLoggingIn ? "Signing in…" : isConnecting ? "Connecting…" : direct ? "Connect" : "Sign in"}
+            </button>
+
+            {(status !== "disconnected" || displayError) && (
+              <ConnectionStatus status={status} error={displayError} />
+            )}
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const inputCls =
+  "w-full h-11 rounded-lg border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20";

@@ -1,0 +1,79 @@
+import { createContext, useEffect, useState, type ReactNode } from "react";
+import { createElement } from "react";
+import { GatewayClient } from "./client";
+import { loadConfig, saveConfig, isConfigured, getApiUrl, normaliseUrl, isDirectMode } from "./settings";
+import { createSidecarApi } from "./sidecarApi";
+import { agentsMonitor, skillsMonitor } from "../monitors/instances";
+
+// One client for the entire app lifetime
+export const gatewayClient = new GatewayClient();
+
+// Flag to track if initial connect has been attempted
+let initialConnectAttempted = false;
+
+async function tryInitialConnect(): Promise<void> {
+  if (initialConnectAttempted) return;
+  initialConnectAttempted = true;
+
+  const savedConfig = loadConfig();
+  if (!isConfigured(savedConfig)) return;
+
+  // If we have a sidecar token, try to refresh it first (skip in direct mode)
+  if (savedConfig.sidecarToken && !isDirectMode()) {
+    const apiUrl = getApiUrl();
+    const sidecarApi = createSidecarApi(apiUrl, () => savedConfig.sidecarToken);
+    const response = await sidecarApi.refresh();
+    
+    if (response) {
+      // Update config with fresh tokens from sidecar
+      const newConfig = {
+        ...savedConfig,
+        token: response.gatewayToken,
+        url: normaliseUrl(response.gatewayUrl),
+        sidecarToken: response.token,
+      };
+      saveConfig(newConfig);
+      gatewayClient.connect(newConfig);
+      return;
+    }
+
+    // Refresh failed -- clear stale gateway credentials so user
+    // returns to login instead of connecting to an outdated URL
+    saveConfig({ ...savedConfig, url: "", token: "", sidecarToken: "" });
+    return;
+  }
+
+  // No sidecar token — try with existing config (direct mode fallback)
+  gatewayClient.connect(savedConfig);
+}
+
+// React context -- default value is the singleton
+export const GatewayContext = createContext<GatewayClient>(gatewayClient);
+
+export function GatewayProvider({ children }: { children: ReactNode }) {
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    agentsMonitor.start(gatewayClient);
+    skillsMonitor.start(gatewayClient);
+
+    // Try initial connect with token refresh
+    tryInitialConnect().finally(() => setReady(true));
+
+    return () => {
+      agentsMonitor.stop();
+      skillsMonitor.stop();
+    };
+  }, []);
+
+  // Show nothing until initial auth check is done
+  if (!ready) {
+    return null;
+  }
+
+  return createElement(
+    GatewayContext.Provider,
+    { value: gatewayClient },
+    children,
+  );
+}

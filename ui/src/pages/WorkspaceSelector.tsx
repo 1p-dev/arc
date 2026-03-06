@@ -1,0 +1,516 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  Bot,
+  ChevronLeft,
+  ChevronRight,
+  Cloud,
+  FolderOpen,
+  GitBranch,
+  Loader2,
+  Plus,
+  Star,
+  Unplug,
+} from "lucide-react";
+import { toast } from "sonner";
+import {
+  useJobsApi,
+  type NamedWorkspace,
+  type NamedWorkspaceDetail,
+  type WorkspaceRemote,
+  type OrchestrationEvent,
+} from "@/gateway/jobsApi";
+import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
+import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
+import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
+import PageShell from "@/components/PageShell";
+import ConnectStorageButton from "@/components/ConnectStorageButton";
+import { providerLabel } from "@/components/workspace/WorkspaceActionsMenu";
+
+// ---------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------
+
+const PAGE_SIZE = 10;
+
+type TypeFilter = "manual" | "job" | "agent" | "all";
+
+const typeFilters: Array<{ label: string; value: TypeFilter }> = [
+  { label: "All", value: "all" },
+  { label: "Manual", value: "manual" },
+  { label: "Agent", value: "agent" },
+  { label: "Job", value: "job" },
+];
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function relativeTime(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  const secs = Math.floor(diff / 1000);
+  if (secs < 60) return "just now";
+  const mins = Math.floor(secs / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
+}
+
+// ---------------------------------------------------------------------------
+// Create workspace dialog
+// ---------------------------------------------------------------------------
+
+interface CreateWorkspaceDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCreated: (ws: NamedWorkspace) => void;
+  existingNames: string[];
+}
+
+function CreateWorkspaceDialog({ open, onOpenChange, onCreated, existingNames }: CreateWorkspaceDialogProps) {
+  const api = useJobsApi();
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const reset = () => {
+    setName("");
+    setDescription("");
+  };
+
+  const save = async () => {
+    const trimmed = name.trim();
+    if (!trimmed) {
+      toast.error("Enter a workspace name.");
+      return;
+    }
+    if (existingNames.some((n) => n.toLowerCase() === trimmed.toLowerCase())) {
+      toast.error(`A workspace named "${trimmed}" already exists.`);
+      return;
+    }
+    setSaving(true);
+    try {
+      const ws = await api.createNamedWorkspace(trimmed, description.trim() || undefined);
+      toast.success(`Created "${trimmed}".`);
+      reset();
+      onCreated(ws);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to create workspace.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) reset();
+        onOpenChange(next);
+      }}
+    >
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>New workspace</DialogTitle>
+          <DialogDescription>
+            A folder will be created at the workspace base path using a slug of this name.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          <div>
+            <label className="text-xs text-muted-foreground">Name</label>
+            <input
+              className="mt-1 w-full h-8 rounded-md border border-border bg-background px-2 text-sm text-foreground"
+              placeholder="e.g. Client Work, Research"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              autoFocus
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void save();
+              }}
+            />
+          </div>
+          <div>
+            <label className="text-xs text-muted-foreground">Description (optional)</label>
+            <input
+              className="mt-1 w-full h-8 rounded-md border border-border bg-background px-2 text-sm text-foreground"
+              placeholder="What this workspace is for"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void save();
+              }}
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" size="sm" variant="ghost" onClick={() => onOpenChange(false)} disabled={saving}>
+              Cancel
+            </Button>
+            <Button type="button" size="sm" onClick={() => void save()} disabled={saving}>
+              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+              Create
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Main page
+// ---------------------------------------------------------------------------
+
+export default function WorkspaceSelector() {
+  const navigate = useNavigate();
+  const api = useJobsApi();
+  const { query: search } = useHeaderSearch();
+
+  const [workspaces, setWorkspaces] = useState<NamedWorkspace[]>([]);
+  const [details, setDetails] = useState<Map<string, NamedWorkspaceDetail>>(new Map());
+  const [remotes, setRemotes] = useState<WorkspaceRemote[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showCreate, setShowCreate] = useState(false);
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
+  const [page, setPage] = useState(0);
+  const [disconnectingRemoteId, setDisconnectingRemoteId] = useState<string | null>(null);
+
+  // Reset page when search changes
+  const prevSearchRef = useRef(search);
+  useEffect(() => {
+    if (prevSearchRef.current !== search) {
+      prevSearchRef.current = search;
+      setPage(0);
+    }
+  }, [search]);
+
+  // ── Data loading ──
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [ws, rm] = await Promise.all([
+        api.listNamedWorkspaces(),
+        api.listRemotes(),
+      ]);
+      setWorkspaces(ws);
+      setRemotes(rm);
+
+      // Load details for each workspace (mount counts, etc.)
+      const detailResults = await Promise.all(
+        ws.map((w) => api.getNamedWorkspace(w.id).catch(() => null)),
+      );
+      const map = new Map<string, NamedWorkspaceDetail>();
+      for (const d of detailResults) {
+        if (d) map.set(d.workspace.id, d);
+      }
+      setDetails(map);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to load workspaces.");
+    } finally {
+      setLoading(false);
+    }
+  }, [api]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useOrchestrationEvents(
+    useCallback((event: OrchestrationEvent) => {
+      if (
+        event.type === "workspace.updated" ||
+        event.type === "workspace.deleted"
+      ) {
+        void load();
+      }
+    }, [load]),
+  );
+
+  // ── Filtering ──
+
+  const filteredWorkspaces = useMemo(() => {
+    let result = workspaces;
+
+    // Type filter
+    if (typeFilter === "manual") {
+      result = result.filter((ws) => (ws.isDefault || ws.isManual) && !ws.agentId);
+    } else if (typeFilter === "agent") {
+      result = result.filter((ws) => !!ws.agentId);
+    } else if (typeFilter === "job") {
+      result = result.filter((ws) => !ws.isDefault && !ws.isManual && !ws.agentId);
+    }
+
+    // Text search
+    if (search.trim()) {
+      const lower = search.toLowerCase();
+      result = result.filter(
+        (ws) =>
+          ws.name.toLowerCase().includes(lower) ||
+          (ws.description ?? "").toLowerCase().includes(lower),
+      );
+    }
+
+    return result;
+  }, [workspaces, search, typeFilter]);
+
+  const hasFilters = !!(search || typeFilter !== "all");
+  const totalPages = Math.max(1, Math.ceil(filteredWorkspaces.length / PAGE_SIZE));
+  const pagedWorkspaces = filteredWorkspaces.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+
+  // ── Handlers ──
+
+  const disconnectRemote = async (remote: WorkspaceRemote) => {
+    if (disconnectingRemoteId) return;
+    const confirmed = window.confirm(
+      `Disconnect ${remote.label || remote.remoteName}? All cloud folders linked to this drive will be unlinked.`,
+    );
+    if (!confirmed) return;
+    setDisconnectingRemoteId(remote.id);
+    try {
+      await api.disconnectRemote(undefined, remote.id, true);
+      toast.success(`Disconnected ${remote.label || remote.remoteName}.`);
+      void load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to disconnect remote.");
+    } finally {
+      setDisconnectingRemoteId(null);
+    }
+  };
+
+  const handleCreated = useCallback(
+    (ws: NamedWorkspace) => {
+      setShowCreate(false);
+      navigate(`/workspaces/${ws.id}`);
+    },
+    [navigate],
+  );
+
+  // ── Render ──
+
+  // Empty state: no workspaces at all
+  if (!loading && workspaces.length === 0 && !showCreate) {
+    return (
+      <PageShell>
+        <div className="flex items-center justify-center" style={{ minHeight: "calc(100vh - 12rem)" }}>
+          <div className="text-center max-w-sm">
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-primary/10 flex items-center justify-center mb-5">
+              <FolderOpen className="w-7 h-7 text-primary" />
+            </div>
+            <h2 className="text-lg font-semibold text-foreground mb-2">No workspaces yet</h2>
+            <p className="text-sm text-muted-foreground leading-relaxed mb-4">
+              A default workspace will be created automatically when you connect. Or create one now.
+            </p>
+            <Button type="button" size="sm" onClick={() => setShowCreate(true)}>
+              <Plus className="h-3.5 w-3.5" />
+              Create first workspace
+            </Button>
+          </div>
+        </div>
+
+        <CreateWorkspaceDialog
+          open={showCreate}
+          onOpenChange={setShowCreate}
+          onCreated={handleCreated}
+          existingNames={workspaces.map((ws) => ws.name)}
+        />
+      </PageShell>
+    );
+  }
+
+  const stickyHeader = (
+    <div className="pt-4 pb-4 space-y-3">
+      <div className="flex items-center gap-2">
+        {remotes.map((remote) => (
+          <Popover key={remote.id}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/60 px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
+              >
+                <Cloud className="h-3 w-3" />
+                {providerLabel(remote.provider)}
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-56 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-foreground">{providerLabel(remote.provider)}</span>
+              </div>
+              <div className="space-y-1 text-xs text-muted-foreground">
+                {remote.label && <div>{remote.label}</div>}
+                <div>Remote: <span className="text-foreground">{remote.remoteName}</span></div>
+                <div>Connected: <span className="text-foreground">{relativeTime(remote.createdAt)}</span></div>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="destructive"
+                className="w-full h-7 text-xs"
+                disabled={Boolean(disconnectingRemoteId)}
+                onClick={() => void disconnectRemote(remote)}
+              >
+                <Unplug className="h-3 w-3" />
+                {disconnectingRemoteId === remote.id ? "Disconnecting..." : "Disconnect"}
+              </Button>
+            </PopoverContent>
+          </Popover>
+        ))}
+        <div className="ml-auto flex items-center gap-2">
+          <ConnectStorageButton onConnected={() => void load()} />
+          <Button type="button" size="sm" onClick={() => setShowCreate(true)}>
+            <Plus className="h-3.5 w-3.5" />
+            New workspace
+          </Button>
+        </div>
+      </div>
+      <div className="flex items-center gap-1.5">
+        {typeFilters.map((tf) => (
+          <button
+            key={tf.value}
+            onClick={() => { setTypeFilter(tf.value); setPage(0); }}
+            className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
+              typeFilter === tf.value
+                ? "bg-primary text-primary-foreground"
+                : "bg-muted text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {tf.label}
+          </button>
+        ))}
+        {filteredWorkspaces.length > 0 && (
+          <span className="ml-auto text-xs text-muted-foreground">
+            {filteredWorkspaces.length} workspace{filteredWorkspaces.length !== 1 ? "s" : ""}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <PageShell stickyHeader={stickyHeader}>
+      <div className="space-y-5">
+        {/* Loading state */}
+        {loading && workspaces.length === 0 && (
+          <div className="flex items-center gap-2 text-xs text-muted-foreground py-4">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            Loading...
+          </div>
+        )}
+
+        {/* No results after filtering */}
+        {filteredWorkspaces.length === 0 && !loading && hasFilters && (
+          <p className="text-sm text-muted-foreground py-8 text-center">No workspaces match your filters.</p>
+        )}
+
+        {/* Workspace cards */}
+        <div className="space-y-2">
+          {pagedWorkspaces.map((ws) => {
+            const wsDetail = details.get(ws.id);
+            const mountCount = wsDetail?.mounts.length ?? 0;
+            return (
+              <button
+                key={ws.id}
+                onClick={() => navigate(`/workspaces/${ws.id}`)}
+                className="w-full text-left rounded-lg border border-border bg-card p-4 hover:bg-accent transition-colors group"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {ws.agentId
+                    ? <Bot className="h-4 w-4 shrink-0 text-violet-500" />
+                    : <FolderOpen className="h-4 w-4 shrink-0 text-muted-foreground" />}
+                  <span className="text-sm font-medium text-foreground truncate flex-1">{ws.name}</span>
+                  {ws.isDefault && <Star className="h-3 w-3 text-amber-500 fill-amber-500 shrink-0" />}
+                  {ws.updatedAt && <span className="text-xs text-muted-foreground shrink-0">{relativeTime(ws.updatedAt)}</span>}
+                </div>
+                {ws.description && (
+                  <p className="text-xs text-muted-foreground mt-1.5 ml-6.5 line-clamp-2">{ws.description}</p>
+                )}
+                <div className="flex items-center gap-1.5 mt-2.5 ml-6.5 flex-wrap">
+                  {ws.isDefault && (
+                    <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                      Default
+                    </span>
+                  )}
+                  {ws.agentId && (
+                    <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-600 dark:text-violet-400">
+                      Agent
+                    </span>
+                  )}
+                  {!ws.isDefault && !ws.isManual && !ws.agentId && (
+                    <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+                      Job
+                    </span>
+                  )}
+                  {mountCount > 0 && (
+                    <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-info/15 text-info">
+                      {mountCount} cloud folder{mountCount !== 1 ? "s" : ""}
+                    </span>
+                  )}
+                  {ws.git && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                      <GitBranch className="h-3 w-3" />
+                      {ws.git.branch ?? "detached"}
+                      {ws.git.dirty > 0 && (
+                        <span className="text-orange-500">+{ws.git.dirty}</span>
+                      )}
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Pagination */}
+        {totalPages > 1 && (
+          <div className="flex items-center justify-center gap-4 pt-2">
+            <button
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              disabled={page === 0}
+              className="p-1.5 rounded-md border border-border bg-card hover:bg-accent text-muted-foreground disabled:opacity-40 transition-colors"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="text-xs text-muted-foreground">
+              {page + 1} / {totalPages}
+            </span>
+            <button
+              onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+              disabled={page >= totalPages - 1}
+              className="p-1.5 rounded-md border border-border bg-card hover:bg-accent text-muted-foreground disabled:opacity-40 transition-colors"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Cloud remotes callout */}
+        {remotes.length === 0 && workspaces.length > 0 && (
+          <div className="rounded-lg border border-border bg-card px-4 py-3 space-y-2">
+            <div className="text-xs font-medium text-muted-foreground">No cloud remotes connected</div>
+            <div className="text-xs text-muted-foreground">
+              Connect Google Drive or Dropbox to start mapping cloud folders to your workspaces.
+            </div>
+            <ConnectStorageButton onConnected={() => void load()} />
+          </div>
+        )}
+      </div>
+
+      <CreateWorkspaceDialog
+        open={showCreate}
+        onOpenChange={setShowCreate}
+        onCreated={handleCreated}
+        existingNames={workspaces.map((ws) => ws.name)}
+      />
+    </PageShell>
+  );
+}

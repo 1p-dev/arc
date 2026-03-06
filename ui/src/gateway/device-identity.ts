@@ -1,0 +1,215 @@
+import { getPublicKeyAsync, signAsync, utils } from "@noble/ed25519";
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+type StoredIdentity = {
+  version: 1;
+  deviceId: string;
+  publicKey: string;
+  privateKey: string;
+  createdAtMs: number;
+};
+
+export type DeviceIdentity = {
+  deviceId: string;
+  publicKey: string;
+  privateKey: string;
+};
+
+// ---------------------------------------------------------------------------
+// Base64url helpers
+// ---------------------------------------------------------------------------
+
+function base64UrlEncode(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/g, "");
+}
+
+function base64UrlDecode(input: string): Uint8Array {
+  const normalized = input.replaceAll("-", "+").replaceAll("_", "/");
+  const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+  const binary = atob(padded);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+// ---------------------------------------------------------------------------
+// Key management
+// ---------------------------------------------------------------------------
+
+const IDENTITY_STORAGE_KEY = "agency-device-identity-v1";
+
+async function fingerprintPublicKey(publicKey: Uint8Array): Promise<string> {
+  const hash = await crypto.subtle.digest("SHA-256", publicKey.slice().buffer);
+  return bytesToHex(new Uint8Array(hash));
+}
+
+async function generateIdentity(): Promise<DeviceIdentity> {
+  const privateKey = utils.randomSecretKey();
+  const publicKey = await getPublicKeyAsync(privateKey);
+  const deviceId = await fingerprintPublicKey(publicKey);
+  return {
+    deviceId,
+    publicKey: base64UrlEncode(publicKey),
+    privateKey: base64UrlEncode(privateKey),
+  };
+}
+
+export async function loadOrCreateDeviceIdentity(): Promise<DeviceIdentity> {
+  try {
+    const raw = localStorage.getItem(IDENTITY_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as StoredIdentity;
+      if (
+        parsed?.version === 1 &&
+        typeof parsed.deviceId === "string" &&
+        typeof parsed.publicKey === "string" &&
+        typeof parsed.privateKey === "string"
+      ) {
+        // Re-derive deviceId from public key to ensure consistency
+        const derivedId = await fingerprintPublicKey(base64UrlDecode(parsed.publicKey));
+        if (derivedId !== parsed.deviceId) {
+          const updated: StoredIdentity = { ...parsed, deviceId: derivedId };
+          localStorage.setItem(IDENTITY_STORAGE_KEY, JSON.stringify(updated));
+          return { deviceId: derivedId, publicKey: parsed.publicKey, privateKey: parsed.privateKey };
+        }
+        return { deviceId: parsed.deviceId, publicKey: parsed.publicKey, privateKey: parsed.privateKey };
+      }
+    }
+  } catch {
+    // fall through to regenerate
+  }
+
+  const identity = await generateIdentity();
+  const stored: StoredIdentity = {
+    version: 1,
+    deviceId: identity.deviceId,
+    publicKey: identity.publicKey,
+    privateKey: identity.privateKey,
+    createdAtMs: Date.now(),
+  };
+  localStorage.setItem(IDENTITY_STORAGE_KEY, JSON.stringify(stored));
+  return identity;
+}
+
+// ---------------------------------------------------------------------------
+// Signing
+// ---------------------------------------------------------------------------
+
+export async function signDevicePayload(
+  privateKeyBase64Url: string,
+  payload: string,
+): Promise<string> {
+  const key = base64UrlDecode(privateKeyBase64Url);
+  const data = new TextEncoder().encode(payload);
+  const sig = await signAsync(data, key);
+  return base64UrlEncode(sig);
+}
+
+/**
+ * Build the pipe-delimited payload string that the gateway expects
+ * to be signed by the device's private key.
+ *
+ * Must match `buildDeviceAuthPayload` in openclaw/src/gateway/device-auth.ts.
+ */
+export function buildDeviceAuthPayload(params: {
+  deviceId: string;
+  clientId: string;
+  clientMode: string;
+  role: string;
+  scopes: string[];
+  signedAtMs: number;
+  token: string | null;
+  nonce: string;
+}): string {
+  const scopes = params.scopes.join(",");
+  const token = params.token ?? "";
+  return [
+    "v2",
+    params.deviceId,
+    params.clientId,
+    params.clientMode,
+    params.role,
+    scopes,
+    String(params.signedAtMs),
+    token,
+    params.nonce,
+  ].join("|");
+}
+
+// ---------------------------------------------------------------------------
+// Device token storage (tokens issued by the gateway after pairing)
+// ---------------------------------------------------------------------------
+
+const TOKEN_STORAGE_KEY = "agency-device-auth-v1";
+
+interface DeviceTokenStore {
+  version: 1;
+  deviceId: string;
+  token: string;
+  role: string;
+  scopes: string[];
+  updatedAtMs: number;
+}
+
+export function loadDeviceToken(deviceId: string): string | null {
+  try {
+    const raw = localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (!raw) return null;
+    const store = JSON.parse(raw) as DeviceTokenStore;
+    if (store?.version === 1 && store.deviceId === deviceId && typeof store.token === "string") {
+      return store.token;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function saveDeviceTokenStore(params: {
+  deviceId: string;
+  token: string;
+  role: string;
+  scopes: string[];
+}): void {
+  const store: DeviceTokenStore = {
+    version: 1,
+    deviceId: params.deviceId,
+    token: params.token,
+    role: params.role,
+    scopes: params.scopes,
+    updatedAtMs: Date.now(),
+  };
+  try {
+    localStorage.setItem(TOKEN_STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // best-effort
+  }
+}
+
+export function clearDeviceTokenStore(deviceId: string): void {
+  try {
+    const raw = localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (!raw) return;
+    const store = JSON.parse(raw) as DeviceTokenStore;
+    if (store?.deviceId === deviceId) {
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}

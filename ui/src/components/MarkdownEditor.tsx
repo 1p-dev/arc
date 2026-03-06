@@ -1,0 +1,333 @@
+import { useMemo, useEffect, type ReactNode } from "react";
+import {
+  Plate,
+  PlateContent,
+  ParagraphPlugin,
+  usePlateEditor,
+  useEditorRef,
+  useEditorSelector,
+} from "platejs/react";
+import {
+  BoldPlugin,
+  ItalicPlugin,
+  UnderlinePlugin,
+  StrikethroughPlugin,
+  CodePlugin,
+  H1Plugin,
+  H2Plugin,
+  H3Plugin,
+  BlockquotePlugin,
+  HorizontalRulePlugin,
+} from "@platejs/basic-nodes/react";
+import { MarkdownPlugin } from "@platejs/markdown";
+import {
+  Heading1,
+  Heading2,
+  Heading3,
+  Bold,
+  Italic,
+  Underline,
+  Strikethrough,
+  Code,
+  Quote,
+  Minus,
+  Pilcrow,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+
+// -- Shared plugins -----------------------------------------------------------
+
+const HrPlugin = HorizontalRulePlugin.configure({
+  render: { node: () => <hr className="my-4 border-border" /> },
+});
+
+const plugins = [
+  ParagraphPlugin,
+  H1Plugin,
+  H2Plugin,
+  H3Plugin,
+  BlockquotePlugin,
+  HrPlugin,
+  BoldPlugin,
+  ItalicPlugin,
+  UnderlinePlugin,
+  StrikethroughPlugin,
+  CodePlugin,
+  MarkdownPlugin,
+];
+
+// -- Hook: create a Plate editor with markdown support ------------------------
+
+export function useMarkdownEditor(initialValue: string) {
+  const stable = useMemo(() => initialValue, []);
+
+  return usePlateEditor({
+    plugins,
+    value: (editor) =>
+      editor.getApi(MarkdownPlugin).markdown.deserialize(stable),
+  });
+}
+
+// -- Simple editor (read-only or basic edit, no external toolbar) -------------
+
+interface MarkdownEditorProps {
+  value: string;
+  readOnly?: boolean;
+  onChange?: (markdown: string) => void;
+  className?: string;
+  placeholder?: string;
+}
+
+export function MarkdownEditor({
+  value,
+  readOnly = true,
+  onChange,
+  className,
+  placeholder,
+}: MarkdownEditorProps) {
+  const editor = useMarkdownEditor(value);
+
+  // Sync external value changes (e.g. switching tabs/files)
+  useMemo(() => {
+    if (editor) {
+      try {
+        const nodes = editor
+          .getApi(MarkdownPlugin)
+          .markdown.deserialize(value);
+        editor.tf.setValue(nodes);
+      } catch {
+        // ignore deserialize errors on stale editors
+      }
+    }
+  }, [value]);
+
+  const handleChange = () => {
+    if (onChange && editor) {
+      try {
+        const md = editor.getApi(MarkdownPlugin).markdown.serialize();
+        onChange(md);
+      } catch {
+        // ignore serialize errors
+      }
+    }
+  };
+
+  return (
+    <Plate editor={editor} readOnly={readOnly} onChange={handleChange}>
+      <PlateContent className={className} placeholder={placeholder} />
+    </Plate>
+  );
+}
+
+// -- Compound editor: wraps children in Plate context -------------------------
+// Use this when you need the toolbar in a different DOM position to the editor.
+
+interface MarkdownEditorRootProps {
+  value: string;
+  readOnly?: boolean;
+  onChange?: (markdown: string) => void;
+  children: ReactNode;
+}
+
+export function MarkdownEditorRoot({
+  value,
+  readOnly = false,
+  onChange,
+  children,
+}: MarkdownEditorRootProps) {
+  const editor = useMarkdownEditor(value);
+
+  // Sync external value
+  useMemo(() => {
+    if (editor) {
+      try {
+        const nodes = editor
+          .getApi(MarkdownPlugin)
+          .markdown.deserialize(value);
+        editor.tf.setValue(nodes);
+      } catch {}
+    }
+  }, [value]);
+
+  const handleChange = () => {
+    if (onChange && editor) {
+      try {
+        const md = editor.getApi(MarkdownPlugin).markdown.serialize();
+        onChange(md);
+      } catch {}
+    }
+  };
+
+  // Auto-focus
+  useEffect(() => {
+    const t = setTimeout(() => editor.tf.focus({ edge: "end" }), 50);
+    return () => clearTimeout(t);
+  }, [editor]);
+
+  return (
+    <Plate editor={editor} readOnly={readOnly} onChange={handleChange}>
+      {children}
+    </Plate>
+  );
+}
+
+export function MarkdownEditorContent({
+  className,
+  placeholder,
+}: {
+  className?: string;
+  placeholder?: string;
+}) {
+  return <PlateContent className={className} placeholder={placeholder} />;
+}
+
+// -- Toolbar ------------------------------------------------------------------
+
+const btnBase = cn(
+  "inline-flex items-center justify-center rounded-md",
+  "h-7 min-w-7 px-1 text-xs font-medium",
+  "text-muted-foreground transition-colors",
+  "hover:bg-muted hover:text-foreground",
+  "disabled:pointer-events-none disabled:opacity-50",
+);
+
+function ToolbarSep() {
+  return (
+    <div className="mx-1.5 self-stretch flex items-center">
+      <div className="w-px h-4 bg-border" />
+    </div>
+  );
+}
+
+function MarkButton({
+  mark,
+  children,
+  title,
+}: {
+  mark: string;
+  children: ReactNode;
+  title: string;
+}) {
+  const editor = useEditorRef();
+  const active = useEditorSelector(
+    (editor) => {
+      const marks = editor.getMarks?.();
+      return marks ? !!marks[mark] : false;
+    },
+    [mark],
+  );
+
+  return (
+    <button
+      type="button"
+      className={cn(btnBase, active && "bg-accent text-accent-foreground")}
+      onMouseDown={(e) => {
+        e.preventDefault();
+        editor.tf.toggleMark(mark);
+      }}
+      title={title}
+    >
+      {children}
+    </button>
+  );
+}
+
+function BlockButton({
+  type,
+  children,
+  title,
+}: {
+  type: string;
+  children: ReactNode;
+  title: string;
+}) {
+  const editor = useEditorRef();
+  const active = useEditorSelector(
+    (editor) =>
+      editor.api.some({
+        match: { type },
+      }),
+    [type],
+  );
+
+  return (
+    <button
+      type="button"
+      className={cn(btnBase, active && "bg-accent text-accent-foreground")}
+      onMouseDown={(e) => {
+        e.preventDefault();
+        editor.tf.toggleBlock(type);
+      }}
+      title={title}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function EditorToolbar() {
+  const editor = useEditorRef();
+
+  return (
+    <div className="flex items-center gap-0.5">
+      <BlockButton type="p" title="Paragraph">
+        <Pilcrow className="w-3.5 h-3.5" />
+      </BlockButton>
+      <BlockButton type="h1" title="Heading 1">
+        <Heading1 className="w-3.5 h-3.5" />
+      </BlockButton>
+      <BlockButton type="h2" title="Heading 2">
+        <Heading2 className="w-3.5 h-3.5" />
+      </BlockButton>
+      <BlockButton type="h3" title="Heading 3">
+        <Heading3 className="w-3.5 h-3.5" />
+      </BlockButton>
+
+      <ToolbarSep />
+
+      <MarkButton mark="bold" title="Bold (Ctrl+B)">
+        <Bold className="w-3.5 h-3.5" />
+      </MarkButton>
+      <MarkButton mark="italic" title="Italic (Ctrl+I)">
+        <Italic className="w-3.5 h-3.5" />
+      </MarkButton>
+      <MarkButton mark="underline" title="Underline (Ctrl+U)">
+        <Underline className="w-3.5 h-3.5" />
+      </MarkButton>
+      <MarkButton mark="strikethrough" title="Strikethrough">
+        <Strikethrough className="w-3.5 h-3.5" />
+      </MarkButton>
+      <MarkButton mark="code" title="Inline code">
+        <Code className="w-3.5 h-3.5" />
+      </MarkButton>
+
+      <ToolbarSep />
+
+      <BlockButton type="blockquote" title="Blockquote">
+        <Quote className="w-3.5 h-3.5" />
+      </BlockButton>
+      <button
+        type="button"
+        className={btnBase}
+        onMouseDown={(e) => {
+          e.preventDefault();
+          editor.tf.insertNodes({
+            type: "hr",
+            children: [{ text: "" }],
+          });
+        }}
+        title="Horizontal rule"
+      >
+        <Minus className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  );
+}
+
+// -- Helpers ------------------------------------------------------------------
+
+export function serializeFromEditor(
+  editor: ReturnType<typeof usePlateEditor>,
+): string {
+  return editor.getApi(MarkdownPlugin).markdown.serialize();
+}

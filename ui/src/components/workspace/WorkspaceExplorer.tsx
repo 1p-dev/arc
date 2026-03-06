@@ -1,0 +1,958 @@
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import {
+  useJobsApi,
+  type WorkspaceDirEntry,
+  type WorkspaceMountPoint,
+  type WorkspaceRef,
+  type WorkspaceRemote,
+  type WorkspaceSearchHit,
+} from "@/gateway/jobsApi";
+import { useClipboard } from "@/contexts/ClipboardContext";
+import { ArrowLeft, Check, Clipboard, Copy, FileText, FolderPlus, HardDrive, Loader2, Scissors, Trash2, Upload } from "lucide-react";
+import WorkspaceToolbar from "@/components/workspace/WorkspaceToolbar";
+import WorkspaceEntry from "@/components/workspace/WorkspaceEntry";
+import WorkspaceDropZone, { type DroppedFile } from "@/components/workspace/WorkspaceDropZone";
+import WorkspaceFileModal from "@/components/workspace/WorkspaceFileModal";
+import CloudFolderModal from "@/components/workspace/CloudFolderModal";
+import { cn } from "@/lib/utils";
+import { Skeleton } from "@/components/ui/skeleton";
+
+export interface WorkspaceExplorerHandle {
+  triggerUpload: () => void;
+  triggerCreateFolder: () => void;
+  downloadCurrentDirAsZip: () => void;
+  navigateTo: (path: string) => void;
+}
+
+interface WorkspaceExplorerProps {
+  // Job-scoped mode: jobId + workspaces[]
+  jobId?: string;
+  workspaces?: WorkspaceRef[];
+  workspaceIndex?: number;
+  // Named workspace mode: browse a top-level named workspace by id
+  namedWorkspaceId?: string;
+  mounts?: WorkspaceMountPoint[];
+  remotes?: WorkspaceRemote[];
+  onMountsChanged?: () => void;
+  syncRevision?: number;
+  mode?: "full" | "compact";
+  className?: string;
+  // External search: when provided, drives the server-side file search
+  // instead of the internal query state. The parent controls the query.
+  searchQuery?: string;
+  onSearchClear?: () => void;
+  // Toolbar control: when true, the built-in toolbar row is hidden (parent renders its own)
+  hideToolbar?: boolean;
+  // Selection change callback: fires with the current selection count
+  onSelectionChange?: (count: number) => void;
+  // Path change callback: fires with the current browsing path
+  onPathChange?: (path: string) => void;
+  // Actions to render on the right side of the breadcrumb header bar
+  headerActions?: React.ReactNode;
+  // Workspace name shown before the path breadcrumb (e.g. "Default / folder")
+  workspaceName?: string;
+  // Protected paths: files/dirs that cannot be deleted, renamed, or moved
+  protectedPaths?: string[];
+}
+
+/** Check whether a relative path is protected (matches or is a child of a protected path). */
+function isPathProtected(protectedPaths: string[] | undefined, relativePath: string): boolean {
+  if (!protectedPaths || protectedPaths.length === 0) return false;
+  const norm = relativePath.replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase();
+  if (!norm) return false;
+  for (const p of protectedPaths) {
+    const pNorm = p.toLowerCase();
+    if (norm === pNorm || norm.startsWith(pNorm + "/")) return true;
+  }
+  return false;
+}
+
+function parentPath(path: string): string {
+  if (!path) return "";
+  const parts = path.split("/").filter(Boolean);
+  return parts.slice(0, -1).join("/");
+}
+
+function fileDir(path: string): string {
+  return parentPath(path);
+}
+
+function toWorkspacePath(currentPath: string, fileName: string): string {
+  return currentPath ? `${currentPath}/${fileName}` : fileName;
+}
+
+function decodeBase64(base64: string): Uint8Array {
+  const text = atob(base64);
+  const bytes = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i += 1) {
+    bytes[i] = text.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== "string") {
+        reject(new Error("Could not read selected file."));
+        return;
+      }
+      const comma = reader.result.indexOf(",");
+      resolve(comma >= 0 ? reader.result.slice(comma + 1) : reader.result);
+    };
+    reader.onerror = () => reject(new Error("Could not read selected file."));
+    reader.readAsDataURL(file);
+  });
+}
+
+const ERROR_MESSAGES: Record<string, string> = {
+  workspace_dir_exists: "A folder with that name already exists.",
+  workspace_file_exists: "A file with that name already exists.",
+  workspace_path_not_directory: "That path is not a directory.",
+  workspace_path_not_file: "That path is not a file.",
+  workspace_file_too_large: "The file is too large to download.",
+  workspace_upload_too_large: "The file is too large to upload.",
+  workspace_zip_too_large: "The directory is too large to zip.",
+  invalid_workspace_path: "Invalid file path.",
+  invalid_name: "Invalid name.",
+  name_exists: "That name is already taken.",
+  invalid_destination: "Invalid destination.",
+};
+
+function friendlyError(err: unknown, fallback: string): string {
+  if (!(err instanceof Error)) return fallback;
+  return ERROR_MESSAGES[err.message] ?? err.message;
+}
+
+const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerProps>(function WorkspaceExplorer({ jobId, workspaces, workspaceIndex, namedWorkspaceId, mounts, remotes, onMountsChanged, syncRevision, mode = "full", className, searchQuery: externalSearchQuery, onSearchClear, hideToolbar = false, onSelectionChange, onPathChange, headerActions, workspaceName, protectedPaths }: WorkspaceExplorerProps, ref) {
+  const api = useJobsApi();
+  const compact = mode === "compact";
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const isNamed = Boolean(namedWorkspaceId);
+
+  const [currentPath, setCurrentPath] = useState("");
+  const [selectedWorkspaceIndex, setSelectedWorkspaceIndex] = useState(0);
+  const [entries, setEntries] = useState<WorkspaceDirEntry[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const hasExternalSearch = externalSearchQuery !== undefined;
+  const [internalQuery, setInternalQuery] = useState("");
+  const effectiveQuery = hasExternalSearch ? externalSearchQuery : internalQuery;
+  const [searching, setSearching] = useState(false);
+  const [searchHits, setSearchHits] = useState<WorkspaceSearchHit[]>([]);
+  const [downloadingPath, setDownloadingPath] = useState<string | null>(null);
+  const [downloadingDirPath, setDownloadingDirPath] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [previewEntry, setPreviewEntry] = useState<WorkspaceDirEntry | null>(null);
+  const pendingFileOpenRef = useRef<string | null>(null);
+  const [cloudEntry, setCloudEntry] = useState<WorkspaceDirEntry | null>(null);
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
+  const newFolderInputRef = useRef<HTMLInputElement | null>(null);
+  const { clipboard, setClipboard, clearClipboard } = useClipboard();
+  const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set());
+  const lastSelectedIndexRef = useRef<number>(-1);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  // Derive clipboard entries that are cut/copied from the CURRENT workspace (for visual dimming)
+  const clipboardWorkspaceId = clipboard?.sourceWorkspaceId ?? null;
+  const clipboardEntries = clipboard?.entries ?? [];
+  const clipboardMode = clipboard?.mode ?? null;
+  const hasClipboard = clipboardEntries.length > 0;
+  // Are we currently pasting into the source workspace? (same-workspace move)
+  const isSameWorkspacePaste = hasClipboard && clipboardWorkspaceId === namedWorkspaceId;
+
+  // Notify parent of selection changes
+  useEffect(() => {
+    onSelectionChange?.(selectedPaths.size);
+    setConfirmingDelete(false);
+  }, [selectedPaths.size, onSelectionChange]);
+
+  // Notify parent of path changes
+  useEffect(() => {
+    onPathChange?.(currentPath);
+  }, [currentPath, onPathChange]);
+
+  // Build a lookup: localSubPath -> mount, for the cloud icon
+  const mountByPath = useMemo(() => {
+    const map = new Map<string, WorkspaceMountPoint>();
+    for (const m of mounts ?? []) {
+      map.set(m.localSubPath ?? "", m);
+    }
+    return map;
+  }, [mounts]);
+
+  const jobWorkspaces = workspaces ?? [];
+  const effectiveWorkspaceIndex = workspaceIndex ?? selectedWorkspaceIndex;
+  const workspace = isNamed ? undefined : (jobWorkspaces[effectiveWorkspaceIndex] ?? jobWorkspaces[0]);
+  const workspaceSelector = useMemo(() => ({ workspaceIndex: effectiveWorkspaceIndex }), [effectiveWorkspaceIndex]);
+
+  useEffect(() => {
+    if (isNamed) return;
+    if (workspaceIndex !== undefined) return;
+    if (selectedWorkspaceIndex < jobWorkspaces.length) return;
+    setSelectedWorkspaceIndex(0);
+  }, [isNamed, workspaceIndex, selectedWorkspaceIndex, jobWorkspaces.length]);
+
+  const loadDirectory = useCallback(async () => {
+    if (isNamed) {
+      if (!namedWorkspaceId) { setEntries([]); setError("No workspace id."); return; }
+      setEntries([]);
+      setLoading(true);
+      setError(null);
+      try {
+        const result = await api.listNamedWorkspaceFiles(namedWorkspaceId, currentPath, false);
+        setEntries(result.entries);
+      } catch (err) {
+        setEntries([]);
+        setError(err instanceof Error ? err.message : "Unable to load workspace directory.");
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    if (!workspace) {
+      setEntries([]);
+      setError("No workspace configured for this job.");
+      return;
+    }
+
+    if (workspace.provider !== "local") {
+      setEntries([]);
+      setError(`Workspace provider "${workspace.provider}" is not yet supported in the UI.`);
+      return;
+    }
+
+    setEntries([]);
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await api.listWorkspace(jobId!, currentPath, false, workspaceSelector);
+      setEntries(result.entries);
+    } catch (err) {
+      setEntries([]);
+      setError(err instanceof Error ? err.message : "Unable to load workspace directory.");
+    } finally {
+      setLoading(false);
+    }
+  }, [api, currentPath, isNamed, jobId, namedWorkspaceId, workspace, workspaceSelector]);
+
+  // Auto-open a file after directory loads (triggered by navigateTo with a file path)
+  useEffect(() => {
+    const pending = pendingFileOpenRef.current;
+    if (!pending || entries.length === 0) return;
+    const match = entries.find((e) => e.kind === "file" && e.name === pending);
+    if (match) {
+      pendingFileOpenRef.current = null;
+      setPreviewEntry(match);
+    }
+  }, [entries]);
+
+  useEffect(() => {
+    setCurrentPath("");
+    setSearchHits([]);
+    if (!hasExternalSearch) setInternalQuery("");
+    setSelectedPaths(new Set());
+    lastSelectedIndexRef.current = -1;
+  }, [effectiveWorkspaceIndex, namedWorkspaceId, hasExternalSearch]);
+
+  useEffect(() => {
+    setSearchHits([]);
+    void loadDirectory();
+  }, [loadDirectory]);
+
+  useEffect(() => {
+    if (syncRevision === undefined || syncRevision === 0) return;
+    void loadDirectory();
+  }, [syncRevision]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Debounce external search query
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchGenerationRef = useRef(0);
+
+  const onSearch = useCallback(async () => {
+    const trimmed = effectiveQuery.trim();
+    if (!trimmed) { setSearchHits([]); return; }
+
+    const generation = ++searchGenerationRef.current;
+    setSearching(true);
+    try {
+      let hits: WorkspaceSearchHit[];
+      if (isNamed) {
+        const result = await api.searchNamedWorkspaceFiles(namedWorkspaceId!, trimmed, currentPath, 100);
+        hits = result.hits ?? [];
+      } else {
+        if (!workspace || workspace.provider !== "local") return;
+        const result = await api.searchWorkspace(jobId!, trimmed, currentPath, 100, workspaceSelector);
+        hits = result.hits ?? [];
+      }
+      if (generation === searchGenerationRef.current) {
+        setSearchHits(hits);
+      }
+    } catch (err) {
+      if (generation === searchGenerationRef.current) {
+        setSearchHits([]);
+        toast.error(friendlyError(err, "Unable to search workspace."));
+      }
+    } finally {
+      if (generation === searchGenerationRef.current) {
+        setSearching(false);
+      }
+    }
+  }, [effectiveQuery, isNamed, namedWorkspaceId, api, currentPath, workspace, jobId, workspaceSelector]);
+
+  // When external search query changes, debounce and trigger search
+  useEffect(() => {
+    if (!hasExternalSearch) return;
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    if (!externalSearchQuery.trim()) {
+      setSearchHits([]);
+      return;
+    }
+    searchDebounceRef.current = setTimeout(() => {
+      void onSearch();
+    }, 300);
+    return () => {
+      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    };
+  }, [externalSearchQuery, hasExternalSearch, onSearch]);
+
+  const onDownload = async (entry: WorkspaceDirEntry) => {
+    if (entry.kind !== "file") return;
+
+    setDownloadingPath(entry.path);
+    try {
+      const payload = isNamed
+        ? await api.downloadNamedWorkspaceFile(namedWorkspaceId!, entry.path)
+        : await api.downloadWorkspaceFile(jobId!, entry.path, workspaceSelector);
+      const bytes = decodeBase64(payload.contentBase64);
+      const blob = new Blob([bytes], { type: payload.mimeType || "application/octet-stream" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = payload.fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      toast.error(friendlyError(err, "Unable to download file."));
+    } finally {
+      setDownloadingPath(null);
+    }
+  };
+
+  const onDownloadDir = async (entry: WorkspaceDirEntry) => {
+    if (entry.kind !== "directory") return;
+    if (!isNamed) return; // only supported in named workspace mode for now
+
+    setDownloadingDirPath(entry.path);
+    try {
+      const payload = await api.downloadNamedWorkspaceDir(namedWorkspaceId!, entry.path);
+      const bytes = decodeBase64(payload.contentBase64);
+      const blob = new Blob([bytes], { type: "application/zip" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = payload.fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      toast.error(friendlyError(err, "Unable to zip directory."));
+    } finally {
+      setDownloadingDirPath(null);
+    }
+  };
+
+  const uploadFiles = async (items: File[] | DroppedFile[]) => {
+    if (items.length === 0) return;
+    if (!isNamed && (!workspace || workspace.provider !== "local")) return;
+
+    // Normalise: plain File[] (from input) → DroppedFile[]
+    const entries: DroppedFile[] = items[0] instanceof File
+      ? (items as File[]).map((f) => ({ file: f, relativePath: f.name }))
+      : (items as DroppedFile[]);
+
+    setUploading(true);
+    const failed: string[] = [];
+    let succeeded = 0;
+    try {
+      for (const { file, relativePath } of entries) {
+        try {
+          const base64 = await fileToBase64(file);
+          const target = toWorkspacePath(currentPath, relativePath);
+          if (isNamed) {
+            await api.uploadNamedWorkspaceFile(namedWorkspaceId!, target, base64, true);
+          } else {
+            await api.uploadWorkspaceFile(jobId!, target, base64, true, workspaceSelector);
+          }
+          succeeded++;
+        } catch {
+          failed.push(relativePath);
+        }
+      }
+      if (succeeded > 0) await loadDirectory();
+      if (failed.length > 0) {
+        const msg = failed.length === entries.length
+          ? `Failed to upload ${failed.length === 1 ? failed[0] : `all ${failed.length} files`}.`
+          : `Uploaded ${succeeded} file${succeeded !== 1 ? "s" : ""}. Failed: ${failed.join(", ")}`;
+        toast.error(msg);
+      }
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  const onOpenEntry = (entry: WorkspaceDirEntry) => {
+    if (entry.kind === "directory") {
+      setCurrentPath(entry.path);
+      return;
+    }
+    setPreviewEntry(entry);
+  };
+
+  const startCreateFolder = () => {
+    setCreatingFolder(true);
+    setNewFolderName("");
+    setTimeout(() => newFolderInputRef.current?.focus(), 50);
+  };
+
+  const commitCreateFolder = async () => {
+    const name = newFolderName.trim();
+    if (!name) { setCreatingFolder(false); return; }
+    if (name.includes("/") || name.includes("\\")) { toast.error("Folder name cannot contain slashes."); return; }
+    const folderPath = currentPath ? `${currentPath}/${name}` : name;
+    try {
+      if (isNamed && namedWorkspaceId) {
+        await api.mkdirNamedWorkspace(namedWorkspaceId, folderPath);
+      }
+      setCreatingFolder(false);
+      setNewFolderName("");
+      await loadDirectory();
+    } catch (err) {
+      toast.error(friendlyError(err, "Failed to create folder."));
+    }
+  };
+
+  const onDeleteEntry = async (entry: WorkspaceDirEntry) => {
+    const label = entry.kind === "directory" ? `folder "${entry.name}" and all its contents` : `"${entry.name}"`;
+    if (!window.confirm(`Delete ${label}?`)) return;
+    try {
+      if (isNamed && namedWorkspaceId) {
+        await api.deleteNamedWorkspacePath(namedWorkspaceId, entry.path);
+      }
+      await loadDirectory();
+    } catch (err) {
+      toast.error(friendlyError(err, "Failed to delete."));
+    }
+  };
+
+  const onRenameEntry = async (entry: WorkspaceDirEntry, newName: string) => {
+    try {
+      if (isNamed && namedWorkspaceId) {
+        await api.renameNamedWorkspacePath(namedWorkspaceId, entry.path, newName);
+      }
+      await loadDirectory();
+    } catch (err) {
+      toast.error(friendlyError(err, "Failed to rename."));
+    }
+  };
+
+  const onPaste = async () => {
+    if (!hasClipboard || !isNamed || !namedWorkspaceId) return;
+    const failed: string[] = [];
+    for (const entry of clipboardEntries) {
+      const destPath = currentPath ? `${currentPath}/${entry.name}` : entry.name;
+      try {
+        if (isSameWorkspacePaste && clipboardMode === "cut") {
+          // Same workspace cut → simple move
+          await api.moveNamedWorkspacePath(namedWorkspaceId, entry.path, currentPath);
+        } else if (clipboardMode === "cut") {
+          // Cross-workspace cut → crossMove
+          await api.crossMoveWorkspacePath(clipboardWorkspaceId!, entry.path, namedWorkspaceId, destPath);
+        } else {
+          // Copy (same or cross-workspace)
+          await api.copyWorkspacePath(clipboardWorkspaceId!, entry.path, namedWorkspaceId, destPath);
+        }
+      } catch {
+        failed.push(entry.name);
+      }
+    }
+    if (failed.length > 0) {
+      toast.error(`Failed to ${clipboardMode === "cut" ? "move" : "copy"}: ${failed.join(", ")}`);
+    }
+    clearClipboard();
+    setSelectedPaths(new Set());
+    await loadDirectory();
+  };
+
+  const onCutSelected = () => {
+    if (!namedWorkspaceId) return;
+    const toCut = entries.filter((e) => selectedPaths.has(e.path));
+    if (toCut.length === 0) return;
+    setClipboard({ entries: toCut, sourceWorkspaceId: namedWorkspaceId, mode: "cut" });
+  };
+
+  const onCopySelected = () => {
+    if (!namedWorkspaceId) return;
+    const toCopy = entries.filter((e) => selectedPaths.has(e.path));
+    if (toCopy.length === 0) return;
+    setClipboard({ entries: toCopy, sourceWorkspaceId: namedWorkspaceId, mode: "copy" });
+    toast.success(`Copied ${toCopy.length} item${toCopy.length !== 1 ? "s" : ""}`);
+  };
+
+  const onCutSingle = (entry: WorkspaceDirEntry) => {
+    if (!namedWorkspaceId) return;
+    // If entry is already in selection, cut all selected; otherwise cut just this one
+    if (selectedPaths.has(entry.path) && selectedPaths.size > 1) {
+      const toCut = entries.filter((e) => selectedPaths.has(e.path));
+      setClipboard({ entries: toCut, sourceWorkspaceId: namedWorkspaceId, mode: "cut" });
+    } else {
+      setClipboard({ entries: [entry], sourceWorkspaceId: namedWorkspaceId, mode: "cut" });
+      setSelectedPaths(new Set([entry.path]));
+    }
+  };
+
+  const onCopySingle = (entry: WorkspaceDirEntry) => {
+    if (!namedWorkspaceId) return;
+    if (selectedPaths.has(entry.path) && selectedPaths.size > 1) {
+      const toCopy = entries.filter((e) => selectedPaths.has(e.path));
+      setClipboard({ entries: toCopy, sourceWorkspaceId: namedWorkspaceId, mode: "copy" });
+      toast.success(`Copied ${toCopy.length} items`);
+    } else {
+      setClipboard({ entries: [entry], sourceWorkspaceId: namedWorkspaceId, mode: "copy" });
+      toast.success(`Copied "${entry.name}"`);
+    }
+  };
+
+  const onDeleteSelected = async () => {
+    if (!isNamed || !namedWorkspaceId) return;
+    const paths = [...selectedPaths];
+    if (paths.length === 0) return;
+    setDeleting(true);
+    const failed: string[] = [];
+    for (const p of paths) {
+      try {
+        await api.deleteNamedWorkspacePath(namedWorkspaceId, p);
+      } catch {
+        const name = p.split("/").pop() || p;
+        failed.push(name);
+      }
+    }
+    if (failed.length > 0) {
+      toast.error(`Failed to delete: ${failed.join(", ")}`);
+    }
+    setSelectedPaths(new Set());
+    setConfirmingDelete(false);
+    setDeleting(false);
+    await loadDirectory();
+  };
+
+  const onToggleSelect = (entry: WorkspaceDirEntry, shiftKey: boolean) => {
+    const clickedIndex = entries.findIndex((e) => e.path === entry.path);
+    setSelectedPaths((prev) => {
+      const next = new Set(prev);
+      if (shiftKey && lastSelectedIndexRef.current >= 0) {
+        const from = Math.min(lastSelectedIndexRef.current, clickedIndex);
+        const to = Math.max(lastSelectedIndexRef.current, clickedIndex);
+        // Invert: if the clicked item is already selected, deselect the range; otherwise select it
+        const selecting = !prev.has(entry.path);
+        for (let i = from; i <= to; i++) {
+          if (selecting) next.add(entries[i].path);
+          else next.delete(entries[i].path);
+        }
+        // Don't update anchor on shift-click -- anchor stays at last non-shift click
+      } else {
+        if (next.has(entry.path)) next.delete(entry.path);
+        else next.add(entry.path);
+        lastSelectedIndexRef.current = clickedIndex;
+      }
+      return next;
+    });
+  };
+
+  const downloadCurrentDirAsZip = async () => {
+    if (!isNamed || !namedWorkspaceId) return;
+    try {
+      const payload = await api.downloadNamedWorkspaceDir(namedWorkspaceId, currentPath || undefined);
+      const bytes = decodeBase64(payload.contentBase64);
+      const blob = new Blob([bytes], { type: "application/zip" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = payload.fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      toast.error(friendlyError(err, "Unable to zip directory."));
+    }
+  };
+
+  // Imperative handle for parent to trigger toolbar actions
+  useImperativeHandle(ref, () => ({
+    triggerUpload: () => fileInputRef.current?.click(),
+    triggerCreateFolder: () => startCreateFolder(),
+    downloadCurrentDirAsZip: () => { void downloadCurrentDirAsZip(); },
+    navigateTo: (path: string) => {
+      // If path looks like a file (has extension), navigate to parent dir and queue file open
+      const lastSlash = path.lastIndexOf("/");
+      const name = lastSlash >= 0 ? path.slice(lastSlash + 1) : path;
+      if (name.includes(".")) {
+        const dir = lastSlash >= 0 ? path.slice(0, lastSlash) : "";
+        pendingFileOpenRef.current = name;
+        if (dir === currentPath) {
+          // Already in the target directory -- try to open immediately from loaded entries
+          const match = entries.find((e) => e.kind === "file" && e.name === name);
+          if (match) {
+            pendingFileOpenRef.current = null;
+            setPreviewEntry(match);
+            return;
+          }
+          // entries not loaded yet -- pendingFileOpenRef will fire via useEffect
+        }
+        setCurrentPath(dir);
+      } else {
+        pendingFileOpenRef.current = null;
+        setCurrentPath(path);
+      }
+    },
+  }));
+
+  return (
+    <div className={cn("flex flex-col overflow-hidden", compact ? "gap-0" : "gap-4", className)}>
+      {!hideToolbar && (
+        <WorkspaceToolbar
+          compact={compact}
+          onUploadClick={compact ? undefined : () => fileInputRef.current?.click()}
+          onCreateFolder={compact || !isNamed ? undefined : startCreateFolder}
+        />
+      )}
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? []);
+          if (files.length) void uploadFiles(files);
+          event.target.value = "";
+        }}
+      />
+
+      <div className={cn("relative border border-border bg-card overflow-y-auto flex-1 min-h-0", compact ? "rounded-none border-x-0 border-t-0" : "rounded-lg")}>
+        {/* Search results overlay */}
+        {effectiveQuery.trim() && (
+          <div className="absolute inset-0 z-10 flex flex-col bg-card overflow-hidden">
+            <div className="flex items-center gap-2 px-3 py-2 border-b border-border text-xs text-muted-foreground flex-shrink-0">
+              {searching
+                ? <><Loader2 className="h-3.5 w-3.5 animate-spin" />Searching...</>
+                : <>{searchHits.length} result{searchHits.length !== 1 ? "s" : ""}</>
+              }
+              <button
+                type="button"
+                className="ml-auto text-xs hover:text-foreground transition-colors cursor-pointer"
+                onClick={() => { setSearchHits([]); if (hasExternalSearch) onSearchClear?.(); else setInternalQuery(""); }}
+              >
+                Clear
+              </button>
+            </div>
+            <div className="overflow-auto flex-1">
+              {!searching && searchHits.length === 0 && (
+                <div className="px-3 py-4 text-sm text-muted-foreground text-center">No results.</div>
+              )}
+              {searchHits.map((hit, index) => (
+                <button
+                  key={`${hit.path}:${hit.match}:${index}`}
+                  type="button"
+                  onClick={() => { setSearchHits([]); if (hasExternalSearch) onSearchClear?.(); else setInternalQuery(""); setCurrentPath(fileDir(hit.path)); }}
+                  className="group w-full flex items-center gap-2 px-3 py-2 border-b border-border last:border-b-0 hover:bg-accent transition-colors text-left"
+                >
+                  <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <div className="flex-1 min-w-0">
+                    <div className="truncate text-sm text-foreground">{hit.path}</div>
+                    {hit.match !== "name" && hit.snippet && (
+                      <div className="truncate text-xs text-muted-foreground mt-0.5">{hit.snippet}</div>
+                    )}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {(() => {
+          const allSelected = entries.length > 0 && entries.every((e) => selectedPaths.has(e.path));
+          const someSelected = selectedPaths.size > 0 && !allSelected;
+          const toggleAll = () => {
+            if (allSelected) {
+              setSelectedPaths(new Set());
+              lastSelectedIndexRef.current = -1;
+            } else {
+              setSelectedPaths(new Set(entries.map((e) => e.path)));
+              lastSelectedIndexRef.current = entries.length - 1;
+            }
+          };
+          const selectAllBtn = isNamed && entries.length > 0 && (
+            <button
+              type="button"
+              onClick={toggleAll}
+              aria-label={allSelected ? "Deselect all" : "Select all"}
+              className="shrink-0 flex items-center justify-center self-stretch -ml-3 pl-3 pr-1 cursor-pointer"
+            >
+              <span className={`flex items-center justify-center w-4 h-4 rounded border transition-colors ${
+                allSelected
+                  ? "bg-primary border-primary text-primary-foreground"
+                  : someSelected
+                    ? "bg-primary/30 border-primary"
+                    : "border-foreground/40 bg-background hover:border-primary"
+              }`}>
+                {allSelected && <Check className="h-3 w-3" />}
+                {someSelected && <span className="block w-2 h-0.5 bg-primary rounded-full" />}
+              </span>
+            </button>
+          );
+
+          if (isNamed && hasClipboard) return (
+            <div className="h-11 px-3 border-b border-border shadow-sm text-xs text-muted-foreground flex items-center gap-2 shrink-0 sticky top-0 z-10 bg-background">
+              {selectAllBtn}
+              {clipboardMode === "copy" ? <Copy className="h-3.5 w-3.5 shrink-0" /> : <Scissors className="h-3.5 w-3.5 shrink-0" />}
+              <span className="flex-1 truncate min-w-0">
+                {clipboardEntries.length === 1
+                  ? <>{clipboardMode === "copy" ? "Copied" : "Cut"}: <span className="font-mono text-foreground">{clipboardEntries[0].name}</span>{!isSameWorkspacePaste && <span className="text-muted-foreground/60"> (other workspace)</span>}</>
+                  : <>{clipboardEntries.length} items {clipboardMode === "copy" ? "copied" : "cut"}{!isSameWorkspacePaste && <span className="text-muted-foreground/60"> (other workspace)</span>}</>
+                }
+              </span>
+              <button type="button" className="shrink-0 hover:text-foreground transition-colors cursor-pointer" onClick={() => void onPaste()}>
+                Paste here
+              </button>
+              <span className="text-border select-none shrink-0">|</span>
+              <button type="button" className="shrink-0 hover:text-foreground transition-colors cursor-pointer" onClick={() => { clearClipboard(); setSelectedPaths(new Set()); }}>
+                Cancel
+              </button>
+            </div>
+          );
+
+          if (isNamed && selectedPaths.size > 0) return (
+            <div className="h-11 px-3 border-b border-border shadow-sm text-xs text-muted-foreground flex items-center gap-2 shrink-0 sticky top-0 z-10 bg-background">
+              {selectAllBtn}
+              <span className="flex-1">{selectedPaths.size} item{selectedPaths.size !== 1 ? "s" : ""} selected</span>
+              <button type="button" className="flex items-center gap-1 shrink-0 hover:text-foreground transition-colors cursor-pointer" onClick={onCutSelected}>
+                <Scissors className="h-3 w-3" />
+                Cut
+              </button>
+              <span className="text-border select-none shrink-0">|</span>
+              <button type="button" className="flex items-center gap-1 shrink-0 hover:text-foreground transition-colors cursor-pointer" onClick={onCopySelected}>
+                <Copy className="h-3 w-3" />
+                Copy
+              </button>
+              <span className="text-border select-none shrink-0">|</span>
+              <button type="button" className="shrink-0 hover:text-foreground transition-colors cursor-pointer" onClick={() => setSelectedPaths(new Set())}>
+                Clear
+              </button>
+              <span className="text-border select-none shrink-0">|</span>
+              {confirmingDelete ? (
+                <>
+                  <button
+                    type="button"
+                    className="flex items-center gap-1 shrink-0 text-destructive hover:text-destructive/80 transition-colors cursor-pointer font-medium"
+                    onClick={() => void onDeleteSelected()}
+                    disabled={deleting}
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    {deleting ? "Deleting…" : "Confirm"}
+                  </button>
+                  <button type="button" className="shrink-0 hover:text-foreground transition-colors cursor-pointer" onClick={() => setConfirmingDelete(false)}>
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="flex items-center gap-1 shrink-0 text-destructive/70 hover:text-destructive transition-colors cursor-pointer"
+                  onClick={() => setConfirmingDelete(true)}
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Delete
+                </button>
+              )}
+            </div>
+          );
+
+          return (
+            <div className="h-11 px-3 border-b border-border shadow-sm text-xs font-mono text-muted-foreground flex items-center gap-2 overflow-hidden shrink-0 sticky top-0 z-10 bg-background">
+              {selectAllBtn}
+              <HardDrive className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <div className="flex items-center gap-0.5 min-w-0 flex-1 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setCurrentPath("")}
+                  className="hover:text-foreground hover:underline cursor-pointer transition-colors shrink-0"
+                >
+                  {workspaceName || "/"}
+                </button>
+                {workspaceName && <span className="select-none shrink-0">/</span>}
+                {currentPath.split("/").filter(Boolean).map((seg, idx, arr) => {
+                  const segPath = arr.slice(0, idx + 1).join("/");
+                  const isLast = idx === arr.length - 1;
+                  return (
+                    <span key={segPath} className="flex items-center gap-0.5 min-w-0">
+                      {isLast ? (
+                        <span className="text-foreground font-medium truncate">{seg}</span>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setCurrentPath(segPath)}
+                            className="hover:text-foreground hover:underline cursor-pointer transition-colors shrink-0"
+                          >
+                            {seg}
+                          </button>
+                          <span className="select-none shrink-0">/</span>
+                        </>
+                      )}
+                    </span>
+                  );
+                })}
+              </div>
+              {headerActions}
+            </div>
+          );
+        })()}
+
+        {error && <div className="p-4 text-sm text-destructive">{error}</div>}
+
+        {!error && (
+          <WorkspaceDropZone
+            enabled={isNamed || workspace?.provider === "local"}
+            onFiles={(files) => {
+              void uploadFiles(files);
+            }}
+            className=""
+          >
+            {currentPath && (
+              <div className="h-11 flex items-center gap-2 px-3 border-b border-border hover:bg-accent transition-colors">
+                {isNamed && <span className="w-5 shrink-0" />}
+                <button
+                  type="button"
+                  onClick={() => setCurrentPath(parentPath(currentPath))}
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer"
+                >
+                  <ArrowLeft className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <span className="truncate text-sm text-foreground">..</span>
+                </button>
+                {/* Spacers to match WorkspaceEntry column widths: size + date + menu */}
+                {!compact && <span className="hidden w-20 md:inline flex-shrink-0" />}
+                {!compact && <span className="hidden w-28 md:inline flex-shrink-0" />}
+                <span className="w-8 flex-shrink-0" />
+              </div>
+            )}
+            {creatingFolder && (
+              <div className="h-11 flex items-center gap-2 px-3 border-b border-border bg-accent/30">
+                {isNamed && <span className="w-5 shrink-0" />}
+                <FolderPlus className="h-4 w-4 shrink-0 text-warning" />
+                <input
+                  ref={newFolderInputRef}
+                  type="text"
+                  value={newFolderName}
+                  onChange={(e) => setNewFolderName(e.target.value)}
+                  placeholder="Folder name"
+                  className="flex-1 min-w-0 bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") { e.preventDefault(); void commitCreateFolder(); }
+                    if (e.key === "Escape") { setCreatingFolder(false); }
+                  }}
+                  onBlur={() => { void commitCreateFolder(); }}
+                />
+                {/* Spacers to match WorkspaceEntry column widths: size + date + menu */}
+                {!compact && <span className="hidden w-20 md:inline flex-shrink-0" />}
+                {!compact && <span className="hidden w-28 md:inline flex-shrink-0" />}
+                <span className="w-8 flex-shrink-0" />
+              </div>
+            )}
+            {loading && entries.length === 0 && [35, 50, 28, 42, 30, 45].map((w, i) => (
+              <div key={i} className="h-11 flex items-center gap-2 px-3 border-b border-border">
+                {isNamed && <span className="w-5 shrink-0" />}
+                <Skeleton className="h-4 w-4 shrink-0 rounded" />
+                <Skeleton className="h-3.5 rounded" style={{ width: `${w}%` }} />
+                <span className="flex-1" />
+                {!compact && <Skeleton className="hidden md:block h-3 w-12 flex-shrink-0 rounded" />}
+                {!compact && <Skeleton className="hidden md:block h-3 w-20 flex-shrink-0 rounded" />}
+                <span className="w-8 flex-shrink-0" />
+              </div>
+            ))}
+            {!loading && entries.length === 0 && (
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex flex-col items-center justify-center gap-2 w-full py-10 text-muted-foreground hover:text-foreground hover:bg-accent/50 transition-colors cursor-pointer"
+              >
+                <Upload className="h-8 w-8 stroke-1" />
+                <span className="text-sm">Drop files here to upload</span>
+              </button>
+            )}
+            {entries.map((entry) => {
+              const entryProtected = isPathProtected(protectedPaths, entry.path);
+              return (
+              <WorkspaceEntry
+                key={entry.path}
+                entry={entry}
+                compact={compact}
+                downloading={downloadingPath === entry.path}
+                downloadingDir={downloadingDirPath === entry.path}
+                hasCloudMount={entry.kind === "directory" && mountByPath.has(entry.path)}
+                onOpen={onOpenEntry}
+                onDownload={(item) => { void onDownload(item); }}
+                onDownloadDir={isNamed ? (item) => { void onDownloadDir(item); } : undefined}
+                onCloudClick={isNamed && remotes ? (item) => setCloudEntry(item) : undefined}
+                onDelete={isNamed && !entryProtected ? (item) => { void onDeleteEntry(item); } : undefined}
+                onRename={isNamed && !entryProtected ? (item, name) => { void onRenameEntry(item, name); } : undefined}
+                onCut={isNamed && !entryProtected ? onCutSingle : undefined}
+                onCopy={isNamed ? onCopySingle : undefined}
+                isCut={isSameWorkspacePaste && clipboardMode === "cut" && clipboardEntries.some((c) => c.path === entry.path)}
+                isSelected={selectedPaths.has(entry.path)}
+                onToggleSelect={isNamed ? onToggleSelect : undefined}
+                anySelected={selectedPaths.size > 0}
+                isProtected={entryProtected}
+              />
+              );
+            })}
+          </WorkspaceDropZone>
+        )}
+      </div>
+
+      <WorkspaceFileModal
+        jobId={isNamed ? undefined : jobId}
+        namedWorkspaceId={namedWorkspaceId}
+        entry={previewEntry}
+        workspaceSelector={isNamed ? undefined : workspaceSelector}
+        onClose={() => setPreviewEntry(null)}
+        siblingFiles={entries.filter((e) => e.kind === "file")}
+        onNavigate={(e) => setPreviewEntry(e)}
+      />
+
+      {isNamed && namedWorkspaceId && remotes && (
+        <CloudFolderModal
+          open={cloudEntry !== null}
+          workspaceId={namedWorkspaceId}
+          localPath={cloudEntry?.path ?? ""}
+          remotes={remotes}
+          existingMount={cloudEntry ? (mountByPath.get(cloudEntry.path) ?? null) : null}
+          onClose={() => setCloudEntry(null)}
+          onChanged={() => { setCloudEntry(null); onMountsChanged?.(); }}
+        />
+      )}
+    </div>
+  );
+});
+
+export default WorkspaceExplorer;

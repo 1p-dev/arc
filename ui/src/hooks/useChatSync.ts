@@ -1,0 +1,980 @@
+/**
+ * Two-tier chat synchronisation hook.
+ *
+ * Tier 1 -- WebSocket streaming: a persistent, session-scoped subscription to
+ *   `agent` events gives real-time text, tool status, and lifecycle updates.
+ *   The subscription filters by `sessionKey` (not `runId`) so that follow-up
+ *   runs from the gateway are picked up immediately without waiting for a poll.
+ *
+ * Tier 2 -- Periodic re-fetch: polls `chat.history` every N seconds to catch
+ *   messages added by other agents or sessions.
+ *
+ * Together these give live updates to any open chat window.
+ *
+ * Text animation: the gateway throttles streaming events to ~150ms intervals.
+ * To avoid visible text "jumps", new characters are revealed progressively
+ * using requestAnimationFrame between gateway events.
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useGateway } from "@/gateway/hooks";
+import type { GatewayClient } from "@/gateway/client";
+import type { RawChatMessage, ChatContentBlock } from "@/lib/message-converter";
+import type { TransformAssistantText } from "@/components/assistant-ui/AgentRuntimeProvider";
+import {
+  loadChatImageRefMap,
+  buildSignedImageUrl,
+} from "@/lib/chat-image-store";
+import { chatDebug } from "@/lib/chat-debug";
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+interface AgentEventPayload {
+  runId: string;
+  stream: string;
+  seq?: number;
+  sessionKey?: string;
+  data?: {
+    text?: string;
+    delta?: string;
+    phase?: string;
+    error?: unknown;
+    name?: string;
+    toolCallId?: string;
+    args?: Record<string, unknown>;
+    result?: unknown;
+    partialResult?: unknown;
+  };
+}
+
+interface ActiveTool {
+  toolCallId: string;
+  toolName: string;
+  args?: Record<string, unknown>;
+  result?: unknown;
+  isError?: boolean;
+  done: boolean;
+}
+
+export interface ToolEventInfo {
+  toolName: string;
+  toolCallId: string;
+  args?: Record<string, unknown>;
+  result?: unknown;
+  isError?: boolean;
+}
+
+export interface RunCompleteInfo {
+  sessionKey: string;
+  runId: string;
+  messages: RawChatMessage[];
+  success: boolean;
+}
+
+export interface UseChatSyncOptions {
+  /** Seed messages from SessionContext to avoid a redundant first fetch. */
+  initialMessages?: RawChatMessage[];
+  /** Polling interval in ms. Default 8000. */
+  pollIntervalMs?: number;
+  /** Agent ID for the gateway request. */
+  agentId?: string;
+  /** Optional streaming text transform (e.g. strip artifact blocks). May have side effects -- only called from event handlers, never during render. */
+  transformAssistantText?: TransformAssistantText;
+  /** Pure text-only transform for server history messages. Called inside useMemo (render phase) so it MUST NOT trigger state updates. Falls back to transformAssistantText when not provided. */
+  stripAssistantText?: (text: string) => string;
+  /** Fires when a tool call completes (phase=end/result). */
+  onToolComplete?: (info: ToolEventInfo) => void;
+  /** Fires when a run completes (lifecycle:end). */
+  onRunComplete?: (info: RunCompleteInfo) => void;
+}
+
+export interface RpcAttachment {
+  mimeType: string;
+  content: string;  // base64
+  fileName?: string;
+}
+
+export interface UseChatSyncResult {
+  messages: RawChatMessage[];
+  isRunning: boolean;
+  sendMessage: (text: string, extraSystemPrompt?: string, attachments?: RpcAttachment[]) => Promise<void>;
+  cancelRun: () => Promise<void>;
+}
+
+// ---------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------
+
+const DEFAULT_POLL_INTERVAL = 8_000;
+const POLL_BACKOFF_MAX = 30_000;
+
+/** Characters revealed per animation frame (~60fps = ~16ms per frame). */
+const CHARS_PER_FRAME = 3;
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+async function fetchHistory(
+  gw: GatewayClient,
+  sessionKey: string,
+): Promise<RawChatMessage[]> {
+  const res = await gw.request("chat.history", { sessionKey, limit: 500 });
+  if (!res.ok || !res.payload) return [];
+  const payload = res.payload as { messages?: Record<string, unknown>[] };
+  const raw = payload.messages ?? [];
+
+  const messages: RawChatMessage[] = [];
+  for (const msg of raw) {
+    const role = msg.role as string;
+    if (role !== "user" && role !== "assistant" && role !== "system" && role !== "toolResult") continue;
+    const rawTs = (msg.timestamp ?? msg.createdAt ?? msg.created_at) as string | number | undefined;
+    const createdAt = rawTs ? new Date(rawTs) : undefined;
+
+    let content: string | ChatContentBlock[];
+    if (Array.isArray(msg.content)) {
+      content = msg.content as ChatContentBlock[];
+    } else if (typeof msg.content === "string") {
+      content = msg.content;
+    } else if (typeof msg.text === "string") {
+      content = msg.text;
+    } else {
+      continue;
+    }
+
+    const entry: RawChatMessage = {
+      role: role as RawChatMessage["role"],
+      content,
+      createdAt,
+    };
+
+    // Preserve OpenClaw toolResult metadata for pairing
+    if (role === "toolResult") {
+      if (msg.toolCallId) entry.toolCallId = msg.toolCallId as string;
+      if (msg.toolName) entry.toolName = msg.toolName as string;
+      if (msg.isError) entry.isError = msg.isError as boolean;
+    }
+
+    messages.push(entry);
+  }
+  return messages;
+}
+
+/**
+ * Build an in-progress assistant message from streaming state.
+ */
+function buildStreamingMessage(
+  text: string,
+  tools: ActiveTool[],
+): RawChatMessage {
+  const blocks: ChatContentBlock[] = [];
+
+  if (text) {
+    blocks.push({ type: "text", text });
+  }
+
+  for (const tool of tools) {
+    blocks.push({
+      type: "tool_use",
+      id: tool.toolCallId,
+      name: tool.toolName,
+      input: tool.args,
+    });
+    if (tool.done && tool.result != null) {
+      blocks.push({
+        type: "tool_result",
+        tool_use_id: tool.toolCallId,
+        content: typeof tool.result === "string" ? tool.result : JSON.stringify(tool.result),
+        is_error: tool.isError,
+      });
+    }
+  }
+
+  return {
+    role: "assistant",
+    content: blocks,
+    createdAt: new Date(),
+  };
+}
+
+/**
+ * Inject persisted workspace image URLs into user messages that had
+ * attachments. The gateway does not store image data in chat.history,
+ * so we re-attach them from localStorage refs keyed by message index.
+ */
+async function injectPersistedImages(
+  messages: RawChatMessage[],
+  sessionKey: string,
+  gw: GatewayClient,
+): Promise<RawChatMessage[]> {
+  const refMap = loadChatImageRefMap(sessionKey);
+  const indices = Object.keys(refMap);
+  if (indices.length === 0) return messages;
+
+  let changed = false;
+  const result: RawChatMessage[] = [];
+
+  for (let i = 0; i < messages.length; i++) {
+    const refs = refMap[i];
+    if (!refs || refs.length === 0 || messages[i].role !== "user") {
+      result.push(messages[i]);
+      continue;
+    }
+
+    // Build signed URLs for each image ref
+    const imageBlocks: ChatContentBlock[] = [];
+    for (const ref of refs) {
+      try {
+        const url = await buildSignedImageUrl(gw, ref);
+        imageBlocks.push({
+          type: "image",
+          source: { type: "url", url },
+        } as ChatContentBlock);
+      } catch {
+        // Skip unreachable images
+      }
+    }
+    if (imageBlocks.length === 0) {
+      result.push(messages[i]);
+      continue;
+    }
+
+    // Append image blocks to the user message content
+    const msg = messages[i];
+    const existingContent: ChatContentBlock[] =
+      typeof msg.content === "string"
+        ? [{ type: "text", text: msg.content }]
+        : [...msg.content];
+    result.push({ ...msg, content: [...existingContent, ...imageBlocks] });
+    changed = true;
+  }
+
+  return changed ? result : messages;
+}
+
+// ---------------------------------------------------------------------------
+// Hook
+// ---------------------------------------------------------------------------
+
+export function useChatSync(
+  sessionKey: string | null,
+  options?: UseChatSyncOptions,
+): UseChatSyncResult {
+  const gateway = useGateway();
+  const pollInterval = options?.pollIntervalMs ?? DEFAULT_POLL_INTERVAL;
+  const transformRef = useRef(options?.transformAssistantText);
+  transformRef.current = options?.transformAssistantText;
+  const onToolCompleteRef = useRef(options?.onToolComplete);
+  onToolCompleteRef.current = options?.onToolComplete;
+  const onRunCompleteRef = useRef(options?.onRunComplete);
+  onRunCompleteRef.current = options?.onRunComplete;
+
+  // Canonical messages from server
+  const [serverMessages, setServerMessages] = useState<RawChatMessage[]>(
+    () => options?.initialMessages ?? [],
+  );
+  // Streaming state
+  const [isRunning, _setIsRunning] = useState(false);
+  const isRunningRef = useRef(false);
+  const setIsRunning = useCallback((v: boolean) => {
+    isRunningRef.current = v;
+    _setIsRunning(v);
+  }, []);
+  const streamTextRef = useRef("");           // Full target text from gateway
+  const displayedTextRef = useRef("");        // Currently displayed (animated) text
+  const streamToolsRef = useRef<ActiveTool[]>([]);
+  const [streamingMessage, setStreamingMessage] = useState<RawChatMessage | null>(null);
+  const activeRunIdRef = useRef<string | null>(null);
+  const streamGenRef = useRef(0);  // bumped on each new run; guards stale cleanup
+  const lastWsEventRef = useRef(0);  // timestamp of last WebSocket event for this session
+  const sessionKeyRef = useRef(sessionKey);
+  sessionKeyRef.current = sessionKey;
+  const animFrameRef = useRef<number | null>(null);
+
+  // Polling state
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollBackoffRef = useRef(pollInterval);
+  const lastMsgCountRef = useRef(0);
+  const isMountedRef = useRef(true);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+    };
+  }, []);
+
+  // -------------------------------------------------------------------------
+  // Tier 2: Periodic re-fetch
+  // -------------------------------------------------------------------------
+
+  const doFetch = useCallback(async () => {
+    const key = sessionKeyRef.current;
+    if (!key || gateway.status !== "connected") return;
+
+    // Snapshot the generation counter before the async fetch so we can
+    // detect if a new sendMessage() fired while we were waiting.
+    const genBefore = streamGenRef.current;
+
+    try {
+      let msgs = await fetchHistory(gateway, key);
+      if (!isMountedRef.current) return;
+
+      // Re-attach persisted images from workspace (localStorage refs)
+      msgs = await injectPersistedImages(msgs, key, gateway);
+      if (!isMountedRef.current) return;
+
+      // If a new run started while we were fetching, the server data is
+      // stale and would overwrite the optimistic user message.  Skip.
+      if (streamGenRef.current !== genBefore) {
+        chatDebug.log("fetch", "fetch-stale-gen", { sessionKey: key },
+          `gen was ${genBefore}, now ${streamGenRef.current} -- skipping`);
+        return;
+      }
+
+      // Never replace with fewer messages than we currently show -- we may
+      // have an optimistic user message the server hasn't persisted yet.
+      if (msgs.length < lastMsgCountRef.current) {
+        chatDebug.log("fetch", "fetch-fewer", { sessionKey: key },
+          `Server has ${msgs.length} but we show ${lastMsgCountRef.current} -- skipping`);
+        return;
+      }
+
+      // Skip update if nothing changed (same count)
+      if (msgs.length !== lastMsgCountRef.current) {
+        chatDebug.log("fetch", "fetch-updated", { sessionKey: key },
+          `${lastMsgCountRef.current} -> ${msgs.length} messages`);
+        lastMsgCountRef.current = msgs.length;
+        setServerMessages(msgs);
+      } else {
+        chatDebug.log("fetch", "fetch-unchanged", { sessionKey: key },
+          `${msgs.length} messages (no change)`);
+      }
+
+      // Fallback: if isRunning but no WebSocket events received for 5s+,
+      // and the server has new assistant messages, the run likely completed
+      // without us receiving lifecycle:end.  Clear isRunning via polling.
+      if (isRunningRef.current && !activeRunIdRef.current) {
+        const wsSilent = Date.now() - lastWsEventRef.current > 5000;
+        const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null;
+        if (wsSilent && lastMsg?.role === "assistant" && msgs.length > 1) {
+          chatDebug.log("state", "poll-fallback-end", { sessionKey: key },
+            `No WS events for 5s+ and server has assistant reply -- clearing isRunning`);
+          setIsRunning(false);
+          setStreamingMessage(null);
+          streamTextRef.current = "";
+          displayedTextRef.current = "";
+          streamToolsRef.current = [];
+          lastEmittedRef.current = { text: "", toolCount: 0, toolsDone: 0 };
+        }
+      }
+
+      // Reset backoff on success
+      pollBackoffRef.current = pollInterval;
+    } catch {
+      // Back off on failure
+      pollBackoffRef.current = Math.min(pollBackoffRef.current * 2, POLL_BACKOFF_MAX);
+    }
+  }, [gateway, pollInterval, setIsRunning]);
+
+  const schedulePoll = useCallback(() => {
+    if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
+    pollTimerRef.current = setTimeout(() => {
+      if (!isMountedRef.current) return;
+      void doFetch().then(() => {
+        if (isMountedRef.current) schedulePoll();
+      });
+    }, pollBackoffRef.current);
+  }, [doFetch]);
+
+  // Start/stop polling when sessionKey changes
+  useEffect(() => {
+    if (!sessionKey) {
+      if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
+      return;
+    }
+
+    // If we have initial messages, use those and skip initial fetch
+    if (options?.initialMessages && options.initialMessages.length > 0) {
+      lastMsgCountRef.current = options.initialMessages.length;
+      setServerMessages(options.initialMessages);
+    }
+
+    // Start polling loop
+    schedulePoll();
+
+    return () => {
+      if (pollTimerRef.current) {
+        clearTimeout(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
+    };
+  }, [sessionKey, schedulePoll, options?.initialMessages]);
+
+  // Visibility-aware polling: pause when tab is hidden
+  useEffect(() => {
+    const handler = () => {
+      if (document.hidden) {
+        if (pollTimerRef.current) {
+          clearTimeout(pollTimerRef.current);
+          pollTimerRef.current = null;
+        }
+      } else {
+        // Tab visible again -- immediate fetch then resume
+        void doFetch().then(() => {
+          if (isMountedRef.current) schedulePoll();
+        });
+      }
+    };
+    document.addEventListener("visibilitychange", handler);
+    return () => document.removeEventListener("visibilitychange", handler);
+  }, [doFetch, schedulePoll]);
+
+  // Gateway reconnection: immediate re-fetch on reconnect
+  useEffect(() => {
+    const unsub = gateway.onStatus((status) => {
+      if (status === "connected" && sessionKeyRef.current) {
+        void doFetch().then(() => {
+          if (isMountedRef.current) schedulePoll();
+        });
+      }
+    });
+    return unsub;
+  }, [gateway, doFetch, schedulePoll]);
+
+  // -------------------------------------------------------------------------
+  // Tier 1: WebSocket streaming (persistent, session-scoped)
+  // -------------------------------------------------------------------------
+
+  // Emit the current displayed text + tools as a streaming message.
+  // Defined outside sendMessage so the persistent listener can use it.
+  // Caches the last emitted text + tool count to skip redundant state
+  // updates (which would cause expensive re-renders on every frame).
+  const lastEmittedRef = useRef({ text: "", toolCount: 0, toolsDone: 0 });
+
+  const emitStreamingMsg = useCallback((displayText: string, forceUpdate?: boolean) => {
+    const key = sessionKeyRef.current ?? "";
+    const transformedText = transformRef.current
+      ? transformRef.current({
+          text: displayText,
+          runId: activeRunIdRef.current ?? "",
+          done: false,
+          sessionKey: key,
+        })
+      : displayText;
+
+    // Never let transformed text shrink on screen -- if the transform
+    // strips content (e.g. artifact blocks mid-stream), hold the previous
+    // text until the new transformed output catches up.
+    const last = lastEmittedRef.current;
+    const effectiveText = transformedText.length >= last.text.length
+      ? transformedText
+      : last.text;
+
+    const toolCount = streamToolsRef.current.length;
+    const toolsDone = streamToolsRef.current.filter((t) => t.done).length;
+    if (!forceUpdate && effectiveText === last.text && toolCount === last.toolCount && toolsDone === last.toolsDone) {
+      return; // identical output -- skip re-render
+    }
+    last.text = effectiveText;
+    last.toolCount = toolCount;
+    last.toolsDone = toolsDone;
+
+    setStreamingMessage(buildStreamingMessage(effectiveText, streamToolsRef.current));
+  }, []);
+
+  // Animation loop: progressively reveal characters from streamTextRef
+  // toward the full target text, CHARS_PER_FRAME at a time.
+  const animateText = useCallback(() => {
+    animFrameRef.current = null;
+    const target = streamTextRef.current;
+    const current = displayedTextRef.current;
+
+    if (current.length >= target.length) return; // caught up
+
+    const nextLen = Math.min(current.length + CHARS_PER_FRAME, target.length);
+    displayedTextRef.current = target.slice(0, nextLen);
+    emitStreamingMsg(displayedTextRef.current);
+
+    if (nextLen < target.length) {
+      animFrameRef.current = requestAnimationFrame(animateText);
+    }
+  }, [emitStreamingMsg]);
+
+  const startAnimation = useCallback(() => {
+    if (!animFrameRef.current) {
+      animFrameRef.current = requestAnimationFrame(animateText);
+    }
+  }, [animateText]);
+
+  // Reset streaming state for a new run (reusable across user-initiated and
+  // gateway-initiated follow-up runs).
+  const resetStreamState = useCallback(() => {
+    streamTextRef.current = "";
+    displayedTextRef.current = "";
+    streamToolsRef.current = [];
+    lastEmittedRef.current = { text: "", toolCount: 0, toolsDone: 0 };
+  }, []);
+
+  // Persistent agent event listener -- lives for the lifetime of the
+  // sessionKey.  Filters by sessionKey so follow-up runs (new runIds on the
+  // same session) are picked up immediately.
+  useEffect(() => {
+    if (!sessionKey) return;
+
+    const unsub = gateway.on("agent", (raw: unknown) => {
+      const p = raw as AgentEventPayload;
+
+      // Filter: only events for our session
+      if (p.sessionKey !== sessionKey) return;
+      lastWsEventRef.current = Date.now();
+
+      // Debug: log every event for this session
+      const evtLabel = p.stream === "lifecycle" || p.stream === "tool"
+        ? `${p.stream}:${p.data?.phase ?? "?"}`
+        : p.stream;
+      chatDebug.log("ws", evtLabel, {
+        sessionKey: p.sessionKey,
+        runId: p.runId,
+        gatewaySeq: p.seq,
+        data: p.stream === "assistant"
+          ? { textLen: p.data?.text?.length, deltaLen: p.data?.delta?.length }
+          : p.data,
+      }, p.stream === "tool" ? `${p.data?.name} [${p.data?.toolCallId?.slice(-6)}]` : evtLabel);
+
+      // Track the active run.  When we see a lifecycle:start for a run we
+      // didn't initiate (follow-up), adopt it.
+      if (p.stream === "lifecycle" && p.data?.phase === "start") {
+        // New run starting on our session -- enter streaming mode
+        if (activeRunIdRef.current !== p.runId) {
+          // Flush the previous run's streamed text into server messages
+          // before starting a new overlay.
+          if (streamTextRef.current || streamToolsRef.current.length > 0) {
+            chatDebug.log("state", "flush-prev-run", { sessionKey, runId: activeRunIdRef.current },
+              `Flushing prev run text(${streamTextRef.current.length}) tools(${streamToolsRef.current.length})`);
+            void doFetch();
+          }
+          resetStreamState();
+          activeRunIdRef.current = p.runId;
+        }
+        streamGenRef.current += 1;
+        chatDebug.log("state", "run-adopted", { sessionKey, runId: p.runId },
+          `gen=${streamGenRef.current}`);
+        setStreamingMessage(null);
+        setIsRunning(true);
+        return;
+      }
+
+      // Ignore events from runs we're not tracking
+      if (!activeRunIdRef.current || p.runId !== activeRunIdRef.current) {
+        chatDebug.log("state", "event-ignored", { sessionKey, runId: p.runId },
+          `Not tracking this run (active=${activeRunIdRef.current?.slice(-6) ?? "none"})`);
+        return;
+      }
+
+      if (p.stream === "assistant" && p.data?.text) {
+        streamTextRef.current = p.data.text;
+        startAnimation();
+      }
+
+      if (p.stream === "tool" && p.data) {
+        const { toolCallId, name, args, result, partialResult } = p.data;
+        const phase = p.data.phase as string | undefined;
+        if (toolCallId && name) {
+          const existing = streamToolsRef.current.find((t) => t.toolCallId === toolCallId);
+          if (phase === "start") {
+            if (!existing) {
+              streamToolsRef.current = [
+                ...streamToolsRef.current,
+                { toolCallId, toolName: name, args, done: false },
+              ];
+              chatDebug.log("state", "tool-added", { sessionKey, runId: p.runId },
+                `${name} [${toolCallId.slice(-6)}] total=${streamToolsRef.current.length}`);
+            }
+          } else if (phase === "update" && existing) {
+            existing.result = partialResult ?? existing.result;
+          } else if ((phase === "end" || phase === "result") && existing) {
+            existing.done = true;
+            existing.result = result ?? existing.result;
+            existing.isError = Boolean(p.data.error);
+            chatDebug.log("state", "tool-done", { sessionKey, runId: p.runId },
+              `${name} [${toolCallId.slice(-6)}] isError=${existing.isError}`);
+            onToolCompleteRef.current?.({
+              toolName: existing.toolName,
+              toolCallId: existing.toolCallId,
+              args: existing.args,
+              result: existing.result,
+              isError: existing.isError,
+            });
+          }
+          // Tool updates render immediately (no animation needed)
+          emitStreamingMsg(displayedTextRef.current);
+        }
+      }
+
+      if (p.stream === "lifecycle") {
+        const phase = p.data?.phase;
+        if (phase === "end" || phase === "error") {
+          chatDebug.log("state", `lifecycle:${phase}`, { sessionKey, runId: p.runId },
+            `text=${streamTextRef.current.length} tools=${streamToolsRef.current.length} displayed=${displayedTextRef.current.length}`);
+
+          // Cancel any pending animation and show final text immediately
+          if (animFrameRef.current) {
+            cancelAnimationFrame(animFrameRef.current);
+            animFrameRef.current = null;
+          }
+          displayedTextRef.current = streamTextRef.current;
+          // On run end, reset the monotonic guard so the final transformed
+          // text is authoritative (artifact blocks are fully stripped).
+          lastEmittedRef.current = { text: "", toolCount: 0, toolsDone: 0 };
+          emitStreamingMsg(displayedTextRef.current, true);
+
+          // If the run errored and produced no assistant text, inject a
+          // synthetic error message so the user sees what went wrong.
+          const hasError = phase === "error" || p.data?.error;
+          const producedNoText = !streamTextRef.current && streamToolsRef.current.length === 0;
+          if (hasError && producedNoText) {
+            const errRaw = p.data?.error;
+            const errText = typeof errRaw === "string"
+              ? errRaw
+              : (errRaw as { message?: string })?.message
+                ?? JSON.stringify(errRaw, null, 2)
+                ?? "Unknown error";
+            const isMultiLine = errText.includes("\n");
+            const formatted = isMultiLine
+              ? `**Error**\n\n\`\`\`\n${errText}\n\`\`\``
+              : `**Error:** \`${errText}\``;
+            const errorMsg: RawChatMessage = {
+              role: "assistant",
+              content: [{ type: "text", text: formatted }],
+              createdAt: new Date(),
+            };
+            chatDebug.log("state", "error-injected", { sessionKey, runId: p.runId }, errText.slice(0, 100));
+            setServerMessages((prev) => [...prev, errorMsg]);
+            lastMsgCountRef.current += 1;
+          }
+
+          const completedRunId = activeRunIdRef.current;
+          const runSuccess = phase !== "error" && !p.data?.error;
+          activeRunIdRef.current = null;
+          setIsRunning(false);
+          // Fetch authoritative server version, then clear streaming overlay.
+          // Guard: if a new run started while we were fetching, don't wipe
+          // the new streaming message.
+          const gen = streamGenRef.current;
+          chatDebug.log("fetch", "post-run-fetch-start", { sessionKey, runId: completedRunId },
+            `gen=${gen}`);
+          void doFetch().then(() => {
+            if (!isMountedRef.current) return;
+            if (streamGenRef.current !== gen) {
+              chatDebug.log("state", "post-run-fetch-stale", { sessionKey, runId: completedRunId },
+                `gen was ${gen}, now ${streamGenRef.current} -- skipping overlay clear`);
+              return;
+            }
+
+            chatDebug.log("state", "overlay-cleared", { sessionKey, runId: completedRunId },
+              "Streaming message cleared after fetch");
+            setStreamingMessage(null);
+            resetStreamState();
+
+            // Fire onRunComplete after we have authoritative messages
+            if (onRunCompleteRef.current && sessionKey && completedRunId) {
+              // Read the latest serverMessages via a state snapshot
+              // (setServerMessages won't have flushed yet, but doFetch
+              // just updated them).  Use a micro-task to let state settle.
+              queueMicrotask(() => {
+                // Re-read from the DOM-scheduled state isn't reliable,
+                // so we just pass the messages we fetched.
+                fetchHistory(gateway, sessionKey).then((msgs) => {
+                  chatDebug.log("fetch", "run-complete-callback", { sessionKey, runId: completedRunId },
+                    `${msgs.length} messages`);
+                  onRunCompleteRef.current?.({
+                    sessionKey,
+                    runId: completedRunId,
+                    messages: msgs,
+                    success: runSuccess,
+                  });
+                }).catch(() => {});
+              });
+            }
+          });
+        }
+      }
+    });
+
+    return unsub;
+  }, [sessionKey, gateway, doFetch, startAnimation, emitStreamingMsg, resetStreamState]);
+
+  const sendMessage = useCallback(async (text: string, extraSystemPrompt?: string, attachments?: RpcAttachment[]) => {
+    const key = sessionKeyRef.current;
+    if (!key || (!text.trim() && !attachments?.length)) return;
+
+    chatDebug.log("ui", "send-message", { sessionKey: key },
+      `text=${text.length} attachments=${attachments?.length ?? 0}`);
+
+    // Add user message optimistically -- include image parts so they
+    // appear in the chat bubble immediately (before server history poll).
+    const userContent: string | ChatContentBlock[] = (() => {
+      if (!attachments?.length) return text;
+      const blocks: ChatContentBlock[] = [];
+      if (text.trim()) blocks.push({ type: "text", text });
+      for (const att of attachments) {
+        if (att.mimeType.startsWith("image/")) {
+          blocks.push({
+            type: "image",
+            source: {
+              type: "base64",
+              media_type: att.mimeType,
+              data: att.content,
+            },
+          } as ChatContentBlock);
+        }
+      }
+      return blocks.length > 0 ? blocks : text;
+    })();
+    const userMsg: RawChatMessage = {
+      role: "user",
+      content: userContent,
+      createdAt: new Date(),
+    };
+    setServerMessages((prev) => [...prev, userMsg]);
+    lastMsgCountRef.current += 1;
+
+    // Reset streaming state -- don't create an empty placeholder message.
+    // The streaming overlay will appear once actual content arrives.
+    resetStreamState();
+    streamGenRef.current += 1;
+
+    setStreamingMessage(null);
+    setIsRunning(true);
+
+    try {
+      const res = await gateway.request("agent", {
+        message: text,
+        agentId: options?.agentId || undefined,
+        sessionKey: key,
+        ...(extraSystemPrompt ? { extraSystemPrompt } : {}),
+        ...(attachments?.length ? { attachments } : {}),
+        idempotencyKey: crypto.randomUUID(),
+      });
+
+      if (!res.ok) {
+        const errMsg = (res.error as { message?: string })?.message ?? "Request failed";
+        streamTextRef.current = `[Error: ${errMsg}]`;
+        displayedTextRef.current = streamTextRef.current;
+        emitStreamingMsg(displayedTextRef.current);
+        setIsRunning(false);
+        setTimeout(() => setStreamingMessage(null), 3000);
+        return;
+      }
+
+      const payload = res.payload as { runId?: string } | undefined;
+      activeRunIdRef.current = payload?.runId ?? null;
+      chatDebug.log("ui", "send-response", { sessionKey: key, runId: activeRunIdRef.current ?? undefined },
+        `runId=${activeRunIdRef.current ?? "none"}`);
+
+      if (!activeRunIdRef.current) {
+        streamTextRef.current = "[Error: no runId received]";
+        displayedTextRef.current = streamTextRef.current;
+        emitStreamingMsg(displayedTextRef.current);
+        setIsRunning(false);
+        setTimeout(() => setStreamingMessage(null), 3000);
+      }
+    } catch (err) {
+      streamTextRef.current = `[Error: ${err instanceof Error ? err.message : String(err)}]`;
+      displayedTextRef.current = streamTextRef.current;
+      emitStreamingMsg(displayedTextRef.current);
+      setIsRunning(false);
+      setTimeout(() => setStreamingMessage(null), 3000);
+    }
+  }, [gateway, options?.agentId, resetStreamState, emitStreamingMsg]);
+
+  // -------------------------------------------------------------------------
+  // Combined output
+  // -------------------------------------------------------------------------
+
+  // Strip artifact blocks from completed server messages so raw
+  // :::artifact{...}::: directives don't show in chat history.
+  // Uses the pure stripAssistantText callback (no side effects) so it's
+  // safe to call inside useMemo during the render phase.
+  const stripRef = useRef(options?.stripAssistantText);
+  stripRef.current = options?.stripAssistantText;
+
+  const transformedServer = useMemo(() => {
+    const strip = stripRef.current;
+    if (!strip) return serverMessages;
+    return serverMessages.map((msg) => {
+      if (msg.role !== "assistant") return msg;
+      // String content
+      if (typeof msg.content === "string") {
+        const transformed = strip(msg.content);
+        return transformed === msg.content ? msg : { ...msg, content: transformed };
+      }
+      // Array content -- transform text blocks
+      if (Array.isArray(msg.content)) {
+        let changed = false;
+        const blocks = msg.content.map((block) => {
+          if (block.type === "text" && typeof block.text === "string") {
+            const transformed = strip(block.text);
+            if (transformed !== block.text) {
+              changed = true;
+              return { ...block, text: transformed };
+            }
+          }
+          return block;
+        });
+        return changed ? { ...msg, content: blocks } : msg;
+      }
+      return msg;
+    });
+  }, [serverMessages]);
+
+  // Merge server messages with the in-progress streaming message.
+  //
+  // Key insight: the gateway stores each API turn as a separate assistant
+  // message, so mid-run the server already has earlier turns. The streaming
+  // overlay contains the *current* turn's text + tools. Rather than appending
+  // the overlay as a separate message (which creates duplicate bubbles), we
+  // merge its content blocks into the last server assistant message. This
+  // produces one cohesive assistant message with all turns' content.
+  const messages = useMemo(() => {
+    if (!streamingMessage) {
+      chatDebug.log("state", "merge:no-overlay", undefined,
+        `server=${transformedServer.length}`);
+      return transformedServer;
+    }
+
+    // Extract info from streaming overlay
+    const streamBlocks: ChatContentBlock[] = Array.isArray(streamingMessage.content)
+      ? streamingMessage.content as ChatContentBlock[]
+      : [];
+    const streamText = streamBlocks
+      .filter((b) => b.type === "text" && b.text)
+      .map((b) => b.text)
+      .join("");
+    const streamToolUseBlocks = streamBlocks.filter((b) => b.type === "tool_use");
+
+    // If the overlay is empty (no text, no tools), skip it entirely
+    if (!streamText && streamToolUseBlocks.length === 0) {
+      chatDebug.log("state", "merge:empty-overlay", undefined,
+        `server=${transformedServer.length} (overlay empty)`);
+      return transformedServer;
+    }
+
+    // Find the last assistant message in server history (may not be the very
+    // last message -- tool_result messages with role=user can follow it).
+    // BUT: only merge if the assistant message belongs to the *current* turn.
+    // If a real user message (not tool_result) follows it, the assistant is
+    // from a previous turn and we must append the overlay as a new message.
+    let lastAssistantIdx = -1;
+    let lastRealUserIdx = -1;
+    for (let i = transformedServer.length - 1; i >= 0; i--) {
+      if (lastAssistantIdx < 0 && transformedServer[i].role === "assistant") {
+        lastAssistantIdx = i;
+      }
+      if (lastRealUserIdx < 0 && transformedServer[i].role === "user") {
+        const content = transformedServer[i].content;
+        const isToolResult = Array.isArray(content) &&
+          content.length > 0 &&
+          (content as any[]).every((b) => b.type === "tool_result");
+        if (!isToolResult) lastRealUserIdx = i;
+      }
+    }
+
+    // Only merge if the last assistant is from the current turn (after last user msg)
+    const canMerge = lastAssistantIdx >= 0 && lastAssistantIdx > lastRealUserIdx;
+    const last = canMerge ? transformedServer[lastAssistantIdx] : null;
+
+    // If we found a current-turn assistant message, merge the overlay into it.
+    if (last) {
+      const lastBlocks: ChatContentBlock[] = typeof last.content === "string"
+        ? [{ type: "text", text: last.content }]
+        : Array.isArray(last.content)
+          ? last.content as ChatContentBlock[]
+          : [];
+      // Collect text from ALL server assistant messages (merged later by
+      // convertToThreadMessages) to properly dedup the overlay.
+      let allAssistantText = "";
+      const allToolIds = new Set<string>();
+      for (const msg of transformedServer) {
+        if (msg.role !== "assistant") continue;
+        const blocks: ChatContentBlock[] = typeof msg.content === "string"
+          ? [{ type: "text", text: msg.content }]
+          : Array.isArray(msg.content)
+            ? msg.content as ChatContentBlock[]
+            : [];
+        for (const b of blocks) {
+          if (b.type === "text" && b.text) allAssistantText += b.text;
+          if ((b.type === "tool_use" || b.type === "toolCall") && b.id) allToolIds.add(b.id);
+        }
+      }
+
+      // Check if the overlay is fully contained (text + tools already in server)
+      const textContained = !streamText || (allAssistantText && allAssistantText.includes(streamText));
+      const toolsContained = streamToolUseBlocks.every((b) => b.id && allToolIds.has(b.id));
+      if (textContained && toolsContained) {
+        chatDebug.log("state", "merge:dedup", undefined,
+          `server=${transformedServer.length} (overlay fully contained)`);
+        return transformedServer;
+      }
+
+      // Merge: append only NEW blocks from the overlay that aren't already
+      // in the server message (dedup by tool_use id, skip text if contained).
+      const newBlocks: ChatContentBlock[] = [];
+      for (const block of streamBlocks) {
+        if (block.type === "tool_use" && block.id && allToolIds.has(block.id)) {
+          continue; // tool already in server
+        }
+        if (block.type === "tool_result") {
+          const refId = block.tool_use_id;
+          if (refId && allToolIds.has(refId)) continue;
+        }
+        if (block.type === "text") {
+          if (block.text && allAssistantText && allAssistantText.includes(block.text)) continue;
+        }
+        newBlocks.push(block);
+      }
+
+      if (newBlocks.length === 0) {
+        chatDebug.log("state", "merge:dedup-blocks", undefined,
+          `server=${transformedServer.length} (all overlay blocks already in server)`);
+        return transformedServer;
+      }
+
+      const merged: RawChatMessage = {
+        ...last,
+        content: [...lastBlocks, ...newBlocks],
+        createdAt: streamingMessage.createdAt ?? last.createdAt,
+      };
+
+      chatDebug.log("state", "merge:into-last", undefined,
+        `server=${transformedServer.length} +${newBlocks.length} blocks (text=${streamText.length} tools=${streamToolUseBlocks.length})`);
+      return [
+        ...transformedServer.slice(0, lastAssistantIdx),
+        merged,
+        ...transformedServer.slice(lastAssistantIdx + 1),
+      ];
+    }
+
+    // No server assistant message to merge into -- append as new message
+    chatDebug.log("state", "merge:append-overlay", undefined,
+      `server=${transformedServer.length} +overlay(text=${streamText.length} tools=${streamToolUseBlocks.length})`);
+    return [...transformedServer, streamingMessage];
+  }, [transformedServer, streamingMessage]);
+
+
+  const cancelRun = useCallback(async () => {
+    const key = sessionKeyRef.current;
+    if (!key) return;
+    const runId = activeRunIdRef.current;
+    setIsRunning(false);
+    activeRunIdRef.current = null;
+    await gateway.request("chat.abort", runId ? { sessionKey: key, runId } : { sessionKey: key });
+  }, [gateway, setIsRunning]);
+
+  return { messages, isRunning, sendMessage, cancelRun };
+}

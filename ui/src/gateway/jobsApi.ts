@@ -1,0 +1,1709 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useGateway, useGatewayStatus } from "./hooks";
+import { useOrchestrationEvents } from "./useOrchestrationEvents";
+
+type ChatContentBlock = {
+  type: string;
+  text?: string;
+  [key: string]: unknown;
+};
+
+type ChatHistoryMessage = {
+  role: string;
+  content?: string | ChatContentBlock[];
+  text?: string;
+  timestamp?: string | number;
+  createdAt?: string | number;
+  created_at?: string | number;
+  [key: string]: unknown;
+};
+
+function extractChatText(msg: ChatHistoryMessage): string {
+  if (typeof msg.content === "string") return msg.content;
+  if (Array.isArray(msg.content)) {
+    const parts: string[] = [];
+    for (const block of msg.content) {
+      if (block.type === "text" && typeof block.text === "string") {
+        parts.push(block.text);
+      }
+    }
+    if (parts.length > 0) return parts.join("\n");
+  }
+  if (typeof msg.text === "string") return msg.text;
+  return "";
+}
+
+export type WorkspaceRef = {
+  provider: string;
+  uri: string;
+  mountPath?: string;
+  label?: string;
+  workspaceId?: string;
+};
+
+export type WorkspaceSelector = {
+  workspaceIndex?: number;
+  workspaceLabel?: string;
+};
+
+export type WorkspaceDirEntry = {
+  name: string;
+  path: string;
+  kind: "directory" | "file";
+  size?: number;
+  childCount?: number; // directories only
+  modifiedAt: string;
+};
+
+export type WorkspaceListResult = {
+  root: string;
+  path: string;
+  entries: WorkspaceDirEntry[];
+};
+
+export type WorkspaceSearchHit = {
+  path: string;
+  match: "name" | "content";
+  snippet?: string;
+};
+
+export type WorkspaceSearchResult = {
+  root: string;
+  path: string;
+  query: string;
+  hits: WorkspaceSearchHit[];
+};
+
+export type WorkspaceDownloadResult = {
+  root: string;
+  path: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  contentBase64: string;
+};
+
+export type WorkspaceUploadResult = {
+  root: string;
+  path: string;
+  fileName: string;
+  size: number;
+  modifiedAt: string;
+};
+
+export type OAuthProvider = "gdrive" | "dropbox";
+
+export type WorkspaceOAuthStartResult = {
+  authUrl: string;
+  stateToken: string;
+};
+
+export type WorkspaceOAuthStatusResult = {
+  status: "pending" | "complete" | "failed" | "not_found";
+  remoteName?: string;
+  error?: string;
+};
+
+export type WorkspaceRemote = {
+  id: string;
+  jobId?: string;
+  remoteName: string;
+  provider: OAuthProvider;
+  label?: string;
+  createdAt: string;
+};
+
+export type WorkspaceSyncDirection = "push" | "pull" | "bisync";
+
+export type WorkspaceSyncResult = {
+  operationId: string;
+};
+
+export type WorkspaceRemoteDisconnectResult = {
+  disconnected: true;
+  remoteId: string;
+  remoteName: string;
+};
+
+export type WorkspaceSyncStatus = {
+  id: string;
+  jobId: string;
+  remoteId: string;
+  direction: WorkspaceSyncDirection;
+  status: "running" | "done" | "failed";
+  startedAt: string;
+  completedAt?: string;
+  error?: string;
+  bytesTransferred?: number;
+};
+
+export type WorkspaceProviderStatus = {
+  provider: OAuthProvider;
+  configured: boolean;
+};
+
+export type WorkspaceRcloneStatus = {
+  running: boolean;
+  version?: string;
+};
+
+export type GitStatus = {
+  isRepo: true;
+  branch: string | null;
+  dirty: number;
+  ahead: number;
+  behind: number;
+};
+
+export type NamedWorkspace = {
+  id: string;
+  slug: string;
+  name: string;
+  description?: string;
+  localPath: string;
+  isDefault: boolean;
+  isManual: boolean;
+  /** Agent ID if this workspace belongs to a provisioned agent. */
+  agentId?: string;
+  /** Distinguishes standard workspaces, agent working dirs, and agent config dirs. */
+  kind?: "workspace" | "agent" | "files";
+  /** Git status if the workspace root is a git repository. */
+  git?: GitStatus | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type WorkspaceMountPoint = {
+  id: string;
+  workspaceId: string;
+  remoteId: string;
+  remotePath: string;
+  localSubPath: string;
+  direction: WorkspaceSyncDirection;
+  label?: string;
+  createdAt: string;
+};
+
+export type NamedWorkspaceDetail = {
+  workspace: NamedWorkspace;
+  mounts: WorkspaceMountPoint[];
+  /** Relative paths that cannot be deleted, renamed, or moved. */
+  protectedPaths?: string[];
+  /** Git status if the workspace root is a git repository. */
+  git?: GitStatus | null;
+};
+
+export type WorkspaceSyncAllResult = Array<{
+  mountId: string;
+  operationId: string;
+  status: "done" | "failed" | "running";
+  error?: string;
+  bytesTransferred?: number;
+}>;
+
+export type TeamMember = {
+  agentId: string;
+  role: string;
+  capabilities?: string[];
+};
+
+export type JobTeam = {
+  coordinator: { agentId: string; role: string; mode: "normal" | "delegate"; sessionKey?: string };
+  members: TeamMember[];
+  config: { planApproval: boolean; maxSpawnDepth?: number; maxPingPongTurns?: number; requirePlanning?: boolean };
+};
+
+export type Job = {
+  id: string;
+  slug?: string;
+  title: string;
+  shortDescription?: string;
+  description: string;
+  status: "active" | "completed" | "archived";
+  createdAt: string;
+  updatedAt: string;
+  workspaces: WorkspaceRef[];
+  team: JobTeam;
+  orchestrator?: {
+    needsResume?: boolean;
+    needsResumeReason?: string;
+    needsResumeSince?: string;
+    lastResumedAt?: string;
+    resumeAttempts?: number;
+  };
+  runs: string[];
+  plan?: string;
+  planUpdatedAt?: string;
+  counts?: {
+    tasks: number;
+    tasksDone: number;
+    tasksFailed: number;
+    runs: number;
+    runsActive: number;
+    runsDone: number;
+    runsFailed: number;
+  };
+  agents?: string[];
+};
+
+export type Run = {
+  id: string;
+  jobId: string;
+  instruction: string;
+  createdAt: string;
+  status: "planned" | "pending" | "active" | "done" | "failed";
+  tasks: string[];
+  dependsOn: string[];
+  plan?: string;
+  summary?: string;
+  order: number;
+  coordinatorSessionKey?: string;
+};
+
+
+export type ChatSessionMessage = {
+  role: "user" | "assistant" | "system";
+  content: string;
+  createdAt?: Date;
+};
+
+/** Rich message preserving full content block arrays from gateway. */
+export type RichChatMessage = {
+  role: "user" | "assistant" | "system";
+  content: string | ChatContentBlock[];
+  createdAt?: Date;
+};
+
+export type TaskArtifactKind = "file_diff" | "test_result" | "generated_file" | "reference" | "text";
+
+export type TaskArtifact = {
+  id: string;
+  kind: TaskArtifactKind;
+  title: string;
+  content: string;
+  mimeType?: string;
+  createdAt: string;
+  createdBy: string;
+};
+
+export type Task = {
+  id: string;
+  jobId: string;
+  runId: string;
+  title: string;
+  description: string;
+  status: "pending" | "planning" | "approved" | "claimed" | "done" | "failed";
+  assignedTo?: string;
+  dependsOn: string[];
+  createdBy: string;
+  createdAt: string;
+  claimedAt?: string;
+  completedAt?: string;
+  result?: string;
+  plan?: string;
+  planApprovedBy?: string;
+  sessionKey?: string;
+  workspaceIndexes?: number[];
+  artifacts?: TaskArtifact[];
+};
+
+export type TaskActivityKind =
+  | "created"
+  | "plan_submitted"
+  | "plan_approved"
+  | "plan_rejected"
+  | "claimed"
+  | "completed"
+  | "failed"
+  | "session_linked"
+  | "log"
+  | "retried"
+  | "escalated";
+
+export type TaskActivity = {
+  id: string;
+  jobId: string;
+  taskId: string;
+  kind: TaskActivityKind;
+  agent: string;
+  message?: string;
+  timestamp: string;
+  sessionKey?: string;
+};
+
+export type MailboxMessage = {
+  id: string;
+  jobId: string;
+  fromAgentId: string;
+  toAgentId?: string;
+  inputNeeded?: boolean;
+  alertKind?: "task_failure";
+  subject?: string;
+  body: string;
+  sentAt: string;
+  readBy: string[];
+};
+
+export type OperatorInboxQuery = {
+  limit?: number;
+  offset?: number;
+  includeRead?: boolean;
+  onlyInputNeeded?: boolean;
+  toOperatorOnly?: boolean;
+  onlyTaskFailureAlerts?: boolean;
+};
+
+export type OperatorInboxResult = {
+  messages: MailboxMessage[];
+  total: number;
+  offset: number;
+  limit: number;
+};
+
+export type ListJobsParams = {
+  search?: string;
+  status?: Job["status"];
+  offset?: number;
+  limit?: number;
+};
+
+export type ListJobsResult = {
+  jobs: Job[];
+  total: number;
+  offset: number;
+  limit: number;
+};
+
+export type ClearJobsResult = {
+  jobs: number;
+  runs: number;
+  tasks: number;
+  messages: number;
+  activities: number;
+};
+
+export type OrchestrationEventType =
+  | "job.updated"
+  | "job.deleted"
+  | "tasks.updated"
+  | "runs.updated"
+  | "mailbox.updated"
+  | "activity.updated"
+  | "workspace.updated"
+  | "workspace.deleted"
+  | "workspace.files.updated";
+
+export type OrchestrationEvent = {
+  seq: number;
+  type: OrchestrationEventType;
+  scopeKey: string;
+  entityType: string;
+  entityId: string;
+  createdAt: string;
+  jobId?: string;
+  workspaceId?: string;
+  taskId?: string;
+  runId?: string;
+  payload?: Record<string, unknown>;
+};
+
+export type SearchIndexerStatus = {
+  configured: boolean;
+  ok: boolean;
+  url?: string;
+  error?: string;
+  indexName?: string;
+  documents?: {
+    total: number;
+    lastIndexedAt?: string;
+    meiliNumberOfDocuments?: number;
+    byType?: Record<string, number>;
+  };
+  runs?: {
+    total: number;
+    successful: number;
+    failed: number;
+    lastFinishedAt?: string;
+    latest?: {
+      id?: string;
+      runType?: string;
+      source?: string;
+      status?: string;
+      startedAt?: string;
+      finishedAt?: string;
+      processedCount?: number;
+      upsertedCount?: number;
+      deletedCount?: number;
+      errorCount?: number;
+      errorText?: string;
+    } | null;
+    recent?: Array<{
+      id?: string;
+      runType?: string;
+      source?: string;
+      status?: string;
+      startedAt?: string;
+      finishedAt?: string;
+      processedCount?: number;
+      upsertedCount?: number;
+      deletedCount?: number;
+      errorCount?: number;
+      errorText?: string;
+    }>;
+  };
+};
+
+export type SearchIndexerReindexResult = {
+  ok: boolean;
+  runId?: string;
+  indexed?: number;
+  deleted?: number;
+  error?: string;
+};
+
+export type SearchQueryParams = {
+  q: string;
+  type?: string;
+  filter?: string;
+  limit?: number;
+  offset?: number;
+};
+
+export type SearchHit = {
+  id: string;
+  type: string;
+  source_id: string;
+  title: string;
+  body: string;
+  created_at?: string;
+  updated_at?: string;
+  job_id?: string;
+  run_id?: string;
+  task_id?: string;
+  agent_id?: string;
+  workspace_id?: string;
+  workspace_path?: string;
+  skill_key?: string;
+  session_key?: string;
+  session_title?: string;
+  message_index?: number;
+  message_role?: string;
+  message_created_at?: string;
+  tags?: string[];
+  _formatted?: Record<string, string>;
+};
+
+export type SearchQueryResult = {
+  hits: SearchHit[];
+  query: string;
+  processingTimeMs: number;
+  estimatedTotalHits?: number;
+  offset?: number;
+  limit?: number;
+};
+
+export function useJobsApi() {
+  const gw = useGateway();
+
+  return useMemo(() => ({
+    listJobs: () => gw.request("job.list").then((r) => (r.ok ? (r.payload as Job[]) : [])),
+
+    clearJobs: () => gw.request("job.clear").then((r) => (r.ok ? (r.payload as ClearJobsResult) : null)),
+
+    deleteJob: (jobId: string) =>
+      gw.request("job.delete", { jobId }).then((r) => r.ok && Boolean((r.payload as { deleted?: boolean })?.deleted)),
+
+    listJobsPaged: (params: ListJobsParams) =>
+      gw.request("job.list", params).then((r) => {
+        const fallback: ListJobsResult = { jobs: [], total: 0, offset: params.offset ?? 0, limit: params.limit ?? 20 };
+        if (!r.ok || !r.payload) return fallback;
+        // Handle both paged response and legacy plain-array response
+        const payload = r.payload as ListJobsResult | Job[];
+        if (Array.isArray(payload)) {
+          return { jobs: payload, total: payload.length, offset: params.offset ?? 0, limit: params.limit ?? 20 };
+        }
+        return {
+          jobs: payload.jobs ?? [],
+          total: typeof payload.total === "number" ? payload.total : (payload.jobs?.length ?? 0),
+          offset: typeof payload.offset === "number" ? payload.offset : (params.offset ?? 0),
+          limit: typeof payload.limit === "number" ? payload.limit : (params.limit ?? 20),
+        };
+      }),
+
+    getJob: (jobId: string) =>
+      gw.request("job.get", { jobId }).then((r) =>
+        r.ok
+          ? (r.payload as { job: Job; tasks: Task[]; messages: MailboxMessage[]; runs: Run[] })
+          : null,
+      ),
+
+    updateJobWorkspaces: async (jobId: string, workspaces: WorkspaceRef[]) => {
+      const res = await gw.request("job.workspaces.update", { jobId, workspaces });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to update job workspaces.");
+      }
+      return res.payload as { ok: boolean; workspaces: WorkspaceRef[] };
+    },
+
+    getRuns: (jobId: string) =>
+      gw.request("job.runs", { jobId }).then((r) => (r.ok ? (r.payload as Run[]) : [])),
+
+    resolveSessionKey: async (key: string) => {
+      const trimmed = key.trim();
+      if (!trimmed) return null;
+      const res = await gw.request("sessions.resolve", { key: trimmed });
+      if (!res.ok || !res.payload) return null;
+      const payload = res.payload as { key?: string };
+      if (typeof payload.key === "string" && payload.key.trim().length > 0) {
+        return payload.key.trim();
+      }
+      return null;
+    },
+
+    getChatHistory: async (sessionKey: string, limit = 500): Promise<RichChatMessage[]> => {
+      const trimmed = sessionKey.trim();
+      if (!trimmed) return [];
+      const res = await gw.request("chat.history", { sessionKey: trimmed, limit });
+      if (!res.ok || !res.payload) return [];
+      const payload = res.payload as { messages?: ChatHistoryMessage[] };
+      const raw = payload.messages ?? [];
+
+      const messages: RichChatMessage[] = [];
+      for (const msg of raw) {
+        if (msg.role !== "user" && msg.role !== "assistant" && msg.role !== "system") continue;
+        const rawTs = msg.timestamp ?? msg.createdAt ?? msg.created_at;
+        const createdAt = rawTs ? new Date(rawTs) : undefined;
+
+        // Preserve full content blocks for assistant messages
+        let content: string | ChatContentBlock[];
+        if (Array.isArray(msg.content)) {
+          content = msg.content;
+        } else {
+          const text = extractChatText(msg);
+          if (!text) continue;
+          content = text;
+        }
+
+        messages.push({
+          role: msg.role,
+          content,
+          ...(createdAt ? { createdAt } : {}),
+        });
+      }
+      return messages;
+    },
+
+    listWorkspace: async (jobId: string, path = "", includeHidden = false, selector?: WorkspaceSelector) => {
+      const res = await gw.request("job.workspace.list", { jobId, path, includeHidden, ...selector });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to list workspace directory.");
+      }
+      return res.payload as WorkspaceListResult;
+    },
+
+    searchWorkspace: async (jobId: string, query: string, path = "", limit = 100, selector?: WorkspaceSelector) => {
+      const res = await gw.request("job.workspace.search", { jobId, query, path, limit, ...selector });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to search workspace.");
+      }
+      return res.payload as WorkspaceSearchResult;
+    },
+
+    downloadWorkspaceFile: async (jobId: string, path: string, selector?: WorkspaceSelector) => {
+      const res = await gw.request("job.workspace.download", { jobId, path, ...selector });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to download workspace file.");
+      }
+      return res.payload as WorkspaceDownloadResult;
+    },
+
+    uploadWorkspaceFile: async (jobId: string, path: string, contentBase64: string, overwrite = true, selector?: WorkspaceSelector) => {
+      const res = await gw.request("job.workspace.upload", { jobId, path, contentBase64, overwrite, ...selector });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to upload workspace file.");
+      }
+      return res.payload as WorkspaceUploadResult;
+    },
+
+    // Named workspace file browser (workspace.files.* -- not job-scoped)
+    listNamedWorkspaceFiles: async (workspaceId: string, path = "", includeHidden = false) => {
+      const res = await gw.request("workspace.files.list", { workspaceId, path, includeHidden });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to list workspace directory.");
+      }
+      return res.payload as WorkspaceListResult;
+    },
+
+    searchNamedWorkspaceFiles: async (workspaceId: string, query: string, path = "", limit = 100) => {
+      const res = await gw.request("workspace.files.search", { workspaceId, query, path, limit });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to search workspace.");
+      }
+      return res.payload as WorkspaceSearchResult;
+    },
+
+    downloadNamedWorkspaceFile: async (workspaceId: string, path: string) => {
+      const res = await gw.request("workspace.files.download", { workspaceId, path });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to download workspace file.");
+      }
+      return res.payload as WorkspaceDownloadResult;
+    },
+
+    uploadNamedWorkspaceFile: async (workspaceId: string, path: string, contentBase64: string, overwrite = true) => {
+      const res = await gw.request("workspace.files.upload", { workspaceId, path, contentBase64, overwrite });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to upload workspace file.");
+      }
+      return res.payload as WorkspaceUploadResult;
+    },
+
+    mkdirNamedWorkspace: async (workspaceId: string, path: string) => {
+      const res = await gw.request("workspace.files.mkdir", { workspaceId, path });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to create folder.");
+      }
+      return res.payload as { root: string; path: string };
+    },
+
+    deleteNamedWorkspacePath: async (workspaceId: string, path: string) => {
+      const res = await gw.request("workspace.files.delete", { workspaceId, path });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to delete.");
+      }
+    },
+
+    renameNamedWorkspacePath: async (workspaceId: string, path: string, newName: string) => {
+      const res = await gw.request("workspace.files.rename", { workspaceId, path, newName });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to rename.");
+      }
+      return res.payload as { path: string };
+    },
+
+    moveNamedWorkspacePath: async (workspaceId: string, path: string, destPath: string) => {
+      const res = await gw.request("workspace.files.move", { workspaceId, path, destPath });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to move.");
+      }
+      return res.payload as { path: string };
+    },
+
+    copyWorkspacePath: async (srcWorkspaceId: string, srcPath: string, destWorkspaceId: string, destPath: string) => {
+      const res = await gw.request("workspace.files.copy", { srcWorkspaceId, srcPath, destWorkspaceId, destPath });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to copy.");
+      }
+      return res.payload as { path: string };
+    },
+
+    crossMoveWorkspacePath: async (srcWorkspaceId: string, srcPath: string, destWorkspaceId: string, destPath: string) => {
+      const res = await gw.request("workspace.files.crossMove", { srcWorkspaceId, srcPath, destWorkspaceId, destPath });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to move.");
+      }
+      return res.payload as { path: string };
+    },
+
+    downloadNamedWorkspaceDir: async (workspaceId: string, path?: string) => {
+      const res = await gw.request("workspace.files.downloadDir", { workspaceId, path });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to zip directory.");
+      }
+      return res.payload as WorkspaceDownloadResult;
+    },
+
+    oauthStart: async (provider: OAuthProvider, jobId?: string) => {
+      const res = await gw.request("workspace.oauth.start", { provider, jobId });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to start OAuth flow.");
+      }
+      return res.payload as WorkspaceOAuthStartResult;
+    },
+
+    oauthStatus: async (stateToken: string) => {
+      const res = await gw.request("workspace.oauth.status", { stateToken });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to get OAuth status.");
+      }
+      return res.payload as WorkspaceOAuthStatusResult;
+    },
+
+    listRemotes: async (jobId?: string) => {
+      const res = await gw.request("workspace.remotes.list", { jobId });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to list workspace remotes.");
+      }
+      return res.payload as WorkspaceRemote[];
+    },
+
+    disconnectRemote: async (jobId: string | undefined, remoteId: string, removeConfig = true) => {
+      const res = await gw.request("workspace.remotes.disconnect", { jobId, remoteId, removeConfig });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to disconnect workspace remote.");
+      }
+      return res.payload as WorkspaceRemoteDisconnectResult;
+    },
+
+    syncWorkspace: async (jobId: string, remoteId: string, direction: WorkspaceSyncDirection, subPath?: string) => {
+      const res = await gw.request("workspace.sync", { jobId, remoteId, direction, subPath });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to start workspace sync.");
+      }
+      return res.payload as WorkspaceSyncResult;
+    },
+
+    getSyncStatus: async (operationId: string) => {
+      const res = await gw.request("workspace.sync.status", { operationId });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to get workspace sync status.");
+      }
+      return res.payload as WorkspaceSyncStatus;
+    },
+
+    getRcloneStatus: async () => {
+      const res = await gw.request("workspace.rclone.status");
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to check rclone status.");
+      }
+      return res.payload as WorkspaceRcloneStatus;
+    },
+
+    listWorkspaceProviders: async () => {
+      const res = await gw.request("workspace.providers.list");
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to list workspace providers.");
+      }
+      return res.payload as WorkspaceProviderStatus[];
+    },
+
+    createNamedWorkspace: async (name: string, description?: string) => {
+      const res = await gw.request("workspace.create", { name, description });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to create workspace.");
+      }
+      return res.payload as NamedWorkspace;
+    },
+
+    listNamedWorkspaces: async () => {
+      const res = await gw.request("workspace.list");
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to list workspaces.");
+      }
+      return res.payload as NamedWorkspace[];
+    },
+
+    getNamedWorkspace: async (id: string) => {
+      const res = await gw.request("workspace.get", { id });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to get workspace.");
+      }
+      return res.payload as NamedWorkspaceDetail;
+    },
+
+    getDefaultWorkspace: async () => {
+      const res = await gw.request("workspace.getDefault");
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to get default workspace.");
+      }
+      return res.payload as NamedWorkspaceDetail;
+    },
+
+    setDefaultWorkspace: async (id: string) => {
+      const res = await gw.request("workspace.setDefault", { id });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to set default workspace.");
+      }
+      return res.payload as NamedWorkspace;
+    },
+
+    deleteNamedWorkspace: async (id: string) => {
+      const res = await gw.request("workspace.delete", { id });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to delete workspace.");
+      }
+      return res.payload as { deleted: true; id: string };
+    },
+
+    addMountPoint: async (params: {
+      workspaceId: string;
+      remoteId: string;
+      remotePath: string;
+      localSubPath?: string;
+      direction?: WorkspaceSyncDirection;
+      label?: string;
+    }) => {
+      const res = await gw.request("workspace.mount.add", params);
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to add mount point.");
+      }
+      return res.payload as WorkspaceMountPoint;
+    },
+
+    removeMountPoint: async (workspaceId: string, mountId: string) => {
+      const res = await gw.request("workspace.mount.remove", { workspaceId, mountId });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to remove mount point.");
+      }
+      return res.payload as { removed: true; mountId: string };
+    },
+
+    listRemoteDir: async (remoteId: string, path?: string) => {
+      const res = await gw.request("workspace.remote.listDir", { remoteId, path });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to list remote directory.");
+      }
+      return (res.payload as { entries: Array<{ name: string; path: string }> }).entries;
+    },
+
+    mkdirRemote: async (remoteId: string, path: string) => {
+      const res = await gw.request("workspace.remote.mkdir", { remoteId, path });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to create remote folder.");
+      }
+    },
+
+    syncWorkspaceAll: async (workspaceId: string, jobId?: string, mountId?: string) => {
+      const res = await gw.request("workspace.syncAll", { workspaceId, jobId, mountId });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to sync workspace.");
+      }
+      return res.payload as WorkspaceSyncAllResult;
+    },
+
+    getTasks: (jobId: string) =>
+      gw.request("job.tasks", { jobId }).then((r) => (r.ok ? (r.payload as Task[]) : [])),
+
+    getAgentTasks: (agentId: string, offset = 0, limit = 20) =>
+      gw.request("agent.tasks", { agentId, offset, limit }).then((r) =>
+        r.ok
+          ? (r.payload as { tasks: Task[]; total: number; offset: number; limit: number })
+          : { tasks: [] as Task[], total: 0, offset, limit },
+      ),
+
+    getMessages: (jobId: string, limit = 50) =>
+      gw.request("job.messages", { jobId, limit }).then((r) => (r.ok ? (r.payload as MailboxMessage[]) : [])),
+
+    getActivities: (jobId: string, taskId?: string, limit = 100) =>
+      gw.request("job.activities", { jobId, taskId, limit }).then((r) => (r.ok ? (r.payload as TaskActivity[]) : [])),
+
+    getTaskDetail: (jobId: string, taskId: string) =>
+      gw.request("job.taskDetail", { jobId, taskId }).then((r) => (r.ok ? (r.payload as { task: Task; activities: TaskActivity[] }) : null)),
+
+    runJob: async (jobId: string, task: string, strategy?: string) => {
+      const res = await gw.request("job.run", { jobId, task, strategy });
+      if (!res.ok) return res;
+
+      const payload = res.payload as {
+        coordinatorAgentId: string;
+        prompt: string;
+        sessionKey: string;
+        runId: string;
+      };
+      gw.request("agent", {
+        message: payload.prompt,
+        agentId: payload.coordinatorAgentId,
+        sessionKey: payload.sessionKey,
+        idempotencyKey: crypto.randomUUID(),
+      });
+
+      return res;
+    },
+
+    startPlanning: async (jobId: string) => {
+      // Planning is now handled by the coordinator. Start a run and let
+      // the coordinator see the requirePlanning flag in its prompt.
+      const res = await gw.request("job.run", { jobId, task: "Plan and execute this job." });
+      if (!res.ok) return res;
+
+      const payload = res.payload as {
+        coordinatorAgentId: string;
+        prompt: string;
+        sessionKey: string;
+      };
+      gw.request("agent", {
+        message: payload.prompt,
+        agentId: payload.coordinatorAgentId,
+        sessionKey: payload.sessionKey,
+        idempotencyKey: crypto.randomUUID(),
+      });
+
+      return res;
+    },
+
+    startRun: async (jobId: string, runId: string, strategy?: string) => {
+      const res = await gw.request("job.runStart", { jobId, runId, strategy });
+      if (!res.ok) return res;
+
+      const payload = res.payload as {
+        coordinatorAgentId: string;
+        prompt: string;
+        sessionKey: string;
+        runId: string;
+      };
+      gw.request("agent", {
+        message: payload.prompt,
+        agentId: payload.coordinatorAgentId,
+        sessionKey: payload.sessionKey,
+        idempotencyKey: crypto.randomUUID(),
+      });
+
+      return res;
+    },
+
+    approvePlan: (taskId: string, jobId: string, notes?: string) =>
+      gw.request("job.approvePlan", { taskId, jobId, notes }),
+
+    rejectPlan: (taskId: string, jobId: string, reason: string) =>
+      gw.request("job.rejectPlan", { taskId, jobId, reason }),
+
+    retryTask: async (taskId: string, jobId: string, reason?: string) => {
+      const res = await gw.request("job.retryTask", { taskId, jobId, reason });
+      if (!res.ok) return res;
+
+      const payload = res.payload as {
+        retried: boolean;
+        taskId: string;
+        newStatus: string;
+        coordinatorAgentId?: string;
+        resumePrompt?: string;
+        sessionKey?: string;
+      };
+
+      if (payload.coordinatorAgentId && payload.resumePrompt) {
+        gw.request("agent", {
+          message: payload.resumePrompt,
+          agentId: payload.coordinatorAgentId,
+          sessionKey: payload.sessionKey,
+          idempotencyKey: crypto.randomUUID(),
+        });
+      }
+
+      return res;
+    },
+
+    getOperatorInbox: (query: OperatorInboxQuery = {}) =>
+      gw.request("job.operatorInbox", query).then((r) => {
+        const fallback: OperatorInboxResult = {
+          messages: [],
+          total: 0,
+          offset: query.offset ?? 0,
+          limit: query.limit ?? 50,
+        };
+        if (!r.ok || !r.payload) return fallback;
+
+        const payload = r.payload as OperatorInboxResult | MailboxMessage[];
+        if (Array.isArray(payload)) {
+          return {
+            messages: payload,
+            total: payload.length,
+            offset: query.offset ?? 0,
+            limit: query.limit ?? 50,
+          };
+        }
+
+        return {
+          messages: payload.messages ?? [],
+          total: typeof payload.total === "number" ? payload.total : (payload.messages?.length ?? 0),
+          offset: typeof payload.offset === "number" ? payload.offset : (query.offset ?? 0),
+          limit: typeof payload.limit === "number" ? payload.limit : (query.limit ?? 50),
+        };
+      }),
+
+    markOperatorRead: (messageIds: string[]) => gw.request("job.operatorMarkRead", { messageIds }),
+
+    getOrchestrationEventsSince: async (cursor = 0, limit = 100, types?: OrchestrationEventType[]) => {
+      const res = await gw.request("orchestration.events.since", { cursor, limit, types });
+      if (!res.ok || !res.payload) {
+        return { events: [] as OrchestrationEvent[], nextCursor: cursor };
+      }
+      const payload = res.payload as { events?: OrchestrationEvent[]; nextCursor?: number };
+      return {
+        events: Array.isArray(payload.events) ? payload.events : [],
+        nextCursor: typeof payload.nextCursor === "number" ? payload.nextCursor : cursor,
+      };
+    },
+
+    getSearchIndexerStatus: async () => {
+      const res = await gw.request("search.index.status");
+      if (!res.ok || !res.payload) {
+        return {
+          configured: false,
+          ok: false,
+          error: res.error?.message || "Failed to load search index status.",
+        } as SearchIndexerStatus;
+      }
+      return res.payload as SearchIndexerStatus;
+    },
+
+    reindexSearchFull: async () => {
+      const res = await gw.request("search.index.reindexFull");
+      if (!res.ok || !res.payload) {
+        return {
+          ok: false,
+          error: res.error?.message || "Failed to run full search reindex.",
+        } as SearchIndexerReindexResult;
+      }
+      return res.payload as SearchIndexerReindexResult;
+    },
+
+    searchQuery: async (params: SearchQueryParams): Promise<SearchQueryResult> => {
+      const res = await gw.request("search.query", params);
+      if (!res.ok || !res.payload) {
+        return { hits: [], query: params.q, processingTimeMs: 0 };
+      }
+      return res.payload as SearchQueryResult;
+    },
+  }), [gw]);
+}
+
+const POLL_INTERVAL = 10_000;
+
+export function useJobList(params?: ListJobsParams) {
+  const api = useJobsApi();
+  const { status } = useGatewayStatus();
+  const [allJobs, setAllJobs] = useState<Job[]>([]);
+  const [loading, setLoading] = useState(true);
+  const connected = status === "connected";
+
+  const refresh = useCallback(() => {
+    if (!connected) return;
+    api
+      .listJobs()
+      .then((items) => {
+        setAllJobs(items ?? []);
+        setLoading(false);
+      })
+      .catch(() => setLoading(false));
+  }, [api, connected]);
+
+  useEffect(() => {
+    refresh();
+    const id = setInterval(refresh, POLL_INTERVAL);
+    return () => clearInterval(id);
+  }, [refresh]);
+
+  useOrchestrationEvents(
+    useCallback((event: OrchestrationEvent) => {
+      if (event.type === "job.updated" || event.type === "job.deleted" || event.type === "tasks.updated" || event.type === "runs.updated") {
+        refresh();
+      }
+    }, [refresh]),
+  );
+
+  // Client-side search, status filter, and pagination
+  const { search, status: statusFilter, offset = 0, limit = 20 } = params ?? {};
+
+  const filtered = useMemo(() => {
+    let result = allJobs;
+    if (statusFilter) {
+      result = result.filter((j) => j.status === statusFilter);
+    }
+    if (search) {
+      const q = search.toLowerCase();
+      result = result.filter(
+        (j) =>
+          j.title.toLowerCase().includes(q) ||
+          (j.slug ?? "").toLowerCase().includes(q) ||
+          (j.shortDescription ?? "").toLowerCase().includes(q) ||
+          j.description.toLowerCase().includes(q),
+      );
+    }
+    return result;
+  }, [allJobs, search, statusFilter]);
+
+  const total = filtered.length;
+  const jobs = useMemo(() => filtered.slice(offset, offset + limit), [filtered, offset, limit]);
+
+  return { jobs, total, loading, refresh };
+}
+
+export function useJobDetail(jobId: string | null) {
+  const api = useJobsApi();
+  const { status } = useGatewayStatus();
+  const [job, setJob] = useState<Job | null>(null);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [messages, setMessages] = useState<MailboxMessage[]>([]);
+  const [runs, setRuns] = useState<Run[]>([]);
+  const [loading, setLoading] = useState(false);
+  const connected = status === "connected";
+
+  const refresh = useCallback(() => {
+    if (!jobId || !connected) return;
+    setLoading(true);
+    api
+      .getJob(jobId)
+      .then((data) => {
+        if (data) {
+          setJob(data.job);
+          setTasks(data.tasks);
+          setMessages(data.messages);
+          setRuns(data.runs);
+        }
+        setLoading(false);
+      })
+      .catch(() => setLoading(false));
+  }, [api, jobId, connected]);
+
+  useEffect(() => {
+    if (!jobId) {
+      setJob(null);
+      setTasks([]);
+      setMessages([]);
+      setRuns([]);
+      return;
+    }
+
+    refresh();
+    const id = setInterval(refresh, POLL_INTERVAL);
+    return () => clearInterval(id);
+  }, [jobId, refresh]);
+
+  useOrchestrationEvents(
+    useCallback((event: OrchestrationEvent) => {
+      if (!jobId) return;
+      if (event.jobId !== jobId && event.entityId !== jobId) return;
+      if (
+        event.type === "job.updated" ||
+        event.type === "job.deleted" ||
+        event.type === "tasks.updated" ||
+        event.type === "runs.updated" ||
+        event.type === "mailbox.updated"
+      ) {
+        refresh();
+      }
+    }, [jobId, refresh]),
+  );
+
+  return { job, tasks, messages, runs, loading, refresh };
+}
+
+export function useJobActivities(jobId: string | null) {
+  const api = useJobsApi();
+  const { status } = useGatewayStatus();
+  const [activities, setActivities] = useState<TaskActivity[]>([]);
+  const connected = status === "connected";
+
+  const refresh = useCallback(() => {
+    if (!jobId || !connected) return;
+    api.getActivities(jobId).then(setActivities).catch(() => {});
+  }, [api, jobId, connected]);
+
+  useEffect(() => {
+    if (!jobId) {
+      setActivities([]);
+      return;
+    }
+    refresh();
+    const id = setInterval(refresh, POLL_INTERVAL);
+    return () => clearInterval(id);
+  }, [jobId, refresh]);
+
+  useOrchestrationEvents(
+    useCallback((event: OrchestrationEvent) => {
+      if (!jobId) return;
+      if (event.jobId !== jobId && event.entityId !== jobId) return;
+      if (event.type === "activity.updated" || event.type === "tasks.updated" || event.type === "job.deleted") {
+        refresh();
+      }
+    }, [jobId, refresh]),
+  );
+
+  return { activities, refresh };
+}
+
+export type UseOperatorInboxOptions = OperatorInboxQuery & {
+  poll?: boolean;
+  pollIntervalMs?: number;
+};
+
+export function useOperatorInbox(options: UseOperatorInboxOptions = {}) {
+  const api = useJobsApi();
+  const { status } = useGatewayStatus();
+  const [messages, setMessages] = useState<MailboxMessage[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const connected = status === "connected";
+  const {
+    limit = 50,
+    offset = 0,
+    includeRead = false,
+    onlyInputNeeded = true,
+    toOperatorOnly = true,
+    onlyTaskFailureAlerts = false,
+    poll = true,
+    pollIntervalMs = POLL_INTERVAL,
+  } = options;
+
+  const queryKey = JSON.stringify({
+    limit,
+    offset,
+    includeRead,
+    onlyInputNeeded,
+    toOperatorOnly,
+    onlyTaskFailureAlerts,
+  });
+
+  const refresh = useCallback(() => {
+    if (!connected) return;
+    const query = JSON.parse(queryKey) as OperatorInboxQuery;
+    api
+      .getOperatorInbox(query)
+      .then((result) => {
+        setMessages(result.messages);
+        setTotal(result.total);
+        setLoading(false);
+      })
+      .catch(() => setLoading(false));
+  }, [api, connected, queryKey]);
+
+  useEffect(() => {
+    refresh();
+    if (!poll) return;
+    const id = setInterval(refresh, pollIntervalMs);
+    return () => clearInterval(id);
+  }, [refresh, poll, pollIntervalMs]);
+
+  useOrchestrationEvents(
+    useCallback((event: OrchestrationEvent) => {
+      if (event.type === "mailbox.updated" || event.type === "job.updated" || event.type === "job.deleted") {
+        refresh();
+      }
+    }, [refresh]),
+  );
+
+  const markRead = useCallback(
+    async (ids: string[]) => {
+      if (ids.length === 0) return;
+      await api.markOperatorRead(ids);
+      refresh();
+    },
+    [api, refresh],
+  );
+
+  const markAllRead = useCallback(async () => {
+    const ids = messages
+      .filter((msg) => !msg.readBy.includes("operator"))
+      .map((msg) => msg.id);
+    if (ids.length > 0) {
+      await api.markOperatorRead(ids);
+      refresh();
+    }
+  }, [api, messages, refresh]);
+
+  const unreadCount = includeRead
+    ? messages.filter((msg) => msg.toAgentId === "operator" && !msg.readBy.includes("operator")).length
+    : total;
+
+  return {
+    messages,
+    total,
+    loading,
+    refresh,
+    markRead,
+    markAllRead,
+    unreadCount,
+    offset,
+    limit,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Usage data (sessions.usage + usage.cost gateway APIs)
+// ---------------------------------------------------------------------------
+
+export type UsageTotals = {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  totalTokens: number;
+  totalCost: number;
+  inputCost: number;
+  outputCost: number;
+  cacheReadCost: number;
+  cacheWriteCost: number;
+  missingCostEntries: number;
+};
+
+export type UsageDayBucket = {
+  date: string; // YYYY-MM-DD
+  tokens: number;
+  cost: number;
+  messages: number;
+  toolCalls: number;
+};
+
+export type UsageModelRow = {
+  provider?: string;
+  model?: string;
+  count: number;
+  totals: UsageTotals;
+};
+
+export type UsageAgentRow = {
+  agentId: string;
+  totals: UsageTotals;
+};
+
+export type UsageData = {
+  startDate: string;
+  endDate: string;
+  totals: UsageTotals;
+  daily: UsageDayBucket[];
+  byModel: UsageModelRow[];
+  byAgent: UsageAgentRow[];
+  messages: {
+    total: number;
+    user: number;
+    assistant: number;
+    toolCalls: number;
+    errors: number;
+  };
+};
+
+function toDateString(isoOrMs: string | undefined): string | undefined {
+  if (!isoOrMs) return undefined;
+  // Accept ISO timestamps; return just the YYYY-MM-DD portion
+  return isoOrMs.slice(0, 10);
+}
+
+function formatUtcOffset(): string {
+  const offsetFromUtcMinutes = -new Date().getTimezoneOffset();
+  const sign = offsetFromUtcMinutes >= 0 ? "+" : "-";
+  const abs = Math.abs(offsetFromUtcMinutes);
+  const h = Math.floor(abs / 60);
+  const m = abs % 60;
+  return m === 0 ? `UTC${sign}${h}` : `UTC${sign}${h}:${String(m).padStart(2, "0")}`;
+}
+
+export function useUsageData(startDate?: string, endDate?: string): {
+  data: UsageData | null;
+  loading: boolean;
+  error: string | null;
+  refetch: () => void;
+} {
+  const gw = useGateway();
+  const { status } = useGatewayStatus();
+  const [data, setData] = useState<UsageData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const fetchRef = useRef(0);
+
+  const doFetch = useCallback(() => {
+    if (status !== "connected") {
+      setData(null);
+      setLoading(false);
+      return;
+    }
+
+    const id = ++fetchRef.current;
+    setLoading(true);
+    setError(null);
+
+    const params: Record<string, unknown> = {
+      limit: 1000,
+      mode: "specific",
+      utcOffset: formatUtcOffset(),
+    };
+    if (startDate) params.startDate = startDate;
+    if (endDate) params.endDate = endDate;
+
+    gw.request("sessions.usage", params).then(
+      (res) => {
+        if (id !== fetchRef.current) return;
+        if (!res.ok || !res.payload) {
+          // Older gateways may not support mode/utcOffset -- retry without them
+          const errMsg = (res.error as any)?.message ?? "";
+          const isLegacy = /unexpected property.*mode|unexpected property.*utcoffset|invalid sessions\.usage/i.test(errMsg);
+          if (isLegacy) {
+            const legacyParams: Record<string, unknown> = { limit: 1000 };
+            if (startDate) legacyParams.startDate = startDate;
+            if (endDate) legacyParams.endDate = endDate;
+            gw.request("sessions.usage", legacyParams).then(
+              (res2) => {
+                if (id !== fetchRef.current) return;
+                if (!res2.ok || !res2.payload) {
+                  setError((res2.error as any)?.message ?? "sessions.usage failed");
+                  setLoading(false);
+                  return;
+                }
+                setData(mapPayload(res2.payload));
+                setLoading(false);
+              },
+              (err) => {
+                if (id !== fetchRef.current) return;
+                setError(err instanceof Error ? err.message : String(err));
+                setLoading(false);
+              },
+            );
+            return;
+          }
+          setError(errMsg || "sessions.usage failed");
+          setLoading(false);
+          return;
+        }
+        setData(mapPayload(res.payload));
+        setLoading(false);
+      },
+      (err) => {
+        if (id !== fetchRef.current) return;
+        setError(err instanceof Error ? err.message : String(err));
+        setLoading(false);
+      },
+    );
+  }, [gw, status, startDate, endDate]);
+
+  useEffect(() => {
+    doFetch();
+  }, [doFetch]);
+
+  return { data, loading, error, refetch: doFetch };
+}
+
+function mapPayload(payload: unknown): UsageData {
+  const p = payload as any;
+  return {
+    startDate: p.startDate ?? "",
+    endDate: p.endDate ?? "",
+    totals: p.totals ?? zeroCostTotals(),
+    daily: (p.aggregates?.daily ?? []).map((d: any) => ({
+      date: d.date,
+      tokens: d.tokens ?? 0,
+      cost: d.cost ?? 0,
+      messages: d.messages ?? 0,
+      toolCalls: d.toolCalls ?? 0,
+    })),
+    byModel: p.aggregates?.byModel ?? [],
+    byAgent: p.aggregates?.byAgent ?? [],
+    messages: p.aggregates?.messages ?? { total: 0, user: 0, assistant: 0, toolCalls: 0, errors: 0 },
+  };
+}
+
+function zeroCostTotals(): UsageTotals {
+  return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, totalCost: 0, inputCost: 0, outputCost: 0, cacheReadCost: 0, cacheWriteCost: 0, missingCostEntries: 0 };
+}
+
+// ---------------------------------------------------------------------------
+// Header stats -- lightweight aggregate for the layout header
+// ---------------------------------------------------------------------------
+
+const HEADER_STATS_INTERVAL = 15_000;
+
+export type HeaderStats = {
+  runsActive: number;
+  sessions: number;
+  tokensToday: number;
+};
+
+export function useHeaderStats(agentIds: string[]): {
+  stats: HeaderStats;
+  loading: boolean;
+} {
+  const gw = useGateway();
+  const { status } = useGatewayStatus();
+  const [stats, setStats] = useState<HeaderStats>({ runsActive: 0, sessions: 0, tokensToday: 0 });
+  const [loading, setLoading] = useState(true);
+  const connected = status === "connected";
+  const agentIdsKey = agentIds.join(",");
+
+  const doFetch = useCallback(async () => {
+    if (!connected) return;
+
+    try {
+      // 1. Active runs across all jobs
+      const jobsRes = await gw.request("job.list");
+      let runsActive = 0;
+      if (jobsRes.ok && Array.isArray(jobsRes.payload)) {
+        for (const job of jobsRes.payload as Job[]) {
+          if (job.status === "active") {
+            runsActive += job.counts?.runsActive ?? 0;
+          }
+        }
+      }
+
+      // 2. Session count across all agents
+      let sessions = 0;
+      const ids = agentIdsKey.split(",").filter(Boolean);
+      const sessionResults = await Promise.all(
+        ids.map((id) =>
+          gw.request("sessions.list", { agentId: id }).then(
+            (r) => (r.ok && r.payload ? ((r.payload as any).count ?? (r.payload as any).sessions?.length ?? 0) : 0),
+            () => 0,
+          ),
+        ),
+      );
+      for (const count of sessionResults) sessions += count;
+
+      // 3. Tokens today
+      const today = new Date().toISOString().slice(0, 10);
+      let tokensToday = 0;
+      const usageRes = await gw.request("sessions.usage", {
+        limit: 1000,
+        mode: "specific",
+        startDate: today,
+        endDate: today,
+        utcOffset: formatUtcOffset(),
+      }).catch(() => null);
+      if (usageRes?.ok && usageRes.payload) {
+        const p = usageRes.payload as any;
+        tokensToday = p.totals?.totalTokens ?? 0;
+      }
+
+      setStats({ runsActive, sessions, tokensToday });
+      setLoading(false);
+    } catch {
+      setLoading(false);
+    }
+  }, [gw, connected, agentIdsKey]);
+
+  useEffect(() => {
+    doFetch();
+    const timer = setInterval(doFetch, HEADER_STATS_INTERVAL);
+    return () => clearInterval(timer);
+  }, [doFetch]);
+
+  // Refresh on orchestration events
+  useOrchestrationEvents(
+    useCallback(
+      (event) => {
+        if (
+          event.type === "job.updated" ||
+          event.type === "runs.updated" ||
+          event.type === "tasks.updated"
+        ) {
+          doFetch();
+        }
+      },
+      [doFetch],
+    ),
+  );
+
+  return { stats, loading };
+}
+
+const HEALTH_CHECK_INTERVAL = 15_000;
+
+export function useJobHealthCheck() {
+  const gw = useGateway();
+  const { status } = useGatewayStatus();
+  const connectedRef = useRef(status === "connected");
+  connectedRef.current = status === "connected";
+
+  useEffect(() => {
+    const poll = async () => {
+      if (!connectedRef.current) return;
+      try {
+        const res = await gw.request("job.healthCheck");
+        if (!res.ok) return;
+        const { alerts } = res.payload as {
+          alerts: Array<{
+            jobId: string;
+            jobTitle: string;
+            coordinatorAgentId: string;
+            resumePrompt: string;
+            sessionKey: string;
+            reason: string;
+          }>;
+        };
+
+        for (const alert of alerts) {
+          gw.request("agent", {
+            message: alert.resumePrompt,
+            agentId: alert.coordinatorAgentId,
+            sessionKey: alert.sessionKey,
+            idempotencyKey: crypto.randomUUID(),
+          });
+        }
+      } catch {
+        // Silently ignore when gateway is unavailable.
+      }
+    };
+
+    poll();
+    const id = setInterval(poll, HEALTH_CHECK_INTERVAL);
+    return () => clearInterval(id);
+  }, [gw]);
+}
+
+// ---------------------------------------------------------------------------
+// useSearch -- debounced Meili full-text search
+// ---------------------------------------------------------------------------
+
+export function useSearch(params: {
+  query: string;
+  type?: string;
+  filter?: string;
+  limit?: number;
+  debounceMs?: number;
+}) {
+  const api = useJobsApi();
+  const { query, type, filter, limit = 25, debounceMs = 200 } = params;
+  const [results, setResults] = useState<SearchQueryResult | null>(null);
+  const [loading, setLoading] = useState(false);
+  const seqRef = useRef(0);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setResults(null);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    const seq = ++seqRef.current;
+    const timer = setTimeout(() => {
+      api
+        .searchQuery({ q: trimmed, type, filter, limit })
+        .then((r) => {
+          if (seqRef.current === seq) {
+            setResults(r);
+            setLoading(false);
+          }
+        })
+        .catch(() => {
+          if (seqRef.current === seq) setLoading(false);
+        });
+    }, debounceMs);
+
+    return () => clearTimeout(timer);
+  }, [api, query, type, filter, limit, debounceMs]);
+
+  return { results, loading };
+}

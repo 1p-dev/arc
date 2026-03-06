@@ -1,0 +1,401 @@
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Cloud, Folder, FolderPlus, Loader2, Plus } from "lucide-react";
+import { toast } from "sonner";
+import {
+  useJobsApi,
+  type WorkspaceMountPoint,
+  type WorkspaceRemote,
+  type WorkspaceSyncDirection,
+} from "@/gateway/jobsApi";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+
+interface CloudFolderModalProps {
+  open: boolean;
+  workspaceId: string;
+  localPath: string; // the directory path inside the workspace
+  remotes: WorkspaceRemote[];
+  existingMount: WorkspaceMountPoint | null;
+  onClose: () => void;
+  onChanged: () => void; // refresh parent after add/remove
+}
+
+function providerLabel(provider: WorkspaceRemote["provider"]): string {
+  return provider === "gdrive" ? "Google Drive" : "Dropbox";
+}
+
+// ---------------------------------------------------------------------------
+// Cloud folder picker
+// ---------------------------------------------------------------------------
+
+interface CloudPickerProps {
+  remoteId: string;
+  selected: string;
+  onNavigate: (path: string) => void;
+}
+
+function CloudPicker({ remoteId, selected, onNavigate }: CloudPickerProps) {
+  const api = useJobsApi();
+  const [browsePath, setBrowsePath] = useState(selected);
+  const [entries, setEntries] = useState<Array<{ name: string; path: string }> | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
+  const newFolderInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Sync browsePath when selected changes from outside (e.g. modal reset on open)
+  useEffect(() => {
+    setBrowsePath(selected);
+  }, [selected]);
+
+  const loadEntries = (path: string) => {
+    if (!remoteId) { setEntries(null); return; }
+    setLoading(true);
+    setError(null);
+    api.listRemoteDir(remoteId, path || undefined)
+      .then((res) => setEntries(res))
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to list folders."))
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadEntries(browsePath);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remoteId, browsePath]);
+
+  const startCreateFolder = () => {
+    setCreatingFolder(true);
+    setNewFolderName("");
+    setTimeout(() => newFolderInputRef.current?.focus(), 50);
+  };
+
+  const commitCreateFolder = async () => {
+    const name = newFolderName.trim();
+    if (!name) { setCreatingFolder(false); return; }
+    if (name.includes("/") || name.includes("\\")) { toast.error("Folder name cannot contain slashes."); return; }
+    const fullPath = browsePath ? `${browsePath}/${name}` : name;
+    try {
+      await api.mkdirRemote(remoteId, fullPath);
+      setCreatingFolder(false);
+      setNewFolderName("");
+      loadEntries(browsePath);
+      // Navigate into the new folder and select it
+      setBrowsePath(fullPath);
+      onNavigate(fullPath);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to create folder.");
+    }
+  };
+
+  const pathParts = browsePath ? browsePath.split("/").filter(Boolean) : [];
+
+  return (
+    <div className="space-y-1">
+      {/* Breadcrumb + New Folder button */}
+      <div className="flex items-center gap-1">
+        <div className="flex flex-wrap flex-1 items-center gap-0.5 font-mono text-xs text-muted-foreground min-h-[20px]">
+          <button
+            type="button"
+            onClick={() => { setBrowsePath(""); onNavigate(""); }}
+            className="hover:text-foreground hover:underline cursor-pointer transition-colors"
+          >
+            /
+          </button>
+          {pathParts.map((seg, idx) => {
+            const segPath = pathParts.slice(0, idx + 1).join("/");
+            const isLast = idx === pathParts.length - 1;
+            return (
+              <span key={segPath} className="flex items-center gap-0.5">
+                {isLast ? (
+                  <span className="text-foreground font-medium">{seg}</span>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => { setBrowsePath(segPath); onNavigate(segPath); }}
+                      className="hover:text-foreground hover:underline cursor-pointer transition-colors"
+                    >
+                      {seg}
+                    </button>
+                    <span className="select-none">/</span>
+                  </>
+                )}
+              </span>
+            );
+          })}
+        </div>
+        {!creatingFolder && (
+          <button
+            type="button"
+            onClick={startCreateFolder}
+            title="New folder"
+            className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
+
+      {/* Listing */}
+      <div className="rounded-md border border-border bg-background overflow-hidden max-h-52 overflow-y-auto">
+        {loading && (
+          <div className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            Loading...
+          </div>
+        )}
+        {!loading && error && (
+          <div className="px-3 py-2 text-xs text-destructive">{error}</div>
+        )}
+        {!loading && !error && entries !== null && (
+          <>
+            {browsePath && (
+              <button
+                type="button"
+                onClick={() => {
+                  const parent = browsePath.split("/").slice(0, -1).join("/");
+                  setBrowsePath(parent);
+                  onNavigate(parent);
+                }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-muted-foreground hover:bg-accent transition-colors border-b border-border last:border-b-0 cursor-pointer"
+              >
+                <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+                <span>..</span>
+              </button>
+            )}
+            {creatingFolder && (
+              <div className="flex items-center gap-2 px-3 py-1.5 border-b border-border bg-accent/30">
+                <FolderPlus className="h-3.5 w-3.5 shrink-0 text-warning" />
+                <input
+                  ref={newFolderInputRef}
+                  type="text"
+                  value={newFolderName}
+                  onChange={(e) => setNewFolderName(e.target.value)}
+                  placeholder="Folder name"
+                  className="flex-1 min-w-0 bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") { e.preventDefault(); void commitCreateFolder(); }
+                    if (e.key === "Escape") { setCreatingFolder(false); }
+                  }}
+                  onBlur={() => { void commitCreateFolder(); }}
+                />
+              </div>
+            )}
+            {entries.length === 0 && !creatingFolder && (
+              <div className="px-3 py-2 text-xs text-muted-foreground">No sub-folders here.</div>
+            )}
+            {entries.map((entry) => (
+              <button
+                key={entry.path}
+                type="button"
+                onClick={() => { setBrowsePath(entry.path); onNavigate(entry.path); }}
+                className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-accent transition-colors border-b border-border last:border-b-0 cursor-pointer ${
+                  selected === entry.path ? "bg-accent text-foreground" : "text-foreground"
+                }`}
+              >
+                <Folder className="h-3.5 w-3.5 shrink-0 text-warning" />
+                <span className="truncate">{entry.name}</span>
+              </button>
+            ))}
+          </>
+        )}
+      </div>
+
+      <div className="text-[12px] text-muted-foreground font-mono">
+        {selected || "/ (root)"}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Modal
+// ---------------------------------------------------------------------------
+
+export default function CloudFolderModal({
+  open,
+  workspaceId,
+  localPath,
+  remotes,
+  existingMount,
+  onClose,
+  onChanged,
+}: CloudFolderModalProps) {
+  const api = useJobsApi();
+  const [remoteId, setRemoteId] = useState(existingMount?.remoteId ?? remotes[0]?.id ?? "");
+  const [remotePath, setRemotePath] = useState(existingMount?.remotePath ?? "");
+  const [direction, setDirection] = useState<WorkspaceSyncDirection>(existingMount?.direction ?? "bisync");
+  const [saving, setSaving] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [confirmDetach, setConfirmDetach] = useState(false);
+
+  // Reset when opened for a new path
+  useEffect(() => {
+    if (open) {
+      setRemoteId(existingMount?.remoteId ?? remotes[0]?.id ?? "");
+      setRemotePath(existingMount?.remotePath ?? "");
+      setDirection(existingMount?.direction ?? "bisync");
+      setConfirmDetach(false);
+    }
+  }, [open, existingMount, remotes]);
+
+  const save = async () => {
+    if (!remoteId) { toast.error("Select a remote."); return; }
+    setSaving(true);
+    try {
+      if (existingMount) {
+        await api.removeMountPoint(workspaceId, existingMount.id);
+      }
+      await api.addMountPoint({
+        workspaceId,
+        remoteId,
+        remotePath,
+        localSubPath: localPath || undefined,
+        direction,
+      });
+      toast.success("Cloud folder attached.");
+      onChanged();
+      onClose();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to attach folder.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!existingMount) return;
+    setRemoving(true);
+    try {
+      await api.removeMountPoint(workspaceId, existingMount.id);
+      toast.success("Cloud folder detached.");
+      onChanged();
+      onClose();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to detach.");
+    } finally {
+      setRemoving(false);
+      setConfirmDetach(false);
+    }
+  };
+
+  const busy = saving || removing;
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <div className="flex items-center gap-2 min-w-0">
+            <Cloud className="h-4 w-4 shrink-0 text-muted-foreground" />
+            <DialogTitle className="flex-1 truncate">
+              Cloud sync — <span className="font-mono text-sm">/{localPath || ""}</span>
+            </DialogTitle>
+          </div>
+        </DialogHeader>
+
+        {remotes.length === 0 ? (
+          <div className="text-sm text-muted-foreground py-4 text-center">
+            No cloud remotes connected. Connect one from the top of the Workspaces page.
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div>
+              <label className="text-xs text-muted-foreground">Remote</label>
+              <select
+                value={remoteId}
+                onChange={(e) => { setRemoteId(e.target.value); setRemotePath(""); }}
+                className="mt-1 w-full h-8 rounded-md border border-border bg-background px-2 text-sm text-foreground"
+                disabled={busy}
+              >
+                {remotes.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.label || r.remoteName} ({providerLabel(r.provider)})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {remoteId && (
+              <div>
+                <label className="text-xs text-muted-foreground">Cloud folder</label>
+                <div className="mt-1">
+                  <CloudPicker
+                    remoteId={remoteId}
+                    selected={remotePath}
+                    onNavigate={setRemotePath}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div>
+              <label className="text-xs text-muted-foreground">Sync direction</label>
+              <select
+                value={direction}
+                onChange={(e) => setDirection(e.target.value as WorkspaceSyncDirection)}
+                className="mt-1 w-full h-8 rounded-md border border-border bg-background px-2 text-sm text-foreground"
+                disabled={busy}
+              >
+                <option value="bisync">Two-way (bisync)</option>
+                <option value="pull">Download only (cloud → workspace)</option>
+                <option value="push">Upload only (workspace → cloud)</option>
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <Button type="button" size="sm" onClick={() => void save()} disabled={busy}>
+                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                {existingMount ? "Update" : "Attach"}
+              </Button>
+              <Button type="button" size="sm" variant="ghost" onClick={onClose} disabled={busy}>
+                Cancel
+              </Button>
+              {existingMount && !confirmDetach && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="ml-auto text-destructive hover:text-destructive"
+                  disabled={busy}
+                  onClick={() => setConfirmDetach(true)}
+                >
+                  Detach
+                </Button>
+              )}
+              {existingMount && confirmDetach && (
+                <div className="ml-auto flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground">Detach cloud folder?</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="text-destructive hover:text-destructive"
+                    disabled={busy}
+                    onClick={() => void remove()}
+                  >
+                    {removing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Yes, detach"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => setConfirmDetach(false)}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -1,0 +1,50 @@
+import type { GatewayConfig } from "./types";
+
+const CONFIG_KEY = "oc:gateway";
+
+export function getSidecarUrl(): string {
+  return import.meta.env.VITE_SIDECAR_URL || window.location.origin;
+}
+
+export function getApiUrl(): string {
+  return import.meta.env.VITE_API_URL || window.location.origin;
+}
+
+/** When true, skip sidecar login and show direct gateway URL + token fields. */
+export function isDirectMode(): boolean {
+  return import.meta.env.VITE_AUTH_MODE === "none";
+}
+
+export const defaultConfig: GatewayConfig = {
+  url: "",
+  token: "",
+  sessionKey: "team-agent-main",
+  language: "English",
+  sidecarUrl: "",
+  sidecarToken: "",
+};
+
+export function loadConfig(): GatewayConfig {
+  try {
+    const raw = localStorage.getItem(CONFIG_KEY);
+    if (raw) return { ...defaultConfig, ...JSON.parse(raw) };
+  } catch { /* ignore corrupt data */ }
+  return { ...defaultConfig };
+}
+
+export function normaliseUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return trimmed;
+  if (/^wss?:\/\//i.test(trimmed)) return trimmed;
+  return `wss://${trimmed}`;
+}
+
+export function saveConfig(config: GatewayConfig): void {
+  const normalised = { ...config, url: normaliseUrl(config.url) };
+  localStorage.setItem(CONFIG_KEY, JSON.stringify(normalised));
+}
+
+export function isConfigured(config?: GatewayConfig): boolean {
+  const c = config ?? loadConfig();
+  return c.url.trim() !== "" && c.token.trim() !== "";
+}

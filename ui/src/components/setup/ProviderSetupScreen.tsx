@@ -1,0 +1,749 @@
+import { useCallback, useRef, useState } from "react";
+import {
+  Check,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  Loader2,
+  Sparkles,
+  Terminal,
+} from "lucide-react";
+import { useGateway } from "@/gateway/hooks";
+
+// ---------------------------------------------------------------------------
+// Provider definitions
+// ---------------------------------------------------------------------------
+
+type AuthMethod = "api-key" | "paste-token" | "browser-oauth" | "cli-only";
+
+interface ProviderDef {
+  id: string;
+  name: string;
+  description: string;
+  color: string;
+  auth: AuthMethod;
+  /** For api-key providers: the env var to inject via config.patch. */
+  envVar?: string;
+  placeholder?: string;
+  /** For paste-token providers: the auth provider name for onboard.auth.token. */
+  tokenProvider?: string;
+  tokenHint?: string;
+  tokenInstructions?: string[];
+  /** For browser-oauth providers: the provider key passed to onboard.oauth.start. */
+  oauthProvider?: string;
+  oauthInstructions?: string[];
+  /** For cli-only providers: CLI commands the user must run on the gateway host. */
+  cliCommands?: string[];
+  cliHint?: string;
+}
+
+const PROVIDERS: ProviderDef[] = [
+  {
+    id: "openrouter",
+    name: "OpenRouter",
+    description: "Access many models with one API key",
+    color: "bg-violet-500/10 text-violet-600",
+    auth: "api-key",
+    envVar: "OPENROUTER_API_KEY",
+    placeholder: "sk-or-...",
+  },
+  {
+    id: "claude-code",
+    name: "Claude Code",
+    description: "Anthropic subscription (Claude Pro/Max)",
+    color: "bg-amber-500/10 text-amber-600",
+    auth: "browser-oauth",
+    oauthProvider: "anthropic",
+    oauthInstructions: [
+      "Click the button below to sign in with your Anthropic account.",
+      "After signing in, the page will display an authorization code.",
+      "Copy the code and paste it below.",
+    ],
+  },
+  {
+    id: "codex",
+    name: "Codex",
+    description: "ChatGPT subscription (Plus/Pro)",
+    color: "bg-emerald-500/10 text-emerald-600",
+    auth: "browser-oauth",
+    oauthProvider: "openai-codex",
+    oauthInstructions: [
+      "Click the button below to sign in with OpenAI.",
+      "After signing in, your browser will redirect to localhost -- this is expected to fail.",
+      "Copy the full URL from your browser address bar and paste it below.",
+    ],
+  },
+];
+
+const API_KEY_PROVIDERS: ProviderDef[] = [
+  {
+    id: "anthropic-api",
+    name: "Anthropic API key",
+    description: "Direct API access (usage-based billing)",
+    color: "bg-amber-500/10 text-amber-600",
+    auth: "api-key",
+    envVar: "ANTHROPIC_API_KEY",
+    placeholder: "sk-ant-...",
+  },
+  {
+    id: "openai-api",
+    name: "OpenAI API key",
+    description: "Direct API access (usage-based billing)",
+    color: "bg-emerald-500/10 text-emerald-600",
+    auth: "api-key",
+    envVar: "OPENAI_API_KEY",
+    placeholder: "sk-...",
+  },
+  {
+    id: "google-api",
+    name: "Google Gemini API key",
+    description: "Direct API access",
+    color: "bg-blue-500/10 text-blue-600",
+    auth: "api-key",
+    envVar: "GEMINI_API_KEY",
+    placeholder: "AI...",
+  },
+];
+
+// ---------------------------------------------------------------------------
+// Component
+// ---------------------------------------------------------------------------
+
+interface Props {
+  recheck: () => void;
+  /** When true, renders without full-screen wrapper and title. */
+  embedded?: boolean;
+  /** Called on successful auth in embedded mode. */
+  onSuccess?: () => void;
+}
+
+type Phase =
+  | "select"
+  | "enter-key"
+  | "enter-token"
+  | "oauth-flow"
+  | "cli-instructions"
+  | "more-providers"
+  | "saving"
+  | "restarting"
+  | "error";
+
+export function ProviderSetupScreen({ recheck, embedded, onSuccess }: Props) {
+  const gw = useGateway();
+
+  const [phase, setPhase] = useState<Phase>("select");
+  const [selected, setSelected] = useState<ProviderDef | null>(null);
+  const [customEnvVar, setCustomEnvVar] = useState("");
+  const [apiKey, setApiKey] = useState("");
+  const [tokenValue, setTokenValue] = useState("");
+  const [showKey, setShowKey] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [oauthAuthUrl, setOauthAuthUrl] = useState<string | null>(null);
+  const [oauthSessionId, setOauthSessionId] = useState<string | null>(null);
+  const [oauthFlowType, setOauthFlowType] = useState<"redirect" | "code">("redirect");
+  const [callbackUrl, setCallbackUrl] = useState("");
+
+  const isOther = selected?.id === "__other";
+  const envVarName = isOther ? customEnvVar.trim() : selected?.envVar ?? "";
+  const canSaveKey = envVarName.length > 0 && apiKey.trim().length > 0;
+  const canSaveToken = tokenValue.trim().length > 0;
+
+  const handleSelect = (provider: ProviderDef) => {
+    setSelected(provider);
+    setApiKey("");
+    setTokenValue("");
+    setCallbackUrl("");
+    setCustomEnvVar("");
+    setErrorMsg(null);
+    setOauthAuthUrl(null);
+    setOauthSessionId(null);
+    if (provider.auth === "cli-only") {
+      setPhase("cli-instructions");
+    } else if (provider.auth === "paste-token") {
+      setPhase("enter-token");
+    } else if (provider.auth === "browser-oauth") {
+      void startOAuthFlow(provider);
+    } else {
+      setPhase("enter-key");
+    }
+  };
+
+  const handleSelectOther = () => {
+    setSelected({
+      id: "__other",
+      name: "Other",
+      description: "",
+      color: "",
+      auth: "api-key",
+      envVar: "",
+      placeholder: "",
+    });
+    setApiKey("");
+    setCustomEnvVar("");
+    setErrorMsg(null);
+    setPhase("enter-key");
+  };
+
+  const handleBack = () => {
+    setPhase("select");
+    setSelected(null);
+    setApiKey("");
+    setTokenValue("");
+    setCallbackUrl("");
+    setOauthAuthUrl(null);
+    setOauthSessionId(null);
+    setOauthFlowType("redirect");
+    setErrorMsg(null);
+  };
+
+  const handleBackToMore = () => {
+    setPhase("more-providers");
+    setSelected(null);
+    setApiKey("");
+    setErrorMsg(null);
+  };
+
+  // Save API key via config.patch (env var injection).
+  const handleSaveKey = useCallback(async () => {
+    if (!canSaveKey) return;
+    setPhase("saving");
+    setErrorMsg(null);
+
+    try {
+      const configRes = await gw.request("config.get", {});
+      if (!configRes.ok) {
+        throw new Error(configRes.error?.message ?? "Failed to read gateway config");
+      }
+      const configPayload = configRes.payload as { hash?: string };
+      const baseHash = configPayload.hash;
+
+      const raw = JSON.stringify({ env: { vars: { [envVarName]: apiKey.trim() } } });
+      const patchParams: Record<string, unknown> = { raw };
+      if (baseHash) {
+        patchParams.baseHash = baseHash;
+      }
+
+      const patchRes = await gw.request("config.patch", patchParams);
+      if (!patchRes.ok) {
+        throw new Error(patchRes.error?.message ?? "Failed to update gateway config");
+      }
+
+      setPhase("restarting");
+    } catch (err) {
+      setPhase("error");
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
+  }, [gw, envVarName, apiKey, canSaveKey]);
+
+  // Save token via onboard.auth.token RPC (writes to auth-profiles.json).
+  const handleSaveToken = useCallback(async () => {
+    if (!canSaveToken || !selected?.tokenProvider) return;
+    setPhase("saving");
+    setErrorMsg(null);
+
+    try {
+      const res = await gw.request("onboard.auth.token", {
+        provider: selected.tokenProvider,
+        token: tokenValue.trim(),
+      });
+
+      if (!res.ok) {
+        throw new Error(res.error?.message ?? "Failed to save auth token");
+      }
+
+      // Gateway restarts via SIGUSR1 after writing the profile.
+      setPhase("restarting");
+    } catch (err) {
+      setPhase("error");
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
+  }, [gw, selected, tokenValue, canSaveToken]);
+
+  // Start browser OAuth flow (Codex).
+  const startOAuthFlow = useCallback(async (provider: ProviderDef) => {
+    setPhase("saving");
+    setErrorMsg(null);
+    try {
+      const res = await gw.request("onboard.oauth.start", {
+        provider: provider.oauthProvider,
+      });
+      if (!res.ok) {
+        throw new Error(res.error?.message ?? "Failed to start OAuth flow");
+      }
+      const payload = res.payload as { authUrl?: string; sessionId?: string; flowType?: string };
+      if (!payload.authUrl || !payload.sessionId) {
+        throw new Error("Invalid response from OAuth start");
+      }
+      setOauthAuthUrl(payload.authUrl);
+      setOauthSessionId(payload.sessionId);
+      setOauthFlowType((payload.flowType as "redirect" | "code") ?? "redirect");
+      setPhase("oauth-flow");
+    } catch (err) {
+      setPhase("error");
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
+  }, [gw]);
+
+  // Complete browser OAuth flow by sending the callback URL to the plugin.
+  const handleOAuthComplete = useCallback(async () => {
+    if (!oauthSessionId || !callbackUrl.trim()) return;
+    setPhase("saving");
+    setErrorMsg(null);
+    try {
+      const res = await gw.request("onboard.oauth.callback", {
+        sessionId: oauthSessionId,
+        callbackUrl: callbackUrl.trim(),
+      });
+      if (!res.ok) {
+        throw new Error(res.error?.message ?? "OAuth callback failed");
+      }
+      const payload = res.payload as { ok?: boolean; error?: string };
+      if (!payload.ok) {
+        throw new Error(payload.error ?? "OAuth callback failed");
+      }
+      setPhase("restarting");
+    } catch (err) {
+      setPhase("error");
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
+  }, [gw, oauthSessionId, callbackUrl]);
+
+  const handleRetry = () => {
+    if (selected?.auth === "paste-token") {
+      setPhase("enter-token");
+    } else if (selected?.auth === "browser-oauth") {
+      setCallbackUrl("");
+      setErrorMsg(null);
+      void startOAuthFlow(selected);
+      return;
+    } else {
+      setPhase("enter-key");
+    }
+    setErrorMsg(null);
+  };
+
+  // In embedded mode, auto-trigger onSuccess when reaching "restarting" phase.
+  const restartingRef = useRef(false);
+  if (embedded && phase === "restarting" && !restartingRef.current) {
+    restartingRef.current = true;
+    setTimeout(() => {
+      onSuccess?.();
+      recheck();
+      restartingRef.current = false;
+    }, 1500);
+  }
+
+  const phaseContent = (
+    <>
+
+          {/* Phase: select provider */}
+          {phase === "select" && (
+            <div className="space-y-2">
+              {PROVIDERS.map((p) => (
+                <ProviderCard key={p.id} provider={p} onClick={() => handleSelect(p)} />
+              ))}
+              <div className="pt-2">
+                <button
+                  onClick={() => setPhase("more-providers")}
+                  className="w-full text-center text-xs text-muted-foreground hover:text-foreground transition-colors py-1"
+                >
+                  More providers (API key)&hellip;
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Phase: more providers (API key alternatives) */}
+          {phase === "more-providers" && (
+            <div className="space-y-2">
+              {API_KEY_PROVIDERS.map((p) => (
+                <ProviderCard key={p.id} provider={p} onClick={() => handleSelect(p)} />
+              ))}
+              <ProviderCard
+                provider={{
+                  id: "__other",
+                  name: "Other provider",
+                  description: "Custom environment variable",
+                  color: "bg-muted text-muted-foreground",
+                  auth: "api-key",
+                }}
+                icon={<Terminal className="w-4 h-4" />}
+                onClick={handleSelectOther}
+              />
+              <div className="pt-2">
+                <button
+                  onClick={handleBack}
+                  className="w-full text-center text-xs text-muted-foreground hover:text-foreground transition-colors py-1"
+                >
+                  &larr; Back
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Phase: paste token (subscription auth) */}
+          {phase === "enter-token" && selected && (
+            <div className="space-y-5">
+              {selected.tokenInstructions && selected.tokenInstructions.length > 0 && (
+                <div className="space-y-2">
+                  {selected.tokenInstructions.map((line, i) => (
+                    <p key={i} className="text-sm text-muted-foreground">{line}</p>
+                  ))}
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-foreground">
+                  Setup token
+                </label>
+                <div className="relative">
+                  <input
+                    type={showKey ? "text" : "password"}
+                    value={tokenValue}
+                    onChange={(e) => setTokenValue(e.target.value)}
+                    placeholder={selected.placeholder || "Paste your token"}
+                    autoFocus
+                    className={inputCls + " pr-10 font-mono"}
+                    onKeyDown={(e) => { if (e.key === "Enter" && canSaveToken) void handleSaveToken(); }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowKey((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    tabIndex={-1}
+                  >
+                    {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                {selected.tokenHint && (
+                  <p className="text-xs text-muted-foreground">{selected.tokenHint}</p>
+                )}
+              </div>
+
+              <div className="flex gap-3">
+                <button
+                  onClick={handleBack}
+                  className="px-4 h-11 rounded-lg border border-border text-sm font-medium hover:bg-accent transition-colors"
+                >
+                  Back
+                </button>
+                <button
+                  onClick={() => void handleSaveToken()}
+                  disabled={!canSaveToken}
+                  className="flex-1 h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 disabled:opacity-40 transition-opacity"
+                >
+                  Save and connect
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Phase: browser OAuth flow (Codex / Anthropic) */}
+          {phase === "oauth-flow" && selected && oauthAuthUrl && (
+            <div className="space-y-4">
+              {selected.oauthInstructions && (
+                <ol className="space-y-1.5 list-decimal list-inside">
+                  {selected.oauthInstructions.map((line, i) => (
+                    <li key={i} className="text-sm text-muted-foreground">{line}</li>
+                  ))}
+                </ol>
+              )}
+
+              <a
+                href={oauthAuthUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-center gap-2 w-full h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 transition-opacity"
+              >
+                {selected.oauthProvider === "anthropic" ? "Sign in with Anthropic" : "Sign in with OpenAI"}
+                <ExternalLink className="w-4 h-4" />
+              </a>
+
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-foreground">
+                  {oauthFlowType === "code" ? "Paste the authorization code" : "Paste the redirect URL"}
+                </label>
+                <input
+                  type="text"
+                  value={callbackUrl}
+                  onChange={(e) => setCallbackUrl(e.target.value)}
+                  placeholder={oauthFlowType === "code"
+                    ? "Paste the code shown after signing in"
+                    : "http://localhost:1455/auth/callback?code=...&state=..."}
+                  autoFocus
+                  className={inputCls + (oauthFlowType === "code" ? "" : " font-mono text-xs")}
+                  onKeyDown={(e) => { if (e.key === "Enter" && callbackUrl.trim()) void handleOAuthComplete(); }}
+                />
+                {oauthFlowType === "redirect" && (
+                  <p className="text-xs text-muted-foreground">
+                    After signing in, the browser will show a connection error.
+                    Copy the full URL from the address bar and paste it here.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex gap-3">
+                <button
+                  onClick={handleBack}
+                  className="px-4 h-11 rounded-lg border border-border text-sm font-medium hover:bg-accent transition-colors"
+                >
+                  Back
+                </button>
+                <button
+                  onClick={() => void handleOAuthComplete()}
+                  disabled={!callbackUrl.trim()}
+                  className="flex-1 h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 disabled:opacity-40 transition-opacity"
+                >
+                  Complete setup
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Phase: CLI instructions (Codex OAuth -- requires interactive CLI) */}
+          {phase === "cli-instructions" && selected && (
+            <div className="space-y-4">
+              <p className="text-sm text-muted-foreground">
+                {selected.name} requires an interactive sign-in on the gateway host.
+                Run the following command:
+              </p>
+              <div className="space-y-2">
+                {selected.cliCommands?.map((cmd) => (
+                  <CopyBox key={cmd} text={cmd} />
+                ))}
+              </div>
+              {selected.cliHint && (
+                <p className="text-xs text-muted-foreground">{selected.cliHint}</p>
+              )}
+              <p className="text-xs text-muted-foreground">
+                After the command completes, the gateway will restart and this
+                screen will update automatically.
+              </p>
+              <button
+                onClick={handleBack}
+                className="px-4 h-11 rounded-lg border border-border text-sm font-medium hover:bg-accent transition-colors"
+              >
+                Back
+              </button>
+            </div>
+          )}
+
+          {/* Phase: enter API key */}
+          {phase === "enter-key" && selected && (
+            <div className="space-y-4">
+              {isOther && (
+                <div className="space-y-2">
+                  <label className="text-sm font-medium text-foreground">
+                    Environment variable name
+                  </label>
+                  <input
+                    type="text"
+                    value={customEnvVar}
+                    onChange={(e) => setCustomEnvVar(e.target.value)}
+                    placeholder="PROVIDER_API_KEY"
+                    autoFocus
+                    className={inputCls + " font-mono"}
+                  />
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-foreground">
+                  {isOther ? "API key" : envVarName}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showKey ? "text" : "password"}
+                    value={apiKey}
+                    onChange={(e) => setApiKey(e.target.value)}
+                    placeholder={selected.placeholder || "Paste your API key"}
+                    autoFocus={!isOther}
+                    className={inputCls + " pr-10 font-mono"}
+                    onKeyDown={(e) => { if (e.key === "Enter" && canSaveKey) void handleSaveKey(); }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowKey((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    tabIndex={-1}
+                  >
+                    {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Stored in the gateway config as an environment variable. Will not override
+                  existing env vars or .env files.
+                </p>
+              </div>
+
+              <div className="flex gap-3">
+                <button
+                  onClick={selected.id && API_KEY_PROVIDERS.some((p) => p.id === selected.id) || isOther ? handleBackToMore : handleBack}
+                  className="px-4 h-11 rounded-lg border border-border text-sm font-medium hover:bg-accent transition-colors"
+                >
+                  Back
+                </button>
+                <button
+                  onClick={() => void handleSaveKey()}
+                  disabled={!canSaveKey}
+                  className="flex-1 h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 disabled:opacity-40 transition-opacity"
+                >
+                  Save and restart gateway
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Phase: saving */}
+          {phase === "saving" && (
+            <div className="flex flex-col items-center gap-3 py-4">
+              <Loader2 className="w-5 h-5 animate-spin text-primary" />
+              <p className="text-sm text-muted-foreground">Updating gateway config&hellip;</p>
+            </div>
+          )}
+
+          {/* Phase: restarting */}
+          {phase === "restarting" && (
+            <div className="flex flex-col items-center gap-3 py-4">
+              <div className="w-10 h-10 rounded-full bg-green-500/10 flex items-center justify-center">
+                <Check className="w-5 h-5 text-green-500" />
+              </div>
+              <p className="text-sm text-foreground font-medium">Config saved</p>
+              <p className="text-sm text-muted-foreground">
+                Gateway is restarting. You will be reconnected automatically&hellip;
+              </p>
+              <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
+            </div>
+          )}
+
+          {/* Phase: error */}
+          {phase === "error" && (
+            <div className="space-y-4">
+              <div className="bg-destructive/10 text-destructive rounded-lg px-4 py-3 text-sm">
+                {errorMsg ?? "An unknown error occurred."}
+              </div>
+              <div className="flex gap-3">
+                <button
+                  onClick={handleBack}
+                  className="px-4 h-11 rounded-lg border border-border text-sm font-medium hover:bg-accent transition-colors"
+                >
+                  Back
+                </button>
+                <button
+                  onClick={handleRetry}
+                  className="flex-1 h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 transition-opacity"
+                >
+                  Try again
+                </button>
+              </div>
+            </div>
+          )}
+    </>
+  );
+
+  if (embedded) {
+    return <div className="space-y-6">{phaseContent}</div>;
+  }
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-background p-4">
+      <div className="w-full max-w-lg">
+        <div className="bg-card border border-border rounded-xl p-8 space-y-6">
+          {/* Icon */}
+          <div className="flex justify-center">
+            <div className="w-16 h-16 rounded-2xl bg-violet-500/10 flex items-center justify-center">
+              <Sparkles className="w-8 h-8 text-violet-500" />
+            </div>
+          </div>
+
+          {/* Title */}
+          <div className="text-center">
+            <h2 className="text-lg font-semibold text-foreground">
+              Connect a model provider
+            </h2>
+            <p className="text-sm text-muted-foreground mt-1">
+              Your gateway needs an LLM provider to power agents.
+            </p>
+          </div>
+
+          {phaseContent}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Shared input class
+// ---------------------------------------------------------------------------
+
+const inputCls =
+  "w-full h-11 rounded-lg border border-border bg-background px-3.5 text-sm placeholder:text-muted-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/20";
+
+// ---------------------------------------------------------------------------
+// Provider card
+// ---------------------------------------------------------------------------
+
+function ProviderCard({
+  provider,
+  icon,
+  onClick,
+}: {
+  provider: Pick<ProviderDef, "id" | "name" | "description" | "color">;
+  icon?: React.ReactNode;
+  onClick: () => void;
+}) {
+  const initials = provider.name.slice(0, 2).toUpperCase();
+
+  return (
+    <button
+      onClick={onClick}
+      className="w-full flex items-center justify-between gap-3 rounded-lg border border-border px-4 py-3 text-left hover:bg-accent transition-colors"
+    >
+      <div className="flex items-center gap-3 min-w-0">
+        <div
+          className={`w-9 h-9 rounded-lg ${provider.color} flex items-center justify-center shrink-0 text-xs font-bold`}
+        >
+          {icon ?? initials}
+        </div>
+        <div className="min-w-0">
+          <div className="text-sm font-medium text-foreground">{provider.name}</div>
+          <div className="text-xs text-muted-foreground truncate">{provider.description}</div>
+        </div>
+      </div>
+      <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+    </button>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Copy box (reused from PairingPrompt pattern)
+// ---------------------------------------------------------------------------
+
+function CopyBox({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch { /* ignore */ }
+  };
+
+  return (
+    <button
+      onClick={() => void handleCopy()}
+      className="w-full flex items-center justify-between gap-2 bg-muted rounded-lg px-3 py-2.5 text-left hover:bg-muted/80 transition-colors group"
+    >
+      <code className="text-sm font-mono text-foreground truncate">{text}</code>
+      {copied ? (
+        <Check className="w-3.5 h-3.5 text-green-500 shrink-0" />
+      ) : (
+        <Copy className="w-3.5 h-3.5 text-muted-foreground group-hover:text-foreground shrink-0" />
+      )}
+    </button>
+  );
+}

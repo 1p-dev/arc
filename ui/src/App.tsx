@@ -1,0 +1,81 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { Toaster as Sonner } from "@/components/ui/sonner";
+import { Toaster } from "@/components/ui/toaster";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import ChatWidget from "./components/ChatWidget";
+import { ChatDebugPanel } from "./components/ChatDebugPanel";
+import Layout from "./components/Layout";
+import { OnboardingGate } from "./components/setup/OnboardingGate";
+import { SetupGate } from "./components/setup/SetupGate";
+import { ChatProvider } from "./contexts/ChatContext";
+import { PageSubtitleProvider } from "./contexts/PageSubtitleContext";
+import { SessionProvider } from "./contexts/SessionContext";
+import { ClipboardProvider } from "./contexts/ClipboardContext";
+import { HeaderSearchProvider } from "./contexts/HeaderSearchContext";
+import { GatewayProvider } from "./gateway/store";
+import Activity from "./pages/Activity";
+import AgentDetail from "./pages/AgentDetail";
+import Agents from "./pages/Agents";
+import Index from "./pages/Index";
+import JobSelector from "./pages/JobSelector";
+import Jobs from "./pages/Jobs";
+import NotFound from "./pages/NotFound";
+import SearchPage from "./pages/Search";
+import Settings from "./pages/Settings";
+import Skills from "./pages/Skills";
+import AgentForge from "./pages/AgentForge";
+import Usage from "./pages/Usage";
+import WorkspaceSelector from "./pages/WorkspaceSelector";
+import WorkspaceFiles from "./pages/WorkspaceFiles";
+
+const queryClient = new QueryClient();
+
+const App = () => (
+  <QueryClientProvider client={queryClient}>
+    <TooltipProvider>
+      <GatewayProvider>
+        <PageSubtitleProvider>
+        <SetupGate>
+        <OnboardingGate>
+          <SessionProvider>
+            <ChatProvider>
+              <Toaster />
+              <Sonner />
+              <BrowserRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+                <ClipboardProvider>
+                <HeaderSearchProvider>
+                <Routes>
+                  <Route element={<Layout />}>
+                    <Route path="/" element={<Index />} />
+                    <Route path="/agents" element={<Agents />} />
+                    <Route path="/agents/new" element={<AgentForge />} />
+                    <Route path="/agents/:name" element={<AgentDetail />} />
+                    <Route path="/activity" element={<Activity />} />
+                    <Route path="/jobs" element={<JobSelector />} />
+                    <Route path="/jobs/:jobId" element={<Jobs />} />
+                    <Route path="/skills" element={<Skills />} />
+                    <Route path="/usage" element={<Usage />} />
+                    <Route path="/search" element={<SearchPage />} />
+                    <Route path="/workspaces" element={<WorkspaceSelector />} />
+                    <Route path="/workspaces/:workspaceId" element={<WorkspaceFiles />} />
+                    <Route path="/settings" element={<Settings />} />
+                  </Route>
+                  <Route path="*" element={<NotFound />} />
+                </Routes>
+                </HeaderSearchProvider>
+                </ClipboardProvider>
+                <ChatWidget />
+                <ChatDebugPanel />
+              </BrowserRouter>
+            </ChatProvider>
+          </SessionProvider>
+        </OnboardingGate>
+        </SetupGate>
+        </PageSubtitleProvider>
+      </GatewayProvider>
+    </TooltipProvider>
+  </QueryClientProvider>
+);
+
+export default App;

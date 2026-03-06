@@ -1,0 +1,946 @@
+import { ThreadPrimitive, ComposerPrimitive, MessagePrimitive, AttachmentPrimitive, useMessage } from "@assistant-ui/react";
+import type {
+  ReasoningMessagePartComponent,
+  ReasoningGroupComponent,
+  ToolCallContentPartComponent,
+} from "@assistant-ui/react";
+import { useAuiState } from "@assistant-ui/store";
+import { ArrowUp, Brain, Check, ChevronDown, ChevronRight, Copy, FileText, Folder, Image, Loader2, Paperclip, Square, SquarePen, Wrench, X } from "lucide-react";
+import {
+  Children,
+  createContext,
+  isValidElement,
+  useContext,
+  type ComponentPropsWithoutRef,
+  type HTMLAttributes,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import ReactMarkdown from "react-markdown";
+import remarkBreaks from "remark-breaks";
+import remarkGfm from "remark-gfm";
+
+// Context for artifact streaming state -- avoids passing through Thread's
+// components prop which would cause remounts on every streaming event.
+const ArtifactStreamingContext = createContext(false);
+
+/** Code block with copy button. */
+const CodeBlock = ({ children, className, ...rest }: HTMLAttributes<HTMLPreElement>) => {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = () => {
+    const text = typeof children === "string"
+      ? children
+      : (children as any)?.props?.children ?? "";
+    navigator.clipboard.writeText(String(text));
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  return (
+    <div className="relative group">
+      <pre className={`${className ?? ""} overflow-x-auto`} {...rest}>{children}</pre>
+      <button
+        type="button"
+        onClick={handleCopy}
+        className="absolute top-2 right-2 p-1.5 rounded-md bg-background/80 border border-border text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 transition-opacity"
+      >
+        {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+      </button>
+    </div>
+  );
+};
+
+const ARTIFACT_LINK_PREFIX = "artifact://";
+const WORKSPACE_LINK_PREFIX = "workspace://";
+const SAFE_URL_PREFIXES = ["http://", "https://", "mailto:", "tel:", ARTIFACT_LINK_PREFIX, WORKSPACE_LINK_PREFIX];
+
+function textFromNode(node: ReactNode): string {
+  return Children.toArray(node)
+    .map((child) => {
+      if (typeof child === "string" || typeof child === "number") {
+        return String(child);
+      }
+      if (isValidElement<{ children?: ReactNode }>(child)) {
+        return textFromNode(child.props.children);
+      }
+      return "";
+    })
+    .join("");
+}
+
+function transformMarkdownUrl(url: string): string {
+  const trimmed = url.trim();
+  const lower = trimmed.toLowerCase();
+
+  if (trimmed.startsWith("/") || trimmed.startsWith("#")) return trimmed;
+  if (SAFE_URL_PREFIXES.some((prefix) => lower.startsWith(prefix))) return trimmed;
+
+  return "";
+}
+
+function parseArtifactHref(href: string): {
+  id: string;
+  title?: string;
+  description?: string;
+} {
+  const raw = href.slice(ARTIFACT_LINK_PREFIX.length);
+  const [encodedId, query = ""] = raw.split("?");
+  const safeDecode = (value: string) => {
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  };
+  const id = safeDecode(encodedId || "");
+  const params = new URLSearchParams(query);
+  const titleRaw = params.get("title");
+  const descriptionRaw = params.get("description");
+  const title = titleRaw ? safeDecode(titleRaw) : undefined;
+  const description = descriptionRaw ? safeDecode(descriptionRaw) : undefined;
+  return { id, title, description };
+}
+
+export interface WorkspaceOpenTarget {
+  workspaceId: string;
+  path?: string;
+}
+
+function parseWorkspaceHref(href: string): WorkspaceOpenTarget {
+  const raw = href.slice(WORKSPACE_LINK_PREFIX.length);
+  const slashIdx = raw.indexOf("/");
+  if (slashIdx === -1) {
+    return { workspaceId: decodeURIComponent(raw) };
+  }
+  return {
+    workspaceId: decodeURIComponent(raw.slice(0, slashIdx)),
+    path: decodeURIComponent(raw.slice(slashIdx + 1)),
+  };
+}
+
+interface MarkdownTextProps {
+  text: string;
+  onArtifactOpen?: (artifactId: string) => void;
+  onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
+}
+
+/** Renders text content as markdown and supports artifact and workspace link cards. */
+const MarkdownText = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTextProps) => (
+  <div className="prose prose-base dark:prose-invert max-w-none text-foreground prose-p:my-1 prose-p:leading-relaxed prose-headings:my-2 prose-headings:text-foreground prose-h1:text-xl prose-h2:text-lg prose-h3:text-base prose-ul:my-1 prose-ol:my-1 prose-li:my-0 prose-li:text-foreground prose-strong:text-foreground prose-pre:my-2 prose-pre:bg-muted prose-pre:text-foreground prose-code:text-sm prose-code:bg-muted prose-code:rounded prose-code:px-1.5 prose-code:py-0.5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 leading-relaxed">
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm, remarkBreaks]}
+      urlTransform={transformMarkdownUrl}
+      components={{
+        pre: CodeBlock,
+        a: ({ href, children, node: _node, ...props }: ComponentPropsWithoutRef<"a"> & { node?: unknown }) => {
+          if (href?.startsWith(ARTIFACT_LINK_PREFIX)) {
+            const parsed = parseArtifactHref(href);
+            const artifactId = parsed.id;
+            const rawLabel = textFromNode(children);
+            const labelTitle = rawLabel.replace(/^artifact:\s*/i, "") || "Artifact";
+            const title = parsed.title || labelTitle;
+            const description = parsed.description || "Open in canvas";
+            return (
+              <button
+                type="button"
+                onClick={() => onArtifactOpen?.(artifactId)}
+                className="not-prose my-2 block w-full rounded-lg border border-border bg-muted/50 px-3 py-2 no-underline transition-colors hover:bg-accent text-left cursor-pointer"
+              >
+                <span className="flex items-start gap-2">
+                  <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <span className="flex-1 min-w-0">
+                    <span className="block truncate text-sm font-medium text-foreground">{title}</span>
+                    <span className="block text-xs text-muted-foreground">{description}</span>
+                  </span>
+                  <span className="pt-0.5 text-[11px] uppercase tracking-wide text-muted-foreground">Open</span>
+                </span>
+              </button>
+            );
+          }
+
+          if (href?.startsWith(WORKSPACE_LINK_PREFIX)) {
+            const parsed = parseWorkspaceHref(href);
+            const rawLabel = textFromNode(children);
+            const title = rawLabel || parsed.path || "Workspace";
+            return (
+              <button
+                type="button"
+                onClick={() => onWorkspaceOpen?.(parsed)}
+                className="not-prose my-1 inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-2 py-1 no-underline transition-colors hover:bg-accent text-sm cursor-pointer"
+              >
+                <Folder className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                <span className="truncate text-foreground">{title}</span>
+              </button>
+            );
+          }
+
+          if (!href) {
+            return <span className="text-foreground">{children}</span>;
+          }
+
+          return (
+            <a {...props} href={href} target="_blank" rel="noreferrer">
+              {children}
+            </a>
+          );
+        },
+      }}
+    >
+      {text}
+    </ReactMarkdown>
+  </div>
+);
+
+/** Format a Date to a human-readable time string. */
+function formatMessageTime(date: Date): string {
+  const now = new Date();
+  const diffMs = now.getTime() - date.getTime();
+  const diffMin = Math.floor(diffMs / 60_000);
+
+  if (diffMin < 1) return "just now";
+  if (diffMin < 60) return `${diffMin}m ago`;
+
+  const sameDay =
+    date.getDate() === now.getDate() &&
+    date.getMonth() === now.getMonth() &&
+    date.getFullYear() === now.getFullYear();
+
+  if (sameDay) {
+    return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  }
+
+  const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const dateStr = date.toLocaleDateString([], { day: "numeric", month: "short" });
+  return `${time} (${dateStr})`;
+}
+
+/** Animated bars shown while waiting for the first token. */
+const ThinkingIndicator = () => (
+  <div className="flex items-center gap-1 py-1">
+    <span className="block w-1 h-3 rounded-full bg-foreground/40 animate-thinking-1" />
+    <span className="block w-1 h-4 rounded-full bg-foreground/40 animate-thinking-2" />
+    <span className="block w-1 h-3 rounded-full bg-foreground/40 animate-thinking-3" />
+  </div>
+);
+
+/** Shown when the assistant is streaming an artifact block. */
+const ArtifactStreamingIndicator = () => (
+  <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2.5">
+    <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+    <span className="text-sm text-muted-foreground">Generating artifact...</span>
+  </div>
+);
+
+// ---------------------------------------------------------------------------
+// Rich content components: Reasoning, ToolCall, ActivityGroup
+// ---------------------------------------------------------------------------
+
+/** Map raw gateway tool names to human-friendly labels. */
+const TOOL_DISPLAY_NAMES: Record<string, string> = {
+  // OpenClaw core -- filesystem
+  read: "Read file",
+  write: "Write file",
+  edit: "Edit file",
+  apply_patch: "Apply patch",
+  // OpenClaw core -- runtime
+  exec: "Run command",
+  bash: "Run command",
+  process: "Manage process",
+  // OpenClaw core -- sessions
+  sessions_list: "List sessions",
+  sessions_history: "Session history",
+  sessions_send: "Send to session",
+  sessions_spawn: "Spawn session",
+  session_status: "Session status",
+  agents_list: "List agents",
+  // OpenClaw core -- web
+  web_search: "Search the web",
+  web_fetch: "Fetch webpage",
+  // OpenClaw core -- browser
+  browser: "Browser",
+  // OpenClaw core -- canvas & nodes
+  canvas: "Canvas",
+  nodes: "Nodes",
+  // OpenClaw core -- other
+  image: "Analyse image",
+  pdf: "Read PDF",
+  message: "Send message",
+  cron: "Manage cron",
+  gateway: "Gateway",
+  memory_search: "Search memory",
+  memory_get: "Get memory",
+  // Plugin -- job management
+  job_create: "Create job",
+  job_list: "List jobs",
+  job_status: "Job status",
+  job_run: "Run job",
+  job_workspace_repair: "Repair workspace",
+  // Plugin -- run management
+  run_create: "Create run",
+  run_start: "Start run",
+  run_complete: "Complete run",
+  // Plugin -- task management
+  task_add: "Add task",
+  task_claim: "Claim task",
+  task_complete: "Complete task",
+  task_fail: "Fail task",
+  task_attach: "Attach to task",
+  task_log: "Log to task",
+  task_retry: "Retry task",
+  task_link_session: "Link session to task",
+  task_submit_plan: "Submit plan",
+  task_approve_plan: "Approve plan",
+  task_reject_plan: "Reject plan",
+  // Plugin -- team communication
+  teammate_message: "Message teammate",
+  teammate_broadcast: "Broadcast to team",
+  teammate_inbox: "Check inbox",
+  // Plugin -- agent management
+  agent_create: "Create agent",
+  // Plugin -- workspace management
+  workspace_create: "Create workspace",
+  workspace_list: "List workspaces",
+  workspace_get: "Get workspace",
+  workspace_delete: "Delete workspace",
+  workspace_list_files: "List workspace files",
+  workspace_read_file: "Read workspace file",
+  workspace_write_file: "Write workspace file",
+  workspace_search: "Search workspace",
+  workspace_show: "Show workspace",
+};
+
+function friendlyToolName(raw: string): string {
+  return TOOL_DISPLAY_NAMES[raw] ?? raw.replace(/_/g, " ");
+}
+
+/** Small copy-to-clipboard button overlay for pre blocks. */
+const CopyablePre = ({ text, className }: { text: string; className?: string }) => {
+  const [copied, setCopied] = useState(false);
+  const handleCopy = () => {
+    navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+  return (
+    <div className="relative group/copy">
+      <pre className={`overflow-x-auto ${className ?? ""}`}>{text}</pre>
+      <button
+        type="button"
+        onClick={handleCopy}
+        className="absolute top-1 right-1 p-1 rounded bg-background/80 border border-border text-muted-foreground hover:text-foreground opacity-0 group-hover/copy:opacity-100 transition-opacity"
+      >
+        {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+      </button>
+    </div>
+  );
+};
+
+/** Inline tool call detail (shown inside the expanded activity group). */
+const ToolCallDetail = ({ toolName, args, result, isRunning, isError }: {
+  toolName: string;
+  args?: Record<string, unknown>;
+  result?: unknown;
+  isRunning?: boolean;
+  isError?: boolean;
+}) => (
+  <details className="group/tool">
+    <summary className="flex items-center gap-1.5 cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground transition-colors list-none [&::-webkit-details-marker]:hidden py-0.5">
+      <ChevronRight className="w-3 h-3 transition-transform group-open/tool:rotate-90" />
+      <Wrench className="w-3 h-3" />
+      <span>{friendlyToolName(toolName)}</span>
+      {isRunning && <Loader2 className="w-3 h-3 animate-spin" />}
+      {isError && <span className="text-destructive text-[11px]">failed</span>}
+      {!isRunning && !isError && <Check className="w-3 h-3 text-muted-foreground/50" />}
+    </summary>
+    <div className="ml-5 space-y-1 text-xs pb-1">
+      {args && Object.keys(args).length > 0 && (
+        <details className="group/args" open>
+          <summary className="cursor-pointer text-muted-foreground hover:text-foreground list-none [&::-webkit-details-marker]:hidden">
+            <span className="flex items-center gap-1">
+              <ChevronRight className="w-2.5 h-2.5 transition-transform group-open/args:rotate-90" />
+              args
+            </span>
+          </summary>
+          <CopyablePre
+            text={JSON.stringify(args, null, 2)}
+            className="mt-0.5 p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px]"
+          />
+        </details>
+      )}
+      {result != null && (
+        <details className="group/result" open>
+          <summary className="cursor-pointer text-muted-foreground hover:text-foreground list-none [&::-webkit-details-marker]:hidden">
+            <span className="flex items-center gap-1">
+              <ChevronRight className="w-2.5 h-2.5 transition-transform group-open/result:rotate-90" />
+              result
+            </span>
+          </summary>
+          <CopyablePre
+            text={typeof result === "string" ? result : JSON.stringify(result, null, 2)}
+            className="mt-0.5 p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto"
+          />
+        </details>
+      )}
+    </div>
+  </details>
+);
+
+/** Inline reasoning detail (shown inside the expanded activity group). */
+const ReasoningDetail = ({ text }: { text: string }) => (
+  <details className="group/reason">
+    <summary className="flex items-center gap-1.5 cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground transition-colors list-none [&::-webkit-details-marker]:hidden py-0.5">
+      <ChevronRight className="w-3 h-3 transition-transform group-open/reason:rotate-90" />
+      <Brain className="w-3 h-3" />
+      <span>Reasoning</span>
+    </summary>
+    <div className="ml-5 border-l-2 border-muted pl-3 pb-1">
+      <div className="prose prose-sm dark:prose-invert max-w-none text-muted-foreground prose-p:my-0.5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+        <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]}>{text}</ReactMarkdown>
+      </div>
+    </div>
+  </details>
+);
+
+interface ActivityPart {
+  type: "tool-call" | "reasoning";
+  toolName?: string;
+  toolCallId?: string;
+  args?: Record<string, unknown>;
+  result?: unknown;
+  isError?: boolean;
+  text?: string;
+  isRunning?: boolean;
+}
+
+/**
+ * Groups all tool calls and reasoning into a single compact, collapsible
+ * section. When active, shows a rotating border animation. Collapsed by
+ * default -- shows a summary line with counts.
+ */
+const ActivityGroup = ({ parts, isActive }: { parts: ActivityPart[]; isActive: boolean }) => {
+  const [expanded, setExpanded] = useState(false);
+
+  const tools = parts.filter((p) => p.type === "tool-call");
+  const reasoning = parts.filter((p) => p.type === "reasoning");
+  const runningTools = tools.filter((t) => t.isRunning);
+  const failedTools = tools.filter((t) => t.isError);
+  const doneTools = tools.filter((t) => !t.isRunning && !t.isError);
+
+  // Build summary line -- collapse all tools into one deduped list
+  const summaryParts: string[] = [];
+  if (tools.length > 0) {
+    const counts = new Map<string, number>();
+    for (const t of tools) {
+      const name = friendlyToolName(t.toolName ?? "tool");
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    summaryParts.push(
+      [...counts.entries()]
+        .map(([name, n]) => n > 1 ? `${name} ×${n}` : name)
+        .join(" · "),
+    );
+  }
+  if (failedTools.length > 0) {
+    summaryParts.push(`${failedTools.length} failed`);
+  }
+  if (reasoning.length > 0) {
+    summaryParts.push(isActive ? "Reasoning..." : "Reasoned");
+  }
+  const summary = summaryParts.join(" · ") || (isActive ? "Working..." : "Activity");
+
+  return (
+    <div className={`my-2 rounded-lg overflow-hidden ${isActive ? "border-pulse" : "border border-border"}`}>
+      <button
+        type="button"
+        onClick={() => setExpanded(!expanded)}
+        className="relative z-[1] w-full flex items-center gap-2 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+      >
+        {isActive ? (
+          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+        ) : (
+          <Check className="w-3.5 h-3.5 shrink-0 text-muted-foreground/50" />
+        )}
+        <span className="truncate flex-1 text-left">{summary}</span>
+        {tools.length > 0 && (
+          <span className="shrink-0 flex items-center gap-1">
+            <Wrench className="w-3 h-3" />
+            <span className="tabular-nums">{tools.length}</span>
+          </span>
+        )}
+        {expanded ? (
+          <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+        ) : (
+          <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+        )}
+      </button>
+      {expanded && (
+        <div className="relative z-[1] px-3 pb-2 space-y-0.5">
+          {parts.map((part, i) => {
+            if (part.type === "tool-call") {
+              return (
+                <ToolCallDetail
+                  key={part.toolCallId ?? i}
+                  toolName={part.toolName ?? "unknown"}
+                  args={part.args}
+                  result={part.result}
+                  isRunning={part.isRunning}
+                  isError={part.isError}
+                />
+              );
+            }
+            if (part.type === "reasoning" && part.text) {
+              return <ReasoningDetail key={`r-${i}`} text={part.text} />;
+            }
+            return null;
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// Keep these for assistant-ui's component system (used as fallback)
+const ReasoningPart: ReasoningMessagePartComponent = ({ text, status }) => {
+  const isThinking = status?.type === "running";
+  return (
+    <details className="my-2 group">
+      <summary className="flex items-center gap-1.5 cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground transition-colors list-none [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="w-3 h-3 transition-transform group-open:rotate-90" />
+        <Brain className="w-3.5 h-3.5" />
+        <span>{isThinking ? "Reasoning..." : "Reasoning"}</span>
+        {isThinking && <Loader2 className="w-3 h-3 animate-spin" />}
+      </summary>
+      <div className="mt-1 border-l-2 border-muted pl-3">
+        <div className="prose prose-base dark:prose-invert max-w-none text-muted-foreground prose-p:my-1 prose-p:leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+          <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]}>{text}</ReactMarkdown>
+        </div>
+      </div>
+    </details>
+  );
+};
+
+const ReasoningGroup: ReasoningGroupComponent = ({ children }) => (
+  <div className="my-1">{children}</div>
+);
+
+const ToolCallPart: ToolCallContentPartComponent = ({ toolName, args, result, status }) => {
+  const isRunning = status?.type === "running";
+  const isError = status?.type === "error";
+  return (
+    <details className="my-2 group">
+      <summary className="flex items-center gap-1.5 cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground transition-colors list-none [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="w-3 h-3 transition-transform group-open:rotate-90" />
+        <Wrench className="w-3.5 h-3.5" />
+        <span>{friendlyToolName(toolName)}</span>
+        {isRunning && <Loader2 className="w-3 h-3 animate-spin" />}
+        {isError && <span className="text-destructive text-[11px]">failed</span>}
+      </summary>
+      <div className="mt-1 ml-5 space-y-1 text-xs">
+        {args && Object.keys(args).length > 0 && (
+          <details className="group/args" open>
+            <summary className="cursor-pointer text-muted-foreground hover:text-foreground list-none [&::-webkit-details-marker]:hidden">
+              <span className="flex items-center gap-1">
+                <ChevronRight className="w-2.5 h-2.5 transition-transform group-open/args:rotate-90" />
+                args
+              </span>
+            </summary>
+            <CopyablePre
+              text={JSON.stringify(args, null, 2)}
+              className="mt-0.5 p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px]"
+            />
+          </details>
+        )}
+        {result != null && (
+          <details className="group/result" open>
+            <summary className="cursor-pointer text-muted-foreground hover:text-foreground list-none [&::-webkit-details-marker]:hidden">
+              <span className="flex items-center gap-1">
+                <ChevronRight className="w-2.5 h-2.5 transition-transform group-open/result:rotate-90" />
+                result
+              </span>
+            </summary>
+            <CopyablePre
+              text={typeof result === "string" ? result : JSON.stringify(result, null, 2)}
+              className="mt-0.5 p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto"
+            />
+          </details>
+        )}
+      </div>
+    </details>
+  );
+};
+
+// ---------------------------------------------------------------------------
+
+interface ThreadProps {
+  welcomeMessage?: ReactNode;
+  composerExtra?: ReactNode;
+  placeholder?: string;
+  compact?: boolean;
+  topRight?: ReactNode;
+  onArtifactOpen?: (artifactId: string) => void;
+  onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
+  onNewChat?: () => void;
+  /** True when the assistant is streaming an artifact block (content stripped from chat). */
+  artifactStreaming?: boolean;
+}
+
+const Thread = ({
+  welcomeMessage,
+  composerExtra,
+  placeholder,
+  compact,
+  topRight,
+  onArtifactOpen,
+  onWorkspaceOpen,
+  onNewChat,
+  artifactStreaming,
+}: ThreadProps) => {
+  return (
+    <ArtifactStreamingContext.Provider value={!!artifactStreaming}>
+    <ThreadPrimitive.Root className="flex flex-col h-full">
+    <ComposerPrimitive.AttachmentDropzone className="flex flex-col flex-1 min-h-0 relative data-[dragging]:ring-2 data-[dragging]:ring-primary/40 data-[dragging]:ring-inset transition-shadow">
+      {topRight && (
+        <div className={`w-full ${compact ? "px-3 pt-2" : "max-w-[720px] mx-auto pt-2"}`}>
+          <div className="flex justify-end">{topRight}</div>
+        </div>
+      )}
+      <ThreadPrimitive.Viewport className="flex-1 scrollbar-overlay p-4 flex flex-col min-h-0">
+        <ThreadPrimitive.Empty>
+          {welcomeMessage ?? (
+            <div className="flex items-center justify-center h-full">
+              <div className="text-center space-y-2">
+                <p className="text-sm text-muted-foreground">No messages yet.</p>
+                <p className="text-xs text-muted-foreground/60">Start a conversation with this agent.</p>
+              </div>
+            </div>
+          )}
+        </ThreadPrimitive.Empty>
+        <div className={`space-y-4 w-full ${compact ? "" : "max-w-[720px] mx-auto"}`}>
+
+        <ThreadPrimitive.Messages
+          components={{
+            UserMessage: () => <UserMessage onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />,
+            AssistantMessage: () => <AssistantMessage onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />,
+          }}
+        />
+        {!compact && <div className="h-[60px] shrink-0" />}
+        </div>
+      </ThreadPrimitive.Viewport>
+
+      <Composer extra={composerExtra} placeholder={placeholder} compact={compact} onNewChat={onNewChat} />
+    </ComposerPrimitive.AttachmentDropzone>
+    </ThreadPrimitive.Root>
+    </ArtifactStreamingContext.Provider>
+  );
+};
+
+/** Hook to create an object URL from a File, cleaned up on unmount. */
+function useFilePreview(file?: File): string | undefined {
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    if (!file) return;
+    const objUrl = URL.createObjectURL(file);
+    setUrl(objUrl);
+    return () => URL.revokeObjectURL(objUrl);
+  }, [file]);
+  return url;
+}
+
+/** Thumbnail for a single pending attachment in the composer. */
+const ComposerAttachmentItem = () => {
+  const file: File | undefined = useAuiState((s: { attachment: { file?: File } }) => s.attachment?.file);
+  const preview = useFilePreview(file);
+
+  return (
+    <AttachmentPrimitive.Root className="relative group shrink-0">
+      <div className="w-16 h-16 rounded-lg border border-border bg-muted overflow-hidden">
+        {preview ? (
+          <img src={preview} alt="" className="w-full h-full object-cover" />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center">
+            <Image className="w-5 h-5 text-muted-foreground" />
+          </div>
+        )}
+      </div>
+      <AttachmentPrimitive.Remove className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-foreground text-background flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer">
+        <X className="w-3 h-3" />
+      </AttachmentPrimitive.Remove>
+    </AttachmentPrimitive.Root>
+  );
+};
+
+const SendOrCancel = () => {
+  const isRunning = useAuiState((s) => s.thread.isRunning);
+  if (isRunning) {
+    return (
+      <ComposerPrimitive.Cancel className="shrink-0 w-8 h-8 rounded-full bg-foreground text-background flex items-center justify-center hover:bg-foreground/80 transition-colors">
+        <Square className="w-3.5 h-3.5 fill-current" />
+      </ComposerPrimitive.Cancel>
+    );
+  }
+  return (
+    <ComposerPrimitive.Send className="shrink-0 w-8 h-8 rounded-full bg-foreground text-background flex items-center justify-center hover:bg-foreground/80 transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
+      <ArrowUp className="w-4 h-4" />
+    </ComposerPrimitive.Send>
+  );
+};
+
+const Composer = ({ extra, placeholder, compact, onNewChat }: { extra?: ReactNode; placeholder?: string; compact?: boolean; onNewChat?: () => void }) => {
+  return (
+    <div className={`p-3 pt-0 ${compact ? "w-full" : "w-[795px] mx-auto"}`}>
+      <ComposerPrimitive.Root className="flex flex-col border border-border rounded-2xl bg-card">
+        <div className="flex gap-2 px-3 pt-3 empty:hidden flex-wrap">
+          <ComposerPrimitive.Attachments
+            components={{
+              Image: ComposerAttachmentItem,
+              File: ComposerAttachmentItem,
+            }}
+          />
+        </div>
+        <ComposerPrimitive.Input
+          placeholder={placeholder ?? "Send a message..."}
+          className="resize-none bg-transparent px-4 pt-3 pb-2 text-base text-foreground placeholder:text-muted-foreground outline-none rounded-t-2xl"
+          minRows={1}
+          maxRows={16}
+          autoFocus
+        />
+        <div className="flex items-center justify-between px-3 pb-2.5">
+          <div className="flex items-center gap-1">
+            {extra}
+            <ComposerPrimitive.AddAttachment className="w-8 h-8 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer">
+              <Paperclip className="w-4 h-4" />
+            </ComposerPrimitive.AddAttachment>
+          </div>
+          <div className="flex items-center gap-2">
+            {onNewChat && (
+              <button
+                type="button"
+                onClick={onNewChat}
+                title="New chat"
+                className="shrink-0 w-8 h-8 rounded-full border border-border bg-card flex items-center justify-center hover:bg-accent transition-colors text-muted-foreground hover:text-foreground"
+              >
+                <SquarePen className="w-4 h-4" />
+              </button>
+            )}
+            <SendOrCancel />
+          </div>
+        </div>
+      </ComposerPrimitive.Root>
+    </div>
+  );
+};
+
+/** Extract copyable plain text from a message's content parts. */
+function extractMessageText(content: readonly { type: string; text?: string; [key: string]: unknown }[]): string {
+  return content
+    .filter((p): p is { type: string; text: string } => p.type === "text" && typeof p.text === "string")
+    .map((p) => p.text)
+    .join("\n");
+}
+
+/** Small copy button for message text. */
+const MessageCopyButton = ({ text }: { text: string }) => {
+  const [copied, setCopied] = useState(false);
+  if (!text) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        navigator.clipboard.writeText(text);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      }}
+      title="Copy message"
+      className="inline-flex items-center p-0.5 rounded text-muted-foreground/50 hover:text-foreground transition-colors"
+    >
+      {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+    </button>
+  );
+};
+
+/** Inline image rendered in a user message bubble. */
+const UserImagePart = ({ image }: { image: string }) => (
+  <img src={image} alt="" className="max-w-full max-h-[300px] rounded-lg my-1" />
+);
+
+const UserMessage = ({ onArtifactOpen, onWorkspaceOpen }: { onArtifactOpen?: (artifactId: string) => void; onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void }) => {
+  const message = useMessage();
+  return (
+    <MessagePrimitive.Root className="flex flex-col items-end">
+      <div className="bg-muted text-foreground rounded-xl px-4 py-1 text-base max-w-[80%]">
+        <MessagePrimitive.Content
+          components={{
+            Text: ({ text }) => <MarkdownText text={text} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />,
+            Image: UserImagePart,
+          }}
+        />
+      </div>
+      <span className="flex items-center gap-1.5 mt-1 mr-1">
+        <span className="text-[11px] text-muted-foreground">
+          {formatMessageTime(message.createdAt)}
+        </span>
+        <MessageCopyButton text={extractMessageText(message.content)} />
+      </span>
+    </MessagePrimitive.Root>
+  );
+};
+
+/** Minimum time (ms) to show the thinking indicator so it doesn't flash. */
+const THINKING_MIN_MS = 400;
+
+/**
+ * Split message content into segments: consecutive text parts are grouped
+ * together, and consecutive activity parts (tool-call, reasoning) are grouped
+ * into ActivityGroup components. This keeps tools and reasoning collapsed into
+ * a compact section that doesn't push the chat down.
+ */
+function useMessageSegments(message: ReturnType<typeof useMessage>) {
+  const isRunning = message.status?.type === "running";
+  const content = message.content ?? [];
+
+  type Segment =
+    | { kind: "text"; texts: Array<{ text: string }> }
+    | { kind: "activity"; parts: ActivityPart[] };
+
+  const segments: Segment[] = [];
+
+  for (const part of content) {
+    if (part.type === "text" && part.text.length > 0) {
+      const last = segments[segments.length - 1];
+      if (last?.kind === "text") {
+        last.texts.push({ text: part.text });
+      } else {
+        segments.push({ kind: "text", texts: [{ text: part.text }] });
+      }
+    } else if (part.type === "tool-call") {
+      const actPart: ActivityPart = {
+        type: "tool-call",
+        toolName: part.toolName,
+        toolCallId: part.toolCallId,
+        args: part.args as Record<string, unknown> | undefined,
+        result: part.result,
+        isError: part.isError,
+        isRunning: !part.result && !part.isError && isRunning,
+      };
+      const last = segments[segments.length - 1];
+      if (last?.kind === "activity") {
+        last.parts.push(actPart);
+      } else {
+        segments.push({ kind: "activity", parts: [actPart] });
+      }
+    } else if (part.type === "reasoning" && part.text) {
+      const actPart: ActivityPart = {
+        type: "reasoning",
+        text: part.text,
+        isRunning: part.status?.type === "running",
+      };
+      const last = segments[segments.length - 1];
+      if (last?.kind === "activity") {
+        last.parts.push(actPart);
+      } else {
+        segments.push({ kind: "activity", parts: [actPart] });
+      }
+    }
+  }
+
+  return { segments, isRunning: !!isRunning };
+}
+
+const AssistantMessage = ({ onArtifactOpen, onWorkspaceOpen }: { onArtifactOpen?: (artifactId: string) => void; onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void }) => {
+  const message = useMessage();
+  const artifactStreaming = useContext(ArtifactStreamingContext);
+  const { segments, isRunning } = useMessageSegments(message);
+  const hasAnyContent = segments.length > 0;
+
+  const rawThinking = isRunning && !hasAnyContent;
+
+  // Hold the thinking indicator visible for at least THINKING_MIN_MS so it
+  // doesn't flash for a single frame when content arrives immediately.
+  const [holdThinking, setHoldThinking] = useState(false);
+  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (rawThinking) {
+      setHoldThinking(true);
+      holdTimerRef.current = setTimeout(() => {
+        holdTimerRef.current = null;
+        setHoldThinking(false);
+      }, THINKING_MIN_MS);
+    }
+    return () => {
+      if (holdTimerRef.current) {
+        clearTimeout(holdTimerRef.current);
+        holdTimerRef.current = null;
+      }
+    };
+  }, [rawThinking]);
+
+  const thinking = rawThinking || holdThinking;
+
+  const isLast = message.isLast;
+  // Gate on hasAnyContent so a stale artifactStreaming=true from the previous
+  // run doesn't flash the indicator on the next run's initial empty message.
+  const showArtifactIndicator = isLast && isRunning && artifactStreaming && hasAnyContent;
+
+  return (
+    <div className={`flex flex-col justify-end transition-[height] duration-300 ease-in-out ${thinking && !showArtifactIndicator ? "h-[40px]" : ""}`}>
+      <MessagePrimitive.Root>
+        <div className="text-foreground py-3 text-base">
+          {thinking && !showArtifactIndicator ? (
+            <ThinkingIndicator />
+          ) : (
+            <>
+              {segments.map((seg, i) => {
+                if (seg.kind === "text") {
+                  return seg.texts.map((t, j) => (
+                    <MarkdownText
+                      key={`t-${i}-${j}`}
+                      text={t.text}
+                      onArtifactOpen={onArtifactOpen}
+                      onWorkspaceOpen={onWorkspaceOpen}
+                    />
+                  ));
+                }
+                if (seg.kind === "activity") {
+                  const anyRunning = seg.parts.some((p) => p.isRunning);
+                  // For the last activity segment in a running message,
+                  // treat it as active if the message is still running.
+                  const isLastSeg = i === segments.length - 1;
+                  const isActive = anyRunning || (isLastSeg && isRunning && !showArtifactIndicator);
+                  return (
+                    <ActivityGroup
+                      key={`a-${i}`}
+                      parts={seg.parts}
+                      isActive={isActive}
+                    />
+                  );
+                }
+                return null;
+              })}
+              {showArtifactIndicator && (
+                <div className="mt-2">
+                  <ArtifactStreamingIndicator />
+                </div>
+              )}
+              {/* No extra indicator when text is streaming -- the user can
+                  see it appearing. Activity groups handle their own spinner. */}
+            </>
+          )}
+        </div>
+        {!thinking && !showArtifactIndicator && (
+          <span className="flex items-center gap-1.5 -mt-2 mb-1">
+            <span className="text-[11px] text-muted-foreground">
+              {formatMessageTime(message.createdAt)}
+            </span>
+            <MessageCopyButton text={extractMessageText(message.content)} />
+          </span>
+        )}
+      </MessagePrimitive.Root>
+    </div>
+  );
+};
+
+export default Thread;

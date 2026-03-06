@@ -1,0 +1,661 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { GatewayClient } from "../gateway/client";
+import { GatewayContext } from "../gateway/store";
+import { useContext } from "react";
+import type { ResourceMonitor } from "./resource-monitor";
+import type { AgentEntry, AgentsState } from "./agents";
+import type { SkillEntry, SkillsState } from "./skills";
+import { agentsMonitor, skillsMonitor } from "./instances";
+
+// ---------------------------------------------------------------------------
+// Generic hook -- works with any ResourceMonitor<T>
+// ---------------------------------------------------------------------------
+
+export interface MonitorSnapshot<T> {
+  data: T | null;
+  loading: boolean;
+  error: string | null;
+}
+
+export function useMonitor<T>(monitor: ResourceMonitor<T>): MonitorSnapshot<T> {
+  const [snapshot, setSnapshot] = useState<MonitorSnapshot<T>>({
+    data: monitor.data,
+    loading: monitor.loading,
+    error: monitor.error,
+  });
+
+  useEffect(() => {
+    const sync = () =>
+      setSnapshot({
+        data: monitor.data,
+        loading: monitor.loading,
+        error: monitor.error,
+      });
+
+    const unsubChange = monitor.on("change", sync);
+    const unsubError = monitor.on("error", sync);
+
+    // Sync in case state changed between render and effect
+    sync();
+
+    return () => { unsubChange(); unsubError(); };
+  }, [monitor]);
+
+  return snapshot;
+}
+
+// ---------------------------------------------------------------------------
+// Agents convenience hooks
+// ---------------------------------------------------------------------------
+
+export function useAgentsMonitor(): MonitorSnapshot<AgentsState> {
+  return useMonitor(agentsMonitor);
+}
+
+export function useAgentList(): AgentEntry[] {
+  const { data } = useAgentsMonitor();
+  return data?.agents ?? [];
+}
+
+// ---------------------------------------------------------------------------
+// Skills convenience hooks
+// ---------------------------------------------------------------------------
+
+export function useSkillsMonitor(): MonitorSnapshot<SkillsState> {
+  return useMonitor(skillsMonitor);
+}
+
+export function useSkillList(): SkillEntry[] {
+  const { data } = useSkillsMonitor();
+  return data?.skills ?? [];
+}
+
+// ---------------------------------------------------------------------------
+// Agent mutations (on-demand, not continuous)
+// ---------------------------------------------------------------------------
+
+export async function updateAgent(
+  gw: GatewayClient,
+  agentId: string,
+  opts: { model?: string; name?: string; avatar?: string },
+): Promise<void> {
+  const res = await gw.request("agents.update", { agentId, ...opts });
+  if (!res.ok) {
+    throw new Error(res.error?.message ?? "agents.update failed");
+  }
+  await agentsMonitor.refresh();
+}
+
+// ---------------------------------------------------------------------------
+// Model list (on-demand fetch, cached in state)
+// ---------------------------------------------------------------------------
+
+export interface ModelChoice {
+  id: string;
+  name: string;
+  provider: string;
+  contextWindow?: number;
+  reasoning?: boolean;
+}
+
+interface ModelsListPayload {
+  models: ModelChoice[];
+}
+
+export function useModelList(): { models: ModelChoice[]; loading: boolean; error: string | null } {
+  const gw = useContext(GatewayContext);
+  const [models, setModels] = useState<ModelChoice[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const fetchRef = useRef(0);
+
+  const doFetch = useCallback(() => {
+    if (gw.status !== "connected") {
+      setModels([]);
+      setLoading(false);
+      return;
+    }
+
+    const id = ++fetchRef.current;
+    setLoading(true);
+    setError(null);
+
+    gw.request("models.list", {}).then(
+      (res) => {
+        if (id !== fetchRef.current) return;
+        if (!res.ok || !res.payload) {
+          setError(res.error?.message ?? "models.list failed");
+          setLoading(false);
+          return;
+        }
+        const payload = res.payload as ModelsListPayload;
+        setModels(payload.models ?? []);
+        setLoading(false);
+      },
+      (err) => {
+        if (id !== fetchRef.current) return;
+        setError(err instanceof Error ? err.message : String(err));
+        setLoading(false);
+      },
+    );
+  }, [gw]);
+
+  useEffect(() => {
+    doFetch();
+    const unsub = gw.onStatus((status) => {
+      if (status === "connected") doFetch();
+    });
+    return unsub;
+  }, [gw, doFetch]);
+
+  return { models, loading, error };
+}
+
+// ---------------------------------------------------------------------------
+// Agent sessions (on-demand fetch via gateway)
+// ---------------------------------------------------------------------------
+
+export interface SessionRow {
+  key: string;
+  kind: string;
+  label?: string;
+  displayName?: string;
+  derivedTitle?: string;
+  lastMessagePreview?: string;
+  updatedAt: number | null;
+  model?: string;
+  totalTokens?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+}
+
+interface SessionsListPayload {
+  ts: number;
+  count: number;
+  sessions: SessionRow[];
+}
+
+const SESSIONS_PAGE_SIZE = 20;
+
+export function useAgentSessions(agentId: string | undefined): {
+  sessions: SessionRow[];
+  totalCount: number;
+  loading: boolean;
+  error: string | null;
+  page: number;
+  pageCount: number;
+  setPage: (p: number) => void;
+  refetch: () => void;
+} {
+  const gw = useContext(GatewayContext);
+  const [sessions, setSessions] = useState<SessionRow[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const fetchRef = useRef(0);
+
+  // Reset page when agent changes
+  useEffect(() => { setPage(0); }, [agentId]);
+
+  const doFetch = useCallback(() => {
+    if (!agentId || gw.status !== "connected") {
+      setSessions([]);
+      setTotalCount(0);
+      setLoading(false);
+      return;
+    }
+
+    const id = ++fetchRef.current;
+    setLoading(true);
+    setError(null);
+
+    gw.request("sessions.list", {
+      agentId,
+      includeDerivedTitles: true,
+      includeLastMessage: true,
+    }).then(
+      (res) => {
+        if (id !== fetchRef.current) return;
+        if (!res.ok || !res.payload) {
+          setError(res.error?.message ?? "sessions.list failed");
+          setLoading(false);
+          return;
+        }
+        const payload = res.payload as SessionsListPayload;
+        const all = payload.sessions ?? [];
+        setTotalCount(all.length);
+        // Client-side paging -- the gateway returns all sessions for an agent
+        const start = page * SESSIONS_PAGE_SIZE;
+        setSessions(all.slice(start, start + SESSIONS_PAGE_SIZE));
+        setLoading(false);
+      },
+      (err) => {
+        if (id !== fetchRef.current) return;
+        setError(err instanceof Error ? err.message : String(err));
+        setLoading(false);
+      },
+    );
+  }, [gw, agentId, page]);
+
+  useEffect(() => {
+    doFetch();
+    const unsub = gw.onStatus((status) => {
+      if (status === "connected") doFetch();
+    });
+    return unsub;
+  }, [gw, agentId, doFetch]);
+
+  const pageCount = Math.max(1, Math.ceil(totalCount / SESSIONS_PAGE_SIZE));
+
+  return { sessions, totalCount, loading, error, page, pageCount, setPage, refetch: doFetch };
+}
+
+// ---------------------------------------------------------------------------
+// All sessions across agents (for global chat list)
+// ---------------------------------------------------------------------------
+
+export type TaggedSessionRow = SessionRow & { agentId?: string };
+
+export function useAllSessions(agents: { id: string }[]): {
+  sessions: TaggedSessionRow[];
+  loading: boolean;
+  refetch: () => void;
+} {
+  const gw = useContext(GatewayContext);
+  const [sessions, setSessions] = useState<TaggedSessionRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const fetchRef = useRef(0);
+
+  const agentIds = agents.map((a) => a.id).join(",");
+
+  const doFetch = useCallback(() => {
+    const ids = agentIds.split(",").filter(Boolean);
+    if (ids.length === 0 || gw.status !== "connected") {
+      setSessions([]);
+      setLoading(false);
+      return;
+    }
+
+    const id = ++fetchRef.current;
+    setLoading(true);
+
+    Promise.all(
+      ids.map((agentId) =>
+        gw.request("sessions.list", {
+          agentId,
+          includeDerivedTitles: true,
+        }).then(
+          (res) => {
+            if (!res.ok || !res.payload) return [] as TaggedSessionRow[];
+            const rows = (res.payload as SessionsListPayload).sessions ?? [];
+            return rows.map((s) => ({ ...s, agentId }));
+          },
+          () => [] as TaggedSessionRow[],
+        ),
+      ),
+    ).then((results) => {
+      if (id !== fetchRef.current) return;
+      // Dedupe by key (a session may appear under multiple agents)
+      const seen = new Set<string>();
+      const merged: TaggedSessionRow[] = [];
+      for (const s of results.flat().sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))) {
+        if (!seen.has(s.key)) { seen.add(s.key); merged.push(s); }
+      }
+      setSessions(merged);
+      setLoading(false);
+    });
+  }, [gw, agentIds]);
+
+  useEffect(() => {
+    doFetch();
+    const unsub = gw.onStatus((status) => {
+      if (status === "connected") doFetch();
+    });
+    return unsub;
+  }, [gw, doFetch]);
+
+  return { sessions, loading, refetch: doFetch };
+}
+
+// ---------------------------------------------------------------------------
+// Recent sessions -- lightweight, limited fetch for dashboard chat list
+// ---------------------------------------------------------------------------
+
+const RECENT_SESSIONS_LIMIT = 50;
+
+/**
+ * Fetches recent sessions for a single agent (or all agents) with a server-side limit.
+ * Much lighter than useAllSessions which fetches everything.
+ */
+export function useRecentSessions(
+  agents: { id: string }[],
+  agentId: string,
+  allAgents: boolean,
+): {
+  sessions: TaggedSessionRow[];
+  loading: boolean;
+  refetch: () => void;
+} {
+  const gw = useContext(GatewayContext);
+  const [sessions, setSessions] = useState<TaggedSessionRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const fetchRef = useRef(0);
+
+  // Stable key for the agent(s) we're fetching
+  const targetIds = allAgents ? agents.map((a) => a.id) : [agentId];
+  const targetKey = targetIds.join(",");
+
+  const doFetch = useCallback(() => {
+    const ids = targetKey.split(",").filter(Boolean);
+    if (ids.length === 0 || gw.status !== "connected") {
+      setSessions([]);
+      setLoading(false);
+      return;
+    }
+
+    const id = ++fetchRef.current;
+    setLoading(true);
+
+    Promise.all(
+      ids.map((aid) =>
+        gw.request("sessions.list", {
+          agentId: aid,
+          includeDerivedTitles: true,
+          limit: RECENT_SESSIONS_LIMIT,
+        }).then(
+          (res) => {
+            if (!res.ok || !res.payload) return [] as TaggedSessionRow[];
+            const rows = (res.payload as SessionsListPayload).sessions ?? [];
+            return rows.map((s) => ({ ...s, agentId: aid }));
+          },
+          () => [] as TaggedSessionRow[],
+        ),
+      ),
+    ).then((results) => {
+      if (id !== fetchRef.current) return;
+      const seen = new Set<string>();
+      const merged: TaggedSessionRow[] = [];
+      for (const s of results.flat().sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))) {
+        if (!seen.has(s.key)) { seen.add(s.key); merged.push(s); }
+      }
+      setSessions(merged);
+      setLoading(false);
+    });
+  }, [gw, targetKey]);
+
+  useEffect(() => {
+    doFetch();
+    const unsub = gw.onStatus((status) => {
+      if (status === "connected") doFetch();
+    });
+    return unsub;
+  }, [gw, doFetch]);
+
+  return { sessions, loading, refetch: doFetch };
+}
+
+// ---------------------------------------------------------------------------
+// Session rename (via gateway sessions.patch)
+// ---------------------------------------------------------------------------
+
+export async function renameSession(
+  gw: GatewayClient,
+  sessionKey: string,
+  label: string,
+): Promise<boolean> {
+  const res = await gw.request("sessions.patch", { key: sessionKey, label: label || null });
+  return !!res.ok;
+}
+
+// ---------------------------------------------------------------------------
+// Pinned sessions (via plugin RPC)
+// ---------------------------------------------------------------------------
+
+export interface PinnedSession {
+  sessionKey: string;
+  label: string | null;
+  pinnedAt: string;
+}
+
+export function usePinnedSessions(): {
+  pins: PinnedSession[];
+  loading: boolean;
+  refetch: () => void;
+  pin: (sessionKey: string, label?: string) => Promise<void>;
+  unpin: (sessionKey: string) => Promise<void>;
+} {
+  const gw = useContext(GatewayContext);
+  const [pins, setPins] = useState<PinnedSession[]>([]);
+  const [loading, setLoading] = useState(true);
+  const fetchRef = useRef(0);
+
+  const doFetch = useCallback(() => {
+    if (gw.status !== "connected") {
+      setPins([]);
+      setLoading(false);
+      return;
+    }
+    const id = ++fetchRef.current;
+    setLoading(true);
+    gw.request("sessions.pin.list", {}).then(
+      (res) => {
+        if (id !== fetchRef.current) return;
+        if (res.ok && res.payload) {
+          setPins((res.payload as { pins: PinnedSession[] }).pins ?? []);
+        }
+        setLoading(false);
+      },
+      () => {
+        if (id !== fetchRef.current) return;
+        setLoading(false);
+      },
+    );
+  }, [gw]);
+
+  useEffect(() => {
+    doFetch();
+    const unsub = gw.onStatus((status) => {
+      if (status === "connected") doFetch();
+    });
+    return unsub;
+  }, [gw, doFetch]);
+
+  const pin = useCallback(async (sessionKey: string, label?: string) => {
+    await gw.request("sessions.pin", { sessionKey, label });
+    doFetch();
+  }, [gw, doFetch]);
+
+  const unpin = useCallback(async (sessionKey: string) => {
+    await gw.request("sessions.unpin", { sessionKey });
+    doFetch();
+  }, [gw, doFetch]);
+
+  return { pins, loading, refetch: doFetch, pin, unpin };
+}
+
+// ---------------------------------------------------------------------------
+// Skills mutations (on-demand, not continuous)
+// ---------------------------------------------------------------------------
+
+export async function updateSkill(
+  gw: GatewayClient,
+  skillKey: string,
+  opts: { enabled?: boolean; apiKey?: string; env?: Record<string, string> },
+): Promise<void> {
+  const res = await gw.request("skills.update", { skillKey, ...opts });
+  if (!res.ok) {
+    throw new Error(res.error?.message ?? "skills.update failed");
+  }
+  await skillsMonitor.refresh();
+}
+
+export interface InstallResult {
+  message: string;
+  stillMissing: boolean;
+  stderr?: string;
+}
+
+export async function installSkillDep(
+  gw: GatewayClient,
+  skillName: string,
+  installId: string,
+): Promise<InstallResult> {
+  const res = await gw.request("skills.install", {
+    name: skillName,
+    installId,
+    timeoutMs: 120_000,
+  });
+  if (!res.ok) {
+    throw new Error(res.error?.message ?? "skills.install failed");
+  }
+  const payload = res.payload as {
+    message?: string;
+    stderr?: string;
+  } | undefined;
+
+  await skillsMonitor.refresh();
+
+  // Check whether the skill still has missing deps after refresh
+  const updated = skillsMonitor.data?.skills.find((s) => s.name === skillName);
+  const stillMissing = updated
+    ? updated.missing.bins.length > 0 || updated.missing.env.length > 0
+    : false;
+
+  return {
+    message: payload?.message ?? "Installed",
+    stillMissing,
+    stderr: payload?.stderr || undefined,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Agent files (per-agent, on-demand fetch via gateway)
+// ---------------------------------------------------------------------------
+
+export interface AgentFileEntry {
+  name: string;
+  path: string;
+  missing: boolean;
+  size?: number;
+  updatedAtMs?: number;
+  content?: string;
+}
+
+interface AgentFilesResult {
+  files: AgentFileEntry[];
+  loading: boolean;
+  error: string | null;
+  refetch: () => void;
+}
+
+interface FilesListPayload {
+  agentId: string;
+  workspace: string;
+  files: AgentFileEntry[];
+}
+
+interface FileGetPayload {
+  agentId: string;
+  workspace: string;
+  file: AgentFileEntry;
+}
+
+async function fetchAgentFiles(
+  gw: GatewayClient,
+  agentId: string,
+): Promise<AgentFileEntry[]> {
+  // 1) List files for the agent
+  const listRes = await gw.request("agents.files.list", { agentId });
+  if (!listRes.ok || !listRes.payload) {
+    throw new Error(listRes.error?.message ?? "agents.files.list failed");
+  }
+  const { files } = listRes.payload as FilesListPayload;
+
+  // 2) Fetch content for each file that exists
+  const existing = files.filter((f) => !f.missing);
+  const withContent = await Promise.all(
+    existing.map(async (f) => {
+      try {
+        const res = await gw.request("agents.files.get", { agentId, name: f.name });
+        if (res.ok && res.payload) {
+          return (res.payload as FileGetPayload).file;
+        }
+        return f;
+      } catch {
+        return f;
+      }
+    }),
+  );
+
+  // Build a map of files with content, then return the full list
+  // preserving order and including missing files
+  const contentMap = new Map(withContent.map((f) => [f.name, f]));
+  return files.map((f) => contentMap.get(f.name) ?? f);
+}
+
+/**
+ * Fetch all workspace files for a specific agent.
+ * Re-fetches when agentId changes or gateway reconnects.
+ */
+export function useAgentFiles(agentId: string | undefined): AgentFilesResult {
+  const gw = useContext(GatewayContext);
+  const [files, setFiles] = useState<AgentFileEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const fetchRef = useRef(0);
+
+  const doFetch = useCallback(() => {
+    if (!agentId || gw.status !== "connected") {
+      setFiles([]);
+      setLoading(false);
+      return;
+    }
+
+    const id = ++fetchRef.current;
+    setLoading(true);
+    setError(null);
+
+    fetchAgentFiles(gw, agentId).then(
+      (result) => {
+        if (id !== fetchRef.current) return; // stale
+        setFiles(result);
+        setLoading(false);
+      },
+      (err) => {
+        if (id !== fetchRef.current) return;
+        setError(err instanceof Error ? err.message : String(err));
+        setLoading(false);
+      },
+    );
+  }, [gw, agentId]);
+
+  useEffect(() => {
+    doFetch();
+
+    // Re-fetch when gateway reconnects
+    const unsub = gw.onStatus((status) => {
+      if (status === "connected") doFetch();
+    });
+    return unsub;
+  }, [gw, agentId, doFetch]);
+
+  return { files, loading, error, refetch: doFetch };
+}
+
+/**
+ * Save a single agent workspace file.
+ * Returns the updated file entry on success, or throws on failure.
+ */
+export async function saveAgentFile(
+  gw: GatewayClient,
+  agentId: string,
+  name: string,
+  content: string,
+): Promise<AgentFileEntry> {
+  const res = await gw.request("agents.files.set", { agentId, name, content });
+  if (!res.ok || !res.payload) {
+    throw new Error(res.error?.message ?? "agents.files.set failed");
+  }
+  return (res.payload as FileGetPayload).file;
+}

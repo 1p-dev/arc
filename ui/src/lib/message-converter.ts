@@ -1,0 +1,406 @@
+/**
+ * Converts raw gateway `chat.history` messages into `ThreadMessageLike`
+ * objects that assistant-ui can render with full rich content support
+ * (reasoning, tool calls, tool results).
+ */
+
+// ---------------------------------------------------------------------------
+// Gateway types (matches the shapes returned by `chat.history`)
+// ---------------------------------------------------------------------------
+
+export type ChatContentBlock = {
+  type: string;
+  text?: string;
+  thinking?: string;
+  id?: string;
+  name?: string;
+  input?: unknown;
+  arguments?: string | Record<string, unknown>;
+  tool_use_id?: string;
+  content?: string | ChatContentBlock[];
+  is_error?: boolean;
+  [key: string]: unknown;
+};
+
+export type RawChatMessage = {
+  role: "user" | "assistant" | "system" | "toolResult";
+  content: string | ChatContentBlock[];
+  createdAt?: Date;
+  timestamp?: string | number;
+  /** OpenClaw toolResult messages carry these at the message level. */
+  toolCallId?: string;
+  toolName?: string;
+  isError?: boolean;
+};
+
+// ---------------------------------------------------------------------------
+// assistant-ui ThreadMessageLike content parts
+// ---------------------------------------------------------------------------
+
+type TextPart = { readonly type: "text"; readonly text: string };
+type ImagePart = { readonly type: "image"; readonly image: string };
+type ReasoningPart = { readonly type: "reasoning"; readonly text: string };
+type ToolCallPart = {
+  readonly type: "tool-call";
+  readonly toolCallId: string;
+  readonly toolName: string;
+  readonly args?: Record<string, unknown>;
+  readonly result?: unknown;
+  readonly isError?: boolean;
+};
+type ContentPart = TextPart | ImagePart | ReasoningPart | ToolCallPart;
+
+type MessageStatus =
+  | { readonly type: "complete"; readonly reason: "stop" | "unknown" }
+  | { readonly type: "running" }
+  | { readonly type: "incomplete"; readonly reason: string };
+
+export type ThreadMessageLike = {
+  readonly role: "user" | "assistant" | "system";
+  readonly content: string | readonly ContentPart[];
+  readonly id?: string;
+  readonly createdAt?: Date;
+  readonly status?: MessageStatus;
+};
+
+// ---------------------------------------------------------------------------
+// Conversion
+// ---------------------------------------------------------------------------
+
+function resolveTimestamp(msg: RawChatMessage): Date | undefined {
+  if (msg.createdAt) return msg.createdAt;
+  const raw = msg.timestamp;
+  if (!raw) return undefined;
+  const d = new Date(raw);
+  return Number.isNaN(d.getTime()) ? undefined : d;
+}
+
+/** Extract plain text from a content array or string. */
+function extractPlainText(content: string | ChatContentBlock[]): string {
+  if (typeof content === "string") return content;
+  return content
+    .filter((b) => b.type === "text" && typeof b.text === "string")
+    .map((b) => b.text!)
+    .join("\n");
+}
+
+
+/** Convert user message content blocks, preserving text and image parts. */
+function convertUserContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
+  const parts: ContentPart[] = [];
+  for (const block of blocks) {
+    if (block.type === "text" && block.text) {
+      parts.push({ type: "text", text: block.text });
+    } else if (block.type === "image") {
+      const dataUrl = extractImageDataUrl(block);
+      if (dataUrl) {
+        parts.push({ type: "image", image: dataUrl });
+      }
+      // Omitted/sanitised images (no data) are silently dropped -- the user
+      // already saw the image in the original session; showing "[Image]"
+      // placeholder adds noise without value.
+    }
+  }
+  return parts;
+}
+
+/**
+ * Try to extract an image URL from an image content block.
+ * Handles four formats:
+ *   1. Anthropic nested base64: { source: { type: "base64", media_type, data } }
+ *   2. OpenClaw flat:           { data: "base64...", mimeType: "image/jpeg" }
+ *   3. URL source (workspace):  { source: { type: "url", url: "https://..." } }
+ *   4. Sanitised:               { omitted: true } -- returns undefined
+ */
+function extractImageDataUrl(block: ChatContentBlock): string | undefined {
+  const source = block.source as { type?: string; media_type?: string; data?: string; url?: string } | undefined;
+  // Format 1: Anthropic nested base64
+  if (source?.type === "base64" && source.data) {
+    return `data:${source.media_type ?? "image/jpeg"};base64,${source.data}`;
+  }
+  // Format 3: URL source (from workspace persistence)
+  if (source?.type === "url" && typeof source.url === "string" && source.url.length > 0) {
+    return source.url;
+  }
+  // Format 2: OpenClaw flat (data + mimeType at top level)
+  const data = (block as Record<string, unknown>).data as string | undefined;
+  const mimeType = (block as Record<string, unknown>).mimeType as string | undefined;
+  if (typeof data === "string" && data.length > 0) {
+    return `data:${mimeType ?? "image/jpeg"};base64,${data}`;
+  }
+  // Format 4: sanitised / omitted -- no image data available
+  return undefined;
+}
+
+/** Convert a single gateway content block array to assistant-ui parts. */
+function convertContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
+  const parts: ContentPart[] = [];
+  // Collect tool-call parts by ID so we can attach results
+  const toolCallMap = new Map<string, ToolCallPart>();
+
+  for (const block of blocks) {
+    switch (block.type) {
+      case "text": {
+        const text = block.text ?? "";
+        if (text) parts.push({ type: "text", text });
+        break;
+      }
+
+      case "thinking": {
+        const text = block.thinking ?? "";
+        if (text) parts.push({ type: "reasoning", text });
+        break;
+      }
+
+      case "tool_use":
+      case "toolCall": {
+        const toolCallId = block.id ?? `tool-${parts.length}`;
+        // Skip duplicate tool_use blocks (can happen when streaming overlay
+        // merges into server history that already contains the same call).
+        if (toolCallMap.has(toolCallId)) break;
+        const toolName = block.name ?? "unknown";
+        let args: Record<string, unknown> | undefined;
+        if (block.input && typeof block.input === "object") {
+          args = block.input as Record<string, unknown>;
+        } else if (block.arguments && typeof block.arguments === "object") {
+          args = block.arguments as unknown as Record<string, unknown>;
+        } else if (typeof block.arguments === "string") {
+          try {
+            args = JSON.parse(block.arguments);
+          } catch {
+            args = { raw: block.arguments };
+          }
+        }
+        const part: ToolCallPart = { type: "tool-call", toolCallId, toolName, args };
+        parts.push(part);
+        toolCallMap.set(toolCallId, part);
+        break;
+      }
+
+      case "tool_result": {
+        const useId = block.tool_use_id;
+        if (!useId) break;
+        const matchingCall = toolCallMap.get(useId);
+        if (!matchingCall) break;
+        // Mutate the tool-call part to attach the result
+        const resultText =
+          typeof block.content === "string"
+            ? block.content
+            : Array.isArray(block.content)
+              ? block.content
+                  .filter((b) => b.type === "text" && typeof b.text === "string")
+                  .map((b) => b.text!)
+                  .join("\n")
+              : undefined;
+        // Replace the part in-place via the map reference
+        const idx = parts.indexOf(matchingCall);
+        if (idx >= 0) {
+          parts[idx] = {
+            ...matchingCall,
+            result: resultText,
+            isError: block.is_error ?? false,
+          };
+        }
+        break;
+      }
+
+      // Skip unknown block types (image, document, etc.) -- don't break rendering
+      default:
+        break;
+    }
+  }
+
+  return parts;
+}
+
+/** Convert a single raw gateway message to a ThreadMessageLike. */
+function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike | null {
+  const role = msg.role;
+  if (role !== "user" && role !== "assistant" && role !== "system") return null;
+
+  const createdAt = resolveTimestamp(msg);
+  const id = `msg-${index}`;
+
+  // System messages: keep as plain text
+  if (role === "system") {
+    const text = typeof msg.content === "string" ? msg.content : extractPlainText(msg.content);
+    if (!text) return null;
+    return { role, content: text, id, createdAt };
+  }
+
+  // User messages: preserve text and image parts
+  if (role === "user") {
+    if (typeof msg.content === "string") {
+      if (!msg.content) return null;
+      return { role, content: msg.content, id, createdAt };
+    }
+    const parts = convertUserContentBlocks(msg.content);
+    if (parts.length === 0) return null;
+    // If only text parts, collapse to a single string for simpler rendering
+    if (parts.every((p) => p.type === "text")) {
+      const text = parts.map((p) => (p as TextPart).text).join("\n");
+      return { role, content: text, id, createdAt };
+    }
+    return { role, content: parts, id, createdAt };
+  }
+
+  // Assistant messages: convert content blocks if available.
+  // Do NOT set an explicit status -- assistant-ui's auto-status system
+  // assigns "running" to the last message when isRunning is true, which
+  // drives the typing indicator.  An explicit status bypasses auto-status.
+  if (typeof msg.content === "string") {
+    if (!msg.content) return null;
+    return {
+      role: "assistant",
+      content: [{ type: "text", text: msg.content }],
+      id,
+      createdAt,
+    };
+  }
+
+  if (Array.isArray(msg.content)) {
+    const parts = convertContentBlocks(msg.content);
+    if (parts.length === 0) return null; // Skip empty assistant messages
+    return {
+      role: "assistant",
+      content: parts,
+      id,
+      createdAt,
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Convert an array of raw gateway messages into ThreadMessageLike objects.
+ * Filters out empty/invalid messages. Tool-result blocks are merged into
+ * their matching tool-call parts.
+ *
+ * Consecutive assistant messages (which represent multiple API turns within
+ * a single run) are merged into a single ThreadMessageLike so that all tool
+ * calls and text appear in one cohesive message with a single ActivityGroup.
+ *
+ * Note: tool_result messages (role=user with only tool_result content) are
+ * consumed by the preceding assistant message's tool-call parts and are NOT
+ * emitted as separate user messages.
+ */
+export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessageLike[] {
+  // First pass: pair tool_result content with preceding assistant messages
+  const paired = pairToolResults(messages);
+
+  // Second pass: merge consecutive assistant messages into one
+  const merged = mergeConsecutiveAssistant(paired);
+
+  const result: ThreadMessageLike[] = [];
+  for (let i = 0; i < merged.length; i++) {
+    const converted = convertMessage(merged[i], i);
+    if (converted) result.push(converted);
+  }
+  return result;
+}
+
+/**
+ * Merge consecutive assistant messages into a single message. The gateway
+ * stores each API turn as a separate message, but in the UI we want one
+ * cohesive assistant bubble that contains all text and tool calls together.
+ */
+function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[] {
+  const result: RawChatMessage[] = [];
+
+  for (const msg of messages) {
+    if (msg.role !== "assistant") {
+      result.push(msg);
+      continue;
+    }
+
+    const prev = result.length > 0 ? result[result.length - 1] : null;
+    if (prev?.role !== "assistant") {
+      result.push(msg);
+      continue;
+    }
+
+    // Merge msg into prev -- normalise both to content block arrays
+    const prevBlocks: ChatContentBlock[] =
+      typeof prev.content === "string"
+        ? [{ type: "text", text: prev.content }]
+        : [...prev.content];
+    const msgBlocks: ChatContentBlock[] =
+      typeof msg.content === "string"
+        ? [{ type: "text", text: msg.content }]
+        : [...msg.content];
+
+    result[result.length - 1] = {
+      ...prev,
+      content: [...prevBlocks, ...msgBlocks],
+      // Keep the latest timestamp
+      createdAt: msg.createdAt ?? prev.createdAt,
+    };
+  }
+
+  return result;
+}
+
+/**
+ * Merges tool result messages into the preceding assistant message's content
+ * array, so that convertContentBlocks can pair them with their tool-call parts.
+ *
+ * Handles two transcript formats:
+ *
+ * 1. Anthropic API format:
+ *      assistant: [text, tool_use]
+ *      user: [tool_result]            (role=user, content is tool_result blocks)
+ *
+ * 2. OpenClaw internal format:
+ *      assistant: [text, toolCall]
+ *      toolResult: { toolCallId, toolName, content, isError }  (role=toolResult)
+ */
+function pairToolResults(messages: RawChatMessage[]): RawChatMessage[] {
+  const result: RawChatMessage[] = [];
+
+  for (let i = 0; i < messages.length; i++) {
+    const msg = messages[i];
+
+    // Format 2: OpenClaw toolResult role -- synthesise a tool_result block
+    // and merge it into the preceding assistant message.
+    if (msg.role === "toolResult" && msg.toolCallId) {
+      if (result.length > 0) {
+        const prev = result[result.length - 1];
+        if (prev.role === "assistant" && Array.isArray(prev.content)) {
+          const resultBlock: ChatContentBlock = {
+            type: "tool_result",
+            tool_use_id: msg.toolCallId,
+            content: msg.content,
+            is_error: msg.isError ?? false,
+          };
+          result[result.length - 1] = {
+            ...prev,
+            content: [...prev.content, resultBlock],
+          };
+          continue;
+        }
+      }
+      // No preceding assistant message -- skip (shouldn't happen in practice)
+      continue;
+    }
+
+    // Format 1: Anthropic API tool_result user messages
+    if (msg.role === "user" && Array.isArray(msg.content)) {
+      const allToolResults = msg.content.every((b) => b.type === "tool_result");
+      if (allToolResults && result.length > 0) {
+        const prev = result[result.length - 1];
+        if (prev.role === "assistant" && Array.isArray(prev.content)) {
+          result[result.length - 1] = {
+            ...prev,
+            content: [...prev.content, ...msg.content],
+          };
+          continue;
+        }
+      }
+    }
+
+    result.push(msg);
+  }
+
+  return result;
+}
