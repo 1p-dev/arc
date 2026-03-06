@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { useTheme } from "next-themes";
+import { Loader2, Sun, Moon, Monitor } from "lucide-react";
 import PageShell from "@/components/PageShell";
 import { loadConfig, saveConfig, defaultConfig } from "@/gateway/settings";
 import { useGateway, useGatewayStatus, useServerInfo } from "@/gateway/hooks";
@@ -9,7 +10,7 @@ import { ConnectionStatus } from "@/components/setup/ConnectionStatus";
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
 import type { GatewayConfig } from "@/gateway/types";
 
-const settingsTabs = ["Gateway", "Providers", "Search"] as const;
+const settingsTabs = ["Gateway", "Providers", "Appearance", "Search"] as const;
 type SettingsTab = (typeof settingsTabs)[number];
 
 export default function Settings() {
@@ -193,6 +194,10 @@ export default function Settings() {
           <ProvidersSection />
         ) : null}
 
+        {activeTab === "Appearance" ? (
+          <AppearanceSection />
+        ) : null}
+
         {activeTab === "Search" ? (
             <div className="bg-card border border-border rounded-xl p-6 space-y-5">
               <div>
@@ -361,6 +366,45 @@ export default function Settings() {
         ) : null}
       </div>
     </PageShell>
+  );
+}
+
+const themeOptions = [
+  { value: "light", label: "Light", icon: Sun },
+  { value: "dark", label: "Dark", icon: Moon },
+  { value: "system", label: "System", icon: Monitor },
+] as const;
+
+function AppearanceSection() {
+  const { theme, setTheme } = useTheme();
+
+  return (
+    <div className="bg-card border border-border rounded-xl p-6 space-y-5">
+      <div>
+        <h2 className="text-base font-semibold text-foreground mb-0.5">Theme</h2>
+        <p className="text-xs text-muted-foreground">Choose how the interface looks.</p>
+      </div>
+
+      <div className="flex gap-3">
+        {themeOptions.map(({ value, label, icon: Icon }) => {
+          const active = theme === value;
+          return (
+            <button
+              key={value}
+              onClick={() => setTheme(value)}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-lg border text-sm font-medium transition-colors ${
+                active
+                  ? "border-primary bg-primary/10 text-primary"
+                  : "border-border text-muted-foreground hover:text-foreground hover:bg-accent"
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              {label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
