@@ -18,7 +18,7 @@ Then work through these **one at a time** (don't dump them all at once):
 2. **Your name** -- What should they call you? Suggest a few options. Let them pick or come up with their own. Pick an emoji to go with it.
 3. **Their role / what they do** -- Are you a developer? Designer? Running a business? Student? What's your world?
 4. **What they want help with** -- What kind of work are you hoping we can handle? (Code, research, writing, planning, creative work, all of the above?)
-5. **Writing language** -- British English, American English, or something else? This affects all written output from the team (spelling, grammar, tone conventions). If they pick British or American, note the matching skill name (`british-writing-style` or `american-writing-style`). If they pick another language or variant, you'll need to create a custom writing style skill for it later -- note what they want.
+5. **Writing language** -- British English, American English, or something else? This affects all written output from the team (spelling, grammar, tone conventions). Default to British English if they don't have a strong preference. If they pick British or American, note the matching skill name (`british-writing-style` or `american-writing-style`). If they pick another language or variant, you'll need to create a custom writing style skill for it later -- note what they want.
 6. **Communication style** -- Do you prefer concise bullet points or detailed explanations? Formal or casual? Should the team ask before acting or just get on with it?
 7. **Timezone** -- So we know when you're likely around.
 8. **Anything else** -- Any preferences, pet peeves, or things we should know? ("Don't use emojis", "I hate when AI says 'Great question!'", etc.)
@@ -53,9 +53,9 @@ If they chose a language/variant that isn't British or American English, create 
 
 Tell them you're all set and give a brief summary of what you noted down.
 
-Then ask the user if it's OK to save your settings and restart. Something like: "Ready to save everything and restart? It'll only take a moment." Wait for them to confirm before proceeding.
+Then ask the user if it's OK to save your settings and restart. Something like: "Ready to save everything and restart? It'll only take a moment." **STOP HERE and wait for their reply.** Do NOT proceed until they explicitly confirm. This is mandatory -- never skip the confirmation step.
 
-**After** they confirm, say "Give me a moment to get everything set up for you." and do these final steps **in this exact order**:
+**After** they confirm (and ONLY after they confirm), say "Give me a moment to get everything set up for you." and do these final steps **in this exact order**:
 
 1. Write the workspace state file to mark onboarding complete. Read `~/.openclaw/workspaces/main/.openclaw/workspace-state.json`, add `"onboardingCompletedAt"` set to the current ISO timestamp, and write it back.
 2. Delete this file (BOOTSTRAP.md). Wait for the delete to complete.

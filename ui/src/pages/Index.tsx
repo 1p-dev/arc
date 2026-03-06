@@ -640,10 +640,13 @@ export default function Dashboard() {
     await renameSession(gw, key, label);
   }, [gw]);
 
-  // Mark onboarded once the user sends their first message
+  // Mark onboarded once the user sends their first message; rename the chat early
   useEffect(() => {
-    if (!onboarded && activeSession) markOnboarded();
-  }, [onboarded, activeSession, markOnboarded]);
+    if (!onboarded && activeSession) {
+      markOnboarded();
+      renameSession(gw, activeSession.key, "Introduction");
+    }
+  }, [onboarded, activeSession, markOnboarded, gw]);
 
   // Always start with a blank chat unless arriving via ?session= deep link
   useEffect(() => {

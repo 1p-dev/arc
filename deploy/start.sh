@@ -22,13 +22,24 @@ mkdir -p /data/state/agents/main/agent
 
 # Seed custom workspace templates before the gateway creates defaults.
 # writeFileIfMissing in OpenClaw means our files take precedence if placed first.
+# Skip BOOTSTRAP.md if onboarding is already complete (prevents re-seeding after restart).
 WORKSPACE_DIR="${HOME}/.openclaw/workspaces/main"
+STATE_FILE="${WORKSPACE_DIR}/.openclaw/workspace-state.json"
 mkdir -p "$WORKSPACE_DIR"
+ONBOARDING_DONE=""
+if [ -f "$STATE_FILE" ] && grep -q '"onboardingCompletedAt"' "$STATE_FILE" 2>/dev/null; then
+  ONBOARDING_DONE=1
+fi
 for tmpl in /app/deploy/templates/*.md; do
   [ -f "$tmpl" ] || continue
-  target="${WORKSPACE_DIR}/$(basename "$tmpl")"
+  tmpl_name="$(basename "$tmpl")"
+  target="${WORKSPACE_DIR}/${tmpl_name}"
+  if [ "$ONBOARDING_DONE" = "1" ] && [ "$tmpl_name" = "BOOTSTRAP.md" ]; then
+    echo "Skipping BOOTSTRAP.md (onboarding complete)"
+    continue
+  fi
   if [ ! -f "$target" ]; then
-    echo "Seeding workspace template: $(basename "$tmpl")"
+    echo "Seeding workspace template: ${tmpl_name}"
     cp "$tmpl" "$target"
   fi
 done
