@@ -68,9 +68,9 @@ COPY --from=sidecar-builder --chown=node:node /build/publish /app/sidecar
 # Copy plugin (directory name must match manifest id)
 COPY --chown=node:node plugin /app/team-orchestration
 
-# Copy start script
-COPY --chown=node:node start.sh /app/start.sh
-RUN chmod +x /app/start.sh
+# Copy deploy files (start script + seed config)
+COPY --chown=node:node deploy /app/deploy
+RUN chmod +x /app/deploy/start.sh
 
 # Apply plugin patches to gateway dist
 RUN cd /app && \
@@ -98,4 +98,4 @@ EXPOSE 8080 18789 18790
 
 # Override base image entrypoint and start both services
 ENTRYPOINT []
-CMD ["sh", "/app/start.sh"]
+CMD ["sh", "/app/deploy/start.sh"]

@@ -2361,6 +2361,23 @@ const teamOrchestration = {
       respond(true, { alerts });
     });
 
+    // --- Onboarding status ---
+
+    api.registerGatewayMethod("onboarding.status", async ({ respond }: any) => {
+      try {
+        const wsDir = nodePath.join(os.homedir(), ".openclaw", "workspaces", "main");
+        const bootstrapPath = nodePath.join(wsDir, "BOOTSTRAP.md");
+        try {
+          await fs.access(bootstrapPath);
+          respond(true, { onboarded: false });
+        } catch {
+          respond(true, { onboarded: true });
+        }
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to check onboarding status" });
+      }
+    });
+
     // --- Pinned sessions ---
 
     api.registerGatewayMethod("sessions.pin.list", async ({ respond }: any) => {
