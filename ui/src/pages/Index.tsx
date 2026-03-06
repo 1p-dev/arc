@@ -18,17 +18,22 @@ const ONBOARDED_KEY = "aa:onboarded";
 
 function useOnboarded() {
   const gw = useContext(GatewayContext);
-  const [onboarded, setOnboarded] = useState(() => localStorage.getItem(ONBOARDED_KEY) === "1");
+  const [onboarded, setOnboarded] = useState<boolean | null>(null);
 
   useEffect(() => {
-    if (onboarded) return;
     gw.request("onboarding.status", {}).then((res) => {
-      if (res.ok && (res.payload as any)?.onboarded) {
+      const serverOnboarded = !!(res.ok && (res.payload as any)?.onboarded);
+      setOnboarded(serverOnboarded);
+      if (serverOnboarded) {
         localStorage.setItem(ONBOARDED_KEY, "1");
-        setOnboarded(true);
+      } else {
+        localStorage.removeItem(ONBOARDED_KEY);
       }
-    }).catch(() => {});
-  }, [gw, onboarded]);
+    }).catch(() => {
+      // Fallback to localStorage if RPC fails
+      setOnboarded(localStorage.getItem(ONBOARDED_KEY) === "1");
+    });
+  }, [gw]);
 
   const markOnboarded = useCallback(() => {
     localStorage.setItem(ONBOARDED_KEY, "1");

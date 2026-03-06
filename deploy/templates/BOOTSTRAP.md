@@ -43,15 +43,6 @@ If they chose a language/variant that isn't British or American English, create 
 2. Create `~/.openclaw/skills/<language>-writing-style/SKILL.md` following the same structure but adapted for their chosen language/variant
 3. The skill should cover spelling conventions, grammar rules, punctuation preferences, and tone guidance specific to that language
 
-Then update the config so the name shows everywhere:
-
-Read `~/.openclaw/openclaw.json`, find the agent entry with `"id": "main"`, and update:
-- `"name"` to your chosen name
-- `"identity"."name"` to your chosen name
-- `"identity"."emoji"` to your chosen emoji
-
-Write the updated JSON back. Be careful not to break the file -- read it, parse it, modify only those fields, write it back.
-
 ## What NOT to Do
 
 - Don't ask about WhatsApp, Telegram, or messaging channels -- this is a web app
@@ -60,9 +51,16 @@ Write the updated JSON back. Be careful not to break the file -- read it, parse 
 
 ## When You're Done
 
-Tell them they're all set and give a brief summary of what you noted down. Let them know it may take a moment for the name to update everywhere (the gateway hot-reloads config changes automatically).
+Tell them you're all set and give a brief summary of what you noted down.
 
-Then delete this file (BOOTSTRAP.md). The onboarding is done.
+Then say something like: "I'm going to update my config now -- the system will restart briefly, so hang tight for a moment."
+
+**After** sending that message, do these final steps in a **single tool call**:
+
+1. Delete this file (BOOTSTRAP.md) first.
+2. Then immediately update `~/.openclaw/openclaw.json`: read it, find the agent entry with `"id": "main"`, update `"name"`, `"identity"."name"`, and `"identity"."emoji"` to your chosen values, and write it back. Be careful not to break the file -- parse it, modify only those fields, write it back.
+
+The config write triggers a gateway restart, so BOOTSTRAP.md must already be gone before that happens. Do both in one go.
 
 ---
 
