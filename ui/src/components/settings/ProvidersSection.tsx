@@ -34,9 +34,9 @@ type ModelEntry = {
 // ---------------------------------------------------------------------------
 
 const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
-  anthropic: { name: "Anthropic", color: "bg-amber-500/10 text-amber-600" },
-  "openai-codex": { name: "Codex (ChatGPT)", color: "bg-emerald-500/10 text-emerald-600" },
-  openai: { name: "OpenAI", color: "bg-emerald-500/10 text-emerald-600" },
+  anthropic: { name: "Claude Code", color: "bg-amber-500/10 text-amber-600" },
+  "openai-codex": { name: "ChatGPT Subscription", color: "bg-emerald-500/10 text-emerald-600" },
+  openai: { name: "OpenAI API", color: "bg-emerald-500/10 text-emerald-600" },
   openrouter: { name: "OpenRouter", color: "bg-violet-500/10 text-violet-600" },
   gemini: { name: "Google Gemini", color: "bg-blue-500/10 text-blue-600" },
   google: { name: "Google", color: "bg-blue-500/10 text-blue-600" },

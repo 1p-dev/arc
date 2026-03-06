@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
 import {
   AssistantRuntimeProvider,
@@ -17,6 +17,7 @@ import {
   uploadChatImage,
   saveChatImageRefs,
 } from "@/lib/chat-image-store";
+import { useChatModelSendRef } from "@/contexts/ChatModelContext";
 
 const imageAdapter = new ImageAttachmentAdapter();
 
@@ -43,6 +44,8 @@ interface TransformUserMessageInput {
 
 interface TransformUserMessageOutput {
   text: string;
+  /** Text shown in the chat bubble. Defaults to `text` when omitted. */
+  displayText?: string;
   extraSystemPrompt?: string;
 }
 
@@ -111,6 +114,15 @@ export function AgentRuntimeProvider({
     onToolComplete,
     onRunComplete,
   });
+
+  // Wire model selector send function so it can send /model commands directly
+  const chatModelSendRef = useChatModelSendRef();
+  useEffect(() => {
+    chatModelSendRef.current = (text: string, displayText?: string) => {
+      void sendMessage(text, undefined, undefined, displayText);
+    };
+    return () => { chatModelSendRef.current = null; };
+  }, [sendMessage, chatModelSendRef]);
 
   // Convert raw messages to ThreadMessageLike for assistant-ui
   const threadMessages = useMemo(
@@ -189,11 +201,13 @@ export function AgentRuntimeProvider({
         });
         const text =
           typeof transformed === "string" ? transformed : transformed.text;
+        const displayText =
+          typeof transformed === "string" ? undefined : transformed.displayText;
         const extraSystemPrompt =
           typeof transformed === "string"
             ? undefined
             : transformed.extraSystemPrompt?.trim() || undefined;
-        await sendMessage(text, extraSystemPrompt, attachments.length > 0 ? attachments : undefined);
+        await sendMessage(text, extraSystemPrompt, attachments.length > 0 ? attachments : undefined, displayText);
       } else {
         await sendMessage(rawText, undefined, attachments.length > 0 ? attachments : undefined);
       }

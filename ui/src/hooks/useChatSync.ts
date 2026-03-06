@@ -99,7 +99,7 @@ export interface RpcAttachment {
 export interface UseChatSyncResult {
   messages: RawChatMessage[];
   isRunning: boolean;
-  sendMessage: (text: string, extraSystemPrompt?: string, attachments?: RpcAttachment[]) => Promise<void>;
+  sendMessage: (text: string, extraSystemPrompt?: string, attachments?: RpcAttachment[], displayText?: string) => Promise<void>;
   cancelRun: () => Promise<void>;
 }
 
@@ -709,7 +709,7 @@ export function useChatSync(
     return unsub;
   }, [sessionKey, gateway, doFetch, startAnimation, emitStreamingMsg, resetStreamState]);
 
-  const sendMessage = useCallback(async (text: string, extraSystemPrompt?: string, attachments?: RpcAttachment[]) => {
+  const sendMessage = useCallback(async (text: string, extraSystemPrompt?: string, attachments?: RpcAttachment[], displayText?: string) => {
     const key = sessionKeyRef.current;
     if (!key || (!text.trim() && !attachments?.length)) return;
 
@@ -718,10 +718,13 @@ export function useChatSync(
 
     // Add user message optimistically -- include image parts so they
     // appear in the chat bubble immediately (before server history poll).
+    // Use displayText (if provided) to hide directives like `/model ...`
+    // that are prepended for the gateway but shouldn't appear in the bubble.
+    const shownText = displayText ?? text;
     const userContent: string | ChatContentBlock[] = (() => {
-      if (!attachments?.length) return text;
+      if (!attachments?.length) return shownText;
       const blocks: ChatContentBlock[] = [];
-      if (text.trim()) blocks.push({ type: "text", text });
+      if (shownText.trim()) blocks.push({ type: "text", text: shownText });
       for (const att of attachments) {
         if (att.mimeType.startsWith("image/")) {
           blocks.push({

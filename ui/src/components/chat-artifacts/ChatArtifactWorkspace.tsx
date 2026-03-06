@@ -29,6 +29,7 @@ import {
 } from "./store";
 import type { ArtifactRecord, ArtifactUpsertInput } from "./types";
 import { RightPanel, RightPanelProvider, useRightPanel } from "@/components/right-panel";
+import { ChatModelProvider } from "@/contexts/ChatModelContext";
 
 const WORKSPACE_TRIGGER_TOOLS = new Set([
   "workspace_write_file",
@@ -240,6 +241,7 @@ function ChatArtifactWorkspaceView({
   const [mobileTab, setMobileTab] = useState<"chat" | "canvas">("chat");
   const rightPanelRef = useRef<ImperativePanelHandle | null>(null);
   const handleRunComplete = useAutoTitle();
+
 
   const parseCacheRef = useRef(new Map<string, string>());
   const [artifactStreaming, setArtifactStreaming] = useState(false);
@@ -583,6 +585,7 @@ export default function ChatArtifactWorkspace({
   const hasWorkspace = Boolean(jobId && workspaces && workspaces.length > 0) || Boolean(workspaceTarget);
 
   return (
+    <ChatModelProvider>
     <RightPanelProvider
       artifactCount={orderedArtifacts.length}
       hasWorkspace={hasWorkspace}
@@ -606,5 +609,6 @@ export default function ChatArtifactWorkspace({
         setWorkspaceTarget={setWorkspaceTarget}
       />
     </RightPanelProvider>
+    </ChatModelProvider>
   );
 }

@@ -64,8 +64,8 @@ const PROVIDERS: ProviderDef[] = [
   },
   {
     id: "codex",
-    name: "Codex",
-    description: "ChatGPT subscription (Plus/Pro)",
+    name: "ChatGPT Subscription",
+    description: "ChatGPT Plus/Pro via OpenAI",
     color: "bg-emerald-500/10 text-emerald-600",
     auth: "browser-oauth",
     oauthProvider: "openai-codex",
@@ -144,6 +144,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess }: Props) {
   const [oauthSessionId, setOauthSessionId] = useState<string | null>(null);
   const [oauthFlowType, setOauthFlowType] = useState<"redirect" | "code">("redirect");
   const [callbackUrl, setCallbackUrl] = useState("");
+  const [showRedirectWarning, setShowRedirectWarning] = useState(false);
 
   const isOther = selected?.id === "__other";
   const envVarName = isOther ? customEnvVar.trim() : selected?.envVar ?? "";
@@ -261,7 +262,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess }: Props) {
     }
   }, [gw, selected, tokenValue, canSaveToken]);
 
-  // Start browser OAuth flow (Codex).
+  // Start browser OAuth flow (ChatGPT / Anthropic).
   const startOAuthFlow = useCallback(async (provider: ProviderDef) => {
     setPhase("saving");
     setErrorMsg(null);
@@ -440,7 +441,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess }: Props) {
             </div>
           )}
 
-          {/* Phase: browser OAuth flow (Codex / Anthropic) */}
+          {/* Phase: browser OAuth flow (ChatGPT / Anthropic) */}
           {phase === "oauth-flow" && selected && oauthAuthUrl && (
             <div className="space-y-4">
               {selected.oauthInstructions && (
@@ -451,15 +452,59 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess }: Props) {
                 </ol>
               )}
 
-              <a
-                href={oauthAuthUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center justify-center gap-2 w-full h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 transition-opacity"
-              >
-                {selected.oauthProvider === "anthropic" ? "Sign in with Anthropic" : "Sign in with OpenAI"}
-                <ExternalLink className="w-4 h-4" />
-              </a>
+              {oauthFlowType === "redirect" ? (
+                <button
+                  onClick={() => setShowRedirectWarning(true)}
+                  className="flex items-center justify-center gap-2 w-full h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 transition-opacity"
+                >
+                  {selected.oauthProvider === "anthropic" ? "Sign in with Anthropic" : "Sign in with OpenAI"}
+                  <ExternalLink className="w-4 h-4" />
+                </button>
+              ) : (
+                <a
+                  href={oauthAuthUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-center gap-2 w-full h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 transition-opacity"
+                >
+                  {selected.oauthProvider === "anthropic" ? "Sign in with Anthropic" : "Sign in with OpenAI"}
+                  <ExternalLink className="w-4 h-4" />
+                </a>
+              )}
+
+              {/* Redirect warning modal */}
+              {showRedirectWarning && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+                  <div className="bg-card border border-border rounded-xl p-6 max-w-sm mx-4 space-y-4 shadow-lg">
+                    <h3 className="text-sm font-semibold text-foreground">Before you continue</h3>
+                    <p className="text-sm text-muted-foreground">
+                      After signing in, you will be redirected to a page that fails to load.
+                      This is <strong>expected.</strong> <br/><br/>Copy the full URL from your browser's address bar and
+                      bring it back here to paste below.
+                    </p>
+                    <div className="flex gap-3">
+                      <button
+                        onClick={() => {
+                          setShowRedirectWarning(false);
+                          window.open(oauthAuthUrl!, "_blank", "noopener,noreferrer");
+                        }}
+                        className="flex-1 h-10 rounded-lg text-sm font-medium border border-border text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+                      >
+                        I read that
+                      </button>
+                      <button
+                        onClick={() => {
+                          setShowRedirectWarning(false);
+                          handleBack();
+                        }}
+                        className="flex-1 h-10 rounded-lg bg-primary text-primary-foreground text-sm font-semibold hover:opacity-90 transition-opacity"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="space-y-2">
                 <label className="text-sm font-medium text-foreground">
@@ -502,7 +547,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess }: Props) {
             </div>
           )}
 
-          {/* Phase: CLI instructions (Codex OAuth -- requires interactive CLI) */}
+          {/* Phase: CLI instructions (OAuth -- requires interactive CLI) */}
           {phase === "cli-instructions" && selected && (
             <div className="space-y-4">
               <p className="text-sm text-muted-foreground">

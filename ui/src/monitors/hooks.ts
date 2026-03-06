@@ -152,6 +152,111 @@ export function useModelList(): { models: ModelChoice[]; loading: boolean; error
 }
 
 // ---------------------------------------------------------------------------
+// Connected models (joins onboard.status + models.list)
+// ---------------------------------------------------------------------------
+
+export interface ProviderMeta {
+  provider: string;
+  source: "profile" | "env";
+  type?: string;
+  preview?: string;
+}
+
+export interface ConnectedModelsResult {
+  models: ModelChoice[];
+  providers: ProviderMeta[];
+  loading: boolean;
+  error: string | null;
+}
+
+/** Known provider aliases -- models may be tagged with a variant name. */
+const PROVIDER_ALIASES: Record<string, string[]> = {
+  google: ["gemini", "google-vertex"],
+  gemini: ["google", "google-vertex"],
+  "google-vertex": ["google", "gemini"],
+  openai: ["openai-codex"],
+  "openai-codex": ["openai"],
+};
+
+/**
+ * Fetches both `onboard.status` and `models.list`, then returns only
+ * models whose provider matches a connected credential.
+ */
+export function useConnectedModels(): ConnectedModelsResult {
+  const gw = useContext(GatewayContext);
+  const [models, setModels] = useState<ModelChoice[]>([]);
+  const [providers, setProviders] = useState<ProviderMeta[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const fetchRef = useRef(0);
+
+  const doFetch = useCallback(() => {
+    if (gw.status !== "connected") {
+      setModels([]);
+      setProviders([]);
+      setLoading(false);
+      return;
+    }
+
+    const id = ++fetchRef.current;
+    setLoading(true);
+    setError(null);
+
+    Promise.all([
+      gw.request("models.list", {}),
+      gw.request("onboard.status", {}),
+    ]).then(
+      ([modelsRes, statusRes]) => {
+        if (id !== fetchRef.current) return;
+
+        if (!modelsRes.ok || !modelsRes.payload) {
+          setError(modelsRes.error?.message ?? "models.list failed");
+          setLoading(false);
+          return;
+        }
+        if (!statusRes.ok || !statusRes.payload) {
+          setError(statusRes.error?.message ?? "onboard.status failed");
+          setLoading(false);
+          return;
+        }
+
+        const allModels = (modelsRes.payload as ModelsListPayload).models ?? [];
+        const providerInfos = (statusRes.payload as { providers?: ProviderMeta[] }).providers ?? [];
+        setProviders(providerInfos);
+
+        // Build set of connected provider names (with aliases expanded)
+        const connectedSet = new Set<string>();
+        for (const p of providerInfos) {
+          connectedSet.add(p.provider);
+          const aliases = PROVIDER_ALIASES[p.provider];
+          if (aliases) for (const a of aliases) connectedSet.add(a);
+        }
+
+        // Filter models to connected providers only
+        const filtered = allModels.filter((m) => connectedSet.has(m.provider));
+        setModels(filtered);
+        setLoading(false);
+      },
+      (err) => {
+        if (id !== fetchRef.current) return;
+        setError(err instanceof Error ? err.message : String(err));
+        setLoading(false);
+      },
+    );
+  }, [gw]);
+
+  useEffect(() => {
+    doFetch();
+    const unsub = gw.onStatus((status) => {
+      if (status === "connected") doFetch();
+    });
+    return unsub;
+  }, [gw, doFetch]);
+
+  return { models, providers, loading, error };
+}
+
+// ---------------------------------------------------------------------------
 // Agent sessions (on-demand fetch via gateway)
 // ---------------------------------------------------------------------------
 

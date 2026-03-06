@@ -18,6 +18,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { ModelSelectorButton } from "@/components/chat/ModelSelectorButton";
+import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
 import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -700,6 +702,7 @@ const Composer = ({ extra, placeholder, compact, onNewChat }: { extra?: ReactNod
             }}
           />
         </div>
+        <SlashCommandPalette />
         <ComposerPrimitive.Input
           placeholder={placeholder ?? "Send a message..."}
           className="resize-none bg-transparent px-4 pt-3 pb-2 text-base text-foreground placeholder:text-muted-foreground outline-none rounded-t-2xl"
@@ -710,6 +713,7 @@ const Composer = ({ extra, placeholder, compact, onNewChat }: { extra?: ReactNod
         <div className="flex items-center justify-between px-3 pb-2.5">
           <div className="flex items-center gap-1">
             {extra}
+            <ModelSelectorButton />
             <ComposerPrimitive.AddAttachment className="w-8 h-8 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer">
               <Paperclip className="w-4 h-4" />
             </ComposerPrimitive.AddAttachment>
