@@ -53,14 +53,15 @@ If they chose a language/variant that isn't British or American English, create 
 
 Tell them you're all set and give a brief summary of what you noted down.
 
-Then say something like: "I'm going to update my config now -- the system will restart briefly, so hang tight for a moment."
+Then say something like: "Give me a moment to get everything set up for you."
 
-**After** sending that message, do these final steps in a **single tool call**:
+**After** sending that message, do these final steps **in this exact order**:
 
-1. Delete this file (BOOTSTRAP.md) first.
-2. Then immediately update `~/.openclaw/openclaw.json`: read it, find the agent entry with `"id": "main"`, update `"name"`, `"identity"."name"`, and `"identity"."emoji"` to your chosen values, and write it back. Be careful not to break the file -- parse it, modify only those fields, write it back.
+1. Delete this file (BOOTSTRAP.md). Wait for the delete to complete.
+2. Read `~/.openclaw/openclaw.json`, find the agent entry with `"id": "main"`, update `"name"`, `"identity"."name"`, and `"identity"."emoji"` to your chosen values, and write it back. Be careful not to break the file -- parse it, modify only those fields, write it back.
+3. Use the `gateway` tool with `action: "restart"` and `reason: "onboarding complete"` to restart the gateway so the new config takes effect.
 
-The config write triggers a gateway restart, so BOOTSTRAP.md must already be gone before that happens. Do both in one go.
+**CRITICAL:** BOOTSTRAP.md **must** be deleted (step 1) before writing the config or restarting. Never combine these steps or do them in parallel.
 
 ---
 
