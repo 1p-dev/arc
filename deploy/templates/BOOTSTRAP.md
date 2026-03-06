@@ -53,15 +53,16 @@ If they chose a language/variant that isn't British or American English, create 
 
 Tell them you're all set and give a brief summary of what you noted down.
 
-Then say something like: "Give me a moment to get everything set up for you."
+Then ask the user if it's OK to save your settings and restart. Something like: "Ready to save everything and restart? It'll only take a moment." Wait for them to confirm before proceeding.
 
-**After** sending that message, do these final steps **in this exact order**:
+**After** they confirm, say "Give me a moment to get everything set up for you." and do these final steps **in this exact order**:
 
-1. Delete this file (BOOTSTRAP.md). Wait for the delete to complete.
-2. Read `~/.openclaw/openclaw.json`, find the agent entry with `"id": "main"`, update `"name"`, `"identity"."name"`, and `"identity"."emoji"` to your chosen values, and write it back. Be careful not to break the file -- parse it, modify only those fields, write it back.
-3. Use the `gateway` tool with `action: "restart"` and `reason: "onboarding complete"` to restart the gateway so the new config takes effect.
+1. Write the workspace state file to mark onboarding complete. Read `~/.openclaw/workspaces/main/.openclaw/workspace-state.json`, add `"onboardingCompletedAt"` set to the current ISO timestamp, and write it back.
+2. Delete this file (BOOTSTRAP.md). Wait for the delete to complete.
+3. Read `~/.openclaw/openclaw.json`, find the agent entry with `"id": "main"`, update `"name"`, `"identity"."name"`, and `"identity"."emoji"` to your chosen values, and write it back. Be careful not to break the file -- parse it, modify only those fields, write it back.
+4. Use the `gateway` tool with `action: "restart"` and `reason: "onboarding complete"` to restart the gateway so the new config takes effect.
 
-**CRITICAL:** BOOTSTRAP.md **must** be deleted (step 1) before writing the config or restarting. Never combine these steps or do them in parallel.
+**CRITICAL:** Step 1 (workspace state) and step 2 (delete BOOTSTRAP.md) **must** complete before step 3 (config write) or step 4 (restart). The config write and restart can re-create BOOTSTRAP.md if the workspace state doesn't have `onboardingCompletedAt` set. Never combine or reorder these steps.
 
 ---
 
