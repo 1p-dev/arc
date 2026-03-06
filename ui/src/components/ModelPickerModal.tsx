@@ -111,6 +111,205 @@ function modelVersion(m: ModelChoice): number {
   return 0;
 }
 
+// ---------------------------------------------------------------------------
+// Model freshness filter -- hide outdated models per provider
+// ---------------------------------------------------------------------------
+
+/** Rules: [regex matching model id, true = KEEP]. First match wins; no match = keep. */
+const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
+  {
+    provider: /^anthropic$/,
+    rules: [
+      // Opus: keep 4.6+
+      [/claude-opus-4-6/, true],
+      [/claude-opus/, false],
+      // Sonnet: keep 4.5+ but not the old 20250929 snapshot
+      [/claude-sonnet-4-5-20250929/, false],
+      [/claude-sonnet-4-[5-9]/, true],
+      [/claude-sonnet/, false],
+      // Haiku: keep 4.5+ but not the old 20251001 snapshot
+      [/claude-haiku-4-5-20251001/, false],
+      [/claude-haiku-4-[5-9]/, true],
+      [/claude-haiku/, false],
+      // All claude-3.x and older
+      [/claude-3/, false],
+      [/claude-2/, false],
+    ],
+  },
+  {
+    provider: /^openai-codex$/,
+    rules: [
+      [/spark/, false],
+      [/gpt-5\.1|gpt-5-1/, false],
+    ],
+  },
+  {
+    provider: /^openrouter$/,
+    rules: [
+      // -- Anthropic --
+      [/anthropic\/claude-opus-4[.\-]6/, true],
+      [/anthropic\/claude-sonnet-4[.\-]6/, true],
+      [/anthropic\/claude-haiku-4[.\-]5/, true],
+      [/anthropic\/claude/, false],
+
+      // -- OpenAI --
+      [/openai\/gpt-5[.\-]4/, true],
+      [/openai\/gpt-5-nano/, true],
+      [/openai\/gpt-audio/, true],
+      [/openai\/gpt-oss-120b/, true],
+      [/openai\/o3/, true],
+      [/openai\/o4-mini/, true],
+      [/openai\/gpt/, false],
+      [/openai\/o1/, false],
+      [/openai\/o3-mini/, false],
+
+      // -- Google --
+      [/google\/gemini-3[.\-]1/, true],
+      [/google\/gemini-2[.\-]5-flash-image/, true],
+      [/google\/gemini-2[.\-]5-flash-lite/, true],
+      [/google\/gemini-2[.\-]5-flash(?!-)/, true],
+      [/google\/gemini-2[.\-]5-pro(?!-preview)/, true],
+      [/google\/gemma-3n/, true],
+      [/google\/gemini/, false],
+      [/google\/gemma/, false],
+
+      // -- Meta --
+      [/meta-llama\/llama-4/, true],
+      [/meta-llama\/llama-guard-4/, true],
+      [/meta-llama\//, false],
+
+      // -- DeepSeek --
+      [/deepseek\/deepseek-r1-0528/, true],
+      [/deepseek\/deepseek-v3[.\-]2/, true],
+      [/deepseek\//, false],
+
+      // -- Qwen --
+      [/qwen\/qwen3[.\-]5/, true],
+      [/qwen\/qwen3-coder/, true],
+      [/qwen\/qwen3-next/, true],
+      [/qwen\/qwen3-vl-235b/, true],
+      [/qwen\/qwen3-vl-30b/, true],
+      [/qwen\/qwen/, false],
+
+      // -- Mistral --
+      [/mistralai\/mistral-large-2512/, true],
+      [/mistralai\/mistral-medium-3[.\-]1/, true],
+      [/mistralai\/mistral-small-3[.\-]2/, true],
+      [/mistralai\/mistral-small-creative/, true],
+      [/mistralai\/codestral-2508/, true],
+      [/mistralai\/devstral-medium/, true],
+      [/mistralai\/devstral-small/, true],
+      [/mistralai\/ministral-14b/, true],
+      [/mistralai\/pixtral-large/, true],
+      [/mistralai\/voxtral/, true],
+      [/mistralai\//, false],
+
+      // -- x-ai (Grok) --
+      [/x-ai\/grok-4(?!-fast)/, true],
+      [/x-ai\/grok-4[.\-]1-fast/, true],
+      [/x-ai\/grok-code-fast/, true],
+      [/x-ai\//, false],
+
+      // -- Cohere --
+      [/cohere\/command-a/, true],
+      [/cohere\//, false],
+
+      // -- MiniMax --
+      [/minimax\/minimax-m2[.\-]5/, true],
+      [/minimax\//, false],
+
+      // -- z-ai (GLM) --
+      [/z-ai\/glm-5/, true],
+      [/z-ai\/glm-4[.\-]7/, true],
+      [/z-ai\/glm-4[.\-]6v/, true],
+      [/z-ai\//, false],
+
+      // -- MoonshotAI (Kimi) --
+      [/moonshotai\/kimi-k2[.\-]5/, true],
+      [/moonshotai\//, false],
+
+      // -- NousResearch --
+      [/nousresearch\/hermes-4/, true],
+      [/nousresearch\//, false],
+
+      // -- NVIDIA --
+      [/nvidia\/nemotron-3-nano/, true],
+      [/nvidia\//, false],
+
+      // -- Amazon --
+      [/amazon\/nova-2-lite/, true],
+      [/amazon\/nova-premier/, true],
+      [/amazon\/nova-pro/, true],
+      [/amazon\//, false],
+
+      // -- Aion Labs --
+      [/aion-labs\/aion-2[.\-]0/, true],
+      [/aion-labs\//, false],
+
+      // -- AllenAI --
+      [/allenai\/olmo-3[.\-]1/, true],
+      [/allenai\//, false],
+
+      // -- Arcee --
+      [/arcee-ai\/coder-large/, true],
+      [/arcee-ai\/maestro/, true],
+      [/arcee-ai\/virtuoso/, true],
+      [/arcee-ai\//, false],
+
+      // -- Baidu --
+      [/baidu\/ernie-4[.\-]5-300b/, true],
+      [/baidu\/ernie-4[.\-]5-vl-424b/, true],
+      [/baidu\//, false],
+
+      // -- ByteDance --
+      [/bytedance-seed\/seed-2[.\-]0-mini/, true],
+      [/bytedance/, false],
+
+      // -- Inception --
+      [/inception\/mercury-2/, true],
+      [/inception\/mercury-coder/, true],
+      [/inception\/mercury(?!-)/, false],
+
+      // -- Inflection --
+      [/inflection\/inflection-3-productivity/, true],
+      [/inflection\//, false],
+
+      // -- Liquid --
+      [/liquid\//, false],
+
+      // -- Community / RP / niche (bulk remove) --
+      [/alpindale\//, false],
+      [/anthracite-org\//, false],
+      [/cognitivecomputations\//, false],
+      [/gryphe\//, false],
+      [/mancer\//, false],
+      [/neversleep\//, false],
+      [/nex-agi\//, false],
+      [/raifle\//, false],
+      [/sao10k\//, false],
+      [/switchpoint\//, false],
+      [/thedrummer\//, false],
+      [/tngtech\//, false],
+      [/undi95\//, false],
+      [/alfredpros\//, false],
+      [/eleutherai\//, false],
+
+      // -- OpenRouter meta-models --
+      [/openrouter\/bodybuilder/, false],
+    ],
+  },
+];
+
+function isModelFresh(m: ModelChoice): boolean {
+  for (const { provider, rules } of FRESHNESS_RULES) {
+    if (!provider.test(m.provider)) continue;
+    for (const [re, keep] of rules) {
+      if (re.test(m.id)) return keep;
+    }
+  }
+  return true;
+}
+
 function sortModels(models: ModelChoice[]): ModelChoice[] {
   return [...models].sort((a, b) => {
     const tierDiff = modelTier(b) - modelTier(a);
@@ -131,15 +330,19 @@ export function ModelPickerModal({
   connectedProviders,
   currentModel,
   onSelect,
+  onClear,
   onClose,
 }: {
   models: ModelChoice[];
   connectedProviders?: ProviderMeta[];
   currentModel?: string;
   onSelect: (modelId: string) => void;
+  /** Called when the user clicks the already-selected model (toggle off). */
+  onClear?: () => void;
   onClose: () => void;
 }) {
   const [search, setSearch] = useState("");
+  const [providerFilter, setProviderFilter] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   // Build a map from provider name -> meta for quick lookup
@@ -172,9 +375,27 @@ export function ModelPickerModal({
     return () => window.removeEventListener("keydown", handler);
   }, [onClose]);
 
-  // Filtered models
+  // All unique display-name providers (for filter chips and grouping)
+  const allProviders = useMemo(() => {
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const m of models) {
+      if (!isModelFresh(m)) continue;
+      const display = providerDisplayName(m.provider);
+      if (!seen.has(display)) {
+        seen.add(display);
+        result.push(display);
+      }
+    }
+    return result.sort((a, b) => a.localeCompare(b));
+  }, [models]);
+
+  // Filtered models (freshness + provider + search)
   const filtered = useMemo(() => {
-    let list = models;
+    let list = models.filter(isModelFresh);
+    if (providerFilter) {
+      list = list.filter((m) => providerDisplayName(m.provider) === providerFilter);
+    }
     if (search.trim()) {
       const q = search.toLowerCase();
       list = list.filter(
@@ -186,17 +407,17 @@ export function ModelPickerModal({
       );
     }
     return list;
-  }, [models, search]);
+  }, [models, search, providerFilter]);
 
-  // Group filtered models by provider, sorted within each group
+  // Group filtered models by display name, sorted within each group
   const grouped = useMemo(() => {
     const map = new Map<string, ModelChoice[]>();
     for (const m of filtered) {
-      const group = map.get(m.provider) ?? [];
+      const display = providerDisplayName(m.provider);
+      const group = map.get(display) ?? [];
       group.push(m);
-      map.set(m.provider, group);
+      map.set(display, group);
     }
-    // Sort models within each provider group
     for (const [key, group] of map) {
       map.set(key, sortModels(group));
     }
@@ -229,6 +450,37 @@ export function ModelPickerModal({
         </button>
       </div>
 
+      {/* Provider filter chips */}
+      {allProviders.length > 1 && (
+        <div className="shrink-0 border-b border-border bg-card/50 px-4 py-2 flex items-center gap-1.5 overflow-x-auto">
+          <button
+            type="button"
+            onClick={() => setProviderFilter(null)}
+            className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors shrink-0 ${
+              !providerFilter
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:text-foreground hover:bg-muted"
+            }`}
+          >
+            All
+          </button>
+          {allProviders.map((displayName) => (
+            <button
+              key={displayName}
+              type="button"
+              onClick={() => setProviderFilter(providerFilter === displayName ? null : displayName)}
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors shrink-0 ${
+                providerFilter === displayName
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground hover:bg-muted"
+              }`}
+            >
+              {displayName}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Model columns -- one per provider, scroll horizontally */}
       <div className="flex-1 overflow-auto">
         {filtered.length === 0 ? (
@@ -237,13 +489,15 @@ export function ModelPickerModal({
           </div>
         ) : (
           <div className="inline-flex gap-6 px-6 py-6 min-w-full justify-center items-start">
-            {[...grouped.entries()].map(([provider, providerModels]) => {
-              const meta = providerMetaMap.get(provider);
+            {[...grouped.entries()].map(([displayName, providerModels]) => {
+              // Find meta from any raw provider in this group
+              const firstProvider = providerModels[0]?.provider;
+              const meta = providerMetaMap.get(firstProvider);
               return (
-                <div key={provider} className="w-72 shrink-0">
+                <div key={displayName} className="w-72 shrink-0">
                   {/* Provider header */}
                   <div className="flex items-center gap-2 mb-3 px-1">
-                    <div className={`w-6 h-6 rounded-md ${providerColor(provider)} flex items-center justify-center shrink-0`}>
+                    <div className={`w-6 h-6 rounded-md ${providerColor(firstProvider)} flex items-center justify-center shrink-0`}>
                       {meta?.source === "env" ? (
                         <Globe className="w-3.5 h-3.5" />
                       ) : meta?.type === "oauth" ? (
@@ -254,7 +508,7 @@ export function ModelPickerModal({
                     </div>
                     <div className="min-w-0">
                       <h3 className="text-sm font-bold text-foreground leading-tight">
-                        {providerDisplayName(provider)}
+                        {displayName}
                       </h3>
                       <div className="flex items-center gap-1.5">
                         {meta && (
@@ -279,7 +533,7 @@ export function ModelPickerModal({
                         <button
                           key={m.id}
                           type="button"
-                          onClick={() => onSelect(qualifiedId)}
+                          onClick={() => selected && onClear ? onClear() : onSelect(qualifiedId)}
                           className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-left transition-colors ${
                             selected
                               ? "bg-primary/10 border border-primary/20"
