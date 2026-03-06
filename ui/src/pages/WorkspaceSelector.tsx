@@ -34,6 +34,7 @@ import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover
 import PageShell from "@/components/PageShell";
 import ConnectStorageButton from "@/components/ConnectStorageButton";
 import { providerLabel } from "@/components/workspace/WorkspaceActionsMenu";
+import { Skeleton } from "@/components/ui/skeleton";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -401,9 +402,23 @@ export default function WorkspaceSelector() {
       <div className="space-y-5">
         {/* Loading state */}
         {loading && workspaces.length === 0 && (
-          <div className="flex items-center gap-2 text-xs text-muted-foreground py-4">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            Loading...
+          <div className="space-y-2">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="rounded-lg border border-border bg-card p-4" style={{ height: 110.5 }}>
+                <div className="flex items-center gap-2.5">
+                  <Skeleton className="h-4 w-4 rounded" />
+                  <Skeleton className="h-4 flex-1 max-w-[180px]" />
+                  <Skeleton className="h-3 w-14 ml-auto" />
+                </div>
+                <div className="mt-2">
+                  <Skeleton className="h-3 w-2/3 ml-6.5" />
+                </div>
+                <div className="flex items-center gap-1.5 ml-6.5 mt-3">
+                  <Skeleton className="h-5 w-14 rounded" />
+                  <Skeleton className="h-5 w-24 rounded" />
+                </div>
+              </div>
+            ))}
           </div>
         )}
 

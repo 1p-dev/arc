@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ListChecks, RefreshCw, Sparkles } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 import PageShell from "@/components/PageShell";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -374,8 +375,29 @@ export default function Jobs() {
   if (!job) {
     return (
       <PageShell>
-        <div className="flex items-center justify-center py-24 text-sm text-muted-foreground">
-          Loading job...
+        <div className="space-y-5">
+          {/* Tab bar skeleton */}
+          <div className="flex items-center gap-1 border-b border-border pb-px">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <Skeleton key={i} className="h-5 w-16 mx-2 my-2.5" />
+            ))}
+          </div>
+          {/* Task board skeleton */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {Array.from({ length: 3 }).map((_, col) => (
+              <div key={col} className="space-y-3">
+                <Skeleton className="h-4 w-20" />
+                <div className="bg-card rounded-xl border border-border p-3 space-y-3">
+                  {Array.from({ length: col === 0 ? 3 : 2 }).map((_, i) => (
+                    <div key={i} className="space-y-2 p-3 rounded-lg border border-border">
+                      <Skeleton className="h-4 w-3/4" />
+                      <Skeleton className="h-3 w-1/2" />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </PageShell>
     );

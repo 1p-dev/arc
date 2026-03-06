@@ -1,4 +1,5 @@
 import { Search, ChevronDown, Plus, Star, Pencil, Check, X } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useState, useRef, useEffect, useMemo, useCallback, useContext } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
@@ -215,21 +216,32 @@ function RecentChats({ agentId, agentName, onOpenSession }: { agentId: string; a
   const { sessions, loading } = useAgentSessions(agentId);
   const recent = sessions.slice(0, 4);
 
-  if (loading || recent.length === 0) return null;
+  if (!loading && recent.length === 0) return null;
 
   return (
     <div className="w-full mt-3">
       <div className="text-xs font-medium text-muted-foreground mb-2">Recent chats with {agentName}</div>
-      <div className="bg-card rounded-xl border border-border divide-y divide-border">
-        {recent.map((s) => (
-          <SessionRow
-            key={s.key}
-            session={s}
-            onClick={() => onOpenSession(s.key)}
-            compact
-          />
-        ))}
-      </div>
+      {loading ? (
+        <div className="bg-card rounded-xl border border-border divide-y divide-border" style={{ height: 247 }}>
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="px-4 py-3 space-y-1.5">
+              <Skeleton className="h-3.5 w-3/4" />
+              <Skeleton className="h-3 w-full" />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="bg-card rounded-xl border border-border divide-y divide-border">
+          {recent.map((s) => (
+            <SessionRow
+              key={s.key}
+              session={s}
+              onClick={() => onOpenSession(s.key)}
+              compact
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -341,7 +353,14 @@ function AllChatsColumn({
       <div className="flex-1 min-h-0 bg-card rounded-xl border border-border overflow-hidden flex flex-col">
         <div ref={scrollRef} className="flex-1 overflow-y-auto min-h-0">
           {loading ? (
-            <div className="text-xs text-muted-foreground py-4 text-center">Loading...</div>
+            <div>
+              {Array.from({ length: 8 }).map((_, i) => (
+                <div key={i} className="flex items-center gap-2 px-4" style={{ height: 40 }}>
+                  <Skeleton className="h-3.5 flex-1" />
+                  <Skeleton className="h-3 w-12" />
+                </div>
+              ))}
+            </div>
           ) : filtered.length === 0 ? (
             <div className="text-xs text-muted-foreground py-4 text-center">
               {search ? "No matching chats" : "No chats yet"}
@@ -446,15 +465,33 @@ function PinnedChatItem({
 
 function PinnedChatsColumn({
   pins,
+  loading,
   onOpenSession,
   onUnpin,
   onRename,
 }: {
   pins: { sessionKey: string; label: string | null; pinnedAt: string }[];
+  loading: boolean;
   onOpenSession: (key: string) => void;
   onUnpin: (key: string) => void;
   onRename: (key: string, label: string) => void;
 }) {
+  if (loading) {
+    return (
+      <div className="flex flex-col h-full min-h-0">
+        <div className="text-xs font-medium text-muted-foreground mb-2">Pinned</div>
+        <div className="flex-1 min-h-0 bg-card rounded-xl border border-border p-1 space-y-1">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div key={i} className="flex items-center gap-2 px-3 py-2.5">
+              <Skeleton className="h-3.5 flex-1" />
+              <Skeleton className="h-3 w-8" />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   if (pins.length === 0) {
     return (
       <div className="flex flex-col h-full min-h-0">
@@ -631,7 +668,7 @@ export default function Dashboard() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { activeSession, loading: sessionLoading, chatNonce, continueSession, clearSession, resetChat } = useSession();
   const gw = useContext(GatewayContext);
-  const { pins, pin, unpin } = usePinnedSessions();
+  const { pins, loading: pinsLoading, pin, unpin } = usePinnedSessions();
   const { onboarded, markOnboarded } = useOnboarded();
 
   const pinnedKeys = useMemo(() => new Set(pins.map((p) => p.sessionKey)), [pins]);
@@ -707,7 +744,7 @@ export default function Dashboard() {
   if (sessionLoading) {
     return (
       <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
-        Loading session...
+        <Skeleton className="h-12 w-64 rounded-2xl" />
       </div>
     );
   }
@@ -779,6 +816,7 @@ export default function Dashboard() {
                   <div className="flex flex-col min-h-0 h-full">
                     <PinnedChatsColumn
                       pins={pins}
+                      loading={pinsLoading}
                       onOpenSession={(key) => void continueSession(key)}
                       onUnpin={(key) => void unpin(key)}
                       onRename={handleRenameSession}
