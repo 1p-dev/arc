@@ -1,4 +1,5 @@
 import type { SessionRow as SessionRowData } from "@/monitors/hooks";
+import { sanitizeAssistantText } from "@/lib/sanitize-text";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -50,7 +51,7 @@ export interface SessionRowProps {
 
 export function SessionRow({ session: s, onClick, compact }: SessionRowProps) {
   const title = sessionTitle(s);
-  const preview = s.lastMessagePreview;
+  const preview = s.lastMessagePreview ? sanitizeAssistantText(s.lastMessagePreview) || undefined : undefined;
   const age = s.updatedAt ? formatAge(Date.now() - s.updatedAt) : "\u2014";
 
   return (
