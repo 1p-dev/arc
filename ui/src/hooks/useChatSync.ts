@@ -973,8 +973,17 @@ export function useChatSync(
     const runId = activeRunIdRef.current;
     setIsRunning(false);
     activeRunIdRef.current = null;
+    // Clear streaming overlay immediately so old text disappears on stop
+    if (animFrameRef.current) {
+      cancelAnimationFrame(animFrameRef.current);
+      animFrameRef.current = null;
+    }
+    setStreamingMessage(null);
+    resetStreamState();
+    // Fetch authoritative server state (includes any partial text persisted by the abort)
+    void doFetch();
     await gateway.request("chat.abort", runId ? { sessionKey: key, runId } : { sessionKey: key });
-  }, [gateway, setIsRunning]);
+  }, [gateway, setIsRunning, resetStreamState, doFetch]);
 
   return { messages, isRunning, sendMessage, cancelRun };
 }
