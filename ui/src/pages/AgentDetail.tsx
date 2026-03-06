@@ -9,7 +9,7 @@ import remarkGfm from "remark-gfm";
 import { FullscreenMdEditor } from "@/components/FullscreenMdEditor";
 import { AvatarUpload } from "@/components/AvatarUpload";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
-import { useAgentList, useAgentFiles, saveAgentFile, useModelList, updateAgent, useAgentSessions } from "@/monitors/hooks";
+import { useAgentList, useAgentFiles, saveAgentFile, useModelList, useConnectedModels, updateAgent, useAgentSessions } from "@/monitors/hooks";
 import { agentsMonitor } from "@/monitors/instances";
 import { writeLocalModel } from "@/monitors/agents";
 import type { ModelChoice, SessionRow } from "@/monitors/hooks";
@@ -76,6 +76,7 @@ export default function AgentDetail() {
   const agent = agentIndex >= 0 ? agents[agentIndex] : null;
   const { files, loading, error, refetch } = useAgentFiles(agentId);
   const { models } = useModelList();
+  const { models: connectedModels, providers: connectedProviders } = useConnectedModels();
   const sessionsState = useAgentSessions(agentId);
   const api = useJobsApi();
 
@@ -185,8 +186,18 @@ export default function AgentDetail() {
     setOptimisticModel(modelId);
     setModelSaving(true);
     try {
-      await updateAgent(gw, agentId, { model: modelId });
+      // Use config.patch with object form to avoid legacy migration
+      // creating a "models" (plural) catalog entry from a string value
+      const configRes = await gw.request("config.get", {});
+      if (!configRes.ok) throw new Error("Failed to read config");
+      const baseHash = (configRes.payload as { hash?: string }).hash;
+      const patch = { agents: { list: [{ id: agentId, model: { primary: modelId } }] } };
+      const patchParams: Record<string, unknown> = { raw: JSON.stringify(patch) };
+      if (baseHash) patchParams.baseHash = baseHash;
+      const patchRes = await gw.request("config.patch", patchParams);
+      if (!patchRes.ok) throw new Error((patchRes.error as { message?: string })?.message ?? "Patch failed");
       writeLocalModel(agentId, modelId);
+      await agentsMonitor.refresh();
       toast.success(`Model changed to ${modelId}`);
     } catch (err) {
       setOptimisticModel(null);
@@ -196,7 +207,33 @@ export default function AgentDetail() {
     }
   };
 
-  const effectiveModel = optimisticModel ?? agent?.model;
+  const handleModelClear = async () => {
+    if (!agentId) return;
+    setModelPickerOpen(false);
+    setOptimisticModel("");
+    setModelSaving(true);
+    try {
+      // agents.update doesn't support clearing model (requires non-empty string),
+      // so we use config.patch to set model: null on the agent entry directly.
+      const configRes = await gw.request("config.get", {});
+      if (!configRes.ok) throw new Error("Failed to read config");
+      const baseHash = (configRes.payload as { hash?: string }).hash;
+      const patch = { agents: { list: [{ id: agentId, model: null }] } };
+      const patchParams: Record<string, unknown> = { raw: JSON.stringify(patch) };
+      if (baseHash) patchParams.baseHash = baseHash;
+      const patchRes = await gw.request("config.patch", patchParams);
+      if (!patchRes.ok) throw new Error((patchRes.error as { message?: string })?.message ?? "Patch failed");
+      writeLocalModel(agentId, "");
+      toast.success("Model cleared (using default)");
+    } catch (err) {
+      setOptimisticModel(null);
+      toast.error(`Failed to clear model: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setModelSaving(false);
+    }
+  };
+
+  const effectiveModel = (optimisticModel ?? agent?.model) || undefined;
 
   // -- Loading state --------------------------------------------------------
 
@@ -252,12 +289,13 @@ export default function AgentDetail() {
               </div>
             </>
           )}
-          {/* <ModelLabel
+          <ModelLabel
             models={models}
             currentModel={effectiveModel}
             saving={modelSaving}
             onEdit={() => setModelPickerOpen(true)}
-          /> */}
+            onClear={effectiveModel ? handleModelClear : undefined}
+          />
         </div>
       </div>
 
@@ -337,15 +375,16 @@ export default function AgentDetail() {
         />
       )}
 
-      {/* Model picker modal -- disabled
       {modelPickerOpen && (
         <ModelPickerModal
-          models={models}
+          models={connectedModels}
+          connectedProviders={connectedProviders}
           currentModel={effectiveModel}
           onSelect={handleModelChange}
+          onClear={effectiveModel ? handleModelClear : undefined}
           onClose={() => setModelPickerOpen(false)}
         />
-      )} */}
+      )}
 
       {/* Full-viewport editor modal */}
       {editing && (
@@ -823,11 +862,13 @@ function ModelLabel({
   currentModel,
   saving,
   onEdit,
+  onClear,
 }: {
   models: ModelChoice[];
   currentModel?: string;
   saving: boolean;
   onEdit: () => void;
+  onClear?: () => void;
 }) {
   const current = models.find(
     (m) => currentModel === `${m.provider}/${m.id}` || currentModel === m.id,
@@ -853,11 +894,20 @@ function ModelLabel({
       >
         <Pencil className="w-3 h-3" />
       </button>
+      {currentModel && onClear && (
+        <button
+          type="button"
+          onClick={onClear}
+          disabled={saving}
+          className="text-muted-foreground/40 hover:text-destructive transition-colors disabled:opacity-50"
+          title="Clear model (use default)"
+        >
+          <X className="w-3 h-3" />
+        </button>
+      )}
     </div>
   );
 }
-
-// ModelPickerModal is imported from @/components/ModelPickerModal
 
 // ---------------------------------------------------------------------------
 // File content pane (read-only)

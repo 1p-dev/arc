@@ -174,8 +174,6 @@ const PROVIDER_ALIASES: Record<string, string[]> = {
   google: ["gemini", "google-vertex"],
   gemini: ["google", "google-vertex"],
   "google-vertex": ["google", "gemini"],
-  openai: ["openai-codex"],
-  "openai-codex": ["openai"],
 };
 
 /**

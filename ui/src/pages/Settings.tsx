@@ -8,6 +8,7 @@ import { useJobsApi, type SearchIndexerStatus, type SearchIndexerReindexResult }
 import { useAgentList } from "@/monitors/hooks";
 import { ConnectionStatus } from "@/components/setup/ConnectionStatus";
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
+import { ModelsSection } from "@/components/settings/ModelsSection";
 import type { GatewayConfig } from "@/gateway/types";
 
 const settingsTabs = ["Gateway", "Providers", "Appearance", "Search"] as const;
@@ -191,7 +192,10 @@ export default function Settings() {
         ) : null}
 
         {activeTab === "Providers" ? (
-          <ProvidersSection />
+          <>
+            <ProvidersSection />
+            <ModelsSection />
+          </>
         ) : null}
 
         {activeTab === "Appearance" ? (
