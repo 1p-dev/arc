@@ -21,7 +21,7 @@
         "id": "main",
         "default": true,
         "name": "Agency",
-        "workspace": "~/.openclaw/workspaces/main",
+        "workspace": "/home/node/.openclaw/workspaces/main",
         "identity": {
           "name": "Agency",
           "emoji": "🤖"

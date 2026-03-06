@@ -11,6 +11,12 @@ if [ ! -f "$CONFIG_FILE" ]; then
   cp /app/deploy/openclaw.json "$CONFIG_FILE"
 fi
 
+# Fix workspace paths if they still use ~ (not expanded inside containers)
+if grep -q '"~/' "$CONFIG_FILE" 2>/dev/null; then
+  echo "Fixing workspace paths (~ not expanded in container)..."
+  sed -i "s|\"~/|\"${HOME}/|g" "$CONFIG_FILE"
+fi
+
 # Ensure the main agent directory exists so auth setup has somewhere to write
 mkdir -p /data/state/agents/main/agent
 
