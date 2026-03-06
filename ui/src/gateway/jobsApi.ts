@@ -1496,6 +1496,95 @@ export function useUsageData(startDate?: string, endDate?: string): {
   return { data, loading, error, refetch: doFetch };
 }
 
+// ---------------------------------------------------------------------------
+// Provider usage (usage.status -- rate limit windows)
+// ---------------------------------------------------------------------------
+
+export type ProviderUsageWindow = {
+  label: string;
+  usedPercent: number;
+  resetAt?: number;
+};
+
+export type ProviderUsageSnapshot = {
+  provider: string;
+  displayName: string;
+  windows: ProviderUsageWindow[];
+  plan?: string;
+  error?: string;
+};
+
+export type ProviderUsageSummary = {
+  updatedAt: number;
+  providers: ProviderUsageSnapshot[];
+};
+
+// Module-level cache so usage data survives unmount/remount cycles (popover open/close).
+const USAGE_CACHE_TTL_MS = 30_000;
+let usageCache: { data: ProviderUsageSummary; fetchedAt: number } | null = null;
+
+export function useProviderUsage(): {
+  data: ProviderUsageSummary | null;
+  loading: boolean;
+  error: string | null;
+  refetch: () => void;
+} {
+  const gw = useGateway();
+  const { status } = useGatewayStatus();
+  const [data, setData] = useState<ProviderUsageSummary | null>(usageCache?.data ?? null);
+  const [loading, setLoading] = useState(!usageCache);
+  const [error, setError] = useState<string | null>(null);
+  const fetchRef = useRef(0);
+
+  const doFetch = useCallback(
+    (force?: boolean) => {
+      if (status !== "connected") {
+        setData(null);
+        setLoading(false);
+        return;
+      }
+
+      // Serve from cache if fresh enough (unless forced).
+      if (!force && usageCache && Date.now() - usageCache.fetchedAt < USAGE_CACHE_TTL_MS) {
+        setData(usageCache.data);
+        setLoading(false);
+        return;
+      }
+
+      const id = ++fetchRef.current;
+      setLoading(true);
+      setError(null);
+
+      gw.request("usage.status").then(
+        (res) => {
+          if (id !== fetchRef.current) return;
+          if (!res.ok || !res.payload) {
+            setError((res.error as any)?.message ?? "usage.status failed");
+            setLoading(false);
+            return;
+          }
+          const payload = res.payload as ProviderUsageSummary;
+          usageCache = { data: payload, fetchedAt: Date.now() };
+          setData(payload);
+          setLoading(false);
+        },
+        (err) => {
+          if (id !== fetchRef.current) return;
+          setError(err instanceof Error ? err.message : String(err));
+          setLoading(false);
+        },
+      );
+    },
+    [gw, status],
+  );
+
+  useEffect(() => {
+    doFetch();
+  }, [doFetch]);
+
+  return { data, loading, error, refetch: () => doFetch(true) };
+}
+
 function mapPayload(payload: unknown): UsageData {
   const p = payload as any;
   return {

@@ -14,12 +14,14 @@ import {
   type ComponentPropsWithoutRef,
   type HTMLAttributes,
   type ReactNode,
+  useCallback,
   useEffect,
   useRef,
   useState,
 } from "react";
 import { ModelSelectorButton } from "@/components/chat/ModelSelectorButton";
 import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
+import { UsageCommandButton } from "@/components/chat/UsageCommandButton";
 import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -691,46 +693,66 @@ const SendOrCancel = () => {
 };
 
 const Composer = ({ extra, placeholder, compact, onNewChat }: { extra?: ReactNode; placeholder?: string; compact?: boolean; onNewChat?: () => void }) => {
+  const composerRef = useRef<HTMLFormElement>(null);
+
+  const insertCommand = useCallback((cmd: string) => {
+    const textarea = composerRef.current?.querySelector("textarea");
+    if (!textarea) return;
+    const nativeSet = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+    if (nativeSet) {
+      nativeSet.call(textarea, cmd + " ");
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    textarea.focus();
+  }, []);
+
   return (
     <div className={`p-3 pt-0 ${compact ? "w-full" : "w-[795px] mx-auto"}`}>
-      <ComposerPrimitive.Root className="flex flex-col border border-border rounded-2xl bg-card">
-        <div className="flex gap-2 px-3 pt-3 empty:hidden flex-wrap">
-          <ComposerPrimitive.Attachments
-            components={{
-              Image: ComposerAttachmentItem,
-              File: ComposerAttachmentItem,
-            }}
+      <ComposerPrimitive.Root ref={composerRef} className="flex border border-border rounded-2xl bg-card">
+        {/* Main composer area */}
+        <div className="flex flex-col flex-1 min-w-0">
+          <div className="flex gap-2 px-3 pt-3 empty:hidden flex-wrap">
+            <ComposerPrimitive.Attachments
+              components={{
+                Image: ComposerAttachmentItem,
+                File: ComposerAttachmentItem,
+              }}
+            />
+          </div>
+          <SlashCommandPalette />
+          <ComposerPrimitive.Input
+            placeholder={placeholder ?? "Send a message..."}
+            className="resize-none bg-transparent px-4 pt-3 pb-2 text-base text-foreground placeholder:text-muted-foreground outline-none rounded-t-2xl"
+            minRows={1}
+            maxRows={16}
+            autoFocus
           />
+          <div className="flex items-center justify-between px-3 pb-2.5">
+            <div className="flex items-center gap-1">
+              {extra}
+              <ModelSelectorButton />
+              <ComposerPrimitive.AddAttachment className="w-8 h-8 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer">
+                <Paperclip className="w-4 h-4" />
+              </ComposerPrimitive.AddAttachment>
+            </div>
+            <div className="flex items-center gap-2">
+              {onNewChat && (
+                <button
+                  type="button"
+                  onClick={onNewChat}
+                  title="New chat"
+                  className="shrink-0 w-8 h-8 rounded-full border border-border bg-card flex items-center justify-center hover:bg-accent transition-colors text-muted-foreground hover:text-foreground"
+                >
+                  <SquarePen className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </div>
         </div>
-        <SlashCommandPalette />
-        <ComposerPrimitive.Input
-          placeholder={placeholder ?? "Send a message..."}
-          className="resize-none bg-transparent px-4 pt-3 pb-2 text-base text-foreground placeholder:text-muted-foreground outline-none rounded-t-2xl"
-          minRows={1}
-          maxRows={16}
-          autoFocus
-        />
-        <div className="flex items-center justify-between px-3 pb-2.5">
-          <div className="flex items-center gap-1">
-            {extra}
-            <ModelSelectorButton />
-            <ComposerPrimitive.AddAttachment className="w-8 h-8 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer">
-              <Paperclip className="w-4 h-4" />
-            </ComposerPrimitive.AddAttachment>
-          </div>
-          <div className="flex items-center gap-2">
-            {onNewChat && (
-              <button
-                type="button"
-                onClick={onNewChat}
-                title="New chat"
-                className="shrink-0 w-8 h-8 rounded-full border border-border bg-card flex items-center justify-center hover:bg-accent transition-colors text-muted-foreground hover:text-foreground"
-              >
-                <SquarePen className="w-4 h-4" />
-              </button>
-            )}
-            <SendOrCancel />
-          </div>
+        {/* Right button column: slash/usage above send */}
+        <div className="flex flex-col items-center justify-end gap-1 pr-3 pb-2.5 shrink-0">
+          <UsageCommandButton onCommand={insertCommand} />
+          <SendOrCancel />
         </div>
       </ComposerPrimitive.Root>
     </div>
