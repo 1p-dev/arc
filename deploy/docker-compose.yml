@@ -87,6 +87,7 @@ services:
       # Fold semantic indexing
       FOLD_URL: http://fold:3030
       FOLD_TOKEN: ${FOLD_TOKEN:-}
+      FOLD_WORKSPACE_PREFIX: ${FOLD_WORKSPACE_PREFIX:-/data/workspaces}
 
       # Paths (inside container)
       OPENCLAW_STATE_DIR: /data/state

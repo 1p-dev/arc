@@ -5,8 +5,10 @@
  * plus admin operations (stats, reindex, search).
  */
 
+import * as path from "path";
 import { getDb } from "../db.js";
 import { getFoldClient, isFoldConfigured, type FoldProject, type FoldProjectStats, type FoldSearchResult, type FoldReindexResponse, type FoldMemory, type FoldHealthResponse, type FoldLlmProvider, type FoldEmbeddingProvider } from "./fold-client.js";
+import { resolveWorkspaceBase } from "../workspace.js";
 
 // ---------------------------------------------------------------------------
 // Status
@@ -23,6 +25,23 @@ export async function foldHealth(): Promise<FoldHealthResponse> {
   const client = getFoldClient();
   if (!client) throw new Error("fold_not_configured");
   return client.health();
+}
+
+// ---------------------------------------------------------------------------
+// Path translation: agency-agent sees workspaces at e.g. /home/node/.openclaw/workspaces,
+// but Fold's container mounts the same directory at a different path (e.g. /data/workspaces).
+// FOLD_WORKSPACE_PREFIX overrides the base path sent to Fold.
+// ---------------------------------------------------------------------------
+
+function toFoldPath(localPath: string): string {
+  const foldPrefix = process.env.FOLD_WORKSPACE_PREFIX?.trim();
+  if (!foldPrefix) return localPath;
+
+  const base = resolveWorkspaceBase();
+  if (!localPath.startsWith(base)) return localPath;
+
+  const relative = localPath.slice(base.length); // e.g. "/my-workspace"
+  return path.posix.join(foldPrefix, relative);
 }
 
 // ---------------------------------------------------------------------------
@@ -62,7 +81,7 @@ export async function foldAttach(params: {
     name: params.name || wsName,
     description: params.description || `Workspace: ${wsName}`,
     provider: "local",
-    root_path: localPath,
+    root_path: toFoldPath(localPath),
     include: params.include ?? ["**/*"],
     exclude: params.exclude,
   });
