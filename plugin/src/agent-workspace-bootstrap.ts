@@ -114,8 +114,13 @@ async function buildMainAgentFiles(): Promise<Array<[string, string]>> {
 }
 
 // ---------------------------------------------------------------------------
-// Engram memory template (small, stays inline)
+// Engram templates
 // ---------------------------------------------------------------------------
+
+/** Load the shared ENGRAM.md agent prompt from plugin/workspace-templates/shared/. */
+async function loadEngramPrompt(): Promise<string> {
+  return loadWorkspaceTemplate("shared", "ENGRAM.md");
+}
 
 export function buildMemoryMd(domain: string): string {
   return `# Memory (${domain} agent)
@@ -196,6 +201,12 @@ export async function bootstrapAgentWorkspace(params: {
   );
   if (wroteMemory) filesWritten.push("engram/memory.md");
 
+  const wroteEngram = await writeIfMissing(
+    path.join(engramDir, "ENGRAM.md"),
+    await loadEngramPrompt(),
+  );
+  if (wroteEngram) filesWritten.push("engram/ENGRAM.md");
+
   return { workspace, filesWritten };
 }
 
@@ -214,6 +225,24 @@ export async function seedMainAgentWorkspace(workspace: string): Promise<string[
     const wrote = await writeIfMissing(path.join(workspace, filename), content);
     if (wrote) written.push(filename);
   }
+
+  // Engram directory structure for the main agent
+  const engramDir = path.join(workspace, "engram");
+  await ensureDir(path.join(engramDir, "inbox"));
+  await ensureDir(path.join(engramDir, "events"));
+  await ensureDir(path.join(engramDir, "concepts"));
+
+  const wroteMemory = await writeIfMissing(
+    path.join(engramDir, "memory.md"),
+    buildMemoryMd("main"),
+  );
+  if (wroteMemory) written.push("engram/memory.md");
+
+  const wroteEngram = await writeIfMissing(
+    path.join(engramDir, "ENGRAM.md"),
+    await loadEngramPrompt(),
+  );
+  if (wroteEngram) written.push("engram/ENGRAM.md");
 
   return written;
 }

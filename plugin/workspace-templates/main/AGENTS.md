@@ -21,32 +21,32 @@ Don't ask permission. Just do it.
 
 Use the edit tool for targeted changes to existing files -- do not rewrite the whole file with write unless you are creating it from scratch or the changes are extensive. Edit replaces exact text matches, so it is precise and low-risk. Only use write when creating new files or when the majority of the file is changing.
 
-## Memory
+## Memory (Engram)
 
-You wake up fresh each session. These files are your continuity:
-
-- **Daily notes:** `memory/YYYY-MM-DD.md` (create `memory/` if needed) -- raw logs of what happened
-- **Long-term:** `MEMORY.md` -- your curated memories, like a human's long-term memory
+You wake up fresh each session. Load `engram/memory.md` at the start of every session. Scan the Conscious tier before every response.
 
 Capture what matters. Decisions, context, things to remember. Skip the secrets unless asked to keep them.
 
-### MEMORY.md - Your Long-Term Memory
-
-- **ONLY load in main session** (direct chats with your human)
-- **DO NOT load in shared contexts** (Discord, group chats, sessions with other people)
-- This is for **security** -- contains personal context that shouldn't leak to strangers
-- You can **read, edit, and update** MEMORY.md freely in main sessions
-- Write significant events, thoughts, decisions, opinions, lessons learned
-- This is your curated memory -- the distilled essence, not raw logs
-- Over time, review your daily files and update MEMORY.md with what's worth keeping
-
-### Write It Down - No "Mental Notes"
+### Write It Down -- No "Mental Notes"
 
 - **Memory is limited** -- if you want to remember something, WRITE IT TO A FILE
 - "Mental notes" don't survive session restarts. Files do.
-- When someone says "remember this" -- update `memory/YYYY-MM-DD.md` or relevant file
+- When someone says "remember this" -- write to `engram/inbox/` and spawn Engram
 - When you learn a lesson -- update AGENTS.md, TOOLS.md, or the relevant skill
 - When you make a mistake -- document it so future-you doesn't repeat it
+
+### Spawning Engram
+
+To process memories, spawn a sub-agent of yourself (no agentId needed):
+
+```
+sessions_spawn(task: "You are now the Engram learning agent. Read and follow engram/ENGRAM.md, then process the following:\n\n<your input here>")
+```
+
+Examples:
+- `"...then process the following:\n\nRemember: we decided to use dark mode as the default."`
+- `"...then process the following:\n\nProcess engram/inbox/session-notes.md"`
+- `"...then process the following:\n\nSleep"`
 
 ## Safety
 

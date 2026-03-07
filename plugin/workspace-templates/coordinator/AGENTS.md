@@ -19,4 +19,13 @@ Load `engram/memory.md` at the start of every session. Record job outcomes and f
 
 ### Spawning Engram
 
-To spawn Engram: read `.claude/agents/engram.md`, then use the Task tool with `subagent_type: "general-purpose"`. The prompt must start with the full contents of the agent file, followed by `---`, followed by your command.
+To process memories, spawn a sub-agent of yourself (no agentId needed):
+
+```
+sessions_spawn(task: "You are now the Engram learning agent. Read and follow engram/ENGRAM.md, then process the following:\n\n<your input here>")
+```
+
+Examples:
+- `"...then process the following:\n\nRemember: job X failed because agent Y lacked access to the API."`
+- `"...then process the following:\n\nProcess engram/inbox/job-summary.md"`
+- `"...then process the following:\n\nSleep"`
