@@ -84,6 +84,10 @@ services:
       SEARCH_INDEXER_URL: http://search-indexer:4318
       SEARCH_INDEXER_API_KEY: ${SEARCH_INDEXER_API_KEY:-}
 
+      # Fold semantic indexing
+      FOLD_URL: http://fold:3030
+      FOLD_TOKEN: ${FOLD_TOKEN:-}
+
       # Paths (inside container)
       OPENCLAW_STATE_DIR: /data/state
       HOME: /home/node
@@ -151,7 +155,38 @@ services:
     volumes:
       - ../.docker-volumes/mysql:/var/lib/mysql
 
-  # ── Fold vector store ───────────────────────────────
+  # ── Fold semantic indexing ────────────────────────────
+  fold:
+    image: ghcr.io/example/image:latest
+    restart: unless-stopped
+    networks:
+      - agency
+    environment:
+      PORT: "3030"
+      DATABASE_PATH: /data/fold.db
+      QDRANT_URL: http://qdrant:6334
+      ADMIN_BOOTSTRAP_TOKEN: ${FOLD_TOKEN:-}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      # Use OpenClaw gateway passthrough agent as LLM provider
+      LLM_PROVIDER_OPENCLAW_TYPE: openai_compat
+      LLM_PROVIDER_OPENCLAW_BASE_URL: http://agency-agent:18789/v1
+      LLM_PROVIDER_OPENCLAW_MODEL: agent:passthrough
+      LLM_PROVIDER_OPENCLAW_API_KEY: ${OPENCLAW_GATEWAY_TOKEN}
+      LLM_PROVIDER_OPENCLAW_PRIORITY: "1"
+    volumes:
+      - ../.docker-volumes/fold:/data
+      # Fold needs access to workspace files for local-provider indexing
+      - ../.docker-volumes/openclaw/workspaces:/data/workspaces:ro
+    depends_on:
+      - mysql
+      - qdrant
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:3030/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 15s
+      retries: 3
+
   qdrant:
     image: qdrant/qdrant:latest
     restart: unless-stopped

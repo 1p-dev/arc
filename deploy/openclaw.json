@@ -2,6 +2,11 @@
   "gateway": {
     "mode": "local",
     "trustedProxies": ["172.16.0.0/12", "192.168.0.0/16", "10.0.0.0/8"],
+    "http": {
+      "endpoints": {
+        "chatCompletions": { "enabled": true }
+      }
+    },
     "controlUi": {
       "root": "/app/ui-dist",
       "allowedOrigins": ["*"],
@@ -11,6 +16,7 @@
     }
   },
   "plugins": {
+    "allow": ["team-orchestration"],
     "load": {
       "paths": ["/app/team-orchestration"]
     }

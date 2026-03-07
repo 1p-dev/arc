@@ -2,11 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Bot,
+  Brain,
   ChevronLeft,
   ChevronRight,
   Cloud,
+  Database,
   FolderOpen,
   GitBranch,
+  Link2,
   Loader2,
   Plus,
   Star,
@@ -15,6 +18,8 @@ import {
 import { toast } from "sonner";
 import {
   useJobsApi,
+  type FoldProject,
+  type FoldStatus,
   type NamedWorkspace,
   type NamedWorkspaceDetail,
   type WorkspaceRemote,
@@ -169,6 +174,86 @@ function CreateWorkspaceDialog({ open, onOpenChange, onCreated, existingNames }:
 }
 
 // ---------------------------------------------------------------------------
+// Fold overview card
+// ---------------------------------------------------------------------------
+
+function FoldOverviewCard({
+  workspaces,
+  onAttachAll,
+}: {
+  workspaces: NamedWorkspace[];
+  onAttachAll: () => void;
+}) {
+  const api = useJobsApi();
+  const [status, setStatus] = useState<FoldStatus | null>(null);
+  const [projects, setProjects] = useState<FoldProject[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [attaching, setAttaching] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const s = await api.getFoldStatus();
+        if (cancelled) return;
+        setStatus(s);
+        if (s.configured) {
+          const p = await api.getFoldProjects();
+          if (!cancelled) setProjects(p.projects);
+        }
+      } catch {
+        // Fold not available
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [api]);
+
+  if (loading || !status?.configured) return null;
+
+  const totalMemories = projects.reduce((sum, p) => sum + (p.memory_count ?? 0), 0);
+  const attached = workspaces.filter((ws) => ws.foldProjectId).length;
+  const unattached = workspaces.filter((ws) => !ws.foldProjectId).length;
+
+  return (
+    <div className="rounded-lg border border-violet-500/30 bg-violet-500/5 p-3 flex items-center gap-3">
+      <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-violet-500/15 shrink-0">
+        <Brain className="h-4.5 w-4.5 text-violet-500" />
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-medium text-foreground">Fold</span>
+          <span className="text-xs text-muted-foreground">semantic indexing</span>
+        </div>
+        <div className="flex items-center gap-3 mt-0.5 text-xs text-muted-foreground">
+          <span className="inline-flex items-center gap-1">
+            <Database className="h-3 w-3" />
+            {projects.length} project{projects.length !== 1 ? "s" : ""}
+          </span>
+          <span>{totalMemories.toLocaleString()} memories</span>
+          <span className="text-violet-500">{attached} attached</span>
+          {unattached > 0 && (
+            <span className="text-muted-foreground/60">{unattached} unattached</span>
+          )}
+        </div>
+      </div>
+      {unattached > 0 && (
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); setAttaching(true); onAttachAll(); }}
+          disabled={attaching}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md bg-violet-600 text-white hover:bg-violet-700 transition-colors disabled:opacity-50 cursor-pointer shrink-0"
+        >
+          {attaching ? <Loader2 className="h-3 w-3 animate-spin" /> : <Link2 className="h-3 w-3" />}
+          Attach all
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Main page
 // ---------------------------------------------------------------------------
 
@@ -296,6 +381,34 @@ export default function WorkspaceSelector() {
     },
     [navigate],
   );
+
+  const handleAttachAll = useCallback(async () => {
+    const unattached = workspaces.filter((ws) => !ws.foldProjectId);
+    if (unattached.length === 0) return;
+    let attached = 0;
+    for (const ws of unattached) {
+      try {
+        await api.foldAttach({ workspaceId: ws.id });
+        attached++;
+      } catch {
+        // Skip workspaces that fail
+      }
+    }
+    if (attached > 0) {
+      toast.success(`Attached Fold to ${attached} workspace${attached !== 1 ? "s" : ""}.`);
+      void load();
+    }
+  }, [api, workspaces, load]);
+
+  const handleAttachOne = useCallback(async (wsId: string) => {
+    try {
+      await api.foldAttach({ workspaceId: wsId });
+      toast.success("Fold attached.");
+      void load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to attach Fold.");
+    }
+  }, [api, load]);
 
   // ── Render ──
 
@@ -427,6 +540,11 @@ export default function WorkspaceSelector() {
           <p className="text-sm text-muted-foreground py-8 text-center">No workspaces match your filters.</p>
         )}
 
+        {/* Fold overview */}
+        {!loading && workspaces.length > 0 && (
+          <FoldOverviewCard workspaces={workspaces} onAttachAll={() => void handleAttachAll()} />
+        )}
+
         {/* Workspace cards */}
         <div className="space-y-2">
           {pagedWorkspaces.map((ws) => {
@@ -478,6 +596,21 @@ export default function WorkspaceSelector() {
                         <span className="text-orange-500">+{ws.git.dirty}</span>
                       )}
                     </span>
+                  )}
+                  {ws.foldProjectId ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-600 dark:text-violet-400">
+                      <Brain className="h-3 w-3" />
+                      Fold
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); void handleAttachOne(ws.id); }}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.5 rounded bg-muted text-muted-foreground hover:bg-violet-500/15 hover:text-violet-600 dark:hover:text-violet-400 transition-colors cursor-pointer"
+                    >
+                      <Link2 className="h-3 w-3" />
+                      Attach Fold
+                    </button>
                   )}
                 </div>
               </button>

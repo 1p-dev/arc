@@ -17,6 +17,20 @@ if grep -q '"~/' "$CONFIG_FILE" 2>/dev/null; then
   sed -i "s|\"~/|\"${HOME}/|g" "$CONFIG_FILE"
 fi
 
+# Ensure chatCompletions endpoint is enabled (needed for Fold LLM passthrough).
+# Existing configs from earlier versions won't have this setting.
+if ! grep -q '"chatCompletions"' "$CONFIG_FILE" 2>/dev/null; then
+  echo "Enabling chatCompletions endpoint..."
+  node -e "
+    const fs=require('fs');
+    const c=JSON.parse(fs.readFileSync('$CONFIG_FILE'));
+    if(!c.gateway.http)c.gateway.http={};
+    if(!c.gateway.http.endpoints)c.gateway.http.endpoints={};
+    c.gateway.http.endpoints.chatCompletions={enabled:true};
+    fs.writeFileSync('$CONFIG_FILE',JSON.stringify(c,null,2));
+  "
+fi
+
 # Ensure the main agent directory exists so auth setup has somewhere to write
 mkdir -p /data/state/agents/main/agent
 

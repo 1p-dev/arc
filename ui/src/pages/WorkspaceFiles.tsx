@@ -14,6 +14,7 @@ import { useSetPageSubtitle } from "@/contexts/PageSubtitleContext";
 import PageShell from "@/components/PageShell";
 import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/workspace/WorkspaceExplorer";
 import WorkspaceActionsMenu from "@/components/workspace/WorkspaceActionsMenu";
+import FoldPanel from "@/components/workspace/FoldPanel";
 
 export default function WorkspaceFiles() {
   const { workspaceId } = useParams<{ workspaceId: string }>();
@@ -205,6 +206,15 @@ export default function WorkspaceFiles() {
           {git.ahead > 0 && <span>{git.ahead} ahead</span>}
           {git.behind > 0 && <span>{git.behind} behind</span>}
         </div>
+      )}
+      {workspaceId && (
+        <FoldPanel
+          workspaceId={workspaceId}
+          workspaceName={detail.workspace.name}
+          workspaceSlug={detail.workspace.slug}
+          foldProjectId={detail.workspace.foldProjectId}
+          onAttached={() => void loadDetail()}
+        />
       )}
       <WorkspaceExplorer
         ref={explorerRef}

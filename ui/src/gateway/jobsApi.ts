@@ -169,8 +169,79 @@ export type NamedWorkspace = {
   kind?: "workspace" | "agent" | "files";
   /** Git status if the workspace root is a git repository. */
   git?: GitStatus | null;
+  /** Fold project ID if semantic indexing is attached. */
+  foldProjectId?: string;
   createdAt: string;
   updatedAt: string;
+};
+
+// -- Fold types ---
+
+export type FoldStatus = {
+  configured: boolean;
+  url?: string;
+  healthy?: boolean;
+  version?: string;
+};
+
+export type FoldProject = {
+  id: string;
+  slug: string;
+  name: string;
+  description?: string;
+  provider: string;
+  root_path: string;
+  memory_count: number;
+  include: string[];
+  exclude: string[];
+  created_at: string;
+  updated_at: string;
+};
+
+export type FoldProjectStats = {
+  project_id: string;
+  project_slug: string;
+  total_memories: number;
+  memories_by_type: Record<string, number>;
+  memories_by_source: Record<string, number>;
+  total_links: number;
+  total_vectors: number;
+};
+
+export type FoldSearchResult = {
+  id: string;
+  title?: string;
+  content: string;
+  snippet: string;
+  score: number;
+  strength: number;
+  combined_score: number;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  line_start?: number;
+  line_end?: number;
+};
+
+export type FoldMemory = {
+  id: string;
+  project_id: string;
+  type: string;
+  title?: string;
+  content: string;
+  source: "file" | "agent" | "git";
+  author?: string;
+  tags: string[];
+  file_path?: string;
+  created_at: string;
+  updated_at: string;
+  line_start?: number;
+  line_end?: number;
+};
+
+export type FoldReindexResponse = {
+  job_id: string;
+  status: string;
+  message: string;
 };
 
 export type WorkspaceMountPoint = {
@@ -905,6 +976,95 @@ export function useJobsApi() {
       }
       return res.payload as WorkspaceSyncAllResult;
     },
+
+    // -- Fold semantic indexing ---
+
+    getFoldStatus: async () => {
+      const res = await gw.request("fold.status");
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to get Fold status.");
+      }
+      return res.payload as FoldStatus;
+    },
+
+    getFoldProjects: async () => {
+      const res = await gw.request("fold.projects");
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to list Fold projects.");
+      }
+      return res.payload as { projects: FoldProject[]; total: number };
+    },
+
+    foldAttach: async (params: {
+      workspaceId: string;
+      slug?: string;
+      name?: string;
+      description?: string;
+      include?: string[];
+      exclude?: string[];
+    }) => {
+      const res = await gw.request("fold.attach", params);
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to attach Fold.");
+      }
+      return res.payload as FoldProject;
+    },
+
+    foldDetach: async (workspaceId: string) => {
+      const res = await gw.request("fold.detach", { workspaceId });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to detach Fold.");
+      }
+      return res.payload as { detached: true };
+    },
+
+    getFoldProject: async (workspaceId: string) => {
+      const res = await gw.request("fold.project", { workspaceId });
+      if (!res.ok) return null;
+      return res.payload as FoldProject | null;
+    },
+
+    getFoldStats: async (workspaceId: string) => {
+      const res = await gw.request("fold.stats", { workspaceId });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to get Fold stats.");
+      }
+      return res.payload as FoldProjectStats;
+    },
+
+    foldReindex: async (workspaceId: string) => {
+      const res = await gw.request("fold.reindex", { workspaceId });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to trigger reindex.");
+      }
+      return res.payload as FoldReindexResponse;
+    },
+
+    foldSearch: async (workspaceId: string, query: string, limit = 10, min_score = 0.4) => {
+      const res = await gw.request("fold.search", { workspaceId, query, limit, min_score });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to search Fold.");
+      }
+      return res.payload as { query: string; results: FoldSearchResult[] };
+    },
+
+    getFoldMemories: async (workspaceId: string, limit = 20, offset = 0) => {
+      const res = await gw.request("fold.memories", { workspaceId, limit, offset });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to list Fold memories.");
+      }
+      return res.payload as { memories: FoldMemory[]; total: number };
+    },
+
+    // -- Job tasks ---
 
     getTasks: (jobId: string) =>
       gw.request("job.tasks", { jobId }).then((r) => (r.ok ? (r.payload as Task[]) : [])),

@@ -43,6 +43,8 @@ export type Workspace = {
   agentId?: string;
   /** Distinguishes standard workspaces, agent working dirs, and agent config dirs. */
   kind?: "workspace" | "agent" | "files";
+  /** Fold project ID if semantic indexing is attached to this workspace. */
+  foldProjectId?: string;
   createdAt: string;
   updatedAt: string;
 };

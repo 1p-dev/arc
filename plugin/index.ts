@@ -98,6 +98,18 @@ import {
   createWorkspaceSearchTool,
   createWorkspaceShowTool,
 } from "./src/tools/workspace-files.js";
+import {
+  foldStatus,
+  foldHealth,
+  foldAttach,
+  foldDetach,
+  foldGetProject,
+  foldGetStats,
+  foldReindex,
+  foldSearch,
+  foldListMemories,
+  foldListProjects,
+} from "./src/tools/fold-manager.js";
 import { ensureOrchestrationSkills } from "./src/skills-sync.js";
 import { ensureCoreAgents } from "./src/agent-provision.js";
 import { handleOnboardAuthToken, checkOnboardStatus, handleOnboardOAuthStart, handleOnboardOAuthCallback, handleOnboardAuthRemove } from "./src/onboard-auth.js";
@@ -675,22 +687,44 @@ const teamOrchestration = {
     const PASSTHROUGH_AGENT_ID = "passthrough";
     const PASSTHROUGH_TEST_PREFIX = `agent:${PASSTHROUGH_AGENT_ID}:test:`;
 
+    // Resolve a fallback provider/model for the passthrough agent when no
+    // explicit test override is in the session key (e.g. Fold LLM calls).
+    // Checks env vars and also the gateway's configured model defaults.
+    function resolvePassthroughFallback(): { providerOverride: string; modelOverride: string } | undefined {
+      const has = (key: string) => !!(process.env[key]?.trim());
+      if (has("OPENROUTER_API_KEY")) return { providerOverride: "openrouter", modelOverride: "google/gemini-2.0-flash-001" };
+      if (has("ANTHROPIC_API_KEY")) return { providerOverride: "anthropic", modelOverride: "claude-3-5-haiku-20241022" };
+      if (has("OPENAI_API_KEY")) return { providerOverride: "openai", modelOverride: "gpt-4o-mini" };
+      // No API keys -- let the gateway use its default (e.g. OAuth-based provider)
+      return undefined;
+    }
+
     api.on("before_model_resolve", (_event: any, ctx: any) => {
       if (ctx.agentId !== PASSTHROUGH_AGENT_ID) return undefined;
       const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
-      if (!sessionKey.startsWith(PASSTHROUGH_TEST_PREFIX)) return undefined;
 
-      // Session key format: agent:passthrough:test:<provider>/<model>
-      const suffix = sessionKey.slice(PASSTHROUGH_TEST_PREFIX.length);
-      const slashIdx = suffix.indexOf("/");
-      if (slashIdx < 0) return undefined;
+      // Explicit test override via session key convention
+      if (sessionKey.startsWith(PASSTHROUGH_TEST_PREFIX)) {
+        const suffix = sessionKey.slice(PASSTHROUGH_TEST_PREFIX.length);
+        const slashIdx = suffix.indexOf("/");
+        if (slashIdx >= 0) {
+          const providerOverride = suffix.slice(0, slashIdx);
+          const modelOverride = suffix.slice(slashIdx + 1);
+          if (providerOverride && modelOverride) {
+            api.logger.info(`passthrough: model override → ${providerOverride}/${modelOverride}`);
+            return { providerOverride, modelOverride };
+          }
+        }
+      }
 
-      const providerOverride = suffix.slice(0, slashIdx);
-      const modelOverride = suffix.slice(slashIdx + 1);
-      if (!providerOverride || !modelOverride) return undefined;
+      // Fallback: use first available API-key provider (for Fold LLM calls etc.)
+      const fallback = resolvePassthroughFallback();
+      if (fallback) {
+        api.logger.info(`passthrough: fallback → ${fallback.providerOverride}/${fallback.modelOverride}`);
+        return fallback;
+      }
 
-      api.logger.info(`passthrough: model override → ${providerOverride}/${modelOverride}`);
-      return { providerOverride, modelOverride };
+      return undefined;
     });
 
     api.on("before_prompt_build", async (_event: any, ctx: any) => {
@@ -1879,6 +1913,116 @@ const teamOrchestration = {
         respond(false, { error: "remote_mkdir_failed", message: error instanceof Error ? error.message : "Failed to create remote folder." });
       }
     });
+
+    // --- Fold semantic indexing ---
+
+    api.registerGatewayMethod("fold.status", async ({ respond }: any) => {
+      try {
+        const status = foldStatus();
+        if (status.configured) {
+          const health = await foldHealth().catch(() => null);
+          respond(true, { ...status, healthy: !!health, version: health?.version });
+        } else {
+          respond(true, status);
+        }
+      } catch (error) {
+        respond(false, { error: "fold_status_failed", message: (error as Error).message });
+      }
+    });
+
+    api.registerGatewayMethod("fold.projects", async ({ respond }: any) => {
+      try {
+        const result = await foldListProjects();
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "fold_projects_failed", message: (error as Error).message });
+      }
+    });
+
+    api.registerGatewayMethod("fold.attach", async ({ params, respond }: any) => {
+      const { workspaceId, slug, name, description, include, exclude } = params as {
+        workspaceId: string;
+        slug?: string;
+        name?: string;
+        description?: string;
+        include?: string[];
+        exclude?: string[];
+      };
+      try {
+        const project = await foldAttach({ workspaceId, slug, name, description, include, exclude });
+        respond(true, project);
+      } catch (error) {
+        respond(false, { error: "fold_attach_failed", message: (error as Error).message });
+      }
+    });
+
+    api.registerGatewayMethod("fold.detach", async ({ params, respond }: any) => {
+      const { workspaceId } = params as { workspaceId: string };
+      try {
+        const result = await foldDetach(workspaceId);
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "fold_detach_failed", message: (error as Error).message });
+      }
+    });
+
+    api.registerGatewayMethod("fold.project", async ({ params, respond }: any) => {
+      const { workspaceId } = params as { workspaceId: string };
+      try {
+        const project = await foldGetProject(workspaceId);
+        respond(true, project);
+      } catch (error) {
+        respond(false, { error: "fold_project_failed", message: (error as Error).message });
+      }
+    });
+
+    api.registerGatewayMethod("fold.stats", async ({ params, respond }: any) => {
+      const { workspaceId } = params as { workspaceId: string };
+      try {
+        const stats = await foldGetStats(workspaceId);
+        respond(true, stats);
+      } catch (error) {
+        respond(false, { error: "fold_stats_failed", message: (error as Error).message });
+      }
+    });
+
+    api.registerGatewayMethod("fold.reindex", async ({ params, respond }: any) => {
+      const { workspaceId } = params as { workspaceId: string };
+      try {
+        const result = await foldReindex(workspaceId);
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "fold_reindex_failed", message: (error as Error).message });
+      }
+    });
+
+    api.registerGatewayMethod("fold.search", async ({ params, respond }: any) => {
+      const { workspaceId, query, limit, min_score, source } = params as {
+        workspaceId: string;
+        query: string;
+        limit?: number;
+        min_score?: number;
+        source?: "agent" | "file" | "git";
+      };
+      try {
+        const result = await foldSearch(workspaceId, { query, limit, min_score, source });
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "fold_search_failed", message: (error as Error).message });
+      }
+    });
+
+    api.registerGatewayMethod("fold.memories", async ({ params, respond }: any) => {
+      const { workspaceId, limit, offset } = params as { workspaceId: string; limit?: number; offset?: number };
+      try {
+        const result = await foldListMemories(workspaceId, { limit, offset });
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "fold_memories_failed", message: (error as Error).message });
+      }
+    });
+
+    // --- Job tasks & activities ---
 
     api.registerGatewayMethod("job.tasks", async ({ params, respond }: any) => {
       const { jobId } = params as { jobId: string };

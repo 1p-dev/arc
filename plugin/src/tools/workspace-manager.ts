@@ -10,6 +10,24 @@ import {
 import type { SyncDirection, Workspace, WorkspaceMountPoint } from "../types.js";
 import { resolveWorkspaceBase } from "../workspace.js";
 import { workspaceSyncMount, workspaceSyncStatus } from "./workspace-sync.js";
+import { foldAttach, foldDetach } from "./fold-manager.js";
+import { isFoldConfigured } from "./fold-client.js";
+
+/** Fire-and-forget: attach Fold to a workspace if Fold is configured. */
+function autoAttachFold(workspaceId: string): void {
+  if (!isFoldConfigured()) return;
+  foldAttach({ workspaceId }).catch(() => {
+    // Non-critical -- workspace creation should not fail if Fold is down
+  });
+}
+
+/** Fire-and-forget: detach Fold from a workspace if it has a Fold project. */
+function autoDetachFold(workspaceId: string, foldProjectId: string | undefined): void {
+  if (!isFoldConfigured() || !foldProjectId) return;
+  foldDetach(workspaceId).catch(() => {
+    // Non-critical -- workspace deletion should not fail if Fold is down
+  });
+}
 
 function toIsoNow(): string {
   return new Date().toISOString();
@@ -41,6 +59,7 @@ function rowToWorkspace(row: Record<string, unknown>): Workspace {
     isManual: Boolean(row.isManual),
     agentId: (row.agentId as string) || undefined,
     kind: ((row.kind as string) || "workspace") as Workspace["kind"],
+    foldProjectId: (row.foldProjectId as string) || undefined,
     createdAt: row.createdAt as string,
     updatedAt: row.updatedAt as string,
   };
@@ -83,6 +102,8 @@ export async function ensureDefaultWorkspace(): Promise<Workspace> {
     `INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, isManual, createdAt, updatedAt)
      VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?)`,
   ).run(id, slug, "Default", "Default workspace for all jobs", localPath, now, now);
+
+  autoAttachFold(id);
 
   return { id, slug, name: "Default", description: "Default workspace for all jobs", localPath, isDefault: true, isManual: false, createdAt: now, updatedAt: now };
 }
@@ -319,6 +340,8 @@ export async function workspaceCreate(params: {
   emitWorkspaceUpdated(id);
   emitWorkspaceFilesUpdated(id);
 
+  autoAttachFold(id);
+
   return { id, slug, name, description: params.description?.trim() || undefined, localPath, isDefault, isManual, createdAt: now, updatedAt: now };
 }
 
@@ -386,6 +409,8 @@ export async function workspaceDelete(id: string): Promise<{ deleted: true; id: 
   const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as Record<string, unknown> | undefined;
   if (!row) throw new Error("workspace_not_found");
   if (row.isDefault) throw new Error("cannot_delete_default_workspace");
+
+  autoDetachFold(id, row.foldProjectId as string | undefined);
 
   db.prepare("DELETE FROM workspace_mount_points WHERE workspaceId = ?").run(id);
   db.prepare("DELETE FROM workspaces WHERE id = ?").run(id);

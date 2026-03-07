@@ -1,0 +1,338 @@
+/**
+ * HTTP client for the self-hosted Fold semantic search API.
+ *
+ * Fold provides codebase indexing, semantic search, and memory management.
+ * This client wraps the REST API exposed by a Fold instance.
+ */
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+export type FoldProject = {
+  id: string;
+  slug: string;
+  name: string;
+  description?: string;
+  provider: "local" | "github" | "gitlab";
+  root_path: string;
+  memory_count: number;
+  include: string[];
+  exclude: string[];
+  created_at: string;
+  updated_at: string;
+};
+
+export type FoldProjectStats = {
+  project_id: string;
+  project_slug: string;
+  total_memories: number;
+  memories_by_type: Record<string, number>;
+  memories_by_source: Record<string, number>;
+  total_links: number;
+  total_vectors: number;
+};
+
+export type FoldMemory = {
+  id: string;
+  project_id: string;
+  type: string;
+  title?: string;
+  content: string;
+  source: "file" | "agent" | "git";
+  author?: string;
+  tags: string[];
+  file_path?: string;
+  metadata?: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+  line_start?: number;
+  line_end?: number;
+};
+
+export type FoldSearchResult = {
+  id: string;
+  title?: string;
+  content: string;
+  snippet: string;
+  score: number;
+  strength: number;
+  combined_score: number;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  line_start?: number;
+  line_end?: number;
+};
+
+export type FoldReindexResponse = {
+  job_id: string;
+  status: string;
+  message: string;
+};
+
+export type FoldHealthResponse = {
+  status: string;
+  version: string;
+  timestamp: string;
+};
+
+export type FoldLlmProvider = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  priority: number;
+  auth_type: string;
+  has_api_key: boolean;
+  has_oauth_token: boolean;
+  config: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+};
+
+export type FoldEmbeddingProvider = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  priority: number;
+  search_priority: number;
+  auth_type: string;
+  has_api_key: boolean;
+  config: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+};
+
+// ---------------------------------------------------------------------------
+// Client
+// ---------------------------------------------------------------------------
+
+export class FoldClient {
+  private baseUrl: string;
+  private token: string;
+
+  constructor(baseUrl: string, token: string) {
+    this.baseUrl = baseUrl.replace(/\/+$/, "");
+    this.token = token;
+  }
+
+  private async request<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    query?: Record<string, string | number | undefined>,
+  ): Promise<T> {
+    const url = new URL(`${this.baseUrl}${path}`);
+    if (query) {
+      for (const [k, v] of Object.entries(query)) {
+        if (v !== undefined) url.searchParams.set(k, String(v));
+      }
+    }
+
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${this.token}`,
+    };
+    if (body !== undefined) {
+      headers["Content-Type"] = "application/json";
+    }
+
+    const res = await fetch(url.toString(), {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+
+    if (!res.ok) {
+      let detail = "";
+      try {
+        const errBody = (await res.json()) as { error?: { message?: string }; message?: string };
+        detail = errBody?.error?.message || errBody?.message || "";
+      } catch {
+        detail = await res.text().catch(() => "");
+      }
+      throw new Error(`Fold API ${method} ${path} failed (${res.status}): ${detail}`);
+    }
+
+    if (res.status === 204 || res.headers.get("content-length") === "0") {
+      return {} as T;
+    }
+    return (await res.json()) as T;
+  }
+
+  // -- Health ---------------------------------------------------------------
+
+  async health(): Promise<FoldHealthResponse> {
+    return this.request("GET", "/health");
+  }
+
+  // -- Projects -------------------------------------------------------------
+
+  async listProjects(): Promise<{ projects: FoldProject[]; total: number }> {
+    return this.request("GET", "/projects");
+  }
+
+  async getProject(idOrSlug: string): Promise<FoldProject> {
+    return this.request("GET", `/projects/${encodeURIComponent(idOrSlug)}`);
+  }
+
+  async createProject(params: {
+    slug: string;
+    name: string;
+    description?: string;
+    provider?: "local" | "github" | "gitlab";
+    root_path: string;
+    include?: string[];
+    exclude?: string[];
+  }): Promise<FoldProject> {
+    return this.request("POST", "/projects", {
+      slug: params.slug,
+      name: params.name,
+      description: params.description,
+      provider: params.provider ?? "local",
+      root_path: params.root_path,
+      include: params.include ?? ["**/*"],
+      exclude: params.exclude,
+    });
+  }
+
+  async updateProject(
+    idOrSlug: string,
+    params: Partial<Pick<FoldProject, "name" | "description" | "include" | "exclude">>,
+  ): Promise<FoldProject> {
+    return this.request("PATCH", `/projects/${encodeURIComponent(idOrSlug)}`, params);
+  }
+
+  async deleteProject(idOrSlug: string): Promise<void> {
+    await this.request("DELETE", `/projects/${encodeURIComponent(idOrSlug)}`);
+  }
+
+  async getProjectStats(idOrSlug: string): Promise<FoldProjectStats> {
+    return this.request("GET", `/projects/${encodeURIComponent(idOrSlug)}/stats`);
+  }
+
+  async reindexProject(idOrSlug: string): Promise<FoldReindexResponse> {
+    return this.request("POST", `/projects/${encodeURIComponent(idOrSlug)}/reindex`);
+  }
+
+  // -- Memories -------------------------------------------------------------
+
+  async listMemories(
+    projectIdOrSlug: string,
+    params?: { limit?: number; offset?: number },
+  ): Promise<{ memories: FoldMemory[]; total: number }> {
+    return this.request("GET", `/projects/${encodeURIComponent(projectIdOrSlug)}/memories`, undefined, {
+      limit: params?.limit,
+      offset: params?.offset,
+    });
+  }
+
+  async addMemory(
+    projectIdOrSlug: string,
+    params: { content: string; title?: string; tags?: string[] },
+  ): Promise<FoldMemory> {
+    return this.request("POST", `/projects/${encodeURIComponent(projectIdOrSlug)}/memories`, params);
+  }
+
+  async deleteMemory(projectIdOrSlug: string, memoryId: string): Promise<void> {
+    await this.request("DELETE", `/projects/${encodeURIComponent(projectIdOrSlug)}/memories/${encodeURIComponent(memoryId)}`);
+  }
+
+  // -- Search ---------------------------------------------------------------
+
+  async search(
+    projectIdOrSlug: string,
+    params: { query: string; limit?: number; min_score?: number; source?: "agent" | "file" | "git" },
+  ): Promise<{ query: string; results: FoldSearchResult[] }> {
+    return this.request("POST", `/projects/${encodeURIComponent(projectIdOrSlug)}/search`, params);
+  }
+
+  // -- LLM Providers --------------------------------------------------------
+
+  async listLlmProviders(): Promise<FoldLlmProvider[]> {
+    return this.request("GET", "/providers/llm");
+  }
+
+  async createLlmProvider(params: {
+    name: string;
+    enabled?: boolean;
+    priority?: number;
+    auth_type?: string;
+    api_key?: string;
+    config?: Record<string, unknown>;
+  }): Promise<FoldLlmProvider> {
+    return this.request("POST", "/providers/llm", params);
+  }
+
+  async updateLlmProvider(
+    id: string,
+    params: { enabled?: boolean; priority?: number; api_key?: string; config?: Record<string, unknown> },
+  ): Promise<FoldLlmProvider> {
+    return this.request("PUT", `/providers/llm/${encodeURIComponent(id)}`, params);
+  }
+
+  async deleteLlmProvider(id: string): Promise<void> {
+    await this.request("DELETE", `/providers/llm/${encodeURIComponent(id)}`);
+  }
+
+  // -- Embedding Providers --------------------------------------------------
+
+  async listEmbeddingProviders(): Promise<FoldEmbeddingProvider[]> {
+    return this.request("GET", "/providers/embedding");
+  }
+
+  async createEmbeddingProvider(params: {
+    name: string;
+    enabled?: boolean;
+    priority?: number;
+    search_priority?: number;
+    auth_type?: string;
+    api_key?: string;
+    config?: Record<string, unknown>;
+  }): Promise<FoldEmbeddingProvider> {
+    return this.request("POST", "/providers/embedding", params);
+  }
+
+  async updateEmbeddingProvider(
+    id: string,
+    params: { enabled?: boolean; priority?: number; search_priority?: number; api_key?: string; config?: Record<string, unknown> },
+  ): Promise<FoldEmbeddingProvider> {
+    return this.request("PUT", `/providers/embedding/${encodeURIComponent(id)}`, params);
+  }
+
+  async deleteEmbeddingProvider(id: string): Promise<void> {
+    await this.request("DELETE", `/providers/embedding/${encodeURIComponent(id)}`);
+  }
+
+  // -- Files ----------------------------------------------------------------
+
+  async readFile(projectIdOrSlug: string, filePath: string): Promise<string> {
+    const url = new URL(`${this.baseUrl}/projects/${encodeURIComponent(projectIdOrSlug)}/files/${filePath}`);
+    const res = await fetch(url.toString(), {
+      headers: { Authorization: `Bearer ${this.token}` },
+    });
+    if (!res.ok) {
+      throw new Error(`Fold file read failed (${res.status}): ${filePath}`);
+    }
+    return res.text();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Singleton
+// ---------------------------------------------------------------------------
+
+let _client: FoldClient | null = null;
+
+export function getFoldClient(): FoldClient | null {
+  if (_client) return _client;
+
+  const url = process.env.FOLD_URL;
+  const token = process.env.FOLD_TOKEN;
+  if (!url || !token) return null;
+
+  _client = new FoldClient(url, token);
+  return _client;
+}
+
+export function isFoldConfigured(): boolean {
+  return !!(process.env.FOLD_URL && process.env.FOLD_TOKEN);
+}
