@@ -1,4 +1,4 @@
-import { useMemo, useEffect, type ReactNode } from "react";
+import { useMemo, useEffect, useRef, type ReactNode } from "react";
 import {
   Plate,
   PlateContent,
@@ -86,22 +86,30 @@ export function MarkdownEditor({
   placeholder,
 }: MarkdownEditorProps) {
   const editor = useMarkdownEditor(value);
+  const syncingRef = useRef(false);
 
   // Sync external value changes (e.g. switching tabs/files)
   useMemo(() => {
     if (editor) {
       try {
+        syncingRef.current = true;
         const nodes = editor
           .getApi(MarkdownPlugin)
           .markdown.deserialize(value);
         editor.tf.setValue(nodes);
       } catch {
         // ignore deserialize errors on stale editors
+      } finally {
+        // Reset after microtask so any sync onChange from setValue is skipped
+        queueMicrotask(() => { syncingRef.current = false; });
       }
     }
   }, [value]);
 
   const handleChange = () => {
+    // Skip onChange during programmatic setValue to prevent lossy
+    // markdown round-trips from overwriting the store.
+    if (syncingRef.current) return;
     if (onChange && editor) {
       try {
         const md = editor.getApi(MarkdownPlugin).markdown.serialize();
@@ -136,20 +144,26 @@ export function MarkdownEditorRoot({
   children,
 }: MarkdownEditorRootProps) {
   const editor = useMarkdownEditor(value);
+  const syncingRef = useRef(false);
 
   // Sync external value
   useMemo(() => {
     if (editor) {
       try {
+        syncingRef.current = true;
         const nodes = editor
           .getApi(MarkdownPlugin)
           .markdown.deserialize(value);
         editor.tf.setValue(nodes);
       } catch {}
+      finally {
+        queueMicrotask(() => { syncingRef.current = false; });
+      }
     }
   }, [value]);
 
   const handleChange = () => {
+    if (syncingRef.current) return;
     if (onChange && editor) {
       try {
         const md = editor.getApi(MarkdownPlugin).markdown.serialize();
