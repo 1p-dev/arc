@@ -13,7 +13,7 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import * as os from "os";
-import { bootstrapAgentWorkspace, cleanPassthroughWorkspace, updateAgentWorkspaceFiles, type AgentRole } from "./agent-workspace-bootstrap.js";
+import { bootstrapAgentWorkspace, cleanPassthroughWorkspace, seedMainAgentWorkspace, type AgentRole } from "./agent-workspace-bootstrap.js";
 
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
@@ -228,24 +228,10 @@ export async function ensureCoreAgents(
         continue;
       }
 
-      // For coordinator and worker roles, force-update workspace files every
-      // startup so changes in code are always deployed.
-      if (def.role === "coordinator" || def.role === "worker") {
-        try {
-          const updated = await updateAgentWorkspaceFiles({
-            workspace: existingWorkspace,
-            name: def.name,
-            domain: def.domain,
-            description: def.description,
-            role: def.role,
-          });
-          if (updated.length > 0) {
-            log.info(`agent-provision: updated coordinator workspace files (${updated.join(", ")})`);
-          }
-        } catch (err) {
-          log.warn(`agent-provision: failed to update coordinator workspace: ${err}`);
-        }
-      }
+      // Seed-once: workspace files are written on first creation only.
+      // Once seeded, the files belong to the agent/user -- the plugin does
+      // not overwrite them on restart. To update templates, patch via agent
+      // session or manual edit.
       continue;
     }
 
@@ -299,5 +285,19 @@ export async function ensureCoreAgents(
     } catch (err) {
       log.warn(`agent-provision: failed to write openclaw.json: ${err}`);
     }
+  }
+
+  // Seed the main/default agent workspace with our templates.
+  // Uses writeIfMissing so it only writes files that don't exist yet --
+  // on a fresh install this seeds our templates before OpenClaw's first
+  // session triggers its own bootstrap; on an existing install it's a no-op.
+  const defaultWorkspace = path.join(OPENCLAW_DIR, "workspace");
+  try {
+    const seeded = await seedMainAgentWorkspace(defaultWorkspace);
+    if (seeded.length > 0) {
+      log.info(`agent-provision: seeded main agent workspace (${seeded.join(", ")})`);
+    }
+  } catch (err) {
+    log.warn(`agent-provision: failed to seed main agent workspace: ${err}`);
   }
 }

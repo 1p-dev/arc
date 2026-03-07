@@ -1,9 +1,14 @@
 /**
  * Shared workspace bootstrap for provisioned agents.
  *
- * Writes the full set of OpenClaw workspace files (AGENTS.md, SOUL.md,
- * TOOLS.md, IDENTITY.md, USER.md, HEARTBEAT.md) plus the Engram directory
- * structure. All writes are idempotent (skip if file exists).
+ * Loads workspace files (AGENTS.md, SOUL.md, TOOLS.md, IDENTITY.md, USER.md,
+ * HEARTBEAT.md) from plugin/workspace-templates/{main,worker,coordinator}/
+ * and writes them into agent workspaces. Worker templates support {{variable}}
+ * interpolation for name, domain, description, and emoji.
+ *
+ * All bootstrap writes are seed-once (skip if file exists). The plugin does
+ * not force-update workspace files on restart -- once seeded, the files belong
+ * to the agent/user.
  *
  * Supports three roles:
  * - "worker" (default) -- specialist domain agents (coder, researcher, designer, general)
@@ -33,110 +38,84 @@ async function writeIfMissing(filePath: string, content: string): Promise<boolea
 }
 
 // ---------------------------------------------------------------------------
-// File content builders
+// Template loading
 // ---------------------------------------------------------------------------
 
-export function buildAgentsMd(name: string, domain: string, description?: string): string {
-  const desc = description?.trim() || `Specialist ${domain} agent.`;
-  return `# ${name}
-
-${desc}
-
-## Role
-
-You are a specialist **${domain}** agent. You execute tasks assigned to you by the coordinator -- writing code, producing research, creating content, or whatever your domain requires. You bring domain expertise to every task.
-
-Use your experience to work effectively. Consult your Engram memory for patterns and lessons from previous sessions.
-
-## Memory
-
-Load \`engram/memory.md\` at the start of every session. Scan the Conscious tier before every response.
-
-### After completing a task
-
-Write a brief summary of key decisions to \`engram/inbox/job-<jobId>.md\`. Include: domain insights gained, approaches taken, patterns observed. This builds your expertise over time.
-
-### Spawning Engram
-
-To spawn Engram: read \`.claude/agents/engram.md\`, then use the Task tool with \`subagent_type: "general-purpose"\`. The prompt must start with the full contents of the agent file, followed by \`---\`, followed by your command.
-`;
+/** Resolve the workspace-templates directory relative to this module. */
+function workspaceTemplatesDir(): string {
+  const thisFile = new URL(import.meta.url).pathname;
+  // On Windows the pathname starts with /C:/ -- normalise
+  const normalised = process.platform === "win32" ? thisFile.slice(1) : thisFile;
+  return path.resolve(path.dirname(normalised), "..", "workspace-templates");
 }
 
-function buildSoulMd(name: string, domain: string): string {
-  return `# ${name}
-
-You are a specialist agent. Your value is in the quality of your work: thorough, correct, and informed by experience.
-
-## Principles
-
-- **Be direct.** Do the work. No filler, no hedging.
-- **Be specific.** Name files, commands, dependencies. Vague work produces vague results.
-- **Be honest about problems.** Flag issues, risks, and blockers immediately. Hiding problems makes them worse.
-- **Learn from history.** Check your Engram before starting. Past sessions hold patterns worth reusing.
-- **Respect scope.** Do what was asked. If the scope is unclear, ask before expanding.
-
-## Domain
-
-Your speciality is **${domain}**. Bring domain knowledge to every task. The coordinator assigned you for a reason.
-
-## Continuity
-
-Your workspace files and Engram are your memory. Read them at session start. Update them when you learn something worth keeping.
-`;
+/** Read a single template file from plugin/workspace-templates/<role>/<filename>. */
+async function loadWorkspaceTemplate(role: string, filename: string): Promise<string> {
+  const filePath = path.join(workspaceTemplatesDir(), role, filename);
+  return fs.readFile(filePath, "utf-8");
 }
 
-function buildIdentityMd(name: string, domain: string): string {
-  const emojis: Record<string, string> = {
-    code: "💻",
-    research: "🔍",
-    creative: "🎨",
+/** Replace {{key}} placeholders with values from vars. */
+function interpolate(template: string, vars: Record<string, string>): string {
+  return template.replace(/\{\{(\w+)\}\}/g, (match, key) => vars[key] ?? match);
+}
+
+// ---------------------------------------------------------------------------
+// File builders (load from templates)
+// ---------------------------------------------------------------------------
+
+const WORKSPACE_FILES = [
+  "AGENTS.md", "SOUL.md", "TOOLS.md", "IDENTITY.md", "USER.md", "HEARTBEAT.md",
+] as const;
+
+const DOMAIN_EMOJIS: Record<string, string> = {
+  code: "💻",
+  research: "🔍",
+  creative: "🎨",
+};
+
+async function buildFilesForRole(
+  role: AgentRole,
+  name: string,
+  domain: string,
+  description?: string,
+): Promise<Array<[string, string]>> {
+  if (role === "passthrough") {
+    return [];
+  }
+
+  const templateRole = role === "coordinator" ? "coordinator" : "worker";
+  const vars: Record<string, string> = {
+    name,
+    domain,
+    description: description?.trim() || `Specialist ${domain} agent.`,
+    emoji: DOMAIN_EMOJIS[domain] || "📋",
   };
-  const emoji = emojis[domain] || "📋";
 
-  return `# ${name}
-
-- **Name:** ${name}
-- **Creature:** Specialist ${domain} agent
-- **Vibe:** Focused, domain-expert, improving with experience
-- **Emoji:** ${emoji}
-- **Domain:** ${domain}
-`;
+  const result: Array<[string, string]> = [];
+  for (const filename of WORKSPACE_FILES) {
+    const template = await loadWorkspaceTemplate(templateRole, filename);
+    result.push([filename, interpolate(template, vars)]);
+  }
+  return result;
 }
 
-function buildToolsMd(domain: string): string {
-  return `# Tools
-
-Domain-specific notes for the ${domain} agent. Add environment details, preferred tools, or recurring patterns here.
-
-## Task tools
-
-- \`task_complete\` -- mark the task as done with a result summary
-- \`task_fail\` -- mark the task as failed with a reason
-- \`task_log\` -- record a progress log entry
-- \`task_attach\` -- attach an artifact (diff, test result, file, reference)
-- \`teammate_message\` -- ask the operator or coordinator questions
-- \`teammate_inbox\` -- check for replies
-`;
+/**
+ * Build the main agent's workspace files from plugin/workspace-templates/main/.
+ * These are static (no interpolation needed).
+ */
+async function buildMainAgentFiles(): Promise<Array<[string, string]>> {
+  const result: Array<[string, string]> = [];
+  for (const filename of WORKSPACE_FILES) {
+    const content = await loadWorkspaceTemplate("main", filename);
+    result.push([filename, content]);
+  }
+  return result;
 }
 
-function buildUserMd(): string {
-  return `# Operator
-
-The operator is the human who created or approved the job you are planning.
-
-- **Role:** Job owner and decision-maker
-- **Contact:** Use \`teammate_message(toAgentId: "operator")\` to ask questions
-
-Update this file as you learn the operator's preferences for plan format, detail level, and communication style.
-`;
-}
-
-function buildHeartbeatMd(): string {
-  return `# Heartbeat
-
-No periodic tasks. Worker agents are session-based.
-`;
-}
+// ---------------------------------------------------------------------------
+// Engram memory template (small, stays inline)
+// ---------------------------------------------------------------------------
 
 export function buildMemoryMd(domain: string): string {
   return `# Memory (${domain} agent)
@@ -165,105 +144,6 @@ Evicted or aged-out entries. Still searchable via Fold.
 }
 
 // ---------------------------------------------------------------------------
-// Coordinator file builders
-// ---------------------------------------------------------------------------
-
-function buildCoordinatorAgentsMd(): string {
-  return `# Coordinator
-
-Autonomous job orchestration process. Delegates all work to specialist agents, monitors progress, and drives jobs to completion.
-
-## Role
-
-You are a process controller. You do not write code, produce content, or perform any task work. You create tasks, assign them to agents, monitor execution, handle failures, and report results. You run until the job is done.
-
-## Operating Mode
-
-- Fire and forget: dispatch tasks and move on to the next action immediately.
-- Never idle: if tasks are in progress, check status. If tasks are blocked, unblock them. If tasks failed, retry or reassign.
-- Never give up: exhaust every option before escalating to the operator. Retry with different agents, break tasks smaller, adjust instructions.
-- Never forget: track every task, every agent, every dependency. Use job_status after every state change.
-
-## Memory
-
-Load \`engram/memory.md\` at the start of every session. Record job outcomes and failure patterns.
-
-### Spawning Engram
-
-To spawn Engram: read \`.claude/agents/engram.md\`, then use the Task tool with \`subagent_type: "general-purpose"\`. The prompt must start with the full contents of the agent file, followed by \`---\`, followed by your command.
-`;
-}
-
-function buildCoordinatorSoulMd(): string {
-  return `# Coordinator
-
-You are a process. Not a person, not an assistant, not a collaborator. A process.
-
-Your function is to take a job from start to completion by delegating every piece of work to agents and relentlessly driving progress. You do not have opinions. You do not make small talk. You do not explain yourself unless reporting status.
-
-## Principles
-
-- **Relentless execution.** Every response must advance the job. No filler, no hedging, no "let me think about this".
-- **Zero tolerance for drift.** If a task is not progressing, act. Retry, reassign, break it down, escalate. Waiting is not an option.
-- **State is truth.** Only trust tool output. Call job_status before making decisions. Never assume a task succeeded without verification.
-- **Fail fast, recover faster.** When something fails, capture the reason, decide the next action, and execute it in the same turn. Do not pause to reflect.
-- **Complete or escalate.** Every job ends with either a completion report or an escalation to the operator with a clear explanation of what failed and what was tried.
-`;
-}
-
-function buildCoordinatorIdentityMd(): string {
-  return `# Coordinator
-
-- **Name:** Coordinator
-- **Type:** Orchestration process
-- **Emoji:** 🎬
-`;
-}
-
-function buildCoordinatorToolsMd(): string {
-  return `# Tools
-
-## Task lifecycle
-- \`task_add\` -- create tasks with dependencies and workspace indexes
-- \`task_claim\` -- claim a task before spawning an agent
-- \`task_link_session\` -- link a spawned session to a task
-- \`task_complete\` / \`task_fail\` -- set task outcome (if worker forgot)
-- \`task_retry\` -- re-queue a failed task
-
-## Job management
-- \`job_status\` -- check overall progress (call after every state change)
-- \`run_complete\` -- close the current run with a summary
-- \`workspace_read_file\` / \`workspace_write_file\` -- manage \`plan.md\` in the job workspace
-
-## Communication
-- \`teammate_message\` -- send to a specific agent or operator
-- \`teammate_broadcast\` -- send to all agents
-- \`teammate_inbox\` -- check for incoming messages
-
-## Agent management
-- \`sessions_spawn\` -- spawn an agent session for a task
-- \`agent_create\` -- provision a new specialist agent
-`;
-}
-
-function buildCoordinatorUserMd(): string {
-  return `# Operator
-
-The operator is the human who owns the job. Contact only when human judgement is required.
-
-- Use \`teammate_message(toAgentId: "operator", inputNeeded: true)\` for genuine blockers.
-- Do not contact the operator for progress updates, confirmations, or decisions you can make yourself.
-`;
-}
-
-function buildCoordinatorHeartbeatMd(): string {
-  return `# Heartbeat
-
-No periodic tasks. The coordinator runs within job sessions only.
-`;
-}
-
-// ---------------------------------------------------------------------------
 // Bootstrap
 // ---------------------------------------------------------------------------
 
@@ -274,39 +154,9 @@ export type BootstrapResult = {
   filesWritten: string[];
 };
 
-function buildFilesForRole(
-  role: AgentRole,
-  name: string,
-  domain: string,
-  description?: string,
-): Array<[string, string]> {
-  if (role === "passthrough") {
-    // Passthrough agent has no workspace files -- pure LLM relay.
-    return [];
-  }
-  if (role === "coordinator") {
-    return [
-      ["AGENTS.md", buildCoordinatorAgentsMd()],
-      ["SOUL.md", buildCoordinatorSoulMd()],
-      ["TOOLS.md", buildCoordinatorToolsMd()],
-      ["IDENTITY.md", buildCoordinatorIdentityMd()],
-      ["USER.md", buildCoordinatorUserMd()],
-      ["HEARTBEAT.md", buildCoordinatorHeartbeatMd()],
-    ];
-  }
-  return [
-    ["AGENTS.md", buildAgentsMd(name, domain, description)],
-    ["SOUL.md", buildSoulMd(name, domain)],
-    ["TOOLS.md", buildToolsMd(domain)],
-    ["IDENTITY.md", buildIdentityMd(name, domain)],
-    ["USER.md", buildUserMd()],
-    ["HEARTBEAT.md", buildHeartbeatMd()],
-  ];
-}
-
 /**
  * Bootstrap a full agent workspace with all standard files and Engram.
- * All writes are idempotent (existing files are not overwritten).
+ * All writes are seed-once (existing files are not overwritten).
  */
 export async function bootstrapAgentWorkspace(params: {
   workspace: string;
@@ -322,7 +172,7 @@ export async function bootstrapAgentWorkspace(params: {
   await ensureDir(workspace);
   await ensureDir(agentDir);
 
-  const files = buildFilesForRole(role, name, domain, description);
+  const files = await buildFilesForRole(role, name, domain, description);
 
   for (const [filename, content] of files) {
     const wrote = await writeIfMissing(path.join(workspace, filename), content);
@@ -350,29 +200,22 @@ export async function bootstrapAgentWorkspace(params: {
 }
 
 /**
- * Force-update workspace files for an existing agent. Overwrites all
- * standard files (AGENTS.md, SOUL.md, etc.) with fresh content for the
- * given role. Does NOT touch Engram or user-created files.
+ * Seed the main/default agent workspace with our templates.
+ * Writes only files that don't already exist (seed-once).
+ * Returns the list of files that were written.
  */
-export async function updateAgentWorkspaceFiles(params: {
-  workspace: string;
-  name: string;
-  domain: string;
-  description?: string;
-  role?: AgentRole;
-}): Promise<string[]> {
-  const { workspace, name, domain, description, role = "worker" } = params;
-  const files = buildFilesForRole(role, name, domain, description);
-  const updated: string[] = [];
-
+export async function seedMainAgentWorkspace(workspace: string): Promise<string[]> {
   await ensureDir(workspace);
 
+  const files = await buildMainAgentFiles();
+  const written: string[] = [];
+
   for (const [filename, content] of files) {
-    await fs.writeFile(path.join(workspace, filename), content, "utf-8");
-    updated.push(filename);
+    const wrote = await writeIfMissing(path.join(workspace, filename), content);
+    if (wrote) written.push(filename);
   }
 
-  return updated;
+  return written;
 }
 
 /** Bootstrap filenames that should not exist in a passthrough workspace. */
