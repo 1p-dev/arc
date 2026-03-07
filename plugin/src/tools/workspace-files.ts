@@ -4,6 +4,7 @@ import {
   workspaceDelete,
   workspaceGet,
   workspaceList,
+  workspaceUpdate,
 } from "./workspace-manager.js";
 import {
   listWorkspaceDirectory,
@@ -141,6 +142,37 @@ export function createWorkspaceDeleteTool() {
         return ok({ deleted: true, id: result.id, message: "Workspace deleted." });
       } catch (error) {
         return err("workspace_delete_failed", (error as Error).message);
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_update — update workspace name/description
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceUpdateTool() {
+  return {
+    name: "workspace_update",
+    label: "Update Workspace",
+    description:
+      "Update a workspace's name or description by ID.",
+    parameters: {
+      type: "object",
+      required: ["workspaceId"],
+      properties: {
+        workspaceId: { type: "string", description: "Workspace ID to update" },
+        name: { type: "string", description: "New workspace name" },
+        description: { type: "string", description: "New workspace description" },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { workspaceId, name, description } = params as { workspaceId: string; name?: string; description?: string };
+      try {
+        const ws = await workspaceUpdate(workspaceId, { name, description });
+        return ok({ id: ws.id, name: ws.name, description: ws.description, message: "Workspace updated." });
+      } catch (error) {
+        return err("workspace_update_failed", (error as Error).message);
       }
     },
   };

@@ -404,6 +404,37 @@ export async function workspaceSetDefault(id: string): Promise<Workspace> {
   return rowToWorkspace({ ...row, isDefault: 1, updatedAt: now });
 }
 
+export async function workspaceUpdate(id: string, params: { name?: string; description?: string }): Promise<Workspace> {
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as Record<string, unknown> | undefined;
+  if (!row) throw new Error("workspace_not_found");
+
+  const now = toIsoNow();
+  const updates: string[] = [];
+  const values: unknown[] = [];
+
+  if (params.name !== undefined) {
+    updates.push("name = ?");
+    values.push(params.name.trim());
+  }
+  if (params.description !== undefined) {
+    updates.push("description = ?");
+    values.push(params.description.trim() || null);
+  }
+
+  if (updates.length === 0) return rowToWorkspace(row);
+
+  updates.push("updatedAt = ?");
+  values.push(now);
+  values.push(id);
+
+  db.prepare(`UPDATE workspaces SET ${updates.join(", ")} WHERE id = ?`).run(...values);
+
+  emitWorkspaceUpdated(id);
+  const updated = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as Record<string, unknown>;
+  return rowToWorkspace(updated);
+}
+
 export async function workspaceDelete(id: string): Promise<{ deleted: true; id: string }> {
   const db = getDb();
   const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as Record<string, unknown> | undefined;

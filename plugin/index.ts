@@ -97,7 +97,17 @@ import {
   createWorkspaceWriteFileTool,
   createWorkspaceSearchTool,
   createWorkspaceShowTool,
+  createWorkspaceUpdateTool,
 } from "./src/tools/workspace-files.js";
+import {
+  createFoldStatusTool,
+  createFoldStatsTool,
+  createFoldSearchTool,
+  createFoldAttachTool,
+  createFoldDetachTool,
+  createFoldReindexTool,
+  createFoldMemoriesTool,
+} from "./src/tools/fold-tools.js";
 import {
   foldStatus,
   foldHealth,
@@ -648,6 +658,16 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createWorkspaceWriteFileTool());
     api.registerTool((_ctx: any) => createWorkspaceSearchTool());
     api.registerTool((_ctx: any) => createWorkspaceShowTool());
+    api.registerTool((_ctx: any) => createWorkspaceUpdateTool());
+
+    // --- Fold semantic indexing (agent tools) ---
+    api.registerTool((_ctx: any) => createFoldStatusTool());
+    api.registerTool((_ctx: any) => createFoldStatsTool());
+    api.registerTool((_ctx: any) => createFoldSearchTool());
+    api.registerTool((_ctx: any) => createFoldAttachTool());
+    api.registerTool((_ctx: any) => createFoldDetachTool());
+    api.registerTool((_ctx: any) => createFoldReindexTool());
+    api.registerTool((_ctx: any) => createFoldMemoriesTool());
 
     api.registerHttpRoute({
       path: "/__jobs__",
