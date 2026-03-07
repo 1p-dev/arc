@@ -59,9 +59,9 @@ export default function FoldPanel({
 
   const isAttached = !!foldProjectId;
 
-  const loadProjectData = useCallback(async () => {
+  const loadProjectData = useCallback(async (silent = false) => {
     if (!foldProjectId) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const [proj, st] = await Promise.all([
         api.getFoldProject(workspaceId),
@@ -74,13 +74,15 @@ export default function FoldPanel({
       setProject(null);
       setStats(null);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [api, workspaceId, foldProjectId]);
 
   useEffect(() => {
     if (expanded && isAttached) {
       void loadProjectData();
+      const id = setInterval(() => void loadProjectData(true), 5000);
+      return () => clearInterval(id);
     }
   }, [expanded, isAttached, loadProjectData]);
 

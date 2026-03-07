@@ -4,14 +4,14 @@ import { Loader2, Sun, Moon, Monitor } from "lucide-react";
 import PageShell from "@/components/PageShell";
 import { loadConfig, saveConfig, defaultConfig } from "@/gateway/settings";
 import { useGateway, useGatewayStatus, useServerInfo } from "@/gateway/hooks";
-import { useJobsApi, type SearchIndexerStatus, type SearchIndexerReindexResult } from "@/gateway/jobsApi";
+import { useJobsApi, type SearchIndexerStatus, type SearchIndexerReindexResult, type FoldStatus, type FoldProject, type FoldProjectStats, type NamedWorkspace } from "@/gateway/jobsApi";
 import { useAgentList } from "@/monitors/hooks";
 import { ConnectionStatus } from "@/components/setup/ConnectionStatus";
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
 import { ModelsSection } from "@/components/settings/ModelsSection";
 import type { GatewayConfig } from "@/gateway/types";
 
-const settingsTabs = ["Gateway", "Providers", "Appearance", "Search"] as const;
+const settingsTabs = ["Gateway", "Providers", "Appearance", "Search", "Fold"] as const;
 type SettingsTab = (typeof settingsTabs)[number];
 
 export default function Settings() {
@@ -26,6 +26,11 @@ export default function Settings() {
   const [searchStatusLoading, setSearchStatusLoading] = useState(false);
   const [reindexing, setReindexing] = useState(false);
   const [reindexResult, setReindexResult] = useState<SearchIndexerReindexResult | null>(null);
+  const [foldStatus, setFoldStatus] = useState<FoldStatus | null>(null);
+  const [foldProjects, setFoldProjects] = useState<FoldProject[]>([]);
+  const [foldProjectsTotal, setFoldProjectsTotal] = useState(0);
+  const [foldLoading, setFoldLoading] = useState(false);
+  const [foldStats, setFoldStats] = useState<Record<string, FoldProjectStats>>({});
 
   // Persist on every change
   useEffect(() => {
@@ -72,9 +77,40 @@ export default function Settings() {
   const isConnecting =
     status === "connecting" || status === "challenge" || status === "authenticating";
 
+  const loadFoldStatus = useCallback(async () => {
+    setFoldLoading(true);
+    try {
+      const [st, proj, workspaces] = await Promise.all([
+        jobsApi.getFoldStatus().catch(() => null),
+        jobsApi.getFoldProjects().catch(() => ({ projects: [] as FoldProject[], total: 0 })),
+        jobsApi.listNamedWorkspaces().catch(() => [] as NamedWorkspace[]),
+      ]);
+      setFoldStatus(st);
+      setFoldProjects(proj.projects);
+      setFoldProjectsTotal(proj.total);
+
+      // Fetch stats for each workspace with Fold attached
+      const foldWorkspaces = workspaces.filter((w) => w.foldProjectId);
+      const statsEntries = await Promise.all(
+        foldWorkspaces.map(async (w) => {
+          const s = await jobsApi.getFoldStats(w.id).catch(() => null);
+          return s ? ([w.foldProjectId!, s] as const) : null;
+        }),
+      );
+      const statsMap: Record<string, FoldProjectStats> = {};
+      for (const entry of statsEntries) {
+        if (entry) statsMap[entry[0]] = entry[1];
+      }
+      setFoldStats(statsMap);
+    } finally {
+      setFoldLoading(false);
+    }
+  }, [jobsApi]);
+
   useEffect(() => {
     void loadSearchStatus();
-  }, [loadSearchStatus]);
+    void loadFoldStatus();
+  }, [loadSearchStatus, loadFoldStatus]);
 
   const inputCls = "w-full bg-input border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring";
   const latestRun = searchStatus?.runs?.latest;
@@ -367,6 +403,126 @@ export default function Settings() {
                 </div>
               ) : null}
             </div>
+        ) : null}
+
+        {activeTab === "Fold" ? (
+          <div className="bg-card border border-border rounded-xl p-6 space-y-5">
+            <div>
+              <h2 className="text-base font-semibold text-foreground mb-0.5">Fold Semantic Index</h2>
+              <p className="text-xs text-muted-foreground">
+                Fold provides semantic search and memory for workspaces. It indexes code and documents into vector embeddings.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+              <div className="space-y-1">
+                <div className="text-xs font-medium text-muted-foreground">Configured</div>
+                <div className="text-foreground">{foldStatus ? (foldStatus.configured ? "Yes" : "No") : "Unknown"}</div>
+              </div>
+              <div className="space-y-1">
+                <div className="text-xs font-medium text-muted-foreground">Status</div>
+                <div className="text-foreground">
+                  {foldLoading ? "Checking..." : foldStatus ? (foldStatus.healthy ? "Healthy" : "Unavailable") : "Unknown"}
+                </div>
+              </div>
+              <div className="space-y-1">
+                <div className="text-xs font-medium text-muted-foreground">URL</div>
+                <div className="text-foreground break-all">{foldStatus?.url || "Not configured"}</div>
+              </div>
+              <div className="space-y-1">
+                <div className="text-xs font-medium text-muted-foreground">Version</div>
+                <div className="text-foreground">{foldStatus?.version || "Unknown"}</div>
+              </div>
+              <div className="space-y-1">
+                <div className="text-xs font-medium text-muted-foreground">Total Projects</div>
+                <div className="text-foreground">{foldProjectsTotal}</div>
+              </div>
+            </div>
+
+            {foldProjects.length > 0 && (
+              <div className="space-y-2">
+                <h3 className="text-sm font-medium text-foreground">Projects</h3>
+                <div className="space-y-2">
+                  {foldProjects.map((proj) => {
+                    const projStats = foldStats[proj.id];
+                    const sourceEntries = Object.entries(projStats?.memories_by_source ?? {}).filter(([, v]) => v > 0);
+                    const typeEntries = Object.entries(projStats?.memories_by_type ?? {}).filter(([, v]) => v > 0);
+                    return (
+                      <div key={proj.id} className="rounded-xl border border-border bg-muted/30 px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-medium text-foreground">{proj.name}</span>
+                          <span className="text-xs font-mono text-muted-foreground bg-muted px-1.5 py-0.5 rounded">{proj.slug}</span>
+                        </div>
+                        <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                          <div>
+                            <span className="text-muted-foreground">Provider: </span>
+                            <span className="text-foreground">{proj.provider}</span>
+                          </div>
+                          <div>
+                            <span className="text-muted-foreground">Branch: </span>
+                            <span className="text-foreground">{proj.default_branch || "—"}</span>
+                          </div>
+                        </div>
+                        {projStats && (
+                          <>
+                            <div className="mt-3 grid grid-cols-3 gap-2">
+                              <RunMetric label="Memories" value={projStats.total_memories} />
+                              <RunMetric label="Vectors" value={projStats.total_vectors} />
+                              <RunMetric label="Links" value={projStats.total_links} />
+                            </div>
+                            {sourceEntries.length > 0 && (
+                              <div className="mt-2">
+                                <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground mb-1">By Source</div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {sourceEntries.map(([source, count]) => (
+                                    <span key={source} className="rounded-full border border-border px-2 py-0.5 text-xs text-foreground">
+                                      {source}: {count}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                            {typeEntries.length > 0 && (
+                              <div className="mt-2">
+                                <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground mb-1">By Type</div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {typeEntries.map(([type, count]) => (
+                                    <span key={type} className="rounded-full border border-border px-2 py-0.5 text-xs text-foreground">
+                                      {type}: {count}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </>
+                        )}
+                        <div className="mt-2 text-xs text-muted-foreground">
+                          Created {formatDateTime(proj.created_at)}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {foldStatus && !foldStatus.configured && (
+              <div className="rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+                Fold is not configured. Set <code className="text-xs bg-muted px-1 py-0.5 rounded">FOLD_URL</code> and <code className="text-xs bg-muted px-1 py-0.5 rounded">FOLD_TOKEN</code> environment variables.
+              </div>
+            )}
+
+            <div className="flex items-center gap-3 pt-1">
+              <button
+                onClick={() => void loadFoldStatus()}
+                disabled={foldLoading}
+                className="px-4 py-2 rounded-lg border border-border text-sm font-medium hover:bg-accent transition-colors disabled:opacity-50 flex items-center gap-2"
+              >
+                {foldLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Refresh Status
+              </button>
+            </div>
+          </div>
         ) : null}
       </div>
     </PageShell>
