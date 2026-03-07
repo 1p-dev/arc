@@ -707,18 +707,6 @@ const teamOrchestration = {
     const PASSTHROUGH_AGENT_ID = "passthrough";
     const PASSTHROUGH_TEST_PREFIX = `agent:${PASSTHROUGH_AGENT_ID}:test:`;
 
-    // Resolve a fallback provider/model for the passthrough agent when no
-    // explicit test override is in the session key (e.g. Fold LLM calls).
-    // Checks env vars and also the gateway's configured model defaults.
-    function resolvePassthroughFallback(): { providerOverride: string; modelOverride: string } | undefined {
-      const has = (key: string) => !!(process.env[key]?.trim());
-      if (has("OPENROUTER_API_KEY")) return { providerOverride: "openrouter", modelOverride: "google/gemini-2.0-flash-001" };
-      if (has("ANTHROPIC_API_KEY")) return { providerOverride: "anthropic", modelOverride: "claude-3-5-haiku-20241022" };
-      if (has("OPENAI_API_KEY")) return { providerOverride: "openai", modelOverride: "gpt-4o-mini" };
-      // No API keys -- let the gateway use its default (e.g. OAuth-based provider)
-      return undefined;
-    }
-
     api.on("before_model_resolve", (_event: any, ctx: any) => {
       if (ctx.agentId !== PASSTHROUGH_AGENT_ID) return undefined;
       const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
@@ -737,13 +725,7 @@ const teamOrchestration = {
         }
       }
 
-      // Fallback: use first available API-key provider (for Fold LLM calls etc.)
-      const fallback = resolvePassthroughFallback();
-      if (fallback) {
-        api.logger.info(`passthrough: fallback → ${fallback.providerOverride}/${fallback.modelOverride}`);
-        return fallback;
-      }
-
+      // No override -- let the gateway use its configured default provider.
       return undefined;
     });
 
