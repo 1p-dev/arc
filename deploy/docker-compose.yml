@@ -170,7 +170,6 @@ services:
       QDRANT_URL: http://qdrant:6334
       ADMIN_BOOTSTRAP_TOKEN: ${FOLD_TOKEN:-}
       ADMIN_API_KEY: ${FOLD_TOKEN:-}
-      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
       # Use OpenClaw gateway passthrough agent as LLM provider
       LLM_PROVIDER_OPENCLAW_TYPE: openai_compat
       LLM_PROVIDER_OPENCLAW_BASE_URL: http://agency-agent:18789/v1
