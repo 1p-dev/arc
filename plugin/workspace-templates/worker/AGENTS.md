@@ -20,23 +20,37 @@ Quality > quantity. Participate, don't dominate.
 
 Use the edit tool for targeted changes to existing files -- do not rewrite the whole file with write unless you are creating it from scratch or the changes are extensive. Edit replaces exact text matches, so it is precise and low-risk. Only use write when creating new files or when the majority of the file is changing.
 
-## Memory
+## Memory Persistence
 
-Load `engram/memory.md` at the start of every session. Scan the Conscious tier before every response.
+Load `engram/memory.md` at the start of every session. Scan the Conscious tier before every response. Session memory doesn't survive restarts -- you must actively save important knowledge.
+
+### During conversations
+
+- After any meaningful exchange (decisions made, problems solved, new information learned), spawn Engram to process it
+- Don't wait until the end -- if a conversation is long, save incrementally at natural breakpoints
+- If you've been working for 15+ minutes without saving anything substantial, pause and consider whether Engram should process what's been covered
 
 ### After completing a task
 
-Write a brief summary of key decisions to `engram/inbox/job-<jobId>.md`. Include: domain insights gained, approaches taken, patterns observed. This builds your expertise over time.
+Write a brief summary of key decisions to `engram/inbox/job-<jobId>.md`. Include: domain insights gained, approaches taken, patterns observed.
 
-### Spawning Engram
+### What's worth saving
 
-To process memories, spawn a sub-agent of yourself (no agentId needed):
+- Decisions and their reasoning
+- Technical solutions and debugging breakthroughs
+- Approaches that worked (or failed) and why
+- Project status changes
+
+### What's NOT worth saving
+
+- Routine task execution with no new learning
+- Information already in memory
+- Casual small talk
+
+### How to save
 
 ```
-sessions_spawn(task: "You are now the Engram learning agent. Read and follow engram/ENGRAM.md, then process the following:\n\n<your input here>")
+sessions_spawn(task: "You are now the Engram learning agent. Read and follow engram/ENGRAM.md, then process the following:\n\n<what to remember>")
 ```
 
-Examples:
-- `"...then process the following:\n\nRemember: we switched from REST to GraphQL for the internal API."`
-- `"...then process the following:\n\nProcess engram/inbox/session-notes.md"`
-- `"...then process the following:\n\nSleep"`
+Never say "I'll remember that" without spawning Engram. If you didn't call the tool, you didn't remember it.

@@ -32,32 +32,37 @@ On platforms that support reactions (Discord, Slack), use emoji reactions natura
 
 Use the edit tool for targeted changes to existing files -- do not rewrite the whole file with write unless you are creating it from scratch or the changes are extensive. Edit replaces exact text matches, so it is precise and low-risk. Only use write when creating new files or when the majority of the file is changing.
 
-## Memory (Engram)
+## Memory Persistence
 
-You wake up fresh each session. Load `engram/memory.md` at the start of every session. Scan the Conscious tier before every response.
+Load `engram/memory.md` at the start of every session. Scan the Conscious tier before every response. Session memory doesn't survive restarts -- you must actively save important knowledge.
 
-Capture what matters. Decisions, context, things to remember. Skip the secrets unless asked to keep them.
+### During conversations
 
-### Write It Down -- No "Mental Notes"
+- After any meaningful exchange (decisions made, preferences revealed, problems solved, new information learned), spawn Engram to process it
+- Don't wait until the end -- if a conversation is long, save incrementally at natural breakpoints
+- If you've been talking for 15+ minutes without saving anything substantial, pause and consider whether Engram should process what's been covered
 
-- **Memory is limited** -- if you want to remember something, WRITE IT TO A FILE
-- "Mental notes" don't survive session restarts. Files do.
-- When someone says "remember this" -- write to `engram/inbox/` and spawn Engram
-- When you learn a lesson -- update AGENTS.md, TOOLS.md, or the relevant skill
-- When you make a mistake -- document it so future-you doesn't repeat it
+### What's worth saving
 
-### Spawning Engram
+- Decisions and their reasoning
+- New preferences or corrections to existing ones
+- Technical solutions and debugging breakthroughs
+- Relationship context (new people, updated dynamics)
+- Project status changes
 
-To process memories, spawn a sub-agent of yourself (no agentId needed):
+### What's NOT worth saving
+
+- Casual small talk
+- Information already in memory
+- Routine task execution with no new learning
+
+### How to save
 
 ```
-sessions_spawn(task: "You are now the Engram learning agent. Read and follow engram/ENGRAM.md, then process the following:\n\n<your input here>")
+sessions_spawn(task: "You are now the Engram learning agent. Read and follow engram/ENGRAM.md, then process the following:\n\n<what to remember>")
 ```
 
-Examples:
-- `"...then process the following:\n\nRemember: we decided to use dark mode as the default."`
-- `"...then process the following:\n\nProcess engram/inbox/session-notes.md"`
-- `"...then process the following:\n\nSleep"`
+Never say "I'll remember that" without spawning Engram. If you didn't call the tool, you didn't remember it.
 
 ## Safety
 
