@@ -9,7 +9,8 @@ import remarkGfm from "remark-gfm";
 import { FullscreenMdEditor } from "@/components/FullscreenMdEditor";
 import { AvatarUpload } from "@/components/AvatarUpload";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
-import { useAgentList, useAgentFiles, saveAgentFile, useModelList, useConnectedModels, updateAgent, useAgentSessions } from "@/monitors/hooks";
+import { useAgentList, useAgentFiles, saveAgentFile, useModelList, useConnectedModels, updateAgent, useAgentSessions, useSkillList } from "@/monitors/hooks";
+import type { SkillEntry } from "@/monitors/skills";
 import { agentsMonitor } from "@/monitors/instances";
 import { writeLocalModel } from "@/monitors/agents";
 import type { ModelChoice, SessionRow } from "@/monitors/hooks";
@@ -30,7 +31,7 @@ const FILE_TABS = [
 
 // -- Top-level tabs ------------------------------------------------------------
 
-const AGENT_TABS = ["Info", "Workspace", "Files", "Chats", "Tasks"] as const;
+const AGENT_TABS = ["Info", "Skills", "Workspace", "Files", "Chats", "Tasks"] as const;
 type AgentTab = (typeof AGENT_TABS)[number];
 
 // -- Colour palette (matches Agents list page) ---------------------------------
@@ -78,6 +79,7 @@ export default function AgentDetail() {
   const { models } = useModelList();
   const { models: connectedModels, providers: connectedProviders } = useConnectedModels();
   const sessionsState = useAgentSessions(agentId);
+  const allSkills = useSkillList();
   const api = useJobsApi();
 
   // Resolve the agent's named workspaces:
@@ -411,6 +413,10 @@ export default function AgentDetail() {
         )
       )}
 
+      {topTab === "Skills" && (
+        <SkillsTab agentRole={agent?.profile?.role} isDefault={agent?.isDefault ?? false} skills={allSkills} />
+      )}
+
       {topTab === "Info" && (
         <InfoTab
           files={files}
@@ -448,6 +454,148 @@ export default function AgentDetail() {
       )}
       </div>
     </PageShell>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Skills tab -- shows which skills this agent sees (core vs catalogue)
+// ---------------------------------------------------------------------------
+
+/** Map agent role to the audience tag used in skill frontmatter. */
+function roleToAudience(role: string | undefined, isDefault: boolean): "main" | "coordinator" | "worker" {
+  if (isDefault) return "main";
+  if (role === "coordinator" || role === "orchestrator") return "coordinator";
+  return "worker";
+}
+
+/**
+ * Derive whether a skill is relevant to an audience based on its name.
+ * This mirrors the `audience` frontmatter field set in plugin/skills/.
+ *
+ * Rules:
+ * - gws-* sub-skills: main + worker
+ * - job-worker-*: worker only
+ * - job-coordinator, job-planner: coordinator only
+ * - job-triage: main only
+ * - plan-update: worker + coordinator
+ * - skill-catalogue-coordinator: coordinator only
+ * - skill-catalogue-worker: worker only
+ * - skill-catalogue (default): main only
+ * - Everything else without a specific pattern: all audiences
+ */
+function skillAudience(name: string): Set<string> {
+  if (name.startsWith("gws-")) return new Set(["main", "worker"]);
+  if (name.startsWith("job-worker-")) return new Set(["worker"]);
+  if (name === "job-coordinator" || name === "job-planner") return new Set(["coordinator"]);
+  if (name === "job-triage") return new Set(["main"]);
+  if (name === "plan-update") return new Set(["worker", "coordinator"]);
+  if (name === "skill-catalogue-coordinator") return new Set(["coordinator"]);
+  if (name === "skill-catalogue-worker") return new Set(["worker"]);
+  if (name === "skill-catalogue") return new Set(["main"]);
+  // Domain skills for workers
+  if (["frontend-design", "laws-of-ux", "academic-deep-research", "literature-review",
+       "synthesize", "fact-checker", "american-writing-style", "british-writing-style",
+       "jina-reader"].includes(name)) {
+    return new Set(["worker"]);
+  }
+  if (["fold-manage", "git-workspace", "search-index"].includes(name)) {
+    return new Set(["main", "worker"]);
+  }
+  return new Set(["main", "coordinator", "worker"]);
+}
+
+/**
+ * Core skills -- these stay in the system prompt. Everything else is deferred.
+ * Must match the skills that have `tier: core` (or no tier) in frontmatter.
+ * See plugin/skills/README.md for the full list.
+ */
+const CORE_SKILL_NAMES = new Set([
+  "fold-search",
+  "google-workspace",
+  "job-coordinator",
+  "job-planner",
+  "job-triage",
+  "job-worker",
+  "search-index",
+  "toolbox",
+  "workspace-guide",
+  "skill-catalogue",
+  "skill-catalogue-coordinator",
+  "skill-catalogue-worker",
+]);
+
+function isCore(skill: SkillEntry): boolean {
+  return CORE_SKILL_NAMES.has(skill.name);
+}
+
+function SkillsTab({ agentRole, isDefault, skills }: { agentRole?: string; isDefault: boolean; skills: SkillEntry[] }) {
+  const audience = roleToAudience(agentRole, isDefault);
+
+  const relevant = skills.filter((s) => {
+    const aud = skillAudience(s.name);
+    return aud.has(audience);
+  });
+
+  const core = relevant.filter(isCore);
+  const deferred = relevant.filter((s) => !isCore(s));
+
+  return (
+    <div className="space-y-6">
+      {/* Core skills */}
+      <div>
+        <h3 className="text-sm font-medium text-foreground mb-2">
+          Core skills
+          <span className="text-muted-foreground font-normal ml-1.5">
+            ({core.length} in prompt)
+          </span>
+        </h3>
+        <p className="text-xs text-muted-foreground mb-3">
+          Always loaded into this agent's system prompt. Cost: ~{core.length * 50}-{core.length * 100} tokens.
+        </p>
+        {core.length === 0 ? (
+          <p className="text-sm text-muted-foreground italic">No core skills for this role.</p>
+        ) : (
+          <div className="grid gap-2">
+            {core.map((s) => (
+              <div key={s.name} className="flex items-start gap-3 px-3 py-2 rounded-lg border border-border bg-card">
+                {s.emoji && <span className="text-base mt-0.5">{s.emoji}</span>}
+                <div className="min-w-0 flex-1">
+                  <span className="text-sm font-medium text-foreground">{s.name}</span>
+                  <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{s.description}</p>
+                </div>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-primary/10 text-primary flex-shrink-0">core</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Deferred skills */}
+      <div>
+        <h3 className="text-sm font-medium text-foreground mb-2">
+          Catalogue skills
+          <span className="text-muted-foreground font-normal ml-1.5">
+            ({deferred.length} deferred)
+          </span>
+        </h3>
+        <p className="text-xs text-muted-foreground mb-3">
+          Loaded on demand via the skill catalogue. Zero cost until needed.
+        </p>
+        {deferred.length === 0 ? (
+          <p className="text-sm text-muted-foreground italic">No deferred skills for this role.</p>
+        ) : (
+          <div className="grid gap-1.5">
+            {deferred.map((s) => (
+              <div key={s.name} className="flex items-center gap-3 px-3 py-1.5 rounded-lg border border-border/50 bg-card/50">
+                {s.emoji && <span className="text-sm">{s.emoji}</span>}
+                <span className="text-sm text-foreground">{s.name}</span>
+                <span className="text-xs text-muted-foreground truncate flex-1">{s.description}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
