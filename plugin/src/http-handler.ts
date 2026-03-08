@@ -2,6 +2,7 @@ import { createReadStream } from "fs";
 import { stat } from "fs/promises";
 import type { IncomingMessage, ServerResponse } from "http";
 import * as path from "path";
+import { randomUUID } from "crypto";
 import { timingSafeEqual, createHmac } from "crypto";
 import { workspaceGet } from "./tools/workspace-manager.js";
 
@@ -10,6 +11,19 @@ const { join, extname, resolve, sep } = path;
 const DIST = resolve(__dirname, "../../ui/dist");
 const PREFIX = "/__jobs__";
 const WORKSPACE_FILE_PATH = "/__jobs__/workspace-file";
+const ARTIFACT_HTML_PATH = "/__jobs__/artifact-html";
+
+// In-memory store for HTML artifact content, keyed by random ID.
+// Entries expire after 30 minutes to avoid unbounded growth.
+const ARTIFACT_TTL_MS = 30 * 60 * 1000;
+const artifactStore = new Map<string, { html: string; expires: number }>();
+
+function pruneExpiredArtifacts() {
+  const now = Date.now();
+  for (const [id, entry] of artifactStore) {
+    if (now > entry.expires) artifactStore.delete(id);
+  }
+}
 
 const MIME: Record<string, string> = {
   ".html": "text/html",
@@ -234,6 +248,60 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
   }
 }
 
+/** POST: store HTML, return ID. GET: serve HTML by ID (no parent CSP). */
+async function handleArtifactHtml(req: any, res: any, url: URL): Promise<void> {
+  if (req.method === "OPTIONS") {
+    res.writeHead(204, CORS_HEADERS);
+    res.end();
+    return;
+  }
+
+  if (req.method === "POST") {
+    if (!checkAuth(req, url)) {
+      res.writeHead(401, { ...CORS_HEADERS, "Content-Type": "text/plain" });
+      res.end("Unauthorized");
+      return;
+    }
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const html = Buffer.concat(chunks).toString("utf8");
+
+    pruneExpiredArtifacts();
+    const id = randomUUID();
+    artifactStore.set(id, { html, expires: Date.now() + ARTIFACT_TTL_MS });
+
+    res.writeHead(200, { ...CORS_HEADERS, "Content-Type": "application/json" });
+    res.end(JSON.stringify({ id }));
+    return;
+  }
+
+  if (req.method === "GET") {
+    const id = url.searchParams.get("id");
+    if (!id) {
+      res.writeHead(400, { "Content-Type": "text/plain" });
+      res.end("Missing id");
+      return;
+    }
+    const entry = artifactStore.get(id);
+    if (!entry || Date.now() > entry.expires) {
+      res.writeHead(404, { "Content-Type": "text/plain" });
+      res.end("Not found");
+      return;
+    }
+    // Serve with permissive CSP so inline scripts work
+    res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": "default-src * 'unsafe-inline' 'unsafe-eval' data: blob:",
+      "Cache-Control": "no-store",
+    });
+    res.end(entry.html);
+    return;
+  }
+
+  res.writeHead(405, { "Content-Type": "text/plain" });
+  res.end("Method not allowed");
+}
+
 export async function jobsHttpHandler(req: any, res: any): Promise<boolean> {
   const url = new URL(req.url ?? "/", "http://localhost");
   if (!url.pathname.startsWith(PREFIX)) return false;
@@ -243,6 +311,11 @@ export async function jobsHttpHandler(req: any, res: any): Promise<boolean> {
   // fall through to index.html.
   if (url.pathname === WORKSPACE_FILE_PATH) {
     await handleWorkspaceFile(req, res, url);
+    return true;
+  }
+
+  if (url.pathname === ARTIFACT_HTML_PATH) {
+    await handleArtifactHtml(req, res, url);
     return true;
   }
 

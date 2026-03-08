@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import WaveSurfer from "wavesurfer.js";
 import { Plyr } from "plyr-react";
@@ -869,19 +869,31 @@ function DocxViewer({
   );
 }
 
-/** Renders HTML in a sandboxed iframe via blob URL so the parent CSP doesn't block inline scripts. */
+/** Renders HTML via a server endpoint that serves it without the parent CSP. */
 function HtmlPreviewIframe({ content, title, className }: { content: string; title: string; className?: string }) {
-  const blobUrl = useMemo(() => {
-    const blob = new Blob([content], { type: "text/html" });
-    return URL.createObjectURL(blob);
+  const [src, setSrc] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/__jobs__/artifact-html", {
+      method: "POST",
+      headers: { "Content-Type": "text/html" },
+      body: content,
+    })
+      .then((r) => r.json())
+      .then(({ id }) => {
+        if (!cancelled) setSrc(`/__jobs__/artifact-html?id=${id}`);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
   }, [content]);
 
-  useEffect(() => () => URL.revokeObjectURL(blobUrl), [blobUrl]);
+  if (!src) return null;
 
   return (
     <iframe
       title={title}
-      src={blobUrl}
+      src={src}
       sandbox="allow-scripts"
       className={className}
     />
