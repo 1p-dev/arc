@@ -82,7 +82,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-pip \
     && rm -rf /var/lib/apt/lists/*
 ENV PLAYWRIGHT_BROWSERS_PATH=/home/node/.cache/ms-playwright
-RUN cd /app && pnpm add playwright-core \
+RUN cd /app && pnpm add -w playwright-core \
     && npx playwright-core install chromium \
     && chown -R node:node /home/node/.cache
 
