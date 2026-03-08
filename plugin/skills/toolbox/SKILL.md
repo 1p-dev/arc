@@ -16,7 +16,7 @@ These are baked into the Docker image and always available:
 
 | Tool | Command | Purpose |
 |------|---------|---------|
-| Chromium | via `playwright-core` | Headless browser, screenshots, scraping |
+| Playwright + Chromium | See Playwright section below | Headless browser, screenshots, scraping |
 | ffmpeg | `ffmpeg` | Audio/video transcoding and conversion |
 | poppler-utils | `pdftotext`, `pdfinfo`, `pdfimages` | PDF text extraction |
 | pandoc | `pandoc` | Document format conversion (md, docx, html, epub) |
@@ -31,6 +31,34 @@ These are baked into the Docker image and always available:
 | pip | `pip3 install --target ...` | Python package manager |
 | curl | `curl` | HTTP requests |
 | zip/unzip | `zip`, `unzip` | Archive compression |
+
+## Playwright (headless browser)
+
+Chromium v1208 is pre-installed in headless mode. **Do not use the built-in `browser` tool** -- it does not work in this environment. Use Playwright directly.
+
+**Require path:**
+```javascript
+const { chromium } = require("/app/node_modules/.pnpm/playwright-core@1.52.0/node_modules/playwright-core");
+```
+
+**Quick launch pattern:**
+```javascript
+const browser = await chromium.launch({ headless: true });
+const page = await browser.newPage();
+await page.goto("https://example.com");
+const title = await page.title();
+const screenshot = await page.screenshot({ path: "/tmp/screenshot.png" });
+await browser.close();
+```
+
+Common operations:
+- **Screenshot**: `await page.screenshot({ path, fullPage: true })`
+- **PDF**: `await page.pdf({ path, format: "A4" })`
+- **Extract text**: `await page.textContent("body")`
+- **Wait for content**: `await page.waitForSelector(".loaded")`
+- **Execute JS**: `await page.evaluate(() => document.title)`
+
+Save output files to a workspace (via `workspace_write_file`) so the operator can see them.
 
 ## Installing additional tools
 
