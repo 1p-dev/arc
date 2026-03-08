@@ -162,6 +162,8 @@ services:
   fold:
     image: ghcr.io/example/image:latest
     restart: unless-stopped
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c", "chown -R fold:fold /data && exec su -s /bin/sh fold -c /app/fold"]
     networks:
       - agency
     environment:
