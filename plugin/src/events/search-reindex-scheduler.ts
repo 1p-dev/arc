@@ -1,16 +1,50 @@
 import * as fs from "node:fs";
+import * as nodePath from "node:path";
 import type { PluginLogger } from "openclaw/plugin-sdk";
 import { subscribeDomainEvents } from "./bus.js";
 import { emitWorkspaceFilesUpdated } from "./publishers.js";
 import { triggerSearchIndexerFullReindex } from "./search-indexer.js";
 import { workspaceGet, workspaceList } from "../tools/workspace-manager.js";
+import { resolveWorkspaceBase } from "../workspace.js";
+import { createFoldChangeNotifier, type FoldChangeNotifier, type FoldChangeNotifierStats } from "./fold-change-notifier.js";
 
 const REINDEX_INTERVAL_MS = 10 * 60 * 1000;
 const DEBOUNCE_MS = 3000;
+const SKIP_PREFIXES = ["/tmp", "/var/tmp"];
 
-export function startSearchReindexScheduler(logger?: PluginLogger): { stop: () => void } {
+type WorkspaceEntry = { id: string; localPath: string };
+
+function isSkipped(resolved: string): boolean {
+  return SKIP_PREFIXES.some((p) => resolved === p || resolved.startsWith(p + nodePath.sep));
+}
+
+function matchWorkspace(changedPath: string, entries: WorkspaceEntry[]): WorkspaceEntry | null {
+  let best: WorkspaceEntry | null = null;
+  let bestLen = 0;
+  for (const entry of entries) {
+    if (changedPath.startsWith(entry.localPath + nodePath.sep) || changedPath === entry.localPath) {
+      if (entry.localPath.length > bestLen) {
+        best = entry;
+        bestLen = entry.localPath.length;
+      }
+    }
+  }
+  return best;
+}
+
+export type ReindexSchedulerStats = {
+  watcherCount: number;
+  workspaceCount: number;
+  roots: Array<{ root: string; workspaces: number }>;
+  foldNotifier?: FoldChangeNotifierStats;
+};
+
+export function startSearchReindexScheduler(logger?: PluginLogger): { stop: () => void; stats: () => ReindexSchedulerStats } {
   const watchers = new Map<string, fs.FSWatcher>();
+  const watcherEntries = new Map<string, WorkspaceEntry[]>();
   const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const workspaceBase = nodePath.resolve(resolveWorkspaceBase());
+  const foldNotifier: FoldChangeNotifier = createFoldChangeNotifier(logger);
 
   function scheduleDebounce(workspaceId: string): void {
     const existing = debounceTimers.get(workspaceId);
@@ -25,110 +59,175 @@ export function startSearchReindexScheduler(logger?: PluginLogger): { stop: () =
     );
   }
 
-  function addWatcher(workspaceId: string, localPath: string): void {
-    if (watchers.has(workspaceId)) return;
-    if (!localPath || !fs.existsSync(localPath)) return;
+  function startWatcher(root: string, entries: WorkspaceEntry[]): void {
+    if (watchers.has(root)) return;
+    if (!fs.existsSync(root)) return;
 
     try {
-      const watcher = fs.watch(localPath, { recursive: true }, () => {
-        scheduleDebounce(workspaceId);
+      const watcher = fs.watch(root, { recursive: true }, (eventType: string, filename: string | null) => {
+        if (!filename) return;
+        const changed = nodePath.resolve(root, filename);
+        const allEntries = watcherEntries.get(root);
+        if (!allEntries) return;
+        const ws = matchWorkspace(changed, allEntries);
+        if (!ws) return;
+        scheduleDebounce(ws.id);
+        foldNotifier.recordChange(ws.id, ws.localPath, changed, eventType as "rename" | "change");
       });
       watcher.on("error", (err) => {
-        logger?.warn?.(`[search-reindex] watcher error workspace=${workspaceId}: ${err.message}`);
-        removeWatcher(workspaceId);
+        logger?.warn?.(`[search-reindex] watcher error root=${root}: ${err.message}`);
       });
-      watchers.set(workspaceId, watcher);
-      logger?.info?.(`[search-reindex] watching workspace=${workspaceId} path=${localPath}`);
+      watchers.set(root, watcher);
+      watcherEntries.set(root, entries);
+      logger?.info?.(`[search-reindex] watching root=${root} (${entries.length} workspaces)`);
     } catch (err) {
-      logger?.warn?.(
-        `[search-reindex] failed to watch workspace=${workspaceId}: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      logger?.warn?.(`[search-reindex] failed to watch root=${root}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
-  function removeWatcher(workspaceId: string): void {
-    const watcher = watchers.get(workspaceId);
-    if (!watcher) return;
-    try {
-      watcher.close();
-    } catch {
-      // ignore close errors
+  function stopWatcher(root: string): void {
+    const watcher = watchers.get(root);
+    if (watcher) {
+      try { watcher.close(); } catch { /* ignore */ }
+      watchers.delete(root);
     }
-    watchers.delete(workspaceId);
+    watcherEntries.delete(root);
+  }
 
-    const timer = debounceTimers.get(workspaceId);
-    if (timer) {
-      clearTimeout(timer);
-      debounceTimers.delete(workspaceId);
+  function setupWatchers(workspaces: WorkspaceEntry[]): void {
+    for (const root of [...watchers.keys()]) stopWatcher(root);
+
+    const baseEntries: WorkspaceEntry[] = [];
+    const customPaths: WorkspaceEntry[] = [];
+
+    for (const ws of workspaces) {
+      const resolved = nodePath.resolve(ws.localPath);
+      if (isSkipped(resolved)) continue;
+      const entry = { ...ws, localPath: resolved };
+
+      if (resolved === workspaceBase || resolved.startsWith(workspaceBase + nodePath.sep)) {
+        baseEntries.push(entry);
+      } else {
+        customPaths.push(entry);
+      }
+    }
+
+    // One watcher for the workspace base directory
+    if (baseEntries.length > 0) {
+      startWatcher(workspaceBase, baseEntries);
+    }
+
+    // For custom paths, consolidate: if workspace A's path is a parent of
+    // workspace B's path, watch A and assign B to it. This handles the
+    // default workspace (e.g. /GoogleDrive/Mai) containing job workspaces
+    // (e.g. /GoogleDrive/Mai/jobs/2026/Mar/foo).
+    customPaths.sort((a, b) => a.localPath.length - b.localPath.length);
+    const roots = new Map<string, WorkspaceEntry[]>();
+
+    for (const entry of customPaths) {
+      let assigned = false;
+      for (const [root, entries] of roots) {
+        if (entry.localPath.startsWith(root + nodePath.sep)) {
+          entries.push(entry);
+          assigned = true;
+          break;
+        }
+      }
+      if (!assigned) {
+        roots.set(entry.localPath, [entry]);
+      }
+    }
+
+    for (const [root, entries] of roots) {
+      startWatcher(root, entries);
     }
   }
 
-  // Periodic full reindex
+  function addWorkspace(ws: WorkspaceEntry): void {
+    const resolved = nodePath.resolve(ws.localPath);
+    if (isSkipped(resolved)) return;
+    const entry = { ...ws, localPath: resolved };
+
+    // Check if any existing watcher already covers this path
+    for (const [root, entries] of watcherEntries) {
+      if (resolved === root || resolved.startsWith(root + nodePath.sep)) {
+        entries.push(entry);
+        return;
+      }
+    }
+
+    // New individual watcher
+    startWatcher(resolved, [entry]);
+  }
+
+  // -- Periodic full reindex ------------------------------------------------
   const reindexTimer = setInterval(() => {
     logger?.info?.("[search-reindex] starting periodic full reindex");
     triggerSearchIndexerFullReindex()
       .then((result) => {
         if (result.ok) {
-          logger?.info?.(
-            `[search-reindex] periodic reindex completed runId=${result.runId} indexed=${result.indexed} deleted=${result.deleted}`,
-          );
+          logger?.info?.(`[search-reindex] periodic reindex completed runId=${result.runId} indexed=${result.indexed} deleted=${result.deleted}`);
         } else {
           logger?.warn?.(`[search-reindex] periodic reindex failed: ${result.error}`);
         }
       })
       .catch((err) => {
-        logger?.warn?.(
-          `[search-reindex] periodic reindex error: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        logger?.warn?.(`[search-reindex] periodic reindex error: ${err instanceof Error ? err.message : String(err)}`);
       });
   }, REINDEX_INTERVAL_MS);
 
-  // Watch for workspace lifecycle events
+  if (reindexTimer && typeof reindexTimer === "object" && "unref" in reindexTimer) {
+    (reindexTimer as { unref: () => void }).unref();
+  }
+
+  // -- Domain event listener ------------------------------------------------
   const unsubscribe = subscribeDomainEvents((event) => {
     if (event.type === "workspace.updated" && event.workspaceId) {
-      const id = event.workspaceId;
-      if (!watchers.has(id)) {
-        workspaceGet(id)
-          .then((ws) => {
-            if (ws?.localPath) addWatcher(id, ws.localPath);
-          })
-          .catch(() => undefined);
-      }
-    }
-    if (event.type === "workspace.deleted" && event.workspaceId) {
-      removeWatcher(event.workspaceId);
+      workspaceGet(event.workspaceId)
+        .then((ws) => {
+          if (ws?.localPath) addWorkspace({ id: ws.id, localPath: ws.localPath });
+        })
+        .catch(() => undefined);
     }
   });
 
-  // Set up initial watchers for all existing workspaces
+  // -- Initial setup --------------------------------------------------------
   workspaceList()
     .then((workspaces) => {
-      let count = 0;
+      const valid: WorkspaceEntry[] = [];
       for (const ws of workspaces) {
         if (ws.localPath && fs.existsSync(ws.localPath)) {
-          addWatcher(ws.id, ws.localPath);
-          count++;
+          valid.push({ id: ws.id, localPath: ws.localPath });
         }
       }
-      logger?.info?.(`[search-reindex] scheduler started: ${count} workspace watchers, reindex every ${REINDEX_INTERVAL_MS / 1000}s`);
+      setupWatchers(valid);
+      logger?.info?.(`[search-reindex] scheduler started: ${watchers.size} watchers covering ${valid.length} workspaces, reindex every ${REINDEX_INTERVAL_MS / 1000}s`);
     })
     .catch((err) => {
-      logger?.warn?.(
-        `[search-reindex] failed to list workspaces for watchers: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      logger?.warn?.(`[search-reindex] failed to list workspaces: ${err instanceof Error ? err.message : String(err)}`);
     });
 
   return {
     stop() {
       clearInterval(reindexTimer);
       unsubscribe();
-      for (const [id] of watchers) {
-        removeWatcher(id);
-      }
-      for (const timer of debounceTimers.values()) {
-        clearTimeout(timer);
-      }
+      foldNotifier.stop();
+      for (const root of [...watchers.keys()]) stopWatcher(root);
+      for (const timer of debounceTimers.values()) clearTimeout(timer);
       debounceTimers.clear();
+    },
+    stats() {
+      let workspaceCount = 0;
+      for (const entries of watcherEntries.values()) workspaceCount += entries.length;
+      return {
+        watcherCount: watchers.size,
+        workspaceCount,
+        roots: [...watcherEntries.entries()].map(([root, entries]) => ({
+          root,
+          workspaces: entries.length,
+        })),
+        foldNotifier: foldNotifier.stats(),
+      };
     },
   };
 }

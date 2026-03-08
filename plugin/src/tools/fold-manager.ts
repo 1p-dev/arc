@@ -7,7 +7,7 @@
 
 import * as path from "path";
 import { getDb } from "../db.js";
-import { getFoldClient, isFoldConfigured, type FoldProject, type FoldProjectStats, type FoldSearchResult, type FoldReindexResponse, type FoldMemory, type FoldHealthResponse, type FoldLlmProvider, type FoldEmbeddingProvider } from "./fold-client.js";
+import { getFoldClient, isFoldConfigured, type FoldProject, type FoldProjectStats, type FoldSearchResult, type FoldReindexResponse, type FoldNotifyChangesResponse, type FoldMemory, type FoldHealthResponse, type FoldLlmProvider, type FoldEmbeddingProvider } from "./fold-client.js";
 import { resolveWorkspaceBase } from "../workspace.js";
 
 // ---------------------------------------------------------------------------
@@ -168,6 +168,24 @@ export async function foldReindex(workspaceId: string): Promise<FoldReindexRespo
   if (!row.foldProjectId) throw new Error("fold_not_attached");
 
   return client.reindexProject(row.foldProjectId);
+}
+
+// ---------------------------------------------------------------------------
+// Notify Changes
+// ---------------------------------------------------------------------------
+
+export async function foldNotifyChanges(
+  workspaceId: string,
+  params: { changed?: string[]; removed?: string[] },
+): Promise<FoldNotifyChangesResponse | null> {
+  const client = getFoldClient();
+  if (!client) return null;
+
+  const db = getDb();
+  const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as { foldProjectId?: string } | undefined;
+  if (!row?.foldProjectId) return null;
+
+  return client.notifyChanges(row.foldProjectId, params);
 }
 
 // ---------------------------------------------------------------------------

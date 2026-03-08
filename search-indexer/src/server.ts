@@ -39,15 +39,9 @@ export function createServer(params: {
         res.end(JSON.stringify({ ok: false, error: "unauthorized" }));
         return;
       }
-      const runId = createRunId();
       const stats: SearchRunStats = { processed: 0, upserted: 0, deleted: 0, errors: 0 };
+      let runId: string | null = null;
       try {
-        await beginRun({
-          pool: params.pool,
-          runId,
-          runType: "full",
-          source: "all",
-        });
         const documents = normalizeDocuments(collectAllDocuments(params.config));
         stats.processed = documents.length;
         const existingStates = await loadExistingDocumentStates(params.pool);
@@ -60,6 +54,26 @@ export function createServer(params: {
           }
           return existing.contentHash !== hashDocument(doc);
         });
+        const activeIds = new Set(documents.map((doc) => doc.id));
+        const staleIds = await deleteStaleDocumentRows({
+          pool: params.pool,
+          activeIds,
+        });
+
+        // Skip audit entry if nothing changed
+        if (documentsToUpsert.length === 0 && staleIds.length === 0) {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ ok: true, runId: null, indexed: 0, deleted: 0, skipped: true }));
+          return;
+        }
+
+        runId = createRunId();
+        await beginRun({
+          pool: params.pool,
+          runId,
+          runType: "full",
+          source: "all",
+        });
         await upsertDocuments({
           client: params.meili,
           indexName: params.config.meiliIndex,
@@ -68,11 +82,6 @@ export function createServer(params: {
         await upsertDocumentRows({
           pool: params.pool,
           documents: documentsToUpsert,
-        });
-        const activeIds = new Set(documents.map((doc) => doc.id));
-        const staleIds = await deleteStaleDocumentRows({
-          pool: params.pool,
-          activeIds,
         });
         await deleteDocuments({
           client: params.meili,
@@ -91,13 +100,15 @@ export function createServer(params: {
         res.end(JSON.stringify({ ok: true, runId, indexed: documentsToUpsert.length, deleted: staleIds.length }));
       } catch (error) {
         stats.errors += 1;
-        await completeRun({
-          pool: params.pool,
-          runId,
-          status: "failed",
-          stats,
-          errorText: error instanceof Error ? error.message : String(error),
-        }).catch(() => undefined);
+        if (runId) {
+          await completeRun({
+            pool: params.pool,
+            runId,
+            status: "failed",
+            stats,
+            errorText: error instanceof Error ? error.message : String(error),
+          }).catch(() => undefined);
+        }
         res.writeHead(500, { "content-type": "application/json" });
         res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
       }

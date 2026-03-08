@@ -1,11 +1,12 @@
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { initializeDomainEventBus, registerDomainEventSink } from "./bus.js";
-import { startSearchReindexScheduler } from "./search-reindex-scheduler.js";
+import { startSearchReindexScheduler, type ReindexSchedulerStats } from "./search-reindex-scheduler.js";
 import { createSearchIndexerSink } from "./search-indexer.js";
 import { createDomainEventStoreSink } from "./store.js";
 import { createWorkspaceSyncSink } from "./workspace-sync.js";
 
 let initialized = false;
+let schedulerInstance: { stop: () => void; stats: () => ReindexSchedulerStats } | null = null;
 
 export function initializePluginEvents(api: OpenClawPluginApi): void {
   if (initialized) return;
@@ -18,6 +19,10 @@ export function initializePluginEvents(api: OpenClawPluginApi): void {
   const searchSink = createSearchIndexerSink(api.logger);
   if (searchSink) {
     registerDomainEventSink(searchSink);
-    startSearchReindexScheduler(api.logger);
+    schedulerInstance = startSearchReindexScheduler(api.logger);
   }
+}
+
+export function getReindexSchedulerStats(): ReindexSchedulerStats | null {
+  return schedulerInstance?.stats() ?? null;
 }

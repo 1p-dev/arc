@@ -70,6 +70,11 @@ export type FoldReindexResponse = {
   message: string;
 };
 
+export type FoldNotifyChangesResponse = {
+  job_id: string;
+  message: string;
+};
+
 export type FoldHealthResponse = {
   status: string;
   version: string;
@@ -300,6 +305,15 @@ export class FoldClient {
 
   async deleteEmbeddingProvider(id: string): Promise<void> {
     await this.request("DELETE", `/providers/embedding/${encodeURIComponent(id)}`);
+  }
+
+  // -- Notify Changes -------------------------------------------------------
+
+  async notifyChanges(
+    projectIdOrSlug: string,
+    params: { changed?: string[]; removed?: string[] },
+  ): Promise<FoldNotifyChangesResponse> {
+    return this.request("POST", `/projects/${encodeURIComponent(projectIdOrSlug)}/notify-changes`, params);
   }
 
   // -- Files ----------------------------------------------------------------

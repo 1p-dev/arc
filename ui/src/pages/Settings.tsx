@@ -309,6 +309,12 @@ export default function Settings() {
                   <div className="text-xs font-medium text-muted-foreground">Failed Runs</div>
                   <div className="text-foreground">{searchStatus?.runs?.failed ?? 0}</div>
                 </div>
+                {searchStatus?.watchers ? (
+                  <div className="space-y-1">
+                    <div className="text-xs font-medium text-muted-foreground">File Watchers</div>
+                    <div className="text-foreground">{searchStatus.watchers.watcherCount} roots, {searchStatus.watchers.workspaceCount} workspaces</div>
+                  </div>
+                ) : null}
                 <div className="space-y-1">
                   <div className="text-xs font-medium text-muted-foreground">Last Indexed</div>
                   <div className="text-foreground">{formatDateTime(searchStatus?.documents?.lastIndexedAt)}</div>
@@ -464,6 +470,24 @@ export default function Settings() {
                 <div className="text-xs font-medium text-muted-foreground">Total Projects</div>
                 <div className="text-foreground">{foldProjectsTotal}</div>
               </div>
+              {searchStatus?.watchers?.foldNotifier ? (
+                <>
+                  <div className="space-y-1">
+                    <div className="text-xs font-medium text-muted-foreground">Change Notifier</div>
+                    <div className="text-foreground">
+                      {searchStatus.watchers.foldNotifier.flushCount} flushes sent
+                    </div>
+                  </div>
+                  {searchStatus.watchers.foldNotifier.pendingWorkspaces > 0 ? (
+                    <div className="space-y-1">
+                      <div className="text-xs font-medium text-muted-foreground">Pending Changes</div>
+                      <div className="text-foreground">
+                        {searchStatus.watchers.foldNotifier.totalPendingFiles} files across {searchStatus.watchers.foldNotifier.pendingWorkspaces} workspace{searchStatus.watchers.foldNotifier.pendingWorkspaces !== 1 ? "s" : ""}
+                      </div>
+                    </div>
+                  ) : null}
+                </>
+              ) : null}
             </div>
 
             {foldProjects.length > 0 && (

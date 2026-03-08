@@ -522,6 +522,16 @@ export type SearchIndexerStatus = {
       errorText?: string;
     }>;
   };
+  watchers?: {
+    watcherCount: number;
+    workspaceCount: number;
+    roots: Array<{ root: string; workspaces: number }>;
+    foldNotifier?: {
+      pendingWorkspaces: number;
+      totalPendingFiles: number;
+      flushCount: number;
+    };
+  };
 };
 
 export type SearchIndexerReindexResult = {

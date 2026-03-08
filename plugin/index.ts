@@ -110,6 +110,11 @@ import {
   createFoldMemoriesTool,
 } from "./src/tools/fold-tools.js";
 import {
+  createSearchQueryTool,
+  createSearchIndexStatusTool,
+  createSearchReindexTool,
+} from "./src/tools/search-index.js";
+import {
   foldStatus,
   foldHealth,
   foldAttach,
@@ -124,7 +129,7 @@ import {
 import { ensureOrchestrationSkills } from "./src/skills-sync.js";
 import { ensureCoreAgents } from "./src/agent-provision.js";
 import { handleOnboardAuthToken, checkOnboardStatus, handleOnboardOAuthStart, handleOnboardOAuthCallback, handleOnboardAuthRemove } from "./src/onboard-auth.js";
-import { initializePluginEvents } from "./src/events/init.js";
+import { initializePluginEvents, getReindexSchedulerStats } from "./src/events/init.js";
 import { emitJobDeleted, emitJobUpdated, emitWorkspaceFilesUpdated } from "./src/events/publishers.js";
 import { findOwningWorkspaceIdForLocalPath } from "./src/events/search-documents.js";
 import { getSearchIndexerStatus, querySearchIndex, triggerSearchIndexerFullReindex } from "./src/events/search-indexer.js";
@@ -673,6 +678,11 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createFoldReindexTool());
     api.registerTool((_ctx: any) => createFoldMemoriesTool());
 
+    // --- Search index (agent tools) ---
+    api.registerTool((_ctx: any) => createSearchQueryTool());
+    api.registerTool((_ctx: any) => createSearchIndexStatusTool());
+    api.registerTool((_ctx: any) => createSearchReindexTool());
+
     api.registerHttpRoute({
       path: "/__jobs__",
       handler: jobsHttpHandler,
@@ -1137,7 +1147,8 @@ const teamOrchestration = {
     api.registerGatewayMethod("search.index.status", async ({ respond }: any) => {
       try {
         const result = await getSearchIndexerStatus();
-        respond(true, result);
+        const schedulerStats = getReindexSchedulerStats();
+        respond(true, { ...result, watchers: schedulerStats });
       } catch (error) {
         respond(false, { error: "search_index_status_failed", message: error instanceof Error ? error.message : String(error) });
       }
