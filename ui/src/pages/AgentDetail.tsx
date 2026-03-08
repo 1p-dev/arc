@@ -1,5 +1,5 @@
 import { useParams, useNavigate } from "react-router-dom";
-import { Pencil, X, Loader2, Check, ChevronLeft, ChevronRight, Clock, FolderOpen, Camera } from "lucide-react";
+import { Pencil, X, Loader2, Check, ChevronLeft, ChevronRight, Clock, FolderOpen, FolderPlus, Camera, Upload } from "lucide-react";
 import { useContext, useState, useCallback, useEffect, useMemo, useRef } from "react";
 import PageShell from "@/components/PageShell";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -16,7 +16,7 @@ import type { ModelChoice, SessionRow } from "@/monitors/hooks";
 import { GatewayContext } from "@/gateway/store";
 import { useSession } from "@/contexts/SessionContext";
 import { SessionRow } from "@/components/SessionRow";
-import WorkspaceExplorer from "@/components/workspace/WorkspaceExplorer";
+import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/workspace/WorkspaceExplorer";
 import { useJobsApi, type NamedWorkspace, type NamedWorkspaceDetail, type Task } from "@/gateway/jobsApi";
 
 // -- File tabs we show in the Info view ----------------------------------------
@@ -85,6 +85,8 @@ export default function AgentDetail() {
   //   kind="files"  → agent config directory (Files tab)
   const [agentWorkspace, setAgentWorkspace] = useState<NamedWorkspaceDetail | null>(null);
   const [filesWorkspace, setFilesWorkspace] = useState<NamedWorkspaceDetail | null>(null);
+  const agentExplorerRef = useRef<WorkspaceExplorerHandle>(null);
+  const filesExplorerRef = useRef<WorkspaceExplorerHandle>(null);
   useEffect(() => {
     if (!agentId) return;
     let cancelled = false;
@@ -329,11 +331,34 @@ export default function AgentDetail() {
         filesWorkspace ? (
           <div className="rounded-xl border border-border bg-card overflow-hidden">
             <WorkspaceExplorer
+              ref={filesExplorerRef}
               namedWorkspaceId={filesWorkspace.workspace.id}
               mounts={filesWorkspace.mounts}
               protectedPaths={filesWorkspace.protectedPaths}
               workspaceName={filesWorkspace.workspace.name}
               mode="full"
+              hideToolbar
+              headerActions={
+                <>
+                  <button
+                    type="button"
+                    onClick={() => filesExplorerRef.current?.triggerUpload()}
+                    className="hidden md:inline-flex items-center justify-end gap-1 w-20 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer flex-shrink-0"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    Upload
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => filesExplorerRef.current?.triggerCreateFolder()}
+                    className="hidden md:inline-flex items-center justify-end gap-1 w-28 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer flex-shrink-0"
+                  >
+                    <FolderPlus className="h-3.5 w-3.5" />
+                    New Folder
+                  </button>
+                  <span className="w-8 flex-shrink-0" />
+                </>
+              }
             />
           </div>
         ) : (
@@ -348,11 +373,34 @@ export default function AgentDetail() {
         agentWorkspace ? (
           <div className="rounded-xl border border-border bg-card overflow-hidden">
             <WorkspaceExplorer
+              ref={agentExplorerRef}
               namedWorkspaceId={agentWorkspace.workspace.id}
               mounts={agentWorkspace.mounts}
               protectedPaths={agentWorkspace.protectedPaths}
               workspaceName={agentWorkspace.workspace.name}
               mode="full"
+              hideToolbar
+              headerActions={
+                <>
+                  <button
+                    type="button"
+                    onClick={() => agentExplorerRef.current?.triggerUpload()}
+                    className="hidden md:inline-flex items-center justify-end gap-1 w-20 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer flex-shrink-0"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    Upload
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => agentExplorerRef.current?.triggerCreateFolder()}
+                    className="hidden md:inline-flex items-center justify-end gap-1 w-28 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer flex-shrink-0"
+                  >
+                    <FolderPlus className="h-3.5 w-3.5" />
+                    New Folder
+                  </button>
+                  <span className="w-8 flex-shrink-0" />
+                </>
+              }
             />
           </div>
         ) : (
