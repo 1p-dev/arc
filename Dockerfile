@@ -58,6 +58,34 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && apt-get autoremove -y \
     && rm -rf /var/lib/apt/lists/*
 
+# Install agent toolbox + Playwright system dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    # Playwright/Chromium deps
+    libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libxkbcommon0 \
+    libatspi2.0-0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 \
+    libgbm1 libasound2 libdbus-1-3 \
+    # Media processing
+    ffmpeg \
+    # PDF text extraction
+    poppler-utils \
+    # Document format conversion
+    pandoc \
+    # Diagram generation from dot/mermaid
+    graphviz \
+    # Data wrangling
+    jq sqlite3 \
+    # Archive/compression
+    zip \
+    # Network/sync
+    rsync rclone \
+    # Python package manager (for pip-installable tools)
+    python3-pip \
+    && rm -rf /var/lib/apt/lists/*
+ENV PLAYWRIGHT_BROWSERS_PATH=/home/node/.cache/ms-playwright
+RUN cd /app && pnpm add playwright-core \
+    && npx playwright-core install chromium \
+    && chown -R node:node /home/node/.cache
+
 # Install Claude Code CLI (for setup-token auth flow)
 RUN npm install -g @anthropic-ai/claude-code && npm cache clean --force
 
@@ -84,12 +112,18 @@ RUN cd /app && \
       [ -f "$patch" ] && node "$patch" || true; \
     done
 
-# Create data directories
-RUN mkdir -p /data/state /home/node/.openclaw/jobs \
+# Create data directories (including persistent toolbox)
+RUN mkdir -p /data/state /data/tools/bin /data/tools/pip /data/tools/npm \
+    /home/node/.openclaw/jobs \
     && chown -R node:node /data /home/node/.openclaw
 
 ENV OPENCLAW_STATE_DIR=/data/state
 ENV HOME=/home/node
+# Persistent toolbox paths (survive container rebuilds via /data volume)
+ENV TOOLBOX_DIR=/data/tools
+ENV PIP_TARGET=/data/tools/pip
+ENV PYTHONPATH=/data/tools/pip
+ENV PATH="/data/tools/bin:/data/tools/pip/bin:/data/tools/npm/bin:${PATH}"
 
 WORKDIR /app
 

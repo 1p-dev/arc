@@ -5,6 +5,10 @@ echo "Starting Agency Agent..."
 # Fix ownership on mounted volumes (Docker creates them as root on fresh deploy)
 chown -R node:node /home/node/.openclaw /data 2>/dev/null || true
 
+# Bootstrap persistent toolbox directories
+mkdir -p /data/tools/bin /data/tools/pip /data/tools/npm
+chown -R node:node /data/tools
+
 # Seed config on first run (bundled default copied into the volume)
 CONFIG_DIR="${HOME}/.openclaw"
 CONFIG_FILE="${CONFIG_DIR}/openclaw.json"

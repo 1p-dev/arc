@@ -98,6 +98,7 @@ services:
     volumes:
       - ../.docker-volumes/openclaw:/home/node/.openclaw
       - ../.docker-volumes/state:/data/state
+      - ../.docker-volumes/tools:/data/tools
     depends_on:
       meilisearch:
         condition: service_started
