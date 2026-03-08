@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import WaveSurfer from "wavesurfer.js";
 import { Plyr } from "plyr-react";
@@ -869,6 +869,25 @@ function DocxViewer({
   );
 }
 
+/** Renders HTML in a sandboxed iframe via blob URL so the parent CSP doesn't block inline scripts. */
+function HtmlPreviewIframe({ content, title, className }: { content: string; title: string; className?: string }) {
+  const blobUrl = useMemo(() => {
+    const blob = new Blob([content], { type: "text/html" });
+    return URL.createObjectURL(blob);
+  }, [content]);
+
+  useEffect(() => () => URL.revokeObjectURL(blobUrl), [blobUrl]);
+
+  return (
+    <iframe
+      title={title}
+      src={blobUrl}
+      sandbox="allow-scripts"
+      className={className}
+    />
+  );
+}
+
 export default function FileViewer({
   content,
   mimeType,
@@ -918,10 +937,9 @@ export default function FileViewer({
     }
 
     return (
-      <iframe
+      <HtmlPreviewIframe
         title={fileName || "html-preview"}
-        srcDoc={content}
-        sandbox="allow-scripts"
+        content={content}
         className={cn("h-[80vh] w-full bg-white", className)}
       />
     );
