@@ -14,7 +14,7 @@ import * as os from "os";
 
 /** Tools that should never be available to agents. */
 export const DENIED_TOOLS: string[] = [
-  "canvas",           // replaced by :::artifact protocol via web UI extraSystemPrompt
+  "canvas",           // replaced by :::artifact protocol via web UI appendSystemContext
 ];
 
 /**

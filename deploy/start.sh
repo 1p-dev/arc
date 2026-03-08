@@ -35,6 +35,21 @@ if ! grep -q '"chatCompletions"' "$CONFIG_FILE" 2>/dev/null; then
   "
 fi
 
+# Ensure maxSpawnDepth is set (v2026.3.7 native support replaces subagent-spawn patch).
+# Required for coordinator agents to spawn worker sub-agents.
+if ! grep -q '"maxSpawnDepth"' "$CONFIG_FILE" 2>/dev/null; then
+  echo "Setting agents.defaults.subagents.maxSpawnDepth=2..."
+  node -e "
+    const fs=require('fs');
+    const c=JSON.parse(fs.readFileSync('$CONFIG_FILE'));
+    if(!c.agents)c.agents={};
+    if(!c.agents.defaults)c.agents.defaults={};
+    if(!c.agents.defaults.subagents)c.agents.defaults.subagents={};
+    c.agents.defaults.subagents.maxSpawnDepth=2;
+    fs.writeFileSync('$CONFIG_FILE',JSON.stringify(c,null,2));
+  "
+fi
+
 # Ensure the main agent directory exists so auth setup has somewhere to write
 mkdir -p /data/state/agents/main/agent
 chown -R node:node /data/state

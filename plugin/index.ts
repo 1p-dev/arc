@@ -747,7 +747,7 @@ const teamOrchestration = {
       if (!isOrchestrationAgent(agentId)) return undefined;
 
       // Inner function collects the job-context result (preserves all early returns).
-      const buildJobContext = async (): Promise<{ extraSystemPrompt: string } | undefined> => {
+      const buildJobContext = async (): Promise<{ appendSystemContext: string } | undefined> => {
         const jobs = (await listJobs()).filter(isActiveJob);
         if (jobs.length === 0) return undefined;
 
@@ -802,7 +802,7 @@ const teamOrchestration = {
             if (isFirstTurn && !isSubagentSession) {
               const { workspace } = await ensureJobWorkspaceSelection(job);
               const planText = await readPlanFile(workspace.uri);
-              return { extraSystemPrompt: buildJobSystemPrompt(job, runFromSession ?? newestRun!, "captain", planText) };
+              return { appendSystemContext: buildJobSystemPrompt(job, runFromSession ?? newestRun!, "captain", planText) };
             }
             const tasks = await listTasks(job.id);
             const pendingCount = tasks.filter((t) => t.status === "pending").length;
@@ -824,18 +824,18 @@ const teamOrchestration = {
                 statusLine += `\n[Plan last updated: ${job.planUpdatedAt}. Check plan.md in workspace.]`;
               }
             }
-            return { extraSystemPrompt: statusLine };
+            return { appendSystemContext: statusLine };
           }
 
           const tasks = await listTasks(job.id);
           if (isFirstTurn) {
-            return { extraSystemPrompt: buildCoordinatorContext(job, tasks, agentId) };
+            return { appendSystemContext: buildCoordinatorContext(job, tasks, agentId) };
           }
           // Subsequent turns: lightweight status only
           const pendingCount = tasks.filter((t) => t.status === "pending").length;
           const inProgressCount = tasks.filter((t) => ["planning", "approved", "claimed"].includes(t.status)).length;
           const doneCount = tasks.filter((t) => t.status === "done").length;
-          return { extraSystemPrompt: `[Job "${job.title}" | Tasks: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done | Job ID: ${job.id}]` };
+          return { appendSystemContext: `[Job "${job.title}" | Tasks: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done | Job ID: ${job.id}]` };
         }
 
         // --- Task worker: agent with an active task in this session ---
@@ -855,15 +855,15 @@ const teamOrchestration = {
             const workerFirstTurn = !event.messages || event.messages.length === 0;
             if (workerFirstTurn) {
               const { workspaces } = await ensureJobWorkspaceSelection(job);
-              return { extraSystemPrompt: await buildTaskWorkerContext(job, match, workspaces) };
+              return { appendSystemContext: await buildTaskWorkerContext(job, match, workspaces) };
             }
             const sandboxLine = job.team.config.sandbox?.enabled ? " " + buildSandboxStatusLine(job.team.config.sandbox) : "";
-            return { extraSystemPrompt: `[Task: "${match.title}" (${match.status}) | Job: "${job.title}" | Job ID: ${job.id}]${sandboxLine}` };
+            return { appendSystemContext: `[Task: "${match.title}" (${match.status}) | Job: "${job.title}" | Job ID: ${job.id}]${sandboxLine}` };
           }
         }
 
-        // ⚠️  All job context now uses extraSystemPrompt (appended to system
-        // prompt via our gateway patch). Never use prependContext -- it
+        // ⚠️  All job context uses appendSystemContext (native since v2026.3.7,
+        // appended to the system prompt). Never use prependContext -- it
         // concatenates into the user's message text and pollutes chat history.
         //
         // The triage nudge for main chat lives in the UI's

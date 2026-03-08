@@ -24,7 +24,8 @@
   "agents": {
     "defaults": {
       "subagents": {
-        "archiveAfterMinutes": 1
+        "archiveAfterMinutes": 1,
+        "maxSpawnDepth": 2
       }
     },
     "list": [
