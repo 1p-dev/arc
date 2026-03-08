@@ -293,17 +293,10 @@
   background: hsl(var(--muted) / 0.3);
 }
 
-/* Overlay scrollbar -- doesn't reserve gutter space */
+/* Stable scrollbar -- reserves gutter space so content doesn't jump */
 .scrollbar-overlay {
-  overflow-y: overlay;
-  scrollbar-gutter: auto;
-}
-/* Fallback for browsers without overlay support */
-@supports not (overflow-y: overlay) {
-  .scrollbar-overlay {
-    overflow-y: auto;
-    scrollbar-gutter: stable;
-  }
+  overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
 /* SheetJS / xlsx table output */
