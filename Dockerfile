@@ -87,7 +87,6 @@ RUN mkdir -p /data/state /home/node/.openclaw/jobs \
 ENV OPENCLAW_STATE_DIR=/data/state
 ENV HOME=/home/node
 
-USER node
 WORKDIR /app
 
 # Health check

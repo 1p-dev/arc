@@ -2,6 +2,9 @@
 
 echo "Starting Agency Agent..."
 
+# Fix ownership on mounted volumes (Docker creates them as root on fresh deploy)
+chown -R node:node /home/node/.openclaw /data 2>/dev/null || true
+
 # Seed config on first run (bundled default copied into the volume)
 CONFIG_DIR="${HOME}/.openclaw"
 CONFIG_FILE="${CONFIG_DIR}/openclaw.json"
@@ -9,6 +12,7 @@ if [ ! -f "$CONFIG_FILE" ]; then
   echo "Seeding initial config with default agent..."
   mkdir -p "$CONFIG_DIR"
   cp /app/deploy/openclaw.json "$CONFIG_FILE"
+  chown -R node:node "$CONFIG_DIR"
 fi
 
 # Fix workspace paths if they still use ~ (not expanded inside containers)
@@ -33,6 +37,7 @@ fi
 
 # Ensure the main agent directory exists so auth setup has somewhere to write
 mkdir -p /data/state/agents/main/agent
+chown -R node:node /data/state
 
 # Seed custom workspace templates before the gateway creates defaults.
 # writeFileIfMissing in OpenClaw means our files take precedence if placed first.
@@ -58,12 +63,15 @@ for tmpl in /app/deploy/templates/*.md; do
   fi
 done
 
+# Ensure all workspace files are owned by node
+chown -R node:node "${HOME}/.openclaw"
+
 echo "Starting OpenClaw gateway..."
-node /app/openclaw.mjs gateway --bind lan --port 18789 &
+su -s /bin/sh node -c "node /app/openclaw.mjs gateway --bind lan --port 18789" &
 OPENCLAW_PID=$!
 
 echo "Starting Sidecar..."
-dotnet /app/sidecar/Sidecar.Api.dll &
+su -s /bin/sh node -c "dotnet /app/sidecar/Sidecar.Api.dll" &
 SIDECAR_PID=$!
 
 trap "echo Shutting down; kill $OPENCLAW_PID $SIDECAR_PID 2>/dev/null; exit 0" TERM INT
