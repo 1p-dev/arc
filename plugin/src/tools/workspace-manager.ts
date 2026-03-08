@@ -13,9 +13,27 @@ import { workspaceSyncMount, workspaceSyncStatus } from "./workspace-sync.js";
 import { foldAttach, foldDetach } from "./fold-manager.js";
 import { isFoldConfigured } from "./fold-client.js";
 
-/** Fire-and-forget: attach Fold to a workspace if Fold is configured. */
-function autoAttachFold(workspaceId: string): void {
+/**
+ * Fire-and-forget: attach Fold to a workspace if Fold is configured.
+ * Skips workspaces whose localPath is already covered by another
+ * Fold-attached workspace (i.e. this path is inside that workspace's tree).
+ */
+function autoAttachFold(workspaceId: string, localPath?: string): void {
   if (!isFoldConfigured()) return;
+
+  if (localPath) {
+    const db = getDb();
+    const foldWorkspaces = db.prepare(
+      "SELECT localPath FROM workspaces WHERE foldProjectId IS NOT NULL AND id != ?",
+    ).all(workspaceId) as Array<{ localPath: string }>;
+
+    const thisNorm = normaliseLocalPath(localPath);
+    for (const row of foldWorkspaces) {
+      const parentNorm = normaliseLocalPath(row.localPath) + nodePath.sep;
+      if (thisNorm.startsWith(parentNorm)) return;
+    }
+  }
+
   foldAttach({ workspaceId }).catch(() => {
     // Non-critical -- workspace creation should not fail if Fold is down
   });
@@ -103,7 +121,7 @@ export async function ensureDefaultWorkspace(): Promise<Workspace> {
      VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?)`,
   ).run(id, slug, "Default", "Default workspace for all jobs", localPath, now, now);
 
-  autoAttachFold(id);
+  autoAttachFold(id, localPath);
 
   return { id, slug, name: "Default", description: "Default workspace for all jobs", localPath, isDefault: true, isManual: false, createdAt: now, updatedAt: now };
 }
@@ -340,7 +358,7 @@ export async function workspaceCreate(params: {
   emitWorkspaceUpdated(id);
   emitWorkspaceFilesUpdated(id);
 
-  autoAttachFold(id);
+  autoAttachFold(id, localPath);
 
   return { id, slug, name, description: params.description?.trim() || undefined, localPath, isDefault, isManual, createdAt: now, updatedAt: now };
 }
