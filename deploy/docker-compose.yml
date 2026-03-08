@@ -126,7 +126,7 @@ services:
       SEARCH_INDEXER_MYSQL_URL: mysql://${MYSQL_USER:-agency}:${MYSQL_PASSWORD:-agency}@mysql:3306/${MYSQL_DATABASE:-agency}
       SEARCH_INDEXER_OPENCLAW_CONFIG_PATH: /openclaw/openclaw.json
       SEARCH_INDEXER_OPENCLAW_STATE_DIR: /state
-      SEARCH_INDEXER_PLUGIN_DB_PATH: /state/extensions/team-orchestration/orchestration.db
+      SEARCH_INDEXER_PLUGIN_DB_PATH: /openclaw/jobs/orchestration.db
       SEARCH_INDEXER_WORKSPACE_BASE_PATH: /openclaw/workspaces
       SEARCH_INDEXER_HOME_DIR: /home/node
       SEARCH_INDEXER_API_KEY: ${SEARCH_INDEXER_API_KEY:-}

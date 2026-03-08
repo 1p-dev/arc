@@ -39,6 +39,7 @@ function requireSqlite(): { DatabaseSync: DatabaseSyncCtor } {
 }
 
 export function readPluginDocuments(pluginDbPath: string, workspaceBasePath: string): SearchDocument[] {
+  if (!fs.existsSync(pluginDbPath)) return [];
   const { DatabaseSync } = requireSqlite();
   const db = new DatabaseSync(pluginDbPath);
 
