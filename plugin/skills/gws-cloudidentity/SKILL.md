@@ -4,6 +4,7 @@ version: 1.0.0
 description: "Google Cloud Identity: Manage identity groups and memberships."
 metadata:
   openclaw:
+    emoji: "🔐"
     category: "productivity"
     requires:
       bins: ["gws"]

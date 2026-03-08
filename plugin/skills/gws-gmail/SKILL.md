@@ -4,6 +4,7 @@ version: 1.0.0
 description: "Gmail: Send, read, and manage email."
 metadata:
   openclaw:
+    emoji: "📧"
     category: "productivity"
     requires:
       bins: ["gws"]

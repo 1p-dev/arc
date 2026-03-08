@@ -4,6 +4,7 @@ version: 1.0.0
 description: "Gmail: Show unread inbox summary (sender, subject, date)."
 metadata:
   openclaw:
+    emoji: "📧"
     category: "productivity"
     requires:
       bins: ["gws"]

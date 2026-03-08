@@ -4,6 +4,7 @@ version: 1.0.0
 description: "Google Chat: Send a message to a space."
 metadata:
   openclaw:
+    emoji: "💬"
     category: "productivity"
     requires:
       bins: ["gws"]

@@ -4,6 +4,7 @@ version: 1.0.0
 description: "Google Workspace Reseller: Manage Workspace subscriptions."
 metadata:
   openclaw:
+    emoji: "🏪"
     category: "productivity"
     requires:
       bins: ["gws"]

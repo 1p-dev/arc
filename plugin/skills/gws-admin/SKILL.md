@@ -4,6 +4,7 @@ version: 1.0.0
 description: "Google Workspace Admin SDK: Manage users, groups, and devices."
 metadata:
   openclaw:
+    emoji: "🛡️"
     category: "productivity"
     requires:
       bins: ["gws"]

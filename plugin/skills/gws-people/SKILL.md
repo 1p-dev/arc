@@ -4,6 +4,7 @@ version: 1.0.0
 description: "Google People: Manage contacts and profiles."
 metadata:
   openclaw:
+    emoji: "👤"
     category: "productivity"
     requires:
       bins: ["gws"]

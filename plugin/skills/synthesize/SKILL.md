@@ -1,9 +1,12 @@
 ---
 name: "Synthesize"
 description: "Combine multiple sources into unified insights with source tracking, conflict resolution, and coverage verification."
+metadata:
+  openclaw:
+    emoji: "🧪"
 tier: deferred
 audience: [worker]
----
+
 
 ## Core Principle
 

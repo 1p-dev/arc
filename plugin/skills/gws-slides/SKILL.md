@@ -4,6 +4,7 @@ version: 1.0.0
 description: "Google Slides: Read and write presentations."
 metadata:
   openclaw:
+    emoji: "🖼️"
     category: "productivity"
     requires:
       bins: ["gws"]

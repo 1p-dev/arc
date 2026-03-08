@@ -4,6 +4,7 @@ version: 1.0.0
 description: "Google Workspace Events: Subscribe to Workspace events and stream them as NDJSON."
 metadata:
   openclaw:
+    emoji: "📡"
     category: "productivity"
     requires:
       bins: ["gws"]

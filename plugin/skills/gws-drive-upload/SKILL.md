@@ -4,6 +4,7 @@ version: 1.0.0
 description: "Google Drive: Upload a file with automatic metadata."
 metadata:
   openclaw:
+    emoji: "⬆️"
     category: "productivity"
     requires:
       bins: ["gws"]

@@ -4,6 +4,7 @@ version: 1.0.0
 description: "Read and write Google Docs."
 metadata:
   openclaw:
+    emoji: "📄"
     category: "productivity"
     requires:
       bins: ["gws"]

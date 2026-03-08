@@ -4,6 +4,7 @@ version: 1.0.0
 description: "Google Calendar: Create a new event."
 metadata:
   openclaw:
+    emoji: "📅"
     category: "productivity"
     requires:
       bins: ["gws"]

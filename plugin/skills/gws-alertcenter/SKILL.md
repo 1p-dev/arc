@@ -4,6 +4,7 @@ version: 1.0.0
 description: "Google Workspace Alert Center: Manage Workspace security alerts."
 metadata:
   openclaw:
+    emoji: "🚨"
     category: "productivity"
     requires:
       bins: ["gws"]

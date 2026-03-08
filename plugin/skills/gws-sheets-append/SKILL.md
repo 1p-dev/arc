@@ -4,6 +4,7 @@ version: 1.0.0
 description: "Google Sheets: Append a row to a spreadsheet."
 metadata:
   openclaw:
+    emoji: "📊"
     category: "productivity"
     requires:
       bins: ["gws"]

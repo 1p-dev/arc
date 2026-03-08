@@ -4,6 +4,7 @@ version: 1.0.0
 description: "Google Apps Script: Upload local files to an Apps Script project."
 metadata:
   openclaw:
+    emoji: "🚀"
     category: "productivity"
     requires:
       bins: ["gws"]

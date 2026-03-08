@@ -4,6 +4,7 @@ version: 1.0.0
 description: "Google Model Armor: Sanitize a model response through a Model Armor template."
 metadata:
   openclaw:
+    emoji: "🛡️"
     category: "security"
     requires:
       bins: ["gws"]

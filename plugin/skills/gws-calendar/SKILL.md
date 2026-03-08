@@ -4,6 +4,7 @@ version: 1.0.0
 description: "Google Calendar: Manage calendars and events."
 metadata:
   openclaw:
+    emoji: "📅"
     category: "productivity"
     requires:
       bins: ["gws"]

@@ -4,6 +4,7 @@ version: 1.0.0
 description: "Google Apps Script: Manage and execute Apps Script projects."
 metadata:
   openclaw:
+    emoji: "📜"
     category: "productivity"
     requires:
       bins: ["gws"]

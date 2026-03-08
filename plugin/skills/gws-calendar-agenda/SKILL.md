@@ -4,6 +4,7 @@ version: 1.0.0
 description: "Google Calendar: Show upcoming events across all calendars."
 metadata:
   openclaw:
+    emoji: "📅"
     category: "productivity"
     requires:
       bins: ["gws"]
