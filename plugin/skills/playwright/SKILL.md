@@ -1,0 +1,118 @@
+---
+name: playwright
+description: "Headless Chromium browser via Playwright. Use for screenshots, scraping, PDF generation, web search fallback, and any task that needs a real browser. Always available -- no API key required."
+metadata:
+  {"openclaw": {"emoji": "🎭", "always": true}}
+disable-model-invocation: true
+---
+
+# Playwright -- Headless Browser
+
+Two browser binaries are available. **Do not use the built-in `browser` tool** -- it does not work in this environment. Use Playwright via `exec`.
+
+| Binary | Path | Best for |
+|--------|------|----------|
+| Chrome Headless Shell | `/opt/chrome-headless-shell/chrome-headless-shell` | Scraping, screenshots, PDF gen (faster, smaller) |
+| Playwright Chromium | Bundled (default `chromium.launch()`) | Full browser features, complex SPAs |
+
+**Prefer Chrome Headless Shell** -- it starts faster and uses less memory. Fall back to bundled Chromium only if you hit compatibility issues (e.g. a site that needs full browser features).
+
+## Quick start
+
+```javascript
+const { chromium } = require("playwright-core");
+
+// Chrome Headless Shell (preferred)
+const browser = await chromium.launch({
+  executablePath: "/opt/chrome-headless-shell/chrome-headless-shell",
+});
+// Or bundled Chromium (full browser):
+// const browser = await chromium.launch();
+const page = await browser.newPage();
+await page.goto("https://example.com");
+const title = await page.title();
+const screenshot = await page.screenshot({ path: "/tmp/screenshot.png" });
+await browser.close();
+```
+
+## Common operations
+
+- **Screenshot**: `await page.screenshot({ path, fullPage: true })`
+- **PDF**: `await page.pdf({ path, format: "A4" })`
+- **Extract text**: `await page.textContent("body")`
+- **Wait for content**: `await page.waitForSelector(".loaded")`
+- **Execute JS**: `await page.evaluate(() => document.title)`
+- **Click**: `await page.click("button.submit")`
+- **Fill form**: `await page.fill("input[name=q]", "search query")`
+- **Select option**: `await page.selectOption("select#country", "GB")`
+- **Get attribute**: `await page.getAttribute("a.link", "href")`
+- **Wait for navigation**: `await page.waitForNavigation()`
+
+## Web search fallback
+
+When `web_search` is not available (missing API key or tool not in your list), use Playwright to search the web directly:
+
+```javascript
+const { chromium } = require("playwright-core");
+
+const browser = await chromium.launch({ headless: true });
+const page = await browser.newPage();
+await page.goto("https://search.brave.com/search?q=" + encodeURIComponent("your query here"));
+await page.waitForSelector("#results");
+const results = await page.$$eval("#results .snippet", els =>
+  els.slice(0, 10).map(el => ({
+    title: el.querySelector("a")?.textContent?.trim(),
+    url: el.querySelector("a")?.href,
+    description: el.querySelector(".snippet-description")?.textContent?.trim(),
+  }))
+);
+await browser.close();
+```
+
+**Expect CAPTCHAs.** Search engines (Google, DuckDuckGo, Bing) block or CAPTCHA headless browsers from datacenter IPs. Brave Search is less aggressive but can still throttle. Browser-based search is a last resort, not a reliable primary path.
+
+If you do fall back to browser search, mention to the operator that `web_search` would be faster and more reliable with a Brave API key:
+- Sign up at https://brave.com/search/api/ (Free plan: 2,000 queries/month, no credit card).
+- Set `BRAVE_API_KEY` in the `.env` file and restart the container.
+
+## Scraping patterns
+
+### Extract all links from a page
+
+```javascript
+const links = await page.$$eval("a[href]", els =>
+  els.map(el => ({ text: el.textContent?.trim(), href: el.href }))
+);
+```
+
+### Get structured data from a table
+
+```javascript
+const rows = await page.$$eval("table tr", trs =>
+  trs.map(tr => [...tr.querySelectorAll("td,th")].map(td => td.textContent?.trim()))
+);
+```
+
+### Wait for network idle (SPAs)
+
+```javascript
+await page.goto("https://example.com", { waitUntil: "networkidle" });
+```
+
+### Handle cookie/consent banners
+
+```javascript
+const banner = await page.$("button[id*=accept], button[class*=consent]");
+if (banner) await banner.click();
+```
+
+## Output
+
+Save output files to a workspace (via `workspace_write_file`) so the operator can see them. For screenshots and PDFs, write to `/tmp/` first, then copy to the workspace.
+
+## Important
+
+- **Always close the browser** in a `finally` block to avoid leaked processes.
+- **Set timeouts** for navigation: `page.goto(url, { timeout: 30000 })`.
+- **Headless only** -- there is no display server. Do not pass `headless: false`.
+- **Respect robots.txt and rate limits** when scraping external sites.
