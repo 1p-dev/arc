@@ -291,11 +291,16 @@ export async function ensureCoreAgents(
   // Uses writeIfMissing so it only writes files that don't exist yet --
   // on a fresh install this seeds our templates before OpenClaw's first
   // session triggers its own bootstrap; on an existing install it's a no-op.
-  const defaultWorkspace = path.join(OPENCLAW_DIR, "workspace");
+  //
+  // Read the workspace path from the config (the default agent marked with
+  // `default: true`, or the first agent in the list). Fall back to the
+  // legacy path if no config is available.
+  const mainAgent = config.agents?.list?.find((a: any) => a.default) ?? config.agents?.list?.[0];
+  const defaultWorkspace = mainAgent?.workspace ?? path.join(OPENCLAW_DIR, "workspace");
   try {
     const seeded = await seedMainAgentWorkspace(defaultWorkspace);
     if (seeded.length > 0) {
-      log.info(`agent-provision: seeded main agent workspace (${seeded.join(", ")})`);
+      log.info(`agent-provision: seeded main agent workspace at ${defaultWorkspace} (${seeded.join(", ")})`);
     }
   } catch (err) {
     log.warn(`agent-provision: failed to seed main agent workspace: ${err}`);
