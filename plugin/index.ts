@@ -58,6 +58,7 @@ import { createTeammateInboxTool } from "./src/tools/teammate-inbox.js";
 import { createTeammateMessageTool } from "./src/tools/teammate-message.js";
 import { createAgentCreateTool } from "./src/tools/agent-create.js";
 import { createAvatarSetTool } from "./src/tools/avatar-set.js";
+import { startAuthHealthCheck } from "./src/auth-health.js";
 import { createJobWorkspaceRepairTool } from "./src/tools/job-workspace-repair.js";
 import { workspaceOAuthStart } from "./src/tools/workspace-oauth-start.js";
 import { workspaceOAuthStatus } from "./src/tools/workspace-oauth-status.js";
@@ -623,6 +624,9 @@ const teamOrchestration = {
     ensureDefaultWorkspace()
       .then(() => migrateJobsToDefaultWorkspace())
       .catch((err: unknown) => console.error("[workspace] startup migration failed:", err));
+
+    // Proactive OAuth token refresh -- keeps tokens alive even when idle.
+    startAuthHealthCheck(api.logger);
 
     api.registerService(createOrchestrationService());
 
