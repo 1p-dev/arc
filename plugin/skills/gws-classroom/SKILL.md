@@ -8,6 +8,8 @@ metadata:
     requires:
       bins: ["gws"]
     cliHelp: "gws classroom --help"
+tier: deferred
+audience: [main, worker]
 ---
 
 # classroom (v1)

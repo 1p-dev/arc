@@ -4,6 +4,8 @@ description: "Domain expertise for design and creative tasks: UI/UX design, fron
 metadata:
   {"openclaw": {"emoji": "🎨", "always": true}}
 disable-model-invocation: true
+tier: deferred
+audience: [worker]
 ---
 
 # Designer Protocol

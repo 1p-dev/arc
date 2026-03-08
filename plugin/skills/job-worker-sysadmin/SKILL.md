@@ -4,6 +4,8 @@ description: "Domain expertise for systems administration tasks: server manageme
 metadata:
   {"openclaw": {"emoji": "🛠️", "always": true}}
 disable-model-invocation: true
+tier: deferred
+audience: [worker]
 ---
 
 # Sysadmin Protocol

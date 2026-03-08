@@ -7,6 +7,8 @@ metadata:
     category: "productivity"
     requires:
       bins: ["gws"]
+tier: deferred
+audience: [main, worker]
 ---
 
 # gws — Shared Reference

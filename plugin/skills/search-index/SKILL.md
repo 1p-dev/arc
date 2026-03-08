@@ -4,6 +4,8 @@ description: "Full-text search across jobs, tasks, workspace files, and configur
 metadata:
   {"openclaw": {"emoji": "🔍", "always": true}}
 disable-model-invocation: true
+tier: deferred
+audience: [main, worker]
 ---
 
 # Full-Text Search Index

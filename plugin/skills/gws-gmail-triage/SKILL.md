@@ -8,6 +8,8 @@ metadata:
     requires:
       bins: ["gws"]
     cliHelp: "gws gmail +triage --help"
+tier: deferred
+audience: [main, worker]
 ---
 
 # gmail +triage

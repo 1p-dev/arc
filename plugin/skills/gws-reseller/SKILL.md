@@ -8,6 +8,8 @@ metadata:
     requires:
       bins: ["gws"]
     cliHelp: "gws reseller --help"
+tier: deferred
+audience: [main, worker]
 ---
 
 # reseller (v1)

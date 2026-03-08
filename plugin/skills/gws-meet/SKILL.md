@@ -8,6 +8,8 @@ metadata:
     requires:
       bins: ["gws"]
     cliHelp: "gws meet --help"
+tier: deferred
+audience: [main, worker]
 ---
 
 # meet (v2)

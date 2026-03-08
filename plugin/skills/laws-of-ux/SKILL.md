@@ -4,6 +4,8 @@ description: "Apply 30 Laws of UX psychological principles when designing or rev
 metadata:
   {"openclaw": {"emoji": "⚖️", "always": true}}
 disable-model-invocation: true
+tier: deferred
+audience: [worker]
 ---
 
 # Laws of UX Skill

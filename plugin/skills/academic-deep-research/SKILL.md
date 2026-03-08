@@ -5,6 +5,8 @@ homepage: https://github.com/kesslerio/academic-deep-research-clawhub-skill
 metadata:
   openclaw:
     emoji: 🔬
+tier: deferred
+audience: [worker]
 ---
 
 # Academic Deep Research 🔬

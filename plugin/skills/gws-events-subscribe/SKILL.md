@@ -8,6 +8,8 @@ metadata:
     requires:
       bins: ["gws"]
     cliHelp: "gws events +subscribe --help"
+tier: deferred
+audience: [main, worker]
 ---
 
 # events +subscribe

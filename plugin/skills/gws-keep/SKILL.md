@@ -8,6 +8,8 @@ metadata:
     requires:
       bins: ["gws"]
     cliHelp: "gws keep --help"
+tier: deferred
+audience: [main, worker]
 ---
 
 # keep (v1)

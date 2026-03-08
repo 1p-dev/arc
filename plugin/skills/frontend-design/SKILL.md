@@ -4,6 +4,8 @@ description: "Create distinctive, production-grade frontend interfaces with high
 metadata:
   {"openclaw": {"emoji": "🎨", "always": true}}
 disable-model-invocation: true
+tier: deferred
+audience: [worker]
 ---
 
 # Frontend Design Skill

@@ -8,6 +8,8 @@ metadata:
     requires:
       bins: ["gws"]
     cliHelp: "gws docs --help"
+tier: deferred
+audience: [main, worker]
 ---
 
 # docs (v1)

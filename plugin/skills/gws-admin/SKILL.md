@@ -8,6 +8,8 @@ metadata:
     requires:
       bins: ["gws"]
     cliHelp: "gws admin --help"
+tier: deferred
+audience: [main, worker]
 ---
 
 # admin (directory_v1)

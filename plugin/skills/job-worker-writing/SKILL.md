@@ -4,6 +4,8 @@ description: "Domain expertise for writing tasks: technical writing, documentati
 metadata:
   {"openclaw": {"emoji": "✍️", "always": true}}
 disable-model-invocation: true
+tier: deferred
+audience: [worker]
 ---
 
 # Writer Protocol

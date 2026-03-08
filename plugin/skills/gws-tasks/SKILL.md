@@ -8,6 +8,8 @@ metadata:
     requires:
       bins: ["gws"]
     cliHelp: "gws tasks --help"
+tier: deferred
+audience: [main, worker]
 ---
 
 # tasks (v1)

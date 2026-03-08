@@ -4,6 +4,8 @@ description: "Update the job's living plan document (plan.md) in the workspace -
 metadata:
   {"openclaw": {"emoji": "📝", "always": true}}
 disable-model-invocation: true
+tier: deferred
+audience: [worker, coordinator]
 ---
 
 # Plan Update Protocol

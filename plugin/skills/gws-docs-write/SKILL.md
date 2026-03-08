@@ -8,6 +8,8 @@ metadata:
     requires:
       bins: ["gws"]
     cliHelp: "gws docs +write --help"
+tier: deferred
+audience: [main, worker]
 ---
 
 # docs +write

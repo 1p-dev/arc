@@ -4,6 +4,8 @@ description: "Domain expertise for software engineering tasks: architecture, cod
 metadata:
   {"openclaw": {"emoji": "💻", "always": true}}
 disable-model-invocation: true
+tier: deferred
+audience: [worker]
 ---
 
 # Coder Protocol

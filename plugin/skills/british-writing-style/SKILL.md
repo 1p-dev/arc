@@ -1,6 +1,8 @@
 ---
 name: british-writing-style
 description: "Apply British professional writing style when drafting or editing text. Uses British English spelling, vocabulary, and punctuation conventions. Conservative, direct tone with banned AI patterns."
+tier: deferred
+audience: [worker]
 ---
 
 # Writing Style

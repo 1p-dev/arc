@@ -8,6 +8,8 @@ metadata:
     requires:
       bins: ["gws"]
     cliHelp: "gws gmail +send --help"
+tier: deferred
+audience: [main, worker]
 ---
 
 # gmail +send

@@ -8,6 +8,8 @@ metadata:
     requires:
       bins: ["gws"]
     cliHelp: "gws groupssettings --help"
+tier: deferred
+audience: [main, worker]
 ---
 
 # groupssettings (v1)

@@ -8,6 +8,8 @@ metadata:
     requires:
       bins: ["gws"]
     cliHelp: "gws chat --help"
+tier: deferred
+audience: [main, worker]
 ---
 
 # chat (v1)

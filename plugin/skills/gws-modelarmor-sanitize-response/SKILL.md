@@ -8,6 +8,8 @@ metadata:
     requires:
       bins: ["gws"]
     cliHelp: "gws modelarmor +sanitize-response --help"
+tier: deferred
+audience: [main, worker]
 ---
 
 # modelarmor +sanitize-response

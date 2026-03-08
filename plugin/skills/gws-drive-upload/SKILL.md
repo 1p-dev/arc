@@ -8,6 +8,8 @@ metadata:
     requires:
       bins: ["gws"]
     cliHelp: "gws drive +upload --help"
+tier: deferred
+audience: [main, worker]
 ---
 
 # drive +upload

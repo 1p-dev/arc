@@ -8,6 +8,8 @@ metadata:
     requires:
       bins: ["gws"]
     cliHelp: "gws apps-script --help"
+tier: deferred
+audience: [main, worker]
 ---
 
 # apps-script (v1)
