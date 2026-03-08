@@ -46,7 +46,8 @@ export function ConnectionStatus({
 
   let text = STATUS_TEXT[status] ?? status;
   if (status === "connected" && serverInfo) {
-    text = `Connected to ${serverInfo.host} (v${serverInfo.version})`;
+    const host = serverInfo.host || "gateway";
+    text = `Connected to ${host} (v${serverInfo.version})`;
     if (agentCount != null) text += `, ${agentCount} agent${agentCount === 1 ? "" : "s"}`;
   }
   if (status === "error" && error) {

@@ -86,6 +86,7 @@ import {
 import { jobsHttpHandler } from "./src/http-handler.js";
 import { handleWorkspaceOAuthCallback, parseSyncError, workspaceRemoteListDir, workspaceRemoteMkdir, workspaceSync } from "./src/tools/workspace-sync.js";
 import { ensureToolsDenied, registerToolDenyHook } from "./src/tool-deny.js";
+import { getBuildInfo } from "./src/build-info.js";
 import { getGitStatus } from "./src/git-status.js";
 import { createWorkspaceCreateTool } from "./src/tools/workspace-create.js";
 import {
@@ -576,6 +577,9 @@ const teamOrchestration = {
   configSchema: emptyPluginConfigSchema(),
 
   register(api: OpenClawPluginApi) {
+    const buildInfo = getBuildInfo();
+    api.logger.info(`[plugin] build: ${buildInfo.commit} @ ${buildInfo.builtAt}`);
+
     initializePluginEvents(api);
 
     // Ensure denied tools are in the config (persisted) and register runtime guard
@@ -972,7 +976,8 @@ const teamOrchestration = {
     // --- Gateway methods ---
     api.registerGatewayMethod("job.ping", async ({ respond }: any) => {
       const jobs = await listJobs();
-      respond(true, { ok: true, jobCount: jobs.length });
+      const build = getBuildInfo();
+      respond(true, { ok: true, jobCount: jobs.length, build });
     });
 
     api.registerGatewayMethod("agents.profiles", async ({ respond }: any) => {

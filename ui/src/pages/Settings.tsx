@@ -31,6 +31,7 @@ export default function Settings() {
   const [foldProjectsTotal, setFoldProjectsTotal] = useState(0);
   const [foldLoading, setFoldLoading] = useState(false);
   const [foldStats, setFoldStats] = useState<Record<string, FoldProjectStats>>({});
+  const [pluginBuild, setPluginBuild] = useState<{ commit: string; builtAt: string } | null>(null);
 
   // Persist on every change
   useEffect(() => {
@@ -110,7 +111,8 @@ export default function Settings() {
   useEffect(() => {
     void loadSearchStatus();
     void loadFoldStatus();
-  }, [loadSearchStatus, loadFoldStatus]);
+    void jobsApi.ping().then((r) => setPluginBuild(r?.build ?? null));
+  }, [loadSearchStatus, loadFoldStatus, jobsApi]);
 
   const inputCls = "w-full bg-input border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring";
   const latestRun = searchStatus?.runs?.latest;
@@ -224,6 +226,31 @@ export default function Settings() {
                 serverInfo={serverInfo}
                 agentCount={agents.length}
               />
+
+              {(serverInfo || (pluginBuild && pluginBuild.commit !== "unknown")) && (
+                <div className="rounded-lg border border-border bg-muted/30 px-4 py-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+                    {serverInfo && (
+                      <div className="space-y-0.5">
+                        <div className="text-xs font-medium text-muted-foreground">Gateway</div>
+                        <div className="font-mono text-foreground">v{serverInfo.version}</div>
+                      </div>
+                    )}
+                    {pluginBuild && pluginBuild.commit !== "unknown" && (
+                      <>
+                        <div className="space-y-0.5">
+                          <div className="text-xs font-medium text-muted-foreground">Plugin</div>
+                          <div className="font-mono text-foreground">{pluginBuild.commit}</div>
+                        </div>
+                        <div className="space-y-0.5 sm:col-span-2">
+                          <div className="text-xs font-medium text-muted-foreground">Built</div>
+                          <div className="font-mono text-foreground">{formatDateTime(pluginBuild.builtAt)}</div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
         ) : null}
 

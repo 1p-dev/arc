@@ -577,6 +577,12 @@ export function useJobsApi() {
   const gw = useGateway();
 
   return useMemo(() => ({
+    ping: async () => {
+      const res = await gw.request("job.ping");
+      if (!res.ok) return null;
+      return res.payload as { ok: boolean; jobCount: number; build?: { commit: string; builtAt: string } };
+    },
+
     listJobs: () => gw.request("job.list").then((r) => (r.ok ? (r.payload as Job[]) : [])),
 
     clearJobs: () => gw.request("job.clear").then((r) => (r.ok ? (r.payload as ClearJobsResult) : null)),

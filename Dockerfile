@@ -70,6 +70,10 @@ COPY --from=sidecar-builder --chown=node:node /build/publish /app/sidecar
 # Copy plugin (directory name must match manifest id)
 COPY --chown=node:node plugin /app/team-orchestration
 
+# Generate build info inside plugin directory
+ARG BUILD_COMMIT=unknown
+RUN echo "{\"commit\":\"${BUILD_COMMIT}\",\"builtAt\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" > /app/team-orchestration/build-info.json
+
 # Copy deploy files (start script + seed config)
 COPY --chown=node:node deploy /app/deploy
 RUN chmod +x /app/deploy/start.sh
