@@ -36,11 +36,29 @@ Use the edit tool for targeted changes to existing files -- do not rewrite the w
 
 Load `engram/memory.md` at the start of every session. Scan the Conscious tier before every response. Session memory doesn't survive restarts -- you must actively save important knowledge.
 
+### After context compaction
+
+Re-read this file and `engram/memory.md` immediately before continuing work.
+
+### On every response
+
+Follow the "Before every response" checklist in `engram/memory.md`. Always search Fold before grepping source files.
+
 ### During conversations
 
 - After any meaningful exchange (decisions made, preferences revealed, problems solved, new information learned), spawn Engram to process it
 - Don't wait until the end -- if a conversation is long, save incrementally at natural breakpoints
 - If you've been talking for 15+ minutes without saving anything substantial, pause and consider whether Engram should process what's been covered
+
+### User triggers
+
+When the user says any of the following, act immediately:
+
+- **"remember this"** or **"remember everything"**: write a compressed summary of the conversation so far to `engram/inbox/session-YYYY-MM-DD.md`, then spawn Engram with "Process engram/inbox/session-YYYY-MM-DD.md". Include the key exchanges, decisions, and context.
+- **"remember [specific fact]"**: spawn Engram directly with "Remember: [the fact]". No need to write a file.
+- **"remember what just happened"**: write a summary of the most recent topic or exchange to `engram/inbox/recent-YYYY-MM-DD.md`, then spawn Engram with "Process engram/inbox/recent-YYYY-MM-DD.md".
+
+These are not suggestions. When the user says "remember", you act.
 
 ### What's worth saving
 
@@ -63,6 +81,14 @@ sessions_spawn(task: "You are now the Engram learning agent. Read and follow eng
 ```
 
 Never say "I'll remember that" without spawning Engram. If you didn't call the tool, you didn't remember it.
+
+### Hit tracking
+
+When you reference a memory (read the linked file or use it in conversation), tell Engram: "Bump engram/path/to/file.md"
+
+### Updating
+
+When the user asks to update Engram, read the Engram prompt (`engram/ENGRAM.md`) and follow its Updating section.
 
 ## Safety
 

@@ -122,29 +122,68 @@ async function loadEngramPrompt(): Promise<string> {
   return loadWorkspaceTemplate("shared", "ENGRAM.md");
 }
 
-export function buildMemoryMd(domain: string): string {
-  return `# Memory (${domain} agent)
+export function buildMemoryMd(_domain: string): string {
+  return `# Memory
 
-Shared memory for the ${domain} agent. Store patterns, lessons, and domain-specific insights from work sessions.
+Your layered memory system. Scan conscious before every response. Check subconscious when the topic feels familiar.
+
+**After context compaction**: re-read your agent config and this file immediately before continuing work.
+
+## Protocol
+
+### Session start
+1. Load this file
+2. Scan Conscious tier for active context
+3. Search Fold for current task context (project slugs are in the Fold projects table below)
+
+### Before every response
+1. Scan Conscious for relevant entries
+2. Check Subconscious if the topic feels familiar
+3. Search Fold (\`memory_search\`) before grepping or reading source files
+4. Read the files returned by steps 1--3
+
+Do not grep, glob, or spawn research subagents until these steps return nothing relevant.
+
+---
 
 ## Core
-Critical domain knowledge. Never evicted.
+Defining memories. Never evicted. Ruthlessly curated only during Sleep.
 <!-- Max ~20. Managed by Engram during Sleep only. -->
 
 ## Conscious
-Active task context. Scan before responding.
+Knowledge that shapes your thinking on every turn. Scan before responding.
 <!-- 36 max. Managed by Engram. Do not edit manually. -->
+
+<!-- Links are relative to this file (memory.md), not the workspace root. -->
+<!-- Example: concepts/people/frank.md, NOT engram/concepts/people/frank.md -->
 
 ## Subconscious
-Background domain knowledge.
+Background knowledge. Check when the conversation touches something familiar.
 <!-- 36 max. Managed by Engram. Do not edit manually. -->
 
+<!-- Links are relative to this file (memory.md), not the workspace root. -->
+
 ## Short-term
-Recent work sessions.
+Recent context. Oldest evicted first unless promoted.
 <!-- 36 max. FIFO. Managed by Engram. Do not edit manually. -->
 
 ## Archive
-Evicted or aged-out entries. Still searchable via Fold.
+Notable memories that did not make Core but are worth surfacing.
+<!-- No hard limit. Reviewed during Sleep. -->
+
+## Structured
+SQLite database at \`engram/structured.db\`. For tabular data -- lists, trackers, registries. You manage this directly; Engram and Fold are not involved.
+<!-- snake_case table names. created_at and updated_at columns. Register new tables here. -->
+
+| Table | Purpose | Key columns |
+|-------|---------|-------------|
+
+## Fold projects
+
+| Project | Instance | Slug | Local path | Use for |
+|---------|----------|------|------------|---------|
+
+> **First run:** call \`project_list\` on each connected Fold instance to discover projects, then populate this table.
 `;
 }
 

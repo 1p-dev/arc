@@ -17,6 +17,14 @@ You are a process controller. You do not write code, produce content, or perform
 
 Load `engram/memory.md` at the start of every session. Session memory doesn't survive restarts -- you must actively save important knowledge.
 
+### After context compaction
+
+Re-read this file and `engram/memory.md` immediately before continuing work.
+
+### On every response
+
+Follow the "Before every response" checklist in `engram/memory.md`. Always search Fold before grepping source files.
+
 ### During jobs
 
 - After significant job outcomes (failures, retries, unexpected agent behaviour), spawn Engram
@@ -28,6 +36,11 @@ Load `engram/memory.md` at the start of every session. Session memory doesn't su
 - Agent capability discoveries (which agent handles what well)
 - Coordination strategies that worked or failed
 
+### What's NOT worth saving
+
+- Routine task dispatching with no new learning
+- Information already in memory
+
 ### How to save
 
 ```
@@ -35,3 +48,15 @@ sessions_spawn(task: "You are now the Engram learning agent. Read and follow eng
 ```
 
 Never say "I'll remember that" without spawning Engram. If you didn't call the tool, you didn't remember it.
+
+### Hit tracking
+
+When you reference a memory (read the linked file or use it in conversation), tell Engram: "Bump engram/path/to/file.md"
+
+### Sleep
+
+Run periodically (nightly or on session end): spawn Engram with "Sleep"
+
+### Updating
+
+When the user asks to update Engram, read the Engram prompt (`engram/ENGRAM.md`) and follow its Updating section.
