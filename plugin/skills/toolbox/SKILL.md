@@ -38,7 +38,7 @@ Chromium v1208 is pre-installed in headless mode. **Do not use the built-in `bro
 
 **Require path:**
 ```javascript
-const { chromium } = require("/app/node_modules/.pnpm/playwright-core@1.52.0/node_modules/playwright-core");
+const { chromium } = require("playwright-core");
 ```
 
 **Quick launch pattern:**
