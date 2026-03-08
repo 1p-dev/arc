@@ -42,7 +42,7 @@ RUN dotnet publish -c Release -o /build/publish
 # ============================================
 # Stage 3: Final Runtime
 # ============================================
-FROM ghcr.io/openclaw/openclaw:latest
+FROM ghcr.io/openclaw/openclaw:v2026.3.7
 
 USER root
 
