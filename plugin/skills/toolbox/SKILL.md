@@ -60,6 +60,31 @@ Common operations:
 
 Save output files to a workspace (via `workspace_write_file`) so the operator can see them.
 
+## Web search
+
+Web search uses **Brave Search** as the provider. The gateway is configured with:
+
+```yaml
+tools:
+  web:
+    search:
+      provider: brave
+```
+
+The `BRAVE_API_KEY` environment variable must be set for web search to work.
+
+### First-time setup
+
+**When you need web search and it is not available** (the `web_search` tool is missing from your tool list, or it fails with an auth/API-key error), tell the operator that web search requires a Brave API key and walk them through getting one:
+
+1. Go to https://brave.com/search/api/ and sign up for a Brave Search API account.
+2. The **Free** plan gives 2,000 queries/month (no credit card needed). The **Base** plan gives 20,000 queries/month.
+3. Once signed in, go to the API Keys section and generate a key.
+4. Add the key to the server environment:
+   - **Docker Compose**: set `BRAVE_API_KEY` in your `.env` file and restart the container.
+   - **Direct install**: `export BRAVE_API_KEY="your-key-here"` or add it to your shell profile.
+5. Verify: run a `web_search` query. If it returns results, setup is complete.
+
 ## Installing additional tools
 
 ### Python packages (persist across restarts)
