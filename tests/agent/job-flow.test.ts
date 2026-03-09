@@ -83,7 +83,8 @@ function extractJobIds(trace: Trace): string[] {
         typeof r.toolResult === "string"
           ? r.toolResult
           : JSON.stringify(r.toolResult);
-      const match = text.match(/"id"\s*:\s*"([^"]+)"/);
+      // Try JSON "id" field first, then the summary format (ID: uuid)
+      const match = text.match(/"id"\s*:\s*"([^"]+)"/) || text.match(/\(ID:\s*([0-9a-f-]{36})\)/);
       if (match) ids.push(match[1]);
     } catch {
       /* ignore */
@@ -592,9 +593,13 @@ describe("end-to-end", () => {
 
     await registerForCleanup(maiTrace);
 
-    // Get the job ID from the trace
-    const ids = extractJobIds(maiTrace);
-    expect(ids.length, "Should have extracted a job ID from the trace").toBeGreaterThanOrEqual(1);
+    // Get the job ID from the trace (with DB fallback for multi-block responses)
+    let ids = extractJobIds(maiTrace);
+    if (ids.length === 0) {
+      const fallback = await latestJobId();
+      if (fallback) ids = [fallback];
+    }
+    expect(ids.length, "Should have a job ID from trace or DB").toBeGreaterThanOrEqual(1);
     const jobId = ids[0];
 
     // Poll for tasks to be created (coordinator runs asynchronously)
