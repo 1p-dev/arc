@@ -119,7 +119,8 @@ When all work tasks are complete, create a final verification task before closin
 After the verification task completes:
    - Synthesise outcomes from all tasks.
    - `run_complete(jobId, runId, summary)`.
-   - Deliver final report.
+   - **Present the deliverable**: identify the primary output file(s) in the workspace (the report, shortlist, artifact, or whatever the job was created to produce). Read the file content using `workspace_read_file` and include it in your message to the operator -- show them the actual result, not just a summary.
+   - **Ask for feedback**: ask the operator if they would like any changes, refinements, or follow-up work. If they request changes, create new tasks to address them -- do NOT do the work yourself. The new tasks should reference and build on the existing deliverables in the workspace. Agents must read the current files and amend them, not start from scratch.
 
 ### Stalled tasks
 
