@@ -287,6 +287,7 @@ export function useChatSync(
   const streamToolsRef = useRef<ActiveTool[]>([]);
   const [streamingMessage, setStreamingMessage] = useState<RawChatMessage | null>(null);
   const activeRunIdRef = useRef<string | null>(null);
+  const cancelledRunIdsRef = useRef<Set<string>>(new Set());
   const streamGenRef = useRef(0);  // bumped on each new run; guards stale cleanup
   const lastWsEventRef = useRef(0);  // timestamp of last WebSocket event for this session
   const sessionKeyRef = useRef(sessionKey);
@@ -549,6 +550,12 @@ export function useChatSync(
       // Track the active run.  When we see a lifecycle:start for a run we
       // didn't initiate (follow-up), adopt it.
       if (p.stream === "lifecycle" && p.data?.phase === "start") {
+        // Reject events from runs we explicitly cancelled
+        if (cancelledRunIdsRef.current.has(p.runId)) {
+          chatDebug.log("state", "start-rejected-cancelled", { sessionKey, runId: p.runId },
+            "Ignoring lifecycle:start for cancelled run");
+          return;
+        }
         // New run starting on our session -- enter streaming mode
         if (activeRunIdRef.current !== p.runId) {
           // Flush the previous run's streamed text into server messages
@@ -974,8 +981,12 @@ export function useChatSync(
     const key = sessionKeyRef.current;
     if (!key) return;
     const runId = activeRunIdRef.current;
+    if (runId) cancelledRunIdsRef.current.add(runId);
     setIsRunning(false);
     activeRunIdRef.current = null;
+    // Bump generation so any in-flight fetches from the old run are ignored
+    streamGenRef.current += 1;
+    const gen = streamGenRef.current;
     // Clear streaming overlay immediately so old text disappears on stop
     if (animFrameRef.current) {
       cancelAnimationFrame(animFrameRef.current);
@@ -983,9 +994,12 @@ export function useChatSync(
     }
     setStreamingMessage(null);
     resetStreamState();
-    // Fetch authoritative server state (includes any partial text persisted by the abort)
-    void doFetch();
+    // Send the abort FIRST so the server persists partial text before we fetch
     await gateway.request("chat.abort", runId ? { sessionKey: key, runId } : { sessionKey: key });
+    // Only fetch if no new run started while we were awaiting the abort
+    if (streamGenRef.current === gen) {
+      void doFetch();
+    }
   }, [gateway, setIsRunning, resetStreamState, doFetch]);
 
   return { messages, isRunning, sendMessage, cancelRun };
