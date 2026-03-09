@@ -5,6 +5,23 @@
 #   docker build -t agency-agent:latest .
 
 # ============================================
+# Stage 0: Resolve git commit hash
+# ============================================
+FROM alpine:3.21 AS git-info
+COPY .git/ /tmp/git/
+RUN REF=$(sed 's|ref: ||' /tmp/git/HEAD); \
+    if [ -f "/tmp/git/refs/${REF}" ]; then \
+      COMMIT=$(cat "/tmp/git/refs/${REF}"); \
+    elif [ -f /tmp/git/packed-refs ]; then \
+      COMMIT=$(grep " ${REF}$" /tmp/git/packed-refs | cut -c1-40); \
+    else \
+      COMMIT="$REF"; \
+    fi; \
+    printf '{"commit":"%s","builtAt":"%s"}' \
+      "$(echo "$COMMIT" | cut -c1-7)" \
+      "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > /tmp/build-info.json
+
+# ============================================
 # Stage 1: Build UI
 # ============================================
 FROM node:22-bookworm-slim AS ui-builder
@@ -108,15 +125,8 @@ COPY --from=sidecar-builder --chown=node:node /build/publish /app/sidecar
 # Copy plugin (directory name must match manifest id)
 COPY --chown=node:node plugin /app/team-orchestration
 
-# Generate build info inside plugin directory
-# Auto-detect git commit from the build context (.git is available)
-COPY .git/HEAD /tmp/git-head
-COPY .git/refs/ /tmp/git-refs/
-RUN BUILD_COMMIT=$(cat /tmp/git-head | sed 's|ref: ||'); \
-    if [ -f "/tmp/git-refs/${BUILD_COMMIT}" ]; then BUILD_COMMIT=$(cat "/tmp/git-refs/${BUILD_COMMIT}"); fi; \
-    BUILD_COMMIT=$(echo "$BUILD_COMMIT" | cut -c1-7); \
-    echo "{\"commit\":\"${BUILD_COMMIT}\",\"builtAt\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" > /app/team-orchestration/build-info.json; \
-    rm -rf /tmp/git-head /tmp/git-refs
+# Stamp build info (resolved from .git in the git-info stage)
+COPY --from=git-info /tmp/build-info.json /app/team-orchestration/build-info.json
 
 # Copy deploy files (start script + seed config)
 COPY --chown=node:node deploy /app/deploy
