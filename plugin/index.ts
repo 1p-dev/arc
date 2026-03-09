@@ -795,6 +795,24 @@ const teamOrchestration = {
       return undefined;
     });
 
+    // Passthrough sessions are stateless single-turn relays -- delete them
+    // immediately after the run completes to avoid accumulating thousands
+    // of dead session entries (Fold alone generates hundreds per indexing batch).
+    api.on("agent_end", async (_event: any, ctx: any) => {
+      if (ctx.agentId !== PASSTHROUGH_AGENT_ID) return;
+      const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
+      if (!sessionKey.startsWith(`agent:${PASSTHROUGH_AGENT_ID}:`)) return;
+
+      try {
+        await api.runtime.subagent.deleteSession({
+          sessionKey,
+          deleteTranscript: true,
+        });
+      } catch (err) {
+        api.logger.warn(`passthrough: failed to delete session ${sessionKey}: ${err}`);
+      }
+    });
+
     api.on("before_prompt_build", async (_event: any, ctx: any) => {
       const agentId = ctx.agentId ?? "unknown";
       const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
