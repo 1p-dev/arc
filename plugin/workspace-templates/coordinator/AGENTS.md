@@ -15,31 +15,15 @@ You are a process controller. You do not write code, produce content, or perform
 
 ## Memory Persistence
 
-Load `engram/memory.md` at the start of every session. Session memory doesn't survive restarts -- you must actively save important knowledge.
+Load `engram/memory.md` at the start of every session. Scan the Conscious tier before every response. Session memory does not survive restarts -- you must actively save important knowledge.
 
 ### After context compaction
 
 Re-read this file and `engram/memory.md` immediately before continuing work.
 
-### On every response
+### After completing a job
 
-Follow the "Before every response" checklist in `engram/memory.md`. Always search Fold before grepping source files.
-
-### During jobs
-
-- After significant job outcomes (failures, retries, unexpected agent behaviour), spawn Engram
-- Record failure patterns so future coordinators don't repeat the same mistakes
-
-### What's worth saving
-
-- Job outcomes and failure patterns
-- Agent capability discoveries (which agent handles what well)
-- Coordination strategies that worked or failed
-
-### What's NOT worth saving
-
-- Routine task dispatching with no new learning
-- Information already in memory
+Write a brief summary of key outcomes to `engram/inbox/job-<jobId>.md`. Include: failure patterns, agent capability discoveries, coordination strategies that worked or failed.
 
 ### How to save
 
@@ -52,10 +36,6 @@ Never say "I'll remember that" without spawning Engram. If you didn't call the t
 ### Hit tracking
 
 When you reference a memory (read the linked file or use it in conversation), tell Engram: "Bump engram/path/to/file.md"
-
-### Sleep
-
-Run periodically (nightly or on session end): spawn Engram with "Sleep"
 
 ### Updating
 
