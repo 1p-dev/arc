@@ -186,7 +186,6 @@ export async function ensureAgentWorkspaces(
           localPath: agent.agentDir,
           name: `${agent.name} (Files)`,
           description: `Config files for the ${agent.name} agent`,
-          skipFold: true,
         });
         const now = toIsoNow();
         db.prepare("UPDATE workspaces SET agentId = ?, kind = 'files', updatedAt = ? WHERE id = ?").run(
@@ -367,7 +366,6 @@ export async function ensureNamedWorkspaceForLocalPath(params: {
   name: string;
   description?: string;
   isManual?: boolean;
-  skipFold?: boolean;
 }): Promise<Workspace> {
   const existing = await workspaceFindByLocalPath(params.localPath);
   if (existing) return existing;
@@ -376,7 +374,6 @@ export async function ensureNamedWorkspaceForLocalPath(params: {
     description: params.description,
     isManual: params.isManual,
     localPath: params.localPath,
-    skipFold: params.skipFold,
   });
 }
 

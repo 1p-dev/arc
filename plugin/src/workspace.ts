@@ -84,9 +84,34 @@ export function jobDirInWorkspace(workspaceLocalPath: string, jobSlug: string): 
   return path.join(workspaceLocalPath, "jobs", year, month, jobSlug);
 }
 
+/**
+ * Write a .foldignore into a jobs directory so Fold never indexes job data.
+ * Uses flag "wx" to avoid overwriting an existing file.
+ */
+async function ensureJobsFoldIgnore(jobsDir: string): Promise<void> {
+  const ignorePath = path.join(jobsDir, ".foldignore");
+  try {
+    await fs.writeFile(ignorePath, "*\n", { flag: "wx" });
+  } catch {
+    // Already exists -- fine
+  }
+}
+
 export async function initLocalWorkspace(jobId: string, uri?: string): Promise<WorkspaceRef> {
   const dir = uri || path.join(WORKSPACE_BASE, jobId);
   await fs.mkdir(dir, { recursive: true });
+
+  // Ensure the top-level jobs/ directory has a .foldignore
+  // Walk up from the job dir to find the jobs/ ancestor
+  let current = dir;
+  while (current && current !== path.dirname(current)) {
+    if (path.basename(current) === "jobs") {
+      await ensureJobsFoldIgnore(current);
+      break;
+    }
+    current = path.dirname(current);
+  }
+
   return { provider: "local", uri: dir };
 }
 

@@ -53,12 +53,21 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
 
     if (total === 0) return;
 
-    flushCount++;
-    logger?.info?.(
-      `[fold-notify] flushing workspace=${workspaceId} changed=${changed.length} removed=${removed.length}`,
-    );
+    // Verify the workspace still has Fold attached before sending
+    workspaceGet(workspaceId)
+      .then((ws) => {
+        if (!ws?.foldProjectId) {
+          logger?.info?.(`[fold-notify] skipping workspace=${workspaceId} (no Fold project attached)`);
+          return;
+        }
 
-    foldNotifyChanges(workspaceId, { changed, removed })
+        flushCount++;
+        logger?.info?.(
+          `[fold-notify] flushing workspace=${workspaceId} changed=${changed.length} removed=${removed.length}`,
+        );
+
+        return foldNotifyChanges(workspaceId, { changed, removed });
+      })
       .then((result) => {
         if (result) {
           logger?.info?.(`[fold-notify] sent workspace=${workspaceId} job=${result.job_id}`);
@@ -102,6 +111,8 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
     ): void {
       const relativePath = toRelativePath(absolutePath, workspaceLocalPath);
       if (!relativePath || relativePath.startsWith("..")) return;
+      // Never send job data to Fold -- it should not be indexed
+      if (relativePath.startsWith("jobs/") || relativePath === "jobs") return;
 
       let batch = batches.get(workspaceId);
       if (!batch) {
@@ -139,6 +150,7 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
     ): void {
       const relativePath = toRelativePath(absolutePath, workspaceLocalPath);
       if (!relativePath || relativePath.startsWith("..")) return;
+      if (relativePath.startsWith("jobs/") || relativePath === "jobs") return;
 
       let batch = batches.get(workspaceId);
       if (!batch) {

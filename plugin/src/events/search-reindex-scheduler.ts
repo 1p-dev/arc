@@ -12,7 +12,7 @@ const REINDEX_INTERVAL_MS = 10 * 60 * 1000;
 const DEBOUNCE_MS = 3000;
 const SKIP_PREFIXES = ["/tmp", "/var/tmp"];
 
-type WorkspaceEntry = { id: string; localPath: string };
+type WorkspaceEntry = { id: string; localPath: string; foldProjectId?: string };
 
 function isSkipped(resolved: string): boolean {
   return SKIP_PREFIXES.some((p) => resolved === p || resolved.startsWith(p + nodePath.sep));
@@ -72,7 +72,15 @@ export function startSearchReindexScheduler(logger?: PluginLogger): { stop: () =
         const ws = matchWorkspace(changed, allEntries);
         if (!ws) return;
         scheduleDebounce(ws.id);
-        foldNotifier.recordChange(ws.id, ws.localPath, changed, eventType as "rename" | "change");
+
+        // Only notify Fold for workspaces that have a Fold project attached,
+        // and skip changes inside jobs/ directories (job data should not be indexed).
+        if (ws.foldProjectId) {
+          const rel = nodePath.relative(ws.localPath, changed).replace(/\\/g, "/");
+          if (!rel.startsWith("jobs/") && rel !== "jobs") {
+            foldNotifier.recordChange(ws.id, ws.localPath, changed, eventType as "rename" | "change");
+          }
+        }
       });
       watcher.on("error", (err) => {
         logger?.warn?.(`[search-reindex] watcher error root=${root}: ${err.message}`);
@@ -185,7 +193,9 @@ export function startSearchReindexScheduler(logger?: PluginLogger): { stop: () =
     if (event.type === "workspace.updated" && event.workspaceId) {
       workspaceGet(event.workspaceId)
         .then((ws) => {
-          if (ws?.localPath) addWorkspace({ id: ws.id, localPath: ws.localPath });
+          if (ws?.localPath && ws.kind !== "files") {
+            addWorkspace({ id: ws.id, localPath: ws.localPath, foldProjectId: ws.foldProjectId });
+          }
         })
         .catch(() => undefined);
     }
@@ -196,8 +206,10 @@ export function startSearchReindexScheduler(logger?: PluginLogger): { stop: () =
     .then((workspaces) => {
       const valid: WorkspaceEntry[] = [];
       for (const ws of workspaces) {
+        // Skip agent config directories -- they don't need watching or indexing
+        if (ws.kind === "files") continue;
         if (ws.localPath && fs.existsSync(ws.localPath)) {
-          valid.push({ id: ws.id, localPath: ws.localPath });
+          valid.push({ id: ws.id, localPath: ws.localPath, foldProjectId: ws.foldProjectId });
         }
       }
       setupWatchers(valid);
