@@ -58,6 +58,25 @@ fi
 mkdir -p /data/state/agents/main/agent
 chown -R node:node /data/state
 
+# Centralise auth-profiles: symlink every non-main agent to main's store.
+# Prevents per-agent token cloning and wasted concurrent refresh attempts
+# (see openclaw/openclaw#26322). All agents share one OAuth credential file.
+MAIN_AUTH="/data/state/agents/main/agent/auth-profiles.json"
+if [ -f "$MAIN_AUTH" ]; then
+  for agent_dir in /data/state/agents/*/agent; do
+    [ "$agent_dir" = "/data/state/agents/main/agent" ] && continue
+    auth_file="${agent_dir}/auth-profiles.json"
+    if [ -f "$auth_file" ] && [ ! -L "$auth_file" ]; then
+      echo "Centralising auth: $(basename "$(dirname "$agent_dir")") -> main"
+      rm "$auth_file"
+      ln -s "$MAIN_AUTH" "$auth_file"
+    elif [ ! -e "$auth_file" ]; then
+      mkdir -p "$agent_dir"
+      ln -s "$MAIN_AUTH" "$auth_file"
+    fi
+  done
+fi
+
 # Seed custom workspace templates before the gateway creates defaults.
 # writeFileIfMissing in OpenClaw means our files take precedence if placed first.
 # Skip BOOTSTRAP.md if onboarding is already complete (prevents re-seeding after restart).
