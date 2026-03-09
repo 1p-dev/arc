@@ -258,8 +258,10 @@ export type WorkspaceMountPoint = {
 export type NamedWorkspaceDetail = {
   workspace: NamedWorkspace;
   mounts: WorkspaceMountPoint[];
-  /** Relative paths that cannot be deleted, renamed, or moved. */
+  /** Relative paths (recursive) that cannot be deleted, renamed, or moved. */
   protectedPaths?: string[];
+  /** Relative paths (exact only) that cannot be deleted, renamed, or moved. Children are free. */
+  protectedExact?: string[];
   /** Git status if the workspace root is a git repository. */
   git?: GitStatus | null;
 };

@@ -230,6 +230,7 @@ export default function WorkspaceFiles() {
         headerActions={headerActions}
         workspaceName={detail.workspace.name}
         protectedPaths={detail.protectedPaths}
+        protectedExact={detail.protectedExact}
       />
     </PageShell>
   );

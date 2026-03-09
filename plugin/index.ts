@@ -1676,7 +1676,7 @@ const teamOrchestration = {
         const mounts = await workspaceMountList(id);
         const protection = getWorkspaceProtection(result);
         const git = await getGitStatus(result.localPath);
-        respond(true, { workspace: result, mounts, protectedPaths: [...protection.protectedPaths, ...protection.protectedExact], git });
+        respond(true, { workspace: result, mounts, protectedPaths: protection.protectedPaths, protectedExact: protection.protectedExact, git });
       } catch (error) {
         respond(false, { error: "workspace_get_failed", message: (error as Error).message });
       }

@@ -337,6 +337,7 @@ export default function AgentDetail() {
               namedWorkspaceId={filesWorkspace.workspace.id}
               mounts={filesWorkspace.mounts}
               protectedPaths={filesWorkspace.protectedPaths}
+              protectedExact={filesWorkspace.protectedExact}
               workspaceName={filesWorkspace.workspace.name}
               mode="full"
               hideToolbar
@@ -379,6 +380,7 @@ export default function AgentDetail() {
               namedWorkspaceId={agentWorkspace.workspace.id}
               mounts={agentWorkspace.mounts}
               protectedPaths={agentWorkspace.protectedPaths}
+              protectedExact={agentWorkspace.protectedExact}
               workspaceName={agentWorkspace.workspace.name}
               mode="full"
               hideToolbar

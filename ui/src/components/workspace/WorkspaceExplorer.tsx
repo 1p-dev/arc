@@ -54,16 +54,26 @@ interface WorkspaceExplorerProps {
   workspaceName?: string;
   // Protected paths: files/dirs that cannot be deleted, renamed, or moved
   protectedPaths?: string[];
+  protectedExact?: string[];
 }
 
-/** Check whether a relative path is protected (matches or is a child of a protected path). */
-function isPathProtected(protectedPaths: string[] | undefined, relativePath: string): boolean {
-  if (!protectedPaths || protectedPaths.length === 0) return false;
+/** Check whether a relative path is protected. Recursive paths match self + children; exact paths match self only. */
+function isPathProtected(protectedPaths: string[] | undefined, protectedExact: string[] | undefined, relativePath: string): boolean {
+  const hasRecursive = protectedPaths && protectedPaths.length > 0;
+  const hasExact = protectedExact && protectedExact.length > 0;
+  if (!hasRecursive && !hasExact) return false;
   const norm = relativePath.replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase();
   if (!norm) return false;
-  for (const p of protectedPaths) {
-    const pNorm = p.toLowerCase();
-    if (norm === pNorm || norm.startsWith(pNorm + "/")) return true;
+  if (hasRecursive) {
+    for (const p of protectedPaths) {
+      const pNorm = p.toLowerCase();
+      if (norm === pNorm || norm.startsWith(pNorm + "/")) return true;
+    }
+  }
+  if (hasExact) {
+    for (const p of protectedExact) {
+      if (norm === p.toLowerCase()) return true;
+    }
   }
   return false;
 }
@@ -126,7 +136,7 @@ function friendlyError(err: unknown, fallback: string): string {
   return ERROR_MESSAGES[err.message] ?? err.message;
 }
 
-const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerProps>(function WorkspaceExplorer({ jobId, workspaces, workspaceIndex, namedWorkspaceId, mounts, remotes, onMountsChanged, syncRevision, mode = "full", className, searchQuery: externalSearchQuery, onSearchClear, hideToolbar = false, onSelectionChange, onPathChange, headerActions, workspaceName, protectedPaths }: WorkspaceExplorerProps, ref) {
+const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerProps>(function WorkspaceExplorer({ jobId, workspaces, workspaceIndex, namedWorkspaceId, mounts, remotes, onMountsChanged, syncRevision, mode = "full", className, searchQuery: externalSearchQuery, onSearchClear, hideToolbar = false, onSelectionChange, onPathChange, headerActions, workspaceName, protectedPaths, protectedExact }: WorkspaceExplorerProps, ref) {
   const api = useJobsApi();
   const compact = mode === "compact";
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -901,7 +911,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
               </button>
             )}
             {entries.map((entry) => {
-              const entryProtected = isPathProtected(protectedPaths, entry.path);
+              const entryProtected = isPathProtected(protectedPaths, protectedExact, entry.path);
               return (
               <WorkspaceEntry
                 key={entry.path}
