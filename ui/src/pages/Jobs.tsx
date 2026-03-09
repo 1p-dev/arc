@@ -614,6 +614,7 @@ export default function Jobs() {
           onReviewPlan={(task) => setReviewTask(task)}
           onSelectTask={(task) => setSelectedTask(task)}
           onRetry={refresh}
+          scrollElement={pageScrollRef.current}
         />
       )}
 

@@ -63,23 +63,40 @@ export default function ActivityTimeline({ activities, showTaskId = false, scrol
     overscan: 15,
   });
 
-  // Scroll to bottom on initial data load.
-  // Pin to bottom repeatedly for a short window so virtualizer measurement
-  // re-flows don't pull the scroll position back up.
-  useEffect(() => {
-    if (activities.length === 0 || !scrollElement || hasScrolledRef.current) return;
-    hasScrolledRef.current = true;
-    prevCountRef.current = activities.length;
+  const scrollPhaseRef = useRef<"idle" | "pending" | "settling">("idle");
+  const settleTotalRef = useRef(0);
+  const totalSize = virtualizer.getTotalSize();
 
-    const pin = () => { scrollElement.scrollTop = 1e9; };
-    pin();
-    const id = setInterval(pin, 50);
-    setTimeout(() => clearInterval(id), 500);
+  // Trigger initial scroll-to-bottom when activities first arrive
+  useEffect(() => {
+    if (activities.length === 0 || !scrollElement || scrollPhaseRef.current !== "idle") return;
+    scrollPhaseRef.current = "pending";
+    prevCountRef.current = activities.length;
   }, [activities.length, scrollElement]);
 
-  // When new activities arrive, auto-scroll if near the bottom
+  // Keep scrolling to bottom until virtualizer measurements stabilise.
   useEffect(() => {
-    if (!hasScrolledRef.current || activities.length === 0 || !scrollElement) return;
+    if (!scrollElement) return;
+    if (scrollPhaseRef.current === "idle") return;
+
+    scrollElement.scrollTop = scrollElement.scrollHeight;
+
+    if (scrollPhaseRef.current === "pending") {
+      scrollPhaseRef.current = "settling";
+      settleTotalRef.current = totalSize;
+      return;
+    }
+
+    if (totalSize !== settleTotalRef.current) {
+      settleTotalRef.current = totalSize;
+    } else {
+      scrollPhaseRef.current = "idle";
+    }
+  }, [totalSize, scrollElement, activities.length]);
+
+  // When new activities arrive after initial settle, auto-scroll if near bottom
+  useEffect(() => {
+    if (scrollPhaseRef.current !== "idle" || activities.length === 0 || !scrollElement) return;
     if (activities.length <= prevCountRef.current) {
       prevCountRef.current = activities.length;
       return;
@@ -87,7 +104,9 @@ export default function ActivityTimeline({ activities, showTaskId = false, scrol
     prevCountRef.current = activities.length;
     const nearBottom = scrollElement.scrollHeight - scrollElement.scrollTop - scrollElement.clientHeight < 120;
     if (nearBottom) {
-      scrollElement.scrollTop = 1e9;
+      requestAnimationFrame(() => {
+        scrollElement.scrollTop = scrollElement.scrollHeight;
+      });
     }
   }, [activities.length, scrollElement]);
 

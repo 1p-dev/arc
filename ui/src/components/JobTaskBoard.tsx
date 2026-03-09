@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ChevronDown, FileText, Lock, MoreVertical, Play, RotateCcw } from "lucide-react";
 import ReactMarkdown from "react-markdown";
@@ -62,6 +62,7 @@ interface Props {
   onReviewPlan?: (task: Task) => void;
   onSelectTask?: (task: Task) => void;
   onRetry?: () => void;
+  scrollElement?: HTMLDivElement | null;
 }
 
 export default function JobTaskBoard({
@@ -75,9 +76,20 @@ export default function JobTaskBoard({
   onReviewPlan,
   onSelectTask,
   onRetry,
+  scrollElement,
 }: Props) {
   const api = useJobsApi();
   const navigate = useNavigate();
+  const hasScrolledRef = useRef(false);
+
+  // Scroll to bottom on initial data load
+  useEffect(() => {
+    if (tasks.length === 0 || !scrollElement || hasScrolledRef.current) return;
+    hasScrolledRef.current = true;
+    requestAnimationFrame(() => {
+      scrollElement.scrollTop = scrollElement.scrollHeight;
+    });
+  }, [tasks.length, scrollElement]);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [manualCollapseOverrides, setManualCollapseOverrides] = useState<Record<string, boolean>>({});
 
