@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTheme } from "next-themes";
-import { Loader2, Sun, Moon, Monitor } from "lucide-react";
+import { Loader2, Sun, Moon, Monitor, Code } from "lucide-react";
+import { useDevMode } from "@/contexts/DevModeContext";
 import PageShell from "@/components/PageShell";
 import { loadConfig, saveConfig, defaultConfig } from "@/gateway/settings";
 import { useGateway, useGatewayStatus, useServerInfo } from "@/gateway/hooks";
@@ -588,32 +589,54 @@ const themeOptions = [
 
 function AppearanceSection() {
   const { theme, setTheme } = useTheme();
+  const { devMode, setDevMode } = useDevMode();
 
   return (
-    <div className="bg-card border border-border rounded-xl p-6 space-y-5">
-      <div>
-        <h2 className="text-base font-semibold text-foreground mb-0.5">Theme</h2>
-        <p className="text-xs text-muted-foreground">Choose how the interface looks.</p>
+    <div className="space-y-6">
+      <div className="bg-card border border-border rounded-xl p-6 space-y-5">
+        <div>
+          <h2 className="text-base font-semibold text-foreground mb-0.5">Theme</h2>
+          <p className="text-xs text-muted-foreground">Choose how the interface looks.</p>
+        </div>
+
+        <div className="flex gap-3">
+          {themeOptions.map(({ value, label, icon: Icon }) => {
+            const active = theme === value;
+            return (
+              <button
+                key={value}
+                onClick={() => setTheme(value)}
+                className={`flex items-center gap-2 px-4 py-2.5 rounded-lg border text-sm font-medium transition-colors ${
+                  active
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-border text-muted-foreground hover:text-foreground hover:bg-accent"
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                {label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      <div className="flex gap-3">
-        {themeOptions.map(({ value, label, icon: Icon }) => {
-          const active = theme === value;
-          return (
-            <button
-              key={value}
-              onClick={() => setTheme(value)}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-lg border text-sm font-medium transition-colors ${
-                active
-                  ? "border-primary bg-primary/10 text-primary"
-                  : "border-border text-muted-foreground hover:text-foreground hover:bg-accent"
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              {label}
-            </button>
-          );
-        })}
+      <div className="bg-card border border-border rounded-xl p-6 space-y-5">
+        <div>
+          <h2 className="text-base font-semibold text-foreground mb-0.5">Developer Mode</h2>
+          <p className="text-xs text-muted-foreground">Show developer-only tabs and debugging tools.</p>
+        </div>
+
+        <button
+          onClick={() => setDevMode(!devMode)}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-lg border text-sm font-medium transition-colors ${
+            devMode
+              ? "border-primary bg-primary/10 text-primary"
+              : "border-border text-muted-foreground hover:text-foreground hover:bg-accent"
+          }`}
+        >
+          <Code className="w-4 h-4" />
+          {devMode ? "Enabled" : "Disabled"}
+        </button>
       </div>
     </div>
   );

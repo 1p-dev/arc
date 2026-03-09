@@ -13,6 +13,7 @@ import { ChatProvider } from "./contexts/ChatContext";
 import { PageSubtitleProvider } from "./contexts/PageSubtitleContext";
 import { SessionProvider } from "./contexts/SessionContext";
 import { ClipboardProvider } from "./contexts/ClipboardContext";
+import { DevModeProvider } from "./contexts/DevModeContext";
 import { HeaderSearchProvider } from "./contexts/HeaderSearchContext";
 import { GatewayProvider } from "./gateway/store";
 import Activity from "./pages/Activity";
@@ -35,6 +36,7 @@ const queryClient = new QueryClient();
 
 const App = () => (
   <ThemeProvider attribute="class" defaultTheme="light" storageKey="aa-theme">
+  <DevModeProvider>
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
       <GatewayProvider>
@@ -80,6 +82,7 @@ const App = () => (
       </GatewayProvider>
     </TooltipProvider>
   </QueryClientProvider>
+  </DevModeProvider>
   </ThemeProvider>
 );
 

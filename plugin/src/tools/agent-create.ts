@@ -137,12 +137,15 @@ export function createAgentCreateTool() {
 
       const emoji = DOMAIN_EMOJI[domain] || "📋";
 
+      const resolvedPreloadSkills = preloadSkills ?? [`job-worker-${domain}`];
+
       config.agents.list.push({
         id: normalised,
         name,
         workspace,
         agentDir: agDir,
         skills: skillList,
+        preloadSkills: resolvedPreloadSkills,
         subagents: { allowAgents: ["*"] },
         identity: {
           name,
@@ -162,7 +165,7 @@ export function createAgentCreateTool() {
         capabilities: capabilities ?? [`${domain}-specialist`],
         strengths: strengths ?? description ?? `Specialist in ${domain} tasks.`,
         antiPatterns: antiPatterns ?? [],
-        preloadSkills: preloadSkills ?? [`job-worker-${domain}`],
+        preloadSkills: resolvedPreloadSkills,
       });
 
       // --- c) Bootstrap workspace with all files + Engram ---

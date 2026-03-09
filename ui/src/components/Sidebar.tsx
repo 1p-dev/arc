@@ -1,8 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { Activity, BarChart3, Bot, Bug, CheckSquare, ChevronLeft, HardDrive, LayoutDashboard, LogOut, Menu, Settings, Sparkles, X } from "lucide-react";
+import { useDevMode } from "@/contexts/DevModeContext";
 
-const navItems = [
+type NavItem = { to: string; label: string; icon: typeof LayoutDashboard; devOnly?: boolean };
+
+const navItems: NavItem[] = [
   { to: "/", label: "Start", icon: LayoutDashboard },
   { to: "/jobs", label: "Jobs", icon: CheckSquare },
   { to: "/workspaces", label: "Workspaces", icon: HardDrive },
@@ -10,13 +13,18 @@ const navItems = [
   { to: "/activity", label: "Messages", icon: Activity },
   { to: "/skills", label: "Skills", icon: Sparkles },
   { to: "/usage", label: "Usage", icon: BarChart3 },
-  { to: "/debug/sessions", label: "Sessions", icon: Bug },
+  { to: "/debug/sessions", label: "Sessions", icon: Bug, devOnly: true },
 ];
 
 export default function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
+  const { devMode } = useDevMode();
+  const visibleNavItems = useMemo(
+    () => navItems.filter((item) => !item.devOnly || devMode),
+    [devMode],
+  );
 
   useEffect(() => {
     setMobileOpen(false);
@@ -44,7 +52,7 @@ export default function Sidebar() {
       </div>
 
       <nav className="flex-1 py-2 px-2 space-y-0.5">
-        {navItems.map((item) => {
+        {visibleNavItems.map((item) => {
           const isActive = location.pathname === item.to;
           return (
             <NavLink

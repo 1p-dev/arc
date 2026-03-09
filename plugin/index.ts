@@ -32,7 +32,7 @@ import {
 } from "./src/registry.js";
 import { buildJobResumePrompt, buildJobSystemPrompt } from "./src/job-prompt.js";
 import { isCoordinatorAgent, isOrchestrationAgent } from "./src/tool-schemas.js";
-import { getPreloadSkills } from "./src/agent-registry.js";
+import { getPreloadSkills, loadPreloadSkillsFromConfig, setPreloadSkills } from "./src/agent-registry.js";
 import { getDb } from "./src/db.js";
 
 // Tool factories
@@ -608,11 +608,17 @@ const teamOrchestration = {
           const raw = await fs.readFile(nodePath.join(process.env.HOME || require("os").homedir(), ".openclaw", "openclaw.json"), "utf-8");
           const config = JSON.parse(raw);
           const agents: Array<{ id: string; name: string; workspace: string; agentDir?: string }> = [];
+          const agentEntries: Array<{ id: string; preloadSkills?: string[] }> = [];
           for (const entry of config?.agents?.list ?? []) {
             if (entry?.id && entry?.workspace) {
               agents.push({ id: entry.id, name: entry.name || entry.id, workspace: entry.workspace, agentDir: entry.agentDir });
             }
+            if (entry?.id) {
+              agentEntries.push({ id: entry.id, preloadSkills: entry.preloadSkills });
+            }
           }
+          // Hydrate preloadSkills from persisted config (overrides built-in defaults)
+          loadPreloadSkillsFromConfig(agentEntries);
           if (agents.length > 0) {
             const result = await ensureAgentWorkspaces(agents);
             if (result.registered > 0) {
@@ -1090,6 +1096,36 @@ const teamOrchestration = {
     api.registerGatewayMethod("agents.profiles", async ({ respond }: any) => {
       const { getAllAgentProfiles } = await import("./src/agent-registry.js");
       respond(true, { profiles: getAllAgentProfiles() });
+    });
+
+    api.registerGatewayMethod("agent.profile.update", async ({ params, respond }: any) => {
+      const { agentId, preloadSkills } = (params ?? {}) as { agentId?: string; preloadSkills?: string[] };
+      if (!agentId) { respond(false, { error: "missing agentId" }); return; }
+      if (!Array.isArray(preloadSkills)) { respond(false, { error: "preloadSkills must be an array" }); return; }
+
+      // Update in-memory registry
+      setPreloadSkills(agentId, preloadSkills);
+
+      // Persist to openclaw.json
+      const configPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
+      try {
+        const raw = await fs.readFile(configPath, "utf-8");
+        const config = JSON.parse(raw);
+        const agentEntry = (config?.agents?.list ?? []).find((a: any) => a.id === agentId);
+        if (agentEntry) {
+          agentEntry.preloadSkills = preloadSkills;
+        } else {
+          // Agent not in config (built-in) -- add a minimal entry to persist the override
+          if (!config.agents) config.agents = {};
+          if (!Array.isArray(config.agents.list)) config.agents.list = [];
+          config.agents.list.push({ id: agentId, preloadSkills });
+        }
+        await fs.writeFile(configPath, JSON.stringify(config, null, 2) + "\n", "utf-8");
+      } catch (err) {
+        api.logger.warn(`agent.profile.update: failed to persist preloadSkills: ${err}`);
+      }
+
+      respond(true, { agentId, preloadSkills });
     });
 
     api.registerGatewayMethod("agent.avatar.upload", async ({ params, respond }: any) => {

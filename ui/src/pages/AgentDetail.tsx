@@ -1,5 +1,5 @@
 import { useParams, useNavigate } from "react-router-dom";
-import { Pencil, X, Loader2, Check, ChevronLeft, ChevronRight, Clock, FolderOpen, FolderPlus, Camera, Upload } from "lucide-react";
+import { Pencil, X, Loader2, Check, ChevronLeft, ChevronRight, Clock, FolderOpen, FolderPlus, Camera, Upload, Plus, Search } from "lucide-react";
 import { useContext, useState, useCallback, useEffect, useMemo, useRef } from "react";
 import PageShell from "@/components/PageShell";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -13,6 +13,7 @@ import { useAgentList, useAgentFiles, saveAgentFile, useModelList, useConnectedM
 import type { SkillEntry } from "@/monitors/skills";
 import { agentsMonitor } from "@/monitors/instances";
 import { writeLocalModel } from "@/monitors/agents";
+import type { AgentProfile } from "@/monitors/agents";
 import type { ModelChoice, SessionRow } from "@/monitors/hooks";
 import { GatewayContext } from "@/gateway/store";
 import { useSession } from "@/contexts/SessionContext";
@@ -416,7 +417,7 @@ export default function AgentDetail() {
       )}
 
       {topTab === "Skills" && (
-        <SkillsTab agentRole={agent?.profile?.role} isDefault={agent?.isDefault ?? false} skills={allSkills} />
+        <SkillsTab agentId={agentId!} agentProfile={agent?.profile} isDefault={agent?.isDefault ?? false} skills={allSkills} />
       )}
 
       {topTab === "Info" && (
@@ -530,30 +531,171 @@ function isCore(skill: SkillEntry): boolean {
   return CORE_SKILL_NAMES.has(skill.name);
 }
 
-function SkillsTab({ agentRole, isDefault, skills }: { agentRole?: string; isDefault: boolean; skills: SkillEntry[] }) {
+function SkillsTab({ agentId, agentProfile, isDefault, skills }: { agentId: string; agentProfile?: AgentProfile; isDefault: boolean; skills: SkillEntry[] }) {
+  const gw = useContext(GatewayContext);
+  const agentRole = agentProfile?.role;
   const audience = roleToAudience(agentRole, isDefault);
 
-  const relevant = skills.filter((s) => {
-    const aud = skillAudience(s.name);
-    return aud.has(audience);
-  });
-
+  const relevant = skills.filter((s) => skillAudience(s.name).has(audience));
   const core = relevant.filter(isCore);
   const deferred = relevant.filter((s) => !isCore(s));
 
+  // Preloaded skills state
+  const [preloaded, setPreloaded] = useState<string[]>(agentProfile?.preloadSkills ?? []);
+  const [saving, setSaving] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const pickerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => { setPreloaded(agentProfile?.preloadSkills ?? []); }, [agentProfile?.preloadSkills]);
+  useEffect(() => { if (pickerOpen) setTimeout(() => searchRef.current?.focus(), 0); }, [pickerOpen]);
+
+  // Close picker on click outside
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const handler = (e: MouseEvent) => {
+      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) {
+        setPickerOpen(false);
+        setSearch("");
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [pickerOpen]);
+
+  const preloadSet = useMemo(() => new Set(preloaded), [preloaded]);
+
+  const persist = useCallback(async (next: string[]) => {
+    setPreloaded(next);
+    setSaving(true);
+    try {
+      const res = await gw.request("agent.profile.update", { agentId, preloadSkills: next });
+      if (!res.ok) { toast.error("Failed to update preloaded skills"); setPreloaded(preloaded); }
+      else agentsMonitor.refresh();
+    } catch {
+      toast.error("Failed to update preloaded skills");
+      setPreloaded(preloaded);
+    } finally {
+      setSaving(false);
+    }
+  }, [gw, agentId, preloaded]);
+
+  const addSkill = useCallback((name: string) => {
+    if (!preloadSet.has(name)) persist([...preloaded, name]);
+    setPickerOpen(false);
+    setSearch("");
+  }, [persist, preloaded, preloadSet]);
+
+  const removeSkill = useCallback((name: string) => {
+    persist(preloaded.filter((s) => s !== name));
+  }, [persist, preloaded]);
+
+  // Candidate skills for the picker: deferred skills not already preloaded, excluding catalogues
+  const candidates = useMemo(() => {
+    const q = search.toLowerCase();
+    return deferred
+      .filter((s) => !s.name.startsWith("skill-catalogue") && !preloadSet.has(s.name))
+      .filter((s) => !q || s.name.toLowerCase().includes(q) || s.description?.toLowerCase().includes(q));
+  }, [deferred, preloadSet, search]);
+
+  // Resolve skill metadata for preloaded names
+  const skillMap = useMemo(() => new Map(skills.map((s) => [s.name, s])), [skills]);
+
   return (
     <div className="space-y-6">
+      {/* Preloaded skills */}
+      <div>
+        <div className="flex items-center gap-2 mb-2">
+          <h3 className="text-sm font-medium text-foreground">
+            Preloaded skills
+          </h3>
+          <span className="text-xs text-muted-foreground">
+            Auto-read at session start
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-2 items-center">
+          {preloaded.map((name) => {
+            const meta = skillMap.get(name);
+            return (
+              <span
+                key={name}
+                className="inline-flex items-center gap-1.5 pl-2.5 pr-1 py-1 rounded-full bg-primary/10 text-primary text-sm border border-primary/20"
+              >
+                {meta?.emoji && <span className="text-xs">{meta.emoji}</span>}
+                {name}
+                <button
+                  onClick={() => removeSkill(name)}
+                  disabled={saving}
+                  className="ml-0.5 p-0.5 rounded-full hover:bg-primary/20 transition-colors"
+                  title={`Remove ${name}`}
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            );
+          })}
+          <div className="relative" ref={pickerRef}>
+            <button
+              onClick={() => setPickerOpen(!pickerOpen)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-dashed border-muted-foreground/30 text-sm text-muted-foreground hover:border-foreground/50 hover:text-foreground transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add
+            </button>
+            {pickerOpen && (
+              <div className="absolute left-0 top-full mt-1 z-50 w-72 rounded-lg border border-border bg-popover shadow-lg">
+                <div className="flex items-center gap-2 px-3 py-2 border-b border-border">
+                  <Search className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
+                  <input
+                    ref={searchRef}
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search skills..."
+                    className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none"
+                  />
+                  {search && (
+                    <button onClick={() => setSearch("")} className="text-muted-foreground hover:text-foreground">
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+                <div className="max-h-48 overflow-y-auto">
+                  {candidates.length === 0 ? (
+                    <p className="text-xs text-muted-foreground p-3">
+                      {search ? "No matching skills" : "All available skills are already preloaded"}
+                    </p>
+                  ) : (
+                    candidates.map((s) => (
+                      <button
+                        key={s.name}
+                        onClick={() => addSkill(s.name)}
+                        className="w-full flex items-center gap-2 px-3 py-1.5 text-left hover:bg-accent/50 transition-colors"
+                      >
+                        {s.emoji && <span className="text-xs">{s.emoji}</span>}
+                        <span className="text-sm text-foreground">{s.name}</span>
+                        <span className="text-xs text-muted-foreground truncate flex-1">{s.description}</span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+          {saving && <Loader2 className="w-3.5 h-3.5 text-muted-foreground animate-spin" />}
+        </div>
+        {preloaded.length === 0 && !pickerOpen && (
+          <p className="text-xs text-muted-foreground mt-2">No skills preloaded. Click + Add to select skills this agent should read at the start of every session.</p>
+        )}
+      </div>
+
       {/* Core skills */}
       <div>
         <h3 className="text-sm font-medium text-foreground mb-2">
           Core skills
-          <span className="text-muted-foreground font-normal ml-1.5">
-            ({core.length} in prompt)
-          </span>
+          <span className="text-muted-foreground font-normal ml-1.5">({core.length})</span>
         </h3>
-        <p className="text-xs text-muted-foreground mb-3">
-          Always loaded into this agent's system prompt. Cost: ~{core.length * 50}-{core.length * 100} tokens.
-        </p>
         {core.length === 0 ? (
           <p className="text-sm text-muted-foreground italic">No core skills for this role.</p>
         ) : (
@@ -572,31 +714,6 @@ function SkillsTab({ agentRole, isDefault, skills }: { agentRole?: string; isDef
         )}
       </div>
 
-      {/* Deferred skills */}
-      <div>
-        <h3 className="text-sm font-medium text-foreground mb-2">
-          Catalogue skills
-          <span className="text-muted-foreground font-normal ml-1.5">
-            ({deferred.length} deferred)
-          </span>
-        </h3>
-        <p className="text-xs text-muted-foreground mb-3">
-          Loaded on demand via the skill catalogue. Zero cost until needed.
-        </p>
-        {deferred.length === 0 ? (
-          <p className="text-sm text-muted-foreground italic">No deferred skills for this role.</p>
-        ) : (
-          <div className="grid gap-1.5">
-            {deferred.map((s) => (
-              <div key={s.name} className="flex items-center gap-3 px-3 py-1.5 rounded-lg border border-border/50 bg-card/50">
-                {s.emoji && <span className="text-sm">{s.emoji}</span>}
-                <span className="text-sm text-foreground">{s.name}</span>
-                <span className="text-xs text-muted-foreground truncate flex-1">{s.description}</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
     </div>
   );
 }

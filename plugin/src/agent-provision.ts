@@ -39,7 +39,7 @@ const CORE_AGENTS: AgentDef[] = [
     domain: "orchestration",
     description:
       "Autonomous job orchestration process. Delegates all work to specialist agents, monitors progress, handles failures, and drives jobs to completion. Never performs task work directly.",
-    skills: ["job-coordinator"],
+    skills: [],
     avatarAsset: "coordinator.webp",
     emoji: "🎬",
     role: "coordinator",

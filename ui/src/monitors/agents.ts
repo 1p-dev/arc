@@ -22,6 +22,7 @@ export interface AgentProfile {
   capabilities: string[];
   strengths: string;
   antiPatterns: string[];
+  preloadSkills?: string[];
 }
 
 export interface AgentEntry {
