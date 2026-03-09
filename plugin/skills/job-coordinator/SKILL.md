@@ -16,20 +16,14 @@ This is your very first action for EVERY job. No analysis, no thinking, no asses
 
 1. `task_add(title: "Setup & Plan", description: "Analyse the job objective, explore the workspace, and produce a phased plan in plan.md at the workspace root.", runId)` -- create the task.
 2. `task_claim(taskId, jobId)` -- claim it.
-3. Choose the right planner agent based on the job domain:
-   - `coder` -- for code architecture, implementation strategy, testing approach
-   - `researcher` -- for information gathering, source evaluation, analysis methodology
-   - `designer` -- for content strategy, UI design, creative direction
-   - `writer` -- for documentation, articles, reports, technical writing
-   - `general` -- for anything that does not fit a specialist domain
-4. `sessions_spawn(agentId, task, label: "Setup & Plan")` -- the spawn prompt MUST include:
+3. `sessions_spawn(agentId: "general", task, label: "Setup & Plan")` -- always use the `general` agent for planning. The `job-planner` skill provides the planning methodology. The spawn prompt MUST include:
    - Task ID, job ID, run ID
    - "Read the job-planner skill."
    - The full job objective
    - Workspace paths and indexes
    - "Write the plan to plan.md at the ROOT of the workspace (not in a subdirectory). If plan.md already exists, read it first and amend it -- do not replace it."
    - The standard task completion instruction (see Step 3 below)
-5. `task_link_session(taskId, childSessionKey)` -- link the session.
+4. `task_link_session(taskId, childSessionKey)` -- link the session.
 
 Wait for the setup task to complete. Then read the plan from the workspace (`workspace_read_file(workspaceId, "plan.md")`) and proceed to Step 2.
 
@@ -37,7 +31,7 @@ If the prompt includes **"Operator Consultation Required"**, contact the operato
 
 ### For cross-domain jobs
 
-You can spawn multiple planners in parallel. Each saves to `plan.md` in the workspace. The second planner to write must amend, not replace, the existing plan. Include this in the spawn prompt: "If plan.md already exists, read it first with workspace_read_file and merge your plan into the existing content."
+For jobs spanning multiple domains, you may spawn additional specialist planners (e.g. `coder` for code architecture, `designer` for UI) alongside the `general` planner. Each saves to `plan.md` in the workspace. The second planner to write must amend, not replace, the existing plan. Include this in the spawn prompt: "If plan.md already exists, read it first with workspace_read_file and merge your plan into the existing content."
 
 ## Step 2: Choose Agents
 
@@ -79,6 +73,8 @@ For every task:
 If an agent **announcement** reports a system error: call `task_fail` with the error. Do not re-spawn unless the error is transient.
 
 IMPORTANT: Always call `sessions_spawn` -- the gateway is correctly configured. Do NOT assume spawn will fail based on general knowledge about gateway security. Check the actual return value.
+
+IMPORTANT: Do NOT set `mode: "session"` or `thread: true` on `sessions_spawn` calls. Job task spawns use the default mode (run). Setting `mode: "session"` will error because session mode requires thread binding which is not available in this context.
 
 ## Step 4: Monitor
 
