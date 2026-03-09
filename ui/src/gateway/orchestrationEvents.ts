@@ -132,7 +132,7 @@ class OrchestrationEventStream {
         }
       }
 
-      this.schedule(events.length >= MAX_BATCH ? 50 : POLL_INTERVAL_MS);
+      this.schedule(events.length >= MAX_BATCH ? 500 : POLL_INTERVAL_MS);
     } catch {
       this.schedule(RETRY_INTERVAL_MS);
     }

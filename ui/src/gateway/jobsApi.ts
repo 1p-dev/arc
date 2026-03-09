@@ -1863,7 +1863,9 @@ export function useHeaderStats(agentIds: string[]): {
     return () => clearInterval(timer);
   }, [doFetch]);
 
-  // Refresh on orchestration events
+  // Refresh on orchestration events (debounced to avoid hammering the gateway
+  // when many events arrive in quick succession)
+  const debouncedFetch = useRef<ReturnType<typeof setTimeout> | null>(null);
   useOrchestrationEvents(
     useCallback(
       (event) => {
@@ -1872,7 +1874,8 @@ export function useHeaderStats(agentIds: string[]): {
           event.type === "runs.updated" ||
           event.type === "tasks.updated"
         ) {
-          doFetch();
+          if (debouncedFetch.current) clearTimeout(debouncedFetch.current);
+          debouncedFetch.current = setTimeout(doFetch, 2_000);
         }
       },
       [doFetch],
