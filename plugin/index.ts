@@ -608,16 +608,14 @@ const teamOrchestration = {
           const raw = await fs.readFile(nodePath.join(process.env.HOME || require("os").homedir(), ".openclaw", "openclaw.json"), "utf-8");
           const config = JSON.parse(raw);
           const agents: Array<{ id: string; name: string; workspace: string; agentDir?: string }> = [];
-          const agentEntries: Array<{ id: string; preloadSkills?: string[] }> = [];
           for (const entry of config?.agents?.list ?? []) {
             if (entry?.id && entry?.workspace) {
               agents.push({ id: entry.id, name: entry.name || entry.id, workspace: entry.workspace, agentDir: entry.agentDir });
             }
-            if (entry?.id) {
-              agentEntries.push({ id: entry.id, preloadSkills: entry.preloadSkills });
-            }
           }
-          // Hydrate preloadSkills from persisted config (overrides built-in defaults)
+          // Hydrate preloadSkills from pluginData (separate from agent entries to avoid gateway validation errors)
+          const preloadMap: Record<string, string[]> = config?.pluginData?.preloadSkills ?? {};
+          const agentEntries = Object.entries(preloadMap).map(([id, skills]) => ({ id, preloadSkills: skills }));
           loadPreloadSkillsFromConfig(agentEntries);
           if (agents.length > 0) {
             const result = await ensureAgentWorkspaces(agents);
@@ -1106,20 +1104,14 @@ const teamOrchestration = {
       // Update in-memory registry
       setPreloadSkills(agentId, preloadSkills);
 
-      // Persist to openclaw.json
+      // Persist to openclaw.json under pluginData.preloadSkills (not in agent entries)
       const configPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
       try {
         const raw = await fs.readFile(configPath, "utf-8");
         const config = JSON.parse(raw);
-        const agentEntry = (config?.agents?.list ?? []).find((a: any) => a.id === agentId);
-        if (agentEntry) {
-          agentEntry.preloadSkills = preloadSkills;
-        } else {
-          // Agent not in config (built-in) -- add a minimal entry to persist the override
-          if (!config.agents) config.agents = {};
-          if (!Array.isArray(config.agents.list)) config.agents.list = [];
-          config.agents.list.push({ id: agentId, preloadSkills });
-        }
+        if (!config.pluginData) config.pluginData = {};
+        if (!config.pluginData.preloadSkills) config.pluginData.preloadSkills = {};
+        config.pluginData.preloadSkills[agentId] = preloadSkills;
         await fs.writeFile(configPath, JSON.stringify(config, null, 2) + "\n", "utf-8");
       } catch (err) {
         api.logger.warn(`agent.profile.update: failed to persist preloadSkills: ${err}`);

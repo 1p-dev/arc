@@ -145,7 +145,6 @@ export function createAgentCreateTool() {
         workspace,
         agentDir: agDir,
         skills: skillList,
-        preloadSkills: resolvedPreloadSkills,
         subagents: { allowAgents: ["*"] },
         identity: {
           name,
@@ -153,6 +152,11 @@ export function createAgentCreateTool() {
           avatar: AVATAR_FILENAME,
         },
       });
+
+      // Persist preloadSkills under pluginData (not in agent entry)
+      if (!config.pluginData) config.pluginData = {};
+      if (!config.pluginData.preloadSkills) config.pluginData.preloadSkills = {};
+      config.pluginData.preloadSkills[normalised] = resolvedPreloadSkills;
 
       await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");
 

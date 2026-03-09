@@ -20,6 +20,8 @@ import { useSession } from "@/contexts/SessionContext";
 import { SessionRow } from "@/components/SessionRow";
 import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/workspace/WorkspaceExplorer";
 import { useJobsApi, type NamedWorkspace, type NamedWorkspaceDetail, type Task } from "@/gateway/jobsApi";
+import { useDevMode } from "@/contexts/DevModeContext";
+import { PromptInspector } from "@/components/PromptInspector";
 
 // -- File tabs we show in the Info view ----------------------------------------
 
@@ -32,8 +34,9 @@ const FILE_TABS = [
 
 // -- Top-level tabs ------------------------------------------------------------
 
-const AGENT_TABS = ["Info", "Skills", "Workspace", "Files", "Chats", "Tasks"] as const;
-type AgentTab = (typeof AGENT_TABS)[number];
+const BASE_TABS = ["Info", "Skills", "Workspace", "Files", "Chats", "Tasks"] as const;
+const DEV_TABS = ["Prompt"] as const;
+type AgentTab = (typeof BASE_TABS)[number] | (typeof DEV_TABS)[number];
 
 // -- Colour palette (matches Agents list page) ---------------------------------
 
@@ -82,6 +85,11 @@ export default function AgentDetail() {
   const sessionsState = useAgentSessions(agentId);
   const allSkills = useSkillList();
   const api = useJobsApi();
+  const { devMode } = useDevMode();
+  const agentTabs = useMemo<AgentTab[]>(
+    () => devMode ? [...BASE_TABS, ...DEV_TABS] : [...BASE_TABS],
+    [devMode],
+  );
 
   // Resolve the agent's named workspaces:
   //   kind="agent"  → agent working directory (Workspace tab)
@@ -306,7 +314,7 @@ export default function AgentDetail() {
 
       {/* Top-level tab bar (underline style) */}
       <div className="sticky top-0 z-10 flex items-center gap-6 border-b border-border bg-background">
-        {AGENT_TABS.map((tab) => (
+        {agentTabs.map((tab) => (
           <button
             key={tab}
             onClick={() => setTopTab(tab)}
@@ -430,6 +438,10 @@ export default function AgentDetail() {
           onEdit={handleEdit}
           activeFile={activeFile}
         />
+      )}
+
+      {topTab === "Prompt" && (
+        <PromptInspector files={files} loading={loading} profile={agent?.profile} />
       )}
 
       {modelPickerOpen && (
@@ -644,9 +656,9 @@ function SkillsTab({ agentId, agentProfile, isDefault, skills }: { agentId: stri
               Add
             </button>
             {pickerOpen && (
-              <div className="absolute left-0 top-full mt-1 z-50 w-72 rounded-lg border border-border bg-popover shadow-lg">
-                <div className="flex items-center gap-2 px-3 py-2 border-b border-border">
-                  <Search className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
+              <div className="absolute left-0 top-full mt-1 z-50 w-96 rounded-lg border border-border bg-popover shadow-lg">
+                <div className="flex items-center gap-2 px-3 py-2.5 border-b border-border">
+                  <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
                   <input
                     ref={searchRef}
                     type="text"
@@ -657,13 +669,13 @@ function SkillsTab({ agentId, agentProfile, isDefault, skills }: { agentId: stri
                   />
                   {search && (
                     <button onClick={() => setSearch("")} className="text-muted-foreground hover:text-foreground">
-                      <X className="w-3 h-3" />
+                      <X className="w-3.5 h-3.5" />
                     </button>
                   )}
                 </div>
-                <div className="max-h-48 overflow-y-auto">
+                <div className="max-h-72 overflow-y-auto">
                   {candidates.length === 0 ? (
-                    <p className="text-xs text-muted-foreground p-3">
+                    <p className="text-sm text-muted-foreground p-4">
                       {search ? "No matching skills" : "All available skills are already preloaded"}
                     </p>
                   ) : (
@@ -671,11 +683,15 @@ function SkillsTab({ agentId, agentProfile, isDefault, skills }: { agentId: stri
                       <button
                         key={s.name}
                         onClick={() => addSkill(s.name)}
-                        className="w-full flex items-center gap-2 px-3 py-1.5 text-left hover:bg-accent/50 transition-colors"
+                        className="w-full flex flex-col gap-0.5 px-3 py-2 text-left hover:bg-accent/50 transition-colors border-b border-border/30 last:border-b-0"
                       >
-                        {s.emoji && <span className="text-xs">{s.emoji}</span>}
-                        <span className="text-sm text-foreground">{s.name}</span>
-                        <span className="text-xs text-muted-foreground truncate flex-1">{s.description}</span>
+                        <span className="flex items-center gap-1.5">
+                          {s.emoji && <span className="text-sm">{s.emoji}</span>}
+                          <span className="text-sm font-medium text-foreground">{s.name}</span>
+                        </span>
+                        {s.description && (
+                          <span className="text-xs text-muted-foreground line-clamp-2 pl-0.5">{s.description}</span>
+                        )}
                       </button>
                     ))
                   )}
