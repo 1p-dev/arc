@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X } from "lucide-react";
+import { Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw } from "lucide-react";
 import { useGateway } from "@/gateway/hooks";
 import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
 
@@ -46,6 +46,18 @@ const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
   together: { name: "Together", color: "bg-cyan-500/10 text-cyan-600" },
   deepseek: { name: "DeepSeek", color: "bg-indigo-500/10 text-indigo-600" },
   groq: { name: "Groq", color: "bg-red-500/10 text-red-600" },
+  xai: { name: "Grok (xAI)", color: "bg-neutral-500/10 text-neutral-600" },
+};
+
+/** Map from ProviderInfo.provider to ProviderSetupScreen's ProviderDef id. */
+const PROVIDER_TO_SETUP_ID: Record<string, string> = {
+  anthropic: "claude-code",
+  "openai-codex": "codex",
+  openrouter: "openrouter",
+  openai: "openai-api",
+  gemini: "google-api",
+  google: "google-api",
+  xai: "xai-api",
 };
 
 /** Fallback aliases: tried only when exact provider match finds zero models. */
@@ -83,11 +95,9 @@ function pickSmallest(matching: ModelEntry[]): ModelEntry | undefined {
 
 /** Find a model from the given provider, preferring smaller/cheaper ones. */
 function pickTestModel(models: ModelEntry[], provider: string): ModelEntry | undefined {
-  // Strict match first -- the gateway requires exact provider match for auth.
   const exact = models.filter((m) => m.provider.toLowerCase() === provider.toLowerCase());
   if (exact.length > 0) return pickSmallest(exact);
 
-  // Fallback to related providers only for Google variants.
   const fallbacks = PROVIDER_FALLBACKS[provider];
   if (fallbacks) {
     for (const fb of fallbacks) {
@@ -109,7 +119,8 @@ export function ProvidersSection() {
   const [loading, setLoading] = useState(true);
   const [removing, setRemoving] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
-  const [showAddFlow, setShowAddFlow] = useState(false);
+  const [modalProviderId, setModalProviderId] = useState<string | undefined>(undefined);
+  const [showModal, setShowModal] = useState(false);
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
   const modelsRef = useRef<ModelEntry[] | null>(null);
 
@@ -134,7 +145,6 @@ export function ProvidersSection() {
 
   const handleRemoveClick = useCallback((profileId: string) => {
     if (confirmRemove === profileId) {
-      // Second click -- actually remove.
       if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
       setConfirmRemove(null);
       void (async () => {
@@ -150,7 +160,6 @@ export function ProvidersSection() {
         }
       })();
     } else {
-      // First click -- enter confirm state with 3s timeout.
       setConfirmRemove(profileId);
       if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
       confirmTimerRef.current = setTimeout(() => setConfirmRemove(null), 3000);
@@ -162,7 +171,6 @@ export function ProvidersSection() {
     setTestResults(prev => ({ ...prev, [p.id]: { status: "testing" } }));
 
     try {
-      // 1. Fetch available models (cached after first call).
       if (!modelsRef.current) {
         const modelsRes = await gw.request("models.list", {});
         if (!modelsRes.ok) throw new Error("Failed to fetch models");
@@ -170,7 +178,6 @@ export function ProvidersSection() {
         modelsRef.current = payload.models ?? [];
       }
 
-      // 2. Pick a model from this provider.
       const model = pickTestModel(modelsRef.current, p.provider);
       if (!model) {
         setTestResults(prev => ({
@@ -180,8 +187,6 @@ export function ProvidersSection() {
         return;
       }
 
-      // 3. Send test message via the passthrough agent.
-      //    Session key encodes the provider/model override for the hook.
       const sessionKey = `agent:passthrough:test:${model.provider}/${model.id}`;
       const idempotencyKey = crypto.randomUUID();
 
@@ -197,14 +202,12 @@ export function ProvidersSection() {
       const { runId } = agentRes.payload as { runId?: string };
       if (!runId) throw new Error("No runId returned");
 
-      // 4. Wait for the agent run to complete (60s timeout).
       const waitRes = await gw.request("agent.wait", { runId, timeoutMs: 60_000 });
       if (!waitRes.ok) throw new Error(waitRes.error?.message ?? "Wait failed");
       const waitPayload = waitRes.payload as { status?: string; error?: string };
       if (waitPayload.status === "timeout") throw new Error("Test timed out");
       if (waitPayload.status === "error") throw new Error(waitPayload.error ?? "Agent error");
 
-      // 5. Fetch the chat history to extract the reply.
       const histRes = await gw.request("chat.history", { sessionKey, limit: 10 });
       let reply = "";
       if (histRes.ok) {
@@ -236,92 +239,92 @@ export function ProvidersSection() {
     }
   }, [gw]);
 
+  const openModal = useCallback((providerId?: string) => {
+    setModalProviderId(providerId);
+    setShowModal(true);
+  }, []);
+
+  const closeModal = useCallback(() => {
+    setShowModal(false);
+    setModalProviderId(undefined);
+  }, []);
+
   const handleAddSuccess = useCallback(() => {
-    setShowAddFlow(false);
-    // Invalidate models cache so next test picks up new provider models.
+    closeModal();
     modelsRef.current = null;
     setTimeout(() => void loadProviders(), 2000);
-  }, [loadProviders]);
+  }, [loadProviders, closeModal]);
 
   return (
-    <div className="bg-card border border-border rounded-xl p-6 space-y-5">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-base font-semibold text-foreground mb-0.5">Model Providers</h2>
-          <p className="text-xs text-muted-foreground">
-            LLM credentials that power your agents. Add multiple providers for redundancy.
-          </p>
-        </div>
-        {!showAddFlow && (
-          <button
-            onClick={() => setShowAddFlow(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Add provider
-          </button>
-        )}
+    <div className="bg-card border border-border rounded-xl p-6 space-y-4">
+      <div>
+        <h2 className="text-base font-semibold text-foreground mb-0.5">Model Providers</h2>
+        <p className="text-xs text-muted-foreground">
+          Providers may expire — use the refresh button if you have problems.
+        </p>
       </div>
 
       {/* Current providers list */}
       {loading ? (
-        <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
-          <Loader2 className="w-4 h-4 animate-spin" />
-          Loading providers...
+        <div className="space-y-1.5">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="flex items-center gap-2 px-3 py-3 rounded-lg border border-border animate-pulse">
+              <div className="shrink-0 w-7 h-7 rounded bg-muted" />
+              <div className="flex-1 min-w-0 space-y-2">
+                <div className="h-4 w-24 rounded bg-muted" />
+                <div className="h-3 w-16 rounded bg-muted" />
+              </div>
+            </div>
+          ))}
         </div>
-      ) : providers.length === 0 && !showAddFlow ? (
+      ) : providers.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border px-4 py-6 text-center">
           <Shield className="w-8 h-8 text-muted-foreground mx-auto mb-2" />
           <p className="text-sm text-muted-foreground">No providers configured.</p>
           <button
-            onClick={() => setShowAddFlow(true)}
+            onClick={() => openModal()}
             className="mt-2 text-sm text-primary hover:underline"
           >
             Add your first provider
           </button>
         </div>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-1.5">
           {providers.map((p) => {
             const initials = providerDisplayName(p.provider).slice(0, 2).toUpperCase();
             const test = testResults[p.id] ?? { status: "idle" as const };
             return (
-              <div key={p.id} className="rounded-lg border border-border">
-                <div className="flex items-center justify-between gap-3 px-4 py-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`w-9 h-9 rounded-lg ${providerColor(p.provider)} flex items-center justify-center shrink-0 text-xs font-bold`}
-                    >
-                      {p.source === "env" ? (
-                        <Globe className="w-4 h-4" />
-                      ) : p.type === "oauth" ? (
-                        <Shield className="w-4 h-4" />
-                      ) : (
-                        initials
-                      )}
+              <div
+                key={p.id}
+                className="flex items-center gap-2 px-3 py-2.5 rounded-lg border border-border"
+              >
+                  <span className={`shrink-0 w-7 h-7 rounded text-xs font-bold flex items-center justify-center ${providerColor(p.provider)}`}>
+                    {p.source === "env" ? (
+                      <Globe className="w-4 h-4" />
+                    ) : p.type === "oauth" ? (
+                      <Shield className="w-4 h-4" />
+                    ) : (
+                      initials
+                    )}
+                  </span>
+
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-medium text-foreground truncate">
+                      {providerDisplayName(p.provider)}
                     </div>
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium text-foreground">
-                        {providerDisplayName(p.provider)}
-                      </div>
-                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <span className="inline-flex items-center gap-1">
-                          <Key className="w-3 h-3" />
-                          {credTypeBadge(p)}
-                        </span>
-                        {p.preview && (
-                          <span className="font-mono">{p.preview}</span>
-                        )}
-                      </div>
+                    <div className="flex items-center gap-2 mt-0.5">
+                      <span className="text-[11px] text-muted-foreground font-mono truncate">
+                        {credTypeBadge(p)}{p.preview ? ` \u00b7 ${p.preview}` : ""}
+                      </span>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-0.5 shrink-0">
                     {/* Test button */}
                     <button
                       onClick={() => void handleTest(p)}
                       disabled={test.status === "testing"}
-                      className="p-2 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
+                      className="p-1.5 rounded text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
                       title="Test credential"
                     >
                       {test.status === "testing" ? (
@@ -335,11 +338,20 @@ export function ProvidersSection() {
                       )}
                     </button>
 
-                    {/* Remove button (two-step: click → confirm → remove) */}
+                    {/* Re-auth button -- opens modal pre-selecting this provider */}
+                    <button
+                      onClick={() => openModal(PROVIDER_TO_SETUP_ID[p.provider])}
+                      className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+                      title="Re-authenticate"
+                    >
+                      <RefreshCw className="w-4 h-4" />
+                    </button>
+
+                    {/* Remove button (two-step) */}
                     <button
                       onClick={() => handleRemoveClick(p.id)}
                       disabled={removing === p.id}
-                      className={`p-2 rounded-lg transition-colors disabled:opacity-50 ${
+                      className={`p-1.5 rounded transition-colors disabled:opacity-50 ${
                         confirmRemove === p.id
                           ? "bg-destructive/10 text-destructive"
                           : "text-muted-foreground hover:text-destructive hover:bg-destructive/10"
@@ -355,47 +367,58 @@ export function ProvidersSection() {
                       )}
                     </button>
                   </div>
-                </div>
 
-                {/* Test result row */}
-                {test.status === "ok" && (
-                  <div className="border-t border-border px-4 py-2 flex items-center gap-2 text-xs">
-                    <Check className="w-3.5 h-3.5 text-green-500 shrink-0" />
-                    <span className="text-green-600 font-medium">OK</span>
-                    <span className="text-muted-foreground">
-                      {test.model} replied &ldquo;{test.reply}&rdquo; in {test.latencyMs}ms
-                    </span>
-                  </div>
-                )}
-                {test.status === "fail" && (
-                  <div className="border-t border-border px-4 py-2 flex items-center gap-2 text-xs">
-                    <X className="w-3.5 h-3.5 text-destructive shrink-0" />
-                    <span className="text-destructive truncate">{test.error}</span>
-                  </div>
-                )}
+                  {/* Test result -- inline after buttons */}
+                  {test.status === "ok" && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <Check className="w-3 h-3 text-green-500" />
+                      <span className="text-[10px] text-green-600">{test.latencyMs}ms</span>
+                    </div>
+                  )}
+                  {test.status === "fail" && (
+                    <div className="flex items-center gap-1 shrink-0 max-w-[120px]">
+                      <X className="w-3 h-3 text-destructive shrink-0" />
+                      <span className="text-[10px] text-destructive truncate">{test.error}</span>
+                    </div>
+                  )}
               </div>
             );
           })}
         </div>
       )}
 
-      {/* Inline add-provider flow */}
-      {showAddFlow && (
-        <div className="border-t border-border pt-5">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-medium text-foreground">Add a provider</h3>
-            <button
-              onClick={() => setShowAddFlow(false)}
-              className="text-xs text-muted-foreground hover:text-foreground transition-colors"
-            >
-              Cancel
-            </button>
+      {/* Add provider button at the bottom */}
+      <button
+        onClick={() => openModal()}
+        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors whitespace-nowrap"
+      >
+        <Plus className="w-3.5 h-3.5 shrink-0" />
+        Add provider
+      </button>
+
+      {/* Add/re-auth provider modal */}
+      {showModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+          <div className="bg-card border border-border rounded-xl p-6 w-full max-w-lg mx-4 shadow-lg max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between mb-5">
+              <h3 className="text-base font-semibold text-foreground">
+                {modalProviderId ? "Re-authenticate" : "Add a provider"}
+              </h3>
+              <button
+                onClick={closeModal}
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <ProviderSetupScreen
+              key={modalProviderId ?? "add"}
+              recheck={loadProviders}
+              embedded
+              onSuccess={handleAddSuccess}
+              initialProviderId={modalProviderId}
+            />
           </div>
-          <ProviderSetupScreen
-            recheck={loadProviders}
-            embedded
-            onSuccess={handleAddSuccess}
-          />
         </div>
       )}
     </div>

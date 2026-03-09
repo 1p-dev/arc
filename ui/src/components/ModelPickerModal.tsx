@@ -20,6 +20,7 @@ const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
   together: { name: "Together", color: "bg-cyan-500/10 text-cyan-600" },
   deepseek: { name: "DeepSeek", color: "bg-indigo-500/10 text-indigo-600" },
   groq: { name: "Groq", color: "bg-red-500/10 text-red-600" },
+  xai: { name: "Grok (xAI)", color: "bg-neutral-500/10 text-neutral-600" },
 };
 
 function providerDisplayName(provider: string): string {
@@ -141,6 +142,13 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
     rules: [
       [/spark/, false],
       [/gpt-5\.1|gpt-5-1/, false],
+    ],
+  },
+  {
+    provider: /^xai$/,
+    rules: [
+      [/grok-4/, true],
+      [/grok-/, false],
     ],
   },
   {

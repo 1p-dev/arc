@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Check,
   ChevronRight,
@@ -105,6 +105,15 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     envVar: "GEMINI_API_KEY",
     placeholder: "AI...",
   },
+  {
+    id: "xai-api",
+    name: "xAI (Grok) API key",
+    description: "Direct API access to Grok models",
+    color: "bg-neutral-500/10 text-neutral-600",
+    auth: "api-key",
+    envVar: "XAI_API_KEY",
+    placeholder: "xai-...",
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -117,6 +126,8 @@ interface Props {
   embedded?: boolean;
   /** Called on successful auth in embedded mode. */
   onSuccess?: () => void;
+  /** Auto-select a provider on mount by its ProviderDef id (e.g. "claude-code", "codex", "openrouter"). */
+  initialProviderId?: string;
 }
 
 type Phase =
@@ -130,7 +141,9 @@ type Phase =
   | "restarting"
   | "error";
 
-export function ProviderSetupScreen({ recheck, embedded, onSuccess }: Props) {
+const ALL_PROVIDER_DEFS = [...PROVIDERS, ...API_KEY_PROVIDERS];
+
+export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProviderId }: Props) {
   const gw = useGateway();
 
   const [phase, setPhase] = useState<Phase>("select");
@@ -150,6 +163,9 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess }: Props) {
   const envVarName = isOther ? customEnvVar.trim() : selected?.envVar ?? "";
   const canSaveKey = envVarName.length > 0 && apiKey.trim().length > 0;
   const canSaveToken = tokenValue.trim().length > 0;
+
+  // Auto-select provider on mount when initialProviderId is set.
+  const autoSelectedRef = useRef(false);
 
   const handleSelect = (provider: ProviderDef) => {
     setSelected(provider);
@@ -287,6 +303,16 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess }: Props) {
     }
   }, [gw]);
 
+  // Auto-select on mount when initialProviderId is provided.
+  useEffect(() => {
+    if (!initialProviderId || autoSelectedRef.current) return;
+    const match = ALL_PROVIDER_DEFS.find((p) => p.id === initialProviderId);
+    if (match) {
+      autoSelectedRef.current = true;
+      handleSelect(match);
+    }
+  }, [initialProviderId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Complete browser OAuth flow by sending the callback URL to the plugin.
   const handleOAuthComplete = useCallback(async () => {
     if (!oauthSessionId || !callbackUrl.trim()) return;
@@ -299,10 +325,6 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess }: Props) {
       });
       if (!res.ok) {
         throw new Error(res.error?.message ?? "OAuth callback failed");
-      }
-      const payload = res.payload as { ok?: boolean; error?: string };
-      if (!payload.ok) {
-        throw new Error(payload.error ?? "OAuth callback failed");
       }
       setPhase("restarting");
     } catch (err) {
