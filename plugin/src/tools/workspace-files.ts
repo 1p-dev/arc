@@ -266,9 +266,11 @@ export function createWorkspaceWriteFileTool() {
         const contentBase64 = Buffer.from(content, "utf-8").toString("base64");
         const result = await writeWorkspaceFileFromBase64(ref, relPath, contentBase64, true);
 
-        // Update planUpdatedAt when plan.md is written
+        // Update planUpdatedAt when plan.md is written.
+        // Use the base workspace URI (without basePath) since that's what the job stores.
         if (relPath === "plan.md") {
-          updatePlanTimestampForWorkspace(ref.uri).catch(() => {});
+          const baseRef = await resolveRef(workspaceId);
+          updatePlanTimestampForWorkspace(baseRef.uri).catch(() => {});
         }
 
         return ok({

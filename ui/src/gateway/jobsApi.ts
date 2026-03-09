@@ -39,6 +39,8 @@ export type WorkspaceRef = {
   mountPath?: string;
   label?: string;
   workspaceId?: string;
+  /** Relative path within the workspace for this job (e.g. "jobs/2026/Mar/slug"). */
+  path?: string;
 };
 
 export type WorkspaceSelector = {

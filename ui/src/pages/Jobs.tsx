@@ -80,17 +80,23 @@ export default function Jobs() {
   // Fetch plan.md from workspace when Plan tab is active
   useEffect(() => {
     if (activeTab !== "Plan" || !job) return;
-    const wsId = job.workspaces?.[0]?.workspaceId;
-    if (!wsId) { setPlanContent(null); return; }
+    const ws = job.workspaces?.[0];
+    if (!ws) { setPlanContent(null); return; }
+
     setPlanLoading(true);
-    api.downloadNamedWorkspaceFile(wsId, "plan.md")
+
+    const download = ws.workspaceId
+      ? api.downloadNamedWorkspaceFile(ws.workspaceId, ws.path ? `${ws.path}/plan.md` : "plan.md")
+      : api.downloadWorkspaceFile(job.id, "plan.md");
+
+    download
       .then((result) => {
         const bytes = Uint8Array.from(atob(result.contentBase64), (c) => c.charCodeAt(0));
         setPlanContent(new TextDecoder().decode(bytes));
       })
       .catch(() => setPlanContent(null))
       .finally(() => setPlanLoading(false));
-  }, [activeTab, job?.id, job?.planUpdatedAt]);
+  }, [activeTab, api, job?.id, job?.planUpdatedAt]);
 
   // Redirect to selector if no jobId in route
   useEffect(() => {

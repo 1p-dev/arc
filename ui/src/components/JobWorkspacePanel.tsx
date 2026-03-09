@@ -138,11 +138,12 @@ export default function JobWorkspacePanel({ jobId, workspaces, onWorkspacesChang
 
       <WorkspaceExplorer
         ref={explorerRef}
-        key={activeWorkspace?.workspaceId ?? activeIndex}
+        key={`${activeWorkspace?.workspaceId ?? activeIndex}:${activeWorkspace?.path ?? ""}`}
         namedWorkspaceId={activeWorkspace?.workspaceId}
         jobId={activeWorkspace?.workspaceId ? undefined : jobId}
         workspaces={activeWorkspace?.workspaceId ? undefined : workspaces}
         workspaceIndex={activeWorkspace?.workspaceId ? undefined : activeIndex}
+        initialPath={activeWorkspace?.path}
         mode="full"
         hideToolbar
         headerActions={headerActions}

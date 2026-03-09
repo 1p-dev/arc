@@ -52,6 +52,8 @@ interface WorkspaceExplorerProps {
   headerActions?: React.ReactNode;
   // Workspace name shown before the path breadcrumb (e.g. "Default / folder")
   workspaceName?: string;
+  // Initial path to navigate to when the explorer mounts
+  initialPath?: string;
   // Protected paths: files/dirs that cannot be deleted, renamed, or moved
   protectedPaths?: string[];
   protectedExact?: string[];
@@ -136,13 +138,13 @@ function friendlyError(err: unknown, fallback: string): string {
   return ERROR_MESSAGES[err.message] ?? err.message;
 }
 
-const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerProps>(function WorkspaceExplorer({ jobId, workspaces, workspaceIndex, namedWorkspaceId, mounts, remotes, onMountsChanged, syncRevision, mode = "full", className, searchQuery: externalSearchQuery, onSearchClear, hideToolbar = false, onSelectionChange, onPathChange, headerActions, workspaceName, protectedPaths, protectedExact }: WorkspaceExplorerProps, ref) {
+const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerProps>(function WorkspaceExplorer({ jobId, workspaces, workspaceIndex, namedWorkspaceId, mounts, remotes, onMountsChanged, syncRevision, mode = "full", className, searchQuery: externalSearchQuery, onSearchClear, hideToolbar = false, onSelectionChange, onPathChange, headerActions, workspaceName, initialPath, protectedPaths, protectedExact }: WorkspaceExplorerProps, ref) {
   const api = useJobsApi();
   const compact = mode === "compact";
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const isNamed = Boolean(namedWorkspaceId);
 
-  const [currentPath, setCurrentPath] = useState("");
+  const [currentPath, setCurrentPath] = useState(initialPath ?? "");
   const [selectedWorkspaceIndex, setSelectedWorkspaceIndex] = useState(0);
   const [entries, setEntries] = useState<WorkspaceDirEntry[]>([]);
   const [loading, setLoading] = useState(false);
@@ -263,7 +265,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
   }, [entries]);
 
   useEffect(() => {
-    setCurrentPath("");
+    setCurrentPath(initialPath ?? "");
     setSearchHits([]);
     if (!hasExternalSearch) setInternalQuery("");
     setSelectedPaths(new Set());
