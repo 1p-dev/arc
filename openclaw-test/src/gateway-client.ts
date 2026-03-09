@@ -357,14 +357,19 @@ export class GatewayTestClient {
     if (!response.ok || !body.ok) {
       throw new Error(`Tool invocation failed: ${toolName} (${response.status}) ${JSON.stringify(body)}`);
     }
-    // Extract text content
-    const text = body.result?.content?.find((c) => c.type === "text")?.text;
-    if (text) {
+    // Extract text content -- try each text block for valid JSON (tools may
+    // return multiple content blocks where only one is structured data).
+    const textBlocks = body.result?.content?.filter((c) => c.type === "text") ?? [];
+    for (const block of textBlocks) {
       try {
-        return JSON.parse(text) as T;
+        return JSON.parse(block.text!) as T;
       } catch {
-        return text as T;
+        // not JSON, try next block
       }
+    }
+    // No JSON block found -- return first text block as raw string
+    if (textBlocks.length > 0) {
+      return textBlocks[0].text as T;
     }
     return body.result as T;
   }
