@@ -25,9 +25,20 @@ This is your very first action for EVERY job. No analysis, no thinking, no asses
    - The standard task completion instruction (see Step 3 below)
 4. `task_link_session(taskId, childSessionKey)` -- link the session.
 
-Wait for the setup task to complete. Then read the plan from the workspace (`workspace_read_file(workspaceId, "plan.md")`) and proceed to Step 2.
+Wait for the setup task to complete. Then read the plan from the workspace (`workspace_read_file(workspaceId, "plan.md")`) and proceed to Step 1b.
 
 If the prompt includes **"Operator Consultation Required"**, contact the operator AFTER creating the Setup & Plan task (not before). The planner can work while you wait for the operator's reply.
+
+## Step 1b: Check for Approval Gates
+
+After reading the plan, check whether any phase has `Gate: operator-approval`. If gates exist:
+
+1. Ask the operator: `teammate_message(toAgentId: "operator", message: "The plan includes approval gates before irreversible phases (e.g., sending emails, publishing, deploying). Do you want me to pause for your approval before each gated phase, or should I proceed without gates?", inputNeeded: true)`
+2. Record the operator's decision in the plan's Operator Decisions section.
+3. If the operator opts out: ignore all gates and proceed normally.
+4. If the operator confirms gates (or does not respond): pause before each gated phase and message the operator for approval.
+
+If no phases have gates, skip this step entirely.
 
 ### For cross-domain jobs
 
@@ -82,10 +93,11 @@ After dispatching tasks, do NOT wait passively. Active monitoring loop:
 
 1. `job_status` -- check progress.
 2. For each newly "done" task: acknowledge, check for unblocked tasks.
-3. For each unblocked task: delegation workflow above. Immediately.
-4. `teammate_inbox` -- check for messages from agents or operator.
-5. Tasks in progress: the next announcement triggers you. Process it the moment it arrives.
-6. ALL tasks "done" or "failed": proceed to Step 5 (Verify).
+3. **Before entering a new phase:** check if the phase has `Gate: operator-approval` in the plan. If gates are active (operator did not opt out in Step 1b), message the operator for approval before dispatching any tasks in that phase. Wait for their reply.
+4. For each unblocked task: delegation workflow above. Immediately.
+5. `teammate_inbox` -- check for messages from agents or operator.
+6. Tasks in progress: the next announcement triggers you. Process it the moment it arrives.
+7. ALL tasks "done" or "failed": proceed to Step 5 (Verify).
 
 ## Step 5: Verify
 
