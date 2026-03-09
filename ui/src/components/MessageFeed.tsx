@@ -17,24 +17,43 @@ function relativeTime(iso: string): string {
 
 interface Props {
   messages: MailboxMessage[];
+  /** External scroll container element (e.g. PageShell's scroll div). */
+  scrollElement?: HTMLDivElement | null;
 }
 
-export default function MessageFeed({ messages }: Props) {
-  const bottomRef = useRef<HTMLDivElement>(null);
-  const prevCount = useRef(messages.length);
+export default function MessageFeed({ messages, scrollElement }: Props) {
+  const hasScrolledRef = useRef(false);
+  const prevCount = useRef(0);
 
-  // Scroll to bottom on mount
+  // Scroll to bottom on initial data load
   useEffect(() => {
-    bottomRef.current?.scrollIntoView();
-  }, []);
+    if (messages.length === 0 || !scrollElement || hasScrolledRef.current) return;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        scrollElement.scrollTop = scrollElement.scrollHeight;
+        hasScrolledRef.current = true;
+        prevCount.current = messages.length;
+      });
+    });
+  }, [messages.length, scrollElement]);
 
-  // Scroll to bottom when new messages arrive
+  // When new messages arrive, auto-scroll if near the bottom
   useEffect(() => {
-    if (messages.length > prevCount.current) {
-      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (!hasScrolledRef.current || messages.length === 0 || !scrollElement) return;
+    if (messages.length <= prevCount.current) {
+      prevCount.current = messages.length;
+      return;
     }
     prevCount.current = messages.length;
-  }, [messages.length]);
+    const nearBottom = scrollElement.scrollHeight - scrollElement.scrollTop - scrollElement.clientHeight < 120;
+    if (nearBottom) {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          scrollElement.scrollTop = scrollElement.scrollHeight;
+        });
+      });
+    }
+  }, [messages.length, scrollElement]);
 
   if (messages.length === 0) {
     return (
@@ -45,7 +64,7 @@ export default function MessageFeed({ messages }: Props) {
   }
 
   return (
-    <div className="space-y-3 max-h-[600px] overflow-y-auto pr-1">
+    <div className="space-y-3">
       {messages.map((msg) => (
         <div key={msg.id} className="bg-card rounded-lg border border-border p-3">
           <div className="flex items-center gap-2">
@@ -68,8 +87,6 @@ export default function MessageFeed({ messages }: Props) {
           </div>
         </div>
       ))}
-      <div ref={bottomRef} />
     </div>
   );
 }
-

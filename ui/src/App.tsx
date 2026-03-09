@@ -29,6 +29,7 @@ import AgentForge from "./pages/AgentForge";
 import Usage from "./pages/Usage";
 import WorkspaceSelector from "./pages/WorkspaceSelector";
 import WorkspaceFiles from "./pages/WorkspaceFiles";
+import DebugSessions from "./pages/DebugSessions";
 
 const queryClient = new QueryClient();
 
@@ -61,6 +62,7 @@ const App = () => (
                     <Route path="/search" element={<SearchPage />} />
                     <Route path="/workspaces" element={<WorkspaceSelector />} />
                     <Route path="/workspaces/:workspaceId" element={<WorkspaceFiles />} />
+                    <Route path="/debug/sessions" element={<DebugSessions />} />
                     <Route path="/settings" element={<Settings />} />
                   </Route>
                   <Route path="*" element={<NotFound />} />

@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect, type ReactNode } from "react";
+import { useRef, useState, useEffect, useCallback, type ReactNode, type MutableRefObject } from "react";
 
 interface PageShellProps {
   /** Optional sticky sub-header (tab bar, filters, etc.) pinned below the Layout header. */
@@ -11,6 +11,8 @@ interface PageShellProps {
   className?: string;
   /** Padding override -- defaults to "p-6". */
   padding?: string;
+  /** Expose the scroll container element to parent. */
+  scrollRef?: MutableRefObject<HTMLDivElement | null>;
 }
 
 /**
@@ -27,8 +29,16 @@ export default function PageShell({
   children,
   className = "",
   padding = "p-6",
+  scrollRef: externalScrollRef,
 }: PageShellProps) {
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const internalRef = useRef<HTMLDivElement>(null);
+
+  const setRef = useCallback((el: HTMLDivElement | null) => {
+    (internalRef as MutableRefObject<HTMLDivElement | null>).current = el;
+    if (externalScrollRef) externalScrollRef.current = el;
+  }, [externalScrollRef]);
+
+  const scrollRef = internalRef;
   const [isStuck, setIsStuck] = useState(false);
 
   useEffect(() => {
@@ -43,7 +53,7 @@ export default function PageShell({
 
   return (
     <div
-      ref={scrollRef}
+      ref={setRef}
       style={{ scrollbarGutter: "stable" }}
       className={`h-full overflow-auto ${className}`}
     >

@@ -1,0 +1,641 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  RefreshCw,
+  Search,
+  X,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import PageShell from "@/components/PageShell";
+import { useGateway } from "@/gateway/hooks";
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+interface SessionSummary {
+  sessionKey: string;
+  sessionId: string;
+  agentId: string;
+  label?: string;
+  model?: string;
+  provider?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  contextTokens?: number;
+  spawnedBy?: string;
+  spawnDepth?: number;
+  updatedAt: string;
+}
+
+interface TranscriptMessage {
+  index: number;
+  role?: string;
+  content?: unknown;
+  contentLength?: number;
+  estimatedTokens?: number;
+  toolCalls?: Array<{ id: string; name: string; arguments?: string }>;
+  toolCallCount?: number;
+  toolCallId?: string;
+  toolName?: string;
+  timestamp?: string;
+  raw?: unknown;
+}
+
+interface SessionDetail {
+  sessionKey: string;
+  sessionId: string;
+  model?: string;
+  provider?: string;
+  transcriptFile?: string;
+  transcriptBytes?: number;
+  totalMessages: number;
+  showing: number;
+  offset: number;
+  messages: TranscriptMessage[];
+  systemPrompt?: string;
+  systemPromptLength?: number;
+  systemPromptEstimatedTokens?: number;
+  tokenBreakdown?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatNumber(n: number | undefined): string {
+  if (n == null) return "-";
+  return n.toLocaleString();
+}
+
+function relativeTime(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  const secs = Math.floor(diff / 1000);
+  if (secs < 60) return "just now";
+  const mins = Math.floor(secs / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
+}
+
+function contentToString(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (content == null) return "";
+  if (Array.isArray(content)) {
+    return content
+      .map((c: any) => {
+        if (typeof c === "string") return c;
+        if (c?.type === "text" && typeof c.text === "string") return c.text;
+        return JSON.stringify(c);
+      })
+      .join("\n");
+  }
+  return JSON.stringify(content, null, 2);
+}
+
+function roleBadgeColour(role?: string): string {
+  switch (role) {
+    case "system":
+      return "bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300";
+    case "user":
+      return "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300";
+    case "assistant":
+      return "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300";
+    case "tool":
+      return "bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300";
+    default:
+      return "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-300";
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Session List View
+// ---------------------------------------------------------------------------
+
+function SessionList({
+  onSelect,
+}: {
+  onSelect: (s: SessionSummary) => void;
+}) {
+  const gw = useGateway();
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState("");
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await gw.request("debug.session.list", { limit: 500 });
+      if (res.ok) {
+        const payload =
+          typeof res.payload === "string"
+            ? JSON.parse(res.payload)
+            : res.payload;
+        const data =
+          payload?.sessions ?? (Array.isArray(payload) ? payload : []);
+        setSessions(data);
+      }
+    } catch {
+      /* ignore */
+    }
+    setLoading(false);
+  }, [gw]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const filtered = useMemo(() => {
+    if (!filter) return sessions;
+    const lc = filter.toLowerCase();
+    return sessions.filter(
+      (s) =>
+        s.sessionKey?.toLowerCase().includes(lc) ||
+        s.label?.toLowerCase().includes(lc) ||
+        s.agentId?.toLowerCase().includes(lc) ||
+        s.model?.toLowerCase().includes(lc),
+    );
+  }, [sessions, filter]);
+
+  const virtualizer = useVirtualizer({
+    count: filtered.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 72,
+    overscan: 20,
+  });
+
+  if (loading) {
+    return (
+      <div className="space-y-2 p-4">
+        {Array.from({ length: 12 }).map((_, i) => (
+          <Skeleton key={i} className="h-16 w-full" />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col h-full">
+      {/* Filter bar */}
+      <div className="flex items-center gap-2 px-4 py-3 border-b border-border">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+          <Input
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="Filter sessions (label, agent, model...)"
+            className="pl-9 h-9"
+          />
+          {filter && (
+            <button
+              onClick={() => setFilter("")}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+        <Button variant="ghost" size="sm" onClick={load} className="shrink-0">
+          <RefreshCw className="w-4 h-4" />
+        </Button>
+        <span className="text-xs text-muted-foreground shrink-0">
+          {filtered.length} session{filtered.length !== 1 ? "s" : ""}
+        </span>
+      </div>
+
+      {/* Virtualized list */}
+      <div ref={scrollRef} className="flex-1 overflow-auto">
+        <div
+          style={{ height: virtualizer.getTotalSize(), position: "relative" }}
+        >
+          {virtualizer.getVirtualItems().map((vi) => {
+            const s = filtered[vi.index];
+            return (
+              <div
+                key={vi.key}
+                data-index={vi.index}
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  width: "100%",
+                  height: vi.size,
+                  transform: `translateY(${vi.start}px)`,
+                }}
+              >
+                <button
+                  onClick={() => onSelect(s)}
+                  className="w-full text-left px-4 py-2.5 hover:bg-muted/50 transition-colors border-b border-border/50"
+                >
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="font-medium text-sm truncate flex-1">
+                      {s.label || s.sessionKey}
+                    </span>
+                    <span className="text-xs text-muted-foreground shrink-0">
+                      {relativeTime(s.updatedAt)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <span className="font-mono">{s.agentId}</span>
+                    {s.model && (
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] px-1.5 py-0"
+                      >
+                        {s.model}
+                      </Badge>
+                    )}
+                    {s.totalTokens != null && (
+                      <span>{formatNumber(s.totalTokens)} tok</span>
+                    )}
+                    {s.spawnDepth != null && s.spawnDepth > 0 && (
+                      <Badge
+                        variant="secondary"
+                        className="text-[10px] px-1.5 py-0"
+                      >
+                        depth {s.spawnDepth}
+                      </Badge>
+                    )}
+                  </div>
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Message Row
+// ---------------------------------------------------------------------------
+
+function MessageRow({ msg }: { msg: TranscriptMessage }) {
+  const [expanded, setExpanded] = useState(false);
+  const text = contentToString(msg.content);
+  const charCount = text.length;
+  const preview = text.slice(0, 200);
+  const hasMore = text.length > 200;
+
+  const copyContent = useCallback(() => {
+    navigator.clipboard.writeText(text);
+  }, [text]);
+
+  return (
+    <div className="border-b border-border/40 hover:bg-muted/30 transition-colors">
+      {/* Header row */}
+      <button
+        onClick={() => setExpanded(!expanded)}
+        className="w-full text-left flex items-center gap-2 px-4 py-2"
+      >
+        {expanded ? (
+          <ChevronDown className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
+        ) : (
+          <ChevronRight className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
+        )}
+        <span className="text-[11px] text-muted-foreground font-mono w-8 shrink-0">
+          #{msg.index}
+        </span>
+        <span
+          className={`text-[11px] px-1.5 py-0.5 rounded font-medium shrink-0 ${roleBadgeColour(msg.role)}`}
+        >
+          {msg.role ?? "?"}
+        </span>
+        {msg.toolName && (
+          <span className="text-[11px] font-mono text-orange-600 dark:text-orange-400 shrink-0">
+            {msg.toolName}
+          </span>
+        )}
+        {msg.toolCalls && msg.toolCalls.length > 0 && (
+          <span className="text-[11px] font-mono text-green-600 dark:text-green-400 shrink-0">
+            {msg.toolCalls.map((tc) => tc.name).join(", ")}
+          </span>
+        )}
+        <span className="text-xs text-muted-foreground truncate flex-1 font-mono">
+          {!expanded && preview}
+        </span>
+        <span className="text-[10px] text-muted-foreground shrink-0 font-mono">
+          {formatNumber(charCount)} chars
+          {msg.estimatedTokens != null && (
+            <> / ~{formatNumber(msg.estimatedTokens)} tok</>
+          )}
+        </span>
+      </button>
+
+      {/* Expanded content */}
+      {expanded && (
+        <div className="px-4 pb-3 ml-[60px]">
+          <div className="flex items-center gap-1 mb-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={copyContent}
+              className="h-6 px-2 text-xs"
+            >
+              <Copy className="w-3 h-3 mr-1" />
+              Copy
+            </Button>
+            <span className="text-[10px] text-muted-foreground">
+              {formatNumber(charCount)} characters
+              {msg.estimatedTokens != null &&
+                ` / ~${formatNumber(msg.estimatedTokens)} estimated tokens`}
+            </span>
+          </div>
+          <pre className="text-xs font-mono whitespace-pre-wrap break-words bg-muted/50 rounded-md p-3 max-h-[600px] overflow-auto border border-border/50">
+            {text}
+          </pre>
+          {msg.toolCalls && msg.toolCalls.length > 0 && (
+            <div className="mt-2">
+              <div className="text-[11px] font-medium text-muted-foreground mb-1">
+                Tool calls ({msg.toolCalls.length}):
+              </div>
+              {msg.toolCalls.map((tc) => (
+                <div
+                  key={tc.id}
+                  className="text-xs font-mono bg-muted/50 rounded p-2 mb-1 border border-border/50"
+                >
+                  <span className="text-green-600 dark:text-green-400 font-medium">
+                    {tc.name}
+                  </span>
+                  {tc.arguments && (
+                    <pre className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">
+                      {typeof tc.arguments === "string"
+                        ? tc.arguments
+                        : JSON.stringify(tc.arguments, null, 2)}
+                    </pre>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Session Detail View
+// ---------------------------------------------------------------------------
+
+function SessionDetailView({
+  session,
+  onBack,
+}: {
+  session: SessionSummary;
+  onBack: () => void;
+}) {
+  const gw = useGateway();
+  const [detail, setDetail] = useState<SessionDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await gw.request("debug.session.read", {
+        sessionKey: session.sessionKey,
+        limit: 5000,
+        fullSystemPrompt: true,
+        tokenAnalysis: true,
+      });
+      if (res.ok) {
+        const payload =
+          typeof res.payload === "string"
+            ? JSON.parse(res.payload)
+            : res.payload;
+        setDetail(payload as SessionDetail);
+      }
+    } catch {
+      /* ignore */
+    }
+    setLoading(false);
+  }, [gw, session.sessionKey]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const filteredMessages = useMemo(() => {
+    if (!detail?.messages) return [];
+    let msgs = detail.messages;
+    if (roleFilter) {
+      msgs = msgs.filter((m) => m.role === roleFilter);
+    }
+    if (search) {
+      const lc = search.toLowerCase();
+      msgs = msgs.filter((m) => {
+        const text = contentToString(m.content).toLowerCase();
+        return (
+          text.includes(lc) ||
+          m.toolName?.toLowerCase().includes(lc) ||
+          m.toolCalls?.some((tc) => tc.name.toLowerCase().includes(lc))
+        );
+      });
+    }
+    return msgs;
+  }, [detail, search, roleFilter]);
+
+  // Count by role
+  const roleCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    detail?.messages?.forEach((m) => {
+      const role = m.role ?? "unknown";
+      counts[role] = (counts[role] ?? 0) + 1;
+    });
+    return counts;
+  }, [detail]);
+
+  if (loading) {
+    return (
+      <div className="p-4 space-y-3">
+        <Skeleton className="h-8 w-48" />
+        <Skeleton className="h-20 w-full" />
+        {Array.from({ length: 8 }).map((_, i) => (
+          <Skeleton key={i} className="h-12 w-full" />
+        ))}
+      </div>
+    );
+  }
+
+  if (!detail) {
+    return (
+      <div className="p-4">
+        <Button variant="ghost" onClick={onBack} className="mb-4">
+          <ArrowLeft className="w-4 h-4 mr-2" />
+          Back
+        </Button>
+        <p className="text-muted-foreground">Failed to load session.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col h-full">
+      {/* Header */}
+      <div className="px-4 py-3 border-b border-border space-y-2">
+        <div className="flex items-center gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onBack}
+            className="h-7 px-2"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </Button>
+          <span className="font-medium text-sm truncate">
+            {session.label || session.sessionKey}
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={load}
+            className="ml-auto h-7 px-2"
+          >
+            <RefreshCw className="w-4 h-4" />
+          </Button>
+        </div>
+
+        {/* Metadata */}
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground ml-9">
+          <span>
+            <strong>Agent:</strong> {session.agentId}
+          </span>
+          <span>
+            <strong>Model:</strong> {session.model ?? "-"}
+          </span>
+          <span>
+            <strong>Messages:</strong> {detail.totalMessages}
+          </span>
+          {detail.transcriptBytes != null && (
+            <span>
+              <strong>File:</strong> {formatBytes(detail.transcriptBytes)}
+            </span>
+          )}
+          {session.totalTokens != null && (
+            <span>
+              <strong>Tokens:</strong> {formatNumber(session.totalTokens)} (
+              {formatNumber(session.inputTokens)} in /{" "}
+              {formatNumber(session.outputTokens)} out)
+            </span>
+          )}
+          {detail.systemPromptLength != null && (
+            <span>
+              <strong>System prompt:</strong>{" "}
+              {formatNumber(detail.systemPromptLength)} chars / ~
+              {formatNumber(detail.systemPromptEstimatedTokens)} tok
+            </span>
+          )}
+        </div>
+
+        {/* Search + role filter */}
+        <div className="flex items-center gap-2 ml-9">
+          <div className="relative flex-1 max-w-sm">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search content..."
+              className="pl-8 h-8 text-xs"
+            />
+            {search && (
+              <button
+                onClick={() => setSearch("")}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => setRoleFilter(null)}
+              className={`text-[11px] px-2 py-1 rounded transition-colors ${
+                roleFilter === null
+                  ? "bg-foreground text-background"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              All
+            </button>
+            {Object.entries(roleCounts).map(([role, count]) => (
+              <button
+                key={role}
+                onClick={() =>
+                  setRoleFilter(roleFilter === role ? null : role)
+                }
+                className={`text-[11px] px-2 py-1 rounded transition-colors ${
+                  roleFilter === role
+                    ? roleBadgeColour(role)
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {role} ({count})
+              </button>
+            ))}
+          </div>
+          <span className="text-[10px] text-muted-foreground ml-auto">
+            {filteredMessages.length} message
+            {filteredMessages.length !== 1 ? "s" : ""}
+          </span>
+        </div>
+      </div>
+
+      {/* Messages */}
+      <div ref={scrollRef} className="flex-1 overflow-auto">
+        {filteredMessages.map((msg) => (
+          <MessageRow key={msg.index} msg={msg} />
+        ))}
+        {filteredMessages.length === 0 && (
+          <div className="p-8 text-center text-muted-foreground text-sm">
+            No messages match the current filter.
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Main Page
+// ---------------------------------------------------------------------------
+
+export default function DebugSessions() {
+  const [selected, setSelected] = useState<SessionSummary | null>(null);
+
+  return (
+    <PageShell padding="p-0" className="flex flex-col">
+      <div className="flex-1 min-h-0">
+        {selected ? (
+          <SessionDetailView
+            session={selected}
+            onBack={() => setSelected(null)}
+          />
+        ) : (
+          <SessionList onSelect={setSelected} />
+        )}
+      </div>
+    </PageShell>
+  );
+}

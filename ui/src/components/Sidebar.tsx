@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { Activity, BarChart3, Bot, CheckSquare, ChevronLeft, HardDrive, LayoutDashboard, LogOut, Menu, Settings, Sparkles, X } from "lucide-react";
+import { Activity, BarChart3, Bot, Bug, CheckSquare, ChevronLeft, HardDrive, LayoutDashboard, LogOut, Menu, Settings, Sparkles, X } from "lucide-react";
 
 const navItems = [
   { to: "/", label: "Start", icon: LayoutDashboard },
@@ -10,6 +10,7 @@ const navItems = [
   { to: "/activity", label: "Messages", icon: Activity },
   { to: "/skills", label: "Skills", icon: Sparkles },
   { to: "/usage", label: "Usage", icon: BarChart3 },
+  { to: "/debug/sessions", label: "Sessions", icon: Bug },
 ];
 
 export default function Sidebar() {

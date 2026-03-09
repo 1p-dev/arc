@@ -10,34 +10,8 @@ import {
 import type { SyncDirection, Workspace, WorkspaceMountPoint } from "../types.js";
 import { resolveWorkspaceBase } from "../workspace.js";
 import { workspaceSyncMount, workspaceSyncStatus } from "./workspace-sync.js";
-import { foldAttach, foldDetach } from "./fold-manager.js";
+import { foldDetach } from "./fold-manager.js";
 import { isFoldConfigured } from "./fold-client.js";
-
-/**
- * Fire-and-forget: attach Fold to a workspace if Fold is configured.
- * Skips workspaces whose localPath is already covered by another
- * Fold-attached workspace (i.e. this path is inside that workspace's tree).
- */
-function autoAttachFold(workspaceId: string, localPath?: string): void {
-  if (!isFoldConfigured()) return;
-
-  if (localPath) {
-    const db = getDb();
-    const foldWorkspaces = db.prepare(
-      "SELECT localPath FROM workspaces WHERE foldProjectId IS NOT NULL AND id != ?",
-    ).all(workspaceId) as Array<{ localPath: string }>;
-
-    const thisNorm = normaliseLocalPath(localPath);
-    for (const row of foldWorkspaces) {
-      const parentNorm = normaliseLocalPath(row.localPath) + nodePath.sep;
-      if (thisNorm.startsWith(parentNorm)) return;
-    }
-  }
-
-  foldAttach({ workspaceId }).catch(() => {
-    // Non-critical -- workspace creation should not fail if Fold is down
-  });
-}
 
 /** Fire-and-forget: detach Fold from a workspace if it has a Fold project. */
 function autoDetachFold(workspaceId: string, foldProjectId: string | undefined): void {
@@ -49,6 +23,19 @@ function autoDetachFold(workspaceId: string, foldProjectId: string | undefined):
 
 function toIsoNow(): string {
   return new Date().toISOString();
+}
+
+/**
+ * Ensure the given jobs directory contains a .foldignore file so Fold
+ * never indexes job data (JSON state files, run logs, etc.).
+ */
+async function ensureJobsFoldIgnore(jobsDir: string): Promise<void> {
+  const ignorePath = nodePath.join(jobsDir, ".foldignore");
+  try {
+    await fs.writeFile(ignorePath, "*\n", { flag: "wx" });
+  } catch {
+    // Already exists -- fine
+  }
 }
 
 function toSlug(name: string): string {
@@ -121,7 +108,8 @@ export async function ensureDefaultWorkspace(): Promise<Workspace> {
      VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?)`,
   ).run(id, slug, "Default", "Default workspace for all jobs", localPath, now, now);
 
-  autoAttachFold(id, localPath);
+  // Write .foldignore into the jobs directory so Fold never indexes job data
+  await ensureJobsFoldIgnore(nodePath.join(localPath, "jobs"));
 
   return { id, slug, name: "Default", description: "Default workspace for all jobs", localPath, isDefault: true, isManual: false, createdAt: now, updatedAt: now };
 }
@@ -198,6 +186,7 @@ export async function ensureAgentWorkspaces(
           localPath: agent.agentDir,
           name: `${agent.name} (Files)`,
           description: `Config files for the ${agent.name} agent`,
+          skipFold: true,
         });
         const now = toIsoNow();
         db.prepare("UPDATE workspaces SET agentId = ?, kind = 'files', updatedAt = ? WHERE id = ?").run(
@@ -358,8 +347,6 @@ export async function workspaceCreate(params: {
   emitWorkspaceUpdated(id);
   emitWorkspaceFilesUpdated(id);
 
-  autoAttachFold(id, localPath);
-
   return { id, slug, name, description: params.description?.trim() || undefined, localPath, isDefault, isManual, createdAt: now, updatedAt: now };
 }
 
@@ -380,6 +367,7 @@ export async function ensureNamedWorkspaceForLocalPath(params: {
   name: string;
   description?: string;
   isManual?: boolean;
+  skipFold?: boolean;
 }): Promise<Workspace> {
   const existing = await workspaceFindByLocalPath(params.localPath);
   if (existing) return existing;
@@ -388,6 +376,7 @@ export async function ensureNamedWorkspaceForLocalPath(params: {
     description: params.description,
     isManual: params.isManual,
     localPath: params.localPath,
+    skipFold: params.skipFold,
   });
 }
 

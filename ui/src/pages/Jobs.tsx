@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ListChecks, RefreshCw, Sparkles } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -60,6 +60,7 @@ export default function Jobs() {
   const [startingRunId, setStartingRunId] = useState<string | null>(null);
   const [planContent, setPlanContent] = useState<string | null>(null);
   const [planLoading, setPlanLoading] = useState(false);
+  const pageScrollRef = useRef<HTMLDivElement>(null);
 
   const setPageSubtitle = useSetPageSubtitle(`/jobs/${routeJobId ?? ""}`);
   const { job, tasks, messages, runs, refresh } = useJobDetail(routeJobId ?? null);
@@ -599,7 +600,7 @@ export default function Jobs() {
   }
 
   return (
-    <PageShell stickyHeader={stickyHeader} fullBleedHeader>
+    <PageShell stickyHeader={stickyHeader} fullBleedHeader scrollRef={pageScrollRef}>
       <div className="space-y-5">
       {activeTab === "Tasks" && (
         <JobTaskBoard
@@ -669,11 +670,11 @@ export default function Jobs() {
         <JobWorkspacePanel jobId={job.id} workspaces={job.workspaces} onWorkspacesChanged={refresh} />
       )}
 
-      {activeTab === "Messages" && <MessageFeed messages={messages} />}
+      {activeTab === "Messages" && <MessageFeed messages={messages} scrollElement={pageScrollRef.current} />}
 
       {activeTab === "Activity" && (
         <div className="rounded-lg border border-border bg-card p-4">
-          <ActivityTimeline activities={activities} showTaskId />
+          <ActivityTimeline activities={activities} showTaskId scrollElement={pageScrollRef.current} />
         </div>
       )}
       </div>

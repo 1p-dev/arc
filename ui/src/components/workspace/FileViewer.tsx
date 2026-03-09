@@ -465,6 +465,7 @@ function VideoPlayer({
   const flashPlayRef = useRef<SVGSVGElement | null>(null);
   const flashPauseRef = useRef<SVGSVGElement | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hideRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // No React state for flash -- all toggling is via direct DOM to avoid re-rendering Plyr.
 
   // Trigger flash via direct DOM manipulation -- no React state change, so Plyr never re-renders.

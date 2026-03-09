@@ -1,5 +1,7 @@
+import { useRef, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { ExternalLink } from "lucide-react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import type { TaskActivity, TaskActivityKind } from "@/gateway/jobsApi";
 
 function relativeTime(iso: string): string {
@@ -45,10 +47,50 @@ const dotColor: Record<TaskActivityKind, string> = {
 interface Props {
   activities: TaskActivity[];
   showTaskId?: boolean;
+  /** External scroll container element (e.g. PageShell's scroll div). */
+  scrollElement?: HTMLDivElement | null;
 }
 
-export default function ActivityTimeline({ activities, showTaskId = false }: Props) {
+export default function ActivityTimeline({ activities, showTaskId = false, scrollElement }: Props) {
   const navigate = useNavigate();
+  const hasScrolledRef = useRef(false);
+  const prevCountRef = useRef(0);
+
+  const virtualizer = useVirtualizer({
+    count: activities.length,
+    getScrollElement: () => scrollElement ?? null,
+    estimateSize: () => 52,
+    overscan: 15,
+  });
+
+  // Scroll to bottom on initial data load.
+  // Pin to bottom repeatedly for a short window so virtualizer measurement
+  // re-flows don't pull the scroll position back up.
+  useEffect(() => {
+    if (activities.length === 0 || !scrollElement || hasScrolledRef.current) return;
+    hasScrolledRef.current = true;
+    prevCountRef.current = activities.length;
+
+    const pin = () => { scrollElement.scrollTop = 1e9; };
+    pin();
+    const id = setInterval(pin, 50);
+    setTimeout(() => clearInterval(id), 500);
+  }, [activities.length, scrollElement]);
+
+  // When new activities arrive, auto-scroll if near the bottom
+  useEffect(() => {
+    if (!hasScrolledRef.current || activities.length === 0 || !scrollElement) return;
+    if (activities.length <= prevCountRef.current) {
+      prevCountRef.current = activities.length;
+      return;
+    }
+    prevCountRef.current = activities.length;
+    const nearBottom = scrollElement.scrollHeight - scrollElement.scrollTop - scrollElement.clientHeight < 120;
+    if (nearBottom) {
+      scrollElement.scrollTop = 1e9;
+    }
+  }, [activities.length, scrollElement]);
+
   if (activities.length === 0) {
     return (
       <div className="flex items-center justify-center py-16 text-sm text-muted-foreground">
@@ -58,50 +100,62 @@ export default function ActivityTimeline({ activities, showTaskId = false }: Pro
   }
 
   return (
-    <div className="relative space-y-0">
-      {activities.map((a, i) => {
+    <div
+      className="relative"
+      style={{ height: virtualizer.getTotalSize(), width: "100%" }}
+    >
+      {virtualizer.getVirtualItems().map((vItem) => {
+        const a = activities[vItem.index];
         const meta = kindMeta[a.kind] ?? kindMeta.log;
         const dot = dotColor[a.kind] ?? "bg-muted-foreground";
-        const isLast = i === activities.length - 1;
+        const isLast = vItem.index === activities.length - 1;
 
         return (
-          <div key={a.id} className="relative flex gap-3 pb-4">
-            {/* Timeline rail */}
-            <div className="flex flex-col items-center">
-              <div className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${dot}`} />
-              {!isLast && <div className="w-px flex-1 bg-border" />}
-            </div>
-
-            {/* Content */}
-            <div className="flex-1 min-w-0 pb-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                {a.kind !== "session_linked" && (
-                  <span className={`text-[11px] px-1.5 py-0.5 rounded font-medium ${meta.color}`}>
-                    {meta.label}
-                  </span>
-                )}
-                <span className="text-xs text-muted-foreground">{a.agent}</span>
-                {showTaskId && (
-                  <span className="text-[11px] text-muted-foreground font-mono">{a.taskId.slice(0, 8)}</span>
-                )}
-                <span className="text-xs text-muted-foreground ml-auto" title={a.timestamp}>
-                  {relativeTime(a.timestamp)}
-                </span>
+          <div
+            key={a.id}
+            ref={virtualizer.measureElement}
+            data-index={vItem.index}
+            className="absolute left-0 top-0 w-full"
+            style={{ transform: `translateY(${vItem.start}px)` }}
+          >
+            <div className="relative flex gap-3 pb-4">
+              {/* Timeline rail */}
+              <div className="flex flex-col items-center">
+                <div className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${dot}`} />
+                {!isLast && <div className="w-px flex-1 bg-border" />}
               </div>
-              {a.message && a.kind !== "session_linked" && (
-                <p className="text-sm text-card-foreground mt-0.5 whitespace-pre-wrap">{a.message}</p>
-              )}
-              {a.kind === "session_linked" && a.sessionKey && (
-                <button
-                  onClick={() => {
-                    navigate(`/?session=${encodeURIComponent(a.sessionKey!)}`);
-                  }}
-                  className="inline-flex items-center gap-1 mt-1 text-xs text-info underline hover:text-info/80 cursor-pointer"
-                >
-                  <ExternalLink className="w-3 h-3" />
-                  Session linked
-                </button>
-              )}
+
+              {/* Content */}
+              <div className="flex-1 min-w-0 pb-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  {a.kind !== "session_linked" && (
+                    <span className={`text-[11px] px-1.5 py-0.5 rounded font-medium ${meta.color}`}>
+                      {meta.label}
+                    </span>
+                  )}
+                  <span className="text-xs text-muted-foreground">{a.agent}</span>
+                  {showTaskId && (
+                    <span className="text-[11px] text-muted-foreground font-mono">{a.taskId.slice(0, 8)}</span>
+                  )}
+                  <span className="text-xs text-muted-foreground ml-auto" title={a.timestamp}>
+                    {relativeTime(a.timestamp)}
+                  </span>
+                </div>
+                {a.message && a.kind !== "session_linked" && (
+                  <p className="text-sm text-card-foreground mt-0.5 whitespace-pre-wrap">{a.message}</p>
+                )}
+                {a.kind === "session_linked" && a.sessionKey && (
+                  <button
+                    onClick={() => {
+                      navigate(`/?session=${encodeURIComponent(a.sessionKey!)}`);
+                    }}
+                    className="inline-flex items-center gap-1 mt-1 text-xs text-info underline hover:text-info/80 cursor-pointer"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    Session linked
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         );
@@ -109,4 +163,3 @@ export default function ActivityTimeline({ activities, showTaskId = false }: Pro
     </div>
   );
 }
-
