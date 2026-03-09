@@ -109,8 +109,14 @@ COPY --from=sidecar-builder --chown=node:node /build/publish /app/sidecar
 COPY --chown=node:node plugin /app/team-orchestration
 
 # Generate build info inside plugin directory
-ARG BUILD_COMMIT=unknown
-RUN echo "{\"commit\":\"${BUILD_COMMIT}\",\"builtAt\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" > /app/team-orchestration/build-info.json
+# Auto-detect git commit from the build context (.git is available)
+COPY .git/HEAD /tmp/git-head
+COPY .git/refs/ /tmp/git-refs/
+RUN BUILD_COMMIT=$(cat /tmp/git-head | sed 's|ref: ||'); \
+    if [ -f "/tmp/git-refs/${BUILD_COMMIT}" ]; then BUILD_COMMIT=$(cat "/tmp/git-refs/${BUILD_COMMIT}"); fi; \
+    BUILD_COMMIT=$(echo "$BUILD_COMMIT" | cut -c1-7); \
+    echo "{\"commit\":\"${BUILD_COMMIT}\",\"builtAt\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" > /app/team-orchestration/build-info.json; \
+    rm -rf /tmp/git-head /tmp/git-refs
 
 # Copy deploy files (start script + seed config)
 COPY --chown=node:node deploy /app/deploy

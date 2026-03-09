@@ -31,7 +31,6 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_SITE_URL: ${VITE_SITE_URL:-}
-        BUILD_COMMIT: ${BUILD_COMMIT:-unknown}
     image: agency-agent:latest
     restart: unless-stopped
     networks:
