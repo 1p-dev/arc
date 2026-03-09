@@ -2,10 +2,11 @@ import { Search, ArrowLeft, SlidersHorizontal } from "lucide-react";
 import { useMemo, useState, useEffect, useRef } from "react";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAgentList, useSkillList } from "@/monitors/hooks";
-import { useJobHealthCheck, useJobsApi, useHeaderStats, type SearchIndexerStatus } from "@/gateway/jobsApi";
+import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, type SearchIndexerStatus } from "@/gateway/jobsApi";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useSession } from "@/contexts/SessionContext";
+import { Skeleton } from "@/components/ui/skeleton";
 import FlowingRope from "./FlowingRope";
 import OperatorInbox from "./OperatorInbox";
 import { PluginBanner } from "./setup/PluginBanner";
@@ -24,6 +25,183 @@ function formatTokenCount(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(0)}K`;
   return String(n);
+}
+
+function formatResetTime(resetAt: number): string {
+  const now = Date.now();
+  const diffMs = resetAt - now;
+  if (diffMs <= 0) return "Now";
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 60) return `Resets in ${mins}m`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `Resets in ${hours}h`;
+  const days = Math.floor(hours / 24);
+  return `Resets in ${days}d`;
+}
+
+/** Picks the highest 5hr-window usage % across all providers. */
+function getMax5hrPercent(providers: { windows: { label: string; usedPercent: number }[] }[]): number | null {
+  let max: number | null = null;
+  for (const p of providers) {
+    for (const w of p.windows) {
+      if (/5\s*h/i.test(w.label)) {
+        const v = Math.round(Math.max(0, Math.min(100, w.usedPercent)));
+        if (max === null || v > max) max = v;
+      }
+    }
+  }
+  return max;
+}
+
+function usageColor(percent: number): string {
+  if (percent >= 85) return "text-red-500";
+  if (percent >= 60) return "text-amber-500";
+  return "text-foreground";
+}
+
+function usageBarColor(percent: number): string {
+  if (percent >= 85) return "bg-red-500";
+  if (percent >= 60) return "bg-amber-500";
+  return "bg-blue-500";
+}
+
+// ---------------------------------------------------------------------------
+// Header usage indicator -- replaces "Sessions", shows 5hr % and dropdown
+// ---------------------------------------------------------------------------
+
+function HeaderUsageIndicator() {
+  const { data, loading } = useProviderUsage();
+  const [open, setOpen] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLDivElement>(null);
+
+  // Close on outside click
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent) => {
+      if (
+        panelRef.current &&
+        !panelRef.current.contains(e.target as Node) &&
+        triggerRef.current &&
+        !triggerRef.current.contains(e.target as Node)
+      ) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [open]);
+
+  // Close on Escape
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [open]);
+
+  const providers = data?.providers ?? [];
+  const max5hr = getMax5hrPercent(providers);
+  const displayPercent = max5hr !== null ? `${max5hr}%` : loading ? "..." : "--";
+
+  return (
+    <div className="relative" ref={triggerRef}>
+      <div
+        className="text-right cursor-pointer hover:opacity-80 transition-opacity select-none"
+        onClick={() => setOpen((v) => !v)}
+      >
+        <div className="text-[11px] text-muted-foreground uppercase tracking-wider">Usage</div>
+        <div className={`font-semibold ${max5hr !== null ? usageColor(max5hr) : "text-foreground"}`}>
+          {displayPercent}
+        </div>
+      </div>
+
+      {open && (
+        <div
+          ref={panelRef}
+          className="absolute top-full right-0 mt-2 w-80 bg-card border border-border rounded-xl shadow-lg z-50 overflow-hidden"
+          style={{ maxHeight: "min(480px, 65vh)" }}
+        >
+          <HeaderUsagePanel />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HeaderUsagePanel() {
+  const { data, loading } = useProviderUsage();
+
+  if (loading && !data) {
+    return (
+      <div className="px-3 py-3 space-y-3">
+        <Skeleton className="h-3 w-20 rounded" />
+        {[1, 2, 3].map((i) => (
+          <div key={i}>
+            <div className="flex items-center justify-between mb-1">
+              <Skeleton className="h-3.5 w-24 rounded" />
+              <Skeleton className="h-3.5 w-8 rounded" />
+            </div>
+            <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+              <Skeleton className="h-full w-[15%] rounded-full" />
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  const providers = data?.providers?.filter((p) => p.windows.length > 0 || p.error) ?? [];
+
+  if (providers.length === 0) {
+    return (
+      <div className="px-3 py-3">
+        <div className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold">Usage</div>
+        <p className="text-xs text-muted-foreground mt-1">No usage data available</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="px-3 py-3 space-y-3 overflow-y-auto" style={{ maxHeight: "min(460px, 63vh)" }}>
+      {providers.map((p, idx) => (
+        <div key={p.provider}>
+          {idx > 0 && <div className="border-t border-border mb-3 -mx-3" />}
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold mb-2">
+            {p.displayName}
+          </div>
+          {p.windows.length > 0 ? (
+            <div className="space-y-2">
+              {p.windows.map((w, i) => {
+                const clamped = Math.max(0, Math.min(100, Math.round(w.usedPercent)));
+                return (
+                  <div key={`${w.label}-${i}`}>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs font-medium text-foreground">{w.label}</span>
+                      <span className="text-xs tabular-nums text-muted-foreground">{clamped}%</span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all ${usageBarColor(clamped)}`}
+                        style={{ width: `${clamped}%` }}
+                      />
+                    </div>
+                    {w.resetAt != null && w.resetAt > 0 && (
+                      <div className="text-[10px] text-muted-foreground/60 mt-0.5">{formatResetTime(w.resetAt)}</div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : p.error ? (
+            <p className="text-xs text-muted-foreground">{p.error}</p>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export default function Layout() {
@@ -245,10 +423,7 @@ export default function Layout() {
               <div className="text-[11px] text-muted-foreground uppercase tracking-wider">Tasks</div>
               <div className="font-semibold text-foreground">{stats.runsActive}</div>
             </div>
-            <div className="text-right cursor-pointer hover:opacity-80 transition-opacity" onClick={() => navigate("/")}>
-              <div className="text-[11px] text-muted-foreground uppercase tracking-wider">Sessions</div>
-              <div className="font-semibold text-foreground">{stats.sessions.toLocaleString()}</div>
-            </div>
+            <HeaderUsageIndicator />
             <div className="text-right cursor-pointer hover:opacity-80 transition-opacity" onClick={() => navigate("/usage")}>
               <div className="text-[11px] text-muted-foreground uppercase tracking-wider">Tokens</div>
               <div className="font-semibold text-foreground">{formatTokenCount(stats.tokensToday)}</div>
