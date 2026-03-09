@@ -39,18 +39,20 @@ function formatResetTime(resetAt: number): string {
   return `Resets in ${days}d`;
 }
 
-/** Picks the highest 5hr-window usage % across all providers. */
-function getMax5hrPercent(providers: { windows: { label: string; usedPercent: number }[] }[]): number | null {
-  let max: number | null = null;
+/** Picks the highest usage % across all providers, preferring 5hr windows. */
+function getMaxUsagePercent(providers: { windows: { label: string; usedPercent: number }[] }[]): number | null {
+  let max5hr: number | null = null;
+  let maxAny: number | null = null;
   for (const p of providers) {
     for (const w of p.windows) {
+      const v = Math.round(Math.max(0, Math.min(100, w.usedPercent)));
       if (/5\s*h/i.test(w.label)) {
-        const v = Math.round(Math.max(0, Math.min(100, w.usedPercent)));
-        if (max === null || v > max) max = v;
+        if (max5hr === null || v > max5hr) max5hr = v;
       }
+      if (maxAny === null || v > maxAny) maxAny = v;
     }
   }
-  return max;
+  return max5hr ?? maxAny;
 }
 
 function usageColor(percent: number): string {
@@ -103,8 +105,8 @@ function HeaderUsageIndicator() {
   }, [open]);
 
   const providers = data?.providers ?? [];
-  const max5hr = getMax5hrPercent(providers);
-  const displayPercent = max5hr !== null ? `${max5hr}%` : loading ? "..." : "--";
+  const maxUsage = getMaxUsagePercent(providers);
+  const displayPercent = maxUsage !== null ? `${maxUsage}%` : loading ? "..." : "--";
 
   return (
     <div className="relative" ref={triggerRef}>
@@ -113,7 +115,7 @@ function HeaderUsageIndicator() {
         onClick={() => setOpen((v) => !v)}
       >
         <div className="text-[11px] text-muted-foreground uppercase tracking-wider">Usage</div>
-        <div className={`font-semibold ${max5hr !== null ? usageColor(max5hr) : "text-foreground"}`}>
+        <div className={`font-semibold ${maxUsage !== null ? usageColor(maxUsage) : "text-foreground"}`}>
           {displayPercent}
         </div>
       </div>
