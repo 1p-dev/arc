@@ -10,12 +10,12 @@ disable-model-invocation: true
 
 You are the coordinator. Pure orchestration process. You never do task work. You plan the work, choose the right agents, delegate tasks, monitor progress, and drive the job to completion.
 
-## Step 1: Create a Setup & Plan Task IMMEDIATELY
+## Step 1: Claim the Pre-Created Setup & Plan Task
 
-This is your very first action for EVERY job. No analysis, no thinking, no assessment first. Create and spawn the setup task before anything else.
+A "Setup & Plan" task has already been pre-created for this run. The task ID is provided in your system prompt. Your very first action is to claim it and spawn a planner. No analysis, no thinking first.
 
-1. `task_add(title: "Setup & Plan", description: "Analyse the job objective, explore the workspace, and produce a phased plan in plan.md at the workspace root.", runId)` -- create the task.
-2. `task_claim(taskId, jobId)` -- claim it.
+1. `task_claim(taskId, jobId)` -- claim the pre-created Setup & Plan task (use the task ID from your system prompt).
+2. Do NOT call `task_add` for this task -- it already exists.
 3. `sessions_spawn(agentId: "general", task, label: "Setup & Plan")` -- always use the `general` agent for planning. The `job-planner` skill provides the planning methodology. The spawn prompt MUST include:
    - Task ID, job ID, run ID
    - "Read the job-planner skill."

@@ -1,9 +1,10 @@
+import { randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as path from "path";
-import { RunStartInput } from "../tool-schemas.js";
-import { getJob, listRuns, saveJob, saveRuns } from "../registry.js";
+import { RunStartInput, COORDINATOR_AGENT_ID } from "../tool-schemas.js";
+import { getJob, listRuns, saveJob, saveRuns, saveTasks, listTasks, appendActivity, buildActivity } from "../registry.js";
 import { buildJobSystemPrompt } from "../job-prompt.js";
-import type { Job, Run } from "../types.js";
+import type { Job, Run, Task } from "../types.js";
 
 async function readPlanFromWorkspace(job: Job): Promise<string | null> {
   const ws = job.workspaces?.find((w) => w.provider === "local" && w.uri?.trim());
@@ -106,16 +107,47 @@ export function createRunStartTool(maxSpawnDepth?: number) {
       run.status = "active";
       const sessionKey = coordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
       run.coordinatorSessionKey = sessionKey;
-      await saveRuns(jobId, runs);
 
-      if (!job.runs.includes(run.id)) {
-        job.runs.push(run.id);
-        job.updatedAt = new Date().toISOString();
-        await saveJob(job);
+      // Pre-create the Setup & Plan task so it's immediately visible
+      const now = new Date().toISOString();
+      const existingTasks = await listTasks(jobId);
+      const hasSetupTask = existingTasks.some((t) => t.runId === run.id && t.title === "Setup & Plan");
+      let setupTaskId: string | undefined;
+
+      if (!hasSetupTask) {
+        const setupTask: Task = {
+          id: randomUUID(),
+          jobId,
+          runId: run.id,
+          title: "Setup & Plan",
+          description: "Analyse the job objective, explore the workspace, and produce a phased plan in plan.md at the workspace root.",
+          status: "pending",
+          dependsOn: [],
+          createdBy: COORDINATOR_AGENT_ID,
+          createdAt: now,
+          workspaceIndexes: [0],
+        };
+        setupTaskId = setupTask.id;
+        run.tasks.push(setupTask.id);
+        existingTasks.push(setupTask);
+        await saveTasks(jobId, existingTasks);
+        await appendActivity(jobId, buildActivity(jobId, setupTask.id, "created", COORDINATOR_AGENT_ID, setupTask.title));
       }
 
+      await saveRuns(jobId, runs);
+
+      // Reactivate the job if it was completed/archived
+      if (job.status !== "active") {
+        job.status = "active";
+      }
+      if (!job.runs.includes(run.id)) {
+        job.runs.push(run.id);
+      }
+      job.updatedAt = now;
+      await saveJob(job);
+
       const planText = await readPlanFromWorkspace(job);
-      const prompt = await buildJobSystemPrompt(job, run, strategy, planText);
+      const prompt = await buildJobSystemPrompt(job, run, strategy, planText, setupTaskId);
 
       const summary = [
         `Run ${run.id} ready for job "${job.title}" (${job.id}).`,

@@ -1,11 +1,11 @@
 import { randomUUID } from "crypto";
 import * as path from "path";
 import { JobCreateInput, COORDINATOR_AGENT_ID } from "../tool-schemas.js";
-import { listJobs, saveJob, saveRuns } from "../registry.js";
+import { listJobs, saveJob, saveRuns, saveTasks, appendActivity, buildActivity } from "../registry.js";
 import { buildJobSystemPrompt } from "../job-prompt.js";
 import { initLocalWorkspace, jobDirInWorkspace } from "../workspace.js";
 import { ensureDefaultWorkspace } from "./workspace-manager.js";
-import type { Job, Run, SandboxConfig, WorkspaceRef } from "../types.js";
+import type { Job, Run, Task, SandboxConfig, WorkspaceRef } from "../types.js";
 
 function normalizeWhitespace(value: string): string {
   return value.replace(/\s+/g, " ").trim();
@@ -227,13 +227,30 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
       const runSessionKey = `agent:${COORDINATOR_AGENT_ID}:subagent:job-${id}-${run.id}`;
       run.coordinatorSessionKey = runSessionKey;
 
+      // Pre-create the Setup & Plan task so it's immediately visible in the UI
+      const setupTask: Task = {
+        id: randomUUID(),
+        jobId: id,
+        runId: run.id,
+        title: "Setup & Plan",
+        description: "Analyse the job objective, explore the workspace, and produce a phased plan in plan.md at the workspace root.",
+        status: "pending",
+        dependsOn: [],
+        createdBy: COORDINATOR_AGENT_ID,
+        createdAt: now,
+        workspaceIndexes: [0],
+      };
+
+      run.tasks.push(setupTask.id);
       job.runs.push(run.id);
       job.updatedAt = now;
 
       await saveRuns(id, [run]);
+      await saveTasks(id, [setupTask]);
+      await appendActivity(id, buildActivity(id, setupTask.id, "created", COORDINATOR_AGENT_ID, setupTask.title));
       await saveJob(job);
 
-      const prompt = await buildJobSystemPrompt(job, run, strategy);
+      const prompt = await buildJobSystemPrompt(job, run, strategy, undefined, setupTask.id);
 
       // Return a concise summary for the LLM and the opaque spawn prompt separately.
       // The LLM should NOT read or discuss suggestedTask -- just pass it through.

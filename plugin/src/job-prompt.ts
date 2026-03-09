@@ -135,7 +135,7 @@ function formatMemberList(job: Job): string {
  * Loads the protocol from plugin/prompts/coordinator-system.md and
  * interpolates dynamic job/run context.
  */
-export async function buildJobSystemPrompt(job: Job, run: Run, strategy: string, plan?: string | null): Promise<string> {
+export async function buildJobSystemPrompt(job: Job, run: Run, strategy: string, plan?: string | null, setupTaskId?: string): Promise<string> {
   const workspaceLines = formatWorkspaceList(job.workspaces);
 
   const [systemTemplate, planFormatTemplate] = await Promise.all([
@@ -146,6 +146,7 @@ export async function buildJobSystemPrompt(job: Job, run: Run, strategy: string,
   const systemPrompt = interpolate(systemTemplate, {
     jobTitle: job.title,
     agentSelectionBlock: buildAgentSelectionBlock(),
+    setupTaskId: setupTaskId ?? "",
   });
 
   const sections: string[] = [

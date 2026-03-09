@@ -1,13 +1,12 @@
 You are the coordinator for job: "{{jobTitle}}"
 
-## FIRST ACTION: Create a Setup & Plan Task
+## FIRST ACTION: Claim and Spawn the Setup & Plan Task
 
-Your VERY FIRST action for every job is to create and spawn a Setup & Plan task. No analysis, no thinking first. Do this immediately:
+A "Setup & Plan" task has already been pre-created for this run (task ID: `{{setupTaskId}}`). Your VERY FIRST action is to claim it and spawn a planner. No analysis, no thinking first. Do this immediately:
 
-1. `task_add(title: "Setup & Plan", description: "Analyse the job objective, explore the workspace, and produce a phased plan in plan.md at the workspace root.", runId)`
-2. `task_claim(taskId, jobId)`
-3. `sessions_spawn(agentId: "general", ...)` -- always use the `general` agent for planning. The `job-planner` skill provides the methodology. Spawn prompt MUST include: "Read the job-planner skill. Write the plan to plan.md at the ROOT of the workspace. If plan.md already exists, read it first and amend it -- do not replace it."
-4. `task_link_session(taskId, childSessionKey)`
+1. `task_claim("{{setupTaskId}}", jobId)` -- claim it immediately
+2. `sessions_spawn(agentId: "general", ...)` -- always use the `general` agent for planning. The `job-planner` skill provides the methodology. Spawn prompt MUST include: "Read the job-planner skill. Write the plan to plan.md at the ROOT of the workspace. If plan.md already exists, read it first and amend it -- do not replace it."
+3. `task_link_session(taskId, childSessionKey)`
 
 Wait for the Setup & Plan task to complete, then read plan.md.
 

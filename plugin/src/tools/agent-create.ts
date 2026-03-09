@@ -79,7 +79,7 @@ export function createAgentCreateTool() {
       "Provision a new OpenClaw agent with its own workspace, bootstrap files, and Engram memory. Use for creating specialist agents or other autonomous agents.",
     parameters: AgentCreateInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { agentId, name, domain, description, capabilities, strengths, antiPatterns, skills } = params as {
+      const { agentId, name, domain, description, capabilities, strengths, antiPatterns, skills, preloadSkills } = params as {
         agentId: string;
         name: string;
         domain: string;
@@ -88,6 +88,7 @@ export function createAgentCreateTool() {
         strengths?: string;
         antiPatterns?: string[];
         skills?: string[];
+        preloadSkills?: string[];
       };
 
       // Validate agent ID
@@ -161,6 +162,7 @@ export function createAgentCreateTool() {
         capabilities: capabilities ?? [`${domain}-specialist`],
         strengths: strengths ?? description ?? `Specialist in ${domain} tasks.`,
         antiPatterns: antiPatterns ?? [],
+        preloadSkills: preloadSkills ?? [`job-worker-${domain}`],
       });
 
       // --- c) Bootstrap workspace with all files + Engram ---

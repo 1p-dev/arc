@@ -1811,11 +1811,31 @@ export function useHeaderStats(agentIds: string[]): {
   const connected = status === "connected";
   const agentIdsKey = agentIds.join(",");
 
-  const doFetch = useCallback(async () => {
-    if (!connected) return;
+  // Session counts are expensive (one gateway call per agent) so we cache
+  // them and only refresh on the slow 15s interval, never on events.
+  const sessionCacheRef = useRef(0);
 
+  const fetchSessionCounts = useCallback(async () => {
+    const ids = agentIdsKey.split(",").filter(Boolean);
+    if (ids.length === 0) return 0;
+    let total = 0;
+    // Sequential to avoid flooding the gateway with N parallel calls
+    for (const id of ids) {
+      try {
+        const r = await gw.request("sessions.list", { agentId: id });
+        total += r.ok && r.payload ? ((r.payload as any).count ?? (r.payload as any).sessions?.length ?? 0) : 0;
+      } catch {
+        // ignore individual failures
+      }
+    }
+    sessionCacheRef.current = total;
+    return total;
+  }, [gw, agentIdsKey]);
+
+  // Light fetch: jobs + usage only (2 gateway calls, no sessions.list)
+  const fetchLight = useCallback(async () => {
+    if (!connected) return;
     try {
-      // 1. Active runs across all jobs
       const jobsRes = await gw.request("job.list");
       let runsActive = 0;
       if (jobsRes.ok && Array.isArray(jobsRes.payload)) {
@@ -1826,20 +1846,6 @@ export function useHeaderStats(agentIds: string[]): {
         }
       }
 
-      // 2. Session count across all agents
-      let sessions = 0;
-      const ids = agentIdsKey.split(",").filter(Boolean);
-      const sessionResults = await Promise.all(
-        ids.map((id) =>
-          gw.request("sessions.list", { agentId: id }).then(
-            (r) => (r.ok && r.payload ? ((r.payload as any).count ?? (r.payload as any).sessions?.length ?? 0) : 0),
-            () => 0,
-          ),
-        ),
-      );
-      for (const count of sessionResults) sessions += count;
-
-      // 3. Tokens today
       const today = new Date().toISOString().slice(0, 10);
       let tokensToday = 0;
       const usageRes = await gw.request("sessions.usage", {
@@ -1850,25 +1856,30 @@ export function useHeaderStats(agentIds: string[]): {
         utcOffset: formatUtcOffset(),
       }).catch(() => null);
       if (usageRes?.ok && usageRes.payload) {
-        const p = usageRes.payload as any;
-        tokensToday = p.totals?.totalTokens ?? 0;
+        tokensToday = (usageRes.payload as any).totals?.totalTokens ?? 0;
       }
 
-      setStats({ runsActive, sessions, tokensToday });
+      setStats({ runsActive, sessions: sessionCacheRef.current, tokensToday });
       setLoading(false);
     } catch {
       setLoading(false);
     }
-  }, [gw, connected, agentIdsKey]);
+  }, [gw, connected]);
+
+  // Full fetch: sessions (slow) + jobs + usage. Runs on the 15s interval only.
+  const fetchFull = useCallback(async () => {
+    if (!connected) return;
+    await fetchSessionCounts();
+    await fetchLight();
+  }, [connected, fetchSessionCounts, fetchLight]);
 
   useEffect(() => {
-    doFetch();
-    const timer = setInterval(doFetch, HEADER_STATS_INTERVAL);
+    fetchFull();
+    const timer = setInterval(fetchFull, HEADER_STATS_INTERVAL);
     return () => clearInterval(timer);
-  }, [doFetch]);
+  }, [fetchFull]);
 
-  // Refresh on orchestration events (debounced to avoid hammering the gateway
-  // when many events arrive in quick succession)
+  // Orchestration events trigger a light refresh (no sessions.list calls)
   const debouncedFetch = useRef<ReturnType<typeof setTimeout> | null>(null);
   useOrchestrationEvents(
     useCallback(
@@ -1879,10 +1890,10 @@ export function useHeaderStats(agentIds: string[]): {
           event.type === "tasks.updated"
         ) {
           if (debouncedFetch.current) clearTimeout(debouncedFetch.current);
-          debouncedFetch.current = setTimeout(doFetch, 2_000);
+          debouncedFetch.current = setTimeout(fetchLight, 2_000);
         }
       },
-      [doFetch],
+      [fetchLight],
     ),
   );
 

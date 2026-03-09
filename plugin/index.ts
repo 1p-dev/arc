@@ -32,6 +32,7 @@ import {
 } from "./src/registry.js";
 import { buildJobResumePrompt, buildJobSystemPrompt } from "./src/job-prompt.js";
 import { isCoordinatorAgent, isOrchestrationAgent } from "./src/tool-schemas.js";
+import { getPreloadSkills } from "./src/agent-registry.js";
 import { getDb } from "./src/db.js";
 
 // Tool factories
@@ -826,9 +827,26 @@ const teamOrchestration = {
         return { systemPrompt: "." };
       }
 
-      // Only orchestration agents get prompt injection. Engram, planners,
-      // and other utility agents are left untouched.
-      if (!isOrchestrationAgent(agentId)) return undefined;
+      // --- Skill preloading: on first turn, inject a directive for the
+      // agent to read its domain-specific skills before starting work.
+      // This applies to ALL agents with preloadSkills, not just orchestration agents.
+      const skillsDir = nodePath.join(os.homedir(), ".openclaw", "skills");
+      const preloadSkillNames = isFirstTurn ? getPreloadSkills(agentId) : [];
+      const preloadDirective = preloadSkillNames.length > 0
+        ? [
+            "## Preloaded Skills (MANDATORY)",
+            "",
+            "Before starting work, read each of these skills using the `read` tool. They contain domain-specific protocols for your role:",
+            "",
+            ...preloadSkillNames.map((s) => `- \`${nodePath.join(skillsDir, s, "SKILL.md")}\``),
+            "",
+          ].join("\n")
+        : "";
+
+      // Non-orchestration agents only get skill preloading (no job context).
+      if (!isOrchestrationAgent(agentId)) {
+        return preloadDirective ? { appendSystemContext: preloadDirective } : undefined;
+      }
 
       // Inner function collects the job-context result (preserves all early returns).
       const buildJobContext = async (): Promise<{ appendSystemContext: string } | undefined> => {
@@ -955,7 +973,16 @@ const teamOrchestration = {
         return undefined;
       };
 
-      return await buildJobContext();
+      const jobContext = await buildJobContext();
+
+      // Merge skill preloading with job context for orchestration agents.
+      if (preloadDirective && jobContext) {
+        return { appendSystemContext: preloadDirective + "\n\n" + jobContext.appendSystemContext };
+      }
+      if (preloadDirective) {
+        return { appendSystemContext: preloadDirective };
+      }
+      return jobContext;
     });
 
     // --- Onboard auth ---

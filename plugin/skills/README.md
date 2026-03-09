@@ -124,6 +124,40 @@ audience: [main]
 
 The `google-workspace` router skill already handles this pattern. All `gws-*` sub-skills should be `tier: deferred` -- the GWS router points agents to the right one. The sub-skills never need to be in the prompt directly.
 
+## Per-agent skill preloading
+
+Agents can have skills automatically loaded at session start via `preloadSkills` in their agent profile (`agent-registry.ts`). On the first turn of any session, the `before_prompt_build` hook injects a mandatory directive telling the agent to read those SKILL.md files before starting work.
+
+This is distinct from tier and audience:
+- **Tier** controls whether a skill is in the prompt list (core) or in the catalogue (deferred).
+- **Audience** controls which catalogue a deferred skill appears in.
+- **preloadSkills** controls which skills an agent reads automatically at session start, regardless of tier.
+
+### Built-in defaults
+
+| Agent | Preloaded skills |
+|-------|-----------------|
+| coder | `job-worker-code`, `git-workspace` |
+| researcher | `job-worker-research`, `fact-checker`, `jina-reader` |
+| designer | `job-worker-creative`, `frontend-design`, `laws-of-ux` |
+| writer | `job-worker-writing`, `british-writing-style` |
+| sysadmin | `job-worker-sysadmin`, `toolbox` |
+| debugger | `job-debugger` |
+| main, coordinator, general | (none) |
+
+### Custom agents
+
+When creating agents via `agent_create`, pass `preloadSkills` to override the default (which is `["job-worker-<domain>"]`):
+
+```json
+{
+  "agentId": "data-engineer",
+  "name": "Data Engineer",
+  "domain": "code",
+  "preloadSkills": ["job-worker-code", "gws-sheets-read", "gws-sheets-append"]
+}
+```
+
 ## Adding a new skill
 
 1. Create `plugin/skills/<name>/SKILL.md` with frontmatter.
