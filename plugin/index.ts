@@ -695,10 +695,11 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createDebugSessionReadTool());
     api.registerTool((_ctx: any) => createDebugJobTraceTool());
 
-    // --- /debug hidden command ---
+    // --- /trace hidden command ---
     // Creates the debugger agent on demand and tells the user how to use it.
+    // Note: "debug" is a reserved OpenClaw built-in command, so we use "trace".
     api.registerCommand({
-      name: "debug",
+      name: "trace",
       description: "Launch the session debugger agent for inspecting job execution and token usage.",
       acceptsArgs: true,
       requireAuth: true,
