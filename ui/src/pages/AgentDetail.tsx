@@ -526,7 +526,6 @@ function skillAudience(name: string): Set<string> {
  */
 const CORE_SKILL_NAMES = new Set([
   "fold-search",
-  "google-workspace",
   "job-coordinator",
   "job-planner",
   "job-triage",

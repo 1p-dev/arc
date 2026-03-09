@@ -39,7 +39,7 @@ const CORE_AGENTS: AgentDef[] = [
     domain: "orchestration",
     description:
       "Autonomous job orchestration process. Delegates all work to specialist agents, monitors progress, handles failures, and drives jobs to completion. Never performs task work directly.",
-    skills: [],
+    skills: ["skill-catalogue-coordinator"],
     avatarAsset: "coordinator.webp",
     emoji: "🎬",
     role: "coordinator",
@@ -50,7 +50,7 @@ const CORE_AGENTS: AgentDef[] = [
     domain: "general",
     description:
       "General-purpose agent. Handles any task that does not fit a specialist domain. Versatile worker that can plan, execute, and adapt to a wide range of objectives.",
-    skills: ["job-worker", "job-planner"],
+    skills: ["job-worker", "job-planner", "skill-catalogue-worker"],
     avatarAsset: "planner.webp",
     emoji: "📋",
     role: "worker",
@@ -61,7 +61,7 @@ const CORE_AGENTS: AgentDef[] = [
     domain: "code",
     description:
       "Software engineering agent. Writes, reviews, refactors, and tests code. Understands architecture, dependencies, build systems, and deployment pipelines.",
-    skills: ["job-worker", "job-worker-code", "job-planner"],
+    skills: ["job-worker", "job-worker-code", "job-planner", "skill-catalogue-worker"],
     avatarAsset: "full-stack-dev.webp",
     emoji: "💻",
     role: "worker",
@@ -72,7 +72,7 @@ const CORE_AGENTS: AgentDef[] = [
     domain: "research",
     description:
       "Research and analysis agent. Investigates topics, evaluates sources, compares options, synthesises findings, and produces structured reports.",
-    skills: ["job-worker", "job-worker-research", "job-planner"],
+    skills: ["job-worker", "job-worker-research", "job-planner", "skill-catalogue-worker"],
     avatarAsset: "research-planner.webp",
     emoji: "🔍",
     role: "worker",
@@ -83,7 +83,7 @@ const CORE_AGENTS: AgentDef[] = [
     domain: "creative",
     description:
       "Frontend design and aesthetics agent. Builds distinctive, production-grade interfaces with function first and exceptional visual quality. Handles UI components, pages, layouts, and any task requiring design judgement -- always functional before beautiful.",
-    skills: ["job-worker", "job-worker-creative", "frontend-design", "laws-of-ux", "job-planner"],
+    skills: ["job-worker", "job-worker-creative", "frontend-design", "laws-of-ux", "job-planner", "skill-catalogue-worker"],
     avatarAsset: "creative-planner.webp",
     emoji: "🎨",
     role: "worker",
@@ -94,7 +94,7 @@ const CORE_AGENTS: AgentDef[] = [
     domain: "sysadmin",
     description:
       "Systems administration agent. Handles server administration, deployments, DNS, networking, CI/CD pipelines, compilation, monitoring, containers, and infrastructure security.",
-    skills: ["job-worker", "job-worker-sysadmin", "job-planner"],
+    skills: ["job-worker", "job-worker-sysadmin", "job-planner", "skill-catalogue-worker"],
     avatarAsset: "coder.webp",
     emoji: "🛠️",
     role: "worker",
@@ -105,7 +105,7 @@ const CORE_AGENTS: AgentDef[] = [
     domain: "writing",
     description:
       "Technical writing and documentation agent. Produces guides, reports, documentation, articles, and structured content. Prioritises clarity and accuracy.",
-    skills: ["job-worker", "job-worker-writing", "job-planner"],
+    skills: ["job-worker", "job-worker-writing", "job-planner", "skill-catalogue-worker"],
     avatarAsset: "writer.webp",
     emoji: "✍️",
     role: "worker",
@@ -212,7 +212,7 @@ export async function ensureDebuggerAgent(
     name: "Debugger",
     workspace,
     agentDir: agDir,
-    skills: ["job-debugger"],
+    skills: ["job-debugger", "skill-catalogue-worker"],
     subagents: { allowAgents: ["*"] },
     identity: {
       name: "Debugger",
