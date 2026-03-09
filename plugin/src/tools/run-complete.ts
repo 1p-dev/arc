@@ -101,9 +101,11 @@ export function createRunCompleteTool() {
           jobId,
           fromAgentId: "orchestrator",
           toAgentId: "operator",
-          inputNeeded: false,
-          subject,
-          body,
+          inputNeeded: allTerminal,
+          subject: allTerminal ? `Job complete: ${job.title}` : subject,
+          body: allTerminal
+            ? [`Job "${job.title}" has finished. All runs are complete.`, `Final run summary:\n${summary}`].join("\n\n")
+            : body,
           sentAt: new Date().toISOString(),
           readBy: [],
         });
