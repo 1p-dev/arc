@@ -1,10 +1,11 @@
 import { randomUUID } from "crypto";
 import * as path from "path";
 import { JobCreateInput, COORDINATOR_AGENT_ID } from "../tool-schemas.js";
-import { listJobs, saveJob } from "../registry.js";
+import { listJobs, saveJob, saveRuns } from "../registry.js";
+import { buildJobSystemPrompt } from "../job-prompt.js";
 import { initLocalWorkspace, jobDirInWorkspace } from "../workspace.js";
 import { ensureDefaultWorkspace, ensureNamedWorkspaceForLocalPath } from "./workspace-manager.js";
-import type { Job, SandboxConfig, WorkspaceRef } from "../types.js";
+import type { Job, Run, SandboxConfig, WorkspaceRef } from "../types.js";
 
 function normalizeWhitespace(value: string): string {
   return value.replace(/\s+/g, " ").trim();
@@ -81,11 +82,11 @@ function workspaceNameForIndex(metadata: { title: string }, item: WorkspaceRef, 
   return label ? `${metadata.title} - ${label}` : `${metadata.title} - Workspace ${index + 1}`;
 }
 
-export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: string) {
+export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: string, maxSpawnDepth?: number) {
   return {
     name: "job_create",
     label: "Create Job",
-    description: "Create a new job with high-quality metadata (title, slug, short summary).",
+    description: "Create a new job with high-quality metadata (title, slug, short summary). By default, also creates a run and returns a coordinator spawn prompt (set autoRun: false to skip).",
     parameters: JobCreateInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as {
@@ -102,6 +103,8 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
           sandbox?: SandboxConfig;
         };
         workspaces?: WorkspaceRef[];
+        autoRun?: boolean;
+        strategy?: string;
       };
       const metadata = buildJobMetadata(input);
 
@@ -192,8 +195,68 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
 
       await saveJob(job);
 
+      const autoRun = input.autoRun !== false;
+
+      if (!autoRun) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ ...job, coordinationSessionKey }, null, 2) }],
+        };
+      }
+
+      // Auto-create a run and return the coordinator spawn prompt
+      const MIN_SPAWN_DEPTH = 2;
+      if (maxSpawnDepth !== undefined && maxSpawnDepth < MIN_SPAWN_DEPTH) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              ...job,
+              coordinationSessionKey,
+              autoRunError: `Job delegation requires agents.defaults.subagents.maxSpawnDepth >= ${MIN_SPAWN_DEPTH} in the gateway config (currently ${maxSpawnDepth}). Job created but run not started.`,
+            }, null, 2),
+          }],
+        };
+      }
+
+      const strategy = input.strategy ?? "captain";
+      const run: Run = {
+        id: randomUUID(),
+        jobId: id,
+        instruction: job.description,
+        createdAt: now,
+        status: "active",
+        tasks: [],
+        dependsOn: [],
+        plan: undefined,
+        summary: undefined,
+        order: 0,
+        coordinatorSessionKey: undefined,
+      };
+
+      const runSessionKey = `agent:${COORDINATOR_AGENT_ID}:subagent:job-${id}-${run.id}`;
+      run.coordinatorSessionKey = runSessionKey;
+
+      job.runs.push(run.id);
+      job.updatedAt = now;
+
+      await saveRuns(id, [run]);
+      await saveJob(job);
+
+      const prompt = buildJobSystemPrompt(job, run, strategy);
+
       return {
-        content: [{ type: "text", text: JSON.stringify({ ...job, coordinationSessionKey }, null, 2) }],
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            ...job,
+            coordinatorAgentId: job.team.coordinator.agentId,
+            runId: run.id,
+            coordinationSessionKey: runSessionKey,
+            suggestedTask: prompt,
+            mode: "run",
+            hint: "Pass suggestedTask as the task parameter to sessions_spawn targeting coordinatorAgentId.",
+          }, null, 2),
+        }],
       };
     },
   };

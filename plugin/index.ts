@@ -477,6 +477,7 @@ async function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs: Works
     ...(workspaceLines.length > 0 ? workspaceLines : ["- [0] primary workspace"]),
     "",
     ...(sandboxBlock ? [sandboxBlock, ""] : []),
+    "WORKSPACE OBLIGATION: Save ALL output files, deliverables, and artifacts to the job workspace listed above. Use `workspace_write_file` with the workspace ID, or write directly to the filesystem path shown. Do NOT save outputs to your own agent workspace or any other location. The operator and other agents can only see files in the job workspace.",
     "TASK COMPLETION OBLIGATION: You MUST call `task_complete(taskId, jobId, result)` when finished, or `task_fail(taskId, jobId, reason)` if blocked.",
     "PLAN UPDATE OBLIGATION: After completing or failing, update the living plan. Read the `plan-update` skill, then use `workspace_read_file` and `workspace_write_file` to update `plan.md` in the job workspace.",
     ...(planContext ? [planContext] : []),
@@ -634,7 +635,7 @@ const teamOrchestration = {
     api.registerService(createOrchestrationService());
 
     // --- Agent tools ---
-    api.registerTool((ctx: any) => createJobCreateTool(ctx.agentId, ctx.sessionKey));
+    api.registerTool((ctx: any) => createJobCreateTool(ctx.agentId, ctx.sessionKey, ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
     api.registerTool((_ctx: any) => createJobListTool());
     api.registerTool((_ctx: any) => createJobStatusTool());
     api.registerTool((_ctx: any) => createJobWorkspaceRepairTool());
