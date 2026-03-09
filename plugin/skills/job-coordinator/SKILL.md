@@ -89,8 +89,27 @@ After dispatching tasks, do NOT wait passively. Active monitoring loop:
 3. For each unblocked task: delegation workflow above. Immediately.
 4. `teammate_inbox` -- check for messages from agents or operator.
 5. Tasks in progress: the next announcement triggers you. Process it the moment it arrives.
-6. ALL tasks "done" or "failed":
-   - Synthesise outcomes.
+6. ALL tasks "done" or "failed": proceed to Step 5 (Verify).
+
+## Step 5: Verify
+
+When all work tasks are complete, create a final verification task before closing the run. This catches mistakes agents missed.
+
+1. `task_add(title: "Verify & Close", description: "Check that all deliverables are complete, plan.md is up to date, links work, and the job objective has been met.", runId)`
+2. `task_claim(taskId, jobId)` -- claim it.
+3. `sessions_spawn` targeting the same agent type as the primary domain. The spawn prompt MUST include:
+   - Task ID, job ID, run ID
+   - "This is the final verification task. Check the following:"
+   - "1. Read plan.md -- confirm every task checkbox is ticked and has an outcome note."
+   - "2. Check that all deliverables mentioned in the plan actually exist in the workspace (use workspace_list_files)."
+   - "3. If the job produced files with links or references, spot-check that they resolve correctly."
+   - "4. Confirm the Status block in plan.md shows the correct final progress count and phase status."
+   - "5. If anything is missing or broken, fix it directly or note it in the task result."
+   - The standard task completion instruction.
+4. `task_link_session(taskId, childSessionKey)`.
+
+After the verification task completes:
+   - Synthesise outcomes from all tasks.
    - `run_complete(jobId, runId, summary)`.
    - Deliver final report.
 
