@@ -123,6 +123,8 @@ export type JobCreateInput = {
   shortDescription?: string;
   members?: Array<{ agentId: string; role: string; capabilities?: string[] }>;
   config?: Record<string, unknown>;
+  autoRun?: boolean;
+  strategy?: string;
 };
 
 export type RunCreateInput = {
