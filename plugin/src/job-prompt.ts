@@ -39,7 +39,9 @@ function interpolate(template: string, vars: Record<string, string>): string {
 
 function formatWorkspaceLine(workspace: WorkspaceRef, index: number): string {
   const label = workspace.label?.trim() ? ` (${workspace.label.trim()})` : "";
-  return `- [${index}] ${workspace.provider}:${workspace.uri}${label}${workspace.mountPath ? ` [mount: ${workspace.mountPath}]` : ""}`;
+  const wsId = workspace.workspaceId ? ` workspaceId="${workspace.workspaceId}"` : "";
+  const basePath = workspace.path ? ` basePath="${workspace.path}"` : "";
+  return `- [${index}] ${workspace.provider}:${workspace.uri}${label}${wsId}${basePath}${workspace.mountPath ? ` [mount: ${workspace.mountPath}]` : ""}`;
 }
 
 function formatWorkspaceList(workspaces: WorkspaceRef[]): string {

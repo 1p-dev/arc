@@ -25,7 +25,7 @@ This is your very first action for EVERY job. No analysis, no thinking, no asses
    - The standard task completion instruction (see Step 3 below)
 4. `task_link_session(taskId, childSessionKey)` -- link the session.
 
-Wait for the setup task to complete. Then read the plan from the workspace (`workspace_read_file(workspaceId, "plan.md")`) and proceed to Step 1b.
+Wait for the setup task to complete. Then read the plan from the workspace (`workspace_read_file(workspaceId, basePath, "plan.md")`) and proceed to Step 1b.
 
 If the prompt includes **"Operator Consultation Required"**, contact the operator AFTER creating the Setup & Plan task (not before). The planner can work while you wait for the operator's reply.
 
@@ -66,7 +66,7 @@ For every task:
 2. **Claim** -- `task_claim(taskId, jobId)`.
 3. **Spawn** -- `sessions_spawn` targeting the chosen agent. Always set a short `label`. The spawn prompt must include:
    - Task ID, job ID, run ID
-   - Workspace paths and indexes
+   - Workspace ID and basePath (from the workspace list in your system prompt). The agent must pass both `workspaceId` and `basePath` on every workspace tool call.
    - Full task description (agent must be able to start without questions)
    - **Plan context**: read the current plan from `plan.md` in the workspace (`workspace_read_file`) and include the relevant phase section -- the Status block plus the phase containing this task. Keep it concise (the active phase only, not the full plan).
    - This exact instruction: "Before ending, decide: Did every part of this task succeed without errors? YES -> call task_complete(taskId, jobId, result). NO -> call task_fail(taskId, jobId, reason). Call task_fail if ANY of the following is true: an error or exception occurred, a file/resource was missing, a command returned a non-zero exit code, output was wrong or unexpected, the task only partially completed, or you had to skip or work around any requirement. Do not call task_complete as a fallback when things went wrong. Do not end your session without calling one of these two tools."
@@ -163,7 +163,7 @@ When a task fails:
 `teammate_message(toAgentId: "operator", inputNeeded: true)` -- only for genuine blockers requiring human judgement. Clear, concise subject. Do not contact for progress updates or confirmations.
 
 When the operator replies with a decision or direction, immediately update the plan:
-1. `workspace_read_file(workspaceId, "plan.md")` to fetch the current plan
+1. `workspace_read_file(workspaceId, basePath, "plan.md")` to fetch the current plan
 2. Prepend the operator's decision to the **Operator Decisions** section with today's date
 3. If the decision changes scope, update the relevant phase tasks and Status block
 4. `workspace_write_file(workspaceId, "plan.md", updatedPlan)`
@@ -174,14 +174,14 @@ The plan is the source of truth for job progress. You are responsible for keepin
 
 ### Plan location
 
-`plan.md` MUST live at the ROOT of the job workspace -- never in a subdirectory. All reads and writes use `workspace_read_file(workspaceId, "plan.md")` / `workspace_write_file(workspaceId, "plan.md", content)`.
+`plan.md` MUST live at the ROOT of the job workspace -- never in a subdirectory. All reads and writes use `workspace_read_file(workspaceId, basePath, "plan.md")` / `workspace_write_file(workspaceId, basePath, "plan.md", content)`.
 
 ### Amend, never replace
 
 If `plan.md` already exists, ALWAYS read it first and amend the existing content. Never overwrite an existing plan with a fresh one. Merge new phases, tasks, or decisions into the existing structure.
 
 ### Plan verification (after every task completion)
-1. `workspace_read_file(workspaceId, "plan.md")` -- check the worker updated their task line
+1. `workspace_read_file(workspaceId, basePath, "plan.md")` -- check the worker updated their task line
 2. If not updated: update it yourself (tick checkbox, add outcome, update Status block progress count)
 3. If a phase is now fully complete: update the phase status to `done` and advance the Status block to the next phase
 

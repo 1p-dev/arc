@@ -1,3 +1,4 @@
+import * as path from "path";
 import type { WorkspaceRef } from "../types.js";
 import {
   workspaceCreate,
@@ -25,10 +26,11 @@ import { updatePlanTimestampForWorkspace } from "../registry.js";
 // Shared helper
 // ---------------------------------------------------------------------------
 
-async function resolveRef(workspaceId: string): Promise<WorkspaceRef> {
+async function resolveRef(workspaceId: string, basePath?: string): Promise<WorkspaceRef> {
   const ws = await workspaceGet(workspaceId);
   if (!ws) throw new Error("workspace_not_found");
-  return { provider: "local", uri: ws.localPath };
+  const uri = basePath ? path.join(ws.localPath, basePath) : ws.localPath;
+  return { provider: "local", uri };
 }
 
 function ok(data: unknown) {
@@ -190,10 +192,10 @@ export function createWorkspaceListFilesTool() {
       "List files and directories in a workspace. Returns name, path, kind (file/directory), size, and modification date.",
     parameters: WorkspaceListFilesInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { workspaceId, path } = params as { workspaceId: string; path?: string };
+      const { workspaceId, basePath, path: relPath } = params as { workspaceId: string; basePath?: string; path?: string };
       try {
-        const ref = await resolveRef(workspaceId);
-        const result = await listWorkspaceDirectory(ref, path, false);
+        const ref = await resolveRef(workspaceId, basePath);
+        const result = await listWorkspaceDirectory(ref, relPath, false);
         return ok(result.entries);
       } catch (error) {
         return err("workspace_list_files_failed", (error as Error).message);
@@ -214,10 +216,10 @@ export function createWorkspaceReadFileTool() {
       "Read a file from a workspace. Returns text content for text files, base64 for binary files.",
     parameters: WorkspaceReadFileInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { workspaceId, path } = params as { workspaceId: string; path: string };
+      const { workspaceId, basePath, path: relPath } = params as { workspaceId: string; basePath?: string; path: string };
       try {
-        const ref = await resolveRef(workspaceId);
-        const result = await readWorkspaceFileForDownload(ref, path);
+        const ref = await resolveRef(workspaceId, basePath);
+        const result = await readWorkspaceFileForDownload(ref, relPath);
 
         let content: string;
         if (isTextMime(result.mimeType)) {
@@ -253,19 +255,20 @@ export function createWorkspaceWriteFileTool() {
       "Write text content to a file in a workspace. Creates the file if it does not exist, overwrites if it does. Parent directories are created automatically.",
     parameters: WorkspaceWriteFileInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { workspaceId, path, content } = params as {
+      const { workspaceId, basePath, path: relPath, content } = params as {
         workspaceId: string;
+        basePath?: string;
         path: string;
         content: string;
       };
       try {
-        const ref = await resolveRef(workspaceId);
+        const ref = await resolveRef(workspaceId, basePath);
         const contentBase64 = Buffer.from(content, "utf-8").toString("base64");
-        const result = await writeWorkspaceFileFromBase64(ref, path, contentBase64, true);
+        const result = await writeWorkspaceFileFromBase64(ref, relPath, contentBase64, true);
 
         // Update planUpdatedAt when plan.md is written
-        if (path === "plan.md") {
-          updatePlanTimestampForWorkspace(workspaceId).catch(() => {});
+        if (relPath === "plan.md") {
+          updatePlanTimestampForWorkspace(ref.uri).catch(() => {});
         }
 
         return ok({
@@ -293,14 +296,15 @@ export function createWorkspaceSearchTool() {
       "Search for files by name or content within a workspace. Returns matching file paths with snippets.",
     parameters: WorkspaceSearchInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { workspaceId, query, path } = params as {
+      const { workspaceId, basePath, query, path: relPath } = params as {
         workspaceId: string;
+        basePath?: string;
         query: string;
         path?: string;
       };
       try {
-        const ref = await resolveRef(workspaceId);
-        const result = await searchWorkspace(ref, query, path, 50);
+        const ref = await resolveRef(workspaceId, basePath);
+        const result = await searchWorkspace(ref, query, relPath, 50);
         return ok(result.hits);
       } catch (error) {
         return err("workspace_search_failed", (error as Error).message);
@@ -321,16 +325,17 @@ export function createWorkspaceShowTool() {
       "Open the workspace file browser in the operator's UI. Optionally navigate to a specific directory. Use this after writing files so the operator can see the results, or to point the operator at relevant existing files.",
     parameters: WorkspaceShowInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { workspaceId, path } = params as { workspaceId: string; path?: string };
+      const { workspaceId, basePath, path: relPath } = params as { workspaceId: string; basePath?: string; path?: string };
       try {
         const ws = await workspaceGet(workspaceId);
         if (!ws) return err("not_found", `Workspace ${workspaceId} not found.`);
+        const effectivePath = basePath && relPath ? `${basePath}/${relPath}` : basePath || relPath || "";
         return ok({
           action: "show_workspace",
           workspaceId: ws.id,
           workspaceName: ws.name,
-          path: path || "",
-          message: `Opened workspace "${ws.name}"${path ? ` at ${path}` : ""} in the file browser.`,
+          path: effectivePath,
+          message: `Opened workspace "${ws.name}"${effectivePath ? ` at ${effectivePath}` : ""} in the file browser.`,
         });
       } catch (error) {
         return err("workspace_show_failed", (error as Error).message);

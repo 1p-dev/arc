@@ -4,7 +4,7 @@ import { JobCreateInput, COORDINATOR_AGENT_ID } from "../tool-schemas.js";
 import { listJobs, saveJob, saveRuns } from "../registry.js";
 import { buildJobSystemPrompt } from "../job-prompt.js";
 import { initLocalWorkspace, jobDirInWorkspace } from "../workspace.js";
-import { ensureDefaultWorkspace, ensureNamedWorkspaceForLocalPath } from "./workspace-manager.js";
+import { ensureDefaultWorkspace } from "./workspace-manager.js";
 import type { Job, Run, SandboxConfig, WorkspaceRef } from "../types.js";
 
 function normalizeWhitespace(value: string): string {
@@ -76,12 +76,6 @@ function buildJobMetadata(input: { title: string; description: string; slug?: st
   return { slug, title, shortDescription, description };
 }
 
-function workspaceNameForIndex(metadata: { title: string }, item: WorkspaceRef, index: number): string {
-  const label = item.label?.trim();
-  if (index === 0 && !label) return metadata.title;
-  return label ? `${metadata.title} - ${label}` : `${metadata.title} - Workspace ${index + 1}`;
-}
-
 export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: string, maxSpawnDepth?: number) {
   return {
     name: "job_create",
@@ -118,42 +112,39 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
       const id = randomUUID();
       const now = new Date().toISOString();
       const requested = input.workspaces?.length ? input.workspaces : [{ provider: "local", uri: "" } as WorkspaceRef];
-      const primary = requested[0];
 
-      // For a local workspace with no explicit URI, use the default workspace's jobs/ subdir
-      let primaryWorkspace: WorkspaceRef;
-      if (primary.provider === "local" && (!primary.uri || !primary.uri.trim())) {
-        const defaultWs = await ensureDefaultWorkspace();
-        const jobDir = jobDirInWorkspace(defaultWs.localPath, metadata.slug);
-        primaryWorkspace = await initLocalWorkspace(id, jobDir);
-      } else if (primary.provider === "local") {
-        primaryWorkspace = await initLocalWorkspace(id, primary.uri);
-      } else {
-        primaryWorkspace = primary;
-      }
-
-      const baseLocalUri = primaryWorkspace.provider === "local" ? primaryWorkspace.uri : undefined;
+      const defaultWs = await ensureDefaultWorkspace();
 
       const workspaces: WorkspaceRef[] = [];
       for (let index = 0; index < requested.length; index += 1) {
         const item = requested[index];
         if (item.provider === "local") {
           const explicitUri = typeof item.uri === "string" && item.uri.trim().length > 0;
-          const autoUri = baseLocalUri ? path.join(baseLocalUri, `workspace-${index + 1}`) : undefined;
-          const localJobId = explicitUri || autoUri ? id : `${id}-${index + 1}`;
-          const ensured = await initLocalWorkspace(localJobId, explicitUri ? item.uri : index === 0 ? primaryWorkspace.uri : autoUri);
-          const namedWorkspace = await ensureNamedWorkspaceForLocalPath({
-            localPath: ensured.uri,
-            name: workspaceNameForIndex(metadata, item, index),
-            description: `Workspace for job "${metadata.title}"`,
-            isManual: false,
-          });
-          workspaces.push({
-            ...ensured,
-            mountPath: item.mountPath,
-            label: item.label,
-            workspaceId: namedWorkspace.id,
-          });
+
+          if (explicitUri) {
+            // Caller specified an absolute path -- use it directly
+            await initLocalWorkspace(id, item.uri);
+            workspaces.push({
+              provider: "local",
+              uri: item.uri,
+              mountPath: item.mountPath,
+              label: item.label,
+              workspaceId: item.workspaceId,
+            });
+          } else {
+            // Default: create a subdirectory under the default workspace's jobs/ tree
+            const jobAbsPath = jobDirInWorkspace(defaultWs.localPath, metadata.slug);
+            const jobRelPath = path.relative(defaultWs.localPath, jobAbsPath).replace(/\\/g, "/");
+            await initLocalWorkspace(id, jobAbsPath);
+            workspaces.push({
+              provider: "local",
+              uri: jobAbsPath,
+              mountPath: item.mountPath,
+              label: item.label,
+              workspaceId: defaultWs.id,
+              path: jobRelPath,
+            });
+          }
         } else {
           workspaces.push(item);
         }

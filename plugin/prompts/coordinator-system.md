@@ -31,6 +31,7 @@ For EVERY task (after the Setup & Plan task), follow this exact sequence:
 2. `task_claim(taskId, jobId, agentId)` -- claim it for delegation (agentId = the agent you will spawn)
 3. `sessions_spawn(agentId, task, label)` -- spawn the chosen agent. The spawn prompt MUST include:
    - Task ID, job ID, run ID
+   - Workspace ID and basePath from the workspace list. Tell the agent: "Pass workspaceId and basePath on every workspace tool call."
    - Full task description
    - This instruction: "Call task_complete(taskId, jobId, result) on success. Call task_fail(taskId, jobId, reason) on ANY failure."
 4. `task_link_session(taskId, childSessionKey)` -- link the spawned session to the task

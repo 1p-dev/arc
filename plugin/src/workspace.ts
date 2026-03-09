@@ -503,6 +503,7 @@ export async function mkdirWorkspace(
 // Workspace protection -- prevent deletion/rename/move of structural files
 // ---------------------------------------------------------------------------
 
+/** Paths protected including all children (recursive). */
 const AGENT_PROTECTED_PATHS = [
   "AGENTS.md",
   "SOUL.md",
@@ -514,32 +515,42 @@ const AGENT_PROTECTED_PATHS = [
   "engram",
 ];
 
-const DEFAULT_PROTECTED_PATHS = ["jobs"];
+/** Paths protected as exact entries only -- children are NOT protected. */
+const DEFAULT_PROTECTED_EXACT = ["jobs"];
 
-export type WorkspaceProtection = { protectedPaths: string[] };
+export type WorkspaceProtection = {
+  /** Paths where both the entry and all children are protected. */
+  protectedPaths: string[];
+  /** Paths where only the entry itself is protected (children are free). */
+  protectedExact: string[];
+};
 
 /** Return the list of protected relative paths for a workspace. */
 export function getWorkspaceProtection(ws: Workspace): WorkspaceProtection {
-  if (ws.agentId) return { protectedPaths: AGENT_PROTECTED_PATHS };
-  if (ws.isDefault) return { protectedPaths: DEFAULT_PROTECTED_PATHS };
-  return { protectedPaths: [] };
+  if (ws.agentId) return { protectedPaths: AGENT_PROTECTED_PATHS, protectedExact: [] };
+  if (ws.isDefault) return { protectedPaths: [], protectedExact: DEFAULT_PROTECTED_EXACT };
+  return { protectedPaths: [], protectedExact: [] };
 }
 
 /**
- * Check whether a relative path is protected (matches or is a child of a
- * protected path). Paths are compared case-insensitively and normalised
- * to forward slashes.
+ * Check whether a relative path is protected. Recursive entries (protectedPaths)
+ * match the path itself and any children. Exact entries (protectedExact) match
+ * only the path itself -- children are freely manageable.
  */
 export function isProtectedPath(
   protection: WorkspaceProtection,
   relativePath: string,
 ): boolean {
-  if (protection.protectedPaths.length === 0) return false;
+  const { protectedPaths, protectedExact } = protection;
+  if (protectedPaths.length === 0 && protectedExact.length === 0) return false;
   const norm = relativePath.replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase();
   if (!norm) return false;
-  for (const p of protection.protectedPaths) {
+  for (const p of protectedPaths) {
     const pNorm = p.toLowerCase();
     if (norm === pNorm || norm.startsWith(pNorm + "/")) return true;
+  }
+  for (const p of protectedExact) {
+    if (norm === p.toLowerCase()) return true;
   }
   return false;
 }
