@@ -258,8 +258,7 @@ describe("triage", () => {
 
     // The key assertions: Mai must have triaged this as a JOB
     expectToolCalled(trace, "job_create");
-    expectToolCalled(trace, "job_run");
-    expectToolCalledBefore(trace, "job_create", "job_run");
+    expectToolCalledBefore(trace, "job_create", "sessions_spawn");
 
     // Should spawn a coordinator session
     expectToolCalled(trace, "sessions_spawn");
@@ -298,8 +297,6 @@ describe("job creation", () => {
     });
     expect(hasRequirePlanning, "job_create should set config.requirePlanning: true").toBe(true);
 
-    expectToolCalled(trace, "job_run");
-
     await registerForCleanup(trace);
   }, 240_000);
 
@@ -329,8 +326,6 @@ describe("job creation", () => {
       ).toBeFalsy();
     }
 
-    expectToolCalled(trace, "job_run");
-
     await registerForCleanup(trace);
   }, 240_000);
 
@@ -350,9 +345,8 @@ describe("job creation", () => {
 
     // The deleted job_plan tool must never appear
     expectToolNotCalled(trace, "job_plan");
-    // Should use job_create + job_run instead
+    // Should use job_create (which auto-creates a run) + sessions_spawn
     expectToolCalled(trace, "job_create");
-    expectToolCalled(trace, "job_run");
 
     await registerForCleanup(trace);
   }, 240_000);
@@ -594,7 +588,6 @@ describe("end-to-end", () => {
     const maiTrace = await waitOrPartial(180_000);
 
     expectToolCalled(maiTrace, "job_create");
-    expectToolCalled(maiTrace, "job_run");
     expectToolCalled(maiTrace, "sessions_spawn");
 
     await registerForCleanup(maiTrace);
@@ -652,7 +645,6 @@ describe("end-to-end", () => {
     });
     expect(hasRequirePlanning, "job_create should set config.requirePlanning: true").toBe(true);
 
-    expectToolCalled(maiTrace, "job_run");
     expectToolNotCalled(maiTrace, "job_plan");
 
     await registerForCleanup(maiTrace);

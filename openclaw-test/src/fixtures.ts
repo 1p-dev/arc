@@ -26,6 +26,7 @@ export async function createTestJob(
       { agentId: "builder", role: "implementer", capabilities: ["coding"] },
     ],
     config: overrides.config ?? { planApproval: false },
+    autoRun: false,
     ...overrides,
   };
 

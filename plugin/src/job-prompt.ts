@@ -1,6 +1,41 @@
+import * as fs from "fs/promises";
+import * as path from "path";
 import type { Job, Run, Task, WorkspaceRef } from "./types.js";
 import { buildExecWrapper } from "./sandbox.js";
 import { buildAgentSelectionBlock } from "./agent-registry.js";
+
+// ---------------------------------------------------------------------------
+// Prompt template loader
+// ---------------------------------------------------------------------------
+
+/** Resolve the prompts directory relative to this module. */
+function promptsDir(): string {
+  const thisFile = new URL(import.meta.url).pathname;
+  // On Windows the pathname starts with /C:/ -- normalise
+  const normalised = process.platform === "win32" ? thisFile.slice(1) : thisFile;
+  return path.resolve(path.dirname(normalised), "..", "prompts");
+}
+
+const promptCache = new Map<string, string>();
+
+/** Load a prompt template from plugin/prompts/<name>.md, caching on first read. */
+async function loadPrompt(name: string): Promise<string> {
+  const cached = promptCache.get(name);
+  if (cached !== undefined) return cached;
+  const filePath = path.join(promptsDir(), `${name}.md`);
+  const content = await fs.readFile(filePath, "utf-8");
+  promptCache.set(name, content);
+  return content;
+}
+
+/** Replace {{key}} placeholders with values from vars. */
+function interpolate(template: string, vars: Record<string, string>): string {
+  return template.replace(/\{\{(\w+)\}\}/g, (match, key) => vars[key] ?? match);
+}
+
+// ---------------------------------------------------------------------------
+// Formatting helpers
+// ---------------------------------------------------------------------------
 
 function formatWorkspaceLine(workspace: WorkspaceRef, index: number): string {
   const label = workspace.label?.trim() ? ` (${workspace.label.trim()})` : "";
@@ -88,146 +123,33 @@ function formatMemberList(job: Job): string {
     .join("\n");
 }
 
+// ---------------------------------------------------------------------------
+// Prompt builders
+// ---------------------------------------------------------------------------
+
 /**
  * Build the coordinator's first-turn prompt.
  *
- * Embeds the full delegation protocol inline so the coordinator follows
- * it without needing to read a separate skill file.
+ * Loads the protocol from plugin/prompts/coordinator-system.md and
+ * interpolates dynamic job/run context.
  */
-export function buildJobSystemPrompt(job: Job, run: Run, strategy: string, plan?: string | null): string {
+export async function buildJobSystemPrompt(job: Job, run: Run, strategy: string, plan?: string | null): Promise<string> {
   const workspaceLines = formatWorkspaceList(job.workspaces);
 
+  const [systemTemplate, planFormatTemplate] = await Promise.all([
+    loadPrompt("coordinator-system"),
+    loadPrompt("plan-format"),
+  ]);
+
+  const systemPrompt = interpolate(systemTemplate, {
+    jobTitle: job.title,
+    agentSelectionBlock: buildAgentSelectionBlock(),
+  });
+
   const sections: string[] = [
-    `You are the coordinator for job: "${job.title}"`,
+    systemPrompt,
     "",
-    "## FIRST ACTION: Create a Setup & Plan Task",
-    "",
-    "Your VERY FIRST action for every job is to create and spawn a Setup & Plan task. No analysis, no thinking first. Do this immediately:",
-    "",
-    "1. `task_add(title: \"Setup & Plan\", description: \"Analyse the job objective, explore the workspace, and produce a phased plan in plan.md at the workspace root.\", runId)`",
-    "2. `task_claim(taskId, jobId)`",
-    "3. `sessions_spawn(agentId: \"general\", ...)` -- always use the `general` agent for planning. The `job-planner` skill provides the methodology. Spawn prompt MUST include: \"Read the job-planner skill. Write the plan to plan.md at the ROOT of the workspace. If plan.md already exists, read it first and amend it -- do not replace it.\"",
-    "4. `task_link_session(taskId, childSessionKey)`",
-    "",
-    "Wait for the Setup & Plan task to complete, then read plan.md.",
-    "",
-    "### Approval Gates",
-    "",
-    "After reading the plan, check if any phase has `Gate: operator-approval`. If gates exist, ask the operator whether to enforce them or proceed without. Record their decision in Operator Decisions. Before entering a gated phase (if gates are active), pause and message the operator for approval.",
-    "",
-    "Proceed to delegation.",
-    "",
-    "## Delegation Protocol",
-    "",
-    "You are a pure orchestrator. You NEVER do task work yourself. You delegate to specialist agents and monitor progress.",
-    "",
-    buildAgentSelectionBlock(),
-    "",
-    "### Task Workflow",
-    "",
-    "For EVERY task (after the Setup & Plan task), follow this exact sequence:",
-    "",
-    "1. `task_add(title, description, runId)` -- create the task",
-    "2. `task_claim(taskId, jobId, agentId)` -- claim it for delegation (agentId = the agent you will spawn)",
-    "3. `sessions_spawn(agentId, task, label)` -- spawn the chosen agent. The spawn prompt MUST include:",
-    "   - Task ID, job ID, run ID",
-    "   - Full task description",
-    '   - This instruction: "Call task_complete(taskId, jobId, result) on success. Call task_fail(taskId, jobId, reason) on ANY failure."',
-    "4. `task_link_session(taskId, childSessionKey)` -- link the spawned session to the task",
-    "",
-    "### Spawn Failure Handling",
-    "",
-    "IMPORTANT: Always call `sessions_spawn` -- do NOT assume it will fail. The gateway is correctly configured for agent spawning.",
-    "IMPORTANT: Do NOT set mode=\"session\" or thread=true on sessions_spawn calls. Job task spawns use the default mode (run). Setting mode=\"session\" will error.",
-    "",
-    "If `sessions_spawn` returns a result with `status: \"error\"` or `status: \"forbidden\"`:",
-    "1. Call `task_fail(taskId, jobId, reason)` with the error from the result.",
-    '2. Call `teammate_message(toAgentId: "operator", inputNeeded: true)` to alert the operator.',
-    "3. Do NOT do the task work yourself.",
-    "",
-    "### Monitoring",
-    "",
-    "After dispatching tasks:",
-    "1. `job_status` -- check progress after every state change",
-    "2. Process each agent announcement immediately: verify task outcome, dispatch next unblocked task",
-    "3. When ALL work tasks are done or failed: create a final **Verify & Close** task",
-    "",
-    "### Verification (final step before closing)",
-    "",
-    "When all work tasks are complete, create one last task to verify the job was done properly:",
-    "1. `task_add(title: \"Verify & Close\", ...)` -- spawn an agent to check: all plan.md checkboxes ticked with outcomes, deliverables exist in workspace, links resolve, Status block is accurate.",
-    "2. After verification completes: `run_complete(jobId, runId, summary)` and deliver the final report.",
-    "",
-    "### Delivering results to the operator",
-    "",
-    "After calling `run_complete`, present the key deliverable to the operator:",
-    "1. Identify the primary output file(s) in the workspace (e.g. the report, shortlist, plan, or artifact the job was created to produce).",
-    "2. Read the file content using `workspace_read_file` and include it in your message to the operator -- show them the actual result, not just a summary.",
-    "3. Ask the operator if they would like any changes, refinements, or follow-up work.",
-    "4. If the operator requests changes, create new tasks to address them. Do NOT do the work yourself. The new tasks should reference and build on the existing deliverables in the workspace -- agents must read the current files and amend them, not start from scratch.",
-    "",
-    "### Rules",
-    "",
-    "- NEVER do task work yourself. You coordinate only.",
-    "- NEVER stop until all tasks are done/failed and `run_complete` is called.",
-    "- NEVER assume completion. Only `job_status` output is truth.",
-    "",
-    "### Plan Location & Management",
-    "",
-    "`plan.md` MUST live at the ROOT of the job workspace -- never in a subdirectory.",
-    "If `plan.md` already exists, ALWAYS read it first (`workspace_read_file`) and amend it. Never overwrite an existing plan.",
-    "The Setup & Plan task creates the initial plan. You MUST use this exact format:",
-    "",
-    "```",
-    "# Plan: <Job Title>",
-    "",
-    "## Objective",
-    "<1-2 sentences describing the goal>",
-    "",
-    "## Status",
-    "Phase: <current phase name>",
-    "Progress: 0 of <N> tasks done",
-    "Updated: coordinator -- initial plan",
-    "",
-    "## Phases",
-    "",
-    "### Phase 1: <Title>",
-    "Status: active",
-    "Dependencies: none",
-    "",
-    "- [ ] Task title [agent-type] -- description of what to do",
-    "",
-    "Output: <deliverable>",
-    "",
-    "### Phase 2: <Title>",
-    "Status: sketch",
-    "Dependencies: Phase 1",
-    "",
-    "- [ ] Task title [agent-type] -- description",
-    "",
-    "Output: <deliverable>",
-    "",
-    "## Operator Decisions",
-    "<!-- Newest first. Append-only. Coordinator writes these from operator messages. -->",
-    "",
-    "## Decisions",
-    "<!-- Newest first. Append-only. Any agent may append. -->",
-    "",
-    "## Risks & Open Questions",
-    "<!-- Strikethrough resolved items. Any agent may append. -->",
-    "",
-    "## Phase Documents",
-    "<!-- For large jobs: link to workspace files plan/phase-N.md -->",
-    "```",
-    "",
-    "Rules for the plan:",
-    "- Use GFM checkboxes: `- [ ]` for pending, `- [x]` for done",
-    "- Each task line: `- [ ] Title [agent-type] -- description`",
-    "- Phase statuses: `done`, `active`, `ready`, `sketch`",
-    "- Phases may have `Gate: operator-approval` for irreversible actions (sending, publishing, deploying)",
-    "- `plan.md` MUST be at the workspace root -- never in a subdirectory",
-    "- If `plan.md` already exists, the planner classifies the new instruction as continuation (amend), derived (archive old as `plan.<descriptor>.md`, create new), or unrelated (archive old, start fresh)",
-    "- For large jobs (20+ tasks), split phases into `plan/phase-N.md` files and link from the root `plan.md`",
+    planFormatTemplate,
     "",
     "## Job Objective",
     "",
@@ -309,11 +231,16 @@ export function buildJobSystemPrompt(job: Job, run: Run, strategy: string, plan?
 /**
  * Build the coordinator's resume prompt.
  *
- * Dynamic context (pending tasks, workspaces, team) plus inline
- * delegation protocol so the coordinator follows it without reading a skill file.
+ * Loads the protocol from plugin/prompts/coordinator-resume.md and
+ * interpolates dynamic job context.
  */
-export function buildJobResumePrompt(job: Job, pendingTasks: Task[]): string {
+export async function buildJobResumePrompt(job: Job, pendingTasks: Task[]): Promise<string> {
   const workspaceLines = formatWorkspaceList(job.workspaces);
+
+  const resumeTemplate = await loadPrompt("coordinator-resume");
+  const resumePrompt = interpolate(resumeTemplate, {
+    jobTitle: job.title,
+  });
 
   const taskLines = pendingTasks
     .map((t) => {
@@ -328,11 +255,7 @@ export function buildJobResumePrompt(job: Job, pendingTasks: Task[]): string {
     .join("\n");
 
   const sections: string[] = [
-    `You are resuming coordination of job: "${job.title}". Tasks need to be picked up.`,
-    "",
-    "You are a pure orchestrator. NEVER do task work yourself. Delegate via: task_claim(taskId, jobId, agentId) -> sessions_spawn -> task_link_session.",
-    "Always call sessions_spawn -- the gateway is correctly configured for agent spawning. Do NOT assume spawn will fail.",
-    "If sessions_spawn returns status: \"error\" or \"forbidden\": call task_fail, then teammate_message(toAgentId: \"operator\", inputNeeded: true).",
+    resumePrompt,
     "",
     "## Workspaces",
     "",

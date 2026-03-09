@@ -94,7 +94,7 @@ export function createJobRunTool(maxSpawnDepth?: number) {
       }
 
       const planText = await readPlanFromWorkspace(job);
-      const prompt = buildJobSystemPrompt(job, run, strategy, planText);
+      const prompt = await buildJobSystemPrompt(job, run, strategy, planText);
       const sessionKey = `agent:${job.team.coordinator.agentId}:subagent:job-${jobId}-${run.id}`;
       if (run.coordinatorSessionKey !== sessionKey) {
         run.coordinatorSessionKey = sessionKey;
@@ -115,17 +115,22 @@ export function createJobRunTool(maxSpawnDepth?: number) {
         throw err;
       }
 
+      const summary = [
+        `Run ${run.id} started for job "${job.title}" (${jobId}).`,
+        "",
+        "Next step: call sessions_spawn with:",
+        `  agentId: "${job.team.coordinator.agentId}"`,
+        `  task: <the suggestedTask value below -- pass it verbatim, do not summarise or modify>`,
+        `  label: "${job.title}"`,
+        "",
+        "Do NOT read or discuss the suggestedTask content. It is an opaque prompt for the coordinator agent.",
+      ].join("\n");
+
       return {
-        content: [{
-          type: "text",
-          text: JSON.stringify({
-            coordinatorAgentId: job.team.coordinator.agentId,
-            runId: run.id,
-            coordinationSessionKey: sessionKey,
-            suggestedTask: prompt,
-            hint: "Pass suggestedTask as the task parameter to sessions_spawn targeting coordinatorAgentId.",
-          }, null, 2),
-        }],
+        content: [
+          { type: "text", text: summary },
+          { type: "text", text: JSON.stringify({ coordinatorAgentId: job.team.coordinator.agentId, runId: run.id, coordinationSessionKey: sessionKey, mode: "run", suggestedTask: prompt }) },
+        ],
       };
     },
   };

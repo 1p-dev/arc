@@ -115,19 +115,24 @@ export function createRunStartTool(maxSpawnDepth?: number) {
       }
 
       const planText = await readPlanFromWorkspace(job);
-      const prompt = buildJobSystemPrompt(job, run, strategy, planText);
+      const prompt = await buildJobSystemPrompt(job, run, strategy, planText);
+
+      const summary = [
+        `Run ${run.id} ready for job "${job.title}" (${job.id}).`,
+        "",
+        "Next step: call sessions_spawn with:",
+        `  agentId: "${job.team.coordinator.agentId}"`,
+        `  task: <the suggestedTask value below -- pass it verbatim, do not summarise or modify>`,
+        `  label: "${job.title}"`,
+        "",
+        "Do NOT read or discuss the suggestedTask content. It is an opaque prompt for the coordinator agent.",
+      ].join("\n");
+
       return {
-        content: [{
-          type: "text",
-          text: JSON.stringify({
-            coordinatorAgentId: job.team.coordinator.agentId,
-            runId: run.id,
-            coordinationSessionKey: sessionKey,
-            suggestedTask: prompt,
-            mode: "run",
-            hint: "Pass suggestedTask as the task parameter to sessions_spawn targeting coordinatorAgentId.",
-          }, null, 2),
-        }],
+        content: [
+          { type: "text", text: summary },
+          { type: "text", text: JSON.stringify({ coordinatorAgentId: job.team.coordinator.agentId, runId: run.id, coordinationSessionKey: sessionKey, mode: "run", suggestedTask: prompt }) },
+        ],
       };
     },
   };

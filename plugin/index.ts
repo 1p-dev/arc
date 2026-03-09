@@ -868,7 +868,7 @@ const teamOrchestration = {
             if (isFirstTurn && !isSubagentSession) {
               const { workspace } = await ensureJobWorkspaceSelection(job);
               const planText = await readPlanFile(workspace.uri);
-              return { appendSystemContext: buildJobSystemPrompt(job, runFromSession ?? newestRun!, "captain", planText) };
+              return { appendSystemContext: await buildJobSystemPrompt(job, runFromSession ?? newestRun!, "captain", planText) };
             }
             const tasks = await listTasks(job.id);
             const pendingCount = tasks.filter((t) => t.status === "pending").length;
@@ -1412,7 +1412,7 @@ const teamOrchestration = {
 
       const { workspace: ws } = await ensureJobWorkspaceSelection(job);
       const planText = await readPlanFile(ws.uri);
-      const prompt = buildJobSystemPrompt(job, run, strategy ?? "captain", planText);
+      const prompt = await buildJobSystemPrompt(job, run, strategy ?? "captain", planText);
       respond(true, {
         coordinatorAgentId: job.team.coordinator.agentId,
         prompt,
@@ -2256,7 +2256,7 @@ const teamOrchestration = {
 
       const pendingTasks = tasks.filter((candidate) => ["pending", "approved"].includes(candidate.status));
       if (job) await ensureJobWorkspace(job);
-      const resumePrompt = job ? buildJobResumePrompt(job, pendingTasks) : undefined;
+      const resumePrompt = job ? await buildJobResumePrompt(job, pendingTasks) : undefined;
 
       let sessionKey: string | undefined;
       if (job) {
@@ -2403,7 +2403,7 @@ const teamOrchestration = {
 
       const { workspace: runWs } = await ensureJobWorkspaceSelection(job);
       const runPlanText = await readPlanFile(runWs.uri);
-      const prompt = buildJobSystemPrompt(job, run, strategy ?? "captain", runPlanText);
+      const prompt = await buildJobSystemPrompt(job, run, strategy ?? "captain", runPlanText);
 
       const sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
       if (run.coordinatorSessionKey !== sessionKey) {
@@ -2548,7 +2548,7 @@ const teamOrchestration = {
         const reason = job.orchestrator.needsResumeReason ?? "Unknown";
         const tasks = await listTasks(job.id);
         const pendingTasks = tasks.filter((task) => ["pending", "approved"].includes(task.status));
-        const resumePrompt = buildJobResumePrompt(job, pendingTasks);
+        const resumePrompt = await buildJobResumePrompt(job, pendingTasks);
 
         const runIdForResume = pendingTasks[0]?.runId ?? `resume-${randomUUID()}`;
         const sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, job.id, runIdForResume);

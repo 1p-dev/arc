@@ -242,21 +242,27 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
       await saveRuns(id, [run]);
       await saveJob(job);
 
-      const prompt = buildJobSystemPrompt(job, run, strategy);
+      const prompt = await buildJobSystemPrompt(job, run, strategy);
+
+      // Return a concise summary for the LLM and the opaque spawn prompt separately.
+      // The LLM should NOT read or discuss suggestedTask -- just pass it through.
+      const summary = [
+        `Job "${job.title}" created (ID: ${job.id}).`,
+        `Run ${run.id} is active.`,
+        "",
+        "Next step: call sessions_spawn with:",
+        `  agentId: "${job.team.coordinator.agentId}"`,
+        `  task: <the suggestedTask value below -- pass it verbatim, do not summarise or modify>`,
+        `  label: "${job.title}"`,
+        "",
+        "Do NOT read or discuss the suggestedTask content. It is an opaque prompt for the coordinator agent.",
+      ].join("\n");
 
       return {
-        content: [{
-          type: "text",
-          text: JSON.stringify({
-            ...job,
-            coordinatorAgentId: job.team.coordinator.agentId,
-            runId: run.id,
-            coordinationSessionKey: runSessionKey,
-            suggestedTask: prompt,
-            mode: "run",
-            hint: "Pass suggestedTask as the task parameter to sessions_spawn targeting coordinatorAgentId.",
-          }, null, 2),
-        }],
+        content: [
+          { type: "text", text: summary },
+          { type: "text", text: JSON.stringify({ coordinatorAgentId: job.team.coordinator.agentId, runId: run.id, coordinationSessionKey: runSessionKey, mode: "run", suggestedTask: prompt }) },
+        ],
       };
     },
   };
