@@ -79,7 +79,7 @@ export default function JobTaskBoard({
   const api = useJobsApi();
   const navigate = useNavigate();
   const [retryingId, setRetryingId] = useState<string | null>(null);
-  const [collapsedRunIds, setCollapsedRunIds] = useState<Record<string, boolean>>({});
+  const [manualCollapseOverrides, setManualCollapseOverrides] = useState<Record<string, boolean>>({});
 
   const runGroups = useMemo(() => {
     const runOrder = runs.map((run) => run.id);
@@ -119,8 +119,25 @@ export default function JobTaskBoard({
     }
   };
 
+  const autoCollapsed = useMemo(() => {
+    const result: Record<string, boolean> = {};
+    const lastRunId = runGroups.length > 0 ? runGroups[runGroups.length - 1].runId : null;
+    for (const group of runGroups) {
+      const isActive = group.run?.status === "active";
+      const isLast = group.runId === lastRunId;
+      result[group.runId] = !(isActive || isLast);
+    }
+    return result;
+  }, [runGroups]);
+
+  const isRunCollapsed = (runId: string) =>
+    manualCollapseOverrides[runId] ?? autoCollapsed[runId] ?? false;
+
   const toggleRun = (runId: string) => {
-    setCollapsedRunIds((prev) => ({ ...prev, [runId]: !prev[runId] }));
+    setManualCollapseOverrides((prev) => ({
+      ...prev,
+      [runId]: !(prev[runId] ?? autoCollapsed[runId] ?? false),
+    }));
   };
 
   if (runGroups.length === 0) {
@@ -134,7 +151,7 @@ export default function JobTaskBoard({
   return (
     <div className="space-y-4">
       {runGroups.map((group) => {
-        const isCollapsed = collapsedRunIds[group.runId] ?? false;
+        const isCollapsed = isRunCollapsed(group.runId);
         const tasksByColumn = columns.map((column) => ({
           ...column,
           tasks: group.tasks.filter((task) => column.statuses.includes(task.status)),
