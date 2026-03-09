@@ -255,10 +255,10 @@ export default function Settings() {
         ) : null}
 
         {activeTab === "Providers" ? (
-          <>
-            <ProvidersSection />
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
             <ModelsSection />
-          </>
+            <ProvidersSection />
+          </div>
         ) : null}
 
         {activeTab === "Appearance" ? (

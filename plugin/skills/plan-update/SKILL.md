@@ -23,13 +23,14 @@ Every agent working on a job MUST update the living plan (`plan.md` in the job w
 
 ## How to Update
 
-1. **Read** the current plan: `workspace_read_file(workspaceId, "plan.md")`
+1. **Read** the current plan: `workspace_read_file(workspaceId, "plan.md")` -- the plan is always at the ROOT of the workspace, never in a subdirectory.
 2. **Patch** only the relevant sections (see Update Types below)
 3. **Write** the updated plan: `workspace_write_file(workspaceId, "plan.md", updatedPlan)`
 
 The workspace ID is available via `workspace_list`. Use the job's primary workspace (first one listed).
 
 Rules:
+- `plan.md` is ALWAYS at the workspace root -- never in a subdirectory.
 - Do NOT rewrite the entire plan. Only modify the lines relevant to your update.
 - Do NOT remove or reorder content written by other agents.
 - Append-only sections (Decisions, Operator Decisions) must have newest entries at the top.

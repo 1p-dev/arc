@@ -260,7 +260,7 @@ export function ProvidersSection() {
       <div>
         <h2 className="text-base font-semibold text-foreground mb-0.5">Model Providers</h2>
         <p className="text-xs text-muted-foreground">
-          Providers may expire — use the refresh button if you have problems.
+          Providers may expire; use the refresh button if you have problems.
         </p>
       </div>
 
