@@ -1,0 +1,6 @@
+{
+  "name": "job-debugger",
+  "description": "Session inspection and token analysis for debugging job execution across agent sessions.",
+  "audience": ["debugger"],
+  "deferred": true
+}

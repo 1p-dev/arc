@@ -175,6 +175,78 @@ async function copyAvatarToWorkspace(
 /** @deprecated Use ensureCoreAgents instead. */
 export const ensurePlannerAgents = ensureCoreAgents;
 
+/**
+ * Provision the debugger agent on demand (called by /debug command).
+ * Not part of CORE_AGENTS -- only materialises when the operator requests it.
+ */
+export async function ensureDebuggerAgent(
+  log: { info: (msg: string) => void; warn: (msg: string) => void },
+): Promise<void> {
+  let raw: string;
+  try {
+    raw = await fs.readFile(CONFIG_PATH, "utf-8");
+  } catch {
+    throw new Error("Could not read openclaw.json");
+  }
+
+  let config: Record<string, any>;
+  try {
+    config = JSON.parse(raw);
+  } catch {
+    throw new Error("Could not parse openclaw.json");
+  }
+
+  if (!config.agents) config.agents = {};
+  if (!Array.isArray(config.agents.list)) config.agents.list = [];
+
+  if (findAgent(config, "debugger")) {
+    log.info("agent-provision: debugger agent already exists");
+    return;
+  }
+
+  const workspace = agentWorkspaceDir("debugger");
+  const agDir = agentDir("debugger");
+
+  config.agents.list.push({
+    id: "debugger",
+    name: "Debugger",
+    workspace,
+    agentDir: agDir,
+    skills: ["job-debugger"],
+    subagents: { allowAgents: ["*"] },
+    identity: {
+      name: "Debugger",
+      emoji: "🔍",
+      avatar: AVATAR_FILENAME,
+    },
+  });
+
+  try {
+    const result = await bootstrapAgentWorkspace({
+      workspace,
+      agentDir: agDir,
+      name: "Debugger",
+      domain: "debugging",
+      description:
+        "Session inspection and token analysis agent. Traces job execution across agent sessions, reads full LLM transcripts, analyses token usage, and identifies waste or miscoordination.",
+      role: "worker",
+    });
+    log.info(`agent-provision: created 'debugger' (${result.filesWritten.length} files at ${workspace})`);
+  } catch (err) {
+    log.warn(`agent-provision: failed to bootstrap debugger workspace: ${err}`);
+  }
+
+  // Copy a suitable avatar
+  await copyAvatarToWorkspace(workspace, "planner.webp", log);
+
+  try {
+    await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");
+    log.info("agent-provision: wrote debugger agent to openclaw.json");
+  } catch (err) {
+    throw new Error(`Failed to write openclaw.json: ${err}`);
+  }
+}
+
 export async function ensureCoreAgents(
   log: { info: (msg: string) => void; warn: (msg: string) => void },
 ): Promise<void> {

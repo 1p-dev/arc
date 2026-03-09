@@ -58,6 +58,9 @@ import { createTeammateInboxTool } from "./src/tools/teammate-inbox.js";
 import { createTeammateMessageTool } from "./src/tools/teammate-message.js";
 import { createAgentCreateTool } from "./src/tools/agent-create.js";
 import { createAvatarSetTool } from "./src/tools/avatar-set.js";
+import { createDebugSessionListTool } from "./src/tools/debug-session-list.js";
+import { createDebugSessionReadTool } from "./src/tools/debug-session-read.js";
+import { createDebugJobTraceTool } from "./src/tools/debug-job-trace.js";
 import { startAuthHealthCheck } from "./src/auth-health.js";
 import { createJobWorkspaceRepairTool } from "./src/tools/job-workspace-repair.js";
 import { workspaceOAuthStart } from "./src/tools/workspace-oauth-start.js";
@@ -686,6 +689,49 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createSearchQueryTool());
     api.registerTool((_ctx: any) => createSearchIndexStatusTool());
     api.registerTool((_ctx: any) => createSearchReindexTool());
+
+    // --- Debug / session inspection (available to all agents) ---
+    api.registerTool((_ctx: any) => createDebugSessionListTool());
+    api.registerTool((_ctx: any) => createDebugSessionReadTool());
+    api.registerTool((_ctx: any) => createDebugJobTraceTool());
+
+    // --- /debug hidden command ---
+    // Creates the debugger agent on demand and tells the user how to use it.
+    api.registerCommand({
+      name: "debug",
+      description: "Launch the session debugger agent for inspecting job execution and token usage.",
+      acceptsArgs: true,
+      requireAuth: true,
+      handler: async (ctx) => {
+        // Ensure the debugger agent exists
+        const configPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
+        let config: any;
+        try {
+          config = JSON.parse(await fs.readFile(configPath, "utf-8"));
+        } catch {
+          return { text: "Could not read openclaw.json. Is the gateway running?" };
+        }
+
+        const existing = (config?.agents?.list ?? []).find((a: any) => a.id === "debugger");
+        if (!existing) {
+          // Provision the debugger agent on first use
+          try {
+            const { ensureDebuggerAgent } = await import("./src/agent-provision.js");
+            await ensureDebuggerAgent(api.logger);
+          } catch (err: any) {
+            return { text: `Failed to provision debugger agent: ${err.message}` };
+          }
+        }
+
+        const jobHint = ctx.args?.trim()
+          ? `\n\nStart with: debug_job_trace(jobId: "${ctx.args.trim()}")`
+          : "";
+
+        return {
+          text: `🔍 **Debug Agent Ready**\n\nStart a chat with the **debugger** agent to inspect sessions, trace job execution, and analyse token usage.\n\nAvailable tools (on all agents):\n- \`debug_session_list\` -- find sessions by agent, label, or recency\n- \`debug_session_read\` -- read full transcripts with system prompts and token breakdown\n- \`debug_job_trace\` -- trace a complete job across all agent sessions${jobHint}`,
+        };
+      },
+    });
 
     api.registerHttpRoute({
       path: "/__jobs__",
