@@ -441,7 +441,7 @@ export default function AgentDetail() {
       )}
 
       {topTab === "Prompt" && (
-        <PromptInspector files={files} loading={loading} profile={agent?.profile} />
+        <PromptInspector files={files} loading={loading} profile={agent?.profile} isDefault={agent?.isDefault ?? false} />
       )}
 
       {modelPickerOpen && (
@@ -529,9 +529,7 @@ const CORE_SKILL_NAMES = new Set([
   "job-coordinator",
   "job-planner",
   "job-triage",
-  "job-worker",
   "search-index",
-  "toolbox",
   "workspace-guide",
   "skill-catalogue",
   "skill-catalogue-coordinator",

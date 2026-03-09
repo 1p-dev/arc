@@ -1091,9 +1091,73 @@ const teamOrchestration = {
       respond(true, { ok: true, jobCount: jobs.length, build });
     });
 
+    api.registerGatewayMethod("skills.content", async ({ params, respond }: any) => {
+      const { names } = (params ?? {}) as { names?: string[] };
+      if (!Array.isArray(names) || names.length === 0) {
+        respond(false, { error: "names must be a non-empty array of skill names" });
+        return;
+      }
+      // Cap at 50 to avoid abuse
+      const requested = names.slice(0, 50);
+
+      // Search paths: synced skills dir first, then bundled plugin skills as fallback
+      const syncedDir = nodePath.join(os.homedir(), ".openclaw", "skills");
+      const { resolveSkillsDirCandidates } = await import("./src/skills-sync.js");
+      const bundledDirs = resolveSkillsDirCandidates();
+      const searchDirs = [syncedDir, ...bundledDirs];
+
+      const results: Array<{ name: string; content: string; charCount: number }> = [];
+      for (const name of requested) {
+        // Sanitise: only allow alphanumeric, dashes, underscores
+        if (!/^[a-zA-Z0-9_-]+$/.test(name)) continue;
+
+        let content: string | null = null;
+        for (const dir of searchDirs) {
+          try {
+            content = await fs.readFile(nodePath.join(dir, name, "SKILL.md"), "utf-8");
+            break; // found it
+          } catch {
+            // try next directory
+          }
+        }
+        if (!content) continue;
+
+        // Strip YAML frontmatter
+        const stripped = content.replace(/^---\n[\s\S]*?\n---\n*/, "");
+        results.push({ name, content: stripped, charCount: stripped.length });
+      }
+      respond(true, { skills: results });
+    });
+
     api.registerGatewayMethod("agents.profiles", async ({ respond }: any) => {
       const { getAllAgentProfiles } = await import("./src/agent-registry.js");
-      respond(true, { profiles: getAllAgentProfiles() });
+      const profiles = getAllAgentProfiles();
+
+      // Read provision skills from openclaw.json agent entries
+      let provisionMap = new Map<string, string[]>();
+      try {
+        const configPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
+        const raw = await fs.readFile(configPath, "utf-8");
+        const config = JSON.parse(raw);
+        const agents = config?.agents?.list;
+        if (Array.isArray(agents)) {
+          for (const a of agents) {
+            if (a.id && Array.isArray(a.skills)) {
+              provisionMap.set(a.id, a.skills);
+            }
+          }
+        }
+      } catch {
+        // Config unavailable -- continue without provision skills
+      }
+
+      // Merge provision skills into profiles
+      const enriched = profiles.map((p) => ({
+        ...p,
+        provisionSkills: provisionMap.get(p.agentId) ?? [],
+      }));
+
+      respond(true, { profiles: enriched });
     });
 
     api.registerGatewayMethod("agent.profile.update", async ({ params, respond }: any) => {

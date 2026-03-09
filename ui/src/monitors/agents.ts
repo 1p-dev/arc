@@ -23,6 +23,8 @@ export interface AgentProfile {
   strengths: string;
   antiPatterns: string[];
   preloadSkills?: string[];
+  /** Skills listed in openclaw.json (appear in <available_skills> in the system prompt). */
+  provisionSkills?: string[];
 }
 
 export interface AgentEntry {
