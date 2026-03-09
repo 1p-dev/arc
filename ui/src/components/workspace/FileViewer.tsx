@@ -869,37 +869,6 @@ function DocxViewer({
   );
 }
 
-/** Renders HTML via a server endpoint that serves it without the parent CSP. */
-function HtmlPreviewIframe({ content, title, className }: { content: string; title: string; className?: string }) {
-  const [src, setSrc] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/__jobs__/artifact-html", {
-      method: "POST",
-      headers: { "Content-Type": "text/html" },
-      body: content,
-    })
-      .then((r) => r.json())
-      .then(({ id }) => {
-        if (!cancelled) setSrc(`/__jobs__/artifact-html?id=${id}`);
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [content]);
-
-  if (!src) return null;
-
-  return (
-    <iframe
-      title={title}
-      src={src}
-      sandbox="allow-scripts"
-      className={className}
-    />
-  );
-}
-
 export default function FileViewer({
   content,
   mimeType,
@@ -949,9 +918,10 @@ export default function FileViewer({
     }
 
     return (
-      <HtmlPreviewIframe
+      <iframe
         title={fileName || "html-preview"}
-        content={content}
+        srcDoc={content}
+        sandbox="allow-scripts"
         className={cn("h-[80vh] w-full bg-white", className)}
       />
     );
