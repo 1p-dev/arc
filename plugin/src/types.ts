@@ -152,6 +152,8 @@ export type OrchestratorState = {
   needsResumeSince?: string;
   lastResumedAt?: string;
   resumeAttempts?: number;
+  /** Set when the originating session has been notified of job completion. */
+  completionNotifiedAt?: string;
 };
 
 export type Job = {

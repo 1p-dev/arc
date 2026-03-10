@@ -2716,9 +2716,45 @@ const teamOrchestration = {
         resumePrompt: string;
         sessionKey: string;
         reason: string;
+        /** Originating session so the UI can re-parent the coordinator spawn. */
+        createdBySession?: string;
+      }> = [];
+
+      // Completion notifications for jobs that finished but haven't notified the originating session
+      const completions: Array<{
+        jobId: string;
+        jobTitle: string;
+        createdBySession: string;
+        summary: string;
       }> = [];
 
       for (const job of jobs) {
+        // Check for completed jobs needing originating-session notification
+        if (
+          job.status === "completed" &&
+          job.createdBySession &&
+          !job.orchestrator?.completionNotifiedAt
+        ) {
+          const runs = await listRuns(job.id);
+          const lastDoneRun = [...runs].reverse().find((r) => r.status === "done");
+          const summary = lastDoneRun?.summary ?? "Job completed.";
+
+          completions.push({
+            jobId: job.id,
+            jobTitle: job.title,
+            createdBySession: job.createdBySession,
+            summary,
+          });
+
+          // Mark as notified so we don't repeat
+          job.orchestrator = {
+            ...job.orchestrator,
+            completionNotifiedAt: new Date().toISOString(),
+          };
+          job.updatedAt = new Date().toISOString();
+          await saveJob(job);
+        }
+
         if (!job.orchestrator?.needsResume) continue;
         await ensureJobWorkspace(job);
 
@@ -2746,10 +2782,11 @@ const teamOrchestration = {
           resumePrompt,
           sessionKey,
           reason,
+          createdBySession: job.createdBySession,
         });
       }
 
-      respond(true, { alerts });
+      respond(true, { alerts, completions });
     });
 
     // --- Onboarding status ---

@@ -1933,7 +1933,7 @@ export function useJobHealthCheck() {
       try {
         const res = await gw.request("job.healthCheck");
         if (!res.ok) return;
-        const { alerts } = res.payload as {
+        const { alerts, completions } = res.payload as {
           alerts: Array<{
             jobId: string;
             jobTitle: string;
@@ -1941,16 +1941,49 @@ export function useJobHealthCheck() {
             resumePrompt: string;
             sessionKey: string;
             reason: string;
+            createdBySession?: string;
+          }>;
+          completions?: Array<{
+            jobId: string;
+            jobTitle: string;
+            createdBySession: string;
+            summary: string;
           }>;
         };
 
-        for (const alert of alerts) {
-          gw.request("agent", {
-            message: alert.resumePrompt,
-            agentId: alert.coordinatorAgentId,
-            sessionKey: alert.sessionKey,
-            idempotencyKey: crypto.randomUUID(),
+        // Inject completion notifications into the originating webchat session
+        for (const c of completions ?? []) {
+          gw.request("chat.inject", {
+            sessionKey: c.createdBySession,
+            message: `**Job complete: ${c.jobTitle}**\n\n${c.summary}`,
+            label: "job-completion",
           });
+        }
+
+        for (const alert of alerts) {
+          if (alert.createdBySession) {
+            // Re-parent: send resume through originating session so the webchat
+            // agent spawns the coordinator as a child (preserving the spawn chain
+            // for auto-announce, /subagents visibility, and steer/kill).
+            gw.request("agent", {
+              message:
+                `[Subagent Context] A gateway restart interrupted the coordinator for job "${alert.jobTitle}". ` +
+                `Resume it now by spawning a coordinator session:\n\n` +
+                `sessions_spawn(task: ${JSON.stringify(alert.resumePrompt)}, ` +
+                `agentId: "${alert.coordinatorAgentId}", ` +
+                `label: "Coordinator resume: ${alert.jobTitle}")`,
+              sessionKey: alert.createdBySession,
+              idempotencyKey: crypto.randomUUID(),
+            });
+          } else {
+            // Fallback: spawn coordinator directly (no parent linkage)
+            gw.request("agent", {
+              message: alert.resumePrompt,
+              agentId: alert.coordinatorAgentId,
+              sessionKey: alert.sessionKey,
+              idempotencyKey: crypto.randomUUID(),
+            });
+          }
         }
       } catch {
         // Silently ignore when gateway is unavailable.
