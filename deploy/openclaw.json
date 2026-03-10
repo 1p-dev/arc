@@ -35,6 +35,7 @@
         "default": true,
         "name": "Agency",
         "workspace": "/home/node/.openclaw/workspaces/main",
+        "subagents": { "allowAgents": ["*"] },
         "identity": {
           "name": "Agency",
           "emoji": "🤖"
