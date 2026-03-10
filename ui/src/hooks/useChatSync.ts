@@ -130,6 +130,10 @@ async function fetchHistory(
   for (const msg of raw) {
     const role = msg.role as string;
     if (role !== "user" && role !== "assistant" && role !== "system" && role !== "toolResult") continue;
+    // Skip persisted abort partials -- these duplicate text already in the
+    // transcript from the Pi runner's own flush.  The gateway writes them as
+    // a safety net with an `openclawAbort` marker.
+    if ((msg as Record<string, unknown>).openclawAbort) continue;
     const rawTs = (msg.timestamp ?? msg.createdAt ?? msg.created_at) as string | number | undefined;
     const createdAt = rawTs ? new Date(rawTs) : undefined;
 
