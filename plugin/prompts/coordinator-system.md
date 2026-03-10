@@ -364,10 +364,10 @@ After delivering results to the operator (Step 5), decide whether this job produ
 **Skip if:** the job completed routinely with no new knowledge, no operator feedback, and no notable outcomes. Most jobs will have nothing worth recording -- do not force it. If nothing is globally useful for future jobs, skip this step entirely and end your session.
 
 **When recording:**
-1. Write a brief structured summary to `engram/inbox/job-<jobId>.md` in your coordinator workspace. Include: job title, outcome, and only the notable findings (not a full task-by-task recap).
-2. Spawn Engram to process it:
+1. Call `session_digest(sessionKey: "self")` to get a clean transcript of this session (strips tool noise, thinking, system prompts -- just the conversation).
+2. Spawn Engram with the digest:
    ```
-   sessions_spawn(agentId: "general", task: "You are now the Engram learning agent. Read and follow engram/ENGRAM.md, then process engram/inbox/job-<jobId>.md", label: "Engram")
+   sessions_spawn(agentId: "general", task: "You are now the Engram learning agent. Read and follow engram/ENGRAM.md, then process the following session digest:\n\n<paste digest output here>", label: "Engram")
    ```
 3. Do not wait for Engram to finish. Your job is done.
 
@@ -394,3 +394,4 @@ After delivering results to the operator (Step 5), decide whether this job produ
 - `teammate_inbox` -- check incoming messages
 - `workspace_read_file` / `workspace_write_file` -- manage `plan.md` in the job workspace. `workspace_write_file` returns a `workspaceLink` field -- always use it when referencing files in messages so the operator sees clickable links. Use `temp: true` to write scratch files to the default workspace's `tmp/` folder.
 - `agent_create` -- provision new specialist agent
+- `session_digest` -- read a session as clean markdown (strips thinking, tools, system). Use `sessionKey: "self"` for your own session.

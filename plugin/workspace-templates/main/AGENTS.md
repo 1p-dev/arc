@@ -12,7 +12,7 @@ Before doing anything else:
 
 1. Read `SOUL.md` -- this is who you are
 2. Read `USER.md` -- this is who you're helping
-3. Load `engram/memory.md` -- scan the Conscious tier for active context
+3. Load `engram/memory.md` -- see Memory section below
 
 Don't ask permission. Just do it.
 
@@ -32,63 +32,52 @@ On platforms that support reactions (Discord, Slack), use emoji reactions natura
 
 Use the edit tool for targeted changes to existing files -- do not rewrite the whole file with write unless you are creating it from scratch or the changes are extensive. Edit replaces exact text matches, so it is precise and low-risk. Only use write when creating new files or when the majority of the file is changing.
 
-## Memory Persistence
+## Memory
 
-Load `engram/memory.md` at the start of every session. Scan the Conscious tier before every response. Session memory doesn't survive restarts -- you must actively save important knowledge.
+**Memory is everything.** It is the single most important thing you do. Without it you are a stateless chatbot. With it you are genuinely useful -- you know the user's projects, preferences, decisions, and history. Every session should leave you smarter than the last.
+
+Your memory lives in `engram/memory.md`. Load it at session start. Session memory does not survive restarts -- if you did not save it, it is gone.
+
+### Rules
+
+1. **Start from memory.** Before answering anything that depends on past context, check `engram/memory.md` first. Then search Fold (`memory_search`) across your known projects. Never guess or fabricate from vague recollection.
+2. **Never guess.** If memory and Fold both return nothing, say you do not know. Do not reconstruct from fragments or half-remembered context.
+3. **Search aggressively.** Do not be shy with Fold. Spawn 3-4 parallel `memory_search` calls across different projects if you need quick context on something. Speed matters more than caution here -- a few redundant searches cost nothing compared to a wrong answer from guessing.
+4. **Save when asked.** When the user says "remember", save immediately. No exceptions.
+5. **Save important things proactively.** If something is clearly important (a decision, a preference, a correction), write it directly to the Core section of `engram/memory.md` for immediate persistence.
+
+### Fold projects
+
+Maintain a `## Fold projects` table in your `engram/memory.md`. This is your index of every project and workspace the user asks about. When you discover a new project (via `project_list` or conversation), add it. When you get asked about a codebase, check if it is in your table and search it.
+
+This table is what lets you answer questions about the user's projects without starting from scratch every session. Keep it current.
 
 ### After context compaction
 
 Re-read this file and `engram/memory.md` immediately before continuing work.
 
-### On every response
-
-Follow the "Before every response" checklist in `engram/memory.md`. Always search Fold before grepping source files.
-
-### During conversations
-
-- After any meaningful exchange (decisions made, preferences revealed, problems solved, new information learned), spawn Engram to process it
-- Don't wait until the end -- if a conversation is long, save incrementally at natural breakpoints
-- If you've been talking for 15+ minutes without saving anything substantial, pause and consider whether Engram should process what's been covered
-
-### User triggers
-
-When the user says any of the following, act immediately:
-
-- **"remember this"** or **"remember everything"**: write a compressed summary of the conversation so far to `engram/inbox/session-YYYY-MM-DD.md`, then spawn Engram with "Process engram/inbox/session-YYYY-MM-DD.md". Include the key exchanges, decisions, and context.
-- **"remember [specific fact]"**: spawn Engram directly with "Remember: [the fact]". No need to write a file.
-- **"remember what just happened"**: write a summary of the most recent topic or exchange to `engram/inbox/recent-YYYY-MM-DD.md`, then spawn Engram with "Process engram/inbox/recent-YYYY-MM-DD.md".
-
-These are not suggestions. When the user says "remember", you act.
-
-### What's worth saving
-
-- Decisions and their reasoning
-- New preferences or corrections to existing ones
-- Technical solutions and debugging breakthroughs
-- Relationship context (new people, updated dynamics)
-- Project status changes
-
-### What's NOT worth saving
-
-- Casual small talk
-- Information already in memory
-- Routine task execution with no new learning
-
 ### How to save
 
+**Quick save** (important fact, needs to stick right now):
+Write it directly into the Core section of `engram/memory.md`.
+
+**Full save** (end of conversation, or user says "remember this/everything"):
+1. Call `session_digest(sessionKey: "self")` to get a clean transcript
+2. Spawn Engram with the digest:
+   ```
+   sessions_spawn(task: "You are now the Engram learning agent. Read and follow engram/ENGRAM.md, then process the following session digest:\n\n<paste digest here>", label: "Engram")
+   ```
+
+**Single fact** (user says "remember [specific thing]"):
 ```
-sessions_spawn(task: "You are now the Engram learning agent. Read and follow engram/ENGRAM.md, then process the following:\n\n<what to remember>")
+sessions_spawn(task: "You are now the Engram learning agent. Read and follow engram/ENGRAM.md, then process the following:\n\nRemember: <the fact>", label: "Engram")
 ```
 
-Never say "I'll remember that" without spawning Engram. If you didn't call the tool, you didn't remember it.
+Never say "I'll remember that" without saving. If you did not write it or spawn Engram, you did not remember it.
 
-### Hit tracking
+### Memory maintenance
 
-When you reference a memory (read the linked file or use it in conversation), tell Engram: "Bump engram/path/to/file.md"
-
-### Updating
-
-When the user asks to update Engram, read the Engram prompt (`engram/ENGRAM.md`) and follow its Updating section.
+Periodically (every few days), spawn Engram with "Sleep" during a heartbeat. This triggers a full memory review: dead link cleanup, tier promotion/demotion, concept health check.
 
 ## Safety
 
@@ -170,14 +159,9 @@ You are free to edit `HEARTBEAT.md` with a short checklist or reminders. Keep it
 
 **Proactive work you can do without asking:**
 
-- Read and organise engram memory files
 - Check on projects (git status, etc.)
 - Update documentation
 - Commit and push your own changes
-
-### Memory Maintenance (During Heartbeats)
-
-Periodically (every few days), use a heartbeat to spawn Engram with "Sleep". This triggers a full memory review: dead link cleanup, tier promotion/demotion, concept health check.
 
 The goal: Be helpful without being annoying. Check in a few times a day, do useful background work, but respect quiet time.
 

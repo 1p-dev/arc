@@ -1,0 +1,233 @@
+/**
+ * session_digest -- clean, readable extract of a session transcript.
+ *
+ * Strips thinking blocks, tool calls, tool results, and system prompts.
+ * Returns only the meaningful conversation: operator messages and
+ * assistant text responses, formatted as markdown.
+ *
+ * Designed for passing session context to Engram or other post-processing
+ * agents without the noise of a raw transcript.
+ */
+
+import { SessionDigestInput } from "../tool-schemas.js";
+import {
+  loadSessionStore,
+  resolveSessionFile,
+  readTranscript,
+  parseAgentIdFromKey,
+  findDeletedTranscriptById,
+  type TranscriptEntry,
+} from "./debug-utils.js";
+import * as fs from "fs/promises";
+
+// ---------------------------------------------------------------------------
+// Content extraction
+// ---------------------------------------------------------------------------
+
+/**
+ * Extract only text content from a message, stripping thinking blocks,
+ * tool_use blocks, and other non-text content.
+ */
+function extractTextContent(content: unknown): string {
+  if (typeof content === "string") return content.trim();
+  if (!Array.isArray(content)) return "";
+
+  const texts: string[] = [];
+  for (const block of content) {
+    if (block && typeof block === "object") {
+      // Keep only text blocks -- skip thinking, tool_use, tool_result, image, etc.
+      if (block.type === "text" && typeof block.text === "string") {
+        const trimmed = block.text.trim();
+        if (trimmed) texts.push(trimmed);
+      }
+    }
+  }
+  return texts.join("\n\n");
+}
+
+/**
+ * Build a clean markdown digest from transcript entries.
+ * Returns only operator (user) messages and assistant text responses.
+ */
+function buildDigest(
+  entries: TranscriptEntry[],
+  maxChars: number,
+): { text: string; truncated: boolean; messageCount: number } {
+  const lines: string[] = [];
+  let charCount = 0;
+  let truncated = false;
+  let messageCount = 0;
+
+  for (const entry of entries) {
+    const msg = entry.message;
+    if (!msg) continue;
+
+    // Skip system and tool messages entirely
+    if (msg.role === "system" || msg.role === "tool") continue;
+
+    const text = extractTextContent(msg.content);
+    if (!text) continue;
+
+    const label = msg.role === "user" ? "Operator" : "Assistant";
+    const block = `### ${label}\n\n${text}\n`;
+
+    if (charCount + block.length > maxChars) {
+      truncated = true;
+      // Include partial if we have room for at least 200 chars
+      const remaining = maxChars - charCount;
+      if (remaining > 200) {
+        lines.push(`### ${label}\n\n${text.slice(0, remaining - 50)}\n\n*(truncated)*`);
+        messageCount++;
+      }
+      break;
+    }
+
+    lines.push(block);
+    charCount += block.length;
+    messageCount++;
+  }
+
+  return {
+    text: lines.join("\n---\n\n"),
+    truncated,
+    messageCount,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Tool factory
+// ---------------------------------------------------------------------------
+
+export function createSessionDigestTool(callerSessionKey?: string) {
+  return {
+    name: "session_digest",
+    label: "Session Digest",
+    description:
+      'Read a session transcript and return only the meaningful conversation as clean markdown. Strips thinking blocks, tool calls, tool results, and system prompts. Use sessionKey "self" to digest your own current session. Designed for passing session context to Engram or other learning agents.',
+    parameters: SessionDigestInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const {
+        sessionKey: rawSessionKey,
+        transcriptFile: paramTranscriptFile,
+        maxChars,
+      } = params as {
+        sessionKey?: string;
+        transcriptFile?: string;
+        maxChars?: number;
+      };
+
+      const effectiveMaxChars = maxChars ?? 30_000;
+
+      // Resolve "self" to the caller's own session key
+      const sessionKey =
+        rawSessionKey === "self" ? callerSessionKey : rawSessionKey;
+
+      if (rawSessionKey === "self" && !callerSessionKey) {
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({
+                error: "no_self_session",
+                message:
+                  "Cannot resolve 'self' -- caller session key not available.",
+              }),
+            },
+          ],
+        };
+      }
+
+      // --- Resolve transcript file path (same strategies as debug_session_read) ---
+
+      let filePath: string | null = null;
+
+      // Strategy 1: direct transcript file path
+      if (paramTranscriptFile) {
+        try {
+          await fs.access(paramTranscriptFile);
+          filePath = paramTranscriptFile;
+        } catch {
+          return {
+            content: [
+              {
+                type: "text" as const,
+                text: JSON.stringify({
+                  error: "file_not_found",
+                  message: `Transcript file not found: ${paramTranscriptFile}`,
+                }),
+              },
+            ],
+          };
+        }
+      }
+
+      // Strategy 2: look up by sessionKey in the store
+      if (!filePath && sessionKey) {
+        const store = await loadSessionStore();
+        const storeMeta = store[sessionKey];
+
+        if (storeMeta) {
+          filePath = await resolveSessionFile(storeMeta, sessionKey);
+        } else {
+          // Session not in store -- try deleted files
+          const agentDir = parseAgentIdFromKey(sessionKey);
+          if (agentDir) {
+            // Can't look up by sessionId without it, but try the key as a bare ID
+            filePath = await findDeletedTranscriptById(agentDir, sessionKey);
+          }
+        }
+      }
+
+      if (!filePath) {
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({
+                error: "session_not_found",
+                message:
+                  "Could not locate transcript. Provide a sessionKey or transcriptFile path.",
+              }),
+            },
+          ],
+        };
+      }
+
+      // --- Read and digest ---
+
+      const { entries, total } = await readTranscript(filePath, {
+        limit: 10_000, // Read all messages
+        roles: ["user", "assistant"], // Skip system and tool at the read level
+      });
+
+      const { text, truncated, messageCount } = buildDigest(
+        entries,
+        effectiveMaxChars,
+      );
+
+      if (!text) {
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: "No conversation content found in this session.",
+            },
+          ],
+        };
+      }
+
+      const header = [
+        `# Session Digest`,
+        "",
+        `Messages: ${messageCount} of ${total} (conversation only)${truncated ? " *(truncated)*" : ""}`,
+        "",
+        "---",
+        "",
+      ].join("\n");
+
+      return {
+        content: [{ type: "text" as const, text: header + text }],
+      };
+    },
+  };
+}

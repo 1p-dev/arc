@@ -61,6 +61,7 @@ import { createAgentCreateTool } from "./src/tools/agent-create.js";
 import { createAvatarSetTool } from "./src/tools/avatar-set.js";
 import { createDebugSessionListTool } from "./src/tools/debug-session-list.js";
 import { createDebugSessionReadTool } from "./src/tools/debug-session-read.js";
+import { createSessionDigestTool } from "./src/tools/session-digest.js";
 import { createDebugJobTraceTool } from "./src/tools/debug-job-trace.js";
 import { setStateDir } from "./src/tools/debug-utils.js";
 import { startAuthHealthCheck } from "./src/auth-health.js";
@@ -714,6 +715,9 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createDebugSessionListTool());
     api.registerTool((_ctx: any) => createDebugSessionReadTool());
     api.registerTool((_ctx: any) => createDebugJobTraceTool());
+
+    // --- Session digest (clean transcript for Engram) ---
+    api.registerTool((ctx: any) => createSessionDigestTool(ctx.sessionKey));
 
     // --- /trace hidden command ---
     // Creates the debugger agent on demand and tells the user how to use it.
