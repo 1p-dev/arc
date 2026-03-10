@@ -902,10 +902,8 @@ const teamOrchestration = {
             await saveRuns(job.id, runs);
           }
 
-          const isSubagentSession = Boolean(runIdFromSession);
-
           if (runFromSession || newestRun) {
-            if (isFirstTurn && !isSubagentSession) {
+            if (isFirstTurn) {
               const { workspace } = await ensureJobWorkspaceSelection(job);
               const planText = await readPlanFile(workspace.uri);
               return { appendSystemContext: await buildJobSystemPrompt(job, runFromSession ?? newestRun!, "captain", planText) };
@@ -1571,9 +1569,15 @@ const teamOrchestration = {
       run.coordinatorSessionKey = sessionKey;
       await saveRuns(jobId, runs);
 
-      const { workspace: ws } = await ensureJobWorkspaceSelection(job);
-      const planText = await readPlanFile(ws.uri);
-      const prompt = await buildJobSystemPrompt(job, run, strategy ?? "captain", planText);
+      // Short task for sessions_spawn -- the full coordinator protocol is
+      // injected server-side via the before_prompt_build hook.
+      const prompt = [
+        `Coordinate job "${job.title}".`,
+        `Job ID: ${jobId}`,
+        `Run ID: ${run.id}`,
+        `Strategy: ${strategy ?? "captain"}`,
+        `Instruction: ${run.instruction}`,
+      ].join("\n");
       respond(true, {
         coordinatorAgentId: job.team.coordinator.agentId,
         prompt,
@@ -2562,10 +2566,6 @@ const teamOrchestration = {
         jobChanged = true;
       }
 
-      const { workspace: runWs } = await ensureJobWorkspaceSelection(job);
-      const runPlanText = await readPlanFile(runWs.uri);
-      const prompt = await buildJobSystemPrompt(job, run, strategy ?? "captain", runPlanText);
-
       const sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
       if (run.coordinatorSessionKey !== sessionKey) {
         run.coordinatorSessionKey = sessionKey;
@@ -2578,6 +2578,15 @@ const teamOrchestration = {
         await saveJob(job);
       }
 
+      // Short task for sessions_spawn -- the full coordinator protocol is
+      // injected server-side via the before_prompt_build hook.
+      const prompt = [
+        `Coordinate job "${job.title}".`,
+        `Job ID: ${jobId}`,
+        `Run ID: ${run.id}`,
+        `Strategy: ${strategy ?? "captain"}`,
+        `Instruction: ${task}`,
+      ].join("\n");
       respond(true, {
         coordinatorAgentId: job.team.coordinator.agentId,
         prompt,

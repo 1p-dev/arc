@@ -2,7 +2,6 @@ import { randomUUID } from "crypto";
 import * as path from "path";
 import { JobCreateInput, COORDINATOR_AGENT_ID } from "../tool-schemas.js";
 import { listJobs, saveJob, saveRuns, saveTasks, appendActivity, buildActivity } from "../registry.js";
-import { buildJobSystemPrompt } from "../job-prompt.js";
 import { initLocalWorkspace, jobDirInWorkspace } from "../workspace.js";
 import { ensureDefaultWorkspace } from "./workspace-manager.js";
 import type { Job, Run, Task, SandboxConfig, WorkspaceRef } from "../types.js";
@@ -250,26 +249,31 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
       await appendActivity(id, buildActivity(id, setupTask.id, "created", COORDINATOR_AGENT_ID, setupTask.title));
       await saveJob(job);
 
-      const prompt = await buildJobSystemPrompt(job, run, strategy, undefined, setupTask.id);
+      // The full coordinator protocol is injected server-side via the
+      // before_prompt_build hook (appendSystemContext), so we only pass
+      // the essentials here to keep the spawn call small.
+      const suggestedTask = [
+        `Coordinate job "${job.title}".`,
+        `Job ID: ${id}`,
+        `Run ID: ${run.id}`,
+        `Strategy: ${strategy}`,
+        `Instruction: ${job.description}`,
+      ].join("\n");
 
-      // Return a concise summary for the LLM and the opaque spawn prompt separately.
-      // The LLM should NOT read or discuss suggestedTask -- just pass it through.
       const summary = [
         `Job "${job.title}" created (ID: ${job.id}).`,
         `Run ${run.id} is active.`,
         "",
         "Next step: call sessions_spawn with:",
         `  agentId: "${job.team.coordinator.agentId}"`,
-        `  task: <the suggestedTask value below -- pass it verbatim, do not summarise or modify>`,
+        `  task: <the suggestedTask value below>`,
         `  label: "${job.title}"`,
-        "",
-        "Do NOT read or discuss the suggestedTask content. It is an opaque prompt for the coordinator agent.",
       ].join("\n");
 
       return {
         content: [
           { type: "text", text: summary },
-          { type: "text", text: JSON.stringify({ coordinatorAgentId: job.team.coordinator.agentId, runId: run.id, coordinationSessionKey: runSessionKey, mode: "run", suggestedTask: prompt }) },
+          { type: "text", text: JSON.stringify({ coordinatorAgentId: job.team.coordinator.agentId, runId: run.id, coordinationSessionKey: runSessionKey, mode: "run", suggestedTask }) },
         ],
       };
     },
