@@ -56,7 +56,9 @@ export default function Sidebar() {
 
       <nav className="flex-1 py-2 px-2 space-y-0.5">
         {visibleNavItems.map((item) => {
-          const isActive = location.pathname === item.to;
+          const isActive = item.to === "/"
+            ? location.pathname === "/" || location.pathname.startsWith("/chat/")
+            : location.pathname === item.to;
           return (
             <NavLink
               key={item.to}
@@ -65,7 +67,7 @@ export default function Sidebar() {
                 if (item.to === "/") {
                   e.preventDefault();
                   resetChat();
-                  if (location.pathname !== "/") navigate("/");
+                  navigate("/");
                 }
               }}
               className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${

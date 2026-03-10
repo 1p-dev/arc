@@ -242,15 +242,19 @@ export default function Layout() {
 
   const { activeSession, chatActive, resetChat } = useSession();
 
+  const isChatRoute = location.pathname === "/" || location.pathname.startsWith("/chat/");
+
   const info = location.pathname.startsWith("/agents/")
     ? { title: "Agent Detail" }
     : location.pathname.startsWith("/jobs/")
     ? { title: "Job Detail", subtitle: jobDetailSubtitle }
     : location.pathname.startsWith("/workspaces/")
     ? { title: "Workspace", subtitle: jobDetailSubtitle }
+    : location.pathname.startsWith("/chat/")
+    ? { title: "Chat" }
     : dynamicInfo[location.pathname] ?? pageInfo[location.pathname] ?? { title: "Page" };
 
-  const showBackButton = location.pathname === "/" && (activeSession !== null || chatActive);
+  const showBackButton = isChatRoute && (activeSession !== null || chatActive);
   const showJobsBackButton = location.pathname.startsWith("/jobs/");
   const showAgentsBackButton = location.pathname.startsWith("/agents/");
   const showWorkspacesBackButton = location.pathname.startsWith("/workspaces/");
@@ -346,7 +350,7 @@ export default function Layout() {
           <div className="shrink-0 flex items-center gap-2">
             {showBackButton && (
               <button
-                onClick={resetChat}
+                onClick={() => { resetChat(); if (location.pathname !== "/") navigate("/"); }}
                 className="flex items-center justify-center w-7 h-7 rounded-md hover:bg-accent transition-colors text-muted-foreground hover:text-foreground"
                 title="New chat"
               >
@@ -431,7 +435,7 @@ export default function Layout() {
             </div>
           </div>
         </header>
-        {location.pathname === "/" && (
+        {isChatRoute && (
           <div className="absolute bottom-0 left-0 right-0 pointer-events-none z-0" style={{ height: "200px" }}>
             <FlowingRope />
           </div>

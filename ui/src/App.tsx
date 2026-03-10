@@ -53,6 +53,7 @@ const App = () => (
                 <Routes>
                   <Route element={<Layout />}>
                     <Route path="/" element={<Index />} />
+                    <Route path="/chat/*" element={<Index />} />
                     <Route path="/agents" element={<Agents />} />
                     <Route path="/agents/new" element={<AgentForge />} />
                     <Route path="/agents/:name" element={<AgentDetail />} />

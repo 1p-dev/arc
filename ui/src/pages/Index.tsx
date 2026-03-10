@@ -3,7 +3,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useState, useRef, useEffect, useMemo, useCallback, useContext } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
-import { useSearchParams } from "react-router-dom";
+import { useParams, useNavigate } from "react-router-dom";
 import { ThreadPrimitive } from "@assistant-ui/react";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
@@ -665,13 +665,18 @@ function AgentSelector({
 export default function Dashboard() {
   const agents = useAgentList();
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { "*": chatPath } = useParams();
   const { activeSession, loading: sessionLoading, chatNonce, continueSession, clearSession, resetChat } = useSession();
   const gw = useContext(GatewayContext);
   const { pins, loading: pinsLoading, pin, unpin } = usePinnedSessions();
   const { onboarded, markOnboarded } = useOnboarded();
 
   const pinnedKeys = useMemo(() => new Set(pins.map((p) => p.sessionKey)), [pins]);
+
+  // Convert between session keys (colon-separated) and URL paths (slash-separated)
+  // e.g. "agent:triage:aa:abc-123" <-> "agent/triage/aa/abc-123"
+  const sessionKeyFromPath = chatPath ? chatPath.replaceAll("/", ":") : null;
 
   const handleRenameSession = useCallback(async (key: string, label: string) => {
     await renameSession(gw, key, label);
@@ -685,46 +690,40 @@ export default function Dashboard() {
     }
   }, [onboarded, activeSession, markOnboarded, gw]);
 
-  // Always start with a blank chat unless arriving via ?session= deep link
+  // Always start with a blank chat unless arriving via /chat/... deep link
   useEffect(() => {
-    if (!searchParams.get("session")) clearSession();
+    if (!sessionKeyFromPath) clearSession();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Pick up ?session= from URL and load it
-  const sessionParam = searchParams.get("session");
+  // Pick up session key from /chat/... URL and load it
   const sessionConsumedRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!sessionParam || agents.length === 0) return;
-    if (sessionConsumedRef.current === sessionParam) return;
-    sessionConsumedRef.current = sessionParam;
+    if (!sessionKeyFromPath || agents.length === 0) return;
+    if (sessionConsumedRef.current === sessionKeyFromPath) return;
+    sessionConsumedRef.current = sessionKeyFromPath;
 
     // Auto-select the agent that matches the session key
-    const agentId = parseAgentIdFromKey(sessionParam);
+    const agentId = parseAgentIdFromKey(sessionKeyFromPath);
     if (agentId) {
       const idx = agents.findIndex((a) => a.id === agentId);
       if (idx >= 0) setSelectedIndex(idx);
     }
 
-    // Load the session (keep ?session= in URL so the link is shareable)
-    void continueSession(sessionParam);
-  }, [sessionParam, agents, continueSession]);
+    void continueSession(sessionKeyFromPath);
+  }, [sessionKeyFromPath, agents, continueSession]);
 
   // Helper: open a session and update the URL
   const openSession = useCallback((key: string) => {
     void continueSession(key);
-    setSearchParams({ session: key }, { replace: true });
-  }, [continueSession, setSearchParams]);
+    navigate(`/chat/${key.replaceAll(":", "/")}`, { replace: true });
+  }, [continueSession, navigate]);
 
   // Helper: reset chat and clear session from URL
   const handleResetChat = useCallback(() => {
     resetChat();
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      next.delete("session");
-      return next;
-    }, { replace: true });
-  }, [resetChat, setSearchParams]);
+    navigate("/", { replace: true });
+  }, [resetChat, navigate]);
 
   // Sync dropdown when activeSession changes (e.g. loading a former session)
   useEffect(() => {
@@ -733,16 +732,12 @@ export default function Dashboard() {
     if (idx >= 0 && idx !== selectedIndex) setSelectedIndex(idx);
   }, [activeSession?.agentId, agents]);
 
-  // Keep URL in sync: if session is cleared externally (e.g. sidebar), remove ?session=
+  // Keep URL in sync: if session is cleared externally (e.g. sidebar), navigate to /
   useEffect(() => {
-    if (!activeSession && searchParams.has("session")) {
-      setSearchParams((prev) => {
-        const next = new URLSearchParams(prev);
-        next.delete("session");
-        return next;
-      }, { replace: true });
+    if (!activeSession && !sessionLoading && sessionKeyFromPath) {
+      navigate("/", { replace: true });
     }
-  }, [activeSession, searchParams, setSearchParams]);
+  }, [activeSession, sessionLoading, sessionKeyFromPath, navigate]);
 
   // Keep index in bounds when the agent list changes
   const safeIndex = agents.length === 0 ? -1 : Math.min(selectedIndex, agents.length - 1);
@@ -761,11 +756,7 @@ export default function Dashboard() {
     setSelectedIndex(index);
     if (activeSession) {
       clearSession();
-      setSearchParams((prev) => {
-        const next = new URLSearchParams(prev);
-        next.delete("session");
-        return next;
-      }, { replace: true });
+      navigate("/", { replace: true });
     }
   };
 
