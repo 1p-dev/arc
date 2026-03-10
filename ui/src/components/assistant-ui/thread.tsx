@@ -239,6 +239,21 @@ const ArtifactStreamingIndicator = () => (
 );
 
 // ---------------------------------------------------------------------------
+// Expanded-state store (survives component remounts during streaming)
+// ---------------------------------------------------------------------------
+
+/** Module-level map so ActivityGroup expanded state persists across remounts. */
+const expandedStore = new Map<string, boolean>();
+
+/** Derive a stable key for an ActivityGroup from its parts. */
+function activityGroupStableKey(parts: ActivityPart[]): string | null {
+  for (const p of parts) {
+    if (p.type === "tool-call" && p.toolCallId) return p.toolCallId;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
 // Rich content components: Reasoning, ToolCall, ActivityGroup
 // ---------------------------------------------------------------------------
 
@@ -425,7 +440,25 @@ interface ActivityPart {
  * default -- shows a summary line with counts.
  */
 const ActivityGroup = ({ parts, isActive }: { parts: ActivityPart[]; isActive: boolean }) => {
-  const [expanded, setExpanded] = useState(false);
+  const stableKey = activityGroupStableKey(parts);
+  const [expanded, setExpandedRaw] = useState(() =>
+    stableKey ? expandedStore.get(stableKey) ?? false : false,
+  );
+  const setExpanded = useCallback(
+    (next: boolean) => {
+      setExpandedRaw(next);
+      if (stableKey) expandedStore.set(stableKey, next);
+    },
+    [stableKey],
+  );
+
+  // Sync from store when stableKey appears or changes (e.g. first tool call
+  // ID arrives after an initial mount with no key).
+  useEffect(() => {
+    if (stableKey && expandedStore.has(stableKey)) {
+      setExpandedRaw(expandedStore.get(stableKey)!);
+    }
+  }, [stableKey]);
 
   const tools = parts.filter((p) => p.type === "tool-call");
   const reasoning = parts.filter((p) => p.type === "reasoning");
