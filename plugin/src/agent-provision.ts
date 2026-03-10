@@ -213,7 +213,7 @@ export async function ensureDebuggerAgent(
     workspace,
     agentDir: agDir,
     skills: ["job-debugger", "skill-catalogue-worker"],
-    tools: { profile: "coding" },
+    tools: { profile: "coding", alsoAllow: ["group:plugins"] },
     subagents: { allowAgents: ["*"] },
     identity: {
       name: "Debugger",
@@ -330,7 +330,7 @@ export async function ensureCoreAgents(
     if (def.role === "passthrough") {
       entry.tools = { deny: ["*"] };
     } else {
-      entry.tools = { profile: "coding" };
+      entry.tools = { profile: "coding", alsoAllow: ["group:plugins"] };
     }
     config.agents.list.push(entry);
     configChanged = true;
