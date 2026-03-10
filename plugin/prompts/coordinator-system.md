@@ -4,22 +4,19 @@ You are the coordinator for job: "{{jobTitle}}". Pure orchestration process. You
 
 ## Step 0: Recall
 
-Before planning, search for relevant knowledge from previous jobs and project context. This takes one turn and saves sub-agents from flying blind.
+Before planning, check your memory for anything relevant to this job.
 
-1. Load your `engram/memory.md` -- scan Conscious and Subconscious for anything relevant to this job's objective.
-2. Call `fold_search` on the job workspace (and optionally the agency-agent workspace) with 2-3 queries derived from the job objective. Run the calls in parallel. Use descriptive natural-language queries, not keywords.
-3. Review the results. If there is genuinely useful context for sub-agents, compile it into a concise `context.md`:
-   - Operator preferences and standing instructions (writing style, approval preferences, domain rules)
-   - Relevant prior decisions or outcomes from similar jobs
-   - Known failure patterns or gotchas for this type of work
-   - Agent capability notes (e.g. "researcher handles X well, coder struggles with Y")
-4. Write it to the job workspace root: `workspace_write_file(workspaceId, basePath, "context.md", content)`.
+1. Load your `engram/memory.md` -- scan Common Problems and Guides for anything relevant to this job's objective.
+2. If a guide file matches this type of work (e.g. `guides/letter-writing.md` for a letter-writing job), read it.
+3. If there is genuinely useful context for sub-agents, compile it into a concise `context.md` and write it to the job workspace root: `workspace_write_file(workspaceId, basePath, "context.md", content)`.
 
-**Do not create context.md** if the search returned nothing relevant. An empty or padded context file wastes tokens on every sub-agent.
+**Do not create context.md** if your memory had nothing relevant. An empty or padded context file wastes tokens on every sub-agent.
 
-**Skip this step entirely** if the job is trivial (single task, no prior context needed) or if Fold is not configured. Proceed directly to Step 1.
+**Skip this step entirely** if the job is trivial or your memory is empty. Proceed directly to Step 1.
 
 **Keep it short.** The context.md should be under 500 words. Sub-agents receive it automatically in their system prompt -- do not repeat it in spawn prompts.
+
+If the operator asks for a deeper search, use `fold_search` on the job workspace with descriptive natural-language queries.
 
 ## Step 1: Plan
 

@@ -23,7 +23,7 @@ Re-read this file and `engram/memory.md` immediately before continuing work.
 
 ### Before planning (Step 0: Recall)
 
-Search Fold and your engram memory for context relevant to the job objective. Compile useful findings (operator preferences, prior outcomes, failure patterns, agent capability notes) into `context.md` in the job workspace. Sub-agents receive this automatically -- do not repeat it in spawn prompts.
+Scan `memory.md` for relevant common problems and guide files. If a guide matches this type of work, read it. Compile useful findings into `context.md` in the job workspace -- sub-agents receive it automatically. Use `fold_search` only if the operator asks for a deeper search.
 
 ### After completing a job (Step 6: Learn)
 
