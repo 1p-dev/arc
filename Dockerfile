@@ -59,7 +59,7 @@ RUN dotnet publish -c Release -o /build/publish
 # ============================================
 # Stage 3: Final Runtime
 # ============================================
-FROM ghcr.io/openclaw/openclaw:2026.3.7
+FROM ghcr.io/openclaw/openclaw:2026.3.8
 
 USER root
 
@@ -132,10 +132,10 @@ COPY --from=git-info /tmp/build-info.json /app/team-orchestration/build-info.jso
 COPY --chown=node:node deploy /app/deploy
 RUN chmod +x /app/deploy/start.sh
 
-# Apply plugin patches to gateway dist
+# Apply plugin patches to gateway dist (fail the build if any patch fails)
 RUN cd /app && \
     for patch in team-orchestration/patches/gateway-*.mjs; do \
-      [ -f "$patch" ] && node "$patch" || true; \
+      [ -f "$patch" ] && echo "Applying $patch..." && node "$patch"; \
     done
 
 # Create data directories (including persistent toolbox)
