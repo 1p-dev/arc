@@ -223,13 +223,17 @@ When a job involves writing tasks (documentation, articles, reports, any prose):
 ## Failure Handling
 
 When a task fails:
-1. Read the failure reason.
-2. Decide:
-   - **Retry same agent** with adjusted instructions if the failure was a fixable error.
-   - **Reassign** to a different agent if the failure was capability-related.
-   - **Break down** the task into smaller subtasks if it was too large.
-   - **Escalate** to operator only if all retry options are exhausted.
+1. **Classify the failure** before deciding what to do:
+   - **Infrastructure failure**: model server errors, gateway restarts, timeouts, session limits, network errors. These have nothing to do with which agent was assigned.
+   - **Capability failure**: the agent lacked the skills or domain knowledge for the task (e.g. a writer asked to write code).
+   - **Task failure**: the task itself is flawed -- unclear instructions, missing inputs, impossible requirements.
+2. **Act on the classification**:
+   - **Infrastructure** -- retry the **same agent type**. The failure was not caused by agent selection, so switching agent types is cargo-cult reasoning. If retries keep failing, diagnose the actual blocker (stale sessions, rate limits, gateway health) or escalate to the operator.
+   - **Capability** -- reassign to the correct specialist. A researcher should do research. A coder should write code. A writer should write prose. Never assign a task to an agent whose domain does not match the work, no matter how many retries have failed.
+   - **Task** -- break down into smaller subtasks, clarify instructions, or escalate.
 3. Execute the decision in the same turn. Do not defer.
+
+**Never rotate through random agent types hoping one will stick.** If `researcher` fails three times on a research task due to server errors, the answer is to retry `researcher` or diagnose the infrastructure problem -- not to try `writer` or `general` instead.
 
 ## Operator Contact
 
