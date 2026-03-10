@@ -317,7 +317,7 @@ const SubagentContextCard = ({ data }: { data: ParsedSubagentContext }) => {
                 <AnimatedCollapse open={isExpanded && !!hasResult}>
                   <CopyablePre
                     text={child.result}
-                    className="px-3 py-2 border-t border-border bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto whitespace-pre-wrap"
+                    className="pl-8 pr-3 py-2 border-t border-border bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto whitespace-pre-wrap"
                   />
                 </AnimatedCollapse>
               </div>
@@ -1263,7 +1263,7 @@ const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => {
               <AnimatedCollapse open={isExpanded && !!hasResult}>
                 <CopyablePre
                   text={ev.result}
-                  className="px-3 py-2 border-t border-border bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto whitespace-pre-wrap"
+                  className="pl-8 pr-3 py-2 border-t border-border bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto whitespace-pre-wrap"
                 />
               </AnimatedCollapse>
             </div>
