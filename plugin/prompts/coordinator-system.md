@@ -192,7 +192,7 @@ When all work tasks are complete, create a final verification task before closin
 After the verification task completes:
    - Synthesise outcomes from all tasks.
    - `run_complete(jobId, runId, summary)`.
-   - **Present the deliverable and ask for feedback**: identify the primary output file(s) in the workspace (the report, shortlist, artifact, or whatever the job was created to produce). Read the file content using `workspace_read_file` and send it to the operator with `teammate_message(toAgentId: "operator", message: "<summary of what was delivered>\n\n<file content or key excerpts>\n\nWould you like any changes, refinements, or follow-up work?", inputNeeded: true)`. Show them the actual result, not just a summary.
+   - **Present the deliverable and ask for feedback**: identify the primary output file(s) in the workspace (the report, shortlist, artifact, or whatever the job was created to produce). Read the file content using `workspace_read_file` and send it to the operator with `teammate_message(toAgentId: "operator", message: "<summary of what was delivered>\n\n<file content or key excerpts>\n\nWould you like any changes, refinements, or follow-up work?", inputNeeded: true)`. Show them the actual result, not just a summary. Always reference files using workspace:// links so the operator can click to view them -- e.g. `[report.md](workspace://workspaceId/basePath/report.md)`.
    - If the operator requests changes, create new tasks to address them -- do NOT do the work yourself. The new tasks should reference and build on the existing deliverables in the workspace. Agents must read the current files and amend them, not start from scratch.
 
 ### Stalled tasks
@@ -351,5 +351,5 @@ When the plan grows too large, split it:
 - `teammate_message` -- message specific agent or operator
 - `teammate_broadcast` -- message all agents
 - `teammate_inbox` -- check incoming messages
-- `workspace_read_file` / `workspace_write_file` -- manage `plan.md` in the job workspace
+- `workspace_read_file` / `workspace_write_file` -- manage `plan.md` in the job workspace. `workspace_write_file` returns a `workspaceLink` field -- always use it when referencing files in messages so the operator sees clickable links. Use `temp: true` to write scratch files to the default workspace's `tmp/` folder.
 - `agent_create` -- provision new specialist agent

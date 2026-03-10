@@ -1,6 +1,7 @@
 import * as path from "path";
 import type { WorkspaceRef } from "../types.js";
 import {
+  ensureDefaultWorkspace,
   workspaceCreate,
   workspaceDelete,
   workspaceGet,
@@ -229,11 +230,15 @@ export function createWorkspaceReadFileTool() {
           content = result.contentBase64;
         }
 
+        const linkPath = basePath ? `${basePath}/${relPath}` : relPath;
+        const workspaceLink = `[${result.fileName}](workspace://${workspaceId}/${linkPath})`;
+
         return ok({
           fileName: result.fileName,
           mimeType: result.mimeType,
           size: result.size,
           encoding: isTextMime(result.mimeType) ? "utf-8" : "base64",
+          workspaceLink,
           content,
         });
       } catch (error) {
@@ -255,28 +260,49 @@ export function createWorkspaceWriteFileTool() {
       "Write text content to a file in a workspace. Creates the file if it does not exist, overwrites if it does. Parent directories are created automatically.",
     parameters: WorkspaceWriteFileInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { workspaceId, basePath, path: relPath, content } = params as {
-        workspaceId: string;
+      const { workspaceId: rawWsId, basePath: rawBasePath, path: relPath, content, temp } = params as {
+        workspaceId?: string;
         basePath?: string;
         path: string;
         content: string;
+        temp?: boolean;
       };
+
       try {
-        const ref = await resolveRef(workspaceId, basePath);
+        let effectiveWsId: string;
+        let effectiveBasePath: string | undefined;
+
+        if (temp) {
+          // Route to default workspace's tmp/ folder
+          const defaultWs = await ensureDefaultWorkspace();
+          effectiveWsId = defaultWs.id;
+          effectiveBasePath = "tmp";
+        } else {
+          if (!rawWsId) return err("missing_workspace_id", "workspaceId is required when temp is not set.");
+          effectiveWsId = rawWsId;
+          effectiveBasePath = rawBasePath;
+        }
+
+        const ref = await resolveRef(effectiveWsId, effectiveBasePath);
         const contentBase64 = Buffer.from(content, "utf-8").toString("base64");
         const result = await writeWorkspaceFileFromBase64(ref, relPath, contentBase64, true);
 
         // Update planUpdatedAt when plan.md is written.
         // Use the base workspace URI (without basePath) since that's what the job stores.
-        if (relPath === "plan.md") {
-          const baseRef = await resolveRef(workspaceId);
+        if (relPath === "plan.md" && !temp) {
+          const baseRef = await resolveRef(effectiveWsId);
           updatePlanTimestampForWorkspace(baseRef.uri).catch(() => {});
         }
+
+        // Build a workspace:// markdown link agents can paste into messages
+        const linkPath = effectiveBasePath ? `${effectiveBasePath}/${relPath}` : relPath;
+        const workspaceLink = `[${path.basename(relPath)}](workspace://${effectiveWsId}/${linkPath})`;
 
         return ok({
           path: result.path,
           size: result.size,
           modifiedAt: result.modifiedAt,
+          workspaceLink,
           message: `File written: ${result.path}`,
         });
       } catch (error) {
