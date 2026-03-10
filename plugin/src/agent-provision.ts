@@ -301,10 +301,20 @@ export async function ensureCoreAgents(
         continue;
       }
 
-      // Seed-once: workspace files are written on first creation only.
-      // Once seeded, the files belong to the agent/user -- the plugin does
-      // not overwrite them on restart. To update templates, patch via agent
-      // session or manual edit.
+      // Ensure workspace files exist (writeIfMissing -- won't overwrite).
+      // This fills in any files that were deleted or never created.
+      try {
+        await bootstrapAgentWorkspace({
+          workspace: existingWorkspace,
+          agentDir: agentDir(def.id),
+          name: def.name,
+          domain: def.domain,
+          description: def.description,
+          role: def.role,
+        });
+      } catch (err) {
+        log.warn(`agent-provision: failed to ensure workspace files for '${def.id}': ${err}`);
+      }
       continue;
     }
 

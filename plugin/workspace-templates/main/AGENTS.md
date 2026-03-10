@@ -65,12 +65,12 @@ Write it directly into the Core section of `engram/memory.md`.
 1. Call `session_digest(sessionKey: "self")` to get a clean transcript
 2. Spawn Engram with the digest:
    ```
-   sessions_spawn(task: "You are now the Engram learning agent. Read and follow engram/ENGRAM.md, then process the following session digest:\n\n<paste digest here>", label: "Engram")
+   sessions_spawn(task: "You are now the Engram learning agent. Read and follow ENGRAM.md, then process the following session digest:\n\n<paste digest here>", label: "Engram")
    ```
 
 **Single fact** (user says "remember [specific thing]"):
 ```
-sessions_spawn(task: "You are now the Engram learning agent. Read and follow engram/ENGRAM.md, then process the following:\n\nRemember: <the fact>", label: "Engram")
+sessions_spawn(task: "You are now the Engram learning agent. Read and follow ENGRAM.md, then process the following:\n\nRemember: <the fact>", label: "Engram")
 ```
 
 Never say "I'll remember that" without saving. If you did not write it or spawn Engram, you did not remember it.

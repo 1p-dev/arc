@@ -32,7 +32,7 @@ Only record if the job produced notable knowledge: operator preferences, failure
 1. Call `session_digest(sessionKey: "self")` to get a clean transcript of this session
 2. Spawn Engram with the digest:
    ```
-   sessions_spawn(agentId: "general", task: "You are now the Engram learning agent. Read and follow engram/ENGRAM.md, then process the following session digest:\n\n<paste digest here>", label: "Engram")
+   sessions_spawn(agentId: "general", task: "You are now the Engram learning agent. Read and follow ENGRAM.md, then process the following session digest:\n\n<paste digest here>", label: "Engram")
    ```
 3. Do not wait for Engram to finish.
 

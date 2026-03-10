@@ -65,7 +65,7 @@ function interpolate(template: string, vars: Record<string, string>): string {
 // ---------------------------------------------------------------------------
 
 const WORKSPACE_FILES = [
-  "AGENTS.md", "SOUL.md", "TOOLS.md", "IDENTITY.md", "USER.md", "HEARTBEAT.md",
+  "AGENTS.md", "SOUL.md", "TOOLS.md", "IDENTITY.md", "USER.md", "HEARTBEAT.md", "ENGRAM.md",
 ] as const;
 
 const DOMAIN_EMOJIS: Record<string, string> = {
@@ -111,25 +111,6 @@ async function buildMainAgentFiles(): Promise<Array<[string, string]>> {
     result.push([filename, content]);
   }
   return result;
-}
-
-// ---------------------------------------------------------------------------
-// Engram templates
-// ---------------------------------------------------------------------------
-
-/**
- * Load the ENGRAM.md agent prompt, preferring a role-specific version
- * (e.g. coordinator/ENGRAM.md) and falling back to shared/ENGRAM.md.
- */
-async function loadEngramPrompt(role?: string): Promise<string> {
-  if (role && role !== "worker") {
-    try {
-      return await loadWorkspaceTemplate(role, "ENGRAM.md");
-    } catch {
-      // Role-specific template not found -- fall through to shared
-    }
-  }
-  return loadWorkspaceTemplate("shared", "ENGRAM.md");
 }
 
 export function buildMemoryMd(_domain: string, role?: string): string {
@@ -284,12 +265,6 @@ export async function bootstrapAgentWorkspace(params: {
   );
   if (wroteMemory) filesWritten.push("engram/memory.md");
 
-  const wroteEngram = await writeIfMissing(
-    path.join(engramDir, "ENGRAM.md"),
-    await loadEngramPrompt(role),
-  );
-  if (wroteEngram) filesWritten.push("engram/ENGRAM.md");
-
   return { workspace, filesWritten };
 }
 
@@ -321,19 +296,13 @@ export async function seedMainAgentWorkspace(workspace: string): Promise<string[
   );
   if (wroteMemory) written.push("engram/memory.md");
 
-  const wroteEngram = await writeIfMissing(
-    path.join(engramDir, "ENGRAM.md"),
-    await loadEngramPrompt(),
-  );
-  if (wroteEngram) written.push("engram/ENGRAM.md");
-
   return written;
 }
 
 /** Bootstrap filenames that should not exist in a passthrough workspace. */
 const BOOTSTRAP_FILES = [
   "AGENTS.md", "SOUL.md", "TOOLS.md", "IDENTITY.md", "USER.md",
-  "HEARTBEAT.md", "BOOTSTRAP.md", "MEMORY.md",
+  "HEARTBEAT.md", "BOOTSTRAP.md", "MEMORY.md", "ENGRAM.md",
 ];
 
 /**
