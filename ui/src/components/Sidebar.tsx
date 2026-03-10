@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { NavLink, useLocation } from "react-router-dom";
-import { Activity, BarChart3, Bot, Bug, CheckSquare, ChevronLeft, HardDrive, LayoutDashboard, LogOut, Menu, Settings, Sparkles, X } from "lucide-react";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { Activity, BarChart3, Bot, Bug, CheckSquare, ChevronLeft, HardDrive, LogOut, Menu, MessageSquare, Settings, Sparkles, X } from "lucide-react";
 import { useDevMode } from "@/contexts/DevModeContext";
+import { useSession } from "@/contexts/SessionContext";
 
-type NavItem = { to: string; label: string; icon: typeof LayoutDashboard; devOnly?: boolean };
+type NavItem = { to: string; label: string; icon: typeof MessageSquare; devOnly?: boolean };
 
 const navItems: NavItem[] = [
-  { to: "/", label: "Start", icon: LayoutDashboard },
+  { to: "/", label: "Chat", icon: MessageSquare },
   { to: "/jobs", label: "Jobs", icon: CheckSquare },
   { to: "/workspaces", label: "Workspaces", icon: HardDrive },
   { to: "/agents", label: "Agents", icon: Bot },
@@ -20,7 +21,9 @@ export default function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
+  const navigate = useNavigate();
   const { devMode } = useDevMode();
+  const { resetChat } = useSession();
   const visibleNavItems = useMemo(
     () => navItems.filter((item) => !item.devOnly || devMode),
     [devMode],
@@ -58,6 +61,13 @@ export default function Sidebar() {
             <NavLink
               key={item.to}
               to={item.to}
+              onClick={(e) => {
+                if (item.to === "/") {
+                  e.preventDefault();
+                  resetChat();
+                  if (location.pathname !== "/") navigate("/");
+                }
+              }}
               className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
                 isActive ? "bg-sidebar-accent text-primary" : "text-sidebar-foreground hover:bg-sidebar-accent"
               }`}

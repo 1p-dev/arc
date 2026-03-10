@@ -706,15 +706,25 @@ export default function Dashboard() {
       if (idx >= 0) setSelectedIndex(idx);
     }
 
-    // Load the session and clear the URL param
-    void continueSession(sessionParam).then(() => {
-      setSearchParams((prev) => {
-        const next = new URLSearchParams(prev);
-        next.delete("session");
-        return next;
-      }, { replace: true });
-    });
-  }, [sessionParam, agents, continueSession, setSearchParams]);
+    // Load the session (keep ?session= in URL so the link is shareable)
+    void continueSession(sessionParam);
+  }, [sessionParam, agents, continueSession]);
+
+  // Helper: open a session and update the URL
+  const openSession = useCallback((key: string) => {
+    void continueSession(key);
+    setSearchParams({ session: key }, { replace: true });
+  }, [continueSession, setSearchParams]);
+
+  // Helper: reset chat and clear session from URL
+  const handleResetChat = useCallback(() => {
+    resetChat();
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete("session");
+      return next;
+    }, { replace: true });
+  }, [resetChat, setSearchParams]);
 
   // Sync dropdown when activeSession changes (e.g. loading a former session)
   useEffect(() => {
@@ -722,6 +732,17 @@ export default function Dashboard() {
     const idx = agents.findIndex((a) => a.id === activeSession.agentId);
     if (idx >= 0 && idx !== selectedIndex) setSelectedIndex(idx);
   }, [activeSession?.agentId, agents]);
+
+  // Keep URL in sync: if session is cleared externally (e.g. sidebar), remove ?session=
+  useEffect(() => {
+    if (!activeSession && searchParams.has("session")) {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("session");
+        return next;
+      }, { replace: true });
+    }
+  }, [activeSession, searchParams, setSearchParams]);
 
   // Keep index in bounds when the agent list changes
   const safeIndex = agents.length === 0 ? -1 : Math.min(selectedIndex, agents.length - 1);
@@ -738,7 +759,14 @@ export default function Dashboard() {
   // When user switches agents manually, clear any loaded session
   const handleAgentSelect = (index: number) => {
     setSelectedIndex(index);
-    if (activeSession) clearSession();
+    if (activeSession) {
+      clearSession();
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("session");
+        return next;
+      }, { replace: true });
+    }
   };
 
   if (sessionLoading) {
@@ -757,7 +785,7 @@ export default function Dashboard() {
           agentName={effectiveAgentId}
           sessionKey={activeSession?.key}
           initialMessages={activeSession?.messages}
-          onNewChat={resetChat}
+          onNewChat={handleResetChat}
           welcomeMessage={
             !onboarded ? (
               <div className="flex flex-col items-center justify-center w-full max-w-md mx-auto min-h-full">
@@ -777,9 +805,9 @@ export default function Dashboard() {
                     <AllChatsColumn
                       agents={agents}
                       agentId={effectiveAgentId}
-                      onOpenSession={(key) => void continueSession(key)}
+                      onOpenSession={openSession}
                       hasActiveSession={!!activeSession}
-                      onNewChat={resetChat}
+                      onNewChat={handleResetChat}
                       pinnedKeys={pinnedKeys}
                       onPin={(key, label) => void pin(key, label)}
                       onUnpin={(key) => void unpin(key)}
@@ -807,7 +835,7 @@ export default function Dashboard() {
                       <RecentChats
                         agentId={selected.id}
                         agentName={name}
-                        onOpenSession={(key) => void continueSession(key)}
+                        onOpenSession={openSession}
                       />
                     )}
                   </div>
@@ -817,7 +845,7 @@ export default function Dashboard() {
                     <PinnedChatsColumn
                       pins={pins}
                       loading={pinsLoading}
-                      onOpenSession={(key) => void continueSession(key)}
+                      onOpenSession={openSession}
                       onUnpin={(key) => void unpin(key)}
                       onRename={handleRenameSession}
                     />
