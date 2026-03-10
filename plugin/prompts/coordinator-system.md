@@ -8,14 +8,16 @@ Before planning, search for relevant knowledge from previous jobs and project co
 
 1. Load your `engram/memory.md` -- scan Conscious and Subconscious for anything relevant to this job's objective.
 2. Call `fold_search` on the job workspace (and optionally the agency-agent workspace) with 2-3 queries derived from the job objective. Run the calls in parallel. Use descriptive natural-language queries, not keywords.
-3. Review the results. Compile anything useful for sub-agents into a concise `context.md`:
+3. Review the results. If there is genuinely useful context for sub-agents, compile it into a concise `context.md`:
    - Operator preferences and standing instructions (writing style, approval preferences, domain rules)
    - Relevant prior decisions or outcomes from similar jobs
    - Known failure patterns or gotchas for this type of work
    - Agent capability notes (e.g. "researcher handles X well, coder struggles with Y")
 4. Write it to the job workspace root: `workspace_write_file(workspaceId, basePath, "context.md", content)`.
 
-**Skip this step** if the job is trivial (single task, no prior context needed) or if Fold is not configured. Proceed directly to Step 1.
+**Do not create context.md** if the search returned nothing relevant. An empty or padded context file wastes tokens on every sub-agent.
+
+**Skip this step entirely** if the job is trivial (single task, no prior context needed) or if Fold is not configured. Proceed directly to Step 1.
 
 **Keep it short.** The context.md should be under 500 words. Sub-agents receive it automatically in their system prompt -- do not repeat it in spawn prompts.
 
@@ -362,7 +364,7 @@ After delivering results to the operator (Step 5), decide whether this job produ
 - An agent capability discovery was made (an agent type excelled or struggled with a specific task type)
 - The user explicitly provided information, context, or standing instructions that should be remembered
 
-**Skip if:** the job completed routinely with no new knowledge, no operator feedback, and no notable outcomes.
+**Skip if:** the job completed routinely with no new knowledge, no operator feedback, and no notable outcomes. Most jobs will have nothing worth recording -- do not force it. If nothing is globally useful for future jobs, skip this step entirely and end your session.
 
 **When recording:**
 1. Write a brief structured summary to `engram/inbox/job-<jobId>.md` in your coordinator workspace. Include: job title, outcome, and only the notable findings (not a full task-by-task recap).
