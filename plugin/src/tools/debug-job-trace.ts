@@ -6,8 +6,11 @@ import {
   analyseTranscriptTokens,
   readSystemPrompt,
   parseAgentIdFromKey,
+  indexDeletedSessions,
+  findDeletedTranscriptByTime,
   type SessionMeta,
   type TokenBreakdown,
+  type DeletedSessionEntry,
 } from "./debug-utils.js";
 
 type SessionProbe = {
@@ -18,6 +21,7 @@ type SessionProbe = {
   model?: string;
   label?: string;
   found: boolean;
+  recoveredFromDeleted?: boolean;
   transcriptFile?: string;
   reportedTokens?: {
     input?: number;
@@ -66,6 +70,18 @@ export function createDebugJobTraceTool() {
       const activities = await listActivities(jobId);
       const store = await loadSessionStore();
 
+      // Build a map of sessionKey -> activity timestamp for time-based matching
+      // "session_linked" and "claimed" activities record when sessions were created
+      const sessionTimestamps = new Map<string, number>();
+      for (const a of activities as any[]) {
+        if ((a.kind === "session_linked" || a.kind === "claimed") && a.sessionKey) {
+          const ts = new Date(a.timestamp).getTime();
+          if (!sessionTimestamps.has(a.sessionKey) || ts < sessionTimestamps.get(a.sessionKey)!) {
+            sessionTimestamps.set(a.sessionKey, ts);
+          }
+        }
+      }
+
       // Collect all session keys associated with this job
       const sessionSources: Array<{ key: string; source: string }> = [];
 
@@ -103,6 +119,19 @@ export function createDebugJobTraceTool() {
         return true;
       });
 
+      // Pre-build deleted file indexes for agent dirs we'll need
+      const deletedIndexCache = new Map<string, DeletedSessionEntry[]>();
+      const agentDirsNeeded = new Set<string>();
+      for (const { key } of uniqueSources) {
+        if (!store[key]) {
+          const agentDir = parseAgentIdFromKey(key);
+          if (agentDir) agentDirsNeeded.add(agentDir);
+        }
+      }
+      for (const agentDir of agentDirsNeeded) {
+        deletedIndexCache.set(agentDir, await indexDeletedSessions(agentDir));
+      }
+
       // Probe each session
       const probes: SessionProbe[] = [];
       let totalReportedTokens = 0;
@@ -114,10 +143,14 @@ export function createDebugJobTraceTool() {
           sessionKey: key,
           source,
           agentId: parseAgentIdFromKey(key),
-          found: !!meta,
+          found: false,
         };
 
+        let filePath: string | null = null;
+
         if (meta) {
+          // Session is still in the store (active/recent)
+          probe.found = true;
           probe.sessionId = meta.sessionId;
           probe.model = meta.model;
           probe.label = meta.label ?? meta.displayName;
@@ -133,26 +166,39 @@ export function createDebugJobTraceTool() {
           };
           if (meta.totalTokens) totalReportedTokens += meta.totalTokens;
 
-          if (includeTokenAnalysis || includeSystemPrompts) {
-            const filePath = await resolveSessionFile(meta, key);
-            if (filePath) {
-              probe.transcriptFile = filePath;
+          filePath = await resolveSessionFile(meta, key);
+        } else {
+          // Session deleted from store -- try to recover from deleted files
+          const agentDir = parseAgentIdFromKey(key);
+          const activityTs = sessionTimestamps.get(key);
 
-              if (includeTokenAnalysis) {
-                probe.estimatedTokens = await analyseTranscriptTokens(filePath);
-                totalEstimatedTokens += probe.estimatedTokens.totalEstimated;
-              }
+          if (agentDir && activityTs) {
+            const deletedIdx = deletedIndexCache.get(agentDir);
+            const match = await findDeletedTranscriptByTime(agentDir, activityTs, 30_000, deletedIdx);
+            if (match) {
+              probe.found = true;
+              probe.recoveredFromDeleted = true;
+              probe.sessionId = match.sessionId;
+              filePath = match.filePath;
+            }
+          }
+        }
 
-              if (includeSystemPrompts) {
-                const sysPrompt = await readSystemPrompt(filePath);
-                if (sysPrompt) {
-                  // Show first 500 chars as preview
-                  probe.systemPromptPreview =
-                    sysPrompt.length > 500
-                      ? sysPrompt.slice(0, 500) + `... [${sysPrompt.length} chars total]`
-                      : sysPrompt;
-                }
-              }
+        if (filePath) {
+          probe.transcriptFile = filePath;
+
+          if (includeTokenAnalysis) {
+            probe.estimatedTokens = await analyseTranscriptTokens(filePath);
+            totalEstimatedTokens += probe.estimatedTokens.totalEstimated;
+          }
+
+          if (includeSystemPrompts) {
+            const sysPrompt = await readSystemPrompt(filePath);
+            if (sysPrompt) {
+              probe.systemPromptPreview =
+                sysPrompt.length > 500
+                  ? sysPrompt.slice(0, 500) + `... [${sysPrompt.length} chars total]`
+                  : sysPrompt;
             }
           }
         }
@@ -190,6 +236,7 @@ export function createDebugJobTraceTool() {
         summary: {
           totalSessions: probes.length,
           sessionsFound: probes.filter((p) => p.found).length,
+          sessionsRecoveredFromDeleted: probes.filter((p) => p.recoveredFromDeleted).length,
           sessionsMissing: probes.filter((p) => !p.found).length,
           totalReportedTokens,
           ...(includeTokenAnalysis ? { totalEstimatedTokens } : {}),

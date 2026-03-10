@@ -6,25 +6,32 @@ import {
   readSystemPrompt,
   analyseTranscriptTokens,
   estimateTokens,
+  parseAgentIdFromKey,
+  findDeletedTranscriptById,
 } from "./debug-utils.js";
+import * as fs from "fs/promises";
 
 export function createDebugSessionReadTool() {
   return {
     name: "debug_session_read",
     label: "Read Session",
     description:
-      "Read messages from an OpenClaw session transcript. Returns the full message content including system prompts, user messages, assistant responses, tool calls, and tool results. Use offset/limit for pagination on large sessions. Set fullSystemPrompt=true to get the complete system prompt separately.",
+      "Read messages from an OpenClaw session transcript. Returns the full message content including system prompts, user messages, assistant responses, tool calls, and tool results. Use offset/limit for pagination on large sessions. Set fullSystemPrompt=true to get the complete system prompt separately. Accepts either a sessionKey (looked up in stores) or a direct transcriptFile path (for deleted/archived sessions from debug_job_trace output).",
     parameters: DebugSessionReadInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const {
         sessionKey,
+        sessionId: paramSessionId,
+        transcriptFile: paramTranscriptFile,
         offset,
         limit,
         roles,
         fullSystemPrompt,
         tokenAnalysis,
       } = params as {
-        sessionKey: string;
+        sessionKey?: string;
+        sessionId?: string;
+        transcriptFile?: string;
         offset?: number;
         limit?: number;
         roles?: string[];
@@ -32,33 +39,65 @@ export function createDebugSessionReadTool() {
         tokenAnalysis?: boolean;
       };
 
-      const store = await loadSessionStore();
-      const meta = store[sessionKey];
-      if (!meta) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({
-                error: "session_not_found",
-                message: `No session metadata found for key: ${sessionKey}`,
-                hint: "Use debug_session_list to find valid session keys.",
-              }),
-            },
-          ],
-        };
+      let filePath: string | null = null;
+      let meta: Record<string, unknown> | null = null;
+      let resolvedSessionId = paramSessionId;
+
+      // Strategy 1: direct transcript file path (from job trace output)
+      if (paramTranscriptFile) {
+        try {
+          await fs.access(paramTranscriptFile);
+          filePath = paramTranscriptFile;
+        } catch {
+          return {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error: "file_not_found",
+                  message: `Transcript file not found: ${paramTranscriptFile}`,
+                }),
+              },
+            ],
+          };
+        }
       }
 
-      const filePath = await resolveSessionFile(meta, sessionKey);
+      // Strategy 2: look up by sessionKey in the store
+      if (!filePath && sessionKey) {
+        const store = await loadSessionStore();
+        const storeMeta = store[sessionKey];
+
+        if (storeMeta) {
+          meta = storeMeta as any;
+          resolvedSessionId = storeMeta.sessionId;
+          filePath = await resolveSessionFile(storeMeta, sessionKey);
+        } else {
+          // Session not in store -- try deleted files
+          const agentDir = parseAgentIdFromKey(sessionKey);
+          if (agentDir && paramSessionId) {
+            filePath = await findDeletedTranscriptById(agentDir, paramSessionId);
+          }
+        }
+      }
+
+      // Strategy 3: look up by sessionId directly in deleted files
+      if (!filePath && resolvedSessionId && sessionKey) {
+        const agentDir = parseAgentIdFromKey(sessionKey);
+        if (agentDir) {
+          filePath = await findDeletedTranscriptById(agentDir, resolvedSessionId);
+        }
+      }
+
       if (!filePath) {
         return {
           content: [
             {
               type: "text",
               text: JSON.stringify({
-                error: "transcript_not_found",
-                message: `Could not locate transcript file for session ${sessionKey} (id: ${meta.sessionId}).`,
-                sessionFile: meta.sessionFile ?? null,
+                error: "session_not_found",
+                message: `Could not locate transcript. Provide sessionKey (for active sessions), or transcriptFile path (from debug_job_trace output), or sessionKey + sessionId (for deleted sessions).`,
+                hint: "Use debug_session_list for active sessions, or debug_job_trace to get transcript paths for completed job sessions.",
               }),
             },
           ],
@@ -72,16 +111,19 @@ export function createDebugSessionReadTool() {
       });
 
       const result: Record<string, unknown> = {
-        sessionKey,
-        sessionId: meta.sessionId,
-        model: meta.model,
-        provider: meta.modelProvider,
+        sessionKey: sessionKey ?? "(direct file)",
+        sessionId: resolvedSessionId,
         transcriptFile: filePath,
         transcriptBytes: fileBytes,
         totalMessages: total,
         showing: entries.length,
         offset: offset ?? 0,
       };
+
+      if (meta) {
+        result.model = (meta as any).model;
+        result.provider = (meta as any).modelProvider;
+      }
 
       // Extract messages in a readable format
       result.messages = entries.map((entry, idx) => {
@@ -93,7 +135,6 @@ export function createDebugSessionReadTool() {
           role: msg.role,
         };
 
-        // Content: show full text
         if (typeof msg.content === "string") {
           out.content = msg.content;
           out.contentLength = msg.content.length;
@@ -103,7 +144,6 @@ export function createDebugSessionReadTool() {
           out.estimatedTokens = estimateTokens(msg.content);
         }
 
-        // Tool calls on assistant messages
         if (msg.toolCalls && Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0) {
           out.toolCalls = msg.toolCalls.map((tc: any) => ({
             id: tc.id,
@@ -113,7 +153,6 @@ export function createDebugSessionReadTool() {
           out.toolCallCount = msg.toolCalls.length;
         }
 
-        // Tool result metadata
         if (msg.role === "tool") {
           out.toolCallId = msg.toolCallId;
           out.toolName = msg.name;
@@ -124,7 +163,6 @@ export function createDebugSessionReadTool() {
         return out;
       });
 
-      // Full system prompt extraction
       if (fullSystemPrompt) {
         const sysPrompt = await readSystemPrompt(filePath);
         result.systemPrompt = sysPrompt;
@@ -134,23 +172,25 @@ export function createDebugSessionReadTool() {
         }
       }
 
-      // Token analysis
       if (tokenAnalysis) {
         result.tokenBreakdown = await analyseTranscriptTokens(filePath);
       }
 
-      // Session metadata
-      result.meta = {
-        label: meta.label,
-        displayName: meta.displayName,
-        inputTokens: meta.inputTokens,
-        outputTokens: meta.outputTokens,
-        totalTokens: meta.totalTokens,
-        contextTokens: meta.contextTokens,
-        spawnedBy: meta.spawnedBy,
-        spawnDepth: meta.spawnDepth,
-        updatedAt: new Date(meta.updatedAt).toISOString(),
-      };
+      if (meta) {
+        result.meta = {
+          label: (meta as any).label,
+          displayName: (meta as any).displayName,
+          inputTokens: (meta as any).inputTokens,
+          outputTokens: (meta as any).outputTokens,
+          totalTokens: (meta as any).totalTokens,
+          contextTokens: (meta as any).contextTokens,
+          spawnedBy: (meta as any).spawnedBy,
+          spawnDepth: (meta as any).spawnDepth,
+          updatedAt: (meta as any).updatedAt
+            ? new Date((meta as any).updatedAt).toISOString()
+            : undefined,
+        };
+      }
 
       return {
         content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
