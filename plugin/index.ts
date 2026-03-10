@@ -62,6 +62,7 @@ import { createAvatarSetTool } from "./src/tools/avatar-set.js";
 import { createDebugSessionListTool } from "./src/tools/debug-session-list.js";
 import { createDebugSessionReadTool } from "./src/tools/debug-session-read.js";
 import { createDebugJobTraceTool } from "./src/tools/debug-job-trace.js";
+import { setStateDir } from "./src/tools/debug-utils.js";
 import { startAuthHealthCheck } from "./src/auth-health.js";
 import { createJobWorkspaceRepairTool } from "./src/tools/job-workspace-repair.js";
 import { workspaceOAuthStart } from "./src/tools/workspace-oauth-start.js";
@@ -990,6 +991,7 @@ const teamOrchestration = {
 
     // --- Onboard auth ---
     const stateDir = api.runtime.state.resolveStateDir();
+    setStateDir(stateDir);
     api.registerGatewayMethod("onboard.auth.token", async ({ params, respond }: any) => {
       try {
         const result = await handleOnboardAuthToken({

@@ -135,7 +135,7 @@ export function createDebugJobTraceTool() {
       // Probe each session
       const probes: SessionProbe[] = [];
       let totalReportedTokens = 0;
-      let totalEstimatedTokens = 0;
+      let totalCost = 0;
 
       for (const { key, source } of uniqueSources) {
         const meta: SessionMeta | undefined = store[key];
@@ -189,7 +189,8 @@ export function createDebugJobTraceTool() {
 
           if (includeTokenAnalysis) {
             probe.estimatedTokens = await analyseTranscriptTokens(filePath);
-            totalEstimatedTokens += probe.estimatedTokens.totalEstimated;
+            totalReportedTokens += probe.estimatedTokens.totalTokens;
+            totalCost += probe.estimatedTokens.totalCost;
           }
 
           if (includeSystemPrompts) {
@@ -239,7 +240,7 @@ export function createDebugJobTraceTool() {
           sessionsRecoveredFromDeleted: probes.filter((p) => p.recoveredFromDeleted).length,
           sessionsMissing: probes.filter((p) => !p.found).length,
           totalReportedTokens,
-          ...(includeTokenAnalysis ? { totalEstimatedTokens } : {}),
+          ...(includeTokenAnalysis ? { totalCost } : {}),
           runCount: runs.length,
           taskCount: tasks.length,
           tasksByStatus: tasks.reduce(
