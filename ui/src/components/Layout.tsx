@@ -2,7 +2,7 @@ import { Search, ArrowLeft, SlidersHorizontal } from "lucide-react";
 import { useMemo, useState, useEffect, useRef } from "react";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAgentList, useSkillList } from "@/monitors/hooks";
-import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, type SearchIndexerStatus } from "@/gateway/jobsApi";
+import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, type SearchIndexerStatus, type ProviderUsageSummary } from "@/gateway/jobsApi";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useSession } from "@/contexts/SessionContext";
@@ -126,15 +126,14 @@ function HeaderUsageIndicator() {
           className="absolute top-full right-0 mt-2 w-80 bg-card border border-border rounded-xl shadow-lg z-50 overflow-hidden"
           style={{ maxHeight: "min(480px, 65vh)" }}
         >
-          <HeaderUsagePanel />
+          <HeaderUsagePanel data={data} loading={loading} />
         </div>
       )}
     </div>
   );
 }
 
-function HeaderUsagePanel() {
-  const { data, loading } = useProviderUsage();
+function HeaderUsagePanel({ data, loading }: { data: ProviderUsageSummary | null; loading: boolean }) {
 
   if (loading && !data) {
     return (

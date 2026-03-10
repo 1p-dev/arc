@@ -1702,6 +1702,9 @@ export type ProviderUsageSummary = {
 // Module-level cache so usage data survives unmount/remount cycles (popover open/close).
 const USAGE_CACHE_TTL_MS = 30_000;
 let usageCache: { data: ProviderUsageSummary; fetchedAt: number } | null = null;
+// In-flight deduplication: when a fetch is already in progress, all callers
+// share the same promise instead of firing duplicate gateway requests.
+let usageInflight: Promise<ProviderUsageSummary | null> | null = null;
 
 export function useProviderUsage(): {
   data: ProviderUsageSummary | null;
@@ -1735,16 +1738,32 @@ export function useProviderUsage(): {
       setLoading(true);
       setError(null);
 
-      gw.request("usage.status").then(
-        (res) => {
+      // If a request is already in-flight, piggyback on it instead of
+      // firing another one (prevents duplicate upstream API calls).
+      if (!usageInflight) {
+        usageInflight = gw.request("usage.status").then(
+          (res) => {
+            usageInflight = null;
+            if (!res.ok || !res.payload) return null;
+            const payload = res.payload as ProviderUsageSummary;
+            usageCache = { data: payload, fetchedAt: Date.now() };
+            return payload;
+          },
+          (err) => {
+            usageInflight = null;
+            throw err;
+          },
+        );
+      }
+
+      usageInflight.then(
+        (payload) => {
           if (id !== fetchRef.current) return;
-          if (!res.ok || !res.payload) {
-            setError((res.error as any)?.message ?? "usage.status failed");
+          if (!payload) {
+            setError("usage.status failed");
             setLoading(false);
             return;
           }
-          const payload = res.payload as ProviderUsageSummary;
-          usageCache = { data: payload, fetchedAt: Date.now() };
           setData(payload);
           setLoading(false);
         },
