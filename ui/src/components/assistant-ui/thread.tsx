@@ -91,6 +91,15 @@ const UNTRUSTED_END = "<<<END_UNTRUSTED_CHILD_RESULT>>>";
 const SUBAGENT_META_KEYS = new Set(["Job ID", "Run ID", "Strategy"]);
 
 /**
+ * Insert line breaks after sentence-ending punctuation when followed by a
+ * space and an uppercase letter. remarkBreaks converts \n to <br>, so this
+ * turns a wall-of-text paragraph into visually separated sentences.
+ */
+function breakSentences(text: string): string {
+  return text.replace(/([.!?])\s+(?=[A-Z])/g, "$1\n\n");
+}
+
+/**
  * Try to parse a text block as a subagent-context message.
  * Handles two variants:
  *   1. Wake message: "[Subagent Context] Your prior run ended..." + child results
@@ -332,7 +341,7 @@ const SubagentContextCard = ({ data }: { data: ParsedSubagentContext }) => {
           </button>
           <AnimatedCollapse open={instructionsOpen}>
             <div className="mt-1.5 pl-4 text-sm leading-relaxed text-foreground/90 [&_p]:my-1">
-              <MarkdownText text={data.remainder} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />
+              <MarkdownText text={breakSentences(data.remainder)} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />
             </div>
           </AnimatedCollapse>
         </div>

@@ -98,6 +98,15 @@ export default function Jobs() {
       .finally(() => setPlanLoading(false));
   }, [activeTab, api, job?.id, job?.planUpdatedAt]);
 
+  // Reset coordinator state when switching jobs so stale messages don't linger
+  useEffect(() => {
+    setSelectedCoordinatorSourceKey(null);
+    setResolvedCoordinatorSessionKey(null);
+    setCoordinatorMessages([]);
+    setCoordinatorSessionUsability({});
+    setCoordinatorRuntimeNonce((n) => n + 1);
+  }, [routeJobId]);
+
   // Redirect to selector if no jobId in route
   useEffect(() => {
     if (!routeJobId) navigate("/jobs", { replace: true });
