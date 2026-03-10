@@ -213,6 +213,7 @@ export async function ensureDebuggerAgent(
     workspace,
     agentDir: agDir,
     skills: ["job-debugger", "skill-catalogue-worker"],
+    tools: { profile: "coding" },
     subagents: { allowAgents: ["*"] },
     identity: {
       name: "Debugger",
@@ -324,9 +325,12 @@ export async function ensureCoreAgents(
         avatar: AVATAR_FILENAME,
       },
     };
-    // Passthrough agents get no tools -- pure LLM relay.
+    // Tool profiles: passthrough gets no tools; all others get "coding" profile
+    // to reduce system prompt size (~15 core tools instead of 60+).
     if (def.role === "passthrough") {
       entry.tools = { deny: ["*"] };
+    } else {
+      entry.tools = { profile: "coding" };
     }
     config.agents.list.push(entry);
     configChanged = true;

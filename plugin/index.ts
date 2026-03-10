@@ -1133,31 +1133,55 @@ const teamOrchestration = {
       const { getAllAgentProfiles } = await import("./src/agent-registry.js");
       const profiles = getAllAgentProfiles();
 
-      // Read provision skills from openclaw.json agent entries
+      // Read provision skills and tools config from openclaw.json
       let provisionMap = new Map<string, string[]>();
+      let toolsConfigMap = new Map<string, { profile?: string; allow?: string[]; alsoAllow?: string[]; deny?: string[] }>();
+      let globalToolsConfig: { profile?: string; allow?: string[]; alsoAllow?: string[]; deny?: string[] } = {};
       try {
         const configPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
         const raw = await fs.readFile(configPath, "utf-8");
         const config = JSON.parse(raw);
+
+        // Global tools config
+        if (config?.tools) {
+          const gt = config.tools;
+          globalToolsConfig = {
+            profile: gt.profile,
+            allow: gt.allow,
+            alsoAllow: gt.alsoAllow,
+            deny: gt.deny,
+          };
+        }
+
         const agents = config?.agents?.list;
         if (Array.isArray(agents)) {
           for (const a of agents) {
-            if (a.id && Array.isArray(a.skills)) {
+            if (!a.id) continue;
+            if (Array.isArray(a.skills)) {
               provisionMap.set(a.id, a.skills);
+            }
+            if (a.tools) {
+              toolsConfigMap.set(a.id, {
+                profile: a.tools.profile,
+                allow: a.tools.allow,
+                alsoAllow: a.tools.alsoAllow,
+                deny: a.tools.deny,
+              });
             }
           }
         }
       } catch {
-        // Config unavailable -- continue without provision skills
+        // Config unavailable -- continue without enrichment
       }
 
-      // Merge provision skills into profiles
+      // Merge provision skills and tools config into profiles
       const enriched = profiles.map((p) => ({
         ...p,
         provisionSkills: provisionMap.get(p.agentId) ?? [],
+        toolsConfig: toolsConfigMap.get(p.agentId) ?? null,
       }));
 
-      respond(true, { profiles: enriched });
+      respond(true, { profiles: enriched, globalToolsConfig });
     });
 
     api.registerGatewayMethod("agent.profile.update", async ({ params, respond }: any) => {

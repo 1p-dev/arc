@@ -9,7 +9,7 @@ import remarkGfm from "remark-gfm";
 import { FullscreenMdEditor } from "@/components/FullscreenMdEditor";
 import { AvatarUpload } from "@/components/AvatarUpload";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
-import { useAgentList, useAgentFiles, saveAgentFile, useModelList, useConnectedModels, updateAgent, useAgentSessions, useSkillList } from "@/monitors/hooks";
+import { useAgentsMonitor, useAgentFiles, saveAgentFile, useModelList, useConnectedModels, updateAgent, useAgentSessions, useSkillList } from "@/monitors/hooks";
 import type { SkillEntry } from "@/monitors/skills";
 import { agentsMonitor } from "@/monitors/instances";
 import { writeLocalModel } from "@/monitors/agents";
@@ -76,7 +76,8 @@ export default function AgentDetail() {
   const { name: agentId } = useParams<{ name: string }>();
   const navigate = useNavigate();
   const gw = useContext(GatewayContext);
-  const agents = useAgentList();
+  const { data: agentsState } = useAgentsMonitor();
+  const agents = agentsState?.agents ?? [];
   const agentIndex = agents.findIndex((a) => a.id === agentId);
   const agent = agentIndex >= 0 ? agents[agentIndex] : null;
   const { files, loading, error, refetch } = useAgentFiles(agentId);
@@ -441,7 +442,7 @@ export default function AgentDetail() {
       )}
 
       {topTab === "Prompt" && (
-        <PromptInspector files={files} loading={loading} profile={agent?.profile} isDefault={agent?.isDefault ?? false} />
+        <PromptInspector files={files} loading={loading} profile={agent?.profile} isDefault={agent?.isDefault ?? false} globalToolsConfig={agentsState?.globalToolsConfig} />
       )}
 
       {modelPickerOpen && (

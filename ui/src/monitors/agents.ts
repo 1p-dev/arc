@@ -25,6 +25,13 @@ export interface AgentProfile {
   preloadSkills?: string[];
   /** Skills listed in openclaw.json (appear in <available_skills> in the system prompt). */
   provisionSkills?: string[];
+  /** Per-agent tools config from openclaw.json. */
+  toolsConfig?: {
+    profile?: string;
+    allow?: string[];
+    alsoAllow?: string[];
+    deny?: string[];
+  } | null;
 }
 
 export interface AgentEntry {
@@ -45,10 +52,18 @@ export interface AgentEntry {
   };
 }
 
+export interface ToolsConfig {
+  profile?: string;
+  allow?: string[];
+  alsoAllow?: string[];
+  deny?: string[];
+}
+
 export interface AgentsState {
   defaultId: string;
   mainKey: string;
   agents: AgentEntry[];
+  globalToolsConfig?: ToolsConfig;
 }
 
 // ---------------------------------------------------------------------------
@@ -116,11 +131,14 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
 
     // Fetch capability profiles (non-blocking -- missing profiles are fine)
     let profileMap = new Map<string, AgentProfile>();
+    let globalToolsConfig: ToolsConfig | undefined;
     try {
       const profileRes = await gw.request("agents.profiles", {});
       if (profileRes.ok && profileRes.payload) {
-        const profiles = (profileRes.payload as { profiles: AgentProfile[] }).profiles ?? [];
-        profileMap = new Map(profiles.map((p) => [p.agentId, p]));
+        const p = profileRes.payload as { profiles: AgentProfile[]; globalToolsConfig?: ToolsConfig };
+        const profiles = p.profiles ?? [];
+        profileMap = new Map(profiles.map((pr) => [pr.agentId, pr]));
+        globalToolsConfig = p.globalToolsConfig;
       }
     } catch {
       // Plugin may not be deployed yet -- continue without profiles.
@@ -155,6 +173,7 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
       defaultId: payload.defaultId,
       mainKey: payload.mainKey,
       agents,
+      globalToolsConfig,
     };
   }
 
@@ -194,6 +213,7 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
       defaultId: current?.defaultId ?? agents.find((a) => a.isDefault)?.id ?? "",
       mainKey: current?.mainKey ?? "",
       agents,
+      globalToolsConfig: current?.globalToolsConfig,
     };
   }
 }
