@@ -177,42 +177,42 @@ function CreateWorkspaceDialog({ open, onOpenChange, onCreated, existingNames }:
 // Fold overview card
 // ---------------------------------------------------------------------------
 
+function FoldOverviewSkeleton() {
+  return (
+    <div className="rounded-lg border border-border bg-card p-4 flex items-center gap-3">
+      <Skeleton className="w-10 h-10 rounded-lg shrink-0" />
+      <div className="flex-1 min-w-0 space-y-2">
+        <div className="flex items-center gap-2">
+          <Skeleton className="h-4 w-10" />
+          <Skeleton className="h-3.5 w-24" />
+        </div>
+        <div className="flex items-center gap-3">
+          <Skeleton className="h-3.5 w-20" />
+          <Skeleton className="h-3.5 w-16" />
+          <Skeleton className="h-3.5 w-16" />
+        </div>
+      </div>
+      <Skeleton className="h-8 w-20 rounded-md shrink-0" />
+    </div>
+  );
+}
+
 function FoldOverviewCard({
   workspaces,
+  foldStatus,
+  foldProjects,
   onAttachAll,
 }: {
   workspaces: NamedWorkspace[];
+  foldStatus: FoldStatus | null;
+  foldProjects: FoldProject[];
   onAttachAll: () => void;
 }) {
-  const api = useJobsApi();
-  const [status, setStatus] = useState<FoldStatus | null>(null);
-  const [projects, setProjects] = useState<FoldProject[]>([]);
-  const [loading, setLoading] = useState(true);
   const [attaching, setAttaching] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const s = await api.getFoldStatus();
-        if (cancelled) return;
-        setStatus(s);
-        if (s.configured) {
-          const p = await api.getFoldProjects();
-          if (!cancelled) setProjects(p.projects);
-        }
-      } catch {
-        // Fold not available
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [api]);
+  if (!foldStatus?.configured) return null;
 
-  if (loading || !status?.configured) return null;
-
-  const totalMemories = projects.reduce((sum, p) => sum + (p.memory_count ?? 0), 0);
+  const totalMemories = foldProjects.reduce((sum, p) => sum + (p.memory_count ?? 0), 0);
   const attached = workspaces.filter((ws) => ws.foldProjectId).length;
   const unattached = workspaces.filter((ws) => !ws.foldProjectId).length;
 
@@ -265,6 +265,9 @@ export default function WorkspaceSelector() {
   const [workspaces, setWorkspaces] = useState<NamedWorkspace[]>([]);
   const [details, setDetails] = useState<Map<string, NamedWorkspaceDetail>>(new Map());
   const [remotes, setRemotes] = useState<WorkspaceRemote[]>([]);
+  const [foldStatus, setFoldStatus] = useState<FoldStatus | null>(null);
+  const [foldProjects, setFoldProjects] = useState<FoldProject[]>([]);
+  const [foldLoading, setFoldLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
@@ -281,6 +284,22 @@ export default function WorkspaceSelector() {
   }, [search]);
 
   // ── Data loading ──
+
+  const loadFold = useCallback(async () => {
+    setFoldLoading(true);
+    try {
+      const s = await api.getFoldStatus();
+      setFoldStatus(s);
+      if (s.configured) {
+        const p = await api.getFoldProjects();
+        setFoldProjects(p.projects);
+      }
+    } catch {
+      // Fold not available
+    } finally {
+      setFoldLoading(false);
+    }
+  }, [api]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -310,7 +329,8 @@ export default function WorkspaceSelector() {
 
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadFold();
+  }, [load, loadFold]);
 
   useOrchestrationEvents(
     useCallback((event: OrchestrationEvent) => {
@@ -397,8 +417,9 @@ export default function WorkspaceSelector() {
     if (attached > 0) {
       toast.success(`Attached Fold to ${attached} workspace${attached !== 1 ? "s" : ""}.`);
       void load();
+      void loadFold();
     }
-  }, [api, workspaces, load]);
+  }, [api, workspaces, load, loadFold]);
 
   const handleAttachOne = useCallback(async (wsId: string) => {
     try {
@@ -541,8 +562,9 @@ export default function WorkspaceSelector() {
         )}
 
         {/* Fold overview */}
-        {!loading && workspaces.length > 0 && (
-          <FoldOverviewCard workspaces={workspaces} onAttachAll={() => void handleAttachAll()} />
+        {foldLoading && <FoldOverviewSkeleton />}
+        {!foldLoading && workspaces.length > 0 && (
+          <FoldOverviewCard workspaces={workspaces} foldStatus={foldStatus} foldProjects={foldProjects} onAttachAll={() => void handleAttachAll()} />
         )}
 
         {/* Workspace cards */}

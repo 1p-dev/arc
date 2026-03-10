@@ -691,13 +691,6 @@ export default function Workspaces() {
               </div>
             ))}
           </div>
-          {/* Fold panel skeleton */}
-          <div className="flex items-center gap-2 px-3 py-2 border-b border-border">
-            <Skeleton className="h-3 w-3 rounded-sm" />
-            <Skeleton className="h-3.5 w-3.5 rounded" />
-            <Skeleton className="h-3 w-8" />
-            <Skeleton className="h-3 w-20" />
-          </div>
           {/* File explorer skeleton */}
           <div className="p-4 space-y-2">
             {Array.from({ length: 6 }).map((_, i) => (
@@ -760,28 +753,7 @@ export default function Workspaces() {
             </div>
 
             {/* Active workspace content */}
-            {activeWorkspace && !activeDetail && (
-              <div className="overflow-hidden">
-                {/* Fold panel skeleton */}
-                <div className="flex items-center gap-2 px-3 py-2 border-b border-border">
-                  <Skeleton className="h-3 w-3 rounded-sm" />
-                  <Skeleton className="h-3.5 w-3.5 rounded" />
-                  <Skeleton className="h-3 w-8" />
-                  <Skeleton className="h-3 w-20" />
-                </div>
-                {/* File explorer skeleton */}
-                <div className="p-4 space-y-2">
-                  {Array.from({ length: 6 }).map((_, i) => (
-                    <div key={i} className="flex items-center gap-3 px-2 py-2">
-                      <Skeleton className="h-4 w-4 rounded" />
-                      <Skeleton className="h-3.5 flex-1 max-w-[200px]" />
-                      <Skeleton className="h-3 w-16 ml-auto" />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-            {activeWorkspace && activeDetail && (
+            {activeWorkspace && (
               <div className="p-4">
                 <ActiveWorkspacePanel
                   key={activeWorkspace.id}
