@@ -110,12 +110,16 @@ function parseSubagentContext(text: string): ParsedSubagentContext | undefined {
 
   const lines = text.split("\n");
 
-  // Extract task label -- two formats: "Task: X" (wake) or "[Subagent Task]: X" (spawn)
+  // Extract task label -- three formats:
+  //   "Task: X" (wake), "[Subagent Task]: X" (spawn),
+  //   "resuming coordination of job: \"X\"" (coordinator resume)
   let taskLabel = "";
   for (const line of lines) {
     const spawnMatch = line.match(/^\[Subagent Task\]:\s*(.+)/);
     if (spawnMatch) { taskLabel = spawnMatch[1].trim(); continue; }
     if (line.startsWith("Task: ")) { taskLabel = line.slice(6).trim(); break; }
+    const resumeMatch = line.match(/resuming coordination of job:\s*"(.+?)"/);
+    if (resumeMatch) { taskLabel = `Resume: ${resumeMatch[1]}`; break; }
   }
 
   // Extract child completion results (wake messages only)
@@ -1064,14 +1068,18 @@ const Thread = ({
   );
 };
 
-/** Hook to create an object URL from a File, cleaned up on unmount. */
+/** Hook to read a File as a data URL for preview (CSP-safe -- blob: is blocked). */
 function useFilePreview(file?: File): string | undefined {
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     if (!file) return;
-    const objUrl = URL.createObjectURL(file);
-    setUrl(objUrl);
-    return () => URL.revokeObjectURL(objUrl);
+    let cancelled = false;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (!cancelled) setUrl(reader.result as string);
+    };
+    reader.readAsDataURL(file);
+    return () => { cancelled = true; };
   }, [file]);
   return url;
 }
@@ -1210,10 +1218,31 @@ const MessageCopyButton = ({ text }: { text: string }) => {
   );
 };
 
-/** Inline image rendered in a user message bubble. */
-const UserImagePart = ({ image }: { image: string }) => (
-  <img src={image} alt="" className="max-w-full max-h-[300px] rounded-lg my-1" />
-);
+/** Inline image rendered in a user message bubble, with skeleton while loading. */
+const UserImagePart = ({ image }: { image: string }) => {
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState(false);
+  return (
+    <div className="relative my-1">
+      {!loaded && !error && (
+        <div className="w-[200px] h-[150px] rounded-lg bg-muted animate-pulse" />
+      )}
+      {error ? (
+        <div className="w-[200px] h-[150px] rounded-lg bg-muted flex items-center justify-center">
+          <Image className="w-6 h-6 text-muted-foreground" />
+        </div>
+      ) : (
+        <img
+          src={image}
+          alt=""
+          className={`max-w-full max-h-[300px] rounded-lg ${loaded ? "" : "absolute invisible"}`}
+          onLoad={() => setLoaded(true)}
+          onError={() => setError(true)}
+        />
+      )}
+    </div>
+  );
+};
 
 /** Renders internal task completion events as structured cards. */
 const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => {

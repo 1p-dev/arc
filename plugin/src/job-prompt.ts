@@ -253,7 +253,7 @@ export async function buildJobResumePrompt(job: Job, pendingTasks: Task[]): Prom
     .join("\n");
 
   const sections: string[] = [
-    resumePrompt,
+    `[Subagent Context] ${resumePrompt}`,
     "",
     "## Workspaces",
     "",
