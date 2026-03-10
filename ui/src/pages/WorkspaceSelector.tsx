@@ -229,7 +229,7 @@ function FoldOverviewCard({
         <div className="flex items-center gap-3 mt-0.5 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1">
             <Database className="h-3 w-3" />
-            {projects.length} project{projects.length !== 1 ? "s" : ""}
+            {foldProjects.length} project{foldProjects.length !== 1 ? "s" : ""}
           </span>
           <span>{totalMemories.toLocaleString()} memories</span>
           <span className="text-violet-500">{attached} attached</span>
@@ -562,8 +562,8 @@ export default function WorkspaceSelector() {
         )}
 
         {/* Fold overview */}
-        {foldLoading && <FoldOverviewSkeleton />}
-        {!foldLoading && workspaces.length > 0 && (
+        {foldLoading && !(loading && workspaces.length === 0) && <FoldOverviewSkeleton />}
+        {!foldLoading && (
           <FoldOverviewCard workspaces={workspaces} foldStatus={foldStatus} foldProjects={foldProjects} onAttachAll={() => void handleAttachAll()} />
         )}
 
@@ -625,14 +625,16 @@ export default function WorkspaceSelector() {
                       Fold
                     </span>
                   ) : (
-                    <button
-                      type="button"
+                    <span
+                      role="button"
+                      tabIndex={0}
                       onClick={(e) => { e.stopPropagation(); void handleAttachOne(ws.id); }}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.stopPropagation(); e.preventDefault(); void handleAttachOne(ws.id); } }}
                       className="inline-flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.5 rounded bg-muted text-muted-foreground hover:bg-violet-500/15 hover:text-violet-600 dark:hover:text-violet-400 transition-colors cursor-pointer"
                     >
                       <Link2 className="h-3 w-3" />
                       Attach Fold
-                    </button>
+                    </span>
                   )}
                 </div>
               </button>
