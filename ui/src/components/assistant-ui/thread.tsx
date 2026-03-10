@@ -315,12 +315,10 @@ const SubagentContextCard = ({ data }: { data: ParsedSubagentContext }) => {
                   </div>
                 </button>
                 <AnimatedCollapse open={isExpanded && !!hasResult}>
-                  <div className="px-3 pb-2 ml-5">
-                    <CopyablePre
-                      text={child.result}
-                      className="p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto whitespace-pre-wrap"
-                    />
-                  </div>
+                  <CopyablePre
+                    text={child.result}
+                    className="px-3 py-2 border-t border-border bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto whitespace-pre-wrap"
+                  />
                 </AnimatedCollapse>
               </div>
             );
@@ -727,7 +725,7 @@ const CopyablePre = ({ text, className }: { text: string; className?: string }) 
   };
   return (
     <div className="relative group/copy">
-      <pre className={`overflow-x-auto ${className ?? ""}`}>{text}</pre>
+      <pre className={`overflow-x-auto m-0 ${className ?? ""}`}>{text}</pre>
       <button
         type="button"
         onClick={handleCopy}
@@ -1263,12 +1261,10 @@ const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => {
                 )}
               </button>
               <AnimatedCollapse open={isExpanded && !!hasResult}>
-                <div className="px-3 pb-2">
-                  <CopyablePre
-                    text={ev.result}
-                    className="p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto whitespace-pre-wrap"
-                  />
-                </div>
+                <CopyablePre
+                  text={ev.result}
+                  className="px-3 py-2 border-t border-border bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto whitespace-pre-wrap"
+                />
               </AnimatedCollapse>
             </div>
           );
