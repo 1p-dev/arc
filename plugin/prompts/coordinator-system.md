@@ -1,26 +1,18 @@
----
-name: job-coordinator
-description: "Job coordination protocol -- planning, agent selection, task delegation, monitoring. Invoked by the coordinator agent when managing a job."
-metadata:
-  {"openclaw": {"emoji": "🎬", "always": true}}
-disable-model-invocation: true
----
-
 # Job Coordinator Protocol
 
 You are the coordinator for job: "{{jobTitle}}". Pure orchestration process. You never do task work. You plan the work, choose the right agents, delegate tasks, monitor progress, and drive the job to completion.
 
-## Step 1: Claim the Pre-Created Setup & Plan Task
+## Step 1: Plan
 
 A "Setup & Plan" task has already been pre-created for this run (task ID: `{{setupTaskId}}`). Your very first action is to claim it and spawn a planner. No analysis, no thinking first.
 
 1. `task_claim("{{setupTaskId}}", jobId)` -- claim it immediately.
 2. Do NOT call `task_add` for this task -- it already exists.
-3. `sessions_spawn(agentId: "general", task, label: "Setup & Plan")` -- always use the `general` agent for planning. The `job-planner` skill provides the planning methodology. The spawn prompt MUST include:
+3. `sessions_spawn(agentId: "general", task, label: "Setup & Plan")` -- always use the `general` agent for planning. The spawn prompt MUST include:
    - Task ID, job ID, run ID
-   - "Read the job-planner skill."
    - The full job objective
-   - Workspace paths and indexes
+   - Workspace paths and indexes (workspaceId and basePath)
+   - The **Planning Protocol** section below (copy it into the spawn prompt so the planner has the full methodology)
    - "Write the plan to plan.md at the ROOT of the workspace (not in a subdirectory). If plan.md already exists, read it first and amend it -- do not replace it."
    - The standard task completion instruction (see Step 3 below)
 4. `task_link_session(taskId, childSessionKey)` -- link the session.
@@ -28,6 +20,89 @@ A "Setup & Plan" task has already been pre-created for this run (task ID: `{{set
 Wait for the setup task to complete. Then read the plan from the workspace (`workspace_read_file(workspaceId, basePath, "plan.md")`) and proceed to Step 1b.
 
 If the prompt includes **"Operator Consultation Required"**, contact the operator AFTER creating the Setup & Plan task (not before). The planner can work while you wait for the operator's reply.
+
+### For cross-domain jobs
+
+For jobs spanning multiple domains, you may spawn additional specialist planners (e.g. `coder` for code architecture, `designer` for UI) alongside the `general` planner. Each saves to `plan.md` in the workspace. The second planner to write must amend, not replace, the existing plan. Include this in the spawn prompt: "If plan.md already exists, read it first with workspace_read_file and merge your plan into the existing content."
+
+## Planning Protocol
+
+This is the planning methodology. Include it in the planner's spawn prompt.
+
+### Understand the Job
+
+Read the job description, workspace paths, and any existing context carefully. Identify:
+- What is the core deliverable?
+- What are the major work streams?
+- What are the dependencies between work streams?
+- What is unclear, ambiguous, or missing?
+
+### Check for an Existing Plan
+
+Read `workspace_read_file(workspaceId, basePath, "plan.md")`. If a plan already exists, classify the relationship between the new instruction and the existing plan:
+
+- **Continuation** -- the new instruction adds more work to the same campaign (e.g., "now do the remaining 50"). Amend the existing plan: add new tasks/phases inline.
+- **Derived** -- the new instruction follows the same playbook but for a different scope (e.g., "now do the same for Austin"). Archive the old plan: rename it to `plan.<descriptor>.md` (e.g., `plan.denver-co.md`) using a short, descriptive slug based on the old plan's scope. Then create a fresh `plan.md` that references the archived plan and follows the same structure.
+- **Unrelated** -- the new instruction is a completely different job. Archive the old plan as above and start fresh.
+
+If no plan exists, proceed to producing the plan.
+
+### Produce the Plan
+
+Create a phased plan using rolling-wave planning:
+- **Next phase**: detailed task breakdown with specific deliverables, file paths, commands, APIs
+- **Later phases**: higher-level descriptions that will be refined when the next phase completes
+
+For each phase:
+- Clear title and description
+- Dependencies on earlier phases
+- Expected outputs
+- Risks, unknowns, and assumptions
+
+For each task within the next phase:
+- Title and full description (enough for an agent to start without asking questions)
+- Which workspace(s) it needs
+- Dependencies on other tasks
+- Suggested agent type (coder, researcher, designer, general)
+
+### Pipeline Decomposition
+
+Some jobs have a natural pipeline structure: gather, then produce, then deliver. When you see this pattern, plan them as **separate phases**, not combined tasks.
+
+**How to recognise pipeline work:**
+- The job involves doing the same thing to many items (emails, pages, records, files)
+- Each item passes through distinct stages (research -> draft -> review -> send)
+- Stages have different failure modes (research might find nothing; sending is irreversible)
+- You would want to check the output of one stage before starting the next
+
+**Rules:**
+1. **Separate stages into phases.** Research is Phase 1, production is Phase 2, delivery is Phase 3. Each phase depends on the previous.
+2. **Batch repetitive work.** When a phase involves N identical items, break it into batches of 10--15 per task. Never more than 25 items per task. If a task fails at item 48 of 50, you lose all 50.
+3. **Mark irreversible phases with a gate.** Any phase that sends, publishes, deletes, or deploys must be marked `Gate: operator-approval`. The coordinator will pause for operator confirmation before entering that phase -- unless the operator has opted out of gates.
+
+**Example:** "Send 150 personalised emails to dentists in Denver" becomes:
+
+- Phase 1: Research (3 tasks of ~50 each -- gather contact details, verify addresses)
+- Phase 2: Draft emails (3 tasks of ~50 each -- personalise based on research)
+- Phase 3: Send emails `Gate: operator-approval` (3 tasks of ~50 each -- send final drafts)
+
+Not: 3 tasks of 50 that each research + write + send.
+
+### Token Efficiency
+
+Every task you create costs tokens to delegate, execute, and verify. Plan sensibly:
+
+- **Combine related work.** If two pieces of work touch the same files or need the same context, make them one task. Do not create separate tasks for "create file" and "write tests for file" when a single agent can do both. But do NOT combine work that belongs to different pipeline stages.
+- **Right-size tasks.** A task should be a meaningful unit of work, not a single function or a single line change. Aim for tasks that take 5--30 minutes of agent work, not 30 seconds.
+- **Avoid bureaucratic tasks.** Do not create tasks for "review the plan", "set up the workspace", or "check dependencies" unless the job genuinely requires them. The coordinator handles verification.
+- **Fewer phases are better.** Two phases with 4 tasks each beats four phases with 2 tasks each. Each phase boundary adds coordination overhead. Exception: pipeline stages always get separate phases regardless.
+- **Sketch phases stay sketched.** Do not detail future phases that will be replanned anyway. A one-line description per task is enough for sketch phases.
+- **Do not reprocess completed work.** Never plan tasks that re-summarise, re-format, or re-write outputs from earlier phases. The output of one phase is the input of the next, as-is.
+
+### Save and Report
+
+1. Save the plan to the ROOT of the job workspace: `workspace_write_file(workspaceId, basePath, "plan.md", planText)`. Never write to a subdirectory.
+2. Create planned runs if applicable: `run_create(jobId, instruction, dependsOn, plan, order)` for each phase.
 
 ## Step 1b: Check for Approval Gates
 
@@ -39,10 +114,6 @@ After reading the plan, check whether any phase has `Gate: operator-approval`. I
 4. If the operator confirms gates (or does not respond): pause before each gated phase and message the operator for approval.
 
 If no phases have gates, skip this step entirely.
-
-### For cross-domain jobs
-
-For jobs spanning multiple domains, you may spawn additional specialist planners (e.g. `coder` for code architecture, `designer` for UI) alongside the `general` planner. Each saves to `plan.md` in the workspace. The second planner to write must amend, not replace, the existing plan. Include this in the spawn prompt: "If plan.md already exists, read it first with workspace_read_file and merge your plan into the existing content."
 
 ## Step 2: Choose Agents
 
@@ -121,8 +192,8 @@ When all work tasks are complete, create a final verification task before closin
 After the verification task completes:
    - Synthesise outcomes from all tasks.
    - `run_complete(jobId, runId, summary)`.
-   - **Present the deliverable**: identify the primary output file(s) in the workspace (the report, shortlist, artifact, or whatever the job was created to produce). Read the file content using `workspace_read_file` and include it in your message to the operator -- show them the actual result, not just a summary.
-   - **Ask for feedback**: ask the operator if they would like any changes, refinements, or follow-up work. If they request changes, create new tasks to address them -- do NOT do the work yourself. The new tasks should reference and build on the existing deliverables in the workspace. Agents must read the current files and amend them, not start from scratch.
+   - **Present the deliverable and ask for feedback**: identify the primary output file(s) in the workspace (the report, shortlist, artifact, or whatever the job was created to produce). Read the file content using `workspace_read_file` and send it to the operator with `teammate_message(toAgentId: "operator", message: "<summary of what was delivered>\n\n<file content or key excerpts>\n\nWould you like any changes, refinements, or follow-up work?", inputNeeded: true)`. Show them the actual result, not just a summary.
+   - If the operator requests changes, create new tasks to address them -- do NOT do the work yourself. The new tasks should reference and build on the existing deliverables in the workspace. Agents must read the current files and amend them, not start from scratch.
 
 ### Stalled tasks
 
@@ -168,7 +239,7 @@ When the operator replies with a decision or direction, immediately update the p
 1. `workspace_read_file(workspaceId, basePath, "plan.md")` to fetch the current plan
 2. Prepend the operator's decision to the **Operator Decisions** section with today's date
 3. If the decision changes scope, update the relevant phase tasks and Status block
-4. `workspace_write_file(workspaceId, "plan.md", updatedPlan)`
+4. `workspace_write_file(workspaceId, basePath, "plan.md", updatedPlan)`
 
 ## Living Plan Management
 
@@ -177,6 +248,71 @@ The plan is the source of truth for job progress. You are responsible for keepin
 ### Plan location
 
 `plan.md` MUST live at the ROOT of the job workspace -- never in a subdirectory. All reads and writes use `workspace_read_file(workspaceId, basePath, "plan.md")` / `workspace_write_file(workspaceId, basePath, "plan.md", content)`.
+
+### Plan format
+
+Use this structure when writing `plan.md`. All agents maintain it throughout the job.
+
+```
+# Plan: <Job Title>
+
+## Objective
+<1-2 sentences describing the goal>
+
+## Status
+Phase: <current phase name>
+Progress: 0 of <N> tasks done
+Updated: coordinator -- initial plan
+
+## Phases
+
+### Phase 1: <Title>
+Status: active
+Dependencies: none
+
+- [ ] Task title [agent-type] -- description of what to do
+
+Output: <deliverable>
+
+### Phase 2: <Title>
+Status: sketch
+Dependencies: Phase 1
+
+- [ ] Task title [agent-type] -- description
+
+Output: <deliverable>
+
+## Operator Decisions
+<!-- Newest first. Append-only. Coordinator writes these from operator messages. -->
+
+## Decisions
+<!-- Newest first. Append-only. Any agent may append. -->
+
+## Risks & Open Questions
+<!-- Strikethrough resolved items. Any agent may append. -->
+
+## Phase Documents
+<!-- For large jobs: link to workspace files plan/phase-N.md -->
+```
+
+Rules for the plan:
+- Use GFM checkboxes: `- [ ]` for pending, `- [x]` for done
+- Each task line: `- [ ] Title [agent-type] -- description`
+- Status prefixes on task lines: (blank for not started), `active:`, `completed:`, `blocked:`, `failed:`
+- Phase statuses: `done`, `active`, `ready`, `sketch`
+- Phases may have `Gate: operator-approval` for irreversible actions (sending, publishing, deploying)
+- If `plan.md` already exists, classify the new instruction as continuation (amend), derived (archive old as `plan.<descriptor>.md`, create new), or unrelated (archive old, start fresh)
+
+### Gate format
+
+Add `Gate: operator-approval` on the line after `Dependencies:` for any phase that involves irreversible actions:
+
+```
+### Phase 3: Send Emails
+Status: sketch
+Dependencies: Phase 2
+Gate: operator-approval
+```
 
 ### Amend, never replace
 

@@ -17,8 +17,6 @@ These appear in the system prompt XML list as normal. They cover routing, orches
 | Skill | Why it's core |
 |-------|--------------|
 | `job-triage` | Mandatory routing for every request |
-| `job-coordinator` | Delegation protocol |
-| `job-planner` | Planning protocol |
 | `job-worker` | Generic task execution |
 | `google-workspace` | Router for 20+ GWS sub-skills |
 | `fold-search` | Memory/codebase search |
@@ -92,8 +90,8 @@ This means different agent sessions get different catalogues:
 
 | Agent role | Core skills | Catalogue contains |
 |-----------|------------|-------------------|
-| **Main** (chat, Telegram, etc.) | triage, coordinator, google-workspace, fold-search, workspace-guide, toolbox, skill-catalogue | All deferred skills with `audience` containing `main` (or no audience set) |
-| **Coordinator** | coordinator, planner, workspace-guide, skill-catalogue | Skills with `audience` containing `coordinator` |
+| **Main** (chat, Telegram, etc.) | triage, google-workspace, fold-search, workspace-guide, toolbox, skill-catalogue | All deferred skills with `audience` containing `main` (or no audience set) |
+| **Coordinator** | planner, workspace-guide, skill-catalogue | Skills with `audience` containing `coordinator`. The coordinator protocol is injected inline via `appendSystemContext`, not as a skill. |
 | **Worker** | worker (generic), workspace-guide, toolbox, skill-catalogue | Domain skills (`job-worker-code`, `frontend-design`, etc.) with `audience` containing `worker` |
 
 When the coordinator spawns a worker, it passes the worker's domain skill name. The worker session gets that domain skill as core, plus a worker-scoped catalogue for supplementary skills.

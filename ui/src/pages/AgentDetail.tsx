@@ -491,7 +491,7 @@ function roleToAudience(role: string | undefined, isDefault: boolean): "main" | 
  * Rules:
  * - gws-* sub-skills: main + worker
  * - job-worker-*: worker only
- * - job-coordinator, job-planner: coordinator only
+ * - job-coordinator: coordinator only (merged into coordinator prompt)
  * - job-triage: main only
  * - plan-update: worker + coordinator
  * - skill-catalogue-coordinator: coordinator only
@@ -502,7 +502,6 @@ function roleToAudience(role: string | undefined, isDefault: boolean): "main" | 
 function skillAudience(name: string): Set<string> {
   if (name.startsWith("gws-")) return new Set(["main", "worker"]);
   if (name.startsWith("job-worker-")) return new Set(["worker"]);
-  if (name === "job-coordinator" || name === "job-planner") return new Set(["coordinator"]);
   if (name === "job-triage") return new Set(["main"]);
   if (name === "plan-update") return new Set(["worker", "coordinator"]);
   if (name === "skill-catalogue-coordinator") return new Set(["coordinator"]);
@@ -527,8 +526,6 @@ function skillAudience(name: string): Set<string> {
  */
 const CORE_SKILL_NAMES = new Set([
   "fold-search",
-  "job-coordinator",
-  "job-planner",
   "job-triage",
   "search-index",
   "workspace-guide",

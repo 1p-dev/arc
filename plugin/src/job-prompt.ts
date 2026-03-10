@@ -28,18 +28,6 @@ async function loadPrompt(name: string): Promise<string> {
   return content;
 }
 
-/** Load a skill from plugin/skills/<name>/SKILL.md, stripping YAML frontmatter. */
-async function loadSkill(name: string): Promise<string> {
-  const cacheKey = `skill:${name}`;
-  const cached = promptCache.get(cacheKey);
-  if (cached !== undefined) return cached;
-  const filePath = path.join(promptsDir(), "..", "skills", name, "SKILL.md");
-  const raw = await fs.readFile(filePath, "utf-8");
-  const content = raw.replace(/^---\n[\s\S]*?\n---\n*/, "");
-  promptCache.set(cacheKey, content);
-  return content;
-}
-
 /** Replace {{key}} placeholders with values from vars. */
 function interpolate(template: string, vars: Record<string, string>): string {
   return template.replace(/\{\{(\w+)\}\}/g, (match, key) => vars[key] ?? match);
@@ -144,18 +132,15 @@ function formatMemberList(job: Job): string {
 /**
  * Build the coordinator's first-turn prompt.
  *
- * Loads the protocol from plugin/prompts/coordinator-system.md and
- * interpolates dynamic job/run context.
+ * Loads the coordinator protocol from plugin/prompts/coordinator-system.md
+ * and interpolates dynamic job/run context.
  */
 export async function buildJobSystemPrompt(job: Job, run: Run, strategy: string, plan?: string | null, setupTaskId?: string): Promise<string> {
   const workspaceLines = formatWorkspaceList(job.workspaces);
 
-  const [skillTemplate, planFormatTemplate] = await Promise.all([
-    loadSkill("job-coordinator"),
-    loadPrompt("plan-format"),
-  ]);
+  const systemTemplate = await loadPrompt("coordinator-system");
 
-  const systemPrompt = interpolate(skillTemplate, {
+  const systemPrompt = interpolate(systemTemplate, {
     jobTitle: job.title,
     agentSelectionBlock: buildAgentSelectionBlock(),
     setupTaskId: setupTaskId ?? "",
@@ -163,8 +148,6 @@ export async function buildJobSystemPrompt(job: Job, run: Run, strategy: string,
 
   const sections: string[] = [
     systemPrompt,
-    "",
-    planFormatTemplate,
     "",
     "## Job Objective",
     "",

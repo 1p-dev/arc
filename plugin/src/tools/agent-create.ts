@@ -145,6 +145,7 @@ export function createAgentCreateTool() {
         workspace,
         agentDir: agDir,
         skills: skillList,
+        tools: { profile: "coding" },
         subagents: { allowAgents: ["*"] },
         identity: {
           name,
