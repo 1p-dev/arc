@@ -16,6 +16,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -26,9 +27,16 @@ import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 
-// Context for artifact streaming state -- avoids passing through Thread's
-// components prop which would cause remounts on every streaming event.
+// Contexts for values that message components need -- avoids passing through
+// Thread's `components` prop which would create new inline arrow functions on
+// every render, causing assistant-ui to unmount/remount all messages.
 const ArtifactStreamingContext = createContext(false);
+
+interface MessageCallbacks {
+  onArtifactOpen?: (artifactId: string) => void;
+  onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
+}
+const MessageCallbacksContext = createContext<MessageCallbacks>({});
 
 /** Code block with copy button. */
 const CodeBlock = ({ children, className, ...rest }: HTMLAttributes<HTMLPreElement>) => {
@@ -53,6 +61,267 @@ const CodeBlock = ({ children, className, ...rest }: HTMLAttributes<HTMLPreEleme
       >
         {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
       </button>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Subagent context message parsing & rendering
+// ---------------------------------------------------------------------------
+
+interface ParsedChildResult {
+  label: string;
+  status: string;
+  result: string;
+}
+
+interface ParsedSubagentContext {
+  taskLabel: string;
+  children: ParsedChildResult[];
+  /** Any remaining text after extracting the structured parts. */
+  remainder: string;
+}
+
+const SUBAGENT_CONTEXT_MARKER = "[Subagent Context]";
+const CHILD_RESULTS_HEADER = "Child completion results:";
+const UNTRUSTED_BEGIN = "<<<BEGIN_UNTRUSTED_CHILD_RESULT>>>";
+const UNTRUSTED_END = "<<<END_UNTRUSTED_CHILD_RESULT>>>";
+
+// Metadata keys to hide from the instruction text (shown in the card header)
+const SUBAGENT_META_KEYS = new Set(["Job ID", "Run ID", "Strategy"]);
+
+/**
+ * Try to parse a text block as a subagent-context message.
+ * Handles two variants:
+ *   1. Wake message: "[Subagent Context] Your prior run ended..." + child results
+ *   2. Spawn context: "[Subagent Context] You are running..." + [Subagent Task]:
+ */
+function parseSubagentContext(text: string): ParsedSubagentContext | undefined {
+  if (!text.includes(SUBAGENT_CONTEXT_MARKER)) return undefined;
+
+  const lines = text.split("\n");
+
+  // Extract task label -- two formats: "Task: X" (wake) or "[Subagent Task]: X" (spawn)
+  let taskLabel = "";
+  for (const line of lines) {
+    const spawnMatch = line.match(/^\[Subagent Task\]:\s*(.+)/);
+    if (spawnMatch) { taskLabel = spawnMatch[1].trim(); continue; }
+    if (line.startsWith("Task: ")) { taskLabel = line.slice(6).trim(); break; }
+  }
+
+  // Extract child completion results (wake messages only)
+  const children: ParsedChildResult[] = [];
+  const childResultsIdx = text.indexOf(CHILD_RESULTS_HEADER);
+  if (childResultsIdx !== -1) {
+    const childSection = text.slice(childResultsIdx + CHILD_RESULTS_HEADER.length);
+    const entryPattern = /\d+\.\s+(.+?)\nstatus:\s*(.+?)\n/g;
+    let match: RegExpExecArray | null;
+    while ((match = entryPattern.exec(childSection)) !== null) {
+      const label = match[1].trim();
+      const status = match[2].trim();
+      const afterMatch = childSection.slice(match.index + match[0].length);
+      const beginIdx = afterMatch.indexOf(UNTRUSTED_BEGIN);
+      const endIdx = afterMatch.indexOf(UNTRUSTED_END);
+      let result = "(no output)";
+      if (beginIdx !== -1 && endIdx !== -1 && endIdx > beginIdx) {
+        result = afterMatch.slice(beginIdx + UNTRUSTED_BEGIN.length, endIdx).trim();
+      }
+      children.push({ label, status, result });
+    }
+  }
+
+  // Build remainder: the actual instruction/content text, stripping boilerplate.
+  // Preserve empty lines so markdown paragraph breaks survive.
+  const remainderLines: string[] = [];
+  let inChildSection = false;
+  let inUntrusted = false;
+  let collecting = false; // true once we pass the boilerplate header
+  for (const line of lines) {
+    if (line.startsWith(SUBAGENT_CONTEXT_MARKER)) continue;
+    if (line.match(/^\[Subagent Task\]:/)) continue;
+    if (line.startsWith("Task: ") && line.slice(6).trim() === taskLabel) continue;
+    if (line.includes(CHILD_RESULTS_HEADER)) { inChildSection = true; continue; }
+    if (line.includes(UNTRUSTED_BEGIN)) { inUntrusted = true; continue; }
+    if (line.includes(UNTRUSTED_END)) { inUntrusted = false; continue; }
+    if (inUntrusted) continue;
+    if (inChildSection && /^\d+\.\s/.test(line)) continue;
+    if (inChildSection && /^status:\s/.test(line)) continue;
+    if (inChildSection && line.startsWith("Child result (untrusted")) continue;
+    // Strip metadata lines (Job ID, Run ID, Strategy)
+    const metaMatch = line.match(/^(\w[\w\s]*?):\s/);
+    if (metaMatch && SUBAGENT_META_KEYS.has(metaMatch[1])) continue;
+    // "Instruction:" label -- keep the content after it
+    if (line.startsWith("Instruction: ")) {
+      collecting = true;
+      remainderLines.push(line.slice("Instruction: ".length));
+      continue;
+    }
+    // Once we start collecting, keep everything (including empty lines)
+    if (collecting) {
+      remainderLines.push(line);
+    } else if (line.trim().length > 0) {
+      collecting = true;
+      remainderLines.push(line);
+    }
+  }
+
+  if (!taskLabel && children.length === 0) return undefined;
+
+  // Trim leading/trailing blank lines
+  while (remainderLines.length > 0 && remainderLines[0].trim() === "") remainderLines.shift();
+  while (remainderLines.length > 0 && remainderLines[remainderLines.length - 1].trim() === "") remainderLines.pop();
+
+  return {
+    taskLabel,
+    children,
+    remainder: remainderLines.join("\n"),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Internal task completion event parsing
+// ---------------------------------------------------------------------------
+
+const INTERNAL_CONTEXT_MARKER = "OpenClaw runtime context (internal):";
+const INTERNAL_EVENT_MARKER = "[Internal task completion event]";
+
+interface ParsedInternalEvent {
+  task: string;
+  status: string;
+  result: string;
+  statsLine?: string;
+}
+
+interface ParsedInternalContext {
+  events: ParsedInternalEvent[];
+  /** Any remaining text (e.g. Action instructions -- hidden from the user). */
+  remainder: string;
+}
+
+function parseInternalContext(text: string): ParsedInternalContext | undefined {
+  if (!text.includes(INTERNAL_EVENT_MARKER)) return undefined;
+
+  // Split on --- separators to handle multiple events
+  const blocks = text.split(/\n---\n/);
+  const events: ParsedInternalEvent[] = [];
+
+  for (const block of blocks) {
+    if (!block.includes(INTERNAL_EVENT_MARKER)) continue;
+
+    const lines = block.split("\n");
+    let task = "";
+    let status = "";
+    let statsLine = "";
+
+    for (const line of lines) {
+      if (line.startsWith("task: ")) task = line.slice(6).trim();
+      else if (line.startsWith("status: ")) status = line.slice(8).trim();
+      else if (line.startsWith("Stats: ")) statsLine = line.trim();
+    }
+
+    // Extract untrusted result
+    let result = "(no output)";
+    const beginIdx = block.indexOf(UNTRUSTED_BEGIN);
+    const endIdx = block.indexOf(UNTRUSTED_END);
+    if (beginIdx !== -1 && endIdx !== -1 && endIdx > beginIdx) {
+      result = block.slice(beginIdx + UNTRUSTED_BEGIN.length, endIdx).trim();
+    }
+
+    if (task) {
+      events.push({ task, status, result, statsLine: statsLine || undefined });
+    }
+  }
+
+  if (events.length === 0) return undefined;
+  return { events, remainder: "" };
+}
+
+/** Map internal event status strings to our status style keys. */
+function normaliseEventStatus(raw: string): string {
+  const lower = raw.toLowerCase();
+  if (lower.includes("success") || lower === "ok" || lower === "done") return "ok";
+  if (lower.includes("error") || lower.includes("fail")) return "error";
+  if (lower.includes("timeout")) return "timeout";
+  return "unknown";
+}
+
+const STATUS_STYLES: Record<string, { bg: string; text: string; label: string }> = {
+  ok: { bg: "bg-emerald-500/15", text: "text-emerald-600 dark:text-emerald-400", label: "Done" },
+  error: { bg: "bg-red-500/15", text: "text-red-600 dark:text-red-400", label: "Error" },
+  timeout: { bg: "bg-amber-500/15", text: "text-amber-600 dark:text-amber-400", label: "Timeout" },
+  unknown: { bg: "bg-zinc-500/15", text: "text-zinc-500", label: "Unknown" },
+};
+
+function statusStyle(status: string) {
+  return STATUS_STYLES[status] ?? STATUS_STYLES.unknown;
+}
+
+/** Renders a parsed subagent-context message as a structured card. */
+const SubagentContextCard = ({ data, onArtifactOpen, onWorkspaceOpen }: { data: ParsedSubagentContext; onArtifactOpen?: (id: string) => void; onWorkspaceOpen?: (t: WorkspaceOpenTarget) => void }) => {
+  const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+  const hasChildren = data.children.length > 0;
+
+  return (
+    <div className="my-2 rounded-lg border border-border overflow-hidden">
+      {/* Header */}
+      <div className={`flex items-center gap-2 px-3 py-2 bg-muted/50 ${hasChildren || data.remainder ? "border-b border-border" : ""}`}>
+        <div className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />
+        <span className="text-xs font-medium text-foreground">
+          {data.taskLabel || "Subagent Results"}
+        </span>
+        {hasChildren && (
+          <span className="ml-auto text-[11px] text-muted-foreground shrink-0">
+            {data.children.length} result{data.children.length !== 1 ? "s" : ""}
+          </span>
+        )}
+      </div>
+
+      {/* Child results */}
+      {hasChildren && (
+        <div className={`divide-y divide-border ${data.remainder ? "border-b border-border" : ""}`}>
+          {data.children.map((child, i) => {
+            const style = statusStyle(child.status);
+            const isExpanded = expandedIdx === i;
+            const hasResult = child.result && child.result !== "(no output)";
+            return (
+              <div key={i}>
+                <button
+                  type="button"
+                  onClick={() => hasResult && setExpandedIdx(isExpanded ? null : i)}
+                  className={`w-full text-left px-3 py-2 transition-colors ${hasResult ? "cursor-pointer hover:bg-muted/30" : "cursor-default"}`}
+                >
+                  <div className="flex items-center gap-2">
+                    {isExpanded ? (
+                      <ChevronDown className="w-3 h-3 shrink-0 text-muted-foreground" />
+                    ) : (
+                      <ChevronRight className="w-3 h-3 shrink-0 text-muted-foreground" />
+                    )}
+                    <span className="flex-1 text-xs text-foreground">{child.label}</span>
+                    <span className={`shrink-0 px-1.5 py-0.5 rounded text-[11px] font-medium ${style.bg} ${style.text}`}>
+                      {style.label}
+                    </span>
+                  </div>
+                </button>
+                {isExpanded && hasResult && (
+                  <div className="px-3 pb-2 ml-5">
+                    <CopyablePre
+                      text={child.result}
+                      className="p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto whitespace-pre-wrap"
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Instruction / remainder text inside the card */}
+      {data.remainder && (
+        <div className="px-3 py-2 text-xs">
+          <MarkdownText text={data.remainder} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />
+        </div>
+      )}
     </div>
   );
 };
@@ -635,8 +904,17 @@ const Thread = ({
   onNewChat,
   artifactStreaming,
 }: ThreadProps) => {
+  // Memoise callbacks object so the context value is stable across renders.
+  // The individual callbacks may change, but the context ref only updates
+  // when they actually do -- avoiding message component remounts.
+  const callbacks = useMemo<MessageCallbacks>(
+    () => ({ onArtifactOpen, onWorkspaceOpen }),
+    [onArtifactOpen, onWorkspaceOpen],
+  );
+
   return (
     <ArtifactStreamingContext.Provider value={!!artifactStreaming}>
+    <MessageCallbacksContext.Provider value={callbacks}>
     <ThreadPrimitive.Root className="flex flex-col h-full">
     <ComposerPrimitive.AttachmentDropzone className="flex flex-col flex-1 min-h-0 relative data-[dragging]:ring-2 data-[dragging]:ring-primary/40 data-[dragging]:ring-inset transition-shadow">
       {topRight && (
@@ -659,8 +937,8 @@ const Thread = ({
 
         <ThreadPrimitive.Messages
           components={{
-            UserMessage: () => <UserMessage onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />,
-            AssistantMessage: () => <AssistantMessage onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />,
+            UserMessage,
+            AssistantMessage,
           }}
         />
         {!compact && <div className="h-[60px] shrink-0" />}
@@ -670,6 +948,7 @@ const Thread = ({
       <Composer extra={composerExtra} placeholder={placeholder} compact={compact} onNewChat={onNewChat} />
     </ComposerPrimitive.AttachmentDropzone>
     </ThreadPrimitive.Root>
+    </MessageCallbacksContext.Provider>
     </ArtifactStreamingContext.Provider>
   );
 };
@@ -825,14 +1104,88 @@ const UserImagePart = ({ image }: { image: string }) => (
   <img src={image} alt="" className="max-w-full max-h-[300px] rounded-lg my-1" />
 );
 
-const UserMessage = ({ onArtifactOpen, onWorkspaceOpen }: { onArtifactOpen?: (artifactId: string) => void; onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void }) => {
+/** Renders internal task completion events as structured cards. */
+const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => {
+  const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+
+  return (
+    <div className="my-2 rounded-lg border border-border overflow-hidden">
+      <div className="flex items-center gap-2 px-3 py-2 bg-muted/50 border-b border-border">
+        <div className="w-1.5 h-1.5 rounded-full bg-violet-500 shrink-0" />
+        <span className="text-xs font-medium text-foreground">
+          Task {data.events.length === 1 ? "completion" : "completions"}
+        </span>
+        <span className="ml-auto text-[11px] text-muted-foreground">
+          {data.events.length} event{data.events.length !== 1 ? "s" : ""}
+        </span>
+      </div>
+      <div className="divide-y divide-border">
+        {data.events.map((ev, i) => {
+          const style = statusStyle(normaliseEventStatus(ev.status));
+          const isExpanded = expandedIdx === i;
+          const hasResult = ev.result && ev.result !== "(no output)";
+          return (
+            <div key={i}>
+              <button
+                type="button"
+                onClick={() => hasResult && setExpandedIdx(isExpanded ? null : i)}
+                className={`w-full text-left px-3 py-2 transition-colors ${hasResult ? "cursor-pointer hover:bg-muted/30" : "cursor-default"}`}
+              >
+                <div className="flex items-center gap-2">
+                  {isExpanded ? (
+                    <ChevronDown className="w-3 h-3 shrink-0 text-muted-foreground" />
+                  ) : (
+                    <ChevronRight className="w-3 h-3 shrink-0 text-muted-foreground" />
+                  )}
+                  <span className="flex-1 text-xs text-foreground">{ev.task}</span>
+                  <span className={`shrink-0 px-1.5 py-0.5 rounded text-[11px] font-medium ${style.bg} ${style.text}`}>
+                    {style.label}
+                  </span>
+                </div>
+                {ev.statsLine && (
+                  <div className="ml-5 mt-0.5 text-[11px] text-muted-foreground">
+                    {ev.statsLine.replace(/^Stats:\s*/, "")}
+                  </div>
+                )}
+              </button>
+              {isExpanded && hasResult && (
+                <div className="px-3 pb-2 ml-5">
+                  <CopyablePre
+                    text={ev.result}
+                    className="p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto whitespace-pre-wrap"
+                  />
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+/** Text part renderer that detects subagent-context and internal-event messages. */
+const SmartText = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTextProps) => {
+  const subagent = parseSubagentContext(text);
+  if (subagent) {
+    return <SubagentContextCard data={subagent} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />;
+  }
+  const internal = parseInternalContext(text);
+  if (internal) {
+    return <InternalEventCard data={internal} />;
+  }
+  return <MarkdownText text={text} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />;
+};
+
+const UserMessage = () => {
   const message = useMessage();
+  const { onArtifactOpen, onWorkspaceOpen } = useContext(MessageCallbacksContext);
   return (
     <MessagePrimitive.Root className="flex flex-col items-end">
       <div className="bg-muted text-foreground rounded-xl px-4 py-1 text-base max-w-[80%]">
         <MessagePrimitive.Content
           components={{
-            Text: ({ text }) => <MarkdownText text={text} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />,
+            Text: ({ text }) => <SmartText text={text} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />,
             Image: UserImagePart,
           }}
         />
@@ -908,9 +1261,10 @@ function useMessageSegments(message: ReturnType<typeof useMessage>) {
   return { segments, isRunning: !!isRunning };
 }
 
-const AssistantMessage = ({ onArtifactOpen, onWorkspaceOpen }: { onArtifactOpen?: (artifactId: string) => void; onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void }) => {
+const AssistantMessage = () => {
   const message = useMessage();
   const artifactStreaming = useContext(ArtifactStreamingContext);
+  const { onArtifactOpen, onWorkspaceOpen } = useContext(MessageCallbacksContext);
   const { segments, isRunning } = useMessageSegments(message);
   const hasAnyContent = segments.length > 0;
 
@@ -955,7 +1309,7 @@ const AssistantMessage = ({ onArtifactOpen, onWorkspaceOpen }: { onArtifactOpen?
               {segments.map((seg, i) => {
                 if (seg.kind === "text") {
                   return seg.texts.map((t, j) => (
-                    <MarkdownText
+                    <SmartText
                       key={`t-${i}-${j}`}
                       text={t.text}
                       onArtifactOpen={onArtifactOpen}
