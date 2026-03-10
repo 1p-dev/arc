@@ -257,9 +257,11 @@ function statusStyle(status: string) {
 }
 
 /** Renders a parsed subagent-context message as a structured card. */
-const SubagentContextCard = ({ data, onArtifactOpen, onWorkspaceOpen }: { data: ParsedSubagentContext; onArtifactOpen?: (id: string) => void; onWorkspaceOpen?: (t: WorkspaceOpenTarget) => void }) => {
+const SubagentContextCard = ({ data }: { data: ParsedSubagentContext }) => {
+  const { onArtifactOpen, onWorkspaceOpen } = useContext(MessageCallbacksContext);
   const storeKey = `subagent-${data.taskLabel || "default"}`;
   const [expandedIdx, setExpandedIdx] = useCardExpanded(storeKey);
+  const [instructionsOpen, toggleInstructions] = useStableToggle(`${storeKey}-instructions`);
   const hasChildren = data.children.length > 0;
 
   return (
@@ -320,15 +322,19 @@ const SubagentContextCard = ({ data, onArtifactOpen, onWorkspaceOpen }: { data: 
       {/* Instruction / remainder text inside the card */}
       {data.remainder && (
         <div className="px-3 py-2">
-          <details className="group">
-            <summary className="text-xs font-medium text-muted-foreground cursor-pointer select-none flex items-center gap-1">
-              <ChevronRight className="w-3 h-3 transition-transform group-open:rotate-90" />
-              Instructions
-            </summary>
+          <button
+            type="button"
+            onClick={toggleInstructions}
+            className="text-xs font-medium text-muted-foreground cursor-pointer select-none flex items-center gap-1 hover:text-foreground transition-colors"
+          >
+            <ChevronRight className={`w-3 h-3 transition-transform ${instructionsOpen ? "rotate-90" : ""}`} />
+            Instructions
+          </button>
+          <AnimatedCollapse open={instructionsOpen}>
             <div className="mt-1.5 pl-4 text-sm leading-relaxed text-foreground/90 [&_p]:my-1">
               <MarkdownText text={data.remainder} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />
             </div>
-          </details>
+          </AnimatedCollapse>
         </div>
       )}
     </div>
@@ -525,6 +531,27 @@ const expandedStore = new Map<string, boolean>();
 
 /** Module-level map for card child/event expanded indices (survives remounts). */
 const cardExpandedStore = new Map<string, number | null>();
+
+/** Module-level map for boolean toggles (e.g. instructions disclosure). */
+const toggleStore = new Map<string, boolean>();
+
+/** Hook for a boolean toggle that survives streaming remounts. */
+function useStableToggle(storeKey: string, initial = false): [boolean, () => void] {
+  const [open, setOpenRaw] = useState(() => toggleStore.get(storeKey) ?? initial);
+  useEffect(() => {
+    if (toggleStore.has(storeKey)) {
+      setOpenRaw(toggleStore.get(storeKey)!);
+    }
+  }, [storeKey]);
+  const toggle = useCallback(() => {
+    setOpenRaw((prev) => {
+      const next = !prev;
+      toggleStore.set(storeKey, next);
+      return next;
+    });
+  }, [storeKey]);
+  return [open, toggle];
+}
 
 /** Hook for card expanded index that survives streaming remounts. */
 function useCardExpanded(storeKey: string): [number | null, (idx: number | null) => void] {
@@ -1242,11 +1269,16 @@ const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => {
   );
 };
 
-/** Text part renderer that detects subagent-context and internal-event messages. */
-const SmartText = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTextProps) => {
+/**
+ * Text part renderer that detects subagent-context and internal-event messages.
+ * Reads callbacks from MessageCallbacksContext so it can be used as a stable
+ * component reference in MessagePrimitive.Content (no wrapper arrow needed).
+ */
+const SmartText = ({ text }: { text: string }) => {
+  const { onArtifactOpen, onWorkspaceOpen } = useContext(MessageCallbacksContext);
   const subagent = parseSubagentContext(text);
   if (subagent) {
-    return <SubagentContextCard data={subagent} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />;
+    return <SubagentContextCard data={subagent} />;
   }
   const internal = parseInternalContext(text);
   if (internal) {
@@ -1268,9 +1300,14 @@ function isSystemOriginatedMessage(content: ReturnType<typeof useMessage>["conte
   return false;
 }
 
+/** Stable component refs for MessagePrimitive.Content -- no inline arrows. */
+const smartTextComponents = {
+  Text: SmartText,
+  Image: UserImagePart,
+};
+
 const UserMessage = () => {
   const message = useMessage();
-  const { onArtifactOpen, onWorkspaceOpen } = useContext(MessageCallbacksContext);
   const isSystem = isSystemOriginatedMessage(message.content);
 
   // System-originated messages (subagent context, internal events) render
@@ -1279,12 +1316,7 @@ const UserMessage = () => {
     return (
       <MessagePrimitive.Root>
         <div className="text-foreground py-1 text-base max-w-full">
-          <MessagePrimitive.Content
-            components={{
-              Text: ({ text }) => <SmartText text={text} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />,
-              Image: UserImagePart,
-            }}
-          />
+          <MessagePrimitive.Content components={smartTextComponents} />
         </div>
         <span className="flex items-center gap-1.5 mt-1">
           <span className="text-[11px] text-muted-foreground">
@@ -1298,12 +1330,7 @@ const UserMessage = () => {
   return (
     <MessagePrimitive.Root className="flex flex-col items-end">
       <div className="bg-muted text-foreground rounded-xl px-4 py-1 text-base max-w-[80%]">
-        <MessagePrimitive.Content
-          components={{
-            Text: ({ text }) => <SmartText text={text} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />,
-            Image: UserImagePart,
-          }}
-        />
+        <MessagePrimitive.Content components={smartTextComponents} />
       </div>
       <span className="flex items-center gap-1.5 mt-1 mr-1">
         <span className="text-[11px] text-muted-foreground">
@@ -1379,7 +1406,6 @@ function useMessageSegments(message: ReturnType<typeof useMessage>) {
 const AssistantMessage = () => {
   const message = useMessage();
   const artifactStreaming = useContext(ArtifactStreamingContext);
-  const { onArtifactOpen, onWorkspaceOpen } = useContext(MessageCallbacksContext);
   const { segments, isRunning } = useMessageSegments(message);
   const hasAnyContent = segments.length > 0;
 
@@ -1427,8 +1453,6 @@ const AssistantMessage = () => {
                     <SmartText
                       key={`t-${i}-${j}`}
                       text={t.text}
-                      onArtifactOpen={onArtifactOpen}
-                      onWorkspaceOpen={onWorkspaceOpen}
                     />
                   ));
                 }
