@@ -132,7 +132,37 @@ async function loadEngramPrompt(role?: string): Promise<string> {
   return loadWorkspaceTemplate("shared", "ENGRAM.md");
 }
 
-export function buildMemoryMd(_domain: string): string {
+export function buildMemoryMd(_domain: string, role?: string): string {
+  if (role === "coordinator") {
+    return buildCoordinatorMemoryMd();
+  }
+  return buildAgentMemoryMd();
+}
+
+function buildCoordinatorMemoryMd(): string {
+  return `# Memory
+
+Job coordination knowledge. Load at session start. Scan before every response.
+
+**After context compaction**: re-read your agent config and this file immediately before continuing work.
+
+## Common Problems
+<!-- Short, inline entries. Scannable at a glance. Managed by Engram. -->
+
+## Guides
+<!-- Links to guide files in engram/guides/. One per work type. -->
+<!-- Example: [Letter writing](guides/letter-writing.md) -- tone, format, preferences -->
+
+## Fold projects
+
+| Project | Instance | Slug | Local path | Use for |
+|---------|----------|------|------------|---------|
+
+> **First run:** call \`project_list\` on each connected Fold instance to discover projects, then populate this table.
+`;
+}
+
+function buildAgentMemoryMd(): string {
   return `# Memory
 
 Your layered memory system. Scan conscious before every response. Check subconscious when the topic feels familiar.
@@ -241,12 +271,16 @@ export async function bootstrapAgentWorkspace(params: {
   // Engram directory structure
   const engramDir = path.join(workspace, "engram");
   await ensureDir(path.join(engramDir, "inbox"));
-  await ensureDir(path.join(engramDir, "events"));
-  await ensureDir(path.join(engramDir, "concepts"));
+  if (role === "coordinator") {
+    await ensureDir(path.join(engramDir, "guides"));
+  } else {
+    await ensureDir(path.join(engramDir, "events"));
+    await ensureDir(path.join(engramDir, "concepts"));
+  }
 
   const wroteMemory = await writeIfMissing(
     path.join(engramDir, "memory.md"),
-    buildMemoryMd(domain),
+    buildMemoryMd(domain, role),
   );
   if (wroteMemory) filesWritten.push("engram/memory.md");
 
