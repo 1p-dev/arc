@@ -31,7 +31,12 @@ Keep log messages brief and factual.
 
 Before ending your session, decide: did every part of this task succeed without errors?
 
-**YES** -- call `task_complete(taskId, jobId, result)` with a summary of what was done and any outputs.
+**YES** -- call `task_complete(taskId, jobId, result)` with a summary of what was done and any outputs. The `result` must include:
+- A brief summary of what was accomplished
+- Workspace links to every output file: `[filename](workspace://workspaceId/basePath/filename)`. Use the `workspaceLink` returned by `workspace_write_file` when available.
+- If the output is a renderable type (HTML, markdown, JSON, CSV, code), include the content or key excerpts inline so the coordinator can present it to the operator without re-fetching
+
+Don't just describe what you built -- show it.
 
 **NO** -- call `task_fail(taskId, jobId, reason)` with a clear explanation of what went wrong.
 
