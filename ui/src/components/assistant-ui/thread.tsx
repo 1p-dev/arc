@@ -258,7 +258,8 @@ function statusStyle(status: string) {
 
 /** Renders a parsed subagent-context message as a structured card. */
 const SubagentContextCard = ({ data, onArtifactOpen, onWorkspaceOpen }: { data: ParsedSubagentContext; onArtifactOpen?: (id: string) => void; onWorkspaceOpen?: (t: WorkspaceOpenTarget) => void }) => {
-  const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+  const storeKey = `subagent-${data.taskLabel || "default"}`;
+  const [expandedIdx, setExpandedIdx] = useCardExpanded(storeKey);
   const hasChildren = data.children.length > 0;
 
   return (
@@ -302,14 +303,14 @@ const SubagentContextCard = ({ data, onArtifactOpen, onWorkspaceOpen }: { data: 
                     </span>
                   </div>
                 </button>
-                {isExpanded && hasResult && (
+                <AnimatedCollapse open={isExpanded && !!hasResult}>
                   <div className="px-3 pb-2 ml-5">
                     <CopyablePre
                       text={child.result}
                       className="p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto whitespace-pre-wrap"
                     />
                   </div>
-                )}
+                </AnimatedCollapse>
               </div>
             );
           })}
@@ -318,8 +319,16 @@ const SubagentContextCard = ({ data, onArtifactOpen, onWorkspaceOpen }: { data: 
 
       {/* Instruction / remainder text inside the card */}
       {data.remainder && (
-        <div className="px-3 py-2 text-xs">
-          <MarkdownText text={data.remainder} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />
+        <div className="px-3 py-2">
+          <details className="group">
+            <summary className="text-xs font-medium text-muted-foreground cursor-pointer select-none flex items-center gap-1">
+              <ChevronRight className="w-3 h-3 transition-transform group-open:rotate-90" />
+              Instructions
+            </summary>
+            <div className="mt-1.5 pl-4 text-sm leading-relaxed text-foreground/90 [&_p]:my-1">
+              <MarkdownText text={data.remainder} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />
+            </div>
+          </details>
         </div>
       )}
     </div>
@@ -511,8 +520,76 @@ const ArtifactStreamingIndicator = () => (
 // Expanded-state store (survives component remounts during streaming)
 // ---------------------------------------------------------------------------
 
-/** Module-level map so ActivityGroup expanded state persists across remounts. */
+/** Module-level map so expanded state persists across remounts during streaming. */
 const expandedStore = new Map<string, boolean>();
+
+/** Module-level map for card child/event expanded indices (survives remounts). */
+const cardExpandedStore = new Map<string, number | null>();
+
+/** Hook for card expanded index that survives streaming remounts. */
+function useCardExpanded(storeKey: string): [number | null, (idx: number | null) => void] {
+  const [expandedIdx, setExpandedIdxRaw] = useState<number | null>(
+    () => cardExpandedStore.get(storeKey) ?? null,
+  );
+  // Sync from store if storeKey changes
+  useEffect(() => {
+    if (cardExpandedStore.has(storeKey)) {
+      setExpandedIdxRaw(cardExpandedStore.get(storeKey)!);
+    }
+  }, [storeKey]);
+  const setExpandedIdx = useCallback(
+    (idx: number | null) => {
+      setExpandedIdxRaw(idx);
+      cardExpandedStore.set(storeKey, idx);
+    },
+    [storeKey],
+  );
+  return [expandedIdx, setExpandedIdx];
+}
+
+/**
+ * Animated collapsible wrapper. Measures content height and transitions
+ * between 0 and auto height for smooth expand/collapse.
+ */
+const AnimatedCollapse = ({ open, children }: { open: boolean; children: ReactNode }) => {
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState<number | "auto">(open ? "auto" : 0);
+  const prevOpen = useRef(open);
+
+  useEffect(() => {
+    if (!contentRef.current) return;
+    if (open && !prevOpen.current) {
+      // Expanding: measure then animate from 0 to measured height
+      const h = contentRef.current.scrollHeight;
+      setHeight(0);
+      // Force reflow before setting target height
+      requestAnimationFrame(() => {
+        setHeight(h);
+        // After transition, switch to auto so content can reflow
+        const timer = setTimeout(() => setHeight("auto"), 200);
+        return () => clearTimeout(timer);
+      });
+    } else if (!open && prevOpen.current) {
+      // Collapsing: set explicit height first, then animate to 0
+      const h = contentRef.current.scrollHeight;
+      setHeight(h);
+      requestAnimationFrame(() => setHeight(0));
+    }
+    prevOpen.current = open;
+  }, [open]);
+
+  return (
+    <div
+      style={{
+        height: height === "auto" ? "auto" : `${height}px`,
+        overflow: "hidden",
+        transition: height === "auto" ? "none" : "height 200ms ease-in-out",
+      }}
+    >
+      <div ref={contentRef}>{children}</div>
+    </div>
+  );
+};
 
 /** Derive a stable key for an ActivityGroup from its parts. */
 function activityGroupStableKey(parts: ActivityPart[]): string | null {
@@ -1106,7 +1183,8 @@ const UserImagePart = ({ image }: { image: string }) => (
 
 /** Renders internal task completion events as structured cards. */
 const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => {
-  const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+  const storeKey = `internal-${data.events.map((e) => e.task).join(",")}`;
+  const [expandedIdx, setExpandedIdx] = useCardExpanded(storeKey);
 
   return (
     <div className="my-2 rounded-lg border border-border overflow-hidden">
@@ -1148,14 +1226,14 @@ const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => {
                   </div>
                 )}
               </button>
-              {isExpanded && hasResult && (
-                <div className="px-3 pb-2 ml-5">
+              <AnimatedCollapse open={isExpanded && !!hasResult}>
+                <div className="px-3 pb-2">
                   <CopyablePre
                     text={ev.result}
                     className="p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto whitespace-pre-wrap"
                   />
                 </div>
-              )}
+              </AnimatedCollapse>
             </div>
           );
         })}
@@ -1177,9 +1255,46 @@ const SmartText = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTextProps)
   return <MarkdownText text={text} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />;
 };
 
+/** Check if message content is a system-originated message (subagent/internal). */
+function isSystemOriginatedMessage(content: ReturnType<typeof useMessage>["content"]): boolean {
+  if (!content || content.length === 0) return false;
+  for (const part of content) {
+    if (part.type === "text" && typeof part.text === "string") {
+      if (part.text.includes(SUBAGENT_CONTEXT_MARKER) || part.text.includes(INTERNAL_EVENT_MARKER)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 const UserMessage = () => {
   const message = useMessage();
   const { onArtifactOpen, onWorkspaceOpen } = useContext(MessageCallbacksContext);
+  const isSystem = isSystemOriginatedMessage(message.content);
+
+  // System-originated messages (subagent context, internal events) render
+  // left-aligned without a bubble, like assistant messages.
+  if (isSystem) {
+    return (
+      <MessagePrimitive.Root>
+        <div className="text-foreground py-1 text-base max-w-full">
+          <MessagePrimitive.Content
+            components={{
+              Text: ({ text }) => <SmartText text={text} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />,
+              Image: UserImagePart,
+            }}
+          />
+        </div>
+        <span className="flex items-center gap-1.5 mt-1">
+          <span className="text-[11px] text-muted-foreground">
+            {formatMessageTime(message.createdAt)}
+          </span>
+        </span>
+      </MessagePrimitive.Root>
+    );
+  }
+
   return (
     <MessagePrimitive.Root className="flex flex-col items-end">
       <div className="bg-muted text-foreground rounded-xl px-4 py-1 text-base max-w-[80%]">
