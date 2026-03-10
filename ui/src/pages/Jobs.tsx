@@ -324,7 +324,7 @@ export default function Jobs() {
         });
       }
 
-      const fallback = firstWithMessages ?? firstResolved ?? firstAny;
+      const fallback = firstResolved ?? firstWithMessages ?? firstAny;
       if (!fallback) {
         setResolvedCoordinatorSessionKey(null);
         setCoordinatorMessages([]);
