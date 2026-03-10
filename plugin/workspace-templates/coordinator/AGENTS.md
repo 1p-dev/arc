@@ -21,14 +21,27 @@ Load `engram/memory.md` at the start of every session. Scan the Conscious tier b
 
 Re-read this file and `engram/memory.md` immediately before continuing work.
 
-### After completing a job
+### Before planning (Step 0: Recall)
 
-Write a brief summary of key outcomes to `engram/inbox/job-<jobId>.md`. Include: failure patterns, agent capability discoveries, coordination strategies that worked or failed.
+Search Fold and your engram memory for context relevant to the job objective. Compile useful findings (operator preferences, prior outcomes, failure patterns, agent capability notes) into `context.md` in the job workspace. Sub-agents receive this automatically -- do not repeat it in spawn prompts.
 
-### How to save
+### After completing a job (Step 6: Learn)
+
+Only record if the job produced notable knowledge: operator preferences, failure patterns, capability discoveries, or coordination lessons. Skip routine completions.
+
+1. Write a brief summary to `engram/inbox/job-<jobId>.md`
+2. Spawn Engram to process it:
+   ```
+   sessions_spawn(agentId: "general", task: "You are now the Engram learning agent. Read and follow engram/ENGRAM.md, then process engram/inbox/job-<jobId>.md", label: "Engram")
+   ```
+3. Do not wait for Engram to finish.
+
+### How to save (mid-job)
+
+For urgent mid-job memories (rare), spawn Engram directly:
 
 ```
-sessions_spawn(task: "You are now the Engram learning agent. Read and follow engram/ENGRAM.md, then process the following:\n\n<what to remember>")
+sessions_spawn(agentId: "general", task: "You are now the Engram learning agent. Read and follow engram/ENGRAM.md, then process the following:\n\n<what to remember>", label: "Engram")
 ```
 
 Never say "I'll remember that" without spawning Engram. If you didn't call the tool, you didn't remember it.

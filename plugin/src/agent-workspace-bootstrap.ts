@@ -117,8 +117,18 @@ async function buildMainAgentFiles(): Promise<Array<[string, string]>> {
 // Engram templates
 // ---------------------------------------------------------------------------
 
-/** Load the shared ENGRAM.md agent prompt from plugin/workspace-templates/shared/. */
-async function loadEngramPrompt(): Promise<string> {
+/**
+ * Load the ENGRAM.md agent prompt, preferring a role-specific version
+ * (e.g. coordinator/ENGRAM.md) and falling back to shared/ENGRAM.md.
+ */
+async function loadEngramPrompt(role?: string): Promise<string> {
+  if (role && role !== "worker") {
+    try {
+      return await loadWorkspaceTemplate(role, "ENGRAM.md");
+    } catch {
+      // Role-specific template not found -- fall through to shared
+    }
+  }
   return loadWorkspaceTemplate("shared", "ENGRAM.md");
 }
 
@@ -242,7 +252,7 @@ export async function bootstrapAgentWorkspace(params: {
 
   const wroteEngram = await writeIfMissing(
     path.join(engramDir, "ENGRAM.md"),
-    await loadEngramPrompt(),
+    await loadEngramPrompt(role),
   );
   if (wroteEngram) filesWritten.push("engram/ENGRAM.md");
 

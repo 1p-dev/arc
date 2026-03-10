@@ -447,6 +447,14 @@ async function readPlanFile(workspaceUri: string): Promise<string | null> {
   }
 }
 
+async function readContextFile(workspaceUri: string): Promise<string | null> {
+  try {
+    return await fs.readFile(path.join(workspaceUri, "context.md"), "utf-8");
+  } catch {
+    return null;
+  }
+}
+
 async function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs: WorkspaceRef[]): Promise<string> {
   const indexes = task.workspaceIndexes?.length ? task.workspaceIndexes : [0];
   const workspaceLines = indexes
@@ -463,7 +471,10 @@ async function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs: Works
     : "";
 
   const primaryUri = workspaceRefs[0]?.uri;
-  const planText = primaryUri ? await readPlanFile(primaryUri) : null;
+  const [planText, contextText] = await Promise.all([
+    primaryUri ? readPlanFile(primaryUri) : null,
+    primaryUri ? readContextFile(primaryUri) : null,
+  ]);
   const planContext = extractPlanContext(planText ?? undefined, task.title);
 
   return [
@@ -479,6 +490,7 @@ async function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs: Works
     ...(workspaceLines.length > 0 ? workspaceLines : ["- [0] primary workspace"]),
     "",
     ...(sandboxBlock ? [sandboxBlock, ""] : []),
+    ...(contextText ? ["## Memory Context", "", contextText.trim(), ""] : []),
     "WORKSPACE OBLIGATION: Save ALL output files, deliverables, and artifacts to the job workspace listed above. Use `workspace_write_file` with the workspace ID, or write directly to the filesystem path shown. Do NOT save outputs to your own agent workspace or any other location. The operator and other agents can only see files in the job workspace. For scratch/temporary files, use `workspace_write_file` with `temp: true` to write to the default workspace's tmp/ folder.",
     "FILE LINK OBLIGATION: When you mention a file you wrote or read in your messages, ALWAYS use the `workspaceLink` value from the `workspace_write_file` response. This renders as a clickable link in the UI. Example: \"Your report is ready: [report.md](workspace://wsId/basePath/report.md)\". Never reference workspace files as plain text.",
     "TASK COMPLETION OBLIGATION: You MUST call `task_complete(taskId, jobId, result)` when finished, or `task_fail(taskId, jobId, reason)` if blocked.",
