@@ -9,7 +9,7 @@ import {
   type WorkspaceSearchHit,
 } from "@/gateway/jobsApi";
 import { useClipboard } from "@/contexts/ClipboardContext";
-import { ArrowLeft, Check, Clipboard, Copy, FileText, FolderPlus, HardDrive, Loader2, Scissors, Trash2, Upload } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Clipboard, Copy, FileText, FolderPlus, FolderUp, HardDrive, Loader2, Scissors, Trash2, Upload } from "lucide-react";
 import WorkspaceToolbar from "@/components/workspace/WorkspaceToolbar";
 import WorkspaceEntry from "@/components/workspace/WorkspaceEntry";
 import WorkspaceDropZone, { type DroppedFile } from "@/components/workspace/WorkspaceDropZone";
@@ -169,6 +169,28 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
+  // Column sort state (persisted to localStorage)
+  type SortKey = "name" | "size" | "date";
+  type SortDir = "asc" | "desc";
+  const SORT_KEYS: SortKey[] = ["name", "size", "date"];
+  const SORT_DIRS: SortDir[] = ["asc", "desc"];
+  const [sortKey, setSortKeyRaw] = useState<SortKey>(() => {
+    const v = localStorage.getItem("workspace-sort-key");
+    return v && SORT_KEYS.includes(v as SortKey) ? (v as SortKey) : "date";
+  });
+  const [sortDir, setSortDirRaw] = useState<SortDir>(() => {
+    const v = localStorage.getItem("workspace-sort-dir");
+    return v && SORT_DIRS.includes(v as SortDir) ? (v as SortDir) : "desc";
+  });
+  const setSortKey = useCallback((k: SortKey) => { setSortKeyRaw(k); localStorage.setItem("workspace-sort-key", k); }, []);
+  const setSortDir = useCallback((d: SortDir | ((prev: SortDir) => SortDir)) => {
+    setSortDirRaw((prev) => {
+      const next = typeof d === "function" ? d(prev) : d;
+      localStorage.setItem("workspace-sort-dir", next);
+      return next;
+    });
+  }, []);
+
   // Derive clipboard entries that are cut/copied from the CURRENT workspace (for visual dimming)
   const clipboardWorkspaceId = clipboard?.sourceWorkspaceId ?? null;
   const clipboardEntries = clipboard?.entries ?? [];
@@ -187,6 +209,40 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
   useEffect(() => {
     onPathChange?.(currentPath);
   }, [currentPath, onPathChange]);
+
+  const toggleSort = useCallback((key: SortKey) => {
+    if (key === sortKey) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir(key === "name" ? "asc" : "desc");
+    }
+  }, [sortKey]);
+
+  const sortedEntries = useMemo(() => {
+    const sorted = [...entries];
+    sorted.sort((a, b) => {
+      // Directories always before files
+      if (a.kind !== b.kind) return a.kind === "directory" ? -1 : 1;
+      let cmp = 0;
+      switch (sortKey) {
+        case "name":
+          cmp = a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+          break;
+        case "size": {
+          const aVal = a.kind === "directory" ? (a.childCount ?? 0) : (a.size ?? 0);
+          const bVal = b.kind === "directory" ? (b.childCount ?? 0) : (b.size ?? 0);
+          cmp = aVal - bVal;
+          break;
+        }
+        case "date":
+          cmp = (a.modifiedAt || "").localeCompare(b.modifiedAt || "");
+          break;
+      }
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+    return sorted;
+  }, [entries, sortKey, sortDir]);
 
   // Build a lookup: localSubPath -> mount, for the cloud icon
   const mountByPath = useMemo(() => {
@@ -568,7 +624,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
   };
 
   const onToggleSelect = (entry: WorkspaceDirEntry, shiftKey: boolean) => {
-    const clickedIndex = entries.findIndex((e) => e.path === entry.path);
+    const clickedIndex = sortedEntries.findIndex((e) => e.path === entry.path);
     setSelectedPaths((prev) => {
       const next = new Set(prev);
       if (shiftKey && lastSelectedIndexRef.current >= 0) {
@@ -577,8 +633,8 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
         // Invert: if the clicked item is already selected, deselect the range; otherwise select it
         const selecting = !prev.has(entry.path);
         for (let i = from; i <= to; i++) {
-          if (selecting) next.add(entries[i].path);
-          else next.delete(entries[i].path);
+          if (selecting) next.add(sortedEntries[i].path);
+          else next.delete(sortedEntries[i].path);
         }
         // Don't update anchor on shift-click -- anchor stays at last non-shift click
       } else {
@@ -851,20 +907,60 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
             }}
             className=""
           >
-            {currentPath && (
-              <div className="h-11 flex items-center gap-2 px-3 border-b border-border hover:bg-accent transition-colors">
-                {isNamed && <span className="w-5 shrink-0" />}
-                <button
-                  type="button"
-                  onClick={() => setCurrentPath(parentPath(currentPath))}
-                  className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer"
-                >
-                  <ArrowLeft className="h-4 w-4 shrink-0 text-muted-foreground" />
-                  <span className="truncate text-sm text-foreground">..</span>
-                </button>
-                {/* Spacers to match WorkspaceEntry column widths: size + date + menu */}
-                {!compact && <span className="hidden w-20 md:inline flex-shrink-0" />}
-                {!compact && <span className="hidden w-28 md:inline flex-shrink-0" />}
+            {(currentPath || (!compact && entries.length > 0)) && (
+              <div className="h-11 flex items-center gap-2 px-3 border-b border-border">
+                {/* Combined checkbox+icon column (w-11 = w-5 checkbox + gap-2 + w-4 icon) */}
+                {currentPath ? (
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPath(parentPath(currentPath))}
+                    className="w-11 shrink-0 inline-flex items-center justify-center gap-1 cursor-pointer text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    <FolderUp className="h-4 w-4" />
+                    <span className="text-sm text-foreground">..</span>
+                  </button>
+                ) : (
+                  <span className="w-11 shrink-0" />
+                )}
+                {/* Name column */}
+                <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
+                  {!compact && (
+                    <button
+                      type="button"
+                      onClick={() => toggleSort("name")}
+                      className={`inline-flex items-center gap-0.5 text-xs transition-colors cursor-pointer ${
+                        sortKey === "name" ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      <span>Name</span>
+                      {sortKey === "name" && sortDir === "asc" ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                    </button>
+                  )}
+                </div>
+                {!compact && (
+                  <button
+                    type="button"
+                    onClick={() => toggleSort("size")}
+                    className={`hidden w-20 md:inline-flex items-center justify-end gap-0.5 text-xs transition-colors cursor-pointer flex-shrink-0 ${
+                      sortKey === "size" ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <span>Items</span>
+                    {sortKey === "size" && sortDir === "asc" ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                  </button>
+                )}
+                {!compact && (
+                  <button
+                    type="button"
+                    onClick={() => toggleSort("date")}
+                    className={`hidden w-28 md:inline-flex items-center justify-end gap-0.5 text-xs transition-colors cursor-pointer flex-shrink-0 ${
+                      sortKey === "date" ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <span>Date</span>
+                    {sortKey === "date" && sortDir === "asc" ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                  </button>
+                )}
                 <span className="w-8 flex-shrink-0" />
               </div>
             )}
@@ -912,7 +1008,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
                 <span className="text-sm">Drop files here to upload</span>
               </button>
             )}
-            {entries.map((entry) => {
+            {sortedEntries.map((entry) => {
               const entryProtected = isPathProtected(protectedPaths, protectedExact, entry.path);
               return (
               <WorkspaceEntry
@@ -948,7 +1044,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
         entry={previewEntry}
         workspaceSelector={isNamed ? undefined : workspaceSelector}
         onClose={() => setPreviewEntry(null)}
-        siblingFiles={entries.filter((e) => e.kind === "file")}
+        siblingFiles={sortedEntries.filter((e) => e.kind === "file")}
         onNavigate={(e) => setPreviewEntry(e)}
       />
 
