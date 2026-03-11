@@ -1355,17 +1355,31 @@ const teamOrchestration = {
     // --- Security groups ---
 
     api.registerGatewayMethod("security-groups.list", async ({ respond }: any) => {
-      const { listSecurityGroups } = await import("./src/security-groups.js");
-      respond(true, { groups: listSecurityGroups() });
+      const { listSecurityGroups, countAgentsInGroup } = await import("./src/security-groups.js");
+      const groups = listSecurityGroups().map((g) => ({
+        ...g,
+        memberCount: countAgentsInGroup(g.id),
+      }));
+      respond(true, { groups });
     });
 
     api.registerGatewayMethod("security-groups.create", async ({ params, respond }: any) => {
-      const { name } = (params ?? {}) as { name?: string };
+      const { name, copyFromGroupId } = (params ?? {}) as { name?: string; copyFromGroupId?: string };
       if (!name?.trim()) { respond(false, { error: "missing name" }); return; }
-      const { createSecurityGroup, getSecurityGroupByName, ensureSecureDirectory } = await import("./src/security-groups.js");
+      const { createSecurityGroup, getSecurityGroupByName, getSecurityGroup, ensureSecureDirectory, readGroupCredentials } = await import("./src/security-groups.js");
       if (getSecurityGroupByName(name.trim())) { respond(false, { error: "group_exists", message: `Group '${name.trim()}' already exists.` }); return; }
+
+      // If copying from an existing group, read its credentials first
+      let initialContent: string | undefined;
+      if (copyFromGroupId) {
+        const sourceGroup = getSecurityGroup(copyFromGroupId);
+        if (sourceGroup) {
+          initialContent = await readGroupCredentials(sourceGroup.name);
+        }
+      }
+
       const group = createSecurityGroup(name.trim());
-      await ensureSecureDirectory(group.name);
+      await ensureSecureDirectory(group.name, initialContent);
       respond(true, { group });
     });
 

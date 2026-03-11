@@ -771,6 +771,7 @@ export interface SecurityGroup {
   id: string;
   name: string;
   createdAt: string;
+  memberCount?: number;
 }
 
 export function useSecurityGroups(): {
@@ -875,8 +876,9 @@ export async function setAgentSecurityGroup(
 export async function createSecurityGroup(
   gw: GatewayClient,
   name: string,
+  copyFromGroupId?: string,
 ): Promise<SecurityGroup> {
-  const res = await gw.request("security-groups.create", { name });
+  const res = await gw.request("security-groups.create", { name, copyFromGroupId });
   if (!res.ok || !res.payload) {
     throw new Error((res.error as any)?.message ?? "security-groups.create failed");
   }

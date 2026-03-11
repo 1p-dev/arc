@@ -1,5 +1,5 @@
 import { useParams, useNavigate } from "react-router-dom";
-import { Pencil, X, Loader2, Check, ChevronLeft, ChevronRight, Clock, FolderOpen, FolderPlus, Camera, Upload, Plus, Search } from "lucide-react";
+import { Pencil, X, Loader2, Check, ChevronLeft, ChevronRight, ChevronDown, Clock, FolderOpen, FolderPlus, Camera, Upload, Plus, Search, Shield } from "lucide-react";
 import { useContext, useState, useCallback, useEffect, useMemo, useRef } from "react";
 import PageShell from "@/components/PageShell";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -140,13 +140,34 @@ export default function AgentDetail() {
   const [secGroupSaving, setSecGroupSaving] = useState(false);
   const [newGroupName, setNewGroupName] = useState("");
   const [creatingGroup, setCreatingGroup] = useState(false);
+  const [pendingGroupSwitch, setPendingGroupSwitch] = useState<{ groupId: string; groupName: string } | null>(null);
 
-  const handleSecurityGroupChange = async (groupId: string) => {
+  const handleSecurityGroupChange = (groupId: string) => {
     if (!agentId || secGroupSaving) return;
+    // Switching to "None" -- no warning needed
+    if (!groupId) {
+      doGroupSwitch(groupId);
+      return;
+    }
+    // Same group -- no-op
+    if (agentGroup?.id === groupId) return;
+    // Switching to a different existing group -- warn about credential change
+    const target = securityGroups.find((g) => g.id === groupId);
+    if (target && agentGroup) {
+      setPendingGroupSwitch({ groupId, groupName: target.name });
+    } else {
+      doGroupSwitch(groupId);
+    }
+  };
+
+  const doGroupSwitch = async (groupId: string) => {
+    if (!agentId) return;
     setSecGroupSaving(true);
+    setPendingGroupSwitch(null);
     try {
       await setAgentSecurityGroup(gw, agentId, groupId || null);
       refetchAgentGroup();
+      refetchGroups();
       toast.success("Security group updated");
     } catch (err) {
       toast.error(`Failed to update security group: ${err instanceof Error ? err.message : String(err)}`);
@@ -160,15 +181,17 @@ export default function AgentDetail() {
     if (!trimmed || creatingGroup) return;
     setCreatingGroup(true);
     try {
-      const group = await createSecurityGroup(gw, trimmed);
+      // Copy credentials from current group so nothing is lost
+      const group = await createSecurityGroup(gw, trimmed, agentGroup?.id);
       setNewGroupName("");
       refetchGroups();
       // Auto-assign to the newly created group
       if (agentId) {
         await setAgentSecurityGroup(gw, agentId, group.id);
         refetchAgentGroup();
+        refetchGroups();
       }
-      toast.success(`Created group "${trimmed}"`);
+      toast.success(`Created group "${trimmed}" with credentials copied from "${agentGroup?.name ?? "default"}"`);
     } catch (err) {
       toast.error(`Failed to create group: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -312,7 +335,7 @@ export default function AgentDetail() {
     <PageShell>
       <div className="space-y-6">
       {/* Agent header */}
-      <div className="flex items-center gap-5">
+      <div className="flex gap-5">
         <AvatarEditable
           agentId={agentId!}
           avatarUrl={avatarUrl}
@@ -320,48 +343,53 @@ export default function AgentDetail() {
           fallback={name[0]?.toUpperCase() ?? "?"}
           color={color}
           gw={gw}
+          size="lg"
         />
-        <div className="flex-1 min-w-0">
-          <EditableName
-            name={name}
-            editing={editingName}
-            draft={nameDraft}
-            saving={nameSaving}
-            onDraftChange={setNameDraft}
-            onEdit={handleNameEdit}
-            onSave={handleNameSave}
-            onCancel={() => setEditingName(false)}
-          />
-          {agent?.isDefault && (
-            <p className="text-xs text-muted-foreground mt-0.5">Default agent</p>
+        <div className="flex-1 min-w-0 space-y-2.5">
+          <div className="flex items-center gap-2.5">
+            <EditableName
+              name={name}
+              editing={editingName}
+              draft={nameDraft}
+              saving={nameSaving}
+              onDraftChange={setNameDraft}
+              onEdit={handleNameEdit}
+              onSave={handleNameSave}
+              onCancel={() => setEditingName(false)}
+            />
+            {agent?.isDefault && (
+              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary shrink-0">Default agent</span>
+            )}
+          </div>
+          {agent?.profile?.strengths && (
+            <p className="text-sm text-muted-foreground leading-relaxed">{agent.profile.strengths}</p>
           )}
-          {agent?.profile && (
-            <>
-              <p className="text-sm text-muted-foreground mt-1">{agent.profile.strengths}</p>
-              <div className="flex flex-wrap gap-1.5 mt-2">
-                {agent.profile.capabilities.map((cap) => (
-                  <span key={cap} className="text-[11px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground">{cap}</span>
-                ))}
-              </div>
-            </>
+          {agent?.profile && agent.profile.capabilities.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {agent.profile.capabilities.map((cap) => (
+                <span key={cap} className="text-[11px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground">{cap}</span>
+              ))}
+            </div>
           )}
-          <ModelLabel
-            models={models}
-            currentModel={effectiveModel}
-            saving={modelSaving}
-            onEdit={() => setModelPickerOpen(true)}
-            onClear={effectiveModel ? handleModelClear : undefined}
-          />
-          <SecurityGroupLabel
-            groups={securityGroups}
-            currentGroup={agentGroup}
-            saving={secGroupSaving}
-            onChange={handleSecurityGroupChange}
-            newGroupName={newGroupName}
-            onNewGroupNameChange={setNewGroupName}
-            onCreateGroup={handleCreateGroup}
-            creatingGroup={creatingGroup}
-          />
+          <div className="flex flex-wrap items-center gap-3">
+            <ModelLabel
+              models={models}
+              currentModel={effectiveModel}
+              saving={modelSaving}
+              onEdit={() => setModelPickerOpen(true)}
+              onClear={effectiveModel ? handleModelClear : undefined}
+            />
+            <SecurityGroupLabel
+              groups={securityGroups}
+              currentGroup={agentGroup}
+              saving={secGroupSaving}
+              onChange={handleSecurityGroupChange}
+              newGroupName={newGroupName}
+              onNewGroupNameChange={setNewGroupName}
+              onCreateGroup={handleCreateGroup}
+              creatingGroup={creatingGroup}
+            />
+          </div>
         </div>
       </div>
 
@@ -506,6 +534,39 @@ export default function AgentDetail() {
           onClear={effectiveModel ? handleModelClear : undefined}
           onClose={() => setModelPickerOpen(false)}
         />
+      )}
+
+      {pendingGroupSwitch && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={() => setPendingGroupSwitch(null)}>
+          <div className="bg-card border border-border rounded-xl p-6 max-w-md mx-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-sm font-semibold mb-3">Change security group?</h3>
+            <p className="text-sm text-muted-foreground mb-2">
+              This agent will switch from <span className="font-medium text-foreground">{agentGroup?.name}</span> to <span className="font-medium text-foreground">{pendingGroupSwitch.groupName}</span>.
+            </p>
+            <p className="text-sm text-muted-foreground mb-4">
+              The agent's <code className="text-xs bg-muted px-1 py-0.5 rounded">CREDENTIALS.md</code> will change to the credentials shared by the <span className="font-medium text-foreground">{pendingGroupSwitch.groupName}</span> group. Any credentials unique to the current group will remain there.
+            </p>
+            <p className="text-xs text-muted-foreground/70 mb-4">
+              If you need to migrate credentials, ask your agent to copy them to the new group first, or create a new group instead (which copies credentials automatically).
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingGroupSwitch(null)}
+                className="px-3 py-1.5 text-sm rounded-lg border border-border hover:bg-muted transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => doGroupSwitch(pendingGroupSwitch.groupId)}
+                className="px-3 py-1.5 text-sm rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+              >
+                Continue
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Full-viewport editor modal */}
@@ -1079,6 +1140,7 @@ function AvatarEditable({
   fallback,
   color,
   gw,
+  size = "md",
 }: {
   agentId: string;
   avatarUrl?: string;
@@ -1086,7 +1148,11 @@ function AvatarEditable({
   fallback: string;
   color: string;
   gw: any;
+  size?: "md" | "lg";
 }) {
+  const sizeClasses = size === "lg"
+    ? { box: "w-[136px] h-[136px] rounded-2xl", text: "text-5xl", icon: "w-7 h-7" }
+    : { box: "w-16 h-16 rounded-2xl", text: "text-2xl", icon: "w-5 h-5" };
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
 
@@ -1142,17 +1208,17 @@ function AvatarEditable({
         onClick={() => inputRef.current?.click()}
       >
         {avatarUrl ? (
-          <img src={avatarUrl} alt="Avatar" className="w-16 h-16 rounded-2xl object-cover" />
+          <img src={avatarUrl} alt="Avatar" className={`${sizeClasses.box} object-cover`} />
         ) : (
-          <div className={`w-16 h-16 rounded-2xl ${color} flex items-center justify-center text-2xl font-bold text-foreground/60`}>
+          <div className={`${sizeClasses.box} ${color} flex items-center justify-center ${sizeClasses.text} font-bold text-foreground/60`}>
             {emoji || fallback}
           </div>
         )}
         <div className="absolute inset-0 rounded-2xl bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
           {uploading ? (
-            <Loader2 className="w-5 h-5 text-white animate-spin" />
+            <Loader2 className={`${sizeClasses.icon} text-white animate-spin`} />
           ) : (
-            <Camera className="w-5 h-5 text-white" />
+            <Camera className={`${sizeClasses.icon} text-white`} />
           )}
         </div>
       </div>
@@ -1173,6 +1239,7 @@ function EditableName({
   onEdit,
   onSave,
   onCancel,
+  centered,
 }: {
   name: string;
   editing: boolean;
@@ -1182,6 +1249,7 @@ function EditableName({
   onEdit: () => void;
   onSave: (name: string) => void;
   onCancel: () => void;
+  centered?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -1217,8 +1285,8 @@ function EditableName({
   }
 
   return (
-    <div className="flex items-center gap-2 group">
-      <h1 className="text-2xl font-bold text-foreground capitalize truncate">{name}</h1>
+    <div className={`flex items-center gap-2 group ${centered ? "justify-center" : ""}`}>
+      <h1 className={`font-bold text-foreground capitalize truncate ${centered ? "text-lg" : "text-2xl"}`}>{name}</h1>
       <button
         type="button"
         onClick={onEdit}
@@ -1256,28 +1324,25 @@ function ModelLabel({
   if (!label && models.length === 0) return null;
 
   return (
-    <div className="flex items-center gap-1.5 mt-1">
+    <div className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/50 pl-2.5 pr-1 py-1">
       {saving ? (
-        <Loader2 className="w-3 h-3 animate-spin text-muted-foreground" />
+        <Loader2 className="w-3 h-3 animate-spin text-muted-foreground mr-0.5" />
       ) : null}
-      <span className="text-xs text-muted-foreground/60 font-mono truncate max-w-[240px]">
-        {label || "No model set"}
-      </span>
       <button
         type="button"
         onClick={onEdit}
         disabled={saving}
-        className="text-muted-foreground/40 hover:text-foreground transition-colors disabled:opacity-50"
+        className="text-xs font-mono text-muted-foreground hover:text-foreground transition-colors truncate max-w-[200px]"
         title="Change model"
       >
-        <Pencil className="w-3 h-3" />
+        {label || "No model"}
       </button>
       {currentModel && onClear && (
         <button
           type="button"
-          onClick={onClear}
+          onClick={(e) => { e.stopPropagation(); onClear(); }}
           disabled={saving}
-          className="text-muted-foreground/40 hover:text-destructive transition-colors disabled:opacity-50"
+          className="p-0.5 rounded text-muted-foreground/40 hover:text-destructive transition-colors disabled:opacity-50"
           title="Clear model (use default)"
         >
           <X className="w-3 h-3" />
@@ -1301,7 +1366,7 @@ function SecurityGroupLabel({
   onCreateGroup,
   creatingGroup,
 }: {
-  groups: { id: string; name: string }[];
+  groups: { id: string; name: string; memberCount?: number }[];
   currentGroup: { id: string; name: string } | null;
   saving: boolean;
   onChange: (groupId: string) => void;
@@ -1310,63 +1375,107 @@ function SecurityGroupLabel({
   onCreateGroup: () => void;
   creatingGroup: boolean;
 }) {
+  const [open, setOpen] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  // Close on outside click
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) {
+        setOpen(false);
+        setShowCreate(false);
+        onNewGroupNameChange("");
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [open, onNewGroupNameChange]);
 
   return (
-    <div className="flex items-center gap-1.5 mt-1">
-      {saving ? (
-        <Loader2 className="w-3 h-3 animate-spin text-muted-foreground" />
-      ) : null}
-      <span className="text-xs text-muted-foreground/60">Security:</span>
-      <select
-        value={currentGroup?.id ?? ""}
-        onChange={(e) => onChange(e.target.value)}
+    <div className="relative" ref={ref}>
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
         disabled={saving}
-        className="text-xs bg-transparent border border-border rounded px-1.5 py-0.5 text-foreground outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
+        className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted/50 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
       >
-        <option value="">None</option>
-        {groups.map((g) => (
-          <option key={g.id} value={g.id}>{g.name}</option>
-        ))}
-      </select>
-      {!showCreate ? (
-        <button
-          type="button"
-          onClick={() => setShowCreate(true)}
-          className="text-muted-foreground/40 hover:text-foreground transition-colors"
-          title="Create new security group"
-        >
-          <Plus className="w-3 h-3" />
-        </button>
-      ) : (
-        <div className="flex items-center gap-1">
-          <input
-            type="text"
-            value={newGroupName}
-            onChange={(e) => onNewGroupNameChange(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") onCreateGroup(); if (e.key === "Escape") { setShowCreate(false); onNewGroupNameChange(""); } }}
-            placeholder="Group name"
-            className="text-xs bg-transparent border border-border rounded px-1.5 py-0.5 text-foreground outline-none focus:ring-1 focus:ring-ring w-24"
-            autoFocus
-            disabled={creatingGroup}
-          />
-          <button
-            type="button"
-            onClick={() => { onCreateGroup(); setShowCreate(false); }}
-            disabled={creatingGroup || !newGroupName.trim()}
-            className="text-muted-foreground/60 hover:text-foreground transition-colors disabled:opacity-50"
-            title="Create"
-          >
-            {creatingGroup ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
-          </button>
-          <button
-            type="button"
-            onClick={() => { setShowCreate(false); onNewGroupNameChange(""); }}
-            className="text-muted-foreground/40 hover:text-foreground transition-colors"
-            title="Cancel"
-          >
-            <X className="w-3 h-3" />
-          </button>
+        <Shield className="w-3 h-3" />
+        {saving ? (
+          <Loader2 className="w-3 h-3 animate-spin" />
+        ) : (
+          <span className="truncate max-w-[120px]">{currentGroup?.name ?? "None"}</span>
+        )}
+        <ChevronDown className={`w-3 h-3 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+
+      {open && (
+        <div className="absolute left-0 top-full mt-1 z-50 w-52 rounded-lg border border-border bg-popover shadow-lg">
+          <div className="py-1">
+            <button
+              type="button"
+              onClick={() => { onChange(""); setOpen(false); }}
+              className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs transition-colors ${
+                !currentGroup ? "text-primary bg-primary/5" : "text-foreground hover:bg-accent/50"
+              }`}
+            >
+              None
+              {!currentGroup && <Check className="w-3 h-3 ml-auto text-primary" />}
+            </button>
+            {groups.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => { onChange(g.id); setOpen(false); }}
+                className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs transition-colors ${
+                  currentGroup?.id === g.id ? "text-primary bg-primary/5" : "text-foreground hover:bg-accent/50"
+                }`}
+              >
+                <span className="truncate">{g.name}</span>
+                {typeof g.memberCount === "number" && (
+                  <span className="text-[10px] text-muted-foreground/50 ml-auto tabular-nums">{g.memberCount}</span>
+                )}
+                {currentGroup?.id === g.id && <Check className="w-3 h-3 flex-shrink-0 text-primary" />}
+              </button>
+            ))}
+          </div>
+          <div className="border-t border-border p-2">
+            {!showCreate ? (
+              <button
+                type="button"
+                onClick={() => setShowCreate(true)}
+                className="w-full flex items-center gap-1.5 px-1 py-1 text-xs text-muted-foreground hover:text-foreground transition-colors rounded"
+              >
+                <Plus className="w-3 h-3" />
+                New group
+              </button>
+            ) : (
+              <div className="flex items-center gap-1">
+                <input
+                  type="text"
+                  value={newGroupName}
+                  onChange={(e) => onNewGroupNameChange(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && newGroupName.trim()) { onCreateGroup(); setShowCreate(false); setOpen(false); }
+                    if (e.key === "Escape") { setShowCreate(false); onNewGroupNameChange(""); }
+                  }}
+                  placeholder="Group name"
+                  className="flex-1 text-xs bg-transparent border border-border rounded px-2 py-1 text-foreground outline-none focus:ring-1 focus:ring-ring"
+                  autoFocus
+                  disabled={creatingGroup}
+                />
+                <button
+                  type="button"
+                  onClick={() => { onCreateGroup(); setShowCreate(false); setOpen(false); }}
+                  disabled={creatingGroup || !newGroupName.trim()}
+                  className="p-1 text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+                >
+                  {creatingGroup ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>
