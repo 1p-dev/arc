@@ -124,9 +124,8 @@ export async function ensureDefaultWorkspace(): Promise<Workspace> {
  * Register agent workspaces as named workspaces in the DB.
  * Called at plugin startup after ensureCoreAgents().
  *
- * Each agent gets up to two named workspaces:
+ * Each agent gets one named workspace:
  *   - kind="agent"  → the agent's working directory (workspace)
- *   - kind="files"  → the agent's config directory (agentDir)
  *
  * Idempotent: skips entries that already exist for the given agentId + kind.
  */
@@ -175,27 +174,6 @@ export async function ensureAgentWorkspaces(
       }
     }
 
-    // --- Agent config directory (kind = "files") ---
-    if (agent.agentDir) {
-      const existingFiles = db.prepare(
-        "SELECT id FROM workspaces WHERE agentId = ? AND kind = 'files'",
-      ).get(agent.id) as { id: string } | undefined;
-
-      if (existingFiles) {
-        skipped++;
-      } else {
-        const ws = await ensureNamedWorkspaceForLocalPath({
-          localPath: agent.agentDir,
-          name: `${agent.name} (Files)`,
-          description: `Config files for the ${agent.name} agent`,
-        });
-        const now = toIsoNow();
-        db.prepare("UPDATE workspaces SET agentId = ?, kind = 'files', updatedAt = ? WHERE id = ?").run(
-          agent.id, now, ws.id,
-        );
-        registered++;
-      }
-    }
   }
 
   return { registered, skipped };

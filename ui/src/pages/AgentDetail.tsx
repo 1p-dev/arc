@@ -34,7 +34,7 @@ const FILE_TABS = [
 
 // -- Top-level tabs ------------------------------------------------------------
 
-const BASE_TABS = ["Info", "Skills", "Workspace", "Files", "Chats", "Tasks"] as const;
+const BASE_TABS = ["Info", "Skills", "Workspace", "Chats", "Tasks"] as const;
 const DEV_TABS = ["Prompt"] as const;
 type AgentTab = (typeof BASE_TABS)[number] | (typeof DEV_TABS)[number];
 
@@ -96,9 +96,7 @@ export default function AgentDetail() {
   //   kind="agent"  → agent working directory (Workspace tab)
   //   kind="files"  → agent config directory (Files tab)
   const [agentWorkspace, setAgentWorkspace] = useState<NamedWorkspaceDetail | null>(null);
-  const [filesWorkspace, setFilesWorkspace] = useState<NamedWorkspaceDetail | null>(null);
   const agentExplorerRef = useRef<WorkspaceExplorerHandle>(null);
-  const filesExplorerRef = useRef<WorkspaceExplorerHandle>(null);
   useEffect(() => {
     if (!agentId) return;
     let cancelled = false;
@@ -110,10 +108,6 @@ export default function AgentDetail() {
         if (kind === "agent" || kind === "workspace") {
           api.getNamedWorkspace(ws.id).then((detail) => {
             if (!cancelled) setAgentWorkspace(detail);
-          }).catch(() => {});
-        } else if (kind === "files") {
-          api.getNamedWorkspace(ws.id).then((detail) => {
-            if (!cancelled) setFilesWorkspace(detail);
           }).catch(() => {});
         }
       }
@@ -419,48 +413,6 @@ export default function AgentDetail() {
         <ChatsTab {...sessionsState} />
       )}
 
-      {topTab === "Files" && (
-        filesWorkspace ? (
-          <div className="rounded-xl border border-border bg-card overflow-hidden">
-            <WorkspaceExplorer
-              ref={filesExplorerRef}
-              namedWorkspaceId={filesWorkspace.workspace.id}
-              mounts={filesWorkspace.mounts}
-              protectedPaths={filesWorkspace.protectedPaths}
-              protectedExact={filesWorkspace.protectedExact}
-              workspaceName={filesWorkspace.workspace.name}
-              mode="full"
-              hideToolbar
-              headerActions={
-                <>
-                  <button
-                    type="button"
-                    onClick={() => filesExplorerRef.current?.triggerUpload()}
-                    className="hidden md:inline-flex items-center justify-end gap-1 w-20 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer flex-shrink-0"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    Upload
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => filesExplorerRef.current?.triggerCreateFolder()}
-                    className="hidden md:inline-flex items-center justify-end gap-1 w-28 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer flex-shrink-0"
-                  >
-                    <FolderPlus className="h-3.5 w-3.5" />
-                    New Folder
-                  </button>
-                  <span className="w-8 flex-shrink-0" />
-                </>
-              }
-            />
-          </div>
-        ) : (
-          <div className="flex flex-col items-center gap-3 text-sm text-muted-foreground py-12 text-center">
-            <FolderOpen className="w-8 h-8 text-muted-foreground/40" />
-            No files workspace found for this agent.
-          </div>
-        )
-      )}
 
       {topTab === "Workspace" && (
         agentWorkspace ? (
