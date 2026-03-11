@@ -1,5 +1,5 @@
 import { useParams, useNavigate } from "react-router-dom";
-import { Pencil, X, Loader2, Check, ChevronLeft, ChevronRight, ChevronDown, Clock, FolderOpen, FolderPlus, Camera, Upload, Plus, Search, Shield } from "lucide-react";
+import { Pencil, X, Loader2, Check, ChevronLeft, ChevronRight, ChevronDown, Clock, FolderOpen, FolderPlus, Camera, Upload, Plus, Search, Shield, Save, Trash2, AlertTriangle } from "lucide-react";
 import { useContext, useState, useCallback, useEffect, useMemo, useRef } from "react";
 import PageShell from "@/components/PageShell";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -9,7 +9,7 @@ import remarkGfm from "remark-gfm";
 import { FullscreenMdEditor } from "@/components/FullscreenMdEditor";
 import { AvatarUpload } from "@/components/AvatarUpload";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
-import { useAgentsMonitor, useAgentFiles, saveAgentFile, useModelList, useConnectedModels, updateAgent, useAgentSessions, useSkillList, useSecurityGroups, useAgentSecurityGroup, setAgentSecurityGroup, createSecurityGroup } from "@/monitors/hooks";
+import { useAgentsMonitor, useAgentFiles, saveAgentFile, useModelList, useConnectedModels, updateAgent, useAgentSessions, useSkillList, useSecurityGroups, useAgentSecurityGroup, setAgentSecurityGroup, createSecurityGroup, deleteAgent } from "@/monitors/hooks";
 import type { SkillEntry } from "@/monitors/skills";
 import { agentsMonitor } from "@/monitors/instances";
 import { writeLocalModel } from "@/monitors/agents";
@@ -34,7 +34,7 @@ const FILE_TABS = [
 
 // -- Top-level tabs ------------------------------------------------------------
 
-const BASE_TABS = ["Info", "Skills", "Workspace", "Chats", "Tasks"] as const;
+const BASE_TABS = ["Info", "Skills", "Workspace", "Chats", "Tasks", "Advanced"] as const;
 const DEV_TABS = ["Prompt"] as const;
 type AgentTab = (typeof BASE_TABS)[number] | (typeof DEV_TABS)[number];
 
@@ -136,6 +136,11 @@ export default function AgentDetail() {
   const [creatingGroup, setCreatingGroup] = useState(false);
   const [pendingGroupSwitch, setPendingGroupSwitch] = useState<{ groupId: string; groupName: string } | null>(null);
 
+  // Delete agent
+  const [deleteStep, setDeleteStep] = useState<0 | 1 | 2>(0); // 0=none, 1=first warning, 2=final confirm
+  const [deleteMovingFiles, setDeleteMovingFiles] = useState(true);
+  const [deleting, setDeleting] = useState(false);
+
   const handleSecurityGroupChange = (groupId: string) => {
     if (!agentId || secGroupSaving) return;
     // Switching to "None" -- no warning needed
@@ -190,6 +195,21 @@ export default function AgentDetail() {
       toast.error(`Failed to create group: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setCreatingGroup(false);
+    }
+  };
+
+  const handleDeleteAgent = async () => {
+    if (!agentId || deleting) return;
+    setDeleting(true);
+    try {
+      await deleteAgent(gw, agentId, deleteMovingFiles);
+      toast.success(`Agent "${name}" has been deleted.`);
+      navigate("/agents");
+    } catch (err) {
+      toast.error(`Failed to delete agent: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setDeleting(false);
+      setDeleteStep(0);
     }
   };
 
@@ -358,13 +378,6 @@ export default function AgentDetail() {
           {agent?.profile?.strengths && (
             <p className="text-sm text-muted-foreground leading-relaxed">{agent.profile.strengths}</p>
           )}
-          {agent?.profile && agent.profile.capabilities.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {agent.profile.capabilities.map((cap) => (
-                <span key={cap} className="text-[11px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground">{cap}</span>
-              ))}
-            </div>
-          )}
           <div className="flex flex-wrap items-center gap-3">
             <ModelLabel
               models={models}
@@ -521,6 +534,131 @@ export default function AgentDetail() {
         </div>
       )}
 
+      {topTab === "Advanced" && (
+        <div className="space-y-6">
+          {/* Danger zone -- only for non-default agents */}
+          {agent && !agent.isDefault ? (
+            <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-5">
+              <div className="flex items-center gap-2 mb-2">
+                <AlertTriangle className="w-4 h-4 text-destructive" />
+                <h3 className="text-sm font-semibold text-destructive">Danger Zone</h3>
+              </div>
+              <p className="text-sm text-muted-foreground mb-4">
+                Permanently delete this agent, its workspaces, sessions, Fold project, and connected cloud storage. This action cannot be undone.
+              </p>
+              <button
+                type="button"
+                onClick={() => setDeleteStep(1)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-lg border border-destructive text-destructive hover:bg-destructive hover:text-destructive-foreground transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete this agent
+              </button>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground py-12 text-center">
+              The default agent cannot be deleted.
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Delete confirmation modal -- step 1 */}
+      {deleteStep === 1 && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={() => setDeleteStep(0)}>
+          <div className="bg-card border border-border rounded-xl p-6 max-w-md mx-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2 mb-3">
+              <AlertTriangle className="w-5 h-5 text-destructive" />
+              <h3 className="text-sm font-semibold">Delete agent "{name}"?</h3>
+            </div>
+            <p className="text-sm text-muted-foreground mb-3">
+              This will permanently remove the agent and all associated data:
+            </p>
+            <ul className="text-sm text-muted-foreground mb-4 space-y-1 ml-4 list-disc">
+              <li>Agent workspace and all files</li>
+              <li>Session transcripts and chat history</li>
+              <li>Fold project index (if attached)</li>
+              <li>Connected cloud storage (Google Drive, etc.)</li>
+              <li>Security group assignment</li>
+            </ul>
+            <p className="text-xs text-amber-600 dark:text-amber-400 mb-3">
+              The gateway will restart after deletion. The page will reload automatically.
+            </p>
+            <label className="flex items-center gap-2 text-sm mb-4 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={deleteMovingFiles}
+                onChange={(e) => setDeleteMovingFiles(e.target.checked)}
+                className="rounded border-border"
+              />
+              <span className="text-muted-foreground">
+                Copy workspace files to default workspace before deleting
+              </span>
+            </label>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteStep(0)}
+                className="px-3 py-1.5 text-sm rounded-lg border border-border hover:bg-muted transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeleteStep(2)}
+                className="px-3 py-1.5 text-sm rounded-lg bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors"
+              >
+                Continue
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete confirmation modal -- step 2 (final) */}
+      {deleteStep === 2 && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={() => setDeleteStep(0)}>
+          <div className="bg-card border border-destructive/50 rounded-xl p-6 max-w-md mx-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2 mb-3">
+              <AlertTriangle className="w-5 h-5 text-destructive" />
+              <h3 className="text-sm font-semibold text-destructive">This is irreversible</h3>
+            </div>
+            <p className="text-sm text-muted-foreground mb-2">
+              You are about to permanently delete <span className="font-semibold text-foreground">{name}</span> ({agentId}).
+            </p>
+            <p className="text-sm text-muted-foreground mb-2">
+              All data will be lost{deleteMovingFiles ? " (workspace files will be copied to the default workspace first)" : ""}. There is no way to recover this agent after deletion.
+            </p>
+            <p className="text-xs text-amber-600 dark:text-amber-400 mb-4">
+              The gateway will restart after this operation completes.
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteStep(0)}
+                disabled={deleting}
+                className="px-3 py-1.5 text-sm rounded-lg border border-border hover:bg-muted transition-colors disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteAgent}
+                disabled={deleting}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-lg bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors disabled:opacity-50"
+              >
+                {deleting ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                {deleting ? "Deleting..." : "Yes, permanently delete"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Full-viewport editor modal */}
       {editing && (
         <FullscreenMdEditor
@@ -537,6 +675,10 @@ export default function AgentDetail() {
     </PageShell>
   );
 }
+
+// ---------------------------------------------------------------------------
+// (ProfileTab removed -- strengths editor is now in SkillsTab)
+// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // Skills tab -- shows which skills this agent sees (core vs catalogue)
@@ -612,6 +754,28 @@ function SkillsTab({ agentId, agentProfile, isDefault, skills }: { agentId: stri
   const core = relevant.filter(isCore);
   const deferred = relevant.filter((s) => !isCore(s));
 
+  // Strengths (profile) state
+  const [strengths, setStrengths] = useState(agentProfile?.strengths ?? "");
+  const [strengthsDirty, setStrengthsDirty] = useState(false);
+  const [savingStrengths, setSavingStrengths] = useState(false);
+
+  useEffect(() => { if (agentProfile) { setStrengths(agentProfile.strengths); setStrengthsDirty(false); } }, [agentProfile?.strengths]);
+
+  const saveStrengths = useCallback(async () => {
+    setSavingStrengths(true);
+    try {
+      const res = await gw.request("agent.profile.update", { agentId, strengths });
+      if (!res.ok) throw new Error("Failed to save");
+      setStrengthsDirty(false);
+      agentsMonitor.refresh();
+      toast.success("Strengths saved");
+    } catch (err) {
+      toast.error(`Failed to save: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSavingStrengths(false);
+    }
+  }, [gw, agentId, strengths]);
+
   // Preloaded skills state
   const [preloaded, setPreloaded] = useState<string[]>(agentProfile?.preloadSkills ?? []);
   const [saving, setSaving] = useState(false);
@@ -676,6 +840,35 @@ function SkillsTab({ agentId, agentProfile, isDefault, skills }: { agentId: stri
 
   return (
     <div className="space-y-6">
+      {/* Strengths / profession */}
+      {agentProfile && (
+        <div>
+          <h3 className="text-sm font-medium text-foreground mb-1.5">Strengths</h3>
+          <textarea
+            value={strengths}
+            onChange={(e) => { setStrengths(e.target.value); setStrengthsDirty(true); }}
+            rows={3}
+            className="w-full max-w-2xl px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground resize-y placeholder:text-muted-foreground"
+            placeholder="Describe what this agent is best at (and what to avoid assigning to it)..."
+          />
+          <div className="flex items-center gap-3 mt-1.5">
+            <p className="text-xs text-muted-foreground flex-1">
+              The coordinator reads this to decide which agent to assign tasks to.
+            </p>
+            {strengthsDirty && (
+              <button
+                onClick={saveStrengths}
+                disabled={savingStrengths}
+                className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50"
+              >
+                {savingStrengths ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
+                Save
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Preloaded skills */}
       <div>
         <div className="flex items-center gap-2 mb-2">

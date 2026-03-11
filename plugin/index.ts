@@ -32,7 +32,7 @@ import {
 } from "./src/registry.js";
 import { buildJobResumePrompt, buildJobSystemPrompt } from "./src/job-prompt.js";
 import { isCoordinatorAgent, isOrchestrationAgent } from "./src/tool-schemas.js";
-import { getPreloadSkills, loadPreloadSkillsFromConfig, setPreloadSkills } from "./src/agent-registry.js";
+import { getPreloadSkills, loadPreloadSkillsFromConfig, setPreloadSkills, registerAgent } from "./src/agent-registry.js";
 import { getDb } from "./src/db.js";
 
 // Tool factories
@@ -620,6 +620,83 @@ const teamOrchestration = {
     // Ensure orchestration skills are deployed and enabled
     ensureOrchestrationSkills(api.logger).catch(() => {});
 
+    // Gate: RPCs that depend on agent profiles await this promise.
+    let resolveProfilesReady: () => void;
+    const profilesReady = new Promise<void>((r) => { resolveProfilesReady = r; });
+
+    // ── Agent profile hydration (independent -- no config writes) ───────
+    // Disk (profile.json) is the single source of truth. Builtins and
+    // config-only agents are seeded on first run, then loaded from disk.
+    (async () => {
+      try {
+        const { loadPersistedProfiles, persistAgentProfile } = await import("./src/tools/debug-utils.js");
+        const { getAgentProfile, BUILTIN_PROFILES } = await import("./src/agent-registry.js");
+
+        const raw = await fs.readFile(nodePath.join(process.env.HOME || require("os").homedir(), ".openclaw", "openclaw.json"), "utf-8");
+        const config = JSON.parse(raw);
+
+        // Legacy preloadSkills from plugin-state.json (used for seeding only)
+        const profileStateDir = api.runtime.state.resolveStateDir();
+        const pluginStatePath = nodePath.join(profileStateDir, "plugin-state.json");
+        let pluginState: Record<string, unknown> = {};
+        try { pluginState = JSON.parse(await fs.readFile(pluginStatePath, "utf-8")); } catch { /* first run */ }
+        const preloadMap: Record<string, string[]> = (pluginState?.preloadSkills ?? {}) as Record<string, string[]>;
+
+        // 1. Load existing profiles from disk
+        const persistedProfiles = await loadPersistedProfiles();
+        const persistedIds = new Set(persistedProfiles.map((p: any) => p.agentId));
+
+        // 2. Seed builtins that have no profile.json yet
+        let seeded = 0;
+        for (const builtin of BUILTIN_PROFILES) {
+          if (persistedIds.has(builtin.agentId)) continue;
+          const profile = { ...builtin, preloadSkills: preloadMap[builtin.agentId] ?? builtin.preloadSkills ?? [] };
+          await persistAgentProfile(profile);
+          persistedProfiles.push(profile);
+          persistedIds.add(builtin.agentId);
+          seeded++;
+        }
+
+        // 3. Seed config-only agents that have no profile.json yet
+        const configAgents = config?.agents?.list ?? [];
+        for (const entry of configAgents) {
+          if (!entry?.id || persistedIds.has(entry.id)) continue;
+          const domainSkill = (entry.skills ?? []).find((s: string) => s.startsWith("job-worker-"));
+          const domain = domainSkill ? domainSkill.replace("job-worker-", "") : "general";
+          const profile = {
+            agentId: entry.id, name: entry.name || entry.id, domain,
+            role: "worker" as const, capabilities: [`${domain}-specialist`],
+            strengths: `Specialist in ${domain} tasks.`, antiPatterns: [] as string[],
+            preloadSkills: preloadMap[entry.id] ?? [],
+          };
+          await persistAgentProfile(profile);
+          persistedProfiles.push(profile);
+          persistedIds.add(entry.id);
+          seeded++;
+        }
+
+        if (seeded > 0) api.logger.info(`[startup] seeded ${seeded} agent profile(s) to disk`);
+
+        // 4. Register all profiles in memory
+        for (const profile of persistedProfiles) registerAgent(profile as any);
+        api.logger.info(`[startup] loaded ${persistedProfiles.length} agent profile(s) from disk`);
+
+        // Apply model overrides from openclaw.json (runtime only, not persisted)
+        for (const entry of configAgents) {
+          if (!entry?.id) continue;
+          const modelPrimary = entry.model?.primary;
+          if (modelPrimary) {
+            const existing = getAgentProfile(entry.id);
+            if (existing && existing.model !== modelPrimary) registerAgent({ ...existing, model: modelPrimary });
+          }
+        }
+      } catch (err) {
+        api.logger.warn(`[startup] profile hydration failed: ${err}`);
+      } finally {
+        resolveProfilesReady!();
+      }
+    })();
+
     // Ensure core agents are provisioned (coordinator + planners),
     // then register their workspaces as named workspaces in the DB.
     ensureCoreAgents(api.logger)
@@ -633,19 +710,13 @@ const teamOrchestration = {
               agents.push({ id: entry.id, name: entry.name || entry.id, workspace: entry.workspace, agentDir: entry.agentDir });
             }
           }
-          // Hydrate preloadSkills from plugin-state.json (plugin-owned file, not openclaw.json)
+
+          // Migrate: clean pluginData from openclaw.json if present
           const pluginStatePath = nodePath.join(stateDir, "plugin-state.json");
           let pluginState: Record<string, unknown> = {};
-          try {
-            pluginState = JSON.parse(await fs.readFile(pluginStatePath, "utf-8"));
-          } catch { /* first run or missing */ }
+          try { pluginState = JSON.parse(await fs.readFile(pluginStatePath, "utf-8")); } catch { /* */ }
           const preloadMap: Record<string, string[]> = (pluginState?.preloadSkills ?? {}) as Record<string, string[]>;
-          const agentEntries = Object.entries(preloadMap).map(([id, skills]) => ({ id, preloadSkills: skills }));
-          loadPreloadSkillsFromConfig(agentEntries);
-
-          // Migrate: clean pluginData from openclaw.json if present (causes validator rejection)
           if (config?.pluginData) {
-            // Merge any existing preloadSkills into plugin-state.json before removing
             const legacyMap: Record<string, string[]> = config.pluginData?.preloadSkills ?? {};
             if (Object.keys(legacyMap).length > 0) {
               const merged = { ...preloadMap, ...legacyMap };
@@ -656,24 +727,16 @@ const teamOrchestration = {
             delete config.pluginData;
             const configPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
             await fs.writeFile(configPath, JSON.stringify(config, null, 2) + "\n", "utf-8");
-            api.logger.info("[startup] removed pluginData from openclaw.json (causes config validator rejection)");
+            api.logger.info("[startup] removed pluginData from openclaw.json");
           }
           if (agents.length > 0) {
             const result = await ensureAgentWorkspaces(agents);
-            if (result.registered > 0) {
-              api.logger.info(`[workspace] registered ${result.registered} agent workspace(s)`);
-            }
-            // Auto-pin the main (default) agent's workspace
+            if (result.registered > 0) api.logger.info(`[workspace] registered ${result.registered} agent workspace(s)`);
             const mainEntry = (config?.agents?.list ?? []).find((a: any) => a.default);
-            if (mainEntry?.id) {
-              await workspaceAutoPinMain(mainEntry.id);
-            }
+            if (mainEntry?.id) await workspaceAutoPinMain(mainEntry.id);
           }
 
-          // Scan for pending updates and prepare them for delivery
-          const allAgentIds = (config?.agents?.list ?? [])
-            .filter((a: any) => a.id)
-            .map((a: any) => a.id as string);
+          const allAgentIds = (config?.agents?.list ?? []).filter((a: any) => a.id).map((a: any) => a.id as string);
           await initUpdates(allAgentIds, api.logger);
         } catch (err) {
           api.logger.warn(`[workspace] agent workspace registration failed: ${err}`);
@@ -1199,6 +1262,8 @@ const teamOrchestration = {
     });
 
     api.registerGatewayMethod("agents.profiles", async ({ respond }: any) => {
+      // Wait for startup profile hydration to complete before responding
+      await profilesReady;
       const { getAllAgentProfiles } = await import("./src/agent-registry.js");
       const profiles = getAllAgentProfiles();
 
@@ -1254,21 +1319,53 @@ const teamOrchestration = {
     });
 
     api.registerGatewayMethod("agent.profile.update", async ({ params, respond }: any) => {
-      const { agentId, preloadSkills } = (params ?? {}) as { agentId?: string; preloadSkills?: string[] };
+      const { agentId, preloadSkills, domain, role, capabilities, strengths, antiPatterns } = (params ?? {}) as {
+        agentId?: string;
+        preloadSkills?: string[];
+        domain?: string;
+        role?: string;
+        capabilities?: string[];
+        strengths?: string;
+        antiPatterns?: string[];
+      };
       if (!agentId) { respond(false, { error: "missing agentId" }); return; }
-      if (!Array.isArray(preloadSkills)) { respond(false, { error: "preloadSkills must be an array" }); return; }
+
+      const { getAgentProfile, registerAgent: regAgent } = await import("./src/agent-registry.js");
+      const { persistAgentProfile } = await import("./src/tools/debug-utils.js");
+      const existing = getAgentProfile(agentId);
+
+      // Build merged profile
+      const merged = {
+        agentId,
+        name: existing?.name ?? agentId,
+        domain: domain ?? existing?.domain ?? "general",
+        role: (role ?? existing?.role ?? "worker") as "worker" | "coordinator" | "orchestrator",
+        capabilities: capabilities ?? existing?.capabilities ?? [],
+        strengths: strengths ?? existing?.strengths ?? "",
+        antiPatterns: antiPatterns ?? existing?.antiPatterns ?? [],
+        preloadSkills: preloadSkills ?? existing?.preloadSkills ?? [],
+      };
 
       // Update in-memory registry
-      setPreloadSkills(agentId, preloadSkills);
+      regAgent(merged);
 
-      // Persist to plugin-state.json (plugin-owned file, NOT openclaw.json which rejects unknown keys)
+      // Persist profile.json
       try {
-        await persistPreloadSkills(agentId, preloadSkills);
+        await persistAgentProfile(merged);
       } catch (err) {
-        api.logger.warn(`agent.profile.update: failed to persist preloadSkills: ${err}`);
+        api.logger.warn(`agent.profile.update: failed to persist profile: ${err}`);
       }
 
-      respond(true, { agentId, preloadSkills });
+      // Also persist preloadSkills to plugin-state.json for backwards compat
+      if (preloadSkills) {
+        try {
+          await persistPreloadSkills(agentId, preloadSkills);
+        } catch (err) {
+          api.logger.warn(`agent.profile.update: failed to persist preloadSkills: ${err}`);
+        }
+      }
+
+      respond(true, merged);
     });
 
     api.registerGatewayMethod("agent.avatar.upload", async ({ params, respond }: any) => {
@@ -1396,12 +1493,188 @@ const teamOrchestration = {
       }
     });
 
+    // --- Agent deletion ---
+
+    api.registerGatewayMethod("agent.delete", async ({ params, respond }: any) => {
+      const { agentId, moveFilesToDefault } = (params ?? {}) as {
+        agentId?: string;
+        moveFilesToDefault?: boolean;
+      };
+      if (!agentId) { respond(false, { error: "missing agentId" }); return; }
+
+      // Prevent deleting the default/main agent
+      const configPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
+      let config: any;
+      try {
+        config = JSON.parse(await fs.readFile(configPath, "utf-8"));
+      } catch {
+        respond(false, { error: "config_not_found" }); return;
+      }
+      const agentEntry = (config?.agents?.list ?? []).find((a: any) => a.id === agentId);
+      if (!agentEntry) { respond(false, { error: "agent_not_found" }); return; }
+      const defaultAgentId = config?.agents?.default;
+      if (agentId === defaultAgentId || agentId === "main") {
+        respond(false, { error: "cannot_delete_default", message: "Cannot delete the default agent." }); return;
+      }
+
+      const agentWorkspace = agentEntry.workspace ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
+      const { getDb } = await import("./src/db.js");
+      const db = getDb();
+
+      // 1) Optionally move workspace files to default workspace
+      if (moveFilesToDefault) {
+        try {
+          const defaultWsRow = db.prepare("SELECT localPath FROM workspaces WHERE isDefault = 1").get() as { localPath: string } | undefined;
+          const defaultPath = defaultWsRow?.localPath;
+          if (defaultPath && agentWorkspace) {
+            const destDir = nodePath.join(defaultPath, `_archived-${agentId}`);
+            await fs.mkdir(destDir, { recursive: true });
+            const entries = await fs.readdir(agentWorkspace, { withFileTypes: true });
+            for (const entry of entries) {
+              const src = nodePath.join(agentWorkspace, entry.name);
+              const dst = nodePath.join(destDir, entry.name);
+              try {
+                await fs.cp(src, dst, { recursive: true });
+              } catch {
+                // Best-effort copy
+              }
+            }
+          }
+        } catch (err) {
+          api.logger.warn(`agent.delete: failed to move files to default workspace: ${err}`);
+        }
+      }
+
+      // 2) Detach Fold project if attached
+      try {
+        const wsRows = db.prepare("SELECT id, foldProjectId FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string; foldProjectId: string | null }>;
+        const { isFoldConfigured } = await import("./src/tools/fold-client.js");
+        if (isFoldConfigured()) {
+          const { foldDetach: detachFold } = await import("./src/tools/fold-manager.js");
+          for (const ws of wsRows) {
+            if (ws.foldProjectId) {
+              try { await detachFold(ws.id); } catch { /* non-critical */ }
+            }
+          }
+        }
+      } catch {
+        // Fold not available -- continue
+      }
+
+      // 3) Disconnect workspace remotes (Google Drive etc.)
+      try {
+        const { workspaceRemotesDisconnect: disconnectRemote } = await import("./src/tools/workspace-sync.js");
+        // Remotes are job-scoped; agent workspaces may have remotes via mount points
+        const wsRows = db.prepare("SELECT id FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string }>;
+        for (const ws of wsRows) {
+          const mountRows = db.prepare("SELECT remoteId FROM workspace_mount_points WHERE workspaceId = ?").all(ws.id) as Array<{ remoteId: string }>;
+          for (const mount of mountRows) {
+            try {
+              await disconnectRemote({ remoteId: mount.remoteId, removeConfig: true });
+            } catch { /* best effort */ }
+          }
+        }
+      } catch {
+        // Sync not available -- continue
+      }
+
+      // 4) Unassign from security group + remove credentials symlink
+      try {
+        const { unassignAgentFromGroup, unlinkCredentials } = await import("./src/security-groups.js");
+        unassignAgentFromGroup(agentId);
+        await unlinkCredentials(agentWorkspace);
+      } catch {
+        // Non-critical
+      }
+
+      // 5) Clean up plugin DB records (workspaces, mount points, applied updates)
+      try {
+        const wsRows = db.prepare("SELECT id FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string }>;
+        for (const ws of wsRows) {
+          db.prepare("DELETE FROM workspace_mount_points WHERE workspaceId = ?").run(ws.id);
+        }
+        db.prepare("DELETE FROM workspaces WHERE agentId = ?").run(agentId);
+        db.prepare("DELETE FROM applied_updates WHERE agentId = ?").run(agentId);
+      } catch (err) {
+        api.logger.warn(`agent.delete: DB cleanup error: ${err}`);
+      }
+
+      // 6) Unregister from in-memory agent registry + delete persisted profile
+      try {
+        const { unregisterAgent } = await import("./src/agent-registry.js");
+        unregisterAgent(agentId);
+      } catch { /* non-critical */ }
+      try {
+        const agentDir = nodePath.join(os.homedir(), ".openclaw", "agents", agentId);
+        const profilePath = nodePath.join(agentDir, "profile.json");
+        await fs.unlink(profilePath).catch(() => {});
+      } catch { /* non-critical */ }
+
+      // 7) Remove from plugin-state.json (preloadSkills)
+      try {
+        const pluginStatePath = nodePath.join(os.homedir(), ".openclaw", "extensions", "team-orchestration", "plugin-state.json");
+        const raw = await fs.readFile(pluginStatePath, "utf-8");
+        const state = JSON.parse(raw);
+        if (state.preloadSkills?.[agentId]) {
+          delete state.preloadSkills[agentId];
+          await fs.writeFile(pluginStatePath, JSON.stringify(state, null, 2) + "\n", "utf-8");
+        }
+      } catch { /* non-critical */ }
+
+      // 8) Move workspace + agent dirs to trash (before config write which triggers restart)
+      try {
+        const trashBase = nodePath.join(os.homedir(), ".openclaw", ".trash");
+        await fs.mkdir(trashBase, { recursive: true });
+        const ts = Date.now();
+        if (agentWorkspace) {
+          try { await fs.rename(agentWorkspace, nodePath.join(trashBase, `ws-${agentId}-${ts}`)); } catch { /* best effort */ }
+        }
+        const agentDir = nodePath.join(os.homedir(), ".openclaw", "agents", agentId);
+        try { await fs.rename(agentDir, nodePath.join(trashBase, `agent-${agentId}-${ts}`)); } catch { /* best effort */ }
+      } catch { /* non-critical */ }
+
+      // 9) Prune agent from openclaw.json -- LAST step, as this write triggers a gateway restart.
+      //    Respond FIRST so the client gets the success before the restart kills the process.
+      respond(true, { deleted: true, agentId });
+
+      // Short delay to let the response flush, then write config (triggers restart)
+      setTimeout(async () => {
+        try {
+          const freshRaw = await fs.readFile(configPath, "utf-8");
+          const freshConfig = JSON.parse(freshRaw);
+          if (Array.isArray(freshConfig?.agents?.list)) {
+            freshConfig.agents.list = freshConfig.agents.list.filter((a: any) => a.id !== agentId);
+          }
+          // env.vars changes match no reload rule, forcing a full gateway restart
+          if (!freshConfig.env) freshConfig.env = {};
+          if (!freshConfig.env.vars) freshConfig.env.vars = {};
+          freshConfig.env.vars.OPENCLAW_RESTART_AT = new Date().toISOString();
+          await fs.writeFile(configPath, JSON.stringify(freshConfig, null, 2) + "\n", "utf-8");
+        } catch (err) {
+          api.logger.warn(`agent.delete: config prune failed: ${err}`);
+        }
+      }, 500);
+    });
+
     // --- Gateway restart ---
 
     api.registerGatewayMethod("gateway.restart", async ({ respond }: any) => {
       respond(true, { restarting: true });
-      // Give the response time to flush before exiting
-      setTimeout(() => process.exit(0), 500);
+      // Touch config after response flushes to trigger the file-watcher restart
+      setTimeout(async () => {
+        try {
+          const cfgPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
+          const raw = await fs.readFile(cfgPath, "utf-8");
+          const cfg = JSON.parse(raw);
+          // env.vars changes match no reload rule, so they trigger a full gateway restart
+          if (!cfg.env) cfg.env = {};
+          if (!cfg.env.vars) cfg.env.vars = {};
+          cfg.env.vars.OPENCLAW_RESTART_AT = new Date().toISOString();
+          await fs.writeFile(cfgPath, JSON.stringify(cfg, null, 2) + "\n", "utf-8");
+        } catch (err) {
+          api.logger.warn(`gateway.restart: config touch failed: ${err}`);
+        }
+      }, 500);
     });
 
     // --- Security groups ---

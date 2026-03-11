@@ -873,6 +873,19 @@ export async function setAgentSecurityGroup(
   }
 }
 
+export async function deleteAgent(
+  gw: GatewayClient,
+  agentId: string,
+  moveFilesToDefault: boolean,
+): Promise<{ deleted: boolean; agentId: string }> {
+  const res = await gw.request("agent.delete", { agentId, moveFilesToDefault });
+  if (!res.ok) {
+    throw new Error((res.error as any)?.message ?? "agent.delete failed");
+  }
+  await agentsMonitor.refresh();
+  return res.payload as { deleted: boolean; agentId: string };
+}
+
 export async function createSecurityGroup(
   gw: GatewayClient,
   name: string,
