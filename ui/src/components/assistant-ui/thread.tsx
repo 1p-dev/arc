@@ -5,7 +5,7 @@ import type {
   ToolCallContentPartComponent,
 } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
-import { ArrowUp, Brain, Check, ChevronDown, ChevronRight, Copy, FileText, Folder, Image, Loader2, Paperclip, Square, SquarePen, Wrench, X } from "lucide-react";
+import { ArrowUp, Brain, Check, ChevronDown, ChevronRight, Copy, FileText, Folder, Image, Loader2, Mic, Paperclip, Square, Wrench, X } from "lucide-react";
 import {
   Children,
   createContext,
@@ -22,7 +22,10 @@ import {
 } from "react";
 import { ModelSelectorButton } from "@/components/chat/ModelSelectorButton";
 import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
-import { UsageCommandButton } from "@/components/chat/UsageCommandButton";
+import { AudioRecorder } from "@/components/chat/AudioRecorder";
+import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
+import { useAudioRecorder } from "@/hooks/useAudioRecorder";
+import { useAudioRecording } from "@/contexts/AudioRecordingContext";
 import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -1170,19 +1173,59 @@ const SendOrCancel = () => {
   );
 };
 
-const Composer = ({ extra, placeholder, compact, onNewChat }: { extra?: ReactNode; placeholder?: string; compact?: boolean; onNewChat?: () => void }) => {
+const Composer = ({ extra, placeholder, compact }: { extra?: ReactNode; placeholder?: string; compact?: boolean; onNewChat?: () => void }) => {
   const composerRef = useRef<HTMLFormElement>(null);
+  const [recorderState, recorderControls] = useAudioRecorder();
+  const audioCtx = useAudioRecording();
 
-  const insertCommand = useCallback((cmd: string) => {
-    const textarea = composerRef.current?.querySelector("textarea");
-    if (!textarea) return;
-    const nativeSet = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
-    if (nativeSet) {
-      nativeSet.call(textarea, cmd + " ");
-      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  const handleStartRecording = useCallback(async () => {
+    // start() transitions phase: idle -> warming -> recording
+    // The UI reacts to phase changes automatically
+    await recorderControls.start();
+  }, [recorderControls]);
+
+  const handleRecordingComplete = useCallback(async (blob: Blob) => {
+    recorderControls.setSending();
+    try {
+      await audioCtx.sendAudio(blob);
+    } finally {
+      recorderControls.setIdle();
     }
-    textarea.focus();
+  }, [audioCtx, recorderControls]);
+
+  const handleRecordingCancel = useCallback(() => {
+    // cancel() resets phase to idle
   }, []);
+
+  // Sending: audio sent, waiting for transcription / upload
+  if (recorderState.phase === "sending") {
+    return (
+      <div className={`p-3 pt-0 ${compact ? "w-full" : "w-[795px] mx-auto"}`}>
+        <div className="border border-border rounded-2xl bg-card">
+          <div className="flex items-center justify-center gap-2 px-4 py-4 text-muted-foreground">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            <span className="text-sm">Sending audio...</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Recording: full waveform UI
+  if (recorderState.phase === "recording") {
+    return (
+      <div className={`p-3 pt-0 ${compact ? "w-full" : "w-[795px] mx-auto"}`}>
+        <div className="border border-border rounded-2xl bg-card">
+          <AudioRecorder
+            state={recorderState}
+            controls={recorderControls}
+            onComplete={handleRecordingComplete}
+            onCancel={handleRecordingCancel}
+          />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={`p-3 pt-0 ${compact ? "w-full" : "w-[795px] mx-auto"}`}>
@@ -1213,23 +1256,21 @@ const Composer = ({ extra, placeholder, compact, onNewChat }: { extra?: ReactNod
                 <Paperclip className="w-4 h-4" />
               </ComposerPrimitive.AddAttachment>
             </div>
-            <div className="flex items-center gap-2">
-              {onNewChat && (
-                <button
-                  type="button"
-                  onClick={onNewChat}
-                  title="New chat"
-                  className="shrink-0 w-8 h-8 rounded-full border border-border bg-card flex items-center justify-center hover:bg-accent transition-colors text-muted-foreground hover:text-foreground"
-                >
-                  <SquarePen className="w-4 h-4" />
-                </button>
-              )}
-            </div>
           </div>
         </div>
-        {/* Right button column: slash/usage above send */}
+        {/* Right button column: record above send */}
         <div className="flex flex-col items-center justify-end gap-1 pr-3 pb-2.5 shrink-0">
-          <UsageCommandButton onCommand={insertCommand} />
+          <button
+            type="button"
+            onClick={handleStartRecording}
+            disabled={recorderState.phase === "warming"}
+            title="Record audio"
+            className="shrink-0 w-8 h-8 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
+          >
+            {recorderState.phase === "warming"
+              ? <Loader2 className="w-4 h-4 animate-spin" />
+              : <Mic className="w-4 h-4" />}
+          </button>
           <SendOrCancel />
         </div>
       </ComposerPrimitive.Root>
@@ -1387,9 +1428,17 @@ const smartTextComponents = {
   Image: UserImagePart,
 };
 
+/** Extract audio URLs from message content parts. */
+function extractAudioParts(content: ReadonlyArray<{ type?: string; url?: string }>): string[] {
+  return content
+    .filter((p): p is { type: "audio"; url: string } => p.type === "audio" && typeof p.url === "string")
+    .map((p) => p.url);
+}
+
 const UserMessage = () => {
   const message = useMessage();
   const isSystem = isSystemOriginatedMessage(message.content);
+  const audioUrls = extractAudioParts(message.content as ReadonlyArray<{ type?: string; url?: string }>);
 
   // System-originated messages (subagent context, internal events) render
   // left-aligned without a bubble, like assistant messages.
@@ -1412,6 +1461,9 @@ const UserMessage = () => {
     <MessagePrimitive.Root className="flex flex-col items-end">
       <div className="bg-muted text-foreground rounded-xl px-4 py-1 text-base max-w-[80%]">
         <MessagePrimitive.Content components={smartTextComponents} />
+        {audioUrls.map((url, i) => (
+          <AudioMessagePart key={i} url={url} />
+        ))}
       </div>
       <span className="flex items-center gap-1.5 mt-1 mr-1">
         <span className="text-[11px] text-muted-foreground">

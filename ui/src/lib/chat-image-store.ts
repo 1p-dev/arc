@@ -16,9 +16,11 @@ import type { GatewayClient } from "@/gateway/client";
 export interface ChatImageRef {
   workspaceId: string;
   path: string;
+  /** MIME type of the stored file. Used to distinguish audio from image refs. */
+  mimeType?: string;
 }
 
-/** Maps user-message index (position in full message array) to image refs. */
+/** Maps user-message index (position in full message array) to media refs. */
 export type ImageRefMap = Record<number, ChatImageRef[]>;
 
 const WORKSPACE_NAME = "Chat Images";
@@ -66,6 +68,11 @@ function extensionForMime(mime: string): string {
   if (mime.includes("png")) return "png";
   if (mime.includes("gif")) return "gif";
   if (mime.includes("webp")) return "webp";
+  if (mime.includes("webm")) return "webm";
+  if (mime.includes("ogg")) return "ogg";
+  if (mime.includes("mp3") || mime.includes("mpeg")) return "mp3";
+  if (mime.includes("wav")) return "wav";
+  if (mime.includes("mp4")) return "mp4";
   return "jpg";
 }
 
@@ -96,7 +103,7 @@ export async function uploadChatImage(
   if (!res.ok) {
     throw new Error("Failed to upload chat image");
   }
-  return { workspaceId, path };
+  return { workspaceId, path, mimeType };
 }
 
 // ---------------------------------------------------------------------------

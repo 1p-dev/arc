@@ -245,31 +245,33 @@ async function injectPersistedImages(
       continue;
     }
 
-    // Build signed URLs for each image ref
-    const imageBlocks: ChatContentBlock[] = [];
+    // Build signed URLs for each media ref (images and audio)
+    const mediaBlocks: ChatContentBlock[] = [];
     for (const ref of refs) {
       try {
         const url = await buildSignedImageUrl(gw, ref);
-        imageBlocks.push({
-          type: "image",
+        const isAudio = ref.mimeType?.startsWith("audio/") ||
+          /\.(webm|ogg|mp3|wav|mp4)$/.test(ref.path);
+        mediaBlocks.push({
+          type: isAudio ? "audio" : "image",
           source: { type: "url", url },
         } as ChatContentBlock);
       } catch {
-        // Skip unreachable images
+        // Skip unreachable media
       }
     }
-    if (imageBlocks.length === 0) {
+    if (mediaBlocks.length === 0) {
       result.push(messages[i]);
       continue;
     }
 
-    // Append image blocks to the user message content
+    // Append media blocks to the user message content
     const msg = messages[i];
     const existingContent: ChatContentBlock[] =
       typeof msg.content === "string"
         ? [{ type: "text", text: msg.content }]
         : [...msg.content];
-    result.push({ ...msg, content: [...existingContent, ...imageBlocks] });
+    result.push({ ...msg, content: [...existingContent, ...mediaBlocks] });
     changed = true;
   }
 
@@ -768,6 +770,17 @@ export function useChatSync(
               media_type: att.mimeType,
               data: att.content,
             },
+          } as ChatContentBlock);
+        } else if (att.mimeType.startsWith("audio/")) {
+          // Audio attachment -- create a blob URL for immediate playback
+          const binary = atob(att.content);
+          const bytes = new Uint8Array(binary.length);
+          for (let j = 0; j < binary.length; j++) bytes[j] = binary.charCodeAt(j);
+          const blob = new Blob([bytes], { type: att.mimeType });
+          const blobUrl = URL.createObjectURL(blob);
+          blocks.push({
+            type: "audio",
+            source: { type: "url", url: blobUrl },
           } as ChatContentBlock);
         }
       }

@@ -97,11 +97,15 @@ function extractPlainText(content: string | ChatContentBlock[]): string {
 }
 
 
-/** Convert user message content blocks, preserving text and image parts. */
+/** Convert user message content blocks, preserving text, image, and audio parts. */
 function convertUserContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
   const parts: ContentPart[] = [];
   for (const block of blocks) {
     if (block.type === "text" && block.text) {
+      // Hide the "[Audio message]" placeholder text when audio blocks are present
+      if (block.text === "[Audio message]" && blocks.some((b) => b.type === "audio")) {
+        continue;
+      }
       parts.push({ type: "text", text: block.text });
     } else if (block.type === "image") {
       const dataUrl = extractImageDataUrl(block);
@@ -111,9 +115,30 @@ function convertUserContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
       // Omitted/sanitised images (no data) are silently dropped -- the user
       // already saw the image in the original session; showing "[Image]"
       // placeholder adds noise without value.
+    } else if (block.type === "audio") {
+      const url = extractAudioUrl(block);
+      if (url) {
+        parts.push({ type: "audio", url } as unknown as ContentPart);
+      }
     }
   }
   return parts;
+}
+
+/**
+ * Extract a playable URL from an audio content block.
+ * Supports URL source (from workspace persistence).
+ */
+function extractAudioUrl(block: ChatContentBlock): string | undefined {
+  const source = block.source as { type?: string; url?: string } | undefined;
+  if (source?.type === "url" && typeof source.url === "string" && source.url.length > 0) {
+    return source.url;
+  }
+  // Direct url property
+  if (typeof (block as Record<string, unknown>).url === "string") {
+    return (block as Record<string, unknown>).url as string;
+  }
+  return undefined;
 }
 
 /**
