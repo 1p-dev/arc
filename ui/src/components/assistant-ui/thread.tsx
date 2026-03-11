@@ -6,6 +6,7 @@ import type {
 } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
 import { ArrowUp, Brain, Check, ChevronDown, ChevronRight, Copy, FileText, Folder, Image, Loader2, Mic, Paperclip, Square, Wrench, X } from "lucide-react";
+import { toast } from "sonner";
 import {
   Children,
   createContext,
@@ -1181,13 +1182,23 @@ const Composer = ({ extra, placeholder, compact }: { extra?: ReactNode; placehol
   const handleStartRecording = useCallback(async () => {
     // start() transitions phase: idle -> warming -> recording
     // The UI reacts to phase changes automatically
-    await recorderControls.start();
+    try {
+      await recorderControls.start();
+    } catch (err) {
+      recorderControls.setIdle();
+      const msg = err instanceof DOMException && err.name === "NotAllowedError"
+        ? "Microphone access denied. Check your browser permissions."
+        : `Could not start recording: ${err instanceof Error ? err.message : String(err)}`;
+      toast.error(msg);
+    }
   }, [recorderControls]);
 
   const handleRecordingComplete = useCallback(async (blob: Blob) => {
     recorderControls.setSending();
     try {
       await audioCtx.sendAudio(blob);
+    } catch (err) {
+      toast.error(`Failed to send audio: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       recorderControls.setIdle();
     }
