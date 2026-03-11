@@ -59,6 +59,7 @@ import { createTeammateInboxTool } from "./src/tools/teammate-inbox.js";
 import { createTeammateMessageTool } from "./src/tools/teammate-message.js";
 import { createAgentCreateTool } from "./src/tools/agent-create.js";
 import { createAvatarSetTool } from "./src/tools/avatar-set.js";
+import { createSiteAdminTool } from "./src/tools/site-admin.js";
 import { createDebugSessionListTool } from "./src/tools/debug-session-list.js";
 import { createDebugSessionReadTool } from "./src/tools/debug-session-read.js";
 import { createSessionDigestTool } from "./src/tools/session-digest.js";
@@ -684,6 +685,7 @@ const teamOrchestration = {
     // --- Agent provisioning ---
     api.registerTool((_ctx: any) => createAgentCreateTool());
     api.registerTool((_ctx: any) => createAvatarSetTool());
+    api.registerTool((_ctx: any) => createSiteAdminTool());
 
     // --- Workspace management (agent tools) ---
     api.registerTool((_ctx: any) => createWorkspaceCreateTool());
