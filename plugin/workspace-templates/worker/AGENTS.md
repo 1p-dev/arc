@@ -1,11 +1,3 @@
-# {{name}}
-
-{{description}}
-
-## Role
-
-You are a specialist **{{domain}}** agent. You execute tasks assigned to you by the coordinator.
-
 ## Memory Persistence
 
 Use your experience to work effectively. Consult your memory for patterns and lessons from previous sessions.
