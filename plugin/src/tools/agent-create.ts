@@ -3,7 +3,7 @@ import * as path from "path";
 import * as os from "os";
 import { AgentCreateInput } from "../tool-schemas.js";
 import { bootstrapAgentWorkspace } from "../agent-workspace-bootstrap.js";
-import { avatarAssetsDir, MANAGEMENT_TOOLS } from "../agent-provision.js";
+import { avatarAssetsDir, WORKER_PLUGIN_TOOLS } from "../agent-provision.js";
 import { ensureNamedWorkspaceForLocalPath } from "./workspace-manager.js";
 import { getDb } from "../db.js";
 import { registerAgent } from "../agent-registry.js";
@@ -146,7 +146,7 @@ export function createAgentCreateTool() {
         workspace,
         agentDir: agDir,
         skills: skillList,
-        tools: { profile: "coding", alsoAllow: ["group:plugins", "web_search", "web_fetch", "browser", "message", "agents_list"], deny: MANAGEMENT_TOOLS },
+        tools: { profile: "coding", alsoAllow: ["web_search", "web_fetch", "browser", "message", "agents_list", ...WORKER_PLUGIN_TOOLS] },
         subagents: { allowAgents: ["*"] },
         identity: {
           name,

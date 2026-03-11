@@ -21,19 +21,68 @@ const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
 
 const AVATAR_FILENAME = "avatar.webp";
 
-/** Fold/search management tools -- only available to the full (main) profile. */
-export const MANAGEMENT_TOOLS: string[] = [
-  "fold_status", "fold_stats", "fold_attach", "fold_detach", "fold_reindex",  // fold management
-  "search_index_status", "search_reindex",                                     // search management
+// ── Plugin tool groups (allow-list approach) ─────────────────────────
+// Each role gets only the plugin tools it needs, composed from these groups.
+
+const TOOLS_COMMUNICATION = [
+  "teammate_message", "teammate_broadcast", "teammate_inbox",
 ];
 
-/** Tools denied for coordinator agents -- they delegate all file/shell work to sub-agents. */
-const COORDINATOR_DENIED_TOOLS: string[] = [
-  "Read", "Write", "Edit",           // file ops
-  "exec", "process",                  // shell ops
-  "browser", "image",                 // not coordinator work
-  "agent_create", "avatar_set", "site_admin",  // provisioning
-  ...MANAGEMENT_TOOLS,
+const TOOLS_WORKSPACE_USE = [
+  "workspace_list_files", "workspace_read_file", "workspace_write_file",
+  "workspace_search", "workspace_show",
+];
+
+const TOOLS_WORKSPACE_MANAGE = [
+  "workspace_create", "workspace_delete", "workspace_get",
+  "workspace_list", "workspace_update",
+];
+
+const TOOLS_SEARCH = [
+  "fold_search", "fold_memories",
+  "search_query",
+];
+
+const TOOLS_WORKER_TASK = [
+  "task_add", "task_claim", "task_complete", "task_fail",
+  "task_submit_plan", "task_log", "task_attach", "task_link_session", "task_retry",
+  "session_digest",
+];
+
+const TOOLS_ORCHESTRATION = [
+  "job_create", "job_list", "job_status", "job_workspace_repair", "job_run",
+  "run_create", "run_start", "run_complete",
+  "task_approve_plan", "task_reject_plan",
+  "debug_session_list", "debug_session_read", "debug_job_trace",
+];
+
+const TOOLS_MANAGEMENT = [
+  "fold_status", "fold_stats", "fold_attach", "fold_detach", "fold_reindex",
+  "search_index_status", "search_reindex",
+];
+
+const TOOLS_PROVISIONING = [
+  "agent_create", "avatar_set", "site_admin",
+];
+
+// ── Composed role tool sets ──────────────────────────────────────────
+
+/** Coordinator: orchestration + communication + all workspace + search (no file/shell, no provisioning) */
+const COORDINATOR_PLUGIN_TOOLS = [
+  ...TOOLS_ORCHESTRATION,
+  ...TOOLS_COMMUNICATION,
+  ...TOOLS_WORKSPACE_USE,
+  ...TOOLS_WORKSPACE_MANAGE,
+  ...TOOLS_SEARCH,
+  ...TOOLS_WORKER_TASK,
+];
+
+/** Worker: task work + communication + workspace usage + search (no orchestration, no management, no provisioning) */
+export const WORKER_PLUGIN_TOOLS = [
+  ...TOOLS_WORKER_TASK,
+  ...TOOLS_COMMUNICATION,
+  ...TOOLS_WORKSPACE_USE,
+  ...TOOLS_SEARCH,
 ];
 
 type AgentDef = {
@@ -229,7 +278,7 @@ export async function ensureDebuggerAgent(
     workspace,
     agentDir: agDir,
     skills: ["job-debugger", "skill-catalogue-worker"],
-    tools: { profile: "coding", alsoAllow: ["group:plugins", "web_search", "web_fetch", "browser", "message", "agents_list"], deny: MANAGEMENT_TOOLS },
+    tools: { profile: "coding", alsoAllow: ["web_search", "web_fetch", "browser", "message", "agents_list", ...WORKER_PLUGIN_TOOLS, "debug_session_list", "debug_session_read", "debug_job_trace"] },
     subagents: { allowAgents: ["*"] },
     identity: {
       name: "Debugger",
@@ -317,22 +366,19 @@ export async function ensureCoreAgents(
         continue;
       }
 
-      // Migrate tools.deny for existing agents:
-      // - coordinator: deny file/shell/provisioning + management tools
-      // - workers: deny management tools only
+      // Migrate tools config to allow-list approach.
+      // Replace old group:plugins + deny with explicit plugin tool lists.
       {
-        const targetDeny = def.role === "coordinator" ? COORDINATOR_DENIED_TOOLS : MANAGEMENT_TOOLS;
-        const currentDeny = Array.isArray(existing.tools?.deny) ? existing.tools.deny : [];
-        const missingDeny = targetDeny.filter(t => !currentDeny.includes(t));
-        if (missingDeny.length > 0) {
-          if (!existing.tools) existing.tools = {};
-          existing.tools.deny = [...currentDeny, ...missingDeny];
-          // Remove 'browser' from coordinator's alsoAllow if present
-          if (def.role === "coordinator" && Array.isArray(existing.tools.alsoAllow)) {
-            existing.tools.alsoAllow = existing.tools.alsoAllow.filter((t: string) => t !== "browser");
-          }
+        const targetTools = def.role === "coordinator"
+          ? { profile: "messaging", alsoAllow: ["web_search", "web_fetch", "agents_list", ...COORDINATOR_PLUGIN_TOOLS] }
+          : { profile: "coding", alsoAllow: ["web_search", "web_fetch", "browser", "message", "agents_list", ...WORKER_PLUGIN_TOOLS] };
+        const current = existing.tools ?? {};
+        const currentAllow = JSON.stringify(current.alsoAllow?.sort() ?? []);
+        const targetAllow = JSON.stringify(targetTools.alsoAllow.sort());
+        if (current.profile !== targetTools.profile || currentAllow !== targetAllow || current.deny) {
+          existing.tools = targetTools;
           configChanged = true;
-          log.info(`agent-provision: set ${def.id} tools.deny=[${existing.tools.deny.join(", ")}]`);
+          log.info(`agent-provision: migrated ${def.id} tools to allow-list (profile=${targetTools.profile}, ${targetTools.alsoAllow.length} tools)`);
         }
       }
 
@@ -370,24 +416,22 @@ export async function ensureCoreAgents(
         avatar: AVATAR_FILENAME,
       },
     };
-    // Tool profiles per role:
-    // - passthrough: no tools at all
-    // - coordinator: coding profile minus file/shell/provisioning/management tools
-    // - workers: coding profile minus management tools (search/query only)
-    // - main (full): gets everything (no deny list set here; main is not provisioned via CORE_AGENTS)
+    // Tool config per role (allow-list approach):
+    // - passthrough: no tools
+    // - coordinator: messaging profile + orchestration/task/workspace/search plugin tools
+    // - workers: coding profile + task/workspace/search plugin tools
+    // - main: not provisioned here (gets everything)
     if (def.role === "passthrough") {
       entry.tools = { deny: ["*"] };
     } else if (def.role === "coordinator") {
       entry.tools = {
-        profile: "coding",
-        alsoAllow: ["group:plugins", "web_search", "web_fetch", "message", "agents_list"],
-        deny: COORDINATOR_DENIED_TOOLS,
+        profile: "messaging",
+        alsoAllow: ["web_search", "web_fetch", "agents_list", ...COORDINATOR_PLUGIN_TOOLS],
       };
     } else {
       entry.tools = {
         profile: "coding",
-        alsoAllow: ["group:plugins", "web_search", "web_fetch", "browser", "message", "agents_list"],
-        deny: MANAGEMENT_TOOLS,
+        alsoAllow: ["web_search", "web_fetch", "browser", "message", "agents_list", ...WORKER_PLUGIN_TOOLS],
       };
     }
     config.agents.list.push(entry);
@@ -412,26 +456,50 @@ export async function ensureCoreAgents(
     await copyAvatarToWorkspace(workspace, def.avatarAsset, log);
   }
 
-  // Sweep all non-core agents: any agent with profile=coding should deny management tools.
-  // This catches dynamically-created agents (agent_create) and manually added ones.
+  // Sweep non-core agents: ensure all workers use the current WORKER_PLUGIN_TOOLS set.
   const coreIds = new Set(CORE_AGENTS.map(d => d.id));
+  const workerToolsTarget = {
+    profile: "coding",
+    alsoAllow: ["web_search", "web_fetch", "browser", "message", "agents_list", ...WORKER_PLUGIN_TOOLS],
+  };
+  const workerTargetKey = JSON.stringify(workerToolsTarget.alsoAllow.sort());
   for (const agent of config.agents.list) {
     if (!agent.id || coreIds.has(agent.id)) continue;
-    if (agent.tools?.profile !== "coding") continue;
-    // Skip the default/main agent (no deny list)
-    if (agent.default) continue;
-    const currentDeny = Array.isArray(agent.tools?.deny) ? agent.tools.deny : [];
-    const missingDeny = MANAGEMENT_TOOLS.filter(t => !currentDeny.includes(t));
-    if (missingDeny.length > 0) {
-      agent.tools.deny = [...currentDeny, ...missingDeny];
+    if (agent.default) continue; // main agent keeps everything
+    const tools = agent.tools;
+    if (!tools || tools.profile === "messaging") continue; // coordinator-like, skip
+    const currentAllow = (tools.alsoAllow ?? []).slice().sort();
+    const currentKey = JSON.stringify(currentAllow);
+    if (tools.profile !== workerToolsTarget.profile || currentKey !== workerTargetKey || tools.deny) {
+      agent.tools = { ...workerToolsTarget };
       configChanged = true;
-      log.info(`agent-provision: set ${agent.id} tools.deny=[${agent.tools.deny.join(", ")}]`);
+      log.info(`agent-provision: synced ${agent.id} tools to worker allow-list`);
     }
   }
 
   if (configChanged) {
+    // Re-read the config to avoid race conditions (OpenClaw may load the plugin
+    // in multiple contexts). Apply our tool changes to the fresh config.
     try {
-      await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");
+      const freshRaw = await fs.readFile(CONFIG_PATH, "utf-8");
+      const freshConfig = JSON.parse(freshRaw);
+      if (Array.isArray(freshConfig.agents?.list)) {
+        for (const agent of freshConfig.agents.list) {
+          const ours = config.agents.list.find((a: any) => a.id === agent.id);
+          if (ours) {
+            agent.tools = ours.tools;
+          }
+        }
+        // Append any new agents we created that don't exist in fresh config
+        for (const ours of config.agents.list) {
+          if (!freshConfig.agents.list.find((a: any) => a.id === ours.id)) {
+            freshConfig.agents.list.push(ours);
+          }
+        }
+        await fs.writeFile(CONFIG_PATH, JSON.stringify(freshConfig, null, 2) + "\n", "utf-8");
+      } else {
+        await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");
+      }
       log.info("agent-provision: updated openclaw.json with core agents");
     } catch (err) {
       log.warn(`agent-provision: failed to write openclaw.json: ${err}`);
