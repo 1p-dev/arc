@@ -522,6 +522,8 @@ const AGENT_PROTECTED_PATHS = [
   "USER.md",
   "HEARTBEAT.md",
   "MEMORY.md",
+  "CREDENTIALS.md",
+  "ENGRAM.md",
   "engram",
 ];
 
