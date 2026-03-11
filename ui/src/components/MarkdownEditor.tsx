@@ -86,33 +86,32 @@ export function MarkdownEditor({
   placeholder,
 }: MarkdownEditorProps) {
   const editor = useMarkdownEditor(value);
-  const syncingRef = useRef(false);
+  // Baseline: what the serializer produces right after setValue.  Any onChange
+  // that matches this baseline means no user edit happened -- skip it to
+  // prevent lossy round-trips from overwriting the canonical markdown.
+  const baselineRef = useRef<string | null>(null);
 
   // Sync external value changes (e.g. switching tabs/files)
   useMemo(() => {
     if (editor) {
       try {
-        syncingRef.current = true;
         const nodes = editor
           .getApi(MarkdownPlugin)
           .markdown.deserialize(value);
         editor.tf.setValue(nodes);
+        baselineRef.current = editor.getApi(MarkdownPlugin).markdown.serialize();
       } catch {
         // ignore deserialize errors on stale editors
-      } finally {
-        // Reset after microtask so any sync onChange from setValue is skipped
-        queueMicrotask(() => { syncingRef.current = false; });
       }
     }
   }, [value]);
 
   const handleChange = () => {
-    // Skip onChange during programmatic setValue to prevent lossy
-    // markdown round-trips from overwriting the store.
-    if (syncingRef.current) return;
     if (onChange && editor) {
       try {
         const md = editor.getApi(MarkdownPlugin).markdown.serialize();
+        // Skip if content matches the baseline (no user edits yet)
+        if (md === baselineRef.current) return;
         onChange(md);
       } catch {
         // ignore serialize errors
@@ -144,29 +143,26 @@ export function MarkdownEditorRoot({
   children,
 }: MarkdownEditorRootProps) {
   const editor = useMarkdownEditor(value);
-  const syncingRef = useRef(false);
+  const baselineRef = useRef<string | null>(null);
 
   // Sync external value
   useMemo(() => {
     if (editor) {
       try {
-        syncingRef.current = true;
         const nodes = editor
           .getApi(MarkdownPlugin)
           .markdown.deserialize(value);
         editor.tf.setValue(nodes);
+        baselineRef.current = editor.getApi(MarkdownPlugin).markdown.serialize();
       } catch {}
-      finally {
-        queueMicrotask(() => { syncingRef.current = false; });
-      }
     }
   }, [value]);
 
   const handleChange = () => {
-    if (syncingRef.current) return;
     if (onChange && editor) {
       try {
         const md = editor.getApi(MarkdownPlugin).markdown.serialize();
+        if (md === baselineRef.current) return;
         onChange(md);
       } catch {}
     }
