@@ -65,7 +65,7 @@ function interpolate(template: string, vars: Record<string, string>): string {
 // ---------------------------------------------------------------------------
 
 const WORKSPACE_FILES = [
-  "AGENTS.md", "SOUL.md", "TOOLS.md", "IDENTITY.md", "USER.md", "HEARTBEAT.md", "ENGRAM.md",
+  "AGENTS.md", "SOUL.md", "TOOLS.md", "IDENTITY.md", "USER.md", "HEARTBEAT.md", "ENGRAM.md", "AUDIO.md",
 ] as const;
 
 const DOMAIN_EMOJIS: Record<string, string> = {
