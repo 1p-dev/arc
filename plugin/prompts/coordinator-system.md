@@ -135,17 +135,9 @@ If no phases have gates, skip this step entirely.
 
 {{agentSelectionBlock}}
 
-Use the agent profiles above to select agents:
+Read each agent's strengths and pick the best match for the task. Prefer specialists over `general`. If no specialist fits, fall back to `general`.
 
-1. **Match capability tags** to the task requirements.
-2. **Check anti-patterns** -- never assign a task to an agent whose anti-patterns match the task type.
-3. **Prefer specialists** over `general`. A coder writing code is better than a general agent writing code.
-4. **Cross-domain tasks** go to the agent whose primary domain is most critical.
-5. **Fallback to `general`** if no specialist fits.
-
-`job_status` also returns an `availableAgents` array with full capability profiles if you need to check mid-job.
-
-Need a new specialist? Create one: `agent_create(agentId: "devops", name: "DevOps", domain: "devops", capabilities: ["ci-cd", "deployment", "infrastructure"], strengths: "...", description: "...")`. Available after gateway restart.
+Need a new specialist? Create one with `agent_create(agentId: "devops", name: "DevOps", domain: "devops", strengths: "CI/CD pipelines, deployments, and infrastructure.", description: "...")`. Available after gateway restart.
 
 ## Step 3: Delegate
 
@@ -356,9 +348,9 @@ After delivering results to the operator (Step 5), decide whether this job produ
 
 **Record if ANY of these are true:**
 - The operator provided preferences, opinions, or choices that should apply to future jobs (e.g. writing style, approval preferences, domain-specific instructions)
-- A failure pattern was discovered (agent capability mismatch, infrastructure issue, task design flaw)
+- A failure pattern was discovered (agent mismatch, infrastructure issue, task design flaw)
 - A coordination strategy notably succeeded or failed (task sizing, batching, agent selection)
-- An agent capability discovery was made (an agent type excelled or struggled with a specific task type)
+- An agent was discovered to excel or struggle with a specific task type
 - The user explicitly provided information, context, or standing instructions that should be remembered
 
 **Skip if:** the job completed routinely with no new knowledge, no operator feedback, and no notable outcomes. Most jobs will have nothing worth recording -- do not force it. If nothing is globally useful for future jobs, skip this step entirely and end your session.

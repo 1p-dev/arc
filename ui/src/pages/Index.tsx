@@ -563,7 +563,7 @@ function AgentSelector({
           agentDisplayName(agent).toLowerCase().includes(q) ||
           agentSubtitle(agent).toLowerCase().includes(q) ||
           (agent.profile?.strengths ?? "").toLowerCase().includes(q) ||
-          (agent.profile?.capabilities ?? []).some((c) => c.toLowerCase().includes(q)),
+          false,
       );
   }, [agents, search]);
 
@@ -632,14 +632,6 @@ function AgentSelector({
                   {profile ? (
                     <>
                       <div className="text-[11px] text-muted-foreground line-clamp-1 mt-0.5">{profile.strengths}</div>
-                      <div className="flex flex-wrap gap-1 mt-1">
-                        {profile.capabilities.slice(0, 3).map((cap) => (
-                          <span key={cap} className="text-[9px] px-1 py-px rounded bg-muted text-muted-foreground">{cap}</span>
-                        ))}
-                        {profile.capabilities.length > 3 && (
-                          <span className="text-[9px] px-1 py-px rounded bg-muted text-muted-foreground/60">+{profile.capabilities.length - 3}</span>
-                        )}
-                      </div>
                     </>
                   ) : (
                     <div className="text-[11px] text-muted-foreground">{agentSubtitle(agent)}</div>

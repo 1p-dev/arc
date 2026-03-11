@@ -7,7 +7,7 @@ import { avatarAssetsDir, WORKER_PLUGIN_TOOLS } from "../agent-provision.js";
 import { ensureNamedWorkspaceForLocalPath } from "./workspace-manager.js";
 import { getDb } from "../db.js";
 import { registerAgent } from "../agent-registry.js";
-import { persistPreloadSkills } from "./debug-utils.js";
+import { persistPreloadSkills, persistAgentProfile } from "./debug-utils.js";
 import { ensureDefaultGroup, assignAgentToGroup, linkCredentials } from "../security-groups.js";
 
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
@@ -81,14 +81,12 @@ export function createAgentCreateTool() {
       "Provision a new OpenClaw agent with its own workspace, bootstrap files, and Engram memory. Use for creating specialist agents or other autonomous agents.",
     parameters: AgentCreateInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { agentId, name, domain, description, capabilities, strengths, antiPatterns, skills, preloadSkills } = params as {
+      const { agentId, name, domain, description, strengths, skills, preloadSkills } = params as {
         agentId: string;
         name: string;
         domain: string;
         description?: string;
-        capabilities?: string[];
         strengths?: string;
-        antiPatterns?: string[];
         skills?: string[];
         preloadSkills?: string[];
       };
@@ -141,36 +139,29 @@ export function createAgentCreateTool() {
 
       const resolvedPreloadSkills = preloadSkills ?? [`job-worker-${domain}`];
 
-      config.agents.list.push({
-        id: normalised,
-        name,
-        workspace,
-        agentDir: agDir,
-        skills: skillList,
-        tools: { profile: "coding", alsoAllow: ["web_search", "web_fetch", "browser", "message", "agents_list", ...WORKER_PLUGIN_TOOLS] },
-        subagents: { allowAgents: ["*"] },
-        identity: {
-          name,
-          emoji,
-          avatar: AVATAR_FILENAME,
-        },
-      });
-
-      await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");
-
       // --- b) Register in the capability registry ---
       registerAgent({
         agentId: normalised,
         name,
         domain,
         role: "worker",
-        capabilities: capabilities ?? [`${domain}-specialist`],
+        capabilities: [`${domain}-specialist`],
         strengths: strengths ?? description ?? `Specialist in ${domain} tasks.`,
-        antiPatterns: antiPatterns ?? [],
+        antiPatterns: [],
         preloadSkills: resolvedPreloadSkills,
       });
 
-      // Persist preloadSkills to plugin-state.json (NOT openclaw.json -- validator rejects unknown keys)
+      // Persist profile + preloadSkills to plugin-state.json (NOT openclaw.json -- validator rejects unknown keys)
+      await persistAgentProfile({
+        agentId: normalised,
+        name,
+        domain,
+        role: "worker",
+        capabilities: [`${domain}-specialist`],
+        strengths: strengths ?? description ?? `Specialist in ${domain} tasks.`,
+        antiPatterns: [],
+        preloadSkills: resolvedPreloadSkills,
+      });
       await persistPreloadSkills(normalised, resolvedPreloadSkills);
 
       // --- c) Bootstrap workspace with all files + Engram ---
@@ -222,6 +213,25 @@ export function createAgentCreateTool() {
       } catch {
         // Non-fatal
       }
+
+      // --- g) Write config LAST -- this triggers gateway restart via file watcher,
+      // so everything above must complete before this point ---
+      config.agents.list.push({
+        id: normalised,
+        name,
+        workspace,
+        agentDir: agDir,
+        skills: skillList,
+        tools: { profile: "coding", alsoAllow: ["web_search", "web_fetch", "browser", "message", "agents_list", ...WORKER_PLUGIN_TOOLS] },
+        subagents: { allowAgents: ["*"] },
+        identity: {
+          name,
+          emoji,
+          avatar: AVATAR_FILENAME,
+        },
+      });
+
+      await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");
 
       return {
         content: [{
