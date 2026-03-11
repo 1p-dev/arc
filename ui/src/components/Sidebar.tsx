@@ -39,7 +39,7 @@ export default function Sidebar() {
         <div className="w-7 h-7 rounded-lg bg-primary flex items-center justify-center">
           <span className="text-primary-foreground font-bold text-sm">LF</span>
         </div>
-        {!collapsed && <span className="font-semibold text-sidebar-foreground text-sm tracking-tight">Law Firm</span>}
+        {!collapsed && <span className="font-semibold text-sidebar-foreground text-sm tracking-tight">Agency</span>}
         <button
           onClick={() => setCollapsed(!collapsed)}
           className="ml-auto text-muted-foreground hover:text-foreground transition-colors hidden md:block"
@@ -84,11 +84,11 @@ export default function Sidebar() {
       <div className="border-t border-sidebar-border p-2">
         <div className="flex items-center gap-3 px-3 py-2">
           <div className="w-7 h-7 rounded-full bg-muted flex items-center justify-center shrink-0">
-            <span className="text-xs font-medium text-muted-foreground">U</span>
+            <span className="text-xs font-medium text-muted-foreground">DC</span>
           </div>
           {(!collapsed || mobileOpen) && (
             <>
-              <span className="text-sm font-medium text-sidebar-foreground truncate flex-1">User</span>
+              <span className="text-sm font-medium text-sidebar-foreground truncate flex-1">Dana C</span>
               <div className="flex items-center gap-0.5">
                 <NavLink
                   to="/settings"
