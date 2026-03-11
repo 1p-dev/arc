@@ -139,6 +139,7 @@ import {
 } from "./src/tools/fold-manager.js";
 import { ensureOrchestrationSkills } from "./src/skills-sync.js";
 import { ensureCoreAgents } from "./src/agent-provision.js";
+import { initUpdates, consumeUpdatesForAgent, hasPendingUpdates } from "./src/updates.js";
 import { handleOnboardAuthToken, checkOnboardStatus, handleOnboardOAuthStart, handleOnboardOAuthCallback, handleOnboardAuthRemove } from "./src/onboard-auth.js";
 import { initializePluginEvents, getReindexSchedulerStats } from "./src/events/init.js";
 import { emitJobDeleted, emitJobUpdated, emitWorkspaceFilesUpdated } from "./src/events/publishers.js";
@@ -647,6 +648,12 @@ const teamOrchestration = {
               await workspaceAutoPinMain(mainEntry.id);
             }
           }
+
+          // Scan for pending updates and prepare them for delivery
+          const allAgentIds = (config?.agents?.list ?? [])
+            .filter((a: any) => a.id)
+            .map((a: any) => a.id as string);
+          await initUpdates(allAgentIds, api.logger);
         } catch (err) {
           api.logger.warn(`[workspace] agent workspace registration failed: ${err}`);
         }
@@ -859,6 +866,17 @@ const teamOrchestration = {
         return { systemPrompt: "." };
       }
 
+      // --- Updates injection: on first turn, deliver pending system/agent updates.
+      // The main (default) agent gets both system + agent updates; others get agent updates only.
+      let updatesDirective = "";
+      if (isFirstTurn && hasPendingUpdates()) {
+        const isMainAgent = agentId === "main" || (ctx.config?.agents?.list ?? []).some((a: any) => a.id === agentId && a.default);
+        const updateText = await consumeUpdatesForAgent(agentId, isMainAgent);
+        if (updateText) {
+          updatesDirective = updateText;
+        }
+      }
+
       // --- Skill preloading: on first turn, inject a directive for the
       // agent to read its domain-specific skills before starting work.
       // This applies to ALL agents with preloadSkills, not just orchestration agents.
@@ -875,9 +893,10 @@ const teamOrchestration = {
           ].join("\n")
         : "";
 
-      // Non-orchestration agents only get skill preloading (no job context).
+      // Non-orchestration agents only get skill preloading + updates (no job context).
       if (!isOrchestrationAgent(agentId)) {
-        return preloadDirective ? { appendSystemContext: preloadDirective } : undefined;
+        const combined = [updatesDirective, preloadDirective].filter(Boolean).join("\n\n");
+        return combined ? { appendSystemContext: combined } : undefined;
       }
 
       // Inner function collects the job-context result (preserves all early returns).
@@ -1009,14 +1028,12 @@ const teamOrchestration = {
 
       const jobContext = await buildJobContext();
 
-      // Merge skill preloading with job context for orchestration agents.
-      if (preloadDirective && jobContext) {
-        return { appendSystemContext: preloadDirective + "\n\n" + jobContext.appendSystemContext };
+      // Merge updates + skill preloading + job context for orchestration agents.
+      const parts = [updatesDirective, preloadDirective, jobContext?.appendSystemContext].filter(Boolean);
+      if (parts.length > 0) {
+        return { appendSystemContext: parts.join("\n\n") };
       }
-      if (preloadDirective) {
-        return { appendSystemContext: preloadDirective };
-      }
-      return jobContext;
+      return undefined;
     });
 
     // --- Onboard auth ---
