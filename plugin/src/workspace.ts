@@ -216,14 +216,24 @@ export async function listWorkspaceDirectory(
 
   for (const dirent of dirents) {
     if (!includeHidden && dirent.name.startsWith(".")) continue;
-    if (!dirent.isDirectory() && !dirent.isFile()) continue;
 
     const childRel = relative ? path.posix.join(relative.replaceAll("\\", "/"), dirent.name) : dirent.name;
     const childAbs = path.resolve(abs, dirent.name);
-    const stat = await fs.stat(childAbs);
+
+    // Use fs.stat to follow symlinks and determine the resolved type
+    let stat;
+    try {
+      stat = await fs.stat(childAbs);
+    } catch {
+      continue; // broken symlink or inaccessible -- skip
+    }
+
+    const isDir = stat.isDirectory();
+    const isFile = stat.isFile();
+    if (!isDir && !isFile) continue;
 
     let childCount: number | undefined;
-    if (dirent.isDirectory()) {
+    if (isDir) {
       try {
         const children = await fs.readdir(childAbs);
         childCount = children.filter((c) => !c.startsWith(".")).length;
@@ -235,8 +245,8 @@ export async function listWorkspaceDirectory(
     entries.push({
       name: dirent.name,
       path: childRel.replaceAll("\\", "/"),
-      kind: dirent.isDirectory() ? "directory" : "file",
-      size: dirent.isFile() ? stat.size : undefined,
+      kind: isDir ? "directory" : "file",
+      size: isFile ? stat.size : undefined,
       childCount,
       modifiedAt: stat.mtime.toISOString(),
     });
