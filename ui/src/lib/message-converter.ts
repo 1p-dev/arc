@@ -31,6 +31,15 @@ export type RawChatMessage = {
   toolCallId?: string;
   toolName?: string;
   isError?: boolean;
+  /** Model name used for this assistant message (e.g. "claude-opus-4-6"). */
+  model?: string;
+  /** Token usage for this assistant message. */
+  usage?: {
+    input?: number;
+    output?: number;
+    cacheRead?: number;
+    cacheWrite?: number;
+  };
 };
 
 // ---------------------------------------------------------------------------
@@ -61,6 +70,9 @@ export type ThreadMessageLike = {
   readonly id?: string;
   readonly createdAt?: Date;
   readonly status?: MessageStatus;
+  readonly metadata?: {
+    readonly custom?: Record<string, unknown>;
+  };
 };
 
 // ---------------------------------------------------------------------------
@@ -248,6 +260,11 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
   // Do NOT set an explicit status -- assistant-ui's auto-status system
   // assigns "running" to the last message when isRunning is true, which
   // drives the typing indicator.  An explicit status bypasses auto-status.
+  const custom: Record<string, unknown> = {};
+  if (msg.model) custom.model = msg.model;
+  if (msg.usage) custom.usage = msg.usage;
+  const metadata = Object.keys(custom).length > 0 ? { custom } : undefined;
+
   if (typeof msg.content === "string") {
     if (!msg.content) return null;
     return {
@@ -255,6 +272,7 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
       content: [{ type: "text", text: msg.content }],
       id,
       createdAt,
+      metadata,
     };
   }
 
@@ -266,6 +284,7 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
       content: parts,
       id,
       createdAt,
+      metadata,
     };
   }
 
@@ -333,8 +352,9 @@ function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[]
     result[result.length - 1] = {
       ...prev,
       content: [...prevBlocks, ...msgBlocks],
-      // Keep the latest timestamp
+      // Keep the latest timestamp and model
       createdAt: msg.createdAt ?? prev.createdAt,
+      model: msg.model ?? prev.model,
     };
   }
 

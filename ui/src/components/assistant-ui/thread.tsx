@@ -516,6 +516,36 @@ function formatMessageTime(date: Date): string {
   return `${time} (${dateStr})`;
 }
 
+/**
+ * Strip provider prefixes from a model string and humanise it.
+ * e.g. "anthropic/claude-opus-4-6" -> "opus 4.6"
+ *      "claude-sonnet-4-5-20251001" -> "sonnet 4.5"
+ * When `full` is true, keeps the "claude-" prefix:
+ *      "anthropic/claude-opus-4-6" -> "claude opus 4.6"
+ */
+function formatModelLabel(raw: string, full?: boolean): string {
+  // Strip provider prefix (everything up to and including the last slash)
+  let m = raw.includes("/") ? raw.slice(raw.lastIndexOf("/") + 1) : raw;
+  if (!full) {
+    // Strip "claude-" prefix for short form
+    m = m.replace(/^claude-/i, "");
+  }
+  // Strip date suffixes like -20251001
+  m = m.replace(/-\d{8}$/, "");
+  // Replace hyphens with dots between version numbers (e.g. "4-6" -> "4.6")
+  m = m.replace(/(\d+)-(\d+)/g, "$1.$2");
+  // Replace remaining hyphens with spaces
+  m = m.replace(/-/g, " ");
+  return m;
+}
+
+/** Format a token count to a compact string (e.g. 1234 -> "1.2k", 56 -> "56"). */
+function formatTokenCount(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}m`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  return String(n);
+}
+
 /** Animated bars shown while waiting for the first token. */
 const ThinkingIndicator = () => (
   <div className="flex items-center gap-1 py-1">
@@ -823,7 +853,12 @@ interface ActivityPart {
  * section. When active, shows a rotating border animation. Collapsed by
  * default -- shows a summary line with counts.
  */
-const ActivityGroup = ({ parts, isActive }: { parts: ActivityPart[]; isActive: boolean }) => {
+const ActivityGroup = ({ parts, isActive, model, usage }: {
+  parts: ActivityPart[];
+  isActive: boolean;
+  model?: string;
+  usage?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number };
+}) => {
   const stableKey = activityGroupStableKey(parts);
   const [expanded, setExpandedRaw] = useState(() =>
     stableKey ? expandedStore.get(stableKey) ?? false : false,
@@ -917,6 +952,18 @@ const ActivityGroup = ({ parts, isActive }: { parts: ActivityPart[]; isActive: b
             }
             return null;
           })}
+          {(model || usage) && (
+            <div className="flex items-center gap-2 pt-1.5 mt-1 border-t border-border text-[11px] text-muted-foreground/70">
+              {model && <span>{formatModelLabel(model, true)}</span>}
+              {usage && (() => {
+                const parts: string[] = [];
+                if (usage.input) parts.push(`${formatTokenCount(usage.input)} in`);
+                if (usage.output) parts.push(`${formatTokenCount(usage.output)} out`);
+                if (usage.cacheRead) parts.push(`${formatTokenCount(usage.cacheRead)} cache`);
+                return parts.length > 0 ? <span>{parts.join(" · ")}</span> : null;
+              })()}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -1473,6 +1520,10 @@ const AssistantMessage = () => {
   // run doesn't flash the indicator on the next run's initial empty message.
   const showArtifactIndicator = isLast && isRunning && artifactStreaming && hasAnyContent;
 
+  const customMeta = message.metadata?.custom as Record<string, unknown> | undefined;
+  const msgModel = typeof customMeta?.model === "string" ? customMeta.model : undefined;
+  const msgUsage = customMeta?.usage as { input?: number; output?: number; cacheRead?: number; cacheWrite?: number } | undefined;
+
   return (
     <div className={`flex flex-col justify-end transition-[height] duration-300 ease-in-out ${thinking && !showArtifactIndicator ? "h-[40px]" : ""}`}>
       <MessagePrimitive.Root>
@@ -1501,6 +1552,8 @@ const AssistantMessage = () => {
                       key={`a-${i}`}
                       parts={seg.parts}
                       isActive={isActive}
+                      model={msgModel}
+                      usage={msgUsage}
                     />
                   );
                 }
@@ -1520,6 +1573,7 @@ const AssistantMessage = () => {
           <span className="flex items-center gap-1.5 -mt-2 mb-1">
             <span className="text-[11px] text-muted-foreground">
               {formatMessageTime(message.createdAt)}
+              {msgModel ? ` · ${formatModelLabel(msgModel)}` : null}
             </span>
             <MessageCopyButton text={extractMessageText(message.content)} />
           </span>

@@ -154,6 +154,24 @@ async function fetchHistory(
       createdAt,
     };
 
+    // Preserve model name and usage for assistant messages
+    if (role === "assistant") {
+      if (typeof msg.model === "string" && msg.model) {
+        entry.model = msg.model;
+      }
+      const rawUsage = msg.usage as Record<string, unknown> | undefined;
+      if (rawUsage && typeof rawUsage === "object") {
+        const usage: RawChatMessage["usage"] = {};
+        if (typeof rawUsage.input === "number") usage.input = rawUsage.input;
+        if (typeof rawUsage.output === "number") usage.output = rawUsage.output;
+        const cacheRead = rawUsage.cacheRead ?? rawUsage.cache_read_input_tokens ?? rawUsage.cache_read;
+        const cacheWrite = rawUsage.cacheWrite ?? rawUsage.cache_creation_input_tokens ?? rawUsage.cache_write;
+        if (typeof cacheRead === "number") usage.cacheRead = cacheRead;
+        if (typeof cacheWrite === "number") usage.cacheWrite = cacheWrite;
+        if (Object.keys(usage).length > 0) entry.usage = usage;
+      }
+    }
+
     // Preserve OpenClaw toolResult metadata for pairing
     if (role === "toolResult") {
       if (msg.toolCallId) entry.toolCallId = msg.toolCallId as string;
