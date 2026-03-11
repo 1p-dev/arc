@@ -100,7 +100,7 @@ type AgentDef = {
 const CORE_AGENTS: AgentDef[] = [
   {
     id: "coordinator",
-    name: "Coordinator",
+    name: "Echo - Coordinator",
     domain: "orchestration",
     description:
       "Autonomous job orchestration process. Delegates all work to specialist agents, monitors progress, handles failures, and drives jobs to completion. Never performs task work directly.",
@@ -111,62 +111,62 @@ const CORE_AGENTS: AgentDef[] = [
   },
   {
     id: "general",
-    name: "General",
+    name: "Sam - General",
     domain: "general",
     description:
       "General-purpose agent. Handles any task that does not fit a specialist domain. Versatile worker that can plan, execute, and adapt to a wide range of objectives.",
     skills: ["job-worker", "skill-catalogue-worker"],
-    avatarAsset: "planner.webp",
+    avatarAsset: "general.webp",
     emoji: "📋",
     role: "worker",
   },
   {
     id: "coder",
-    name: "Coder",
+    name: "Jake - Coder",
     domain: "code",
     description:
       "Software engineering agent. Writes, reviews, refactors, and tests code. Understands architecture, dependencies, build systems, and deployment pipelines.",
     skills: ["job-worker", "job-worker-code", "skill-catalogue-worker"],
-    avatarAsset: "full-stack-dev.webp",
+    avatarAsset: "coder.webp",
     emoji: "💻",
     role: "worker",
   },
   {
     id: "researcher",
-    name: "Researcher",
+    name: "Iris - Researcher",
     domain: "research",
     description:
       "Research and analysis agent. Investigates topics, evaluates sources, compares options, synthesises findings, and produces structured reports.",
     skills: ["job-worker", "job-worker-research", "skill-catalogue-worker"],
-    avatarAsset: "research-planner.webp",
+    avatarAsset: "researcher.webp",
     emoji: "🔍",
     role: "worker",
   },
   {
     id: "designer",
-    name: "Designer",
+    name: "Zoe - Designer",
     domain: "creative",
     description:
       "Frontend design and aesthetics agent. Builds distinctive, production-grade interfaces with function first and exceptional visual quality. Handles UI components, pages, layouts, and any task requiring design judgement -- always functional before beautiful.",
     skills: ["job-worker", "job-worker-creative", "frontend-design", "laws-of-ux", "skill-catalogue-worker"],
-    avatarAsset: "creative-planner.webp",
+    avatarAsset: "creative.webp",
     emoji: "🎨",
     role: "worker",
   },
   {
     id: "sysadmin",
-    name: "Sysadmin",
+    name: "Rex - Sysadmin",
     domain: "sysadmin",
     description:
       "Systems administration agent. Handles server administration, deployments, DNS, networking, CI/CD pipelines, compilation, monitoring, containers, and infrastructure security.",
     skills: ["job-worker", "job-worker-sysadmin", "skill-catalogue-worker"],
-    avatarAsset: "coder.webp",
+    avatarAsset: "sysadmin.webp",
     emoji: "🛠️",
     role: "worker",
   },
   {
     id: "writer",
-    name: "Writer",
+    name: "Mia - Writer",
     domain: "writing",
     description:
       "Technical writing and documentation agent. Produces guides, reports, documentation, articles, and structured content. Prioritises clarity and accuracy.",
@@ -177,12 +177,12 @@ const CORE_AGENTS: AgentDef[] = [
   },
   {
     id: "passthrough",
-    name: "Passthrough",
+    name: "Echo - Passthrough",
     domain: "utility",
     description:
       "Pure LLM relay with no system prompt or tools. Used internally for provider credential testing.",
     skills: [],
-    avatarAsset: "planner.webp",
+    avatarAsset: "default-woman.webp",
     emoji: "⚡",
     role: "passthrough",
   },
@@ -303,7 +303,7 @@ export async function ensureDebuggerAgent(
   }
 
   // Copy a suitable avatar
-  await copyAvatarToWorkspace(workspace, "planner.webp", log);
+  await copyAvatarToWorkspace(workspace, "general.webp", log);
 
   try {
     await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");

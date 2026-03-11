@@ -15,10 +15,10 @@ const AVATAR_FILENAME = "avatar.webp";
 
 /** Map domain to a bundled avatar asset filename. Falls back to planner.png. */
 const DOMAIN_AVATAR: Record<string, string> = {
-  code: "full-stack-dev.webp",
-  research: "research-planner.webp",
-  creative: "creative-planner.webp",
-  sysadmin: "coder.webp",
+  code: "coder.webp",
+  research: "researcher.webp",
+  creative: "creative.webp",
+  sysadmin: "sysadmin.webp",
   writing: "writer.webp",
 };
 
@@ -31,7 +31,7 @@ const DOMAIN_EMOJI: Record<string, string> = {
 };
 
 async function copyAvatarToWorkspace(workspace: string, domain: string): Promise<boolean> {
-  const assetFile = DOMAIN_AVATAR[domain] || "planner.webp";
+  const assetFile = DOMAIN_AVATAR[domain] || "general.webp";
   const src = path.join(avatarAssetsDir(), assetFile);
   const dest = path.join(workspace, AVATAR_FILENAME);
   try {
