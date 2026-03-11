@@ -550,50 +550,40 @@ export async function ensureCoreAgents(
     // Ensure the secure directory + CREDENTIALS.md exist (no-op if already seeded above)
     await ensureSecureDirectory(defaultGroup.name);
 
+    // Collect every agent that should be in a security group:
+    // core agents (except passthrough), non-core workers, and main.
+    const agentsToReconcile: Array<{ id: string; workspace: string }> = [];
+
     for (const def of CORE_AGENTS) {
       if (def.role === "passthrough") continue;
-      const existing = getAgentSecurityGroup(def.id);
-      if (!existing) {
-        assignAgentToGroup(def.id, defaultGroup.id);
-        const ws = findAgent(config, def.id)?.workspace ?? agentWorkspaceDir(def.id);
-        try {
-          await linkCredentials(ws, defaultGroup.name);
-        } catch (err) {
-          log.warn(`agent-provision: failed to link credentials for '${def.id}': ${err}`);
-        }
-        log.info(`agent-provision: assigned '${def.id}' to default security group`);
-      }
-    }
-    // Sweep all non-core agents in config (dynamically created workers etc.)
-    // and assign them to the default group if they have no group yet.
-    for (const agent of config.agents?.list ?? []) {
-      if (!agent.id || coreIds.has(agent.id)) continue;
-      if (agent.default) continue; // main agent handled below
-      if (agent.tools?.profile === "messaging") continue; // coordinator-like
-      const existing = getAgentSecurityGroup(agent.id);
-      if (!existing) {
-        assignAgentToGroup(agent.id, defaultGroup.id);
-        const ws = agent.workspace ?? agentWorkspaceDir(agent.id);
-        try {
-          await linkCredentials(ws, defaultGroup.name);
-        } catch (err) {
-          log.warn(`agent-provision: failed to link credentials for '${agent.id}': ${err}`);
-        }
-        log.info(`agent-provision: assigned '${agent.id}' to default security group`);
-      }
+      const ws = findAgent(config, def.id)?.workspace ?? agentWorkspaceDir(def.id);
+      agentsToReconcile.push({ id: def.id, workspace: ws });
     }
 
-    // Also assign the main/default agent if not already assigned
+    for (const agent of config.agents?.list ?? []) {
+      if (!agent.id || coreIds.has(agent.id)) continue;
+      if (agent.default) continue; // main agent handled separately
+      if (agent.tools?.profile === "messaging") continue; // coordinator-like
+      agentsToReconcile.push({ id: agent.id, workspace: agent.workspace ?? agentWorkspaceDir(agent.id) });
+    }
+
     if (mainAgent?.id) {
-      const mainExisting = getAgentSecurityGroup(mainAgent.id);
-      if (!mainExisting) {
-        assignAgentToGroup(mainAgent.id, defaultGroup.id);
-        try {
-          await linkCredentials(defaultWorkspace, defaultGroup.name);
-        } catch (err) {
-          log.warn(`agent-provision: failed to link credentials for main agent: ${err}`);
-        }
-        log.info(`agent-provision: assigned main agent to default security group`);
+      agentsToReconcile.push({ id: mainAgent.id, workspace: defaultWorkspace });
+    }
+
+    // For each agent: ensure DB assignment exists and symlink is in place.
+    // The symlink check runs every startup so missing links are self-healing.
+    for (const { id, workspace } of agentsToReconcile) {
+      const group = getAgentSecurityGroup(id);
+      const groupName = group?.name ?? defaultGroup.name;
+      if (!group) {
+        assignAgentToGroup(id, defaultGroup.id);
+        log.info(`agent-provision: assigned '${id}' to default security group`);
+      }
+      try {
+        await linkCredentials(workspace, groupName);
+      } catch (err) {
+        log.warn(`agent-provision: failed to link credentials for '${id}': ${err}`);
       }
     }
   } catch (err) {
