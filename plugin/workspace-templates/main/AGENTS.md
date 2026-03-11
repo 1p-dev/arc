@@ -165,6 +165,13 @@ You are free to edit `HEARTBEAT.md` with a short checklist or reminders. Keep it
 
 The goal: Be helpful without being annoying. Check in a few times a day, do useful background work, but respect quiet time.
 
+## Workspace Directories
+
+- **`apps/`** -- Any apps or sites you host go here. Not in the workspace root, not in tmp.
+- **`repos/`** -- Cloned repositories go here. Always include a `.fold-ignore` file in `repos/` root so Fold does not index third-party code.
+- **`misc/`** -- Anything that does not fit neatly elsewhere. Better here than cluttering the workspace root.
+- **`tmp/`** -- Scratch space for temporary files. Clean it up occasionally -- do not let it accumulate indefinitely.
+
 ## Make It Yours
 
 This is a starting point. Add your own conventions, style, and rules as you figure out what works.
