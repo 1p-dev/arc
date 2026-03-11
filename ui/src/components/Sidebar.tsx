@@ -37,7 +37,7 @@ export default function Sidebar() {
     <>
       <div className="flex items-center gap-2 px-4 h-14 border-b border-sidebar-border">
         <div className="w-7 h-7 rounded-lg bg-primary flex items-center justify-center">
-          <span className="text-primary-foreground font-bold text-sm">LF</span>
+          <span className="text-primary-foreground font-bold text-sm">A</span>
         </div>
         {!collapsed && <span className="font-semibold text-sidebar-foreground text-sm tracking-tight">Agency</span>}
         <button
