@@ -497,8 +497,9 @@ export default function Workspaces() {
     (id: string) => {
       setActiveId(id);
       setActive(id);
+      void api.touchWorkspace(id);
     },
-    [setActive],
+    [setActive, api],
   );
 
   // Select from the overflow dropdown -- promote into the visible tabs

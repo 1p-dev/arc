@@ -88,6 +88,9 @@ import {
   ensureDefaultWorkspace,
   ensureNamedWorkspaceForLocalPath,
   ensureAgentWorkspaces,
+  workspaceAutoPinMain,
+  workspaceSetPinned,
+  workspaceTouch,
   workspaceFindByLocalPath,
   migrateJobsToDefaultWorkspace,
 } from "./src/tools/workspace-manager.js";
@@ -637,6 +640,11 @@ const teamOrchestration = {
             const result = await ensureAgentWorkspaces(agents);
             if (result.registered > 0) {
               api.logger.info(`[workspace] registered ${result.registered} agent workspace(s)`);
+            }
+            // Auto-pin the main (default) agent's workspace
+            const mainEntry = (config?.agents?.list ?? []).find((a: any) => a.default);
+            if (mainEntry?.id) {
+              await workspaceAutoPinMain(mainEntry.id);
             }
           }
         } catch (err) {
@@ -1951,6 +1959,26 @@ const teamOrchestration = {
         respond(true, result);
       } catch (error) {
         respond(false, { error: "workspace_set_default_failed", message: (error as Error).message });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.pin", async ({ params, respond }: any) => {
+      const { id, pinned } = params as { id: string; pinned: boolean };
+      try {
+        const result = await workspaceSetPinned(id, pinned);
+        respond(true, result);
+      } catch (error) {
+        respond(false, { error: "workspace_pin_failed", message: (error as Error).message });
+      }
+    });
+
+    api.registerGatewayMethod("workspace.touch", async ({ params, respond }: any) => {
+      const { id } = params as { id: string };
+      try {
+        await workspaceTouch(id);
+        respond(true, { ok: true });
+      } catch (error) {
+        respond(false, { error: "workspace_touch_failed", message: (error as Error).message });
       }
     });
 

@@ -65,6 +65,8 @@ function rowToWorkspace(row: Record<string, unknown>): Workspace {
     agentId: (row.agentId as string) || undefined,
     kind: ((row.kind as string) || "workspace") as Workspace["kind"],
     foldProjectId: (row.foldProjectId as string) || undefined,
+    isPinned: Boolean(row.isPinned),
+    lastUsedAt: (row.lastUsedAt as string) || undefined,
     createdAt: row.createdAt as string,
     updatedAt: row.updatedAt as string,
   };
@@ -104,14 +106,14 @@ export async function ensureDefaultWorkspace(): Promise<Workspace> {
   const id = randomUUID();
   const now = toIsoNow();
   db.prepare(
-    `INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, isManual, createdAt, updatedAt)
-     VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?)`,
+    `INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, isManual, isPinned, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, 1, 0, 1, ?, ?)`,
   ).run(id, slug, "Default", "Default workspace for all jobs", localPath, now, now);
 
   // Write .foldignore into the jobs directory so Fold never indexes job data
   await ensureJobsFoldIgnore(nodePath.join(localPath, "jobs"));
 
-  return { id, slug, name: "Default", description: "Default workspace for all jobs", localPath, isDefault: true, isManual: false, createdAt: now, updatedAt: now };
+  return { id, slug, name: "Default", description: "Default workspace for all jobs", localPath, isDefault: true, isManual: false, isPinned: true, createdAt: now, updatedAt: now };
 }
 
 // ---------------------------------------------------------------------------
@@ -197,6 +199,23 @@ export async function ensureAgentWorkspaces(
   }
 
   return { registered, skipped };
+}
+
+// ---------------------------------------------------------------------------
+// Auto-pin: ensure the default workspace and a specific agent workspace are pinned
+// ---------------------------------------------------------------------------
+
+/**
+ * Idempotent: pin the main (default) agent's workspace if it isn't already.
+ * Also ensures the default workspace is pinned (covers existing DBs that
+ * were created before the isPinned column existed).
+ */
+export async function workspaceAutoPinMain(mainAgentId: string): Promise<void> {
+  const db = getDb();
+  // Pin the default workspace (covers pre-existing rows)
+  db.prepare("UPDATE workspaces SET isPinned = 1 WHERE isDefault = 1 AND isPinned = 0").run();
+  // Pin the main agent's workspace
+  db.prepare("UPDATE workspaces SET isPinned = 1 WHERE agentId = ? AND kind = 'agent' AND isPinned = 0").run(mainAgentId);
 }
 
 // ---------------------------------------------------------------------------
@@ -346,7 +365,7 @@ export async function workspaceCreate(params: {
   emitWorkspaceUpdated(id);
   emitWorkspaceFilesUpdated(id);
 
-  return { id, slug, name, description: params.description?.trim() || undefined, localPath, isDefault, isManual, createdAt: now, updatedAt: now };
+  return { id, slug, name, description: params.description?.trim() || undefined, localPath, isDefault, isManual, isPinned: false, createdAt: now, updatedAt: now };
 }
 
 export async function workspaceFindByLocalPath(localPath: string): Promise<Workspace | null> {
@@ -379,7 +398,9 @@ export async function ensureNamedWorkspaceForLocalPath(params: {
 
 export async function workspaceList(): Promise<Workspace[]> {
   const db = getDb();
-  const rows = db.prepare("SELECT * FROM workspaces ORDER BY isDefault DESC, createdAt ASC").all() as Record<string, unknown>[];
+  const rows = db.prepare(
+    "SELECT * FROM workspaces ORDER BY isPinned DESC, lastUsedAt DESC, updatedAt DESC, createdAt ASC",
+  ).all() as Record<string, unknown>[];
   return rows.map(rowToWorkspace);
 }
 
@@ -437,6 +458,24 @@ export async function workspaceUpdate(id: string, params: { name?: string; descr
   emitWorkspaceUpdated(id);
   const updated = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as Record<string, unknown>;
   return rowToWorkspace(updated);
+}
+
+export async function workspaceSetPinned(id: string, pinned: boolean): Promise<Workspace> {
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as Record<string, unknown> | undefined;
+  if (!row) throw new Error("workspace_not_found");
+
+  const now = toIsoNow();
+  db.prepare("UPDATE workspaces SET isPinned = ?, updatedAt = ? WHERE id = ?").run(pinned ? 1 : 0, now, id);
+
+  emitWorkspaceUpdated(id);
+  return rowToWorkspace({ ...row, isPinned: pinned ? 1 : 0, updatedAt: now });
+}
+
+export async function workspaceTouch(id: string): Promise<void> {
+  const db = getDb();
+  const now = toIsoNow();
+  db.prepare("UPDATE workspaces SET lastUsedAt = ? WHERE id = ?").run(now, id);
 }
 
 export async function workspaceDelete(id: string): Promise<{ deleted: true; id: string }> {
