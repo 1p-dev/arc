@@ -7,6 +7,7 @@ import { avatarAssetsDir, WORKER_PLUGIN_TOOLS } from "../agent-provision.js";
 import { ensureNamedWorkspaceForLocalPath } from "./workspace-manager.js";
 import { getDb } from "../db.js";
 import { registerAgent } from "../agent-registry.js";
+import { persistPreloadSkills } from "./debug-utils.js";
 import { ensureDefaultGroup, assignAgentToGroup, linkCredentials } from "../security-groups.js";
 
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
@@ -155,11 +156,6 @@ export function createAgentCreateTool() {
         },
       });
 
-      // Persist preloadSkills under pluginData (not in agent entry)
-      if (!config.pluginData) config.pluginData = {};
-      if (!config.pluginData.preloadSkills) config.pluginData.preloadSkills = {};
-      config.pluginData.preloadSkills[normalised] = resolvedPreloadSkills;
-
       await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");
 
       // --- b) Register in the capability registry ---
@@ -173,6 +169,9 @@ export function createAgentCreateTool() {
         antiPatterns: antiPatterns ?? [],
         preloadSkills: resolvedPreloadSkills,
       });
+
+      // Persist preloadSkills to plugin-state.json (NOT openclaw.json -- validator rejects unknown keys)
+      await persistPreloadSkills(normalised, resolvedPreloadSkills);
 
       // --- c) Bootstrap workspace with all files + Engram ---
       const result = await bootstrapAgentWorkspace({

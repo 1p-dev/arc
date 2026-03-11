@@ -55,7 +55,7 @@ const SiteAdminInput = {
     },
     section: {
       type: "string",
-      description: "Top-level config key to read (for get_config). e.g. 'agents', 'tools', 'pluginData', 'skills'.",
+      description: "Top-level config key to read (for get_config). e.g. 'agents', 'tools', 'skills'.",
     },
   },
 } as const;

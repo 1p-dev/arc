@@ -64,7 +64,7 @@ import { createDebugSessionListTool } from "./src/tools/debug-session-list.js";
 import { createDebugSessionReadTool } from "./src/tools/debug-session-read.js";
 import { createSessionDigestTool } from "./src/tools/session-digest.js";
 import { createDebugJobTraceTool } from "./src/tools/debug-job-trace.js";
-import { setStateDir } from "./src/tools/debug-utils.js";
+import { setStateDir, persistPreloadSkills } from "./src/tools/debug-utils.js";
 import { startAuthHealthCheck } from "./src/auth-health.js";
 import { createJobWorkspaceRepairTool } from "./src/tools/job-workspace-repair.js";
 import { workspaceOAuthStart } from "./src/tools/workspace-oauth-start.js";
@@ -633,10 +633,31 @@ const teamOrchestration = {
               agents.push({ id: entry.id, name: entry.name || entry.id, workspace: entry.workspace, agentDir: entry.agentDir });
             }
           }
-          // Hydrate preloadSkills from pluginData (separate from agent entries to avoid gateway validation errors)
-          const preloadMap: Record<string, string[]> = config?.pluginData?.preloadSkills ?? {};
+          // Hydrate preloadSkills from plugin-state.json (plugin-owned file, not openclaw.json)
+          const pluginStatePath = nodePath.join(stateDir, "plugin-state.json");
+          let pluginState: Record<string, unknown> = {};
+          try {
+            pluginState = JSON.parse(await fs.readFile(pluginStatePath, "utf-8"));
+          } catch { /* first run or missing */ }
+          const preloadMap: Record<string, string[]> = (pluginState?.preloadSkills ?? {}) as Record<string, string[]>;
           const agentEntries = Object.entries(preloadMap).map(([id, skills]) => ({ id, preloadSkills: skills }));
           loadPreloadSkillsFromConfig(agentEntries);
+
+          // Migrate: clean pluginData from openclaw.json if present (causes validator rejection)
+          if (config?.pluginData) {
+            // Merge any existing preloadSkills into plugin-state.json before removing
+            const legacyMap: Record<string, string[]> = config.pluginData?.preloadSkills ?? {};
+            if (Object.keys(legacyMap).length > 0) {
+              const merged = { ...preloadMap, ...legacyMap };
+              pluginState.preloadSkills = merged;
+              await fs.writeFile(pluginStatePath, JSON.stringify(pluginState, null, 2) + "\n", "utf-8");
+              loadPreloadSkillsFromConfig(Object.entries(merged).map(([id, skills]) => ({ id, preloadSkills: skills })));
+            }
+            delete config.pluginData;
+            const configPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
+            await fs.writeFile(configPath, JSON.stringify(config, null, 2) + "\n", "utf-8");
+            api.logger.info("[startup] removed pluginData from openclaw.json (causes config validator rejection)");
+          }
           if (agents.length > 0) {
             const result = await ensureAgentWorkspaces(agents);
             if (result.registered > 0) {
@@ -1240,15 +1261,9 @@ const teamOrchestration = {
       // Update in-memory registry
       setPreloadSkills(agentId, preloadSkills);
 
-      // Persist to openclaw.json under pluginData.preloadSkills (not in agent entries)
-      const configPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
+      // Persist to plugin-state.json (plugin-owned file, NOT openclaw.json which rejects unknown keys)
       try {
-        const raw = await fs.readFile(configPath, "utf-8");
-        const config = JSON.parse(raw);
-        if (!config.pluginData) config.pluginData = {};
-        if (!config.pluginData.preloadSkills) config.pluginData.preloadSkills = {};
-        config.pluginData.preloadSkills[agentId] = preloadSkills;
-        await fs.writeFile(configPath, JSON.stringify(config, null, 2) + "\n", "utf-8");
+        await persistPreloadSkills(agentId, preloadSkills);
       } catch (err) {
         api.logger.warn(`agent.profile.update: failed to persist preloadSkills: ${err}`);
       }
@@ -1348,33 +1363,45 @@ const teamOrchestration = {
       }
 
       // Use the agent_create tool logic
-      const tool = createAgentCreateTool();
-      const result = await tool.execute("create-from-template", {
-        agentId,
-        name,
-        domain,
-        description: description ?? strengths,
-        capabilities,
-        strengths,
-        antiPatterns,
-        skills,
-      });
+      try {
+        const tool = createAgentCreateTool();
+        const result = await tool.execute("create-from-template", {
+          agentId,
+          name,
+          domain,
+          description: description ?? strengths,
+          capabilities,
+          strengths,
+          antiPatterns,
+          skills,
+        });
 
-      // If creation succeeded and we have a body, overwrite AGENTS.md
-      const resultText = (result as any).content?.[0]?.text;
-      let parsed: any;
-      try { parsed = JSON.parse(resultText ?? "{}"); } catch { parsed = {}; }
+        // If creation succeeded and we have a body, overwrite AGENTS.md
+        const resultText = (result as any).content?.[0]?.text;
+        let parsed: any;
+        try { parsed = JSON.parse(resultText ?? "{}"); } catch { parsed = {}; }
 
-      if (parsed.created && templateBody) {
-        const agentsMdPath = nodePath.join(parsed.workspace, "AGENTS.md");
-        try {
-          await fs.writeFile(agentsMdPath, templateBody + "\n", "utf-8");
-        } catch {
-          // Non-fatal
+        if (parsed.created && templateBody) {
+          const agentsMdPath = nodePath.join(parsed.workspace, "AGENTS.md");
+          try {
+            await fs.writeFile(agentsMdPath, templateBody + "\n", "utf-8");
+          } catch {
+            // Non-fatal
+          }
         }
-      }
 
-      respond(parsed.error ? false : true, parsed);
+        respond(parsed.error ? false : true, parsed);
+      } catch (err: any) {
+        respond(false, { error: "create_failed", message: err.message ?? String(err) });
+      }
+    });
+
+    // --- Gateway restart ---
+
+    api.registerGatewayMethod("gateway.restart", async ({ respond }: any) => {
+      respond(true, { restarting: true });
+      // Give the response time to flush before exiting
+      setTimeout(() => process.exit(0), 500);
     });
 
     // --- Security groups ---
