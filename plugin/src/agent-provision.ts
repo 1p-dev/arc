@@ -14,7 +14,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import * as os from "os";
 import { bootstrapAgentWorkspace, cleanPassthroughWorkspace, seedMainAgentWorkspace, type AgentRole } from "./agent-workspace-bootstrap.js";
-import { ensureDefaultGroup, getAgentSecurityGroup, assignAgentToGroup, linkCredentials } from "./security-groups.js";
+import { ensureDefaultGroup, ensureSecureDirectory, getAgentSecurityGroup, assignAgentToGroup, linkCredentials } from "./security-groups.js";
 
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
@@ -529,6 +529,27 @@ export async function ensureCoreAgents(
   // agents that are not yet in any group.
   try {
     const defaultGroup = ensureDefaultGroup();
+
+    // On first migration: if the main agent already has a real CREDENTIALS.md
+    // (not a symlink), import its contents into the default group's secure
+    // directory so existing credentials are preserved.
+    try {
+      const mainCredPath = path.join(defaultWorkspace, "CREDENTIALS.md");
+      const stat = await fs.lstat(mainCredPath);
+      if (stat.isFile() && !stat.isSymbolicLink()) {
+        const existingContent = await fs.readFile(mainCredPath, "utf-8");
+        if (existingContent.trim()) {
+          await ensureSecureDirectory(defaultGroup.name, existingContent);
+          log.info("agent-provision: imported main agent CREDENTIALS.md into default security group");
+        }
+      }
+    } catch {
+      // No existing credentials to import -- the default template will be used
+    }
+
+    // Ensure the secure directory + CREDENTIALS.md exist (no-op if already seeded above)
+    await ensureSecureDirectory(defaultGroup.name);
+
     for (const def of CORE_AGENTS) {
       if (def.role === "passthrough") continue;
       const existing = getAgentSecurityGroup(def.id);
@@ -543,6 +564,25 @@ export async function ensureCoreAgents(
         log.info(`agent-provision: assigned '${def.id}' to default security group`);
       }
     }
+    // Sweep all non-core agents in config (dynamically created workers etc.)
+    // and assign them to the default group if they have no group yet.
+    for (const agent of config.agents?.list ?? []) {
+      if (!agent.id || coreIds.has(agent.id)) continue;
+      if (agent.default) continue; // main agent handled below
+      if (agent.tools?.profile === "messaging") continue; // coordinator-like
+      const existing = getAgentSecurityGroup(agent.id);
+      if (!existing) {
+        assignAgentToGroup(agent.id, defaultGroup.id);
+        const ws = agent.workspace ?? agentWorkspaceDir(agent.id);
+        try {
+          await linkCredentials(ws, defaultGroup.name);
+        } catch (err) {
+          log.warn(`agent-provision: failed to link credentials for '${agent.id}': ${err}`);
+        }
+        log.info(`agent-provision: assigned '${agent.id}' to default security group`);
+      }
+    }
+
     // Also assign the main/default agent if not already assigned
     if (mainAgent?.id) {
       const mainExisting = getAgentSecurityGroup(mainAgent.id);
