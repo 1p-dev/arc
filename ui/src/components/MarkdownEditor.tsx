@@ -86,20 +86,17 @@ export function MarkdownEditor({
   placeholder,
 }: MarkdownEditorProps) {
   const editor = useMarkdownEditor(value);
-  // Baseline: what the serializer produces right after setValue.  Any onChange
-  // that matches this baseline means no user edit happened -- skip it to
-  // prevent lossy round-trips from overwriting the canonical markdown.
-  const baselineRef = useRef<string | null>(null);
+  const lastEmittedRef = useRef<string | null>(null);
 
   // Sync external value changes (e.g. switching tabs/files)
-  useMemo(() => {
+  useEffect(() => {
     if (editor) {
+      if (value === lastEmittedRef.current) return;
       try {
         const nodes = editor
           .getApi(MarkdownPlugin)
           .markdown.deserialize(value);
         editor.tf.setValue(nodes);
-        baselineRef.current = editor.getApi(MarkdownPlugin).markdown.serialize();
       } catch {
         // ignore deserialize errors on stale editors
       }
@@ -110,8 +107,7 @@ export function MarkdownEditor({
     if (onChange && editor) {
       try {
         const md = editor.getApi(MarkdownPlugin).markdown.serialize();
-        // Skip if content matches the baseline (no user edits yet)
-        if (md === baselineRef.current) return;
+        lastEmittedRef.current = md;
         onChange(md);
       } catch {
         // ignore serialize errors
@@ -143,17 +139,18 @@ export function MarkdownEditorRoot({
   children,
 }: MarkdownEditorRootProps) {
   const editor = useMarkdownEditor(value);
-  const baselineRef = useRef<string | null>(null);
+  // Track the last value we emitted so we can ignore it coming back in.
+  const lastEmittedRef = useRef<string | null>(null);
 
-  // Sync external value
-  useMemo(() => {
+  // Sync external value -- but skip if this is just our own onChange echoing back.
+  useEffect(() => {
     if (editor) {
+      if (value === lastEmittedRef.current) return;
       try {
         const nodes = editor
           .getApi(MarkdownPlugin)
           .markdown.deserialize(value);
         editor.tf.setValue(nodes);
-        baselineRef.current = editor.getApi(MarkdownPlugin).markdown.serialize();
       } catch {}
     }
   }, [value]);
@@ -162,7 +159,7 @@ export function MarkdownEditorRoot({
     if (onChange && editor) {
       try {
         const md = editor.getApi(MarkdownPlugin).markdown.serialize();
-        if (md === baselineRef.current) return;
+        lastEmittedRef.current = md;
         onChange(md);
       } catch {}
     }

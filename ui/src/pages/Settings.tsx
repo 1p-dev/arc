@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTheme } from "next-themes";
-import { Loader2, Sun, Moon, Monitor, Code } from "lucide-react";
+import { Loader2, Sun, Moon, Monitor, Code, RotateCw } from "lucide-react";
 import { useDevMode } from "@/contexts/DevModeContext";
 import PageShell from "@/components/PageShell";
 import { loadConfig, saveConfig, defaultConfig } from "@/gateway/settings";
@@ -230,25 +230,39 @@ export default function Settings() {
 
               {(serverInfo || (pluginBuild && pluginBuild.commit !== "unknown")) && (
                 <div className="rounded-lg border border-border bg-muted/30 px-4 py-3">
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
-                    {serverInfo && (
-                      <div className="space-y-0.5">
-                        <div className="text-xs font-medium text-muted-foreground">Gateway</div>
-                        <div className="font-mono text-foreground">v{serverInfo.version}</div>
-                      </div>
-                    )}
-                    {pluginBuild && pluginBuild.commit !== "unknown" && (
-                      <>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm flex-1">
+                      {serverInfo && (
                         <div className="space-y-0.5">
-                          <div className="text-xs font-medium text-muted-foreground">Plugin</div>
-                          <div className="font-mono text-foreground">{pluginBuild.commit}</div>
+                          <div className="text-xs font-medium text-muted-foreground">Gateway</div>
+                          <div className="font-mono text-foreground">v{serverInfo.version}</div>
                         </div>
-                        <div className="space-y-0.5 sm:col-span-2">
-                          <div className="text-xs font-medium text-muted-foreground">Built</div>
-                          <div className="font-mono text-foreground">{formatDateTime(pluginBuild.builtAt)}</div>
-                        </div>
-                      </>
-                    )}
+                      )}
+                      {pluginBuild && pluginBuild.commit !== "unknown" && (
+                        <>
+                          <div className="space-y-0.5">
+                            <div className="text-xs font-medium text-muted-foreground">Plugin</div>
+                            <div className="font-mono text-foreground">{pluginBuild.commit}</div>
+                          </div>
+                          <div className="space-y-0.5">
+                            <div className="text-xs font-medium text-muted-foreground">Built</div>
+                            <div className="font-mono text-foreground">{formatDateTime(pluginBuild.builtAt)}</div>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                    <button
+                      onClick={() => {
+                        if (!window.confirm("Restart the gateway? The UI will briefly disconnect.")) return;
+                        gateway?.request("gateway.restart", {}).catch(() => {});
+                        window.location.reload();
+                      }}
+                      className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-border hover:bg-accent hover:text-accent-foreground transition-colors"
+                      title="Restart gateway"
+                    >
+                      <RotateCw className="w-3.5 h-3.5" />
+                      Restart
+                    </button>
                   </div>
                 </div>
               )}

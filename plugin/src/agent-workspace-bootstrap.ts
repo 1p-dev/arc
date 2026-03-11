@@ -65,7 +65,7 @@ function interpolate(template: string, vars: Record<string, string>): string {
 // ---------------------------------------------------------------------------
 
 const WORKSPACE_FILES = [
-  "AGENTS.md", "SOUL.md", "TOOLS.md", "IDENTITY.md", "USER.md", "HEARTBEAT.md", "ENGRAM.md", "AUDIO.md",
+  "AGENTS.md", "SOUL.md", "TOOLS.md", "IDENTITY.md", "USER.md", "HEARTBEAT.md", "ENGRAM.md",
 ] as const;
 
 const DOMAIN_EMOJIS: Record<string, string> = {
@@ -105,8 +105,9 @@ async function buildFilesForRole(
  * These are static (no interpolation needed).
  */
 async function buildMainAgentFiles(): Promise<Array<[string, string]>> {
+  const mainOnlyFiles = ["AUDIO.md"] as const;
   const result: Array<[string, string]> = [];
-  for (const filename of WORKSPACE_FILES) {
+  for (const filename of [...WORKSPACE_FILES, ...mainOnlyFiles]) {
     const content = await loadWorkspaceTemplate("main", filename);
     result.push([filename, content]);
   }
