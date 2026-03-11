@@ -732,13 +732,6 @@ export default function Dashboard() {
     if (idx >= 0 && idx !== selectedIndex) setSelectedIndex(idx);
   }, [activeSession?.agentId, agents]);
 
-  // Keep URL in sync: if session is cleared externally (e.g. sidebar), navigate to /
-  useEffect(() => {
-    if (!activeSession && !sessionLoading && sessionKeyFromPath) {
-      navigate("/", { replace: true });
-    }
-  }, [activeSession, sessionLoading, sessionKeyFromPath, navigate]);
-
   // Keep index in bounds when the agent list changes
   const safeIndex = agents.length === 0 ? -1 : Math.min(selectedIndex, agents.length - 1);
   const selected = safeIndex >= 0 ? agents[safeIndex] : undefined;

@@ -1352,6 +1352,68 @@ const teamOrchestration = {
       respond(parsed.error ? false : true, parsed);
     });
 
+    // --- Security groups ---
+
+    api.registerGatewayMethod("security-groups.list", async ({ respond }: any) => {
+      const { listSecurityGroups } = await import("./src/security-groups.js");
+      respond(true, { groups: listSecurityGroups() });
+    });
+
+    api.registerGatewayMethod("security-groups.create", async ({ params, respond }: any) => {
+      const { name } = (params ?? {}) as { name?: string };
+      if (!name?.trim()) { respond(false, { error: "missing name" }); return; }
+      const { createSecurityGroup, getSecurityGroupByName, ensureSecureDirectory } = await import("./src/security-groups.js");
+      if (getSecurityGroupByName(name.trim())) { respond(false, { error: "group_exists", message: `Group '${name.trim()}' already exists.` }); return; }
+      const group = createSecurityGroup(name.trim());
+      await ensureSecureDirectory(group.name);
+      respond(true, { group });
+    });
+
+    api.registerGatewayMethod("security-groups.delete", async ({ params, respond }: any) => {
+      const { id } = (params ?? {}) as { id?: string };
+      if (!id) { respond(false, { error: "missing id" }); return; }
+      const { deleteSecurityGroup } = await import("./src/security-groups.js");
+      const ok = deleteSecurityGroup(id);
+      if (!ok) { respond(false, { error: "cannot_delete", message: "Cannot delete this group (it may be the default group or not found)." }); return; }
+      respond(true, { deleted: true });
+    });
+
+    api.registerGatewayMethod("security-groups.agent.get", async ({ params, respond }: any) => {
+      const { agentId } = (params ?? {}) as { agentId?: string };
+      if (!agentId) { respond(false, { error: "missing agentId" }); return; }
+      const { getAgentSecurityGroup } = await import("./src/security-groups.js");
+      const group = getAgentSecurityGroup(agentId);
+      respond(true, { group: group ?? null });
+    });
+
+    api.registerGatewayMethod("security-groups.agent.set", async ({ params, respond }: any) => {
+      const { agentId, groupId } = (params ?? {}) as { agentId?: string; groupId?: string | null };
+      if (!agentId) { respond(false, { error: "missing agentId" }); return; }
+
+      // Resolve agent workspace path from openclaw.json
+      const configPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
+      let agentWorkspace: string | undefined;
+      try {
+        const raw = await fs.readFile(configPath, "utf-8");
+        const config = JSON.parse(raw);
+        const entry = (config?.agents?.list ?? []).find((a: any) => a.id === agentId);
+        agentWorkspace = entry?.workspace;
+      } catch {
+        // fall through
+      }
+      if (!agentWorkspace) {
+        agentWorkspace = nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
+      }
+
+      const { setAgentSecurityGroup } = await import("./src/security-groups.js");
+      try {
+        await setAgentSecurityGroup(agentId, groupId ?? null, agentWorkspace);
+        respond(true, { agentId, groupId });
+      } catch (err) {
+        respond(false, { error: "assignment_failed", message: err instanceof Error ? err.message : String(err) });
+      }
+    });
+
     api.registerGatewayMethod("orchestration.events.since", async ({ params, respond }: any) => {
       try {
         const { cursor, limit, types } = (params ?? {}) as {

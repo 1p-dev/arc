@@ -9,7 +9,7 @@ import remarkGfm from "remark-gfm";
 import { FullscreenMdEditor } from "@/components/FullscreenMdEditor";
 import { AvatarUpload } from "@/components/AvatarUpload";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
-import { useAgentsMonitor, useAgentFiles, saveAgentFile, useModelList, useConnectedModels, updateAgent, useAgentSessions, useSkillList } from "@/monitors/hooks";
+import { useAgentsMonitor, useAgentFiles, saveAgentFile, useModelList, useConnectedModels, updateAgent, useAgentSessions, useSkillList, useSecurityGroups, useAgentSecurityGroup, setAgentSecurityGroup, createSecurityGroup } from "@/monitors/hooks";
 import type { SkillEntry } from "@/monitors/skills";
 import { agentsMonitor } from "@/monitors/instances";
 import { writeLocalModel } from "@/monitors/agents";
@@ -133,6 +133,48 @@ export default function AgentDetail() {
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  // Security groups
+  const { groups: securityGroups, refetch: refetchGroups } = useSecurityGroups();
+  const { group: agentGroup, refetch: refetchAgentGroup } = useAgentSecurityGroup(agentId);
+  const [secGroupSaving, setSecGroupSaving] = useState(false);
+  const [newGroupName, setNewGroupName] = useState("");
+  const [creatingGroup, setCreatingGroup] = useState(false);
+
+  const handleSecurityGroupChange = async (groupId: string) => {
+    if (!agentId || secGroupSaving) return;
+    setSecGroupSaving(true);
+    try {
+      await setAgentSecurityGroup(gw, agentId, groupId || null);
+      refetchAgentGroup();
+      toast.success("Security group updated");
+    } catch (err) {
+      toast.error(`Failed to update security group: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSecGroupSaving(false);
+    }
+  };
+
+  const handleCreateGroup = async () => {
+    const trimmed = newGroupName.trim();
+    if (!trimmed || creatingGroup) return;
+    setCreatingGroup(true);
+    try {
+      const group = await createSecurityGroup(gw, trimmed);
+      setNewGroupName("");
+      refetchGroups();
+      // Auto-assign to the newly created group
+      if (agentId) {
+        await setAgentSecurityGroup(gw, agentId, group.id);
+        refetchAgentGroup();
+      }
+      toast.success(`Created group "${trimmed}"`);
+    } catch (err) {
+      toast.error(`Failed to create group: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setCreatingGroup(false);
+    }
+  };
 
   const activeFile = files.find((f) => f.name === activeFileTab);
 
@@ -309,6 +351,16 @@ export default function AgentDetail() {
             saving={modelSaving}
             onEdit={() => setModelPickerOpen(true)}
             onClear={effectiveModel ? handleModelClear : undefined}
+          />
+          <SecurityGroupLabel
+            groups={securityGroups}
+            currentGroup={agentGroup}
+            saving={secGroupSaving}
+            onChange={handleSecurityGroupChange}
+            newGroupName={newGroupName}
+            onNewGroupNameChange={setNewGroupName}
+            onCreateGroup={handleCreateGroup}
+            creatingGroup={creatingGroup}
           />
         </div>
       </div>
@@ -1230,6 +1282,92 @@ function ModelLabel({
         >
           <X className="w-3 h-3" />
         </button>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Security group label (inline dropdown)
+// ---------------------------------------------------------------------------
+
+function SecurityGroupLabel({
+  groups,
+  currentGroup,
+  saving,
+  onChange,
+  newGroupName,
+  onNewGroupNameChange,
+  onCreateGroup,
+  creatingGroup,
+}: {
+  groups: { id: string; name: string }[];
+  currentGroup: { id: string; name: string } | null;
+  saving: boolean;
+  onChange: (groupId: string) => void;
+  newGroupName: string;
+  onNewGroupNameChange: (v: string) => void;
+  onCreateGroup: () => void;
+  creatingGroup: boolean;
+}) {
+  const [showCreate, setShowCreate] = useState(false);
+
+  return (
+    <div className="flex items-center gap-1.5 mt-1">
+      {saving ? (
+        <Loader2 className="w-3 h-3 animate-spin text-muted-foreground" />
+      ) : null}
+      <span className="text-xs text-muted-foreground/60">Security:</span>
+      <select
+        value={currentGroup?.id ?? ""}
+        onChange={(e) => onChange(e.target.value)}
+        disabled={saving}
+        className="text-xs bg-transparent border border-border rounded px-1.5 py-0.5 text-foreground outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
+      >
+        <option value="">None</option>
+        {groups.map((g) => (
+          <option key={g.id} value={g.id}>{g.name}</option>
+        ))}
+      </select>
+      {!showCreate ? (
+        <button
+          type="button"
+          onClick={() => setShowCreate(true)}
+          className="text-muted-foreground/40 hover:text-foreground transition-colors"
+          title="Create new security group"
+        >
+          <Plus className="w-3 h-3" />
+        </button>
+      ) : (
+        <div className="flex items-center gap-1">
+          <input
+            type="text"
+            value={newGroupName}
+            onChange={(e) => onNewGroupNameChange(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") onCreateGroup(); if (e.key === "Escape") { setShowCreate(false); onNewGroupNameChange(""); } }}
+            placeholder="Group name"
+            className="text-xs bg-transparent border border-border rounded px-1.5 py-0.5 text-foreground outline-none focus:ring-1 focus:ring-ring w-24"
+            autoFocus
+            disabled={creatingGroup}
+          />
+          <button
+            type="button"
+            onClick={() => { onCreateGroup(); setShowCreate(false); }}
+            disabled={creatingGroup || !newGroupName.trim()}
+            className="text-muted-foreground/60 hover:text-foreground transition-colors disabled:opacity-50"
+            title="Create"
+          >
+            {creatingGroup ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => { setShowCreate(false); onNewGroupNameChange(""); }}
+            className="text-muted-foreground/40 hover:text-foreground transition-colors"
+            title="Cancel"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
       )}
     </div>
   );

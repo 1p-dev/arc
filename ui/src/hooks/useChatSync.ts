@@ -421,14 +421,19 @@ export function useChatSync(
       return;
     }
 
-    // If we have initial messages, use those and skip initial fetch
+    // If we have initial messages, use those for instant render, then
+    // immediately fetch full history (which includes model/usage metadata
+    // not present in preview messages).
     if (options?.initialMessages && options.initialMessages.length > 0) {
       lastMsgCountRef.current = options.initialMessages.length;
       setServerMessages(options.initialMessages);
+      void doFetch().then(() => {
+        if (isMountedRef.current) schedulePoll();
+      });
+    } else {
+      // Start polling loop
+      schedulePoll();
     }
-
-    // Start polling loop
-    schedulePoll();
 
     return () => {
       if (pollTimerRef.current) {
@@ -436,7 +441,7 @@ export function useChatSync(
         pollTimerRef.current = null;
       }
     };
-  }, [sessionKey, schedulePoll, options?.initialMessages]);
+  }, [sessionKey, schedulePoll, doFetch, options?.initialMessages]);
 
   // Visibility-aware polling: pause when tab is hidden
   useEffect(() => {

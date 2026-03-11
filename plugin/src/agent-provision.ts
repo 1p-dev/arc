@@ -14,11 +14,27 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import * as os from "os";
 import { bootstrapAgentWorkspace, cleanPassthroughWorkspace, seedMainAgentWorkspace, type AgentRole } from "./agent-workspace-bootstrap.js";
+import { ensureDefaultGroup, getAgentSecurityGroup, assignAgentToGroup, linkCredentials } from "./security-groups.js";
 
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
 
 const AVATAR_FILENAME = "avatar.webp";
+
+/** Fold/search management tools -- only available to the full (main) profile. */
+export const MANAGEMENT_TOOLS: string[] = [
+  "fold_status", "fold_stats", "fold_attach", "fold_detach", "fold_reindex",  // fold management
+  "search_index_status", "search_reindex",                                     // search management
+];
+
+/** Tools denied for coordinator agents -- they delegate all file/shell work to sub-agents. */
+const COORDINATOR_DENIED_TOOLS: string[] = [
+  "Read", "Write", "Edit",           // file ops
+  "exec", "process",                  // shell ops
+  "browser", "image",                 // not coordinator work
+  "agent_create", "avatar_set", "site_admin",  // provisioning
+  ...MANAGEMENT_TOOLS,
+];
 
 type AgentDef = {
   id: string;
@@ -213,7 +229,7 @@ export async function ensureDebuggerAgent(
     workspace,
     agentDir: agDir,
     skills: ["job-debugger", "skill-catalogue-worker"],
-    tools: { profile: "coding", alsoAllow: ["group:plugins", "web_search", "web_fetch", "browser", "message", "agents_list"] },
+    tools: { profile: "coding", alsoAllow: ["group:plugins", "web_search", "web_fetch", "browser", "message", "agents_list"], deny: MANAGEMENT_TOOLS },
     subagents: { allowAgents: ["*"] },
     identity: {
       name: "Debugger",
@@ -301,6 +317,25 @@ export async function ensureCoreAgents(
         continue;
       }
 
+      // Migrate tools.deny for existing agents:
+      // - coordinator: deny file/shell/provisioning + management tools
+      // - workers: deny management tools only
+      {
+        const targetDeny = def.role === "coordinator" ? COORDINATOR_DENIED_TOOLS : MANAGEMENT_TOOLS;
+        const currentDeny = Array.isArray(existing.tools?.deny) ? existing.tools.deny : [];
+        const missingDeny = targetDeny.filter(t => !currentDeny.includes(t));
+        if (missingDeny.length > 0) {
+          if (!existing.tools) existing.tools = {};
+          existing.tools.deny = [...currentDeny, ...missingDeny];
+          // Remove 'browser' from coordinator's alsoAllow if present
+          if (def.role === "coordinator" && Array.isArray(existing.tools.alsoAllow)) {
+            existing.tools.alsoAllow = existing.tools.alsoAllow.filter((t: string) => t !== "browser");
+          }
+          configChanged = true;
+          log.info(`agent-provision: set ${def.id} tools.deny=[${existing.tools.deny.join(", ")}]`);
+        }
+      }
+
       // Ensure workspace files exist (writeIfMissing -- won't overwrite).
       // This fills in any files that were deleted or never created.
       try {
@@ -335,12 +370,25 @@ export async function ensureCoreAgents(
         avatar: AVATAR_FILENAME,
       },
     };
-    // Tool profiles: passthrough gets no tools; all others get "coding" profile
-    // to reduce system prompt size (~15 core tools instead of 60+).
+    // Tool profiles per role:
+    // - passthrough: no tools at all
+    // - coordinator: coding profile minus file/shell/provisioning/management tools
+    // - workers: coding profile minus management tools (search/query only)
+    // - main (full): gets everything (no deny list set here; main is not provisioned via CORE_AGENTS)
     if (def.role === "passthrough") {
       entry.tools = { deny: ["*"] };
+    } else if (def.role === "coordinator") {
+      entry.tools = {
+        profile: "coding",
+        alsoAllow: ["group:plugins", "web_search", "web_fetch", "message", "agents_list"],
+        deny: COORDINATOR_DENIED_TOOLS,
+      };
     } else {
-      entry.tools = { profile: "coding", alsoAllow: ["group:plugins", "web_search", "web_fetch", "browser", "message", "agents_list"] };
+      entry.tools = {
+        profile: "coding",
+        alsoAllow: ["group:plugins", "web_search", "web_fetch", "browser", "message", "agents_list"],
+        deny: MANAGEMENT_TOOLS,
+      };
     }
     config.agents.list.push(entry);
     configChanged = true;
@@ -362,6 +410,23 @@ export async function ensureCoreAgents(
 
     // Copy avatar into workspace
     await copyAvatarToWorkspace(workspace, def.avatarAsset, log);
+  }
+
+  // Sweep all non-core agents: any agent with profile=coding should deny management tools.
+  // This catches dynamically-created agents (agent_create) and manually added ones.
+  const coreIds = new Set(CORE_AGENTS.map(d => d.id));
+  for (const agent of config.agents.list) {
+    if (!agent.id || coreIds.has(agent.id)) continue;
+    if (agent.tools?.profile !== "coding") continue;
+    // Skip the default/main agent (no deny list)
+    if (agent.default) continue;
+    const currentDeny = Array.isArray(agent.tools?.deny) ? agent.tools.deny : [];
+    const missingDeny = MANAGEMENT_TOOLS.filter(t => !currentDeny.includes(t));
+    if (missingDeny.length > 0) {
+      agent.tools.deny = [...currentDeny, ...missingDeny];
+      configChanged = true;
+      log.info(`agent-provision: set ${agent.id} tools.deny=[${agent.tools.deny.join(", ")}]`);
+    }
   }
 
   if (configChanged) {
@@ -390,5 +455,40 @@ export async function ensureCoreAgents(
     }
   } catch (err) {
     log.warn(`agent-provision: failed to seed main agent workspace: ${err}`);
+  }
+
+  // Ensure the default security group exists and assign all non-passthrough
+  // agents that are not yet in any group.
+  try {
+    const defaultGroup = ensureDefaultGroup();
+    for (const def of CORE_AGENTS) {
+      if (def.role === "passthrough") continue;
+      const existing = getAgentSecurityGroup(def.id);
+      if (!existing) {
+        assignAgentToGroup(def.id, defaultGroup.id);
+        const ws = findAgent(config, def.id)?.workspace ?? agentWorkspaceDir(def.id);
+        try {
+          await linkCredentials(ws, defaultGroup.name);
+        } catch (err) {
+          log.warn(`agent-provision: failed to link credentials for '${def.id}': ${err}`);
+        }
+        log.info(`agent-provision: assigned '${def.id}' to default security group`);
+      }
+    }
+    // Also assign the main/default agent if not already assigned
+    if (mainAgent?.id) {
+      const mainExisting = getAgentSecurityGroup(mainAgent.id);
+      if (!mainExisting) {
+        assignAgentToGroup(mainAgent.id, defaultGroup.id);
+        try {
+          await linkCredentials(defaultWorkspace, defaultGroup.name);
+        } catch (err) {
+          log.warn(`agent-provision: failed to link credentials for main agent: ${err}`);
+        }
+        log.info(`agent-provision: assigned main agent to default security group`);
+      }
+    }
+  } catch (err) {
+    log.warn(`agent-provision: failed to provision security groups: ${err}`);
   }
 }

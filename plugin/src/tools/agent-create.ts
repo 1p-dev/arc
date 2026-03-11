@@ -3,10 +3,11 @@ import * as path from "path";
 import * as os from "os";
 import { AgentCreateInput } from "../tool-schemas.js";
 import { bootstrapAgentWorkspace } from "../agent-workspace-bootstrap.js";
-import { avatarAssetsDir } from "../agent-provision.js";
+import { avatarAssetsDir, MANAGEMENT_TOOLS } from "../agent-provision.js";
 import { ensureNamedWorkspaceForLocalPath } from "./workspace-manager.js";
 import { getDb } from "../db.js";
 import { registerAgent } from "../agent-registry.js";
+import { ensureDefaultGroup, assignAgentToGroup, linkCredentials } from "../security-groups.js";
 
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
@@ -145,7 +146,7 @@ export function createAgentCreateTool() {
         workspace,
         agentDir: agDir,
         skills: skillList,
-        tools: { profile: "coding", alsoAllow: ["group:plugins", "web_search", "web_fetch", "browser", "message", "agents_list"] },
+        tools: { profile: "coding", alsoAllow: ["group:plugins", "web_search", "web_fetch", "browser", "message", "agents_list"], deny: MANAGEMENT_TOOLS },
         subagents: { allowAgents: ["*"] },
         identity: {
           name,
@@ -212,6 +213,15 @@ export function createAgentCreateTool() {
         );
       } catch {
         // Non-fatal: workspace registration failure should not block agent creation
+      }
+
+      // --- f) Assign to default security group ---
+      try {
+        const defaultGroup = ensureDefaultGroup();
+        assignAgentToGroup(normalised, defaultGroup.id);
+        await linkCredentials(workspace, defaultGroup.name);
+      } catch {
+        // Non-fatal
       }
 
       return {
