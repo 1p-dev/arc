@@ -26,9 +26,11 @@ import { ModelSelectorButton } from "@/components/chat/ModelSelectorButton";
 import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
 import { AudioRecorder } from "@/components/chat/AudioRecorder";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
+import { Progress } from "@/components/ui/progress";
 import { useAudioRecorder } from "@/hooks/useAudioRecorder";
 import { useAudioRecording } from "@/contexts/AudioRecordingContext";
 import { cn } from "@/lib/utils";
+import { useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
 import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -1239,6 +1241,7 @@ const Composer = ({ extra, placeholder, compact }: { extra?: ReactNode; placehol
   const composerRef = useRef<HTMLFormElement>(null);
   const [recorderState, recorderControls] = useAudioRecorder();
   const audioCtx = useAudioRecording();
+  const uploadProgress = useChatUploadProgress();
 
   const handleStartRecording = useCallback(async () => {
     // start() transitions phase: idle -> warming -> recording
@@ -1314,9 +1317,34 @@ const Composer = ({ extra, placeholder, compact }: { extra?: ReactNode; placehol
             />
           </div>
           <SlashCommandPalette />
+          {uploadProgress.active && (
+            <div className="px-4 pt-1 pb-2">
+              <div className="mb-1 flex items-center justify-between gap-3 text-[11px] text-muted-foreground">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="truncate">{uploadProgress.label}</span>
+                  {uploadProgress.canCancel && uploadProgress.cancel && (
+                    <button
+                      type="button"
+                      onClick={uploadProgress.cancel}
+                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                      title="Cancel upload"
+                      aria-label="Cancel upload"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+                <span>{uploadProgress.value}%</span>
+              </div>
+              <Progress value={uploadProgress.value} className="h-1.5 bg-muted" />
+            </div>
+          )}
           <ComposerPrimitive.Input
             placeholder={placeholder ?? "Send a message..."}
-            className="resize-none bg-transparent px-4 pt-3 pb-2 text-base text-foreground placeholder:text-muted-foreground outline-none rounded-t-2xl"
+            className={cn(
+              "resize-none bg-transparent px-4 pb-2 text-base text-foreground placeholder:text-muted-foreground outline-none rounded-t-2xl",
+              uploadProgress.active ? "pt-1" : "pt-3",
+            )}
             minRows={1}
             maxRows={16}
             autoFocus

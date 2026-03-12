@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   AssistantRuntimeProvider,
@@ -56,6 +56,27 @@ export type TransformUserMessage = (
   input: TransformUserMessageInput,
 ) => string | TransformUserMessageOutput;
 
+interface ChatUploadProgressState {
+  active: boolean;
+  label: string;
+  value: number;
+  canCancel: boolean;
+  cancel?: () => void;
+}
+
+const idleUploadProgress: ChatUploadProgressState = {
+  active: false,
+  label: "",
+  value: 0,
+  canCancel: false,
+};
+
+export const ChatUploadProgressContext = createContext<ChatUploadProgressState>(idleUploadProgress);
+
+export function useChatUploadProgress(): ChatUploadProgressState {
+  return useContext(ChatUploadProgressContext);
+}
+
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
@@ -91,6 +112,8 @@ export function AgentRuntimeProvider({
   const { setChatActive } = useSession();
   const gateway = useGateway();
   const chatActiveFiredRef = useRef(false);
+  const [uploadProgress, setUploadProgress] = useState<ChatUploadProgressState>(idleUploadProgress);
+  const uploadAbortRef = useRef<AbortController | null>(null);
 
   const effectiveKey = useMemo(
     () => sessionKey ?? `agent:${agentName}:aa:${crypto.randomUUID()}`,
@@ -142,6 +165,9 @@ export function AgentRuntimeProvider({
     },
     onCancel: cancelRun,
     onNew: async (message) => {
+      const uploadAbort = new AbortController();
+      uploadAbortRef.current = uploadAbort;
+
       // Signal that a conversation has started (for header back-arrow visibility)
       if (!chatActiveFiredRef.current) {
         chatActiveFiredRef.current = true;
@@ -157,116 +183,178 @@ export function AgentRuntimeProvider({
       // message can persist stable refs in chat history and survive reloads.
       const attachments: RpcAttachment[] = [];
       const attachmentRefs: ChatAttachmentRef[] = [];
-      if (message.attachments) {
-        for (const att of message.attachments) {
-          const file = att.file;
-          if (!file) continue;
-
-          const fileName = att.name || file.name || `attachment-${Date.now()}`;
-          const mimeType = file.type || att.contentType || "application/octet-stream";
-          const fileBase64 = await blobToBase64(file);
-          const ref = await uploadChatAttachment(gateway, agentName, {
-            fileName,
-            mimeType,
-            contentBase64: fileBase64,
-          });
-          const url = await buildSignedWorkspaceFileUrl(gateway, ref, {
-            download: !mimeType.startsWith("image/") && !mimeType.startsWith("audio/"),
-            fileName: ref.fileName,
-          });
-
-          attachmentRefs.push(ref);
-
-          const rpcAttachment: RpcAttachment = {
-            mimeType,
-            fileName: ref.fileName,
-            workspaceId: ref.workspaceId,
-            path: ref.path,
-            size: ref.size,
-            url,
+      const uploadableAttachments = message.attachments?.filter((att) => att.file) ?? [];
+      try {
+        if (uploadableAttachments.length > 0) {
+          const totalBytes = uploadableAttachments.reduce((sum, att) => sum + (att.file?.size ?? 0), 0);
+          let uploadedBytes = 0;
+          const label = uploadableAttachments.length === 1
+            ? "Uploading 1 attachment..."
+            : `Uploading ${uploadableAttachments.length} attachments...`;
+          const updateProgress = (loaded: number, canCancel = true) => {
+            setUploadProgress({
+              active: true,
+              label,
+              value: totalBytes > 0 ? Math.min(canCancel ? 99 : 100, Math.round((loaded / totalBytes) * 100)) : 0,
+              canCancel,
+              cancel: canCancel ? () => uploadAbort.abort() : undefined,
+            });
           };
 
-          if (mimeType.startsWith("image/")) {
-            const imagePart = att.content?.find(
-              (part): part is { type: "image"; image: string } =>
-                part.type === "image" && typeof (part as { image?: string }).image === "string",
-            );
-            if (imagePart?.image) {
-              const commaIdx = imagePart.image.indexOf(",");
-              rpcAttachment.content = commaIdx >= 0 ? imagePart.image.slice(commaIdx + 1) : imagePart.image;
+          updateProgress(Math.min(totalBytes, Math.max(1, Math.floor(totalBytes * 0.04))));
+
+          for (const att of uploadableAttachments) {
+            const file = att.file;
+            if (!file) continue;
+
+            const fileName = att.name || file.name || `attachment-${Date.now()}`;
+            const mimeType = file.type || att.contentType || "application/octet-stream";
+            let fileBase64: string | undefined;
+            const ref = await uploadChatAttachment(gateway, agentName, {
+              fileName,
+              mimeType,
+              file,
+              onProgress: ({ loaded }) => updateProgress(uploadedBytes + loaded),
+              signal: uploadAbort.signal,
+            });
+            uploadedBytes += file.size;
+            updateProgress(uploadedBytes);
+            const url = await buildSignedWorkspaceFileUrl(gateway, ref, {
+              download: !mimeType.startsWith("image/") && !mimeType.startsWith("audio/"),
+              fileName: ref.fileName,
+            });
+
+            attachmentRefs.push(ref);
+
+            const rpcAttachment: RpcAttachment = {
+              mimeType,
+              fileName: ref.fileName,
+              workspaceId: ref.workspaceId,
+              path: ref.path,
+              size: ref.size,
+              url,
+            };
+
+            if (mimeType.startsWith("image/")) {
+              const imagePart = att.content?.find(
+                (part): part is { type: "image"; image: string } =>
+                  part.type === "image" && typeof (part as { image?: string }).image === "string",
+              );
+              if (imagePart?.image) {
+                const commaIdx = imagePart.image.indexOf(",");
+                rpcAttachment.content = commaIdx >= 0 ? imagePart.image.slice(commaIdx + 1) : imagePart.image;
+              }
+            } else if (mimeType.startsWith("audio/")) {
+              fileBase64 = await blobToBase64(file);
+              rpcAttachment.content = fileBase64;
             }
-          } else if (mimeType.startsWith("audio/")) {
-            rpcAttachment.content = fileBase64;
+
+            attachments.push(rpcAttachment);
           }
 
-          attachments.push(rpcAttachment);
+          updateProgress(totalBytes, false);
         }
-      }
 
-      if (transformUserMessage) {
-        const transformed = transformUserMessage({
-          text: rawText,
-          sessionKey: effectiveKey,
-          agentName,
-        });
-        const text =
-          typeof transformed === "string" ? transformed : transformed.text;
-        const messageText = appendAttachmentManifest(text, attachmentRefs);
-        const displayText =
-          typeof transformed === "string" ? rawText : transformed.displayText ?? rawText;
-        const extraSystemPrompt =
-          typeof transformed === "string"
-            ? undefined
-            : transformed.extraSystemPrompt?.trim() || undefined;
-        await sendMessage(
-          messageText,
-          extraSystemPrompt,
-          attachments.length > 0 ? attachments : undefined,
-          displayText,
-        );
-      } else {
-        await sendMessage(
-          appendAttachmentManifest(rawText, attachmentRefs),
-          undefined,
-          attachments.length > 0 ? attachments : undefined,
-          rawText,
-        );
+        if (transformUserMessage) {
+          const transformed = transformUserMessage({
+            text: rawText,
+            sessionKey: effectiveKey,
+            agentName,
+          });
+          const text =
+            typeof transformed === "string" ? transformed : transformed.text;
+          const messageText = appendAttachmentManifest(text, attachmentRefs);
+          const displayText =
+            typeof transformed === "string" ? rawText : transformed.displayText ?? rawText;
+          const extraSystemPrompt =
+            typeof transformed === "string"
+              ? undefined
+              : transformed.extraSystemPrompt?.trim() || undefined;
+          await sendMessage(
+            messageText,
+            extraSystemPrompt,
+            attachments.length > 0 ? attachments : undefined,
+            displayText,
+          );
+        } else {
+          await sendMessage(
+            appendAttachmentManifest(rawText, attachmentRefs),
+            undefined,
+            attachments.length > 0 ? attachments : undefined,
+            rawText,
+          );
+        }
+      } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") {
+          return;
+        }
+        throw error;
+      } finally {
+        uploadAbortRef.current = null;
+        setUploadProgress(idleUploadProgress);
       }
     },
   });
 
   // Audio recording: upload blob to workspace and send as a message
   const handleSendAudio = useCallback(async (blob: Blob) => {
-    const base64 = await blobToBase64(blob);
-    const mimeType = blob.type || "audio/webm";
-    const fileName = `recording-${new Date().toISOString().replace(/[:.]/g, "-")}.webm`;
-    const ref = await uploadChatAttachment(gateway, agentName, {
-      fileName,
-      mimeType,
-      contentBase64: base64,
-    });
-    const url = await buildSignedWorkspaceFileUrl(gateway, ref, {
-      fileName: ref.fileName,
-    });
+    const uploadAbort = new AbortController();
+    uploadAbortRef.current = uploadAbort;
+    try {
+      const base64 = await blobToBase64(blob);
+      const mimeType = blob.type || "audio/webm";
+      const fileName = `recording-${new Date().toISOString().replace(/[:.]/g, "-")}.webm`;
+      const label = "Uploading voice recording...";
+      setUploadProgress({ active: true, label, value: 4, canCancel: true, cancel: () => uploadAbort.abort() });
+      const ref = await uploadChatAttachment(gateway, agentName, {
+        fileName,
+        mimeType,
+        file: blob,
+        onProgress: ({ loaded, total }) => {
+          setUploadProgress({
+            active: true,
+            label,
+            value: total > 0 ? Math.min(99, Math.round((loaded / total) * 100)) : 0,
+            canCancel: true,
+            cancel: () => uploadAbort.abort(),
+          });
+        },
+        signal: uploadAbort.signal,
+      });
+      const url = await buildSignedWorkspaceFileUrl(gateway, ref, {
+        fileName: ref.fileName,
+      });
+      setUploadProgress({ active: true, label, value: 100, canCancel: false });
 
-    // Send as an attachment
-    const attachment: RpcAttachment = {
-      mimeType,
-      content: base64,
-      fileName: ref.fileName,
-      workspaceId: ref.workspaceId,
-      path: ref.path,
-      size: ref.size,
-      url,
-    };
-    await sendMessage(appendAttachmentManifest("", [ref]), undefined, [attachment], "");
+      // Send as an attachment
+      const attachment: RpcAttachment = {
+        mimeType,
+        content: base64,
+        fileName: ref.fileName,
+        workspaceId: ref.workspaceId,
+        path: ref.path,
+        size: ref.size,
+        url,
+      };
+      await sendMessage(appendAttachmentManifest("", [ref]), undefined, [attachment], "");
+    } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") {
+          return;
+        }
+      throw error;
+    } finally {
+      uploadAbortRef.current = null;
+      setUploadProgress(idleUploadProgress);
+    }
   }, [agentName, gateway, sendMessage]);
 
   return (
     <AudioRecordingProvider onSendAudio={handleSendAudio}>
-      <AssistantRuntimeProvider runtime={runtime}>
-        {children}
-      </AssistantRuntimeProvider>
+      <ChatUploadProgressContext.Provider value={uploadProgress}>
+        <AssistantRuntimeProvider runtime={runtime}>
+          {children}
+        </AssistantRuntimeProvider>
+      </ChatUploadProgressContext.Provider>
     </AudioRecordingProvider>
   );
 }

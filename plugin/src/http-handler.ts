@@ -1,18 +1,26 @@
 import { createReadStream } from "fs";
-import { stat } from "fs/promises";
+import { appendFile, mkdir, readFile, readdir, rm, stat, writeFile } from "fs/promises";
 import type { IncomingMessage, ServerResponse } from "http";
 import * as path from "path";
 import { timingSafeEqual, createHmac } from "crypto";
+import { randomUUID } from "crypto";
+import { tmpdir } from "os";
 import { workspaceGet } from "./tools/workspace-manager.js";
+import { writeWorkspaceFileFromLocalPath } from "./workspace.js";
 
 const { join, extname, resolve, sep, basename } = path;
 
 const DIST = resolve(__dirname, "../../ui/dist");
 const PREFIX = "/__jobs__";
 const WORKSPACE_FILE_PATH = "/__jobs__/workspace-file";
+const WORKSPACE_UPLOAD_BASE_PATH = "/__jobs__/workspace-upload";
 const SIGNED_URL_WINDOW_SECONDS = 7 * 24 * 60 * 60;
 const SIGNED_URL_MAX_FUTURE_SECONDS = SIGNED_URL_WINDOW_SECONDS * 2 + 300;
 const WORKSPACE_CACHE_CONTROL = `private, max-age=${SIGNED_URL_WINDOW_SECONDS}, immutable`;
+const UPLOAD_TMP_DIR = resolve(tmpdir(), "agency-agent-workspace-uploads");
+const UPLOAD_STALE_MS = 24 * 60 * 60 * 1000;
+const MAX_UPLOAD_FILE_SIZE = 1_000_000_000;
+const MAX_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
 
 const MIME: Record<string, string> = {
   ".html": "text/html",
@@ -166,6 +174,130 @@ const CORS_HEADERS = {
   // Bearer header requests still trigger preflight; headers above cover both.
 };
 
+const UPLOAD_CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS",
+  "Access-Control-Allow-Headers": "Authorization, Content-Type",
+};
+
+interface UploadSessionMeta {
+  uploadId: string;
+  workspaceId: string;
+  path: string;
+  totalBytes: number;
+  overwrite: boolean;
+  receivedBytes: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+function json(res: ServerResponse, status: number, payload: unknown, headers?: Record<string, string>) {
+  res.writeHead(status, {
+    ...UPLOAD_CORS_HEADERS,
+    "Content-Type": "application/json",
+    ...(headers ?? {}),
+  });
+  res.end(JSON.stringify(payload));
+}
+
+function uploadMetaPath(uploadId: string): string {
+  return resolve(UPLOAD_TMP_DIR, `${uploadId}.json`);
+}
+
+function uploadDataPath(uploadId: string): string {
+  return resolve(UPLOAD_TMP_DIR, `${uploadId}.part`);
+}
+
+async function cleanupStaleUploadSessions(): Promise<void> {
+  await mkdir(UPLOAD_TMP_DIR, { recursive: true });
+  const now = Date.now();
+  const entries = await readdir(UPLOAD_TMP_DIR).catch(() => []);
+  await Promise.all(entries.map(async (entry) => {
+    if (!entry.endsWith(".json")) return;
+    const uploadId = entry.slice(0, -5);
+    const meta = await readUploadMeta(uploadId);
+    if (!meta) {
+      await removeUploadSession(uploadId);
+      return;
+    }
+    const updatedAt = new Date(meta.updatedAt).getTime();
+    if (Number.isNaN(updatedAt) || now - updatedAt > UPLOAD_STALE_MS) {
+      await removeUploadSession(uploadId);
+    }
+  }));
+}
+
+async function readUploadMeta(uploadId: string): Promise<UploadSessionMeta | null> {
+  try {
+    const raw = await readFile(uploadMetaPath(uploadId), "utf8");
+    return JSON.parse(raw) as UploadSessionMeta;
+  } catch {
+    return null;
+  }
+}
+
+async function writeUploadMeta(meta: UploadSessionMeta): Promise<void> {
+  await mkdir(UPLOAD_TMP_DIR, { recursive: true });
+  await writeFile(uploadMetaPath(meta.uploadId), JSON.stringify(meta), "utf8");
+}
+
+async function removeUploadSession(uploadId: string): Promise<void> {
+  await Promise.allSettled([
+    rm(uploadMetaPath(uploadId), { force: true }),
+    rm(uploadDataPath(uploadId), { force: true }),
+  ]);
+}
+
+async function readRequestBody(req: IncomingMessage, maxBytes: number): Promise<Buffer> {
+  return await new Promise<Buffer>((resolveBody, rejectBody) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+
+    req.on("data", (chunk: Buffer | string) => {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += buf.length;
+      if (total > maxBytes) {
+        rejectBody(new Error("body_too_large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(buf);
+    });
+    req.on("end", () => resolveBody(Buffer.concat(chunks)));
+    req.on("error", rejectBody);
+  });
+}
+
+async function readJsonBody(req: IncomingMessage, maxBytes = 64 * 1024): Promise<Record<string, unknown>> {
+  const body = await readRequestBody(req, maxBytes);
+  if (body.length === 0) return {};
+  return JSON.parse(body.toString("utf8")) as Record<string, unknown>;
+}
+
+async function ensureWorkspaceUploadTarget(workspaceId: string, relativePath: string, overwrite: boolean): Promise<void> {
+  const workspace = await workspaceGet(workspaceId).catch(() => null);
+  if (!workspace?.localPath) {
+    throw new Error("workspace_not_found");
+  }
+
+  const normalised = relativePath.replace(/\\/g, "/").replace(/^\/+/, "");
+  const workspaceBase = resolve(workspace.localPath);
+  const abs = resolve(workspaceBase, normalised);
+  const rootPrefix = `${workspaceBase}${sep}`;
+  if (abs !== workspaceBase && !abs.startsWith(rootPrefix)) {
+    throw new Error("forbidden");
+  }
+
+  if (!overwrite) {
+    try {
+      await stat(abs);
+      throw new Error("workspace_file_exists");
+    } catch (error) {
+      if (error instanceof Error && error.message === "workspace_file_exists") throw error;
+    }
+  }
+}
+
 async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> {
   // Handle CORS preflight (triggered by the Authorization header).
   if (req.method === "OPTIONS") {
@@ -298,6 +430,216 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
   }
 }
 
+async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+  if (req.method === "OPTIONS") {
+    res.writeHead(204, UPLOAD_CORS_HEADERS);
+    res.end();
+    return;
+  }
+
+  if (!checkAuth(req, url)) {
+    json(res, 401, { error: "unauthorized", message: "Unauthorized" }, { "WWW-Authenticate": "Bearer" });
+    return;
+  }
+
+  await cleanupStaleUploadSessions();
+
+  const action = url.pathname.slice(WORKSPACE_UPLOAD_BASE_PATH.length).replace(/^\/+/, "") || "start";
+
+  try {
+    if (action === "start") {
+      if (req.method !== "POST") {
+        json(res, 405, { error: "method_not_allowed", message: "Method not allowed" });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const workspaceId = typeof body.workspaceId === "string" ? body.workspaceId : "";
+      const relativePath = typeof body.path === "string" ? body.path : "";
+      const totalBytes = typeof body.totalBytes === "number" ? body.totalBytes : Number(body.totalBytes);
+      const overwrite = body.overwrite === true;
+
+      if (!workspaceId || !relativePath || !Number.isFinite(totalBytes) || totalBytes < 0) {
+        json(res, 400, { error: "invalid_request", message: "Missing or invalid workspaceId, path, or totalBytes" });
+        return;
+      }
+      if (totalBytes > MAX_UPLOAD_FILE_SIZE) {
+        json(res, 413, { error: "workspace_upload_too_large", message: "workspace_upload_too_large" });
+        return;
+      }
+
+      await ensureWorkspaceUploadTarget(workspaceId, relativePath, overwrite);
+
+      const uploadId = randomUUID();
+      const nowIso = new Date().toISOString();
+      const meta: UploadSessionMeta = {
+        uploadId,
+        workspaceId,
+        path: relativePath,
+        totalBytes,
+        overwrite,
+        receivedBytes: 0,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      await writeUploadMeta(meta);
+      await writeFile(uploadDataPath(uploadId), Buffer.alloc(0));
+      json(res, 200, { uploadId, receivedBytes: 0, totalBytes });
+      return;
+    }
+
+    if (action === "status") {
+      if (req.method !== "GET") {
+        json(res, 405, { error: "method_not_allowed", message: "Method not allowed" });
+        return;
+      }
+      const uploadId = url.searchParams.get("uploadId") ?? "";
+      if (!uploadId) {
+        json(res, 400, { error: "invalid_request", message: "Missing uploadId" });
+        return;
+      }
+      const meta = await readUploadMeta(uploadId);
+      if (!meta) {
+        json(res, 404, { error: "not_found", message: "Upload session not found" });
+        return;
+      }
+      json(res, 200, { uploadId, receivedBytes: meta.receivedBytes, totalBytes: meta.totalBytes });
+      return;
+    }
+
+    if (action === "chunk") {
+      if (req.method !== "PUT") {
+        json(res, 405, { error: "method_not_allowed", message: "Method not allowed" });
+        return;
+      }
+      const uploadId = url.searchParams.get("uploadId") ?? "";
+      const offset = Number(url.searchParams.get("offset") ?? "");
+      if (!uploadId || !Number.isFinite(offset) || offset < 0) {
+        json(res, 400, { error: "invalid_request", message: "Missing uploadId or invalid offset" });
+        return;
+      }
+
+      const meta = await readUploadMeta(uploadId);
+      if (!meta) {
+        json(res, 404, { error: "not_found", message: "Upload session not found" });
+        return;
+      }
+      if (offset !== meta.receivedBytes) {
+        json(res, 409, {
+          error: "offset_mismatch",
+          message: "Offset mismatch",
+          receivedBytes: meta.receivedBytes,
+          totalBytes: meta.totalBytes,
+        });
+        return;
+      }
+
+      const chunk = await readRequestBody(req, MAX_UPLOAD_CHUNK_BYTES);
+      if (meta.receivedBytes + chunk.length > meta.totalBytes) {
+        json(res, 400, { error: "invalid_request", message: "Chunk exceeds declared upload size" });
+        return;
+      }
+
+      await appendFile(uploadDataPath(uploadId), chunk);
+      meta.receivedBytes += chunk.length;
+      meta.updatedAt = new Date().toISOString();
+      await writeUploadMeta(meta);
+      json(res, 200, {
+        uploadId,
+        receivedBytes: meta.receivedBytes,
+        totalBytes: meta.totalBytes,
+        done: meta.receivedBytes === meta.totalBytes,
+      });
+      return;
+    }
+
+    if (action === "complete") {
+      if (req.method !== "POST") {
+        json(res, 405, { error: "method_not_allowed", message: "Method not allowed" });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const uploadId = typeof body.uploadId === "string" ? body.uploadId : "";
+      if (!uploadId) {
+        json(res, 400, { error: "invalid_request", message: "Missing uploadId" });
+        return;
+      }
+
+      const meta = await readUploadMeta(uploadId);
+      if (!meta) {
+        json(res, 404, { error: "not_found", message: "Upload session not found" });
+        return;
+      }
+      if (meta.receivedBytes !== meta.totalBytes) {
+        json(res, 409, {
+          error: "upload_incomplete",
+          message: "Upload is incomplete",
+          receivedBytes: meta.receivedBytes,
+          totalBytes: meta.totalBytes,
+        });
+        return;
+      }
+
+      const workspace = await workspaceGet(meta.workspaceId).catch(() => null);
+      if (!workspace?.localPath) {
+        await removeUploadSession(uploadId);
+        json(res, 404, { error: "not_found", message: "Workspace not found" });
+        return;
+      }
+
+      const ref = { provider: "local" as const, uri: workspace.localPath };
+      const result = await writeWorkspaceFileFromLocalPath(ref, meta.path, uploadDataPath(uploadId), meta.overwrite);
+      await removeUploadSession(uploadId);
+      json(res, 200, result);
+      return;
+    }
+
+    if (action === "cancel") {
+      if (req.method !== "POST") {
+        json(res, 405, { error: "method_not_allowed", message: "Method not allowed" });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const uploadId = typeof body.uploadId === "string" ? body.uploadId : "";
+      if (!uploadId) {
+        json(res, 400, { error: "invalid_request", message: "Missing uploadId" });
+        return;
+      }
+      await removeUploadSession(uploadId);
+      json(res, 200, { cancelled: true });
+      return;
+    }
+
+    json(res, 404, { error: "not_found", message: "Unknown upload action" });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message === "body_too_large") {
+      json(res, 413, { error: "payload_too_large", message: "Upload chunk too large" });
+      return;
+    }
+    if (message === "workspace_file_exists") {
+      json(res, 409, { error: "workspace_file_exists", message });
+      return;
+    }
+    if (message === "workspace_upload_too_large") {
+      json(res, 413, { error: "workspace_upload_too_large", message });
+      return;
+    }
+    if (message === "workspace_not_found") {
+      json(res, 404, { error: "not_found", message: "Workspace not found" });
+      return;
+    }
+    if (message === "forbidden") {
+      json(res, 403, { error: "forbidden", message: "Forbidden" });
+      return;
+    }
+    if (error instanceof SyntaxError) {
+      json(res, 400, { error: "invalid_json", message: "Invalid JSON body" });
+      return;
+    }
+    json(res, 500, { error: "workspace_error", message });
+  }
+}
+
 export async function jobsHttpHandler(req: any, res: any): Promise<boolean> {
   const url = new URL(req.url ?? "/", "http://localhost");
   if (!url.pathname.startsWith(PREFIX)) return false;
@@ -307,6 +649,11 @@ export async function jobsHttpHandler(req: any, res: any): Promise<boolean> {
   // fall through to index.html.
   if (url.pathname === WORKSPACE_FILE_PATH) {
     await handleWorkspaceFile(req, res, url);
+    return true;
+  }
+
+  if (url.pathname === WORKSPACE_UPLOAD_BASE_PATH || url.pathname.startsWith(`${WORKSPACE_UPLOAD_BASE_PATH}/`)) {
+    await handleWorkspaceUpload(req, res, url);
     return true;
   }
 

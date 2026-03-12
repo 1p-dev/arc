@@ -391,6 +391,77 @@ export async function writeWorkspaceFileFromBase64(
   };
 }
 
+export async function writeWorkspaceFileFromBuffer(
+  ref: WorkspaceRef,
+  relativePath: string,
+  raw: Buffer,
+  overwrite = true,
+): Promise<{ root: string; path: string; fileName: string; size: number; modifiedAt: string }> {
+  const { root, abs, relative } = resolveWorkspacePath(ref, relativePath);
+
+  if (raw.length > MAX_UPLOAD_FILE_SIZE) {
+    throw new Error("workspace_upload_too_large");
+  }
+
+  const parentDir = path.dirname(abs);
+  await fs.mkdir(parentDir, { recursive: true });
+
+  if (!overwrite) {
+    try {
+      await fs.stat(abs);
+      throw new Error("workspace_file_exists");
+    } catch (error) {
+      if (error instanceof Error && error.message === "workspace_file_exists") throw error;
+    }
+  }
+
+  await fs.writeFile(abs, raw);
+  const stat = await fs.stat(abs);
+  return {
+    root,
+    path: relative,
+    fileName: path.basename(abs),
+    size: stat.size,
+    modifiedAt: stat.mtime.toISOString(),
+  };
+}
+
+export async function writeWorkspaceFileFromLocalPath(
+  ref: WorkspaceRef,
+  relativePath: string,
+  sourcePath: string,
+  overwrite = true,
+): Promise<{ root: string; path: string; fileName: string; size: number; modifiedAt: string }> {
+  const { root, abs, relative } = resolveWorkspacePath(ref, relativePath);
+  const sourceStat = await fs.stat(sourcePath);
+
+  if (sourceStat.size > MAX_UPLOAD_FILE_SIZE) {
+    throw new Error("workspace_upload_too_large");
+  }
+
+  const parentDir = path.dirname(abs);
+  await fs.mkdir(parentDir, { recursive: true });
+
+  if (!overwrite) {
+    try {
+      await fs.stat(abs);
+      throw new Error("workspace_file_exists");
+    } catch (error) {
+      if (error instanceof Error && error.message === "workspace_file_exists") throw error;
+    }
+  }
+
+  await fs.copyFile(sourcePath, abs);
+  const stat = await fs.stat(abs);
+  return {
+    root,
+    path: relative,
+    fileName: path.basename(abs),
+    size: stat.size,
+    modifiedAt: stat.mtime.toISOString(),
+  };
+}
+
 export async function deleteWorkspacePath(
   ref: WorkspaceRef,
   relativePath: string,

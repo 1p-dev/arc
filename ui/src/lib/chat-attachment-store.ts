@@ -15,6 +15,30 @@ export interface ChatAttachmentRef {
   size: number;
 }
 
+interface UploadProgressInfo {
+  loaded: number;
+  total: number;
+}
+
+interface UploadSessionStartResult {
+  uploadId: string;
+  receivedBytes: number;
+  totalBytes: number;
+}
+
+interface UploadSessionStatusResult {
+  uploadId: string;
+  receivedBytes: number;
+  totalBytes: number;
+}
+
+interface UploadSessionChunkResult {
+  uploadId: string;
+  receivedBytes: number;
+  totalBytes: number;
+  done: boolean;
+}
+
 function normaliseMimeType(mimeType: string | undefined, fileName: string): string {
   if (mimeType && mimeType.trim()) return mimeType.trim().toLowerCase();
   return mime.getType(fileName) ?? "application/octet-stream";
@@ -52,6 +76,9 @@ function buildRelativePath(fileName: string, attempt: number, now: Date): string
 }
 
 function isWorkspaceExistsError(payload: unknown): boolean {
+  if (payload instanceof Error) {
+    return payload.message.includes("workspace_file_exists");
+  }
   const text = JSON.stringify(payload ?? "");
   return text.includes("workspace_file_exists");
 }
@@ -98,46 +125,257 @@ export async function uploadChatAttachment(
   attachment: {
     fileName: string;
     mimeType?: string;
-    contentBase64: string;
+    file: Blob;
     now?: Date;
+    onProgress?: (info: UploadProgressInfo) => void;
+    signal?: AbortSignal;
   },
 ): Promise<ChatAttachmentRef> {
   const workspaceId = await resolveAgentWorkspaceId(gateway, agentId);
   const now = attachment.now ?? new Date();
   const mimeType = normaliseMimeType(attachment.mimeType, attachment.fileName);
+  const fileSize = attachment.file.size;
 
   for (let attempt = 0; attempt < 100; attempt += 1) {
     const path = buildRelativePath(attachment.fileName, attempt, now);
-    const res = await gateway.request("workspace.files.upload", {
-      workspaceId,
-      path,
-      contentBase64: attachment.contentBase64,
-      overwrite: false,
-    });
-
-    if (res.ok) {
-      const payload = res.payload as { size?: number } | undefined;
+    try {
+      const payload = await uploadWorkspaceFileHttp(gateway, {
+        workspaceId,
+        path,
+        file: attachment.file,
+        overwrite: false,
+        onProgress: attachment.onProgress,
+        signal: attachment.signal,
+      });
       const storedName = sanitiseFileName(path.split("/").pop() ?? attachment.fileName);
       return {
         workspaceId,
         path,
         fileName: storedName,
         mimeType,
-        size: payload?.size ?? Math.ceil((attachment.contentBase64.length * 3) / 4),
+        size: payload.size ?? fileSize,
       };
+    } catch (error) {
+      if (isWorkspaceExistsError(error)) {
+        continue;
+      }
+      throw error;
     }
-
-    if (isWorkspaceExistsError(res.payload) || isWorkspaceExistsError(res.error)) {
-      continue;
-    }
-
-    const message = (res.payload as { message?: string } | undefined)?.message
-      ?? res.error?.message
-      ?? "Failed to upload attachment";
-    throw new Error(message);
   }
 
   throw new Error(`Failed to create a unique attachment path for ${attachment.fileName}`);
+}
+
+async function uploadWorkspaceFileHttp(
+  gateway: GatewayClient,
+  input: {
+    workspaceId: string;
+    path: string;
+    file: Blob;
+    overwrite: boolean;
+    onProgress?: (info: UploadProgressInfo) => void;
+    signal?: AbortSignal;
+  },
+): Promise<{ size?: number }> {
+  const base = gateway.httpBaseUrl;
+  const token = gateway.token;
+  if (!base || !token) {
+    throw new Error("No HTTP upload transport available");
+  }
+
+  const startUrl = new URL("/__jobs__/workspace-upload/start", base);
+  const startRes = await fetch(startUrl.toString(), {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    signal: input.signal,
+    body: JSON.stringify({
+      workspaceId: input.workspaceId,
+      path: input.path,
+      totalBytes: input.file.size,
+      overwrite: input.overwrite,
+    }),
+  });
+  const startPayload = await parseUploadJson<UploadSessionStartResult>(startRes);
+  if (!startRes.ok || !startPayload?.uploadId) {
+    throw new Error(startPayload?.message ?? "Failed to start upload");
+  }
+
+  const chunkSize = 8 * 1024 * 1024;
+  let acknowledgedBytes = 0;
+  let retryCount = 0;
+  try {
+    while (acknowledgedBytes < input.file.size) {
+      throwIfAborted(input.signal);
+      const end = Math.min(acknowledgedBytes + chunkSize, input.file.size);
+      const chunk = input.file.slice(acknowledgedBytes, end);
+
+      try {
+        const chunkPayload = await putUploadChunk(base, token, {
+          uploadId: startPayload.uploadId,
+          offset: acknowledgedBytes,
+          chunk,
+          totalBytes: input.file.size,
+          baseBytes: acknowledgedBytes,
+          onProgress: input.onProgress,
+          signal: input.signal,
+        });
+        acknowledgedBytes = chunkPayload.receivedBytes;
+        retryCount = 0;
+        input.onProgress?.({ loaded: acknowledgedBytes, total: input.file.size });
+      } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") throw error;
+        const status = await getUploadStatus(base, token, startPayload.uploadId, input.signal);
+        if (!status) throw error;
+        if (status.receivedBytes < acknowledgedBytes) throw error;
+        if (status.receivedBytes === acknowledgedBytes) {
+          retryCount += 1;
+          if (retryCount > 3) throw error;
+        } else {
+          retryCount = 0;
+        }
+        acknowledgedBytes = status.receivedBytes;
+        input.onProgress?.({ loaded: acknowledgedBytes, total: input.file.size });
+      }
+    }
+
+    const completeUrl = new URL("/__jobs__/workspace-upload/complete", base);
+    const completeRes = await fetch(completeUrl.toString(), {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      signal: input.signal,
+      body: JSON.stringify({ uploadId: startPayload.uploadId }),
+    });
+    const completePayload = await parseUploadJson<{ size?: number; message?: string }>(completeRes);
+    if (!completeRes.ok) {
+      throw new Error(completePayload?.message ?? "Failed to complete upload");
+    }
+    input.onProgress?.({ loaded: input.file.size, total: input.file.size });
+    return completePayload ?? {};
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      await cancelUploadSession(base, token, startPayload.uploadId);
+    }
+    throw error;
+  }
+}
+
+async function getUploadStatus(base: string, token: string, uploadId: string, signal?: AbortSignal): Promise<UploadSessionStatusResult | null> {
+  const statusUrl = new URL("/__jobs__/workspace-upload/status", base);
+  statusUrl.searchParams.set("uploadId", uploadId);
+  const res = await fetch(statusUrl.toString(), {
+    headers: { Authorization: `Bearer ${token}` },
+    signal,
+  });
+  if (!res.ok) return null;
+  return await parseUploadJson<UploadSessionStatusResult>(res);
+}
+
+async function putUploadChunk(
+  base: string,
+  token: string,
+  input: {
+    uploadId: string;
+    offset: number;
+    chunk: Blob;
+    totalBytes: number;
+    baseBytes: number;
+    onProgress?: (info: UploadProgressInfo) => void;
+    signal?: AbortSignal;
+  },
+): Promise<UploadSessionChunkResult> {
+  const chunkUrl = new URL("/__jobs__/workspace-upload/chunk", base);
+  chunkUrl.searchParams.set("uploadId", input.uploadId);
+  chunkUrl.searchParams.set("offset", String(input.offset));
+
+  return await new Promise<UploadSessionChunkResult>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const handleAbort = () => {
+      xhr.abort();
+      reject(createAbortError());
+    };
+    if (input.signal?.aborted) {
+      reject(createAbortError());
+      return;
+    }
+    input.signal?.addEventListener("abort", handleAbort, { once: true });
+    xhr.open("PUT", chunkUrl.toString(), true);
+    xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    xhr.responseType = "text";
+    xhr.upload.onprogress = (event) => {
+      if (!event.lengthComputable) return;
+      input.onProgress?.({
+        loaded: Math.min(input.baseBytes + event.loaded, input.totalBytes),
+        total: input.totalBytes,
+      });
+    };
+    xhr.onerror = () => {
+      input.signal?.removeEventListener("abort", handleAbort);
+      reject(new Error("Upload chunk failed"));
+    };
+    xhr.onabort = () => {
+      input.signal?.removeEventListener("abort", handleAbort);
+      reject(createAbortError());
+    };
+    xhr.onload = () => {
+      input.signal?.removeEventListener("abort", handleAbort);
+      const payload = safeJsonParse<UploadSessionChunkResult & { message?: string }>(xhr.responseText);
+      if (xhr.status >= 200 && xhr.status < 300 && payload) {
+        resolve(payload);
+        return;
+      }
+      reject(new Error(payload?.message ?? `Upload chunk failed (${xhr.status})`));
+    };
+    xhr.send(input.chunk);
+  });
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
+}
+
+function createAbortError(): Error {
+  const error = new Error("Upload cancelled");
+  error.name = "AbortError";
+  return error;
+}
+
+async function parseUploadJson<T extends { message?: string }>(res: Response): Promise<T | null> {
+  const text = await res.text();
+  return safeJsonParse<T>(text);
+}
+
+async function cancelUploadSession(base: string, token: string, uploadId: string): Promise<void> {
+  const cancelUrl = new URL("/__jobs__/workspace-upload/cancel", base);
+  try {
+    await fetch(cancelUrl.toString(), {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ uploadId }),
+      keepalive: true,
+    });
+  } catch {
+    // Best-effort cleanup only.
+  }
+}
+
+function safeJsonParse<T>(text: string): T | null {
+  if (!text) return null;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
 }
 
 export async function buildSignedWorkspaceFileUrl(
