@@ -11,7 +11,7 @@ const STORAGE_KEY = "aa:site-settings";
 const defaults: SiteSettings = {
   siteName: "Agency",
   siteDescription: "AI agent orchestration platform",
-  userName: "Dana C",
+  userName: "User",
 };
 
 function loadSiteSettings(): SiteSettings {

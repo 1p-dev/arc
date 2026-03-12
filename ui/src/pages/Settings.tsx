@@ -629,7 +629,7 @@ function SiteSection() {
           <label className="text-xs font-medium text-muted-foreground">Display Name</label>
           <input
             className={inputCls}
-            placeholder="Dana C"
+            placeholder="User"
             value={settings.userName}
             onChange={(e) => update({ userName: e.target.value })}
           />
