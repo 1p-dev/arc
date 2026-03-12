@@ -20,7 +20,7 @@ interface FileViewerProps {
   editable?: boolean;
   onChange?: (next: string) => void;
   className?: string;
-  /** Direct HTTP URL for binary streaming (audio, image). When provided, used instead of base64. */
+  /** Direct HTTP URL for media/document streaming. When provided, used instead of base64. */
   directUrl?: string;
   /** Bearer token to attach as Authorization header when fetching directUrl. */
   directUrlToken?: string;
@@ -616,8 +616,6 @@ function VideoPlayer({
 async function fetchBinaryBlob(
   directUrl: string,
   directUrlToken?: string,
-  content?: string,
-  mime?: string,
 ): Promise<string> {
   const headers: HeadersInit = directUrlToken
     ? { Authorization: `Bearer ${directUrlToken}` }
@@ -655,14 +653,23 @@ function PdfViewer({
 
     const resolve = async () => {
       revoke();
+
+      if (directUrl && !directUrlToken) {
+        if (!cancelled) setSrc(directUrl);
+        return;
+      }
+
       let url: string;
       if (directUrl) {
         url = await fetchBinaryBlob(directUrl, directUrlToken);
-      } else {
+      } else if (content) {
         const b64 = content.startsWith("data:") ? content.split(",")[1] : content;
         const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
         const blob = new Blob([bytes], { type: mime });
         url = URL.createObjectURL(blob);
+      } else {
+        if (!cancelled) setSrc("");
+        return;
       }
       if (!cancelled) {
         blobUrlRef.current = url;
@@ -929,9 +936,22 @@ export default function FileViewer({
   }
 
   if (mime.startsWith("image/")) {
+    if (!directUrl && !content) {
+      return (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <span className="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full inline-block" />
+          Loading image...
+        </div>
+      );
+    }
+
     return (
       <div className={cn("flex items-center justify-center w-full h-full", className)}>
-        <img src={imageSrc(content, mime)} alt={fileName || "image"} className="max-h-[85vh] w-auto max-w-full object-contain" />
+        <img
+          src={directUrl || imageSrc(content, mime)}
+          alt={fileName || "image"}
+          className="max-h-[85vh] w-auto max-w-full object-contain"
+        />
       </div>
     );
   }
