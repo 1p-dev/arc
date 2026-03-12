@@ -19,6 +19,13 @@ import {
   BlockquotePlugin,
   HorizontalRulePlugin,
 } from "@platejs/basic-nodes/react";
+import {
+  CodeBlockPlugin,
+  CodeLinePlugin,
+  CodeSyntaxPlugin,
+} from "@platejs/code-block/react";
+import { LinkPlugin } from "@platejs/link/react";
+import { ListPlugin } from "@platejs/list/react";
 import { MarkdownPlugin } from "@platejs/markdown";
 import {
   Heading1,
@@ -48,11 +55,16 @@ const plugins = [
   H3Plugin,
   BlockquotePlugin,
   HrPlugin,
+  ListPlugin,
+  CodeBlockPlugin,
+  CodeLinePlugin,
+  CodeSyntaxPlugin,
   BoldPlugin,
   ItalicPlugin,
   UnderlinePlugin,
   StrikethroughPlugin,
   CodePlugin,
+  LinkPlugin,
   MarkdownPlugin,
 ];
 
