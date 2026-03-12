@@ -165,8 +165,8 @@ function crawlWorkspaceFiles(root: string): Array<{
   return results;
 }
 
-/** Truncates a string to 255 chars, appending a short hash when truncation occurs to preserve uniqueness. */
-function truncateId(value: string, maxLen = 255): string {
+/** Truncates a string to 191 chars (MySQL utf8mb4 indexed VARCHAR limit), appending a short hash when truncation occurs to preserve uniqueness. */
+function truncateId(value: string, maxLen = 191): string {
   if (value.length <= maxLen) return value;
   const hash = crypto.createHash("sha256").update(value).digest("hex").slice(0, 12);
   return `${value.slice(0, maxLen - 13)}:${hash}`;
