@@ -4,6 +4,7 @@ import { GatewayClient } from "./client";
 import { loadConfig, saveConfig, isConfigured, getApiUrl, normaliseUrl, isDirectMode } from "./settings";
 import { createSidecarApi } from "./sidecarApi";
 import { agentsMonitor, skillsMonitor } from "../monitors/instances";
+import { primeProviderUsage } from "./providerUsage";
 
 // One client for the entire app lifetime
 export const gatewayClient = new GatewayClient();
@@ -54,6 +55,22 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
+    let primedForCurrentConnection = false;
+    const unsubStatus = gatewayClient.onStatus((status) => {
+      if (status === "connected") {
+        if (!primedForCurrentConnection) {
+          primedForCurrentConnection = true;
+          void primeProviderUsage(gatewayClient);
+        }
+        return;
+      }
+      primedForCurrentConnection = false;
+    });
+    if (gatewayClient.status === "connected") {
+      primedForCurrentConnection = true;
+      void primeProviderUsage(gatewayClient);
+    }
+
     agentsMonitor.start(gatewayClient);
     skillsMonitor.start(gatewayClient);
 
@@ -61,6 +78,7 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
     tryInitialConnect().finally(() => setReady(true));
 
     return () => {
+      unsubStatus();
       agentsMonitor.stop();
       skillsMonitor.stop();
     };

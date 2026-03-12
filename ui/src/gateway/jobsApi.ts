@@ -1,6 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGateway, useGatewayStatus } from "./hooks";
 import { useOrchestrationEvents } from "./useOrchestrationEvents";
+import {
+  getCachedProviderUsage,
+  loadProviderUsage,
+  type ProviderUsageSnapshot,
+  type ProviderUsageSummary,
+  type ProviderUsageWindow,
+} from "./providerUsage";
+export type {
+  ProviderUsageSnapshot,
+  ProviderUsageSummary,
+  ProviderUsageWindow,
+} from "./providerUsage";
 
 type ChatContentBlock = {
   type: string;
@@ -1701,32 +1713,6 @@ export function useUsageData(startDate?: string, endDate?: string): {
 // Provider usage (usage.status -- rate limit windows)
 // ---------------------------------------------------------------------------
 
-export type ProviderUsageWindow = {
-  label: string;
-  usedPercent: number;
-  resetAt?: number;
-};
-
-export type ProviderUsageSnapshot = {
-  provider: string;
-  displayName: string;
-  windows: ProviderUsageWindow[];
-  plan?: string;
-  error?: string;
-};
-
-export type ProviderUsageSummary = {
-  updatedAt: number;
-  providers: ProviderUsageSnapshot[];
-};
-
-// Module-level cache so usage data survives unmount/remount cycles (popover open/close).
-const USAGE_CACHE_TTL_MS = 30_000;
-let usageCache: { data: ProviderUsageSummary; fetchedAt: number } | null = null;
-// In-flight deduplication: when a fetch is already in progress, all callers
-// share the same promise instead of firing duplicate gateway requests.
-let usageInflight: Promise<ProviderUsageSummary | null> | null = null;
-
 export function useProviderUsage(): {
   data: ProviderUsageSummary | null;
   loading: boolean;
@@ -1735,8 +1721,9 @@ export function useProviderUsage(): {
 } {
   const gw = useGateway();
   const { status } = useGatewayStatus();
-  const [data, setData] = useState<ProviderUsageSummary | null>(usageCache?.data ?? null);
-  const [loading, setLoading] = useState(!usageCache);
+  const cachedData = getCachedProviderUsage();
+  const [data, setData] = useState<ProviderUsageSummary | null>(cachedData);
+  const [loading, setLoading] = useState(!cachedData);
   const [error, setError] = useState<string | null>(null);
   const fetchRef = useRef(0);
 
@@ -1748,36 +1735,11 @@ export function useProviderUsage(): {
         return;
       }
 
-      // Serve from cache if fresh enough (unless forced).
-      if (!force && usageCache && Date.now() - usageCache.fetchedAt < USAGE_CACHE_TTL_MS) {
-        setData(usageCache.data);
-        setLoading(false);
-        return;
-      }
-
       const id = ++fetchRef.current;
       setLoading(true);
       setError(null);
 
-      // If a request is already in-flight, piggyback on it instead of
-      // firing another one (prevents duplicate upstream API calls).
-      if (!usageInflight) {
-        usageInflight = gw.request("usage.status").then(
-          (res) => {
-            usageInflight = null;
-            if (!res.ok || !res.payload) return null;
-            const payload = res.payload as ProviderUsageSummary;
-            usageCache = { data: payload, fetchedAt: Date.now() };
-            return payload;
-          },
-          (err) => {
-            usageInflight = null;
-            throw err;
-          },
-        );
-      }
-
-      usageInflight.then(
+      loadProviderUsage(gw, { force }).then(
         (payload) => {
           if (id !== fetchRef.current) return;
           if (!payload) {
