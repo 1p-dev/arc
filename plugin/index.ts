@@ -52,6 +52,7 @@ import {
   getCustomBasePrompt,
   clearPromptConfigCache,
 } from "./src/prompt-config.js";
+import { loadSourceInstructions } from "./src/prompt-source.js";
 
 // Tool factories
 import { createJobCreateTool } from "./src/tools/job-create.js";
@@ -1104,6 +1105,9 @@ const teamOrchestration = {
       const workspaceDir = agentEntry?.workspace ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
       const promptConfig = await getPromptConfigCached(workspaceDir);
 
+      // Channel-specific instructions (WEBCHAT.md, VOICE.md, etc.)
+      const sourceInstructions = await loadSourceInstructions(workspaceDir, sessionKey);
+
       // Config-driven prompt suppression (replaces hardcoded passthrough check).
       if (shouldSuppressBasePrompt(promptConfig)) {
         return { systemPrompt: "." };
@@ -1140,7 +1144,7 @@ const teamOrchestration = {
 
       // Non-orchestration agents only get skill preloading + updates + custom text (no job context).
       if (!isOrchestrationAgent(agentId)) {
-        const combined = [customPrepend, updatesDirective, preloadDirective, customAppend].filter(Boolean).join("\n\n");
+        const combined = [customPrepend, sourceInstructions, updatesDirective, preloadDirective, customAppend].filter(Boolean).join("\n\n");
         return combined ? { appendSystemContext: combined } : undefined;
       }
 
@@ -1274,8 +1278,8 @@ const teamOrchestration = {
       // Job context is gated by promptConfig.plugin.jobContext
       const jobContext = promptConfig.plugin.jobContext ? await buildJobContext() : undefined;
 
-      // Merge updates + skill preloading + job context + custom text for orchestration agents.
-      const parts = [customPrepend, updatesDirective, preloadDirective, jobContext?.appendSystemContext, customAppend].filter(Boolean);
+      // Merge updates + skill preloading + job context + channel instructions + custom text for orchestration agents.
+      const parts = [customPrepend, sourceInstructions, updatesDirective, preloadDirective, jobContext?.appendSystemContext, customAppend].filter(Boolean);
       if (parts.length > 0) {
         return { appendSystemContext: parts.join("\n\n") };
       }

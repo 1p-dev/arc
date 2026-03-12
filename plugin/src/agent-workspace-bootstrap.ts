@@ -69,6 +69,9 @@ const WORKSPACE_FILES = [
   "AGENTS.md", "SOUL.md", "TOOLS.md", "IDENTITY.md", "USER.md", "HEARTBEAT.md", "ENGRAM.md",
 ] as const;
 
+/** Files shared across all roles, loaded from main/ templates (no interpolation). */
+const SHARED_FILES = ["WEBCHAT.md", "VOICE.md"] as const;
+
 const DOMAIN_EMOJIS: Record<string, string> = {
   code: "💻",
   research: "🔍",
@@ -98,6 +101,13 @@ async function buildFilesForRole(
     const template = await loadWorkspaceTemplate(templateRole, filename);
     result.push([filename, interpolate(template, vars)]);
   }
+  // Shared files are loaded from main/ templates (no interpolation).
+  for (const filename of SHARED_FILES) {
+    try {
+      const content = await loadWorkspaceTemplate("main", filename);
+      result.push([filename, content]);
+    } catch { /* skip if template missing */ }
+  }
   return result;
 }
 
@@ -108,7 +118,7 @@ async function buildFilesForRole(
 async function buildMainAgentFiles(): Promise<Array<[string, string]>> {
   const mainOnlyFiles = ["AUDIO.md"] as const;
   const result: Array<[string, string]> = [];
-  for (const filename of [...WORKSPACE_FILES, ...mainOnlyFiles]) {
+  for (const filename of [...WORKSPACE_FILES, ...SHARED_FILES, ...mainOnlyFiles]) {
     const content = await loadWorkspaceTemplate("main", filename);
     result.push([filename, content]);
   }
