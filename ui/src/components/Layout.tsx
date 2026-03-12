@@ -2,11 +2,10 @@ import { Search, ArrowLeft, SlidersHorizontal } from "lucide-react";
 import { useMemo, useState, useEffect, useRef } from "react";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAgentList, useSkillList } from "@/monitors/hooks";
-import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, type SearchIndexerStatus, type ProviderUsageSummary } from "@/gateway/jobsApi";
+import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot } from "@/gateway/jobsApi";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useSession } from "@/contexts/SessionContext";
-import { Skeleton } from "@/components/ui/skeleton";
 import FlowingRope from "./FlowingRope";
 import OperatorInbox from "./OperatorInbox";
 import { PluginBanner } from "./setup/PluginBanner";
@@ -55,6 +54,50 @@ function getMaxUsagePercent(providers: { windows: { label: string; usedPercent: 
   return max5hr ?? maxAny;
 }
 
+/** Short provider name for inline header display. */
+function shortProviderName(displayName: string): string {
+  // Strip trailing " API" or similar suffixes for brevity
+  return displayName.replace(/\s+API$/i, "");
+}
+
+/**
+ * Pick the 5-hour and weekly windows for the header summary.
+ * Model-specific windows (e.g. "Sonnet 5hr") are skipped in favour of the
+ * aggregate window whose label is just the time period.
+ */
+function pickHeaderWindows(windows: { label: string; usedPercent: number }[]): number[] {
+  const clamp = (w: { usedPercent: number }) => Math.round(Math.max(0, Math.min(100, w.usedPercent)));
+  // Prefer the shortest-named match (aggregate, not model-specific)
+  const find = (re: RegExp) => {
+    const matches = windows.filter((w) => re.test(w.label));
+    if (matches.length === 0) return null;
+    matches.sort((a, b) => a.label.length - b.label.length);
+    return clamp(matches[0]);
+  };
+  const h5 = find(/5\s*h/i);
+  const weekly = find(/week/i) ?? find(/dai?l/i);
+  const result: number[] = [];
+  if (h5 !== null) result.push(h5);
+  if (weekly !== null) result.push(weekly);
+  // Fallback: if neither matched, just take the first two windows
+  if (result.length === 0) {
+    for (const w of windows.slice(0, 2)) result.push(clamp(w));
+  }
+  return result;
+}
+
+/** Build per-provider percentage strings for the header. */
+function getProviderUsageSummaries(
+  providers: { displayName: string; windows: { label: string; usedPercent: number }[] }[],
+): { name: string; percents: number[]; max: number }[] {
+  return providers
+    .filter((p) => p.windows.length > 0)
+    .map((p) => {
+      const percents = pickHeaderWindows(p.windows);
+      return { name: shortProviderName(p.displayName), percents, max: Math.max(...percents) };
+    });
+}
+
 function usageColor(percent: number): string {
   if (percent >= 85) return "text-red-500";
   if (percent >= 60) return "text-amber-500";
@@ -73,6 +116,47 @@ function usageBarColor(percent: number): string {
 
 function HeaderUsageIndicator() {
   const { data, loading } = useProviderUsage();
+  const providers = data?.providers ?? [];
+  const summaries = getProviderUsageSummaries(providers);
+
+  if (summaries.length > 0) {
+    return (
+      <div className="flex items-start gap-3">
+        {summaries.map((s) => {
+          const provider = providers.find((p) => shortProviderName(p.displayName) === s.name);
+          return (
+            <ProviderUsageDropdown
+              key={s.name}
+              name={s.name}
+              percents={s.percents}
+              max={s.max}
+              provider={provider ?? null}
+            />
+          );
+        })}
+      </div>
+    );
+  }
+
+  return (
+    <div className="text-right">
+      <div className="text-[11px] text-muted-foreground uppercase tracking-wider">Usage</div>
+      <div className="font-semibold text-foreground">{loading ? "..." : "--"}</div>
+    </div>
+  );
+}
+
+function ProviderUsageDropdown({
+  name,
+  percents,
+  max,
+  provider,
+}: {
+  name: string;
+  percents: number[];
+  max: number;
+  provider: ProviderUsageSnapshot | null;
+}) {
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLDivElement>(null);
@@ -104,103 +188,67 @@ function HeaderUsageIndicator() {
     return () => window.removeEventListener("keydown", handler);
   }, [open]);
 
-  const providers = data?.providers ?? [];
-  const maxUsage = getMaxUsagePercent(providers);
-  const displayPercent = maxUsage !== null ? `${maxUsage}%` : loading ? "..." : "--";
-
   return (
     <div className="relative" ref={triggerRef}>
       <div
         className="text-right cursor-pointer hover:opacity-80 transition-opacity select-none"
         onClick={() => setOpen((v) => !v)}
       >
-        <div className="text-[11px] text-muted-foreground uppercase tracking-wider">Usage</div>
-        <div className={`font-semibold ${maxUsage !== null ? usageColor(maxUsage) : "text-foreground"}`}>
-          {displayPercent}
+        <div className="text-[11px] text-muted-foreground uppercase tracking-wider">{name}</div>
+        <div className={`font-semibold ${usageColor(max)}`}>
+          {percents.join("-")}
         </div>
       </div>
 
-      {open && (
+      {open && provider && (
         <div
           ref={panelRef}
-          className="absolute top-full right-0 mt-2 w-80 bg-card border border-border rounded-xl shadow-lg z-50 overflow-hidden"
-          style={{ maxHeight: "min(480px, 65vh)" }}
+          className="absolute top-full right-0 mt-2 w-72 bg-card border border-border rounded-xl shadow-lg z-50 overflow-hidden"
         >
-          <HeaderUsagePanel data={data} loading={loading} />
+          <ProviderUsagePanel provider={provider} />
         </div>
       )}
     </div>
   );
 }
 
-function HeaderUsagePanel({ data, loading }: { data: ProviderUsageSummary | null; loading: boolean }) {
-
-  if (loading && !data) {
-    return (
-      <div className="px-3 py-3 space-y-3">
-        <Skeleton className="h-3 w-20 rounded" />
-        {[1, 2, 3].map((i) => (
-          <div key={i}>
-            <div className="flex items-center justify-between mb-1">
-              <Skeleton className="h-3.5 w-24 rounded" />
-              <Skeleton className="h-3.5 w-8 rounded" />
-            </div>
-            <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
-              <Skeleton className="h-full w-[15%] rounded-full" />
-            </div>
-          </div>
-        ))}
-      </div>
-    );
-  }
-
-  const providers = data?.providers?.filter((p) => p.windows.length > 0 || p.error) ?? [];
-
-  if (providers.length === 0) {
+function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapshot }) {
+  if (provider.error && provider.windows.length === 0) {
     return (
       <div className="px-3 py-3">
-        <div className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold">Usage</div>
-        <p className="text-xs text-muted-foreground mt-1">No usage data available</p>
+        <div className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold mb-1">
+          {provider.displayName}
+        </div>
+        <p className="text-xs text-muted-foreground">{provider.error}</p>
       </div>
     );
   }
 
   return (
-    <div className="px-3 py-3 space-y-3 overflow-y-auto" style={{ maxHeight: "min(460px, 63vh)" }}>
-      {providers.map((p, idx) => (
-        <div key={p.provider}>
-          {idx > 0 && <div className="border-t border-border mb-3 -mx-3" />}
-          <div className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold mb-2">
-            {p.displayName}
-          </div>
-          {p.windows.length > 0 ? (
-            <div className="space-y-2">
-              {p.windows.map((w, i) => {
-                const clamped = Math.max(0, Math.min(100, Math.round(w.usedPercent)));
-                return (
-                  <div key={`${w.label}-${i}`}>
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs font-medium text-foreground">{w.label}</span>
-                      <span className="text-xs tabular-nums text-muted-foreground">{clamped}%</span>
-                    </div>
-                    <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all ${usageBarColor(clamped)}`}
-                        style={{ width: `${clamped}%` }}
-                      />
-                    </div>
-                    {w.resetAt != null && w.resetAt > 0 && (
-                      <div className="text-[10px] text-muted-foreground/60 mt-0.5">{formatResetTime(w.resetAt)}</div>
-                    )}
-                  </div>
-                );
-              })}
+    <div className="px-3 py-3 space-y-2">
+      <div className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold mb-2">
+        {provider.displayName}
+      </div>
+      {provider.windows.map((w, i) => {
+        const clamped = Math.max(0, Math.min(100, Math.round(w.usedPercent)));
+        return (
+          <div key={`${w.label}-${i}`}>
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-xs font-medium text-foreground">{w.label}</span>
+              <span className="text-xs tabular-nums text-muted-foreground">{clamped}%</span>
             </div>
-          ) : p.error ? (
-            <p className="text-xs text-muted-foreground">{p.error}</p>
-          ) : null}
-        </div>
-      ))}
+            <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all ${usageBarColor(clamped)}`}
+                style={{ width: `${clamped}%` }}
+              />
+            </div>
+            {w.resetAt != null && w.resetAt > 0 && (
+              <div className="text-[10px] text-muted-foreground/60 mt-0.5">{formatResetTime(w.resetAt)}</div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

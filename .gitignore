@@ -46,3 +46,5 @@ relay/.wrangler/
 /.openclaw
 .docker-volumes/
 openclaw/
+.tmp*
+voice-bot/.venv*

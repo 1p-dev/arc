@@ -3,6 +3,7 @@ import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { Activity, BarChart3, Bot, Bug, CheckSquare, ChevronLeft, HardDrive, LogOut, Menu, MessageSquare, Settings, Sparkles, X } from "lucide-react";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { useSession } from "@/contexts/SessionContext";
+import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 
 type NavItem = { to: string; label: string; icon: typeof MessageSquare; devOnly?: boolean };
 
@@ -24,6 +25,7 @@ export default function Sidebar() {
   const navigate = useNavigate();
   const { devMode } = useDevMode();
   const { resetChat } = useSession();
+  const { settings: siteSettings, initials } = useSiteSettings();
   const visibleNavItems = useMemo(
     () => navItems.filter((item) => !item.devOnly || devMode),
     [devMode],
@@ -37,9 +39,9 @@ export default function Sidebar() {
     <>
       <div className="flex items-center gap-2 px-4 h-14 border-b border-sidebar-border">
         <div className="w-7 h-7 rounded-lg bg-primary flex items-center justify-center">
-          <span className="text-primary-foreground font-bold text-sm">A</span>
+          <span className="text-primary-foreground font-bold text-sm">{siteSettings.siteName.charAt(0).toUpperCase() || "A"}</span>
         </div>
-        {!collapsed && <span className="font-semibold text-sidebar-foreground text-sm tracking-tight">Agency</span>}
+        {!collapsed && <span className="font-semibold text-sidebar-foreground text-sm tracking-tight">{siteSettings.siteName}</span>}
         <button
           onClick={() => setCollapsed(!collapsed)}
           className="ml-auto text-muted-foreground hover:text-foreground transition-colors hidden md:block"
@@ -84,11 +86,11 @@ export default function Sidebar() {
       <div className="border-t border-sidebar-border p-2">
         <div className="flex items-center gap-3 px-3 py-2">
           <div className="w-7 h-7 rounded-full bg-muted flex items-center justify-center shrink-0">
-            <span className="text-xs font-medium text-muted-foreground">DC</span>
+            <span className="text-xs font-medium text-muted-foreground">{initials}</span>
           </div>
           {(!collapsed || mobileOpen) && (
             <>
-              <span className="text-sm font-medium text-sidebar-foreground truncate flex-1">Dana C</span>
+              <span className="text-sm font-medium text-sidebar-foreground truncate flex-1">{siteSettings.userName}</span>
               <div className="flex items-center gap-0.5">
                 <NavLink
                   to="/settings"

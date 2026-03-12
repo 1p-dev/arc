@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTheme } from "next-themes";
-import { Loader2, Sun, Moon, Monitor, Code, RotateCw } from "lucide-react";
+import { Loader2, Sun, Moon, Monitor, Code, RotateCw, Globe } from "lucide-react";
 import { useDevMode } from "@/contexts/DevModeContext";
+import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import PageShell from "@/components/PageShell";
 import { loadConfig, saveConfig, defaultConfig } from "@/gateway/settings";
 import { useGateway, useGatewayStatus, useServerInfo } from "@/gateway/hooks";
@@ -12,7 +13,7 @@ import { ProvidersSection } from "@/components/settings/ProvidersSection";
 import { ModelsSection } from "@/components/settings/ModelsSection";
 import type { GatewayConfig } from "@/gateway/types";
 
-const settingsTabs = ["Gateway", "Providers", "Appearance", "Search", "Fold"] as const;
+const settingsTabs = ["Site", "Gateway", "Providers", "Appearance", "Search", "Fold"] as const;
 type SettingsTab = (typeof settingsTabs)[number];
 
 export default function Settings() {
@@ -22,7 +23,7 @@ export default function Settings() {
   const serverInfo = useServerInfo();
   const agents = useAgentList();
   const [form, setForm] = useState<GatewayConfig>(loadConfig);
-  const [activeTab, setActiveTab] = useState<SettingsTab>("Gateway");
+  const [activeTab, setActiveTab] = useState<SettingsTab>("Site");
   const [searchStatus, setSearchStatus] = useState<SearchIndexerStatus | null>(null);
   const [searchStatusLoading, setSearchStatusLoading] = useState(false);
   const [reindexing, setReindexing] = useState(false);
@@ -149,6 +150,10 @@ export default function Settings() {
             Gateway connection, search indexing, and operational controls.
           </p>
         </div>
+
+        {activeTab === "Site" ? (
+          <SiteSection />
+        ) : null}
 
         {activeTab === "Gateway" ? (
             <div className="bg-card border border-border rounded-xl p-6 space-y-5">
@@ -592,6 +597,77 @@ export default function Settings() {
         ) : null}
       </div>
     </PageShell>
+  );
+}
+
+function SiteSection() {
+  const { settings, initials, update } = useSiteSettings();
+  const inputCls = "w-full bg-input border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring";
+
+  return (
+    <div className="bg-card border border-border rounded-xl p-6 space-y-5">
+      <div>
+        <h2 className="text-base font-semibold text-foreground mb-0.5">Site Identity</h2>
+        <p className="text-xs text-muted-foreground">
+          Customise the site name, description, and user display name. These values appear in the sidebar, browser tab, and social sharing previews (OG tags).
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="space-y-1.5">
+          <label className="text-xs font-medium text-muted-foreground">Site Name</label>
+          <input
+            className={inputCls}
+            placeholder="Agency"
+            value={settings.siteName}
+            onChange={(e) => update({ siteName: e.target.value })}
+          />
+          <p className="text-[11px] text-muted-foreground">Shown in the sidebar and browser tab title.</p>
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="text-xs font-medium text-muted-foreground">Display Name</label>
+          <input
+            className={inputCls}
+            placeholder="Dana C"
+            value={settings.userName}
+            onChange={(e) => update({ userName: e.target.value })}
+          />
+          <p className="text-[11px] text-muted-foreground">Your name in the sidebar. Initials are derived automatically.</p>
+        </div>
+
+        <div className="space-y-1.5 sm:col-span-2">
+          <label className="text-xs font-medium text-muted-foreground">Site Description</label>
+          <input
+            className={inputCls}
+            placeholder="AI agent orchestration platform"
+            value={settings.siteDescription}
+            onChange={(e) => update({ siteDescription: e.target.value })}
+          />
+          <p className="text-[11px] text-muted-foreground">Used in meta description and OG tags for social sharing previews.</p>
+        </div>
+      </div>
+
+      <div className="rounded-lg border border-border bg-muted/30 px-4 py-3 space-y-2">
+        <div className="text-xs font-medium text-muted-foreground">Preview</div>
+        <div className="flex items-center gap-3">
+          <div className="w-7 h-7 rounded-lg bg-primary flex items-center justify-center">
+            <span className="text-primary-foreground font-bold text-sm">{settings.siteName.charAt(0).toUpperCase() || "A"}</span>
+          </div>
+          <span className="font-semibold text-foreground text-sm tracking-tight">{settings.siteName || "Agency"}</span>
+        </div>
+        <div className="flex items-center gap-3 mt-1">
+          <div className="w-7 h-7 rounded-full bg-muted flex items-center justify-center">
+            <span className="text-xs font-medium text-muted-foreground">{initials || "?"}</span>
+          </div>
+          <span className="text-sm font-medium text-foreground">{settings.userName || "User"}</span>
+        </div>
+        <div className="mt-2 text-xs text-muted-foreground">
+          <Globe className="w-3 h-3 inline mr-1" />
+          Tab title: <span className="font-medium text-foreground">{settings.siteName || "Agency"} Agent</span>
+        </div>
+      </div>
+    </div>
   );
 }
 

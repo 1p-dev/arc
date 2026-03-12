@@ -15,6 +15,7 @@ import { SessionProvider } from "./contexts/SessionContext";
 import { ClipboardProvider } from "./contexts/ClipboardContext";
 import { DevModeProvider } from "./contexts/DevModeContext";
 import { HeaderSearchProvider } from "./contexts/HeaderSearchContext";
+import { SiteSettingsProvider } from "./contexts/SiteSettingsContext";
 import { GatewayProvider } from "./gateway/store";
 import Activity from "./pages/Activity";
 import AgentDetail from "./pages/AgentDetail";
@@ -36,6 +37,7 @@ const queryClient = new QueryClient();
 
 const App = () => (
   <ThemeProvider attribute="class" defaultTheme="light" storageKey="aa-theme">
+  <SiteSettingsProvider>
   <DevModeProvider>
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
@@ -84,6 +86,7 @@ const App = () => (
     </TooltipProvider>
   </QueryClientProvider>
   </DevModeProvider>
+  </SiteSettingsProvider>
   </ThemeProvider>
 );
 
