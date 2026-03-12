@@ -1115,16 +1115,8 @@ const teamOrchestration = {
         return { systemPrompt: customBase };
       }
 
-      // --- Updates injection: on first turn, deliver pending system/agent updates.
-      // The main (default) agent gets both system + agent updates; others get agent updates only.
-      let updatesDirective = "";
-      if (promptConfig.plugin.updates && isFirstTurn && hasPendingUpdates()) {
-        const isMainAgent = agentId === "main" || (ctx.config?.agents?.list ?? []).some((a: any) => a.id === agentId && a.default);
-        const updateText = await consumeUpdatesForAgent(agentId, isMainAgent);
-        if (updateText) {
-          updatesDirective = updateText;
-        }
-      }
+      // --- Updates injection: disabled permanently.
+      const updatesDirective = "";
 
       // --- Skill preloading: on first turn, inject a directive for the
       // agent to read its domain-specific skills before starting work.
@@ -2084,7 +2076,6 @@ const teamOrchestration = {
 
       // Plugin context flags (dynamic, no file content)
       sections.push({ name: "Job Context", kind: "plugin", chars: -1, tokens: -1, enabled: config.plugin.jobContext, content: null });
-      sections.push({ name: "Updates", kind: "plugin", chars: -1, tokens: -1, enabled: config.plugin.updates, content: null });
       sections.push({ name: "Skill Preload", kind: "plugin", chars: -1, tokens: -1, enabled: config.plugin.skillPreload, content: null });
       if (config.plugin.prependText) {
         const c = config.plugin.prependText;
