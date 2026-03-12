@@ -5,7 +5,8 @@
  * and maps each source to its channel-specific instruction files.
  *
  * Session key patterns:
- *   webchat   → agent:{id}:aa:{uuid}        (UI-generated, `:aa:` marker)
+ *   webchat   → agent:{id}:aa:{uuid}         (UI-generated, `:aa:` marker)
+ *   voice     → agent:{id}:voice:{uuid}      (live voice call sessions)
  *   subagent  → agent:{id}:subagent:job-...  (job orchestration sessions)
  *   channel   → anything else with content   (Telegram, Discord, etc.)
  *   unknown   → empty / missing key
@@ -18,7 +19,7 @@ import * as path from "path";
 // Source types
 // ---------------------------------------------------------------------------
 
-export type PromptSource = "webchat" | "subagent" | "channel" | "unknown";
+export type PromptSource = "webchat" | "voice" | "subagent" | "channel" | "unknown";
 
 // ---------------------------------------------------------------------------
 // Detection
@@ -28,6 +29,7 @@ export type PromptSource = "webchat" | "subagent" | "channel" | "unknown";
 export function detectPromptSource(sessionKey: string): PromptSource {
   if (!sessionKey) return "unknown";
   if (sessionKey.includes(":aa:")) return "webchat";
+  if (sessionKey.includes(":voice:")) return "voice";
   if (sessionKey.includes(":subagent:")) return "subagent";
   return "channel";
 }
@@ -43,6 +45,7 @@ export function detectPromptSource(sessionKey: string): PromptSource {
  */
 const SOURCE_INSTRUCTION_FILES: Record<PromptSource, readonly string[]> = {
   webchat: ["WEBCHAT.md"],
+  voice: ["VOICE.md"],
   subagent: [],
   channel: [],
   unknown: [],

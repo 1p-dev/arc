@@ -1,0 +1,3 @@
+pipecat-ai[elevenlabs,openai,webrtc]==0.0.105
+pipecat-ai-small-webrtc-prebuilt==2.3.0
+uvicorn[standard]==0.41.0

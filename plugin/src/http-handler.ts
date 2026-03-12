@@ -6,6 +6,9 @@ import { timingSafeEqual, createHmac } from "crypto";
 import { randomUUID } from "crypto";
 import { tmpdir } from "os";
 import { workspaceGet } from "./tools/workspace-manager.js";
+import { getStateDir } from "./tools/debug-utils.js";
+import { listVoiceCredentials, removeVoiceCredential, resolveVoiceCredentials, upsertVoiceCredential } from "./voice-credentials.js";
+import { endVoiceSession, getVoiceSession, startVoiceSession } from "./voice-sessions.js";
 import { writeWorkspaceFileFromLocalPath } from "./workspace.js";
 
 const { join, extname, resolve, sep, basename } = path;
@@ -14,6 +17,8 @@ const DIST = resolve(__dirname, "../../ui/dist");
 const PREFIX = "/__jobs__";
 const WORKSPACE_FILE_PATH = "/__jobs__/workspace-file";
 const WORKSPACE_UPLOAD_BASE_PATH = "/__jobs__/workspace-upload";
+const VOICE_SESSION_BASE_PATH = "/__jobs__/voice-session";
+const VOICE_CREDENTIAL_BASE_PATH = "/__jobs__/voice-credential";
 const SIGNED_URL_WINDOW_SECONDS = 7 * 24 * 60 * 60;
 const SIGNED_URL_MAX_FUTURE_SECONDS = SIGNED_URL_WINDOW_SECONDS * 2 + 300;
 const WORKSPACE_CACHE_CONTROL = `private, max-age=${SIGNED_URL_WINDOW_SECONDS}, immutable`;
@@ -266,6 +271,206 @@ async function readRequestBody(req: IncomingMessage, maxBytes: number): Promise<
     req.on("end", () => resolveBody(Buffer.concat(chunks)));
     req.on("error", rejectBody);
   });
+}
+
+async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+  if (req.method === "OPTIONS") {
+    res.writeHead(204, UPLOAD_CORS_HEADERS);
+    res.end();
+    return;
+  }
+
+  if (!checkAuth(req, url)) {
+    json(res, 401, { error: "unauthorized", message: "Missing or invalid bearer token" });
+    return;
+  }
+
+  if (req.method !== "POST") {
+    json(res, 405, { error: "method_not_allowed", message: "Use POST" });
+    return;
+  }
+
+  let payload: any = {};
+  try {
+    const raw = await readRequestBody(req, 256 * 1024);
+    payload = raw.length > 0 ? JSON.parse(raw.toString("utf8")) : {};
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      json(res, 400, { error: "invalid_json", message: "Invalid JSON body" });
+      return;
+    }
+    json(res, 400, { error: "invalid_body", message: error instanceof Error ? error.message : String(error) });
+    return;
+  }
+
+  const action = url.pathname.slice(`${VOICE_SESSION_BASE_PATH}/`.length);
+  const sessionKey = typeof payload?.sessionKey === "string" ? payload.sessionKey : payload?.session_key;
+  const callId = typeof payload?.callId === "string" ? payload.callId : payload?.call_id;
+
+  try {
+    if (action === "start") {
+      const session = startVoiceSession({
+        agentId: payload?.agentId ?? payload?.agent_id,
+        callId,
+        sessionKey,
+        transport: payload?.transport,
+        llmProvider:
+          payload?.voiceModelProvider ??
+          payload?.voice_model_provider ??
+          payload?.llmProvider ??
+          payload?.llm_provider,
+        llmModel:
+          payload?.voiceModel ??
+          payload?.voice_model ??
+          payload?.llmModel ??
+          payload?.llm_model,
+        sttProvider: payload?.sttProvider ?? payload?.stt_provider,
+        sttModel: payload?.sttModel ?? payload?.stt_model,
+        sttLanguage: payload?.sttLanguage ?? payload?.stt_language,
+        sttCredentialId: payload?.sttCredentialId ?? payload?.stt_credential_id,
+        ttsProvider: payload?.ttsProvider ?? payload?.tts_provider,
+        ttsModel: payload?.ttsModel ?? payload?.tts_model,
+        ttsVoiceId: payload?.ttsVoiceId ?? payload?.tts_voice_id ?? payload?.voiceId ?? payload?.voice_id,
+        ttsInstructions: payload?.ttsInstructions ?? payload?.tts_instructions,
+        ttsCredentialId: payload?.ttsCredentialId ?? payload?.tts_credential_id,
+        metadata:
+          payload?.metadata && typeof payload.metadata === "object" && !Array.isArray(payload.metadata)
+            ? payload.metadata
+            : undefined,
+      });
+      const runtime = resolveVoiceCredentials({
+        stateDir: getStateDir(),
+        sttProvider: session.sttProvider,
+        ttsProvider: session.ttsProvider,
+        sttCredentialId: session.sttCredentialId,
+        ttsCredentialId: session.ttsCredentialId,
+      });
+      json(res, 200, {
+        ok: true,
+        session,
+        sessionKey: session.sessionKey,
+        callId: session.callId,
+        runtime,
+      });
+      return;
+    }
+
+    if (action === "get") {
+      if (!sessionKey && !callId) {
+        json(res, 400, { error: "voice_session_missing_locator", message: "Provide sessionKey or callId." });
+        return;
+      }
+      const session = getVoiceSession({ sessionKey, callId });
+      if (!session) {
+        json(res, 404, { error: "voice_session_not_found", message: "Voice session not found." });
+        return;
+      }
+      json(res, 200, {
+        ok: true,
+        session,
+        sessionKey: session.sessionKey,
+        callId: session.callId,
+      });
+      return;
+    }
+
+    if (action === "end") {
+      if (!sessionKey && !callId) {
+        json(res, 400, { error: "voice_session_missing_locator", message: "Provide sessionKey or callId." });
+        return;
+      }
+      const session = endVoiceSession({ sessionKey, callId });
+      if (!session) {
+        json(res, 404, { error: "voice_session_not_found", message: "Voice session not found." });
+        return;
+      }
+      json(res, 200, {
+        ok: true,
+        session,
+        sessionKey: session.sessionKey,
+        callId: session.callId,
+      });
+      return;
+    }
+
+    json(res, 404, { error: "not_found", message: "Unknown voice session endpoint." });
+  } catch (error) {
+    json(res, 500, { error: "voice_session_error", message: error instanceof Error ? error.message : String(error) });
+  }
+}
+
+async function handleVoiceCredential(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+  if (req.method === "OPTIONS") {
+    res.writeHead(204, UPLOAD_CORS_HEADERS);
+    res.end();
+    return;
+  }
+
+  if (!checkAuth(req, url)) {
+    json(res, 401, { error: "unauthorized", message: "Missing or invalid bearer token" });
+    return;
+  }
+
+  if (req.method !== "POST") {
+    json(res, 405, { error: "method_not_allowed", message: "Use POST" });
+    return;
+  }
+
+  let payload: any = {};
+  try {
+    const raw = await readRequestBody(req, 256 * 1024);
+    payload = raw.length > 0 ? JSON.parse(raw.toString("utf8")) : {};
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      json(res, 400, { error: "invalid_json", message: "Invalid JSON body" });
+      return;
+    }
+    json(res, 400, { error: "invalid_body", message: error instanceof Error ? error.message : String(error) });
+    return;
+  }
+
+  const action = url.pathname.slice(`${VOICE_CREDENTIAL_BASE_PATH}/`.length);
+
+  try {
+    if (action === "upsert") {
+      const result = upsertVoiceCredential({
+        stateDir: getStateDir(),
+        provider: payload?.provider,
+        apiKey: payload?.apiKey ?? payload?.api_key ?? payload?.token,
+        profileName: payload?.profileName ?? payload?.profile_name,
+        credentialId: payload?.credentialId ?? payload?.credential_id,
+        kind: payload?.kind,
+        baseUrl: payload?.baseUrl ?? payload?.base_url,
+      });
+      json(res, 200, { ok: true, ...result });
+      return;
+    }
+
+    if (action === "list") {
+      json(res, 200, {
+        ok: true,
+        credentials: listVoiceCredentials(getStateDir()),
+      });
+      return;
+    }
+
+    if (action === "remove") {
+      const removed = removeVoiceCredential(
+        getStateDir(),
+        payload?.credentialId ?? payload?.credential_id,
+      );
+      if (!removed) {
+        json(res, 404, { error: "voice_credential_not_found", message: "Voice credential not found." });
+        return;
+      }
+      json(res, 200, { ok: true, removed: true });
+      return;
+    }
+
+    json(res, 404, { error: "not_found", message: "Unknown voice credential endpoint." });
+  } catch (error) {
+    json(res, 500, { error: "voice_credential_error", message: error instanceof Error ? error.message : String(error) });
+  }
 }
 
 async function readJsonBody(req: IncomingMessage, maxBytes = 64 * 1024): Promise<Record<string, unknown>> {
@@ -654,6 +859,16 @@ export async function jobsHttpHandler(req: any, res: any): Promise<boolean> {
 
   if (url.pathname === WORKSPACE_UPLOAD_BASE_PATH || url.pathname.startsWith(`${WORKSPACE_UPLOAD_BASE_PATH}/`)) {
     await handleWorkspaceUpload(req, res, url);
+    return true;
+  }
+
+  if (url.pathname === VOICE_SESSION_BASE_PATH || url.pathname.startsWith(`${VOICE_SESSION_BASE_PATH}/`)) {
+    await handleVoiceSession(req, res, url);
+    return true;
+  }
+
+  if (url.pathname === VOICE_CREDENTIAL_BASE_PATH || url.pathname.startsWith(`${VOICE_CREDENTIAL_BASE_PATH}/`)) {
+    await handleVoiceCredential(req, res, url);
     return true;
   }
 

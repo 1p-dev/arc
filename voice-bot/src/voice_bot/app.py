@@ -1,0 +1,162 @@
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+from typing import Any
+from uuid import uuid4
+
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, RedirectResponse, Response
+
+from voice_bot.bot import run_voice_session
+from voice_bot.config import AppConfig, build_config_summary, load_config
+from voice_bot.control.openclaw import OpenClawControlError, start_voice_session
+from voice_bot.models import SessionDescriptor
+
+config = load_config()
+
+logging.basicConfig(
+    level=getattr(logging, config.runtime.log_level.upper(), logging.INFO),
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+logger = logging.getLogger(__name__)
+
+try:
+    from pipecat_ai_small_webrtc_prebuilt.frontend import SmallWebRTCPrebuiltUI
+    from pipecat.transports.smallwebrtc.connection import IceServer, SmallWebRTCConnection
+    from pipecat.transports.smallwebrtc.request_handler import (
+        IceCandidate,
+        SmallWebRTCPatchRequest,
+        SmallWebRTCRequest,
+        SmallWebRTCRequestHandler,
+    )
+except ImportError as exc:  # pragma: no cover - surfaced via app boot.
+    raise RuntimeError("Pipecat WebRTC dependencies are not installed correctly") from exc
+
+
+def _build_request_handler(app_config: AppConfig) -> SmallWebRTCRequestHandler:
+    ice_servers = [IceServer(urls=url) for url in app_config.runtime.ice_servers]
+    return SmallWebRTCRequestHandler(
+        ice_servers=ice_servers or None,
+    )
+
+
+small_webrtc_handler = _build_request_handler(config)
+active_sessions: dict[str, dict[str, Any]] = {}
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    logger.info("voice-bot starting with %s", build_config_summary(config))
+    yield
+    await small_webrtc_handler.close()
+
+
+app = FastAPI(title="Agency Agent Voice Bot", lifespan=lifespan)
+
+if config.runtime.prebuilt_ui_enabled:
+    app.mount("/client", SmallWebRTCPrebuiltUI)
+
+
+@app.get("/health")
+async def health() -> dict[str, object]:
+    return {
+        "ok": True,
+        "summary": build_config_summary(config),
+    }
+
+
+@app.get("/", include_in_schema=False)
+async def root() -> Response:
+    if config.runtime.prebuilt_ui_enabled:
+        return RedirectResponse(url="client/")
+    return JSONResponse({"ok": True, "message": "voice-bot is running"})
+
+
+@app.post("/start")
+async def start_session(request: Request) -> dict[str, object]:
+    payload = await request.json()
+    session_id = str(uuid4())
+    body = payload.get("body", {}) if isinstance(payload, dict) else {}
+    session = SessionDescriptor.from_payload(body, config)
+
+    if config.chat.target == "openclaw":
+        try:
+            session = await start_voice_session(session, config)
+        except OpenClawControlError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    active_sessions[session_id] = session.model_dump(exclude_none=True)
+    public_session = session.public_dict()
+
+    result: dict[str, object] = {
+        "sessionId": session_id,
+        "session": public_session,
+        "sessionKey": session.session_key,
+        "callId": session.call_id,
+    }
+    if config.runtime.ice_servers:
+        result["iceConfig"] = {
+            "iceServers": [{"urls": [url]} for url in config.runtime.ice_servers]
+        }
+    return result
+
+
+@app.post("/api/offer")
+async def offer(request: SmallWebRTCRequest, background_tasks: BackgroundTasks):
+    if config.runtime.boot_mode != "live":
+        raise HTTPException(status_code=503, detail="VOICE_BOOT_MODE is not live")
+
+    async def webrtc_connection_callback(connection: SmallWebRTCConnection):
+        session = SessionDescriptor.from_payload(request.request_data, config)
+        background_tasks.add_task(run_voice_session, connection, session, config)
+
+    return await small_webrtc_handler.handle_web_request(
+        request=request,
+        webrtc_connection_callback=webrtc_connection_callback,
+    )
+
+
+@app.patch("/api/offer")
+async def patch_offer(request: SmallWebRTCPatchRequest) -> dict[str, str]:
+    await small_webrtc_handler.handle_patch_request(request)
+    return {"status": "success"}
+
+
+@app.api_route(
+    "/sessions/{session_id}/{path:path}",
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+)
+async def proxy_session_request(
+    session_id: str,
+    path: str,
+    request: Request,
+    background_tasks: BackgroundTasks,
+):
+    active_session = active_sessions.get(session_id)
+    if active_session is None:
+        return Response(content="Invalid or not-yet-ready session_id", status_code=404)
+
+    if path.endswith("api/offer"):
+        request_data = await request.json()
+
+        if request.method == "POST":
+            webrtc_request = SmallWebRTCRequest(
+                sdp=request_data["sdp"],
+                type=request_data["type"],
+                pc_id=request_data.get("pc_id"),
+                restart_pc=request_data.get("restart_pc"),
+                request_data=request_data.get("request_data")
+                or request_data.get("requestData")
+                or active_session,
+            )
+            return await offer(webrtc_request, background_tasks)
+
+        if request.method == "PATCH":
+            patch_request = SmallWebRTCPatchRequest(
+                pc_id=request_data["pc_id"],
+                candidates=[IceCandidate(**candidate) for candidate in request_data.get("candidates", [])],
+            )
+            return await patch_offer(patch_request)
+
+    return Response(status_code=200)

@@ -53,6 +53,19 @@ import {
   clearPromptConfigCache,
 } from "./src/prompt-config.js";
 import { loadSourceInstructions } from "./src/prompt-source.js";
+import {
+  buildVoiceSessionContext,
+  endVoiceSession,
+  getVoiceModelOverride,
+  getVoiceSession,
+  startVoiceSession,
+} from "./src/voice-sessions.js";
+import {
+  listVoiceCredentials,
+  removeVoiceCredential,
+  resolveVoiceCredentials,
+  upsertVoiceCredential,
+} from "./src/voice-credentials.js";
 
 // Tool factories
 import { createJobCreateTool } from "./src/tools/job-create.js";
@@ -1055,25 +1068,25 @@ const teamOrchestration = {
     const PASSTHROUGH_TEST_PREFIX = `agent:${PASSTHROUGH_AGENT_ID}:test:`;
 
     api.on("before_model_resolve", (_event: any, ctx: any) => {
-      if (ctx.agentId !== PASSTHROUGH_AGENT_ID) return undefined;
       const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
 
-      // Explicit test override via session key convention
-      if (sessionKey.startsWith(PASSTHROUGH_TEST_PREFIX)) {
-        const suffix = sessionKey.slice(PASSTHROUGH_TEST_PREFIX.length);
-        const slashIdx = suffix.indexOf("/");
-        if (slashIdx >= 0) {
-          const providerOverride = suffix.slice(0, slashIdx);
-          const modelOverride = suffix.slice(slashIdx + 1);
-          if (providerOverride && modelOverride) {
-            api.logger.info(`passthrough: model override → ${providerOverride}/${modelOverride}`);
-            return { providerOverride, modelOverride };
+      if (ctx.agentId === PASSTHROUGH_AGENT_ID) {
+        // Explicit test override via session key convention
+        if (sessionKey.startsWith(PASSTHROUGH_TEST_PREFIX)) {
+          const suffix = sessionKey.slice(PASSTHROUGH_TEST_PREFIX.length);
+          const slashIdx = suffix.indexOf("/");
+          if (slashIdx >= 0) {
+            const providerOverride = suffix.slice(0, slashIdx);
+            const modelOverride = suffix.slice(slashIdx + 1);
+            if (providerOverride && modelOverride) {
+              api.logger.info(`passthrough: model override → ${providerOverride}/${modelOverride}`);
+              return { providerOverride, modelOverride };
+            }
           }
         }
       }
 
-      // No override -- let the gateway use its configured default provider.
-      return undefined;
+      return getVoiceModelOverride(sessionKey);
     });
 
     // Passthrough sessions are stateless single-turn relays -- delete them
@@ -1107,6 +1120,7 @@ const teamOrchestration = {
 
       // Channel-specific instructions (WEBCHAT.md, VOICE.md, etc.)
       const sourceInstructions = await loadSourceInstructions(workspaceDir, sessionKey);
+      const voiceContext = buildVoiceSessionContext(sessionKey, isFirstTurn);
 
       // Config-driven prompt suppression (replaces hardcoded passthrough check).
       if (shouldSuppressBasePrompt(promptConfig)) {
@@ -1144,7 +1158,7 @@ const teamOrchestration = {
 
       // Non-orchestration agents only get skill preloading + updates + custom text (no job context).
       if (!isOrchestrationAgent(agentId)) {
-        const combined = [customPrepend, sourceInstructions, updatesDirective, preloadDirective, customAppend].filter(Boolean).join("\n\n");
+        const combined = [customPrepend, sourceInstructions, voiceContext, updatesDirective, preloadDirective, customAppend].filter(Boolean).join("\n\n");
         return combined ? { appendSystemContext: combined } : undefined;
       }
 
@@ -1279,16 +1293,214 @@ const teamOrchestration = {
       const jobContext = promptConfig.plugin.jobContext ? await buildJobContext() : undefined;
 
       // Merge updates + skill preloading + job context + channel instructions + custom text for orchestration agents.
-      const parts = [customPrepend, sourceInstructions, updatesDirective, preloadDirective, jobContext?.appendSystemContext, customAppend].filter(Boolean);
+      const parts = [customPrepend, sourceInstructions, voiceContext, updatesDirective, preloadDirective, jobContext?.appendSystemContext, customAppend].filter(Boolean);
       if (parts.length > 0) {
         return { appendSystemContext: parts.join("\n\n") };
       }
       return undefined;
     });
 
-    // --- Onboard auth ---
     const stateDir = api.runtime.state.resolveStateDir();
     setStateDir(stateDir);
+
+    const readVoiceParam = (params: any, ...keys: string[]): unknown => {
+      for (const key of keys) {
+        const value = params?.[key];
+        if (value !== undefined && value !== null && value !== "") {
+          return value;
+        }
+      }
+      return undefined;
+    };
+
+    api.registerGatewayMethod("voice.session.start", async ({ params, respond }: any) => {
+      try {
+        const session = startVoiceSession({
+          agentId: readVoiceParam(params, "agentId", "agent_id") as string | undefined,
+          callId: readVoiceParam(params, "callId", "call_id") as string | undefined,
+          sessionKey: readVoiceParam(params, "sessionKey", "session_key") as string | undefined,
+          transport: readVoiceParam(params, "transport") as string | undefined,
+          llmProvider: readVoiceParam(
+            params,
+            "llmProvider",
+            "llm_provider",
+            "voiceModelProvider",
+            "voice_model_provider",
+          ) as string | undefined,
+          llmModel: readVoiceParam(
+            params,
+            "llmModel",
+            "llm_model",
+            "voiceModel",
+            "voice_model",
+          ) as string | undefined,
+          sttProvider: readVoiceParam(params, "sttProvider", "stt_provider") as string | undefined,
+          sttModel: readVoiceParam(params, "sttModel", "stt_model") as string | undefined,
+          sttLanguage: readVoiceParam(params, "sttLanguage", "stt_language") as string | undefined,
+          sttCredentialId: readVoiceParam(
+            params,
+            "sttCredentialId",
+            "stt_credential_id",
+          ) as string | undefined,
+          ttsProvider: readVoiceParam(params, "ttsProvider", "tts_provider") as string | undefined,
+          ttsModel: readVoiceParam(params, "ttsModel", "tts_model") as string | undefined,
+          ttsVoiceId: readVoiceParam(
+            params,
+            "ttsVoiceId",
+            "tts_voice_id",
+            "voiceId",
+            "voice_id",
+          ) as string | undefined,
+          ttsInstructions: readVoiceParam(
+            params,
+            "ttsInstructions",
+            "tts_instructions",
+          ) as string | undefined,
+          ttsCredentialId: readVoiceParam(
+            params,
+            "ttsCredentialId",
+            "tts_credential_id",
+          ) as string | undefined,
+          metadata:
+            params?.metadata && typeof params.metadata === "object" && !Array.isArray(params.metadata)
+              ? params.metadata
+              : undefined,
+        });
+        const runtime = resolveVoiceCredentials({
+          stateDir,
+          sttProvider: session.sttProvider,
+          ttsProvider: session.ttsProvider,
+          sttCredentialId: session.sttCredentialId,
+          ttsCredentialId: session.ttsCredentialId,
+        });
+        api.logger.info(`voice.session.start ${session.sessionKey} agent=${session.agentId}`);
+        respond(true, {
+          session,
+          sessionKey: session.sessionKey,
+          callId: session.callId,
+          runtime,
+        });
+      } catch (error) {
+        respond(false, undefined, {
+          code: "voice_session_start_error",
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    });
+
+    api.registerGatewayMethod("voice.session.get", async ({ params, respond }: any) => {
+      const lookup = {
+        sessionKey: readVoiceParam(params, "sessionKey", "session_key") as string | undefined,
+        callId: readVoiceParam(params, "callId", "call_id") as string | undefined,
+      };
+      if (!lookup.sessionKey && !lookup.callId) {
+        return respond(false, undefined, {
+          code: "voice_session_missing_locator",
+          message: "Provide sessionKey or callId.",
+        });
+      }
+
+      const session = getVoiceSession(lookup);
+      if (!session) {
+        return respond(false, undefined, {
+          code: "voice_session_not_found",
+          message: "Voice session not found.",
+        });
+      }
+
+      respond(true, {
+        session,
+        sessionKey: session.sessionKey,
+        callId: session.callId,
+      });
+    });
+
+    api.registerGatewayMethod("voice.session.end", async ({ params, respond }: any) => {
+      const lookup = {
+        sessionKey: readVoiceParam(params, "sessionKey", "session_key") as string | undefined,
+        callId: readVoiceParam(params, "callId", "call_id") as string | undefined,
+      };
+      if (!lookup.sessionKey && !lookup.callId) {
+        return respond(false, undefined, {
+          code: "voice_session_missing_locator",
+          message: "Provide sessionKey or callId.",
+        });
+      }
+
+      const session = endVoiceSession(lookup);
+      if (!session) {
+        return respond(false, undefined, {
+          code: "voice_session_not_found",
+          message: "Voice session not found.",
+        });
+      }
+
+      api.logger.info(`voice.session.end ${session.sessionKey} agent=${session.agentId}`);
+      respond(true, {
+        session,
+        sessionKey: session.sessionKey,
+        callId: session.callId,
+      });
+    });
+
+    api.registerGatewayMethod("voice.credential.upsert", async ({ params, respond }: any) => {
+      try {
+        const result = upsertVoiceCredential({
+          stateDir,
+          provider: params?.provider,
+          apiKey: params?.apiKey ?? params?.api_key ?? params?.token,
+          profileName: params?.profileName ?? params?.profile_name,
+          credentialId: params?.credentialId ?? params?.credential_id,
+          kind: params?.kind,
+          baseUrl: params?.baseUrl ?? params?.base_url,
+          log: api.logger,
+        });
+        respond(true, result);
+      } catch (error) {
+        respond(false, undefined, {
+          code: "voice_credential_upsert_error",
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    });
+
+    api.registerGatewayMethod("voice.credential.list", async ({ respond }: any) => {
+      try {
+        respond(true, {
+          credentials: listVoiceCredentials(stateDir),
+        });
+      } catch (error) {
+        respond(false, undefined, {
+          code: "voice_credential_list_error",
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    });
+
+    api.registerGatewayMethod("voice.credential.remove", async ({ params, respond }: any) => {
+      try {
+        const removed = removeVoiceCredential(
+          stateDir,
+          params?.credentialId ?? params?.credential_id,
+          api.logger,
+        );
+        if (!removed) {
+          respond(false, undefined, {
+            code: "voice_credential_not_found",
+            message: "Voice credential not found.",
+          });
+          return;
+        }
+        respond(true, { removed: true });
+      } catch (error) {
+        respond(false, undefined, {
+          code: "voice_credential_remove_error",
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    });
+
+    // --- Onboard auth ---
     api.registerGatewayMethod("onboard.auth.token", async ({ params, respond }: any) => {
       try {
         const result = await handleOnboardAuthToken({
