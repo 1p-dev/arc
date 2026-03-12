@@ -47,7 +47,14 @@ export type RawChatMessage = {
 // ---------------------------------------------------------------------------
 
 type TextPart = { readonly type: "text"; readonly text: string };
-type ImagePart = { readonly type: "image"; readonly image: string };
+type ImagePart = {
+  readonly type: "image";
+  readonly image: string;
+  readonly filename?: string;
+  readonly mimeType?: string;
+  readonly workspaceId?: string;
+  readonly path?: string;
+};
 type FilePart = {
   readonly type: "file";
   readonly data: string;
@@ -119,7 +126,14 @@ function convertUserContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
     } else if (block.type === "image") {
       const dataUrl = extractImageDataUrl(block);
       if (dataUrl) {
-        parts.push({ type: "image", image: dataUrl });
+        parts.push({
+          type: "image",
+          image: dataUrl,
+          filename: typeof block.fileName === "string" ? block.fileName : undefined,
+          mimeType: typeof block.mimeType === "string" ? block.mimeType : undefined,
+          workspaceId: typeof block.workspaceId === "string" ? block.workspaceId : undefined,
+          path: typeof block.path === "string" ? block.path : undefined,
+        });
       }
       // Omitted/sanitised images (no data) are silently dropped -- the user
       // already saw the image in the original session; showing "[Image]"

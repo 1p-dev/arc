@@ -4,7 +4,7 @@ import type {
   ReasoningGroupComponent,
   ToolCallContentPartComponent,
 } from "@assistant-ui/react";
-import { useAuiState } from "@assistant-ui/store";
+import { useAui, useAuiState } from "@assistant-ui/store";
 import { ArrowUp, Brain, Check, ChevronDown, ChevronRight, Copy, Download, FileText, Folder, Image, Loader2, Mic, Paperclip, Square, Wrench, X } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -13,6 +13,7 @@ import {
   isValidElement,
   useContext,
   type ComponentPropsWithoutRef,
+  type ChangeEvent,
   type HTMLAttributes,
   type ReactNode,
   useCallback,
@@ -27,6 +28,7 @@ import { AudioRecorder } from "@/components/chat/AudioRecorder";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import { useAudioRecorder } from "@/hooks/useAudioRecorder";
 import { useAudioRecording } from "@/contexts/AudioRecordingContext";
+import { cn } from "@/lib/utils";
 import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -1184,6 +1186,55 @@ const SendOrCancel = () => {
   );
 };
 
+const ComposerAddAttachmentButton = () => {
+  const aui = useAui();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const disabled = useAuiState((s) => !s.composer.isEditing);
+
+  const handleClick = useCallback(() => {
+    if (disabled) return;
+    const input = inputRef.current;
+    if (!input) return;
+    input.value = "";
+    input.click();
+  }, [disabled]);
+
+  const handleChange = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
+    const files = event.target.files ? Array.from(event.target.files) : [];
+    event.target.value = "";
+    if (files.length === 0 || disabled) return;
+
+    try {
+      for (const file of files) {
+        await aui.composer().addAttachment(file);
+      }
+    } catch (err) {
+      toast.error(`Failed to add attachment: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }, [aui, disabled]);
+
+  return (
+    <>
+      <input
+        ref={inputRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={handleChange}
+      />
+      <button
+        type="button"
+        onClick={handleClick}
+        disabled={disabled}
+        className="w-8 h-8 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
+        title="Attach files"
+      >
+        <Paperclip className="w-4 h-4" />
+      </button>
+    </>
+  );
+};
+
 const Composer = ({ extra, placeholder, compact }: { extra?: ReactNode; placeholder?: string; compact?: boolean; onNewChat?: () => void }) => {
   const composerRef = useRef<HTMLFormElement>(null);
   const [recorderState, recorderControls] = useAudioRecorder();
@@ -1274,9 +1325,7 @@ const Composer = ({ extra, placeholder, compact }: { extra?: ReactNode; placehol
             <div className="flex items-center gap-1">
               {extra}
               <ModelSelectorButton />
-              <ComposerPrimitive.AddAttachment className="w-8 h-8 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer">
-                <Paperclip className="w-4 h-4" />
-              </ComposerPrimitive.AddAttachment>
+              <ComposerAddAttachmentButton />
             </div>
           </div>
         </div>
@@ -1308,6 +1357,60 @@ function extractMessageText(content: readonly { type: string; text?: string; [ke
     .join("\n");
 }
 
+type UserContentPart = {
+  type: string;
+  text?: string;
+  image?: string;
+  data?: string;
+  filename?: string;
+  mimeType?: string;
+  workspaceId?: string;
+  path?: string;
+  url?: string;
+  [key: string]: unknown;
+};
+
+type UserFileContentPart = {
+  type: "file";
+  data: string;
+  filename?: string;
+  mimeType: string;
+  workspaceId?: string;
+  path?: string;
+};
+
+type UserImageContentPart = {
+  type: "image";
+  image: string;
+  filename?: string;
+  mimeType?: string;
+  workspaceId?: string;
+  path?: string;
+};
+
+type FileCardShape = "standalone" | "top" | "middle" | "bottom";
+
+function extractFileParts(content: readonly UserContentPart[]): UserFileContentPart[] {
+  return content.filter((part): part is UserFileContentPart =>
+    part.type === "file" &&
+    typeof part.data === "string" &&
+    typeof part.mimeType === "string",
+  );
+}
+
+function extractImageParts(content: readonly UserContentPart[]): UserImageContentPart[] {
+  return content.filter((part): part is UserImageContentPart =>
+    part.type === "image" && typeof part.image === "string",
+  );
+}
+
+function getFileCardShape(index: number, total: number, attachedToText: boolean): FileCardShape {
+  if (total <= 1) return attachedToText ? "bottom" : "standalone";
+  if (index === total - 1) return "bottom";
+  if (index === 0 && !attachedToText) return "top";
+  return "middle";
+}
+
 /** Small copy button for message text. */
 const MessageCopyButton = ({ text }: { text: string }) => {
   const [copied, setCopied] = useState(false);
@@ -1328,27 +1431,83 @@ const MessageCopyButton = ({ text }: { text: string }) => {
   );
 };
 
-/** Inline image rendered in a user message bubble, with skeleton while loading. */
-const UserImagePart = ({ image }: { image: string }) => {
+/** Inline image attachment with no extra card padding. Click opens the workspace viewer when possible. */
+const UserImagePart = ({
+  image,
+  filename,
+  mimeType,
+  workspaceId,
+  path,
+  shape = "standalone",
+}: {
+  image: string;
+  filename?: string;
+  mimeType?: string;
+  workspaceId?: string;
+  path?: string;
+  shape?: FileCardShape;
+}) => {
+  const { onWorkspaceOpen } = useContext(MessageCallbacksContext);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
-  return (
-    <div className="relative my-1">
-      {!loaded && !error && (
-        <div className="w-[200px] h-[150px] rounded-lg bg-muted animate-pulse" />
+  const canOpenWorkspace = Boolean(onWorkspaceOpen && workspaceId && path);
+  const shellClassName =
+    shape === "standalone"
+      ? "rounded-xl border border-border/70"
+      : shape === "top"
+        ? "rounded-t-xl border border-border/70"
+        : shape === "bottom"
+          ? "rounded-b-xl border border-border/70 border-t-0"
+          : "border border-border/70 border-t-0 rounded-none";
+
+  const imageNode = error ? (
+    <div className="flex min-h-[180px] items-center justify-center bg-muted">
+      <Image className="w-6 h-6 text-muted-foreground" />
+    </div>
+  ) : (
+    <>
+      {!loaded && (
+        <div className="absolute inset-0 bg-muted animate-pulse" />
       )}
-      {error ? (
-        <div className="w-[200px] h-[150px] rounded-lg bg-muted flex items-center justify-center">
-          <Image className="w-6 h-6 text-muted-foreground" />
-        </div>
+      <img
+        src={image}
+        alt={filename || ""}
+        className={cn(
+          "block max-h-[340px] w-auto max-w-full object-contain bg-background",
+          loaded ? "relative" : "absolute invisible",
+        )}
+        onLoad={() => setLoaded(true)}
+        onError={() => setError(true)}
+      />
+    </>
+  );
+
+  return (
+    <div className={cn("overflow-hidden bg-background/60", shellClassName)}>
+      {canOpenWorkspace ? (
+        <button
+          type="button"
+          onClick={() => onWorkspaceOpen?.({ workspaceId: workspaceId!, path })}
+          className="relative block cursor-pointer transition-colors hover:bg-background"
+          title={filename ? `Open ${filename} in workspace viewer` : "Open in workspace viewer"}
+          aria-label={filename ? `Open ${filename} in workspace viewer` : "Open image in workspace viewer"}
+        >
+          {imageNode}
+          {(filename || mimeType) && (
+            <span className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-background/80 px-2 py-1 text-[10px] text-muted-foreground backdrop-blur-sm">
+              {filename || mimeType}
+            </span>
+          )}
+        </button>
       ) : (
-        <img
-          src={image}
-          alt=""
-          className={`max-w-full max-h-[300px] rounded-lg ${loaded ? "" : "absolute invisible"}`}
-          onLoad={() => setLoaded(true)}
-          onError={() => setError(true)}
-        />
+        <div className="relative">
+          {imageNode}
+          {(filename || mimeType) && (
+            <span className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-background/80 px-2 py-1 text-[10px] text-muted-foreground backdrop-blur-sm">
+              {filename || mimeType}
+            </span>
+          )}
+        </div>
       )}
     </div>
   );
@@ -1360,16 +1519,26 @@ const UserFilePart = ({
   mimeType,
   workspaceId,
   path,
+  shape = "standalone",
 }: {
   data: string;
   filename?: string;
   mimeType: string;
   workspaceId?: string;
   path?: string;
+  shape?: FileCardShape;
 }) => {
   const { onWorkspaceOpen } = useContext(MessageCallbacksContext);
   const label = filename || "Attachment";
   const canOpenWorkspace = Boolean(onWorkspaceOpen && workspaceId && path);
+  const shellClassName =
+    shape === "standalone"
+      ? "rounded-xl border border-border/70"
+      : shape === "top"
+        ? "rounded-t-xl border border-border/70"
+        : shape === "bottom"
+          ? "rounded-b-xl border border-border/70 border-t-0"
+          : "border border-border/70 border-t-0 rounded-none";
 
   const content = (
     <>
@@ -1387,7 +1556,7 @@ const UserFilePart = ({
   );
 
   return (
-    <div className="my-1 flex items-stretch overflow-hidden rounded-lg border border-border/70 bg-background/60">
+    <div className={`flex items-stretch overflow-hidden bg-background/60 ${shellClassName}`}>
       {canOpenWorkspace ? (
         <button
           type="button"
@@ -1495,10 +1664,15 @@ const SmartText = ({ text }: { text: string }) => {
   return <MarkdownText text={text} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />;
 };
 
+function getUserContentParts(content: ReturnType<typeof useMessage>["content"]): ReadonlyArray<UserContentPart> {
+  return Array.isArray(content) ? (content as ReadonlyArray<UserContentPart>) : [];
+}
+
 /** Check if message content is a system-originated message (subagent/internal). */
 function isSystemOriginatedMessage(content: ReturnType<typeof useMessage>["content"]): boolean {
-  if (!content || content.length === 0) return false;
-  for (const part of content) {
+  const parts = getUserContentParts(content);
+  if (parts.length === 0) return false;
+  for (const part of parts) {
     if (part.type === "text" && typeof part.text === "string") {
       if (part.text.includes(SUBAGENT_CONTEXT_MARKER) || part.text.includes(INTERNAL_EVENT_MARKER)) {
         return true;
@@ -1525,7 +1699,15 @@ function extractAudioParts(content: ReadonlyArray<{ type?: string; url?: string 
 const UserMessage = () => {
   const message = useMessage();
   const isSystem = isSystemOriginatedMessage(message.content);
-  const audioUrls = extractAudioParts(message.content as ReadonlyArray<{ type?: string; url?: string }>);
+  const contentParts = getUserContentParts(message.content);
+  const audioUrls = extractAudioParts(contentParts);
+  const fileParts = extractFileParts(contentParts);
+  const imageParts = extractImageParts(contentParts);
+  const textContent =
+    typeof message.content === "string"
+      ? message.content
+      : extractMessageText(contentParts);
+  const hasText = textContent.trim().length > 0;
 
   // System-originated messages (subagent context, internal events) render
   // left-aligned without a bubble, like assistant messages.
@@ -1544,6 +1726,92 @@ const UserMessage = () => {
     );
   }
 
+  if (fileParts.length > 0) {
+    return (
+      <MessagePrimitive.Root className="flex flex-col items-end">
+        <div className="text-foreground text-base max-w-[80%]">
+          {hasText && (
+            <div className="bg-muted rounded-t-xl px-4 py-2.5">
+              <SmartText text={textContent} />
+            </div>
+          )}
+          {fileParts.map((part, index) => (
+            <UserFilePart
+              key={`${part.filename ?? "attachment"}-${index}`}
+              data={part.data}
+              filename={part.filename}
+              mimeType={part.mimeType}
+              workspaceId={part.workspaceId}
+              path={part.path}
+              shape={getFileCardShape(index, fileParts.length, hasText)}
+            />
+          ))}
+          {(imageParts.length > 0 || audioUrls.length > 0) && (
+            <div className={`${hasText || fileParts.length > 0 ? "mt-2" : ""} space-y-2`}>
+              {imageParts.map((part, index) => (
+                <UserImagePart
+                  key={`image-${index}`}
+                  image={part.image}
+                  filename={part.filename}
+                  mimeType={part.mimeType}
+                  workspaceId={part.workspaceId}
+                  path={part.path}
+                />
+              ))}
+              {audioUrls.map((url, index) => (
+                <AudioMessagePart key={`audio-${index}`} url={url} />
+              ))}
+            </div>
+          )}
+        </div>
+        <span className="flex items-center gap-1.5 mt-1 mr-1">
+          <span className="text-[11px] text-muted-foreground">
+            {formatMessageTime(message.createdAt)}
+          </span>
+          <MessageCopyButton text={textContent} />
+        </span>
+      </MessagePrimitive.Root>
+    );
+  }
+
+  if (imageParts.length > 0) {
+    return (
+      <MessagePrimitive.Root className="flex flex-col items-end">
+        <div className="text-foreground text-base max-w-[80%]">
+          {hasText && (
+            <div className="bg-muted rounded-t-xl px-4 py-2.5">
+              <SmartText text={textContent} />
+            </div>
+          )}
+          {imageParts.map((part, index) => (
+            <UserImagePart
+              key={`${part.filename ?? "image"}-${index}`}
+              image={part.image}
+              filename={part.filename}
+              mimeType={part.mimeType}
+              workspaceId={part.workspaceId}
+              path={part.path}
+              shape={getFileCardShape(index, imageParts.length, hasText)}
+            />
+          ))}
+          {audioUrls.length > 0 && (
+            <div className={`${hasText ? "mt-2" : ""} space-y-2`}>
+              {audioUrls.map((url, index) => (
+                <AudioMessagePart key={`audio-${index}`} url={url} />
+              ))}
+            </div>
+          )}
+        </div>
+        <span className="flex items-center gap-1.5 mt-1 mr-1">
+          <span className="text-[11px] text-muted-foreground">
+            {formatMessageTime(message.createdAt)}
+          </span>
+          <MessageCopyButton text={textContent} />
+        </span>
+      </MessagePrimitive.Root>
+    );
+  }
+
   return (
     <MessagePrimitive.Root className="flex flex-col items-end">
       <div className="bg-muted text-foreground rounded-xl px-4 py-1 text-base max-w-[80%]">
@@ -1556,7 +1824,7 @@ const UserMessage = () => {
         <span className="text-[11px] text-muted-foreground">
           {formatMessageTime(message.createdAt)}
         </span>
-        <MessageCopyButton text={extractMessageText(message.content)} />
+        <MessageCopyButton text={textContent} />
       </span>
     </MessagePrimitive.Root>
   );

@@ -685,7 +685,11 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
             setPreviewEntry(match);
             return;
           }
-          // entries not loaded yet -- pendingFileOpenRef will fire via useEffect
+          // If the explorer is already open, currentPath may be unchanged while
+          // the workspace context has changed or the directory listing is stale.
+          // Reload so the pending file-open can resolve against fresh entries.
+          void loadDirectory();
+          return;
         }
         setCurrentPath(dir);
       } else {

@@ -93,7 +93,7 @@ export class ImageAttachmentAdapter {
 
   public async add(state: { file: File }): Promise<PendingAttachment> {
     return {
-      id: `${state.file.name}-${Date.now()}`,
+      id: crypto.randomUUID(),
       type: "image",
       name: state.file.name,
       contentType: state.file.type || "image/jpeg",

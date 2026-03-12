@@ -25,7 +25,7 @@ export class ChatAttachmentAdapter {
     }
 
     return {
-      id: `${state.file.name}-${Date.now()}`,
+      id: crypto.randomUUID(),
       type: isDocumentFile(state.file) ? "document" : "file",
       name: state.file.name,
       contentType: state.file.type || "application/octet-stream",
