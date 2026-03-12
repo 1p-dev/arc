@@ -390,7 +390,7 @@ function ChatArtifactWorkspaceView({
 
       // Always inject artifact protocol and triage nudge
       parts.push(ARTIFACT_CAPABILITY_NOTE);
-      parts.push("You have the job-triage skill. Before responding to any task, project, or work request, read and follow the job-triage skill. This is mandatory -- do not skip it even if the task seems simple.");
+      parts.push("You have the job-triage skill. Use it when deciding how to handle tasks and work requests.");
 
       // Inject active artifact context when one is open
       if (activeArtifact) {
