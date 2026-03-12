@@ -30,6 +30,7 @@ interface PendingRequest {
 }
 
 const REQUEST_TIMEOUT_MS = 30_000;
+const SIGNED_URL_WINDOW_SECONDS = 7 * 24 * 60 * 60;
 
 // ---------------------------------------------------------------------------
 // Reconnect backoff
@@ -75,11 +76,13 @@ export class GatewayClient {
   }
 
   /**
-   * Append a short-lived HMAC token to a workspace-file URL so it can be
+   * Append a stable HMAC signature to a workspace-file URL so it can be
    * used directly as a <video src> or <img src> without an Authorization header.
    *
-   * token = HMAC-SHA256(gatewayToken, "<window>:<workspaceId>:<path>")
-   * window = floor(unix_seconds / 300)  -- 5-minute window
+   * The signature stays stable within a multi-day window so the browser can
+   * cache media safely while shared caches remain disabled server-side.
+   *
+   * sig = HMAC-SHA256(gatewayToken, "<expires>:<workspaceId>:<path>")
    */
   async signedUrl(directUrl: string): Promise<string> {
     const secret = this.config?.token ?? "";
@@ -88,8 +91,11 @@ export class GatewayClient {
     const u = new URL(directUrl);
     const workspaceId = u.searchParams.get("workspaceId") ?? "";
     const filePath = u.searchParams.get("path") ?? "";
-    const window = Math.floor(Date.now() / 1000 / 300);
-    const message = `${window}:${workspaceId}:${filePath}`;
+    const now = Math.floor(Date.now() / 1000);
+    const windowStart =
+      Math.floor(now / SIGNED_URL_WINDOW_SECONDS) * SIGNED_URL_WINDOW_SECONDS;
+    const expires = windowStart + SIGNED_URL_WINDOW_SECONDS * 2;
+    const message = `${expires}:${workspaceId}:${filePath}`;
 
     const keyMaterial = await crypto.subtle.importKey(
       "raw",
@@ -101,7 +107,9 @@ export class GatewayClient {
     const sig = await crypto.subtle.sign("HMAC", keyMaterial, new TextEncoder().encode(message));
     const hex = Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, "0")).join("");
 
-    u.searchParams.set("token", hex);
+    u.searchParams.delete("token");
+    u.searchParams.set("expires", String(expires));
+    u.searchParams.set("sig", hex);
     return u.toString();
   }
 

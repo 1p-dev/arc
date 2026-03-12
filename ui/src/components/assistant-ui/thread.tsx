@@ -5,7 +5,7 @@ import type {
   ToolCallContentPartComponent,
 } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
-import { ArrowUp, Brain, Check, ChevronDown, ChevronRight, Copy, FileText, Folder, Image, Loader2, Mic, Paperclip, Square, Wrench, X } from "lucide-react";
+import { ArrowUp, Brain, Check, ChevronDown, ChevronRight, Copy, Download, FileText, Folder, Image, Loader2, Mic, Paperclip, Square, Wrench, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   Children,
@@ -1119,11 +1119,14 @@ const Thread = ({
   );
 };
 
-/** Hook to read a File as a data URL for preview (CSP-safe -- blob: is blocked). */
+/** Hook to read an image File as a data URL for preview (CSP-safe -- blob: is blocked). */
 function useFilePreview(file?: File): string | undefined {
   const [url, setUrl] = useState<string>();
   useEffect(() => {
-    if (!file) return;
+    if (!file || !file.type.startsWith("image/")) {
+      setUrl(undefined);
+      return;
+    }
     let cancelled = false;
     const reader = new FileReader();
     reader.onload = () => {
@@ -1138,16 +1141,23 @@ function useFilePreview(file?: File): string | undefined {
 /** Thumbnail for a single pending attachment in the composer. */
 const ComposerAttachmentItem = () => {
   const file: File | undefined = useAuiState((s: { attachment: { file?: File } }) => s.attachment?.file);
+  const attachment = useAuiState((s: { attachment?: { type?: string; name?: string } }) => s.attachment);
   const preview = useFilePreview(file);
+  const isImage = attachment?.type === "image" && !!preview;
+  const fileLabel = attachment?.name ?? file?.name ?? "Attachment";
+  const extension = fileLabel.includes(".") ? fileLabel.split(".").pop()?.toUpperCase() : undefined;
 
   return (
     <AttachmentPrimitive.Root className="relative group shrink-0">
       <div className="w-16 h-16 rounded-lg border border-border bg-muted overflow-hidden">
-        {preview ? (
+        {isImage ? (
           <img src={preview} alt="" className="w-full h-full object-cover" />
         ) : (
-          <div className="w-full h-full flex items-center justify-center">
-            <Image className="w-5 h-5 text-muted-foreground" />
+          <div className="w-full h-full flex flex-col items-center justify-center gap-1 px-1 text-center">
+            <FileText className="w-5 h-5 text-muted-foreground" />
+            <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground line-clamp-1">
+              {extension || "FILE"}
+            </span>
           </div>
         )}
       </div>
@@ -1247,6 +1257,7 @@ const Composer = ({ extra, placeholder, compact }: { extra?: ReactNode; placehol
             <ComposerPrimitive.Attachments
               components={{
                 Image: ComposerAttachmentItem,
+                Document: ComposerAttachmentItem,
                 File: ComposerAttachmentItem,
               }}
             />
@@ -1339,6 +1350,70 @@ const UserImagePart = ({ image }: { image: string }) => {
           onError={() => setError(true)}
         />
       )}
+    </div>
+  );
+};
+
+const UserFilePart = ({
+  data,
+  filename,
+  mimeType,
+  workspaceId,
+  path,
+}: {
+  data: string;
+  filename?: string;
+  mimeType: string;
+  workspaceId?: string;
+  path?: string;
+}) => {
+  const { onWorkspaceOpen } = useContext(MessageCallbacksContext);
+  const label = filename || "Attachment";
+  const canOpenWorkspace = Boolean(onWorkspaceOpen && workspaceId && path);
+
+  const content = (
+    <>
+      <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium text-foreground">{label}</span>
+        <span className="block truncate text-[11px] text-muted-foreground">{mimeType}</span>
+        {canOpenWorkspace && (
+          <span className="block truncate text-[10px] text-muted-foreground/80">
+            Open in workspace viewer
+          </span>
+        )}
+      </span>
+    </>
+  );
+
+  return (
+    <div className="my-1 flex items-stretch overflow-hidden rounded-lg border border-border/70 bg-background/60">
+      {canOpenWorkspace ? (
+        <button
+          type="button"
+          onClick={() => onWorkspaceOpen?.({ workspaceId: workspaceId!, path })}
+          className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-background"
+        >
+          {content}
+        </button>
+      ) : (
+        <a
+          href={data}
+          download={filename || "attachment"}
+          className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 no-underline transition-colors hover:bg-background"
+        >
+          {content}
+        </a>
+      )}
+      <a
+        href={data}
+        download={filename || "attachment"}
+        className="flex shrink-0 items-center justify-center border-l border-border/70 px-3 text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+        aria-label={`Download ${label}`}
+        title={`Download ${label}`}
+      >
+        <Download className="h-4 w-4" />
+      </a>
     </div>
   );
 };
@@ -1437,6 +1512,7 @@ function isSystemOriginatedMessage(content: ReturnType<typeof useMessage>["conte
 const smartTextComponents = {
   Text: SmartText,
   Image: UserImagePart,
+  File: UserFilePart,
 };
 
 /** Extract audio URLs from message content parts. */

@@ -22,9 +22,10 @@ import type { GatewayClient } from "@/gateway/client";
 import type { RawChatMessage, ChatContentBlock } from "@/lib/message-converter";
 import type { TransformAssistantText } from "@/components/assistant-ui/AgentRuntimeProvider";
 import {
-  loadChatImageRefMap,
-  buildSignedImageUrl,
-} from "@/lib/chat-image-store";
+  buildSignedWorkspaceFileUrl,
+  extractAttachmentManifest,
+  type ChatAttachmentRef,
+} from "@/lib/chat-attachment-store";
 import { chatDebug } from "@/lib/chat-debug";
 
 // ---------------------------------------------------------------------------
@@ -92,8 +93,12 @@ export interface UseChatSyncOptions {
 
 export interface RpcAttachment {
   mimeType: string;
-  content: string;  // base64
+  content?: string;  // base64 when forwarded to the gateway
   fileName?: string;
+  workspaceId?: string;
+  path?: string;
+  size?: number;
+  url?: string;
 }
 
 export interface UseChatSyncResult {
@@ -222,60 +227,105 @@ function buildStreamingMessage(
 }
 
 /**
- * Inject persisted workspace image URLs into user messages that had
- * attachments. The gateway does not store image data in chat.history,
- * so we re-attach them from localStorage refs keyed by message index.
+ * Rebuild attachment blocks from the attachment manifest stored in the
+ * user message text. This keeps attachments reload-safe without relying
+ * on localStorage or special-case image workspaces.
  */
-async function injectPersistedImages(
+async function injectPersistedAttachments(
   messages: RawChatMessage[],
-  sessionKey: string,
   gw: GatewayClient,
 ): Promise<RawChatMessage[]> {
-  const refMap = loadChatImageRefMap(sessionKey);
-  const indices = Object.keys(refMap);
-  if (indices.length === 0) return messages;
-
   let changed = false;
   const result: RawChatMessage[] = [];
 
-  for (let i = 0; i < messages.length; i++) {
-    const refs = refMap[i];
-    if (!refs || refs.length === 0 || messages[i].role !== "user") {
-      result.push(messages[i]);
+  for (const msg of messages) {
+    if (msg.role !== "user") {
+      result.push(msg);
       continue;
     }
 
-    // Build signed URLs for each media ref (images and audio)
+    const rawText =
+      typeof msg.content === "string"
+        ? msg.content
+        : msg.content
+            .filter((block) => block.type === "text" && typeof block.text === "string")
+            .map((block) => block.text ?? "")
+            .join("\n");
+    const { text, attachments } = extractAttachmentManifest(rawText);
+    if (attachments.length === 0) {
+      result.push(msg);
+      continue;
+    }
+
     const mediaBlocks: ChatContentBlock[] = [];
-    for (const ref of refs) {
+    for (const ref of attachments) {
       try {
-        const url = await buildSignedImageUrl(gw, ref);
-        const isAudio = ref.mimeType?.startsWith("audio/") ||
-          /\.(webm|ogg|mp3|wav|mp4)$/.test(ref.path);
-        mediaBlocks.push({
-          type: isAudio ? "audio" : "image",
-          source: { type: "url", url },
-        } as ChatContentBlock);
+        const url = await buildSignedWorkspaceFileUrl(gw, ref, {
+          download: !ref.mimeType.startsWith("image/") && !ref.mimeType.startsWith("audio/"),
+          fileName: ref.fileName,
+        });
+        mediaBlocks.push(buildAttachmentContentBlock(ref, url));
       } catch {
         // Skip unreachable media
       }
     }
-    if (mediaBlocks.length === 0) {
-      result.push(messages[i]);
-      continue;
-    }
 
-    // Append media blocks to the user message content
-    const msg = messages[i];
-    const existingContent: ChatContentBlock[] =
-      typeof msg.content === "string"
-        ? [{ type: "text", text: msg.content }]
-        : [...msg.content];
-    result.push({ ...msg, content: [...existingContent, ...mediaBlocks] });
+    const nextContent: ChatContentBlock[] = [];
+    if (text.trim().length > 0) {
+      nextContent.push({ type: "text", text });
+    }
+    nextContent.push(...mediaBlocks);
+
+    result.push({
+      ...msg,
+      content: nextContent.length > 0 ? nextContent : text,
+    });
     changed = true;
   }
 
   return changed ? result : messages;
+}
+
+function buildAttachmentContentBlock(
+  ref: ChatAttachmentRef,
+  url: string,
+): ChatContentBlock {
+  if (ref.mimeType.startsWith("image/")) {
+    return {
+      type: "image",
+      source: { type: "url", url },
+      url,
+      fileName: ref.fileName,
+      mimeType: ref.mimeType,
+      size: ref.size,
+      workspaceId: ref.workspaceId,
+      path: ref.path,
+    } as ChatContentBlock;
+  }
+
+  if (ref.mimeType.startsWith("audio/")) {
+    return {
+      type: "audio",
+      source: { type: "url", url },
+      url,
+      fileName: ref.fileName,
+      mimeType: ref.mimeType,
+      size: ref.size,
+      workspaceId: ref.workspaceId,
+      path: ref.path,
+    } as ChatContentBlock;
+  }
+
+  return {
+    type: "file",
+    source: { type: "url", url },
+    url,
+    fileName: ref.fileName,
+    mimeType: ref.mimeType,
+    size: ref.size,
+    workspaceId: ref.workspaceId,
+    path: ref.path,
+  } as ChatContentBlock;
 }
 
 // ---------------------------------------------------------------------------
@@ -349,8 +399,8 @@ export function useChatSync(
       let msgs = await fetchHistory(gateway, key);
       if (!isMountedRef.current) return;
 
-      // Re-attach persisted images from workspace (localStorage refs)
-      msgs = await injectPersistedImages(msgs, key, gateway);
+      // Rebuild attachment blocks from the persisted attachment manifest.
+      msgs = await injectPersistedAttachments(msgs, gateway);
       if (!isMountedRef.current) return;
 
       // If a new run started while we were fetching, the server data is
@@ -763,24 +813,67 @@ export function useChatSync(
       if (shownText.trim()) blocks.push({ type: "text", text: shownText });
       for (const att of attachments) {
         if (att.mimeType.startsWith("image/")) {
-          blocks.push({
-            type: "image",
-            source: {
-              type: "base64",
-              media_type: att.mimeType,
-              data: att.content,
-            },
-          } as ChatContentBlock);
+          if (att.url) {
+            blocks.push({
+              type: "image",
+              source: { type: "url", url: att.url },
+              url: att.url,
+              fileName: att.fileName,
+              mimeType: att.mimeType,
+              size: att.size,
+              workspaceId: att.workspaceId,
+              path: att.path,
+            } as ChatContentBlock);
+          } else if (att.content) {
+            blocks.push({
+              type: "image",
+              source: {
+                type: "base64",
+                media_type: att.mimeType,
+                data: att.content,
+              },
+            } as ChatContentBlock);
+          }
         } else if (att.mimeType.startsWith("audio/")) {
-          // Audio attachment -- create a blob URL for immediate playback
-          const binary = atob(att.content);
-          const bytes = new Uint8Array(binary.length);
-          for (let j = 0; j < binary.length; j++) bytes[j] = binary.charCodeAt(j);
-          const blob = new Blob([bytes], { type: att.mimeType });
-          const blobUrl = URL.createObjectURL(blob);
+          if (att.url) {
+            blocks.push({
+              type: "audio",
+              source: { type: "url", url: att.url },
+              url: att.url,
+              fileName: att.fileName,
+              mimeType: att.mimeType,
+              size: att.size,
+              workspaceId: att.workspaceId,
+              path: att.path,
+            } as ChatContentBlock);
+          } else if (att.content) {
+            // Audio attachment -- create a blob URL for immediate playback
+            const binary = atob(att.content);
+            const bytes = new Uint8Array(binary.length);
+            for (let j = 0; j < binary.length; j++) bytes[j] = binary.charCodeAt(j);
+            const blob = new Blob([bytes], { type: att.mimeType });
+            const blobUrl = URL.createObjectURL(blob);
+            blocks.push({
+              type: "audio",
+              source: { type: "url", url: blobUrl },
+              url: blobUrl,
+              fileName: att.fileName,
+              mimeType: att.mimeType,
+              size: att.size,
+              workspaceId: att.workspaceId,
+              path: att.path,
+            } as ChatContentBlock);
+          }
+        } else if (att.url) {
           blocks.push({
-            type: "audio",
-            source: { type: "url", url: blobUrl },
+            type: "file",
+            source: { type: "url", url: att.url },
+            url: att.url,
+            fileName: att.fileName,
+            mimeType: att.mimeType,
+            size: att.size,
+            workspaceId: att.workspaceId,
+            path: att.path,
           } as ChatContentBlock);
         }
       }
@@ -803,12 +896,20 @@ export function useChatSync(
     setIsRunning(true);
 
     try {
+      const gatewayAttachments = attachments
+        ?.filter((att) => att.content && (att.mimeType.startsWith("image/") || att.mimeType.startsWith("audio/")))
+        .map((att) => ({
+          mimeType: att.mimeType,
+          content: att.content!,
+          fileName: att.fileName,
+        }));
+
       const res = await gateway.request("agent", {
         message: text,
         agentId: options?.agentId || undefined,
         sessionKey: key,
         ...(extraSystemPrompt ? { extraSystemPrompt } : {}),
-        ...(attachments?.length ? { attachments } : {}),
+        ...(gatewayAttachments?.length ? { attachments: gatewayAttachments } : {}),
         idempotencyKey: crypto.randomUUID(),
       });
 

@@ -11,16 +11,18 @@ import { useChatSync } from "@/hooks/useChatSync";
 import type { ToolEventInfo, RpcAttachment, RunCompleteInfo } from "@/hooks/useChatSync";
 import { convertToThreadMessages } from "@/lib/message-converter";
 import type { RawChatMessage } from "@/lib/message-converter";
-import { ImageAttachmentAdapter } from "@/lib/image-attachment-adapter";
 import {
-  ensureChatImagesWorkspace,
-  uploadChatImage,
-  saveChatImageRefs,
-} from "@/lib/chat-image-store";
+  appendAttachmentManifest,
+  blobToBase64,
+  buildSignedWorkspaceFileUrl,
+  type ChatAttachmentRef,
+  uploadChatAttachment,
+} from "@/lib/chat-attachment-store";
+import { ChatAttachmentAdapter } from "@/lib/chat-attachment-adapter";
 import { useChatModelSendRef } from "@/contexts/ChatModelContext";
 import { AudioRecordingProvider } from "@/contexts/AudioRecordingContext";
 
-const imageAdapter = new ImageAttachmentAdapter();
+const attachmentAdapter = new ChatAttachmentAdapter();
 
 // ---------------------------------------------------------------------------
 // Transform callback types (re-exported for consumers)
@@ -136,7 +138,7 @@ export function AgentRuntimeProvider({
     isRunning,
     convertMessage: (msg) => msg,
     adapters: {
-      attachments: imageAdapter,
+      attachments: attachmentAdapter,
     },
     onCancel: cancelRun,
     onNew: async (message) => {
@@ -151,46 +153,53 @@ export function AgentRuntimeProvider({
       );
       const rawText = textParts.map((p) => p.text).join("\n");
 
-      // Extract image attachments from completed attachments
+      // Upload attachments to the agent workspace before sending so the
+      // message can persist stable refs in chat history and survive reloads.
       const attachments: RpcAttachment[] = [];
+      const attachmentRefs: ChatAttachmentRef[] = [];
       if (message.attachments) {
         for (const att of message.attachments) {
-          if (!att.content) continue;
-          for (const part of att.content) {
-            if (part.type === "image" && "image" in part) {
-              const dataUrl = (part as { type: "image"; image: string }).image;
-              // Strip data URL prefix to get raw base64
-              const commaIdx = dataUrl.indexOf(",");
-              const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
-              // Extract MIME from data URL header
-              const mimeMatch = dataUrl.match(/^data:([^;]+);/);
-              const mimeType = mimeMatch?.[1] ?? att.contentType ?? "image/jpeg";
-              attachments.push({
-                mimeType,
-                content: base64,
-                fileName: att.name,
-              });
-            }
-          }
-        }
-      }
+          const file = att.file;
+          if (!file) continue;
 
-      // Persist images to workspace so they survive page reloads.
-      // The new user message will be at position messages.length in the array.
-      if (attachments.length > 0) {
-        const msgIndex = messages.length;
-        try {
-          const wsId = await ensureChatImagesWorkspace(gateway);
-          const refs = await Promise.all(
-            attachments
-              .filter((a) => a.mimeType.startsWith("image/"))
-              .map((a, i) =>
-                uploadChatImage(gateway, wsId, effectiveKey, a.content, a.mimeType, i),
-              ),
-          );
-          saveChatImageRefs(effectiveKey, msgIndex, refs);
-        } catch (err) {
-          console.warn("Failed to persist chat images:", err);
+          const fileName = att.name || file.name || `attachment-${Date.now()}`;
+          const mimeType = file.type || att.contentType || "application/octet-stream";
+          const fileBase64 = await blobToBase64(file);
+          const ref = await uploadChatAttachment(gateway, agentName, {
+            fileName,
+            mimeType,
+            contentBase64: fileBase64,
+          });
+          const url = await buildSignedWorkspaceFileUrl(gateway, ref, {
+            download: !mimeType.startsWith("image/") && !mimeType.startsWith("audio/"),
+            fileName: ref.fileName,
+          });
+
+          attachmentRefs.push(ref);
+
+          const rpcAttachment: RpcAttachment = {
+            mimeType,
+            fileName: ref.fileName,
+            workspaceId: ref.workspaceId,
+            path: ref.path,
+            size: ref.size,
+            url,
+          };
+
+          if (mimeType.startsWith("image/")) {
+            const imagePart = att.content?.find(
+              (part): part is { type: "image"; image: string } =>
+                part.type === "image" && typeof (part as { image?: string }).image === "string",
+            );
+            if (imagePart?.image) {
+              const commaIdx = imagePart.image.indexOf(",");
+              rpcAttachment.content = commaIdx >= 0 ? imagePart.image.slice(commaIdx + 1) : imagePart.image;
+            }
+          } else if (mimeType.startsWith("audio/")) {
+            rpcAttachment.content = fileBase64;
+          }
+
+          attachments.push(rpcAttachment);
         }
       }
 
@@ -202,44 +211,56 @@ export function AgentRuntimeProvider({
         });
         const text =
           typeof transformed === "string" ? transformed : transformed.text;
+        const messageText = appendAttachmentManifest(text, attachmentRefs);
         const displayText =
-          typeof transformed === "string" ? undefined : transformed.displayText;
+          typeof transformed === "string" ? rawText : transformed.displayText ?? rawText;
         const extraSystemPrompt =
           typeof transformed === "string"
             ? undefined
             : transformed.extraSystemPrompt?.trim() || undefined;
-        await sendMessage(text, extraSystemPrompt, attachments.length > 0 ? attachments : undefined, displayText);
+        await sendMessage(
+          messageText,
+          extraSystemPrompt,
+          attachments.length > 0 ? attachments : undefined,
+          displayText,
+        );
       } else {
-        await sendMessage(rawText, undefined, attachments.length > 0 ? attachments : undefined);
+        await sendMessage(
+          appendAttachmentManifest(rawText, attachmentRefs),
+          undefined,
+          attachments.length > 0 ? attachments : undefined,
+          rawText,
+        );
       }
     },
   });
 
   // Audio recording: upload blob to workspace and send as a message
   const handleSendAudio = useCallback(async (blob: Blob) => {
-    const msgIndex = messages.length;
     const base64 = await blobToBase64(blob);
     const mimeType = blob.type || "audio/webm";
-
-    // Upload to workspace for persistence
-    try {
-      const wsId = await ensureChatImagesWorkspace(gateway);
-      const refs = await Promise.all([
-        uploadChatImage(gateway, wsId, effectiveKey, base64, mimeType, 0),
-      ]);
-      saveChatImageRefs(effectiveKey, msgIndex, refs);
-    } catch (err) {
-      console.warn("Failed to persist chat audio:", err);
-    }
+    const fileName = `recording-${new Date().toISOString().replace(/[:.]/g, "-")}.webm`;
+    const ref = await uploadChatAttachment(gateway, agentName, {
+      fileName,
+      mimeType,
+      contentBase64: base64,
+    });
+    const url = await buildSignedWorkspaceFileUrl(gateway, ref, {
+      fileName: ref.fileName,
+    });
 
     // Send as an attachment
     const attachment: RpcAttachment = {
       mimeType,
       content: base64,
-      fileName: `recording-${Date.now()}.webm`,
+      fileName: ref.fileName,
+      workspaceId: ref.workspaceId,
+      path: ref.path,
+      size: ref.size,
+      url,
     };
-    await sendMessage("[Audio message]", undefined, [attachment]);
-  }, [messages.length, gateway, effectiveKey, sendMessage]);
+    await sendMessage(appendAttachmentManifest("", [ref]), undefined, [attachment], "");
+  }, [agentName, gateway, sendMessage]);
 
   return (
     <AudioRecordingProvider onSendAudio={handleSendAudio}>
@@ -248,18 +269,4 @@ export function AgentRuntimeProvider({
       </AssistantRuntimeProvider>
     </AudioRecordingProvider>
   );
-}
-
-/** Convert a Blob to a raw base64 string (no data URL prefix). */
-function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = reader.result as string;
-      const commaIdx = dataUrl.indexOf(",");
-      resolve(commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl);
-    };
-    reader.onerror = reject;
-    reader.readAsDataURL(blob);
-  });
 }

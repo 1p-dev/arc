@@ -48,6 +48,15 @@ export type RawChatMessage = {
 
 type TextPart = { readonly type: "text"; readonly text: string };
 type ImagePart = { readonly type: "image"; readonly image: string };
+type FilePart = {
+  readonly type: "file";
+  readonly data: string;
+  readonly filename?: string;
+  readonly mimeType: string;
+  readonly workspaceId?: string;
+  readonly path?: string;
+};
+type AudioPart = { readonly type: "audio"; readonly url: string };
 type ReasoningPart = { readonly type: "reasoning"; readonly text: string };
 type ToolCallPart = {
   readonly type: "tool-call";
@@ -57,7 +66,7 @@ type ToolCallPart = {
   readonly result?: unknown;
   readonly isError?: boolean;
 };
-type ContentPart = TextPart | ImagePart | ReasoningPart | ToolCallPart;
+type ContentPart = TextPart | ImagePart | FilePart | AudioPart | ReasoningPart | ToolCallPart;
 
 type MessageStatus =
   | { readonly type: "complete"; readonly reason: "stop" | "unknown" }
@@ -97,7 +106,7 @@ function extractPlainText(content: string | ChatContentBlock[]): string {
 }
 
 
-/** Convert user message content blocks, preserving text, image, and audio parts. */
+/** Convert user message content blocks, preserving text, image, audio, and file parts. */
 function convertUserContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
   const parts: ContentPart[] = [];
   for (const block of blocks) {
@@ -118,7 +127,22 @@ function convertUserContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
     } else if (block.type === "audio") {
       const url = extractAudioUrl(block);
       if (url) {
-        parts.push({ type: "audio", url } as unknown as ContentPart);
+        parts.push({ type: "audio", url });
+      }
+    } else if (block.type === "file") {
+      const url = extractFileUrl(block);
+      const mimeType = typeof block.mimeType === "string" && block.mimeType.length > 0
+        ? block.mimeType
+        : "application/octet-stream";
+      if (url) {
+        parts.push({
+          type: "file",
+          data: url,
+          filename: typeof block.fileName === "string" ? block.fileName : undefined,
+          mimeType,
+          workspaceId: typeof block.workspaceId === "string" ? block.workspaceId : undefined,
+          path: typeof block.path === "string" ? block.path : undefined,
+        });
       }
     }
   }
@@ -135,6 +159,17 @@ function extractAudioUrl(block: ChatContentBlock): string | undefined {
     return source.url;
   }
   // Direct url property
+  if (typeof (block as Record<string, unknown>).url === "string") {
+    return (block as Record<string, unknown>).url as string;
+  }
+  return undefined;
+}
+
+function extractFileUrl(block: ChatContentBlock): string | undefined {
+  const source = block.source as { type?: string; url?: string } | undefined;
+  if (source?.type === "url" && typeof source.url === "string" && source.url.length > 0) {
+    return source.url;
+  }
   if (typeof (block as Record<string, unknown>).url === "string") {
     return (block as Record<string, unknown>).url as string;
   }

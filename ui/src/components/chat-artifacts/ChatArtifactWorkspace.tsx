@@ -40,6 +40,7 @@ const WORKSPACE_TRIGGER_TOOLS = new Set([
 export interface WorkspaceTarget {
   workspaceId: string;
   path?: string;
+  requestKey?: number;
 }
 
 interface ChatArtifactWorkspaceProps {
@@ -240,7 +241,13 @@ function ChatArtifactWorkspaceView({
   const { state, openTool, openLauncher, close } = useRightPanel();
   const [mobileTab, setMobileTab] = useState<"chat" | "canvas">("chat");
   const rightPanelRef = useRef<ImperativePanelHandle | null>(null);
+  const workspaceRequestKeyRef = useRef(0);
   const handleRunComplete = useAutoTitle();
+
+  const nextWorkspaceRequestKey = useCallback(() => {
+    workspaceRequestKeyRef.current += 1;
+    return workspaceRequestKeyRef.current;
+  }, []);
 
 
   const parseCacheRef = useRef(new Map<string, string>());
@@ -305,17 +312,17 @@ function ChatArtifactWorkspaceView({
       }
     }
 
-    setWorkspaceTarget({ workspaceId, path });
+    setWorkspaceTarget({ workspaceId, path, requestKey: nextWorkspaceRequestKey() });
     openTool("workspace");
     if (isMobile) setMobileTab("canvas");
-  }, [openTool, isMobile, setWorkspaceTarget]);
+  }, [openTool, isMobile, nextWorkspaceRequestKey, setWorkspaceTarget]);
 
   // Workspace link click: open the workspace panel and navigate to the path.
   const handleWorkspaceOpen = useCallback((target: WorkspaceOpenTarget) => {
-    setWorkspaceTarget(target);
+    setWorkspaceTarget({ ...target, requestKey: nextWorkspaceRequestKey() });
     openTool("workspace");
     if (isMobile) setMobileTab("canvas");
-  }, [openTool, isMobile, setWorkspaceTarget]);
+  }, [openTool, isMobile, nextWorkspaceRequestKey, setWorkspaceTarget]);
 
   const transformAssistantText = useMemo<TransformAssistantText>(() => {
     return ({ text, runId, done }) => {
@@ -480,7 +487,7 @@ function ChatArtifactWorkspaceView({
                   />
                 </TabsContent>
                 <TabsContent value="canvas" className="mt-0 flex-1 min-h-0">
-                  <RightPanel artifactPane={artifactPane} jobId={jobId} workspaces={workspaces} namedWorkspaceId={workspaceTarget?.workspaceId} workspacePath={workspaceTarget?.path} />
+                  <RightPanel artifactPane={artifactPane} jobId={jobId} workspaces={workspaces} namedWorkspaceId={workspaceTarget?.workspaceId} workspacePath={workspaceTarget?.path} workspaceRequestKey={workspaceTarget?.requestKey} />
                 </TabsContent>
               </Tabs>
             </div>
@@ -517,7 +524,7 @@ function ChatArtifactWorkspaceView({
                   collapsedSize={0}
                   className="overflow-hidden"
                 >
-                  <RightPanel artifactPane={artifactPane} jobId={jobId} workspaces={workspaces} namedWorkspaceId={workspaceTarget?.workspaceId} workspacePath={workspaceTarget?.path} />
+                  <RightPanel artifactPane={artifactPane} jobId={jobId} workspaces={workspaces} namedWorkspaceId={workspaceTarget?.workspaceId} workspacePath={workspaceTarget?.path} workspaceRequestKey={workspaceTarget?.requestKey} />
                 </ResizablePanel>
               </ResizablePanelGroup>
 

@@ -5,11 +5,14 @@ import * as path from "path";
 import { timingSafeEqual, createHmac } from "crypto";
 import { workspaceGet } from "./tools/workspace-manager.js";
 
-const { join, extname, resolve, sep } = path;
+const { join, extname, resolve, sep, basename } = path;
 
 const DIST = resolve(__dirname, "../../ui/dist");
 const PREFIX = "/__jobs__";
 const WORKSPACE_FILE_PATH = "/__jobs__/workspace-file";
+const SIGNED_URL_WINDOW_SECONDS = 7 * 24 * 60 * 60;
+const SIGNED_URL_MAX_FUTURE_SECONDS = SIGNED_URL_WINDOW_SECONDS * 2 + 300;
+const WORKSPACE_CACHE_CONTROL = `private, max-age=${SIGNED_URL_WINDOW_SECONDS}, immutable`;
 
 const MIME: Record<string, string> = {
   ".html": "text/html",
@@ -88,9 +91,11 @@ function hmacHex(secret: string, message: string): string {
 /**
  * Accepts two forms of auth:
  *   1. Authorization: Bearer <rawToken>  (existing behaviour, kept for server-side callers)
- *   2. ?token=<hmac>  where hmac = HMAC-SHA256(rawToken, "<window>:<workspaceId>:<path>")
- *      window = floor(unix_seconds / 300)  -- 5-minute window
- *      The previous window is also accepted to handle boundary edge cases.
+ *   2. ?expires=<unix>&sig=<hmac> where
+ *      hmac = HMAC-SHA256(rawToken, "<expires>:<workspaceId>:<path>")
+ *      The URL remains stable within a multi-day bucket for browser caching.
+ *
+ * Legacy `?token=` URLs are still accepted during rollout.
  */
 function checkAuth(req: any, url: URL): boolean {
   const secret = getGatewayToken();
@@ -101,7 +106,25 @@ function checkAuth(req: any, url: URL): boolean {
   const bearer = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : undefined;
   if (bearer && timingSafeCompare(secret, bearer)) return true;
 
-  // 2. HMAC query-param token
+  // 2. Stable HMAC query params
+  const sig = url.searchParams.get("sig");
+  const expiresRaw = url.searchParams.get("expires");
+  if (sig && expiresRaw) {
+    const expires = Number.parseInt(expiresRaw, 10);
+    if (!Number.isNaN(expires)) {
+      const workspaceId = url.searchParams.get("workspaceId") ?? "";
+      const filePath = url.searchParams.get("path") ?? "";
+      const now = Math.floor(Date.now() / 1000);
+      const notExpired = expires >= now;
+      const futureBounded = expires <= now + SIGNED_URL_MAX_FUTURE_SECONDS;
+      if (notExpired && futureBounded) {
+        const expected = hmacHex(secret, `${expires}:${workspaceId}:${filePath}`);
+        if (timingSafeCompare(expected, sig)) return true;
+      }
+    }
+  }
+
+  // 3. Legacy HMAC query-param token
   const token = url.searchParams.get("token");
   if (!token) return false;
 
@@ -119,6 +142,16 @@ function checkAuth(req: any, url: URL): boolean {
   return false;
 }
 
+function buildWorkspaceEtag(fileSize: number, modifiedMs: number): string {
+  return `"${fileSize.toString(16)}-${Math.trunc(modifiedMs).toString(16)}"`;
+}
+
+function buildContentDisposition(fileName: string, kind: "inline" | "attachment"): string {
+  const asciiName = fileName.replace(/["\\\r\n]/g, "_");
+  const encodedName = encodeURIComponent(fileName);
+  return `${kind}; filename="${asciiName}"; filename*=UTF-8''${encodedName}`;
+}
+
 function workspaceFileMime(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
   return WORKSPACE_MIME[ext] ?? "application/octet-stream";
@@ -128,7 +161,7 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, OPTIONS",
   "Access-Control-Allow-Headers": "Authorization, Range",
-  "Access-Control-Expose-Headers": "Content-Range, Accept-Ranges, Content-Length",
+  "Access-Control-Expose-Headers": "Content-Range, Accept-Ranges, Content-Length, ETag, Last-Modified",
   // Signed-URL requests use query-param auth -- no preflight needed.
   // Bearer header requests still trigger preflight; headers above cover both.
 };
@@ -180,8 +213,9 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
     return;
   }
 
+  let fileStat: Awaited<ReturnType<typeof stat>>;
   try {
-    const fileStat = await stat(abs);
+    fileStat = await stat(abs);
     if (!fileStat.isFile()) {
       res.writeHead(400, { ...CORS_HEADERS, "Content-Type": "text/plain" });
       res.end("Not a file");
@@ -194,8 +228,44 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
   }
 
   const mime = workspaceFileMime(abs);
-  const fileSize = (await stat(abs)).size;
+  const fileSize = fileStat.size;
+  const etag = buildWorkspaceEtag(fileSize, fileStat.mtimeMs);
+  const lastModified = fileStat.mtime.toUTCString();
   const rangeHeader = req.headers?.["range"] as string | undefined;
+  const forceDownload = url.searchParams.get("download") === "1";
+  const requestedFileName = url.searchParams.get("filename");
+  const downloadName = (requestedFileName && basename(requestedFileName)) || basename(abs);
+  const commonHeaders = {
+    ...CORS_HEADERS,
+    "Content-Type": mime,
+    "Accept-Ranges": "bytes",
+    "Cache-Control": WORKSPACE_CACHE_CONTROL,
+    "ETag": etag,
+    "Last-Modified": lastModified,
+    "Vary": "Authorization",
+    ...(forceDownload
+      ? { "Content-Disposition": buildContentDisposition(downloadName, "attachment") }
+      : {}),
+  };
+
+  if (!rangeHeader) {
+    const ifNoneMatch = req.headers?.["if-none-match"] as string | undefined;
+    if (ifNoneMatch && timingSafeCompare(ifNoneMatch.trim(), etag)) {
+      res.writeHead(304, commonHeaders);
+      res.end();
+      return;
+    }
+
+    const ifModifiedSince = req.headers?.["if-modified-since"] as string | undefined;
+    if (ifModifiedSince) {
+      const since = new Date(ifModifiedSince);
+      if (!Number.isNaN(since.getTime()) && fileStat.mtimeMs <= since.getTime()) {
+        res.writeHead(304, commonHeaders);
+        res.end();
+        return;
+      }
+    }
+  }
 
   if (rangeHeader) {
     // Parse "bytes=start-end"
@@ -214,21 +284,15 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
     }
     const chunkSize = end - start + 1;
     res.writeHead(206, {
-      ...CORS_HEADERS,
-      "Content-Type": mime,
+      ...commonHeaders,
       "Content-Length": chunkSize,
       "Content-Range": `bytes ${start}-${end}/${fileSize}`,
-      "Accept-Ranges": "bytes",
-      "Cache-Control": "no-store",
     });
     createReadStream(abs, { start, end }).pipe(res);
   } else {
     res.writeHead(200, {
-      ...CORS_HEADERS,
-      "Content-Type": mime,
+      ...commonHeaders,
       "Content-Length": fileSize,
-      "Accept-Ranges": "bytes",
-      "Cache-Control": "no-store",
     });
     createReadStream(abs).pipe(res);
   }
