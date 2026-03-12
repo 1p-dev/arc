@@ -1,0 +1,289 @@
+/**
+ * Per-agent prompt configuration system.
+ *
+ * Controls what gets injected into each agent's LLM prompt:
+ * - Base system prompt mode (full / minimal / none / custom)
+ * - Bootstrap file toggles (AGENTS.md, SOUL.md, etc.)
+ * - Custom file injection (e.g. engram/memory.md)
+ * - Plugin context toggles (job context, updates, skill preloading)
+ * - Custom prepend/append text
+ *
+ * Config is stored as prompt-config.json in each agent's workspace root.
+ * All logic is plugin-side -- no OpenClaw core modifications.
+ */
+
+import * as fs from "fs/promises";
+import * as path from "path";
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+export interface PromptConfig {
+  version: 1;
+  basePrompt: {
+    /** "full" = standard OpenClaw system prompt, "minimal" = bare minimum,
+     *  "none" = no system prompt (passthrough), "custom" = user-provided text */
+    mode: "full" | "minimal" | "none" | "custom";
+    customText?: string;
+  };
+  bootstrap: {
+    /** Toggle standard bootstrap files on/off. Key = filename, value = enabled.
+     *  Files not listed default to true (enabled). */
+    standard: Record<string, boolean>;
+    /** Additional files to inject from the workspace. */
+    custom: Array<{ path: string; enabled: boolean }>;
+  };
+  plugin: {
+    /** Inject job/task context for orchestration agents. */
+    jobContext: boolean;
+    /** Inject pending update directives on first turn. */
+    updates: boolean;
+    /** Inject skill preload directives on first turn. */
+    skillPreload: boolean;
+    /** Optional text prepended to the system prompt. */
+    prependText?: string;
+    /** Optional text appended to the system prompt. */
+    appendText?: string;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------
+
+/**
+ * Bootstrap files that OpenClaw auto-injects from the workspace root.
+ *
+ * Split into two categories:
+ * - ALWAYS_LOADED: OpenClaw loads these unconditionally (if they exist). Not user-toggleable.
+ * - USER_TOGGLEABLE: Files the user can enable/disable via the prompt config UI.
+ *
+ * MEMORY.md / memory.md are OpenClaw's native memory slots (loaded only if present on disk).
+ * ENGRAM.md is NOT a standard OpenClaw file -- if needed, add it as a custom file.
+ */
+const ALWAYS_LOADED_FILES = [
+  "BOOTSTRAP.md",
+  "HEARTBEAT.md",
+] as const;
+
+const USER_TOGGLEABLE_FILES = [
+  "AGENTS.md",
+  "SOUL.md",
+  "TOOLS.md",
+  "IDENTITY.md",
+  "USER.md",
+  "MEMORY.md",
+  "memory.md",
+] as const;
+
+/** All standard bootstrap file names (for hook filtering). */
+export const STANDARD_BOOTSTRAP_FILES = [
+  ...ALWAYS_LOADED_FILES,
+  ...USER_TOGGLEABLE_FILES,
+] as const;
+
+/** Files shown in the UI toggle list (excludes always-loaded files). */
+export const TOGGLEABLE_BOOTSTRAP_FILES = USER_TOGGLEABLE_FILES;
+
+const CONFIG_FILENAME = "prompt-config.json";
+
+// ---------------------------------------------------------------------------
+// Role defaults
+// ---------------------------------------------------------------------------
+
+function defaultFullConfig(): PromptConfig {
+  return {
+    version: 1,
+    basePrompt: { mode: "full" },
+    bootstrap: {
+      // Only toggleable files appear in config. Always-loaded files are excluded (always on).
+      standard: Object.fromEntries(USER_TOGGLEABLE_FILES.map((f) => [f, true])),
+      custom: [{ path: "engram/memory.md", enabled: true }],
+    },
+    plugin: {
+      jobContext: true,
+      updates: true,
+      skillPreload: true,
+    },
+  };
+}
+
+function defaultPassthroughConfig(): PromptConfig {
+  return {
+    version: 1,
+    basePrompt: { mode: "none" },
+    bootstrap: {
+      standard: Object.fromEntries(USER_TOGGLEABLE_FILES.map((f) => [f, false])),
+      custom: [],
+    },
+    plugin: {
+      jobContext: false,
+      updates: false,
+      skillPreload: false,
+    },
+  };
+}
+
+export type AgentRoleHint = "main" | "coordinator" | "worker" | "passthrough";
+
+/** Get the default PromptConfig for a given role. */
+export function getDefaultConfig(role: AgentRoleHint): PromptConfig {
+  if (role === "passthrough") return defaultPassthroughConfig();
+  // main, coordinator, and worker all start with full config
+  return defaultFullConfig();
+}
+
+/** Map of all role defaults (for the UI "reset to defaults" feature). */
+export const DEFAULT_CONFIGS: Record<AgentRoleHint, PromptConfig> = {
+  main: getDefaultConfig("main"),
+  coordinator: getDefaultConfig("coordinator"),
+  worker: getDefaultConfig("worker"),
+  passthrough: getDefaultConfig("passthrough"),
+};
+
+// ---------------------------------------------------------------------------
+// Smart defaults (checks which files actually exist on disk)
+// ---------------------------------------------------------------------------
+
+/**
+ * Build a prompt config seeded from role defaults, but only enable files
+ * that actually exist in the workspace. Files that don't exist are set to false
+ * so the UI doesn't show phantom toggles.
+ */
+export async function buildSmartDefault(
+  workspaceDir: string,
+  role: AgentRoleHint,
+): Promise<PromptConfig> {
+  const base = getDefaultConfig(role);
+  // Check which toggleable files exist
+  for (const filename of USER_TOGGLEABLE_FILES) {
+    try {
+      await fs.access(path.join(workspaceDir, filename));
+      // File exists -- use the role default (true for full, false for passthrough)
+    } catch {
+      // File missing -- disable it so it doesn't show as a phantom toggle
+      base.bootstrap.standard[filename] = false;
+    }
+  }
+  // Check custom files too
+  for (const custom of base.bootstrap.custom) {
+    try {
+      await fs.access(path.join(workspaceDir, custom.path));
+    } catch {
+      custom.enabled = false;
+    }
+  }
+  return base;
+}
+
+// ---------------------------------------------------------------------------
+// Read / Write
+// ---------------------------------------------------------------------------
+
+/** Read prompt-config.json from a workspace directory. Returns null if missing or invalid. */
+export async function readPromptConfig(workspaceDir: string): Promise<PromptConfig | null> {
+  try {
+    const raw = await fs.readFile(path.join(workspaceDir, CONFIG_FILENAME), "utf-8");
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.version === 1) return parsed as PromptConfig;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** Write prompt-config.json to a workspace directory. Invalidates cache for that workspace. */
+export async function writePromptConfig(workspaceDir: string, config: PromptConfig): Promise<void> {
+  await fs.writeFile(
+    path.join(workspaceDir, CONFIG_FILENAME),
+    JSON.stringify(config, null, 2) + "\n",
+    "utf-8",
+  );
+  // Invalidate cache
+  configCache.delete(workspaceDir);
+}
+
+/** Write prompt-config.json only if it doesn't already exist. Returns true if written. */
+export async function writePromptConfigIfMissing(workspaceDir: string, config: PromptConfig): Promise<boolean> {
+  const filePath = path.join(workspaceDir, CONFIG_FILENAME);
+  try {
+    await fs.writeFile(filePath, JSON.stringify(config, null, 2) + "\n", { encoding: "utf-8", flag: "wx" });
+    return true;
+  } catch (err: any) {
+    if (err.code === "EEXIST") return false;
+    throw err;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Cache (5s TTL)
+// ---------------------------------------------------------------------------
+
+const CACHE_TTL_MS = 5_000;
+
+interface CacheEntry {
+  config: PromptConfig;
+  expiry: number;
+}
+
+const configCache = new Map<string, CacheEntry>();
+
+/** Read config with caching. Falls back to role default if no file exists. */
+export async function getPromptConfigCached(
+  workspaceDir: string,
+  roleHint?: AgentRoleHint,
+): Promise<PromptConfig> {
+  const now = Date.now();
+  const cached = configCache.get(workspaceDir);
+  if (cached && cached.expiry > now) {
+    return cached.config;
+  }
+
+  const config = await readPromptConfig(workspaceDir);
+  const resolved = config ?? getDefaultConfig(roleHint ?? "worker");
+
+  configCache.set(workspaceDir, { config: resolved, expiry: now + CACHE_TTL_MS });
+  return resolved;
+}
+
+/** Invalidate a specific cache entry (called on write). */
+export function invalidatePromptConfigCache(workspaceDir: string): void {
+  configCache.delete(workspaceDir);
+}
+
+/** Invalidate the entire cache (e.g. on gateway restart). */
+export function clearPromptConfigCache(): void {
+  configCache.clear();
+}
+
+// ---------------------------------------------------------------------------
+// Helpers for hook integration
+// ---------------------------------------------------------------------------
+
+/** Check if a standard bootstrap file is enabled in the config. */
+export function isBootstrapFileEnabled(config: PromptConfig, filename: string): boolean {
+  // Always-loaded files cannot be disabled
+  if ((ALWAYS_LOADED_FILES as readonly string[]).includes(filename)) return true;
+  // If the file is listed in standard, use that value. Otherwise default to true.
+  const val = config.bootstrap.standard[filename];
+  return val !== false;
+}
+
+/** Get all enabled custom file paths from the config. */
+export function getEnabledCustomFiles(config: PromptConfig): string[] {
+  return config.bootstrap.custom
+    .filter((f) => f.enabled)
+    .map((f) => f.path);
+}
+
+/** Check if the base prompt should be suppressed (none mode). */
+export function shouldSuppressBasePrompt(config: PromptConfig): boolean {
+  return config.basePrompt.mode === "none";
+}
+
+/** Get custom system prompt text if mode is "custom". */
+export function getCustomBasePrompt(config: PromptConfig): string | undefined {
+  if (config.basePrompt.mode === "custom") return config.basePrompt.customText;
+  return undefined;
+}

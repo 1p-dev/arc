@@ -897,3 +897,167 @@ export async function createSecurityGroup(
   }
   return (res.payload as { group: SecurityGroup }).group;
 }
+
+// ---------------------------------------------------------------------------
+// Prompt config hooks
+// ---------------------------------------------------------------------------
+
+export type PromptConfig = {
+  version: 1;
+  basePrompt: {
+    mode: "full" | "minimal" | "none" | "custom";
+    customText?: string;
+  };
+  bootstrap: {
+    standard: Record<string, boolean>;
+    custom: Array<{ path: string; enabled: boolean }>;
+  };
+  plugin: {
+    jobContext: boolean;
+    updates: boolean;
+    skillPreload: boolean;
+    prependText?: string;
+    appendText?: string;
+  };
+};
+
+export type PromptPreviewSection = {
+  name: string;
+  chars: number;
+  enabled: boolean;
+};
+
+export function usePromptConfig(agentId: string | undefined): {
+  config: PromptConfig | null;
+  isDefault: boolean;
+  availableFiles: string[];
+  loading: boolean;
+  error: string | null;
+  refetch: () => void;
+} {
+  const gw = useContext(GatewayContext);
+  const [config, setConfig] = useState<PromptConfig | null>(null);
+  const [isDefault, setIsDefault] = useState(true);
+  const [availableFiles, setAvailableFiles] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const fetchRef = useRef(0);
+
+  const doFetch = useCallback(() => {
+    if (!agentId || gw.status !== "connected") {
+      setConfig(null);
+      setLoading(false);
+      return;
+    }
+    const id = ++fetchRef.current;
+    setLoading(true);
+    setError(null);
+    gw.request("prompt-config.get", { agentId }).then(
+      (res) => {
+        if (id !== fetchRef.current) return;
+        if (res.ok && res.payload) {
+          const p = res.payload as { config: PromptConfig; isDefault: boolean; availableFiles?: string[] };
+          setConfig(p.config);
+          setIsDefault(p.isDefault);
+          setAvailableFiles(p.availableFiles ?? []);
+        } else {
+          setError((res.error as any)?.message ?? "Failed to load prompt config");
+        }
+        setLoading(false);
+      },
+      (err) => {
+        if (id !== fetchRef.current) return;
+        setError(err?.message ?? "Request failed");
+        setLoading(false);
+      },
+    );
+  }, [gw, agentId]);
+
+  useEffect(() => {
+    doFetch();
+  }, [doFetch]);
+
+  return { config, isDefault, availableFiles, loading, error, refetch: doFetch };
+}
+
+export async function savePromptConfig(
+  gw: GatewayClient,
+  agentId: string,
+  config: PromptConfig,
+): Promise<void> {
+  const res = await gw.request("prompt-config.set", { agentId, config });
+  if (!res.ok) {
+    throw new Error((res.error as any)?.message ?? "prompt-config.set failed");
+  }
+}
+
+export function usePromptPreview(agentId: string | undefined): {
+  sections: PromptPreviewSection[];
+  config: PromptConfig | null;
+  loading: boolean;
+  error: string | null;
+  refetch: () => void;
+} {
+  const gw = useContext(GatewayContext);
+  const [sections, setSections] = useState<PromptPreviewSection[]>([]);
+  const [config, setConfig] = useState<PromptConfig | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const fetchRef = useRef(0);
+
+  const doFetch = useCallback(() => {
+    if (!agentId || gw.status !== "connected") {
+      setSections([]);
+      setLoading(false);
+      return;
+    }
+    const id = ++fetchRef.current;
+    setLoading(true);
+    setError(null);
+    gw.request("prompt-config.preview", { agentId }).then(
+      (res) => {
+        if (id !== fetchRef.current) return;
+        if (res.ok && res.payload) {
+          const p = res.payload as { sections: PromptPreviewSection[]; config: PromptConfig };
+          setSections(p.sections);
+          setConfig(p.config);
+        } else {
+          setError((res.error as any)?.message ?? "Failed to load preview");
+        }
+        setLoading(false);
+      },
+      (err) => {
+        if (id !== fetchRef.current) return;
+        setError(err?.message ?? "Request failed");
+        setLoading(false);
+      },
+    );
+  }, [gw, agentId]);
+
+  useEffect(() => {
+    doFetch();
+  }, [doFetch]);
+
+  return { sections, config, loading, error, refetch: doFetch };
+}
+
+export async function copyPromptConfig(
+  gw: GatewayClient,
+  fromAgentId: string,
+  toAgentId: string,
+): Promise<void> {
+  const res = await gw.request("prompt-config.copy", { fromAgentId, toAgentId });
+  if (!res.ok) {
+    throw new Error((res.error as any)?.message ?? "prompt-config.copy failed");
+  }
+}
+
+export async function getPromptConfigDefaults(
+  gw: GatewayClient,
+): Promise<Record<string, PromptConfig>> {
+  const res = await gw.request("prompt-config.defaults", {});
+  if (!res.ok || !res.payload) {
+    throw new Error((res.error as any)?.message ?? "prompt-config.defaults failed");
+  }
+  return (res.payload as { defaults: Record<string, PromptConfig> }).defaults;
+}

@@ -34,6 +34,24 @@ import { buildJobResumePrompt, buildJobSystemPrompt } from "./src/job-prompt.js"
 import { isCoordinatorAgent, isOrchestrationAgent } from "./src/tool-schemas.js";
 import { getPreloadSkills, loadPreloadSkillsFromConfig, setPreloadSkills, registerAgent } from "./src/agent-registry.js";
 import { getDb } from "./src/db.js";
+import {
+  type PromptConfig,
+  type AgentRoleHint,
+  STANDARD_BOOTSTRAP_FILES,
+  TOGGLEABLE_BOOTSTRAP_FILES,
+  getPromptConfigCached,
+  readPromptConfig,
+  writePromptConfig,
+  writePromptConfigIfMissing,
+  getDefaultConfig,
+  DEFAULT_CONFIGS,
+  buildSmartDefault,
+  getEnabledCustomFiles,
+  isBootstrapFileEnabled,
+  shouldSuppressBasePrompt,
+  getCustomBasePrompt,
+  clearPromptConfigCache,
+} from "./src/prompt-config.js";
 
 // Tool factories
 import { createJobCreateTool } from "./src/tools/job-create.js";
@@ -888,6 +906,144 @@ const teamOrchestration = {
     });
 
     // -----------------------------------------------------------------------
+    // Prompt config: bootstrap file filtering via agent:bootstrap hook
+    // -----------------------------------------------------------------------
+
+    api.registerHook(
+      "agent:bootstrap",
+      async (event: any) => {
+        const ctx = event.context;
+        if (!ctx?.workspaceDir || !ctx?.agentId) return;
+
+        const config = await getPromptConfigCached(ctx.workspaceDir);
+
+        // Filter bootstrap files: remove missing files and apply config toggles
+        ctx.bootstrapFiles = (ctx.bootstrapFiles ?? []).filter((f: any) => {
+          // Never include files that don't exist on disk
+          if (f.missing) return false;
+          const name = typeof f.name === "string" ? f.name : "";
+          if ((STANDARD_BOOTSTRAP_FILES as readonly string[]).includes(name)) {
+            return isBootstrapFileEnabled(config, name);
+          }
+          return true; // Non-standard files pass through
+        });
+
+        // Inject enabled custom files from workspace
+        for (const customPath of getEnabledCustomFiles(config)) {
+          try {
+            const absPath = nodePath.join(ctx.workspaceDir, customPath);
+            const content = await fs.readFile(absPath, "utf-8");
+            ctx.bootstrapFiles.push({
+              name: nodePath.basename(customPath),
+              path: absPath,
+              content,
+              missing: false,
+            });
+          } catch {
+            // Skip missing custom files silently
+          }
+        }
+      },
+      { name: "team-orchestration.prompt-config.bootstrap", description: "Filter and inject bootstrap files based on per-agent prompt config" },
+    );
+
+    // -----------------------------------------------------------------------
+    // System prompt capture via llm_input hook
+    // -----------------------------------------------------------------------
+
+    // In-memory cache of the last-seen LLM input per agent, keyed by agentId.
+    // Persisted to .prompt-capture.json in each agent's workspace so it survives restarts.
+    const CAPTURE_FILENAME = ".prompt-capture.json";
+
+    interface CapturedLlmInput {
+      systemPrompt: string;
+      userPrompt: string;
+      historyCount: number;
+      provider: string;
+      model: string;
+      imagesCount: number;
+      capturedAt: number;
+    }
+
+    const llmInputCache = new Map<string, CapturedLlmInput>();
+
+    /** Read persisted capture from disk into the in-memory cache. */
+    async function loadCaptureFromDisk(agentId: string): Promise<CapturedLlmInput | null> {
+      try {
+        const workspaceDir = await resolveAgentWorkspaceDir(agentId);
+        const raw = await fs.readFile(nodePath.join(workspaceDir, CAPTURE_FILENAME), "utf-8");
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.systemPrompt === "string" && typeof parsed.capturedAt === "number") {
+          // Normalise legacy captures that only had systemPrompt
+          const full: CapturedLlmInput = {
+            systemPrompt: parsed.systemPrompt,
+            userPrompt: parsed.userPrompt ?? "",
+            historyCount: parsed.historyCount ?? 0,
+            provider: parsed.provider ?? "",
+            model: parsed.model ?? "",
+            imagesCount: parsed.imagesCount ?? 0,
+            capturedAt: parsed.capturedAt,
+          };
+          llmInputCache.set(agentId, full);
+          return full;
+        }
+      } catch { /* missing or invalid */ }
+      return null;
+    }
+
+    /** Persist capture to disk (fire-and-forget, errors logged). */
+    function saveCapturedToDisk(agentId: string, data: CapturedLlmInput) {
+      resolveAgentWorkspaceDir(agentId).then((workspaceDir) => {
+        fs.writeFile(
+          nodePath.join(workspaceDir, CAPTURE_FILENAME),
+          JSON.stringify(data) + "\n",
+          "utf-8",
+        ).catch((err: unknown) => {
+          api.logger.warn(`[prompt-capture] failed to persist for ${agentId}: ${err}`);
+        });
+      }).catch(() => {});
+    }
+
+    api.on(
+      "llm_input",
+      async (event: any, ctx: any) => {
+        const agentId = ctx?.agentId;
+        const systemPrompt = event?.systemPrompt;
+        if (!agentId || typeof systemPrompt !== "string") return;
+        const data: CapturedLlmInput = {
+          systemPrompt,
+          userPrompt: typeof event.prompt === "string" ? event.prompt : "",
+          historyCount: Array.isArray(event.historyMessages) ? event.historyMessages.length : 0,
+          provider: typeof event.provider === "string" ? event.provider : "",
+          model: typeof event.model === "string" ? event.model : "",
+          imagesCount: typeof event.imagesCount === "number" ? event.imagesCount : 0,
+          capturedAt: Date.now(),
+        };
+        llmInputCache.set(agentId, data);
+        saveCapturedToDisk(agentId, data);
+      },
+    );
+
+    api.registerGatewayMethod("prompt-config.system-prompt", async ({ params, respond }: any) => {
+      const agentId = params?.agentId;
+      if (!agentId) return respond(false, { error: "missing_agent_id" });
+      // Try in-memory first, then fall back to disk
+      let cached = llmInputCache.get(agentId);
+      if (!cached) cached = await loadCaptureFromDisk(agentId) ?? undefined;
+      if (!cached) return respond(true, { agentId, systemPrompt: null, capturedAt: null });
+      respond(true, {
+        agentId,
+        systemPrompt: cached.systemPrompt,
+        userPrompt: cached.userPrompt,
+        historyCount: cached.historyCount,
+        provider: cached.provider,
+        model: cached.model,
+        imagesCount: cached.imagesCount,
+        capturedAt: cached.capturedAt,
+      });
+    });
+
+    // -----------------------------------------------------------------------
     // Passthrough agent: model override and prompt stripping for provider tests
     // -----------------------------------------------------------------------
 
@@ -943,17 +1099,26 @@ const teamOrchestration = {
       const event = _event as { messages?: unknown[] };
       const isFirstTurn = !event.messages || event.messages.length === 0;
 
-      // Passthrough agent: strip system prompt entirely (pure LLM relay).
-      // The gateway trims the systemPrompt override, so a single space is
-      // discarded. Use a minimal non-empty string that survives trim().
-      if (agentId === PASSTHROUGH_AGENT_ID) {
+      // Resolve agent workspace for prompt config lookup
+      const agentEntry = (ctx.config?.agents?.list ?? []).find((a: any) => a.id === agentId || (a.default && agentId === "main"));
+      const workspaceDir = agentEntry?.workspace ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
+      const promptConfig = await getPromptConfigCached(workspaceDir);
+
+      // Config-driven prompt suppression (replaces hardcoded passthrough check).
+      if (shouldSuppressBasePrompt(promptConfig)) {
         return { systemPrompt: "." };
+      }
+
+      // Custom base prompt override
+      const customBase = getCustomBasePrompt(promptConfig);
+      if (customBase) {
+        return { systemPrompt: customBase };
       }
 
       // --- Updates injection: on first turn, deliver pending system/agent updates.
       // The main (default) agent gets both system + agent updates; others get agent updates only.
       let updatesDirective = "";
-      if (isFirstTurn && hasPendingUpdates()) {
+      if (promptConfig.plugin.updates && isFirstTurn && hasPendingUpdates()) {
         const isMainAgent = agentId === "main" || (ctx.config?.agents?.list ?? []).some((a: any) => a.id === agentId && a.default);
         const updateText = await consumeUpdatesForAgent(agentId, isMainAgent);
         if (updateText) {
@@ -963,9 +1128,9 @@ const teamOrchestration = {
 
       // --- Skill preloading: on first turn, inject a directive for the
       // agent to read its domain-specific skills before starting work.
-      // This applies to ALL agents with preloadSkills, not just orchestration agents.
+      // Gated by promptConfig.plugin.skillPreload.
       const skillsDir = nodePath.join(os.homedir(), ".openclaw", "skills");
-      const preloadSkillNames = isFirstTurn ? getPreloadSkills(agentId) : [];
+      const preloadSkillNames = (promptConfig.plugin.skillPreload && isFirstTurn) ? getPreloadSkills(agentId) : [];
       const preloadDirective = preloadSkillNames.length > 0
         ? [
             "## Preloaded Skills (MANDATORY)",
@@ -977,9 +1142,13 @@ const teamOrchestration = {
           ].join("\n")
         : "";
 
-      // Non-orchestration agents only get skill preloading + updates (no job context).
+      // Custom prepend/append text from prompt config
+      const customPrepend = promptConfig.plugin.prependText?.trim() || "";
+      const customAppend = promptConfig.plugin.appendText?.trim() || "";
+
+      // Non-orchestration agents only get skill preloading + updates + custom text (no job context).
       if (!isOrchestrationAgent(agentId)) {
-        const combined = [updatesDirective, preloadDirective].filter(Boolean).join("\n\n");
+        const combined = [customPrepend, updatesDirective, preloadDirective, customAppend].filter(Boolean).join("\n\n");
         return combined ? { appendSystemContext: combined } : undefined;
       }
 
@@ -1110,10 +1279,11 @@ const teamOrchestration = {
         return undefined;
       };
 
-      const jobContext = await buildJobContext();
+      // Job context is gated by promptConfig.plugin.jobContext
+      const jobContext = promptConfig.plugin.jobContext ? await buildJobContext() : undefined;
 
-      // Merge updates + skill preloading + job context for orchestration agents.
-      const parts = [updatesDirective, preloadDirective, jobContext?.appendSystemContext].filter(Boolean);
+      // Merge updates + skill preloading + job context + custom text for orchestration agents.
+      const parts = [customPrepend, updatesDirective, preloadDirective, jobContext?.appendSystemContext, customAppend].filter(Boolean);
       if (parts.length > 0) {
         return { appendSystemContext: parts.join("\n\n") };
       }
@@ -1751,6 +1921,194 @@ const teamOrchestration = {
       } catch (err) {
         respond(false, { error: "assignment_failed", message: err instanceof Error ? err.message : String(err) });
       }
+    });
+
+    // -----------------------------------------------------------------------
+    // Prompt config RPC methods
+    // -----------------------------------------------------------------------
+
+    /** Resolve an agent's workspace directory from config. */
+    const resolveAgentWorkspaceDir = async (agentId: string): Promise<string> => {
+      const configPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
+      try {
+        const config = JSON.parse(await fs.readFile(configPath, "utf-8"));
+        const agent = (config?.agents?.list ?? []).find((a: any) => a.id === agentId || (a.default && agentId === "main"));
+        if (agent?.workspace) return agent.workspace;
+      } catch { /* fall through */ }
+      return nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
+    };
+
+    api.registerGatewayMethod("prompt-config.get", async ({ params, respond }: any) => {
+      const agentId = params?.agentId;
+      if (!agentId) return respond(false, { error: "missing_agent_id" });
+      const workspaceDir = await resolveAgentWorkspaceDir(agentId);
+      const config = await readPromptConfig(workspaceDir);
+      const role = agentId === "passthrough" ? "passthrough" : agentId === "coordinator" ? "coordinator" : "worker";
+
+      // Check which toggleable bootstrap files actually exist on disk
+      const availableFiles: string[] = [];
+      for (const filename of TOGGLEABLE_BOOTSTRAP_FILES) {
+        try {
+          await fs.access(nodePath.join(workspaceDir, filename));
+          availableFiles.push(filename);
+        } catch { /* missing */ }
+      }
+
+      respond(true, {
+        config: config ?? getDefaultConfig(role as AgentRoleHint),
+        isDefault: !config,
+        availableFiles,
+      });
+    });
+
+    api.registerGatewayMethod("prompt-config.set", async ({ params, respond }: any) => {
+      const { agentId, config } = (params ?? {}) as { agentId?: string; config?: PromptConfig };
+      if (!agentId) return respond(false, { error: "missing_agent_id" });
+      if (!config || config.version !== 1) return respond(false, { error: "invalid_config" });
+      const workspaceDir = await resolveAgentWorkspaceDir(agentId);
+      try {
+        await writePromptConfig(workspaceDir, config);
+        respond(true, { agentId, saved: true });
+      } catch (err) {
+        respond(false, { error: "write_failed", message: err instanceof Error ? err.message : String(err) });
+      }
+    });
+
+    api.registerGatewayMethod("prompt-config.defaults", async ({ respond }: any) => {
+      respond(true, { defaults: DEFAULT_CONFIGS });
+    });
+
+    api.registerGatewayMethod("prompt-config.preview", async ({ params, respond }: any) => {
+      const agentId = params?.agentId;
+      if (!agentId) return respond(false, { error: "missing_agent_id" });
+      const workspaceDir = await resolveAgentWorkspaceDir(agentId);
+      const config = await readPromptConfig(workspaceDir) ?? getDefaultConfig("worker");
+
+      const sections: Array<{ name: string; chars: number; enabled: boolean }> = [];
+
+      // Base prompt
+      sections.push({
+        name: "Base System Prompt",
+        chars: config.basePrompt.mode === "custom" ? (config.basePrompt.customText?.length ?? 0) : config.basePrompt.mode === "none" ? 0 : -1,
+        enabled: config.basePrompt.mode !== "none",
+      });
+
+      // Toggleable bootstrap files (only show files that exist on disk)
+      for (const filename of TOGGLEABLE_BOOTSTRAP_FILES) {
+        const enabled = isBootstrapFileEnabled(config, filename);
+        let chars = 0;
+        let exists = false;
+        try {
+          const content = await fs.readFile(nodePath.join(workspaceDir, filename), "utf-8");
+          chars = content.length;
+          exists = true;
+        } catch { /* missing */ }
+        if (!exists) continue; // Don't show phantom files
+        sections.push({ name: filename, chars, enabled });
+      }
+
+      // Custom files
+      for (const custom of config.bootstrap.custom) {
+        let chars = 0;
+        if (custom.enabled) {
+          try {
+            const content = await fs.readFile(nodePath.join(workspaceDir, custom.path), "utf-8");
+            chars = content.length;
+          } catch {
+            chars = 0;
+          }
+        }
+        sections.push({ name: custom.path, chars, enabled: custom.enabled });
+      }
+
+      // Plugin context flags
+      sections.push({ name: "Job Context", chars: -1, enabled: config.plugin.jobContext });
+      sections.push({ name: "Updates", chars: -1, enabled: config.plugin.updates });
+      sections.push({ name: "Skill Preload", chars: -1, enabled: config.plugin.skillPreload });
+      if (config.plugin.prependText) sections.push({ name: "Prepend Text", chars: config.plugin.prependText.length, enabled: true });
+      if (config.plugin.appendText) sections.push({ name: "Append Text", chars: config.plugin.appendText.length, enabled: true });
+
+      respond(true, { agentId, sections, config });
+    });
+
+    api.registerGatewayMethod("prompt-config.copy", async ({ params, respond }: any) => {
+      const { fromAgentId, toAgentId } = (params ?? {}) as { fromAgentId?: string; toAgentId?: string };
+      if (!fromAgentId || !toAgentId) return respond(false, { error: "missing_agent_ids" });
+      const fromDir = await resolveAgentWorkspaceDir(fromAgentId);
+      const toDir = await resolveAgentWorkspaceDir(toAgentId);
+      const config = await readPromptConfig(fromDir);
+      if (!config) return respond(false, { error: "source_not_found", message: `No prompt config found for ${fromAgentId}` });
+      try {
+        await writePromptConfig(toDir, config);
+        respond(true, { fromAgentId, toAgentId, copied: true });
+      } catch (err) {
+        respond(false, { error: "write_failed", message: err instanceof Error ? err.message : String(err) });
+      }
+    });
+
+    api.registerGatewayMethod("prompt-config.inspect", async ({ params, respond }: any) => {
+      const agentId = params?.agentId;
+      if (!agentId) return respond(false, { error: "missing_agent_id" });
+      const workspaceDir = await resolveAgentWorkspaceDir(agentId);
+      const config = await readPromptConfig(workspaceDir) ?? getDefaultConfig("worker");
+
+      type InspectSection = { name: string; kind: string; chars: number; tokens: number; enabled: boolean; content: string | null };
+      const sections: InspectSection[] = [];
+
+      // Toggleable bootstrap files -- only show files that exist on disk
+      for (const filename of TOGGLEABLE_BOOTSTRAP_FILES) {
+        const enabled = config.bootstrap.standard[filename] !== false;
+        let content: string | null = null;
+        let chars = 0;
+        try {
+          const raw = await fs.readFile(nodePath.join(workspaceDir, filename), "utf-8");
+          content = raw;
+          chars = raw.length;
+        } catch {
+          continue; // Don't show phantom files that don't exist
+        }
+        sections.push({ name: filename, kind: "bootstrap", chars, tokens: Math.ceil(chars / 3.5), enabled, content });
+      }
+
+      // Custom files
+      for (const custom of config.bootstrap.custom) {
+        let content: string | null = null;
+        let chars = 0;
+        try {
+          const raw = await fs.readFile(nodePath.join(workspaceDir, custom.path), "utf-8");
+          content = raw;
+          chars = raw.length;
+        } catch { /* missing */ }
+        sections.push({ name: custom.path, kind: "custom", chars, tokens: Math.ceil(chars / 3.5), enabled: custom.enabled, content });
+      }
+
+      // Plugin context flags (dynamic, no file content)
+      sections.push({ name: "Job Context", kind: "plugin", chars: -1, tokens: -1, enabled: config.plugin.jobContext, content: null });
+      sections.push({ name: "Updates", kind: "plugin", chars: -1, tokens: -1, enabled: config.plugin.updates, content: null });
+      sections.push({ name: "Skill Preload", kind: "plugin", chars: -1, tokens: -1, enabled: config.plugin.skillPreload, content: null });
+      if (config.plugin.prependText) {
+        const c = config.plugin.prependText;
+        sections.push({ name: "Prepend Text", kind: "plugin-text", chars: c.length, tokens: Math.ceil(c.length / 3.5), enabled: true, content: c });
+      }
+      if (config.plugin.appendText) {
+        const c = config.plugin.appendText;
+        sections.push({ name: "Append Text", kind: "plugin-text", chars: c.length, tokens: Math.ceil(c.length / 3.5), enabled: true, content: c });
+      }
+
+      // Include cached system prompt if available (in-memory, then disk)
+      let cached = llmInputCache.get(agentId);
+      if (!cached) cached = await loadCaptureFromDisk(agentId) ?? undefined;
+      const baseSystemPrompt = cached ? {
+        content: cached.systemPrompt,
+        userPrompt: cached.userPrompt,
+        historyCount: cached.historyCount,
+        provider: cached.provider,
+        model: cached.model,
+        imagesCount: cached.imagesCount,
+        capturedAt: cached.capturedAt,
+      } : null;
+
+      respond(true, { agentId, sections, config, basePromptMode: config.basePrompt.mode, baseSystemPrompt });
     });
 
     api.registerGatewayMethod("orchestration.events.since", async ({ params, respond }: any) => {

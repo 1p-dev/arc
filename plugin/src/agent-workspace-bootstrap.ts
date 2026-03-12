@@ -18,6 +18,7 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
+import { type AgentRoleHint, buildSmartDefault, writePromptConfigIfMissing } from "./prompt-config.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -266,6 +267,12 @@ export async function bootstrapAgentWorkspace(params: {
   );
   if (wroteMemory) filesWritten.push("engram/memory.md");
 
+  // Seed prompt-config.json with role defaults, checking which files exist (seed-once)
+  const roleHint: AgentRoleHint = role === "coordinator" ? "coordinator" : "worker";
+  const smartConfig = await buildSmartDefault(workspace, roleHint);
+  const wrotePromptConfig = await writePromptConfigIfMissing(workspace, smartConfig);
+  if (wrotePromptConfig) filesWritten.push("prompt-config.json");
+
   return { workspace, filesWritten };
 }
 
@@ -296,6 +303,11 @@ export async function seedMainAgentWorkspace(workspace: string): Promise<string[
     buildMemoryMd("main"),
   );
   if (wroteMemory) written.push("engram/memory.md");
+
+  // Seed prompt-config.json with main agent defaults, checking which files exist (seed-once)
+  const smartMainConfig = await buildSmartDefault(workspace, "main");
+  const wrotePromptConfig = await writePromptConfigIfMissing(workspace, smartMainConfig);
+  if (wrotePromptConfig) written.push("prompt-config.json");
 
   return written;
 }

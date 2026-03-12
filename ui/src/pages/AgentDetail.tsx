@@ -21,7 +21,7 @@ import { SessionRow } from "@/components/SessionRow";
 import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/workspace/WorkspaceExplorer";
 import { useJobsApi, type NamedWorkspace, type NamedWorkspaceDetail, type Task } from "@/gateway/jobsApi";
 import { useDevMode } from "@/contexts/DevModeContext";
-import { PromptInspector } from "@/components/PromptInspector";
+import { PromptTab } from "@/components/PromptTab";
 
 // -- File tabs we show in the Info view ----------------------------------------
 
@@ -34,8 +34,8 @@ const FILE_TABS = [
 
 // -- Top-level tabs ------------------------------------------------------------
 
-const BASE_TABS = ["Info", "Skills", "Workspace", "Chats", "Tasks", "Advanced"] as const;
-const DEV_TABS = ["Prompt"] as const;
+const BASE_TABS = ["Info", "Skills", "Workspace", "Chats", "Tasks", "Prompt", "Advanced"] as const;
+const DEV_TABS = [] as const;
 type AgentTab = (typeof BASE_TABS)[number] | (typeof DEV_TABS)[number];
 
 // -- Colour palette (matches Agents list page) ---------------------------------
@@ -486,8 +486,13 @@ export default function AgentDetail() {
         />
       )}
 
-      {topTab === "Prompt" && (
-        <PromptInspector files={files} loading={loading} profile={agent?.profile} isDefault={agent?.isDefault ?? false} globalToolsConfig={agentsState?.globalToolsConfig} />
+      {topTab === "Prompt" && agentId && (
+        <PromptTab
+          agentId={agentId}
+          profile={agent?.profile}
+          globalToolsConfig={agentsState?.globalToolsConfig}
+          agents={(agentsState?.agents ?? []).map((a) => ({ id: a.id, name: a.name }))}
+        />
       )}
 
       {modelPickerOpen && (

@@ -14,6 +14,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import * as os from "os";
 import { bootstrapAgentWorkspace, cleanPassthroughWorkspace, seedMainAgentWorkspace, type AgentRole } from "./agent-workspace-bootstrap.js";
+import { getDefaultConfig, writePromptConfigIfMissing } from "./prompt-config.js";
 import { ensureDefaultGroup, ensureSecureDirectory, getAgentSecurityGroup, assignAgentToGroup, linkCredentials } from "./security-groups.js";
 
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
@@ -180,7 +181,7 @@ const CORE_AGENTS: AgentDef[] = [
     name: "Echo - Passthrough",
     domain: "utility",
     description:
-      "Pure LLM relay with no system prompt or tools. Used internally for provider credential testing.",
+      "Pure LLM relay with no system prompt or tools. Allows RAW LLM access.",
     skills: [],
     avatarAsset: "default-woman.webp",
     emoji: "⚡",
@@ -363,6 +364,10 @@ export async function ensureCoreAgents(
           configChanged = true;
           log.info("agent-provision: set tools.deny=['*'] on passthrough agent");
         }
+        // Seed passthrough prompt config (mode: "none")
+        try {
+          await writePromptConfigIfMissing(existingWorkspace, getDefaultConfig("passthrough"));
+        } catch { /* non-fatal */ }
         continue;
       }
 
