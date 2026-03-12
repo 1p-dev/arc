@@ -87,16 +87,15 @@ export function MarkdownEditor({
 }: MarkdownEditorProps) {
   const editor = useMarkdownEditor(value);
   const lastEmittedRef = useRef<string | null>(null);
-  const hasMountedRef = useRef(false);
+  // Capture the value the editor was seeded with. Skip the sync effect when
+  // value hasn't moved away from that initial value -- the editor is already
+  // correct and calling setValue would trigger a lossy onChange round-trip.
+  // This also handles React Strict Mode's double-invocation of effects.
+  const initialValueRef = useRef(value);
 
   // Sync external value changes (e.g. switching tabs/files)
   useEffect(() => {
-    if (!hasMountedRef.current) {
-      hasMountedRef.current = true;
-      return;
-    }
-    if (editor) {
-      if (value === lastEmittedRef.current) return;
+    if (editor && value !== initialValueRef.current && value !== lastEmittedRef.current) {
       try {
         const nodes = editor
           .getApi(MarkdownPlugin)
@@ -146,20 +145,15 @@ export function MarkdownEditorRoot({
   const editor = useMarkdownEditor(value);
   // Track the last value we emitted so we can ignore it coming back in.
   const lastEmittedRef = useRef<string | null>(null);
-  // Skip the first run -- editor is already initialised with the correct value
-  // via useMarkdownEditor. Calling setValue on mount triggers onChange which
-  // round-trips through Plate's serialiser and silently drops unsupported
-  // markdown (lists, code blocks, links) before the user has typed anything.
-  const hasMountedRef = useRef(false);
+  // Capture the initial value so we can skip the sync effect on first run.
+  // The editor is already seeded by useMarkdownEditor -- calling setValue again
+  // would trigger a lossy onChange round-trip. Also works correctly under
+  // React Strict Mode's double-invocation of effects.
+  const initialValueRef = useRef(value);
 
-  // Sync external value -- but skip if this is just our own onChange echoing back.
+  // Sync external value -- skip when it matches the initial seed or our own echo.
   useEffect(() => {
-    if (!hasMountedRef.current) {
-      hasMountedRef.current = true;
-      return;
-    }
-    if (editor) {
-      if (value === lastEmittedRef.current) return;
+    if (editor && value !== initialValueRef.current && value !== lastEmittedRef.current) {
       try {
         const nodes = editor
           .getApi(MarkdownPlugin)
