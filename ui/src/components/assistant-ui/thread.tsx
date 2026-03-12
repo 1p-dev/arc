@@ -5,7 +5,8 @@ import type {
   ToolCallContentPartComponent,
 } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
-import { ArrowUp, Brain, Check, ChevronDown, ChevronRight, Copy, FileText, Folder, Image, Loader2, Paperclip, Square, SquarePen, Wrench, X } from "lucide-react";
+import { ArrowUp, Brain, Check, ChevronDown, ChevronRight, Copy, FileText, Folder, Image, Loader2, Mic, Paperclip, Square, Wrench, X } from "lucide-react";
+import { toast } from "sonner";
 import {
   Children,
   createContext,
@@ -22,7 +23,10 @@ import {
 } from "react";
 import { ModelSelectorButton } from "@/components/chat/ModelSelectorButton";
 import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
-import { UsageCommandButton } from "@/components/chat/UsageCommandButton";
+import { AudioRecorder } from "@/components/chat/AudioRecorder";
+import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
+import { useAudioRecorder } from "@/hooks/useAudioRecorder";
+import { useAudioRecording } from "@/contexts/AudioRecordingContext";
 import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -516,6 +520,36 @@ function formatMessageTime(date: Date): string {
   return `${time} (${dateStr})`;
 }
 
+/**
+ * Strip provider prefixes from a model string and humanise it.
+ * e.g. "anthropic/claude-opus-4-6" -> "opus 4.6"
+ *      "claude-sonnet-4-5-20251001" -> "sonnet 4.5"
+ * When `full` is true, keeps the "claude-" prefix:
+ *      "anthropic/claude-opus-4-6" -> "claude opus 4.6"
+ */
+function formatModelLabel(raw: string, full?: boolean): string {
+  // Strip provider prefix (everything up to and including the last slash)
+  let m = raw.includes("/") ? raw.slice(raw.lastIndexOf("/") + 1) : raw;
+  if (!full) {
+    // Strip "claude-" prefix for short form
+    m = m.replace(/^claude-/i, "");
+  }
+  // Strip date suffixes like -20251001
+  m = m.replace(/-\d{8}$/, "");
+  // Replace hyphens with dots between version numbers (e.g. "4-6" -> "4.6")
+  m = m.replace(/(\d+)-(\d+)/g, "$1.$2");
+  // Replace remaining hyphens with spaces
+  m = m.replace(/-/g, " ");
+  return m;
+}
+
+/** Format a token count to a compact string (e.g. 1234 -> "1.2k", 56 -> "56"). */
+function formatTokenCount(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}m`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  return String(n);
+}
+
 /** Animated bars shown while waiting for the first token. */
 const ThinkingIndicator = () => (
   <div className="flex items-center gap-1 py-1">
@@ -823,7 +857,12 @@ interface ActivityPart {
  * section. When active, shows a rotating border animation. Collapsed by
  * default -- shows a summary line with counts.
  */
-const ActivityGroup = ({ parts, isActive }: { parts: ActivityPart[]; isActive: boolean }) => {
+const ActivityGroup = ({ parts, isActive, model, usage }: {
+  parts: ActivityPart[];
+  isActive: boolean;
+  model?: string;
+  usage?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number };
+}) => {
   const stableKey = activityGroupStableKey(parts);
   const [expanded, setExpandedRaw] = useState(() =>
     stableKey ? expandedStore.get(stableKey) ?? false : false,
@@ -917,6 +956,18 @@ const ActivityGroup = ({ parts, isActive }: { parts: ActivityPart[]; isActive: b
             }
             return null;
           })}
+          {(model || usage) && (
+            <div className="flex items-center gap-2 pt-1.5 mt-1 border-t border-border text-[11px] text-muted-foreground/70">
+              {model && <span>{formatModelLabel(model, true)}</span>}
+              {usage && (() => {
+                const parts: string[] = [];
+                if (usage.input) parts.push(`${formatTokenCount(usage.input)} in`);
+                if (usage.output) parts.push(`${formatTokenCount(usage.output)} out`);
+                if (usage.cacheRead) parts.push(`${formatTokenCount(usage.cacheRead)} cache`);
+                return parts.length > 0 ? <span>{parts.join(" · ")}</span> : null;
+              })()}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -1123,19 +1174,69 @@ const SendOrCancel = () => {
   );
 };
 
-const Composer = ({ extra, placeholder, compact, onNewChat }: { extra?: ReactNode; placeholder?: string; compact?: boolean; onNewChat?: () => void }) => {
+const Composer = ({ extra, placeholder, compact }: { extra?: ReactNode; placeholder?: string; compact?: boolean; onNewChat?: () => void }) => {
   const composerRef = useRef<HTMLFormElement>(null);
+  const [recorderState, recorderControls] = useAudioRecorder();
+  const audioCtx = useAudioRecording();
 
-  const insertCommand = useCallback((cmd: string) => {
-    const textarea = composerRef.current?.querySelector("textarea");
-    if (!textarea) return;
-    const nativeSet = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
-    if (nativeSet) {
-      nativeSet.call(textarea, cmd + " ");
-      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  const handleStartRecording = useCallback(async () => {
+    // start() transitions phase: idle -> warming -> recording
+    // The UI reacts to phase changes automatically
+    try {
+      await recorderControls.start();
+    } catch (err) {
+      recorderControls.setIdle();
+      const msg = err instanceof DOMException && err.name === "NotAllowedError"
+        ? "Microphone access denied. Check your browser permissions."
+        : `Could not start recording: ${err instanceof Error ? err.message : String(err)}`;
+      toast.error(msg);
     }
-    textarea.focus();
+  }, [recorderControls]);
+
+  const handleRecordingComplete = useCallback(async (blob: Blob) => {
+    recorderControls.setSending();
+    try {
+      await audioCtx.sendAudio(blob);
+    } catch (err) {
+      toast.error(`Failed to send audio: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      recorderControls.setIdle();
+    }
+  }, [audioCtx, recorderControls]);
+
+  const handleRecordingCancel = useCallback(() => {
+    // cancel() resets phase to idle
   }, []);
+
+  // Sending: audio sent, waiting for transcription / upload
+  if (recorderState.phase === "sending") {
+    return (
+      <div className={`p-3 pt-0 ${compact ? "w-full" : "w-[795px] mx-auto"}`}>
+        <div className="border border-border rounded-2xl bg-card">
+          <div className="flex items-center justify-center gap-2 px-4 py-4 text-muted-foreground">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            <span className="text-sm">Sending audio...</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Recording: full waveform UI
+  if (recorderState.phase === "recording") {
+    return (
+      <div className={`p-3 pt-0 ${compact ? "w-full" : "w-[795px] mx-auto"}`}>
+        <div className="border border-border rounded-2xl bg-card">
+          <AudioRecorder
+            state={recorderState}
+            controls={recorderControls}
+            onComplete={handleRecordingComplete}
+            onCancel={handleRecordingCancel}
+          />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={`p-3 pt-0 ${compact ? "w-full" : "w-[795px] mx-auto"}`}>
@@ -1166,23 +1267,21 @@ const Composer = ({ extra, placeholder, compact, onNewChat }: { extra?: ReactNod
                 <Paperclip className="w-4 h-4" />
               </ComposerPrimitive.AddAttachment>
             </div>
-            <div className="flex items-center gap-2">
-              {onNewChat && (
-                <button
-                  type="button"
-                  onClick={onNewChat}
-                  title="New chat"
-                  className="shrink-0 w-8 h-8 rounded-full border border-border bg-card flex items-center justify-center hover:bg-accent transition-colors text-muted-foreground hover:text-foreground"
-                >
-                  <SquarePen className="w-4 h-4" />
-                </button>
-              )}
-            </div>
           </div>
         </div>
-        {/* Right button column: slash/usage above send */}
+        {/* Right button column: record above send */}
         <div className="flex flex-col items-center justify-end gap-1 pr-3 pb-2.5 shrink-0">
-          <UsageCommandButton onCommand={insertCommand} />
+          <button
+            type="button"
+            onClick={handleStartRecording}
+            disabled={recorderState.phase === "warming"}
+            title="Record audio"
+            className="shrink-0 w-8 h-8 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
+          >
+            {recorderState.phase === "warming"
+              ? <Loader2 className="w-4 h-4 animate-spin" />
+              : <Mic className="w-4 h-4" />}
+          </button>
           <SendOrCancel />
         </div>
       </ComposerPrimitive.Root>
@@ -1340,9 +1439,17 @@ const smartTextComponents = {
   Image: UserImagePart,
 };
 
+/** Extract audio URLs from message content parts. */
+function extractAudioParts(content: ReadonlyArray<{ type?: string; url?: string }>): string[] {
+  return content
+    .filter((p): p is { type: "audio"; url: string } => p.type === "audio" && typeof p.url === "string")
+    .map((p) => p.url);
+}
+
 const UserMessage = () => {
   const message = useMessage();
   const isSystem = isSystemOriginatedMessage(message.content);
+  const audioUrls = extractAudioParts(message.content as ReadonlyArray<{ type?: string; url?: string }>);
 
   // System-originated messages (subagent context, internal events) render
   // left-aligned without a bubble, like assistant messages.
@@ -1365,6 +1472,9 @@ const UserMessage = () => {
     <MessagePrimitive.Root className="flex flex-col items-end">
       <div className="bg-muted text-foreground rounded-xl px-4 py-1 text-base max-w-[80%]">
         <MessagePrimitive.Content components={smartTextComponents} />
+        {audioUrls.map((url, i) => (
+          <AudioMessagePart key={i} url={url} />
+        ))}
       </div>
       <span className="flex items-center gap-1.5 mt-1 mr-1">
         <span className="text-[11px] text-muted-foreground">
@@ -1473,6 +1583,10 @@ const AssistantMessage = () => {
   // run doesn't flash the indicator on the next run's initial empty message.
   const showArtifactIndicator = isLast && isRunning && artifactStreaming && hasAnyContent;
 
+  const customMeta = message.metadata?.custom as Record<string, unknown> | undefined;
+  const msgModel = typeof customMeta?.model === "string" ? customMeta.model : undefined;
+  const msgUsage = customMeta?.usage as { input?: number; output?: number; cacheRead?: number; cacheWrite?: number } | undefined;
+
   return (
     <div className={`flex flex-col justify-end transition-[height] duration-300 ease-in-out ${thinking && !showArtifactIndicator ? "h-[40px]" : ""}`}>
       <MessagePrimitive.Root>
@@ -1501,6 +1615,8 @@ const AssistantMessage = () => {
                       key={`a-${i}`}
                       parts={seg.parts}
                       isActive={isActive}
+                      model={msgModel}
+                      usage={msgUsage}
                     />
                   );
                 }
@@ -1520,6 +1636,7 @@ const AssistantMessage = () => {
           <span className="flex items-center gap-1.5 -mt-2 mb-1">
             <span className="text-[11px] text-muted-foreground">
               {formatMessageTime(message.createdAt)}
+              {msgModel ? ` · ${formatModelLabel(msgModel)}` : null}
             </span>
             <MessageCopyButton text={extractMessageText(message.content)} />
           </span>

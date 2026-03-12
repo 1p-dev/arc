@@ -3,10 +3,12 @@ import * as path from "path";
 import * as os from "os";
 import { AgentCreateInput } from "../tool-schemas.js";
 import { bootstrapAgentWorkspace } from "../agent-workspace-bootstrap.js";
-import { avatarAssetsDir } from "../agent-provision.js";
+import { avatarAssetsDir, WORKER_PLUGIN_TOOLS } from "../agent-provision.js";
 import { ensureNamedWorkspaceForLocalPath } from "./workspace-manager.js";
 import { getDb } from "../db.js";
 import { registerAgent } from "../agent-registry.js";
+import { persistPreloadSkills, persistAgentProfile } from "./debug-utils.js";
+import { ensureDefaultGroup, assignAgentToGroup, linkCredentials } from "../security-groups.js";
 
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
@@ -14,10 +16,10 @@ const AVATAR_FILENAME = "avatar.webp";
 
 /** Map domain to a bundled avatar asset filename. Falls back to planner.png. */
 const DOMAIN_AVATAR: Record<string, string> = {
-  code: "full-stack-dev.webp",
-  research: "research-planner.webp",
-  creative: "creative-planner.webp",
-  sysadmin: "coder.webp",
+  code: "coder.webp",
+  research: "researcher.webp",
+  creative: "creative.webp",
+  sysadmin: "sysadmin.webp",
   writing: "writer.webp",
 };
 
@@ -30,7 +32,7 @@ const DOMAIN_EMOJI: Record<string, string> = {
 };
 
 async function copyAvatarToWorkspace(workspace: string, domain: string): Promise<boolean> {
-  const assetFile = DOMAIN_AVATAR[domain] || "planner.webp";
+  const assetFile = DOMAIN_AVATAR[domain] || "general.webp";
   const src = path.join(avatarAssetsDir(), assetFile);
   const dest = path.join(workspace, AVATAR_FILENAME);
   try {
@@ -79,14 +81,12 @@ export function createAgentCreateTool() {
       "Provision a new OpenClaw agent with its own workspace, bootstrap files, and Engram memory. Use for creating specialist agents or other autonomous agents.",
     parameters: AgentCreateInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { agentId, name, domain, description, capabilities, strengths, antiPatterns, skills, preloadSkills } = params as {
+      const { agentId, name, domain, description, strengths, skills, preloadSkills } = params as {
         agentId: string;
         name: string;
         domain: string;
         description?: string;
-        capabilities?: string[];
         strengths?: string;
-        antiPatterns?: string[];
         skills?: string[];
         preloadSkills?: string[];
       };
@@ -139,39 +139,30 @@ export function createAgentCreateTool() {
 
       const resolvedPreloadSkills = preloadSkills ?? [`job-worker-${domain}`];
 
-      config.agents.list.push({
-        id: normalised,
-        name,
-        workspace,
-        agentDir: agDir,
-        skills: skillList,
-        tools: { profile: "coding", alsoAllow: ["group:plugins", "web_search", "web_fetch", "browser", "message", "agents_list"] },
-        subagents: { allowAgents: ["*"] },
-        identity: {
-          name,
-          emoji,
-          avatar: AVATAR_FILENAME,
-        },
-      });
-
-      // Persist preloadSkills under pluginData (not in agent entry)
-      if (!config.pluginData) config.pluginData = {};
-      if (!config.pluginData.preloadSkills) config.pluginData.preloadSkills = {};
-      config.pluginData.preloadSkills[normalised] = resolvedPreloadSkills;
-
-      await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");
-
       // --- b) Register in the capability registry ---
       registerAgent({
         agentId: normalised,
         name,
         domain,
         role: "worker",
-        capabilities: capabilities ?? [`${domain}-specialist`],
+        capabilities: [`${domain}-specialist`],
         strengths: strengths ?? description ?? `Specialist in ${domain} tasks.`,
-        antiPatterns: antiPatterns ?? [],
+        antiPatterns: [],
         preloadSkills: resolvedPreloadSkills,
       });
+
+      // Persist profile + preloadSkills to plugin-state.json (NOT openclaw.json -- validator rejects unknown keys)
+      await persistAgentProfile({
+        agentId: normalised,
+        name,
+        domain,
+        role: "worker",
+        capabilities: [`${domain}-specialist`],
+        strengths: strengths ?? description ?? `Specialist in ${domain} tasks.`,
+        antiPatterns: [],
+        preloadSkills: resolvedPreloadSkills,
+      });
+      await persistPreloadSkills(normalised, resolvedPreloadSkills);
 
       // --- c) Bootstrap workspace with all files + Engram ---
       const result = await bootstrapAgentWorkspace({
@@ -213,6 +204,34 @@ export function createAgentCreateTool() {
       } catch {
         // Non-fatal: workspace registration failure should not block agent creation
       }
+
+      // --- f) Assign to default security group ---
+      try {
+        const defaultGroup = ensureDefaultGroup();
+        assignAgentToGroup(normalised, defaultGroup.id);
+        await linkCredentials(workspace, defaultGroup.name);
+      } catch {
+        // Non-fatal
+      }
+
+      // --- g) Write config LAST -- this triggers gateway restart via file watcher,
+      // so everything above must complete before this point ---
+      config.agents.list.push({
+        id: normalised,
+        name,
+        workspace,
+        agentDir: agDir,
+        skills: skillList,
+        tools: { profile: "coding", alsoAllow: ["web_search", "web_fetch", "browser", "message", "agents_list", ...WORKER_PLUGIN_TOOLS] },
+        subagents: { allowAgents: ["*"] },
+        identity: {
+          name,
+          emoji,
+          avatar: AVATAR_FILENAME,
+        },
+      });
+
+      await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");
 
       return {
         content: [{

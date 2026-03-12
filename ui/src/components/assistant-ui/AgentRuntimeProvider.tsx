@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
 import {
   AssistantRuntimeProvider,
@@ -18,6 +18,7 @@ import {
   saveChatImageRefs,
 } from "@/lib/chat-image-store";
 import { useChatModelSendRef } from "@/contexts/ChatModelContext";
+import { AudioRecordingProvider } from "@/contexts/AudioRecordingContext";
 
 const imageAdapter = new ImageAttachmentAdapter();
 
@@ -214,9 +215,51 @@ export function AgentRuntimeProvider({
     },
   });
 
+  // Audio recording: upload blob to workspace and send as a message
+  const handleSendAudio = useCallback(async (blob: Blob) => {
+    const msgIndex = messages.length;
+    const base64 = await blobToBase64(blob);
+    const mimeType = blob.type || "audio/webm";
+
+    // Upload to workspace for persistence
+    try {
+      const wsId = await ensureChatImagesWorkspace(gateway);
+      const refs = await Promise.all([
+        uploadChatImage(gateway, wsId, effectiveKey, base64, mimeType, 0),
+      ]);
+      saveChatImageRefs(effectiveKey, msgIndex, refs);
+    } catch (err) {
+      console.warn("Failed to persist chat audio:", err);
+    }
+
+    // Send as an attachment
+    const attachment: RpcAttachment = {
+      mimeType,
+      content: base64,
+      fileName: `recording-${Date.now()}.webm`,
+    };
+    await sendMessage("[Audio message]", undefined, [attachment]);
+  }, [messages.length, gateway, effectiveKey, sendMessage]);
+
   return (
-    <AssistantRuntimeProvider runtime={runtime}>
-      {children}
-    </AssistantRuntimeProvider>
+    <AudioRecordingProvider onSendAudio={handleSendAudio}>
+      <AssistantRuntimeProvider runtime={runtime}>
+        {children}
+      </AssistantRuntimeProvider>
+    </AudioRecordingProvider>
   );
+}
+
+/** Convert a Blob to a raw base64 string (no data URL prefix). */
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = reader.result as string;
+      const commaIdx = dataUrl.indexOf(",");
+      resolve(commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
 }

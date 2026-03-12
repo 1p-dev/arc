@@ -173,6 +173,10 @@ export type NamedWorkspace = {
   git?: GitStatus | null;
   /** Fold project ID if semantic indexing is attached. */
   foldProjectId?: string;
+  /** Whether the workspace is pinned to the top of the list. */
+  isPinned?: boolean;
+  /** ISO timestamp of last user interaction. */
+  lastUsedAt?: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -944,6 +948,23 @@ export function useJobsApi() {
         throw new Error(payload?.message || res.error?.message || "Failed to delete workspace.");
       }
       return res.payload as { deleted: true; id: string };
+    },
+
+    pinWorkspace: async (id: string, pinned: boolean) => {
+      const res = await gw.request("workspace.pin", { id, pinned });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to pin workspace.");
+      }
+      return res.payload as NamedWorkspace;
+    },
+
+    touchWorkspace: async (id: string) => {
+      const res = await gw.request("workspace.touch", { id });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to touch workspace.");
+      }
     },
 
     addMountPoint: async (params: {

@@ -147,14 +147,6 @@ export default function Agents() {
                 {agent.profile ? (
                   <>
                     <p className="text-xs text-muted-foreground mt-1.5 line-clamp-2">{agent.profile.strengths}</p>
-                    <div className="flex flex-wrap gap-1 mt-2">
-                      {agent.profile.capabilities.slice(0, 4).map((cap) => (
-                        <span key={cap} className="text-[10px] px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">{cap}</span>
-                      ))}
-                      {agent.profile.capabilities.length > 4 && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground/60">+{agent.profile.capabilities.length - 4}</span>
-                      )}
-                    </div>
                   </>
                 ) : agent.isDefault ? (
                   <>

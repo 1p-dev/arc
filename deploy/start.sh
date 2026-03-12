@@ -104,6 +104,24 @@ done
 # Ensure all workspace files are owned by node
 chown -R node:node "${HOME}/.openclaw"
 
+# Sanitise config: remove keys that OpenClaw rejects (prevents crash loop).
+# Our plugin used to write pluginData/_pluginRestart; agents may add preloadSkills.
+node -e "
+  const fs=require('fs');
+  const c=JSON.parse(fs.readFileSync('$CONFIG_FILE'));
+  let changed=false;
+  for(const k of ['pluginData','_pluginRestart','name']){
+    if(k in c){delete c[k];changed=true;}
+  }
+  for(const a of (c.agents?.list??[])){
+    if('preloadSkills' in a){delete a.preloadSkills;changed=true;}
+  }
+  if(changed){
+    fs.writeFileSync('$CONFIG_FILE',JSON.stringify(c,null,2));
+    console.log('Config sanitised');
+  }
+"
+
 echo "Starting OpenClaw gateway..."
 su -s /bin/sh node -c "node /app/openclaw.mjs gateway --bind lan --port 18789" &
 OPENCLAW_PID=$!

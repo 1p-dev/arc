@@ -31,6 +31,15 @@ export type RawChatMessage = {
   toolCallId?: string;
   toolName?: string;
   isError?: boolean;
+  /** Model name used for this assistant message (e.g. "claude-opus-4-6"). */
+  model?: string;
+  /** Token usage for this assistant message. */
+  usage?: {
+    input?: number;
+    output?: number;
+    cacheRead?: number;
+    cacheWrite?: number;
+  };
 };
 
 // ---------------------------------------------------------------------------
@@ -61,6 +70,9 @@ export type ThreadMessageLike = {
   readonly id?: string;
   readonly createdAt?: Date;
   readonly status?: MessageStatus;
+  readonly metadata?: {
+    readonly custom?: Record<string, unknown>;
+  };
 };
 
 // ---------------------------------------------------------------------------
@@ -85,11 +97,15 @@ function extractPlainText(content: string | ChatContentBlock[]): string {
 }
 
 
-/** Convert user message content blocks, preserving text and image parts. */
+/** Convert user message content blocks, preserving text, image, and audio parts. */
 function convertUserContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
   const parts: ContentPart[] = [];
   for (const block of blocks) {
     if (block.type === "text" && block.text) {
+      // Hide the "[Audio message]" placeholder text when audio blocks are present
+      if (block.text === "[Audio message]" && blocks.some((b) => b.type === "audio")) {
+        continue;
+      }
       parts.push({ type: "text", text: block.text });
     } else if (block.type === "image") {
       const dataUrl = extractImageDataUrl(block);
@@ -99,9 +115,30 @@ function convertUserContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
       // Omitted/sanitised images (no data) are silently dropped -- the user
       // already saw the image in the original session; showing "[Image]"
       // placeholder adds noise without value.
+    } else if (block.type === "audio") {
+      const url = extractAudioUrl(block);
+      if (url) {
+        parts.push({ type: "audio", url } as unknown as ContentPart);
+      }
     }
   }
   return parts;
+}
+
+/**
+ * Extract a playable URL from an audio content block.
+ * Supports URL source (from workspace persistence).
+ */
+function extractAudioUrl(block: ChatContentBlock): string | undefined {
+  const source = block.source as { type?: string; url?: string } | undefined;
+  if (source?.type === "url" && typeof source.url === "string" && source.url.length > 0) {
+    return source.url;
+  }
+  // Direct url property
+  if (typeof (block as Record<string, unknown>).url === "string") {
+    return (block as Record<string, unknown>).url as string;
+  }
+  return undefined;
 }
 
 /**
@@ -248,6 +285,11 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
   // Do NOT set an explicit status -- assistant-ui's auto-status system
   // assigns "running" to the last message when isRunning is true, which
   // drives the typing indicator.  An explicit status bypasses auto-status.
+  const custom: Record<string, unknown> = {};
+  if (msg.model) custom.model = msg.model;
+  if (msg.usage) custom.usage = msg.usage;
+  const metadata = Object.keys(custom).length > 0 ? { custom } : undefined;
+
   if (typeof msg.content === "string") {
     if (!msg.content) return null;
     return {
@@ -255,6 +297,7 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
       content: [{ type: "text", text: msg.content }],
       id,
       createdAt,
+      metadata,
     };
   }
 
@@ -266,6 +309,7 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
       content: parts,
       id,
       createdAt,
+      metadata,
     };
   }
 
@@ -333,8 +377,9 @@ function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[]
     result[result.length - 1] = {
       ...prev,
       content: [...prevBlocks, ...msgBlocks],
-      // Keep the latest timestamp
+      // Keep the latest timestamp and model
       createdAt: msg.createdAt ?? prev.createdAt,
+      model: msg.model ?? prev.model,
     };
   }
 

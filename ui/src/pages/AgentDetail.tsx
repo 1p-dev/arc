@@ -1,5 +1,5 @@
 import { useParams, useNavigate } from "react-router-dom";
-import { Pencil, X, Loader2, Check, ChevronLeft, ChevronRight, Clock, FolderOpen, FolderPlus, Camera, Upload, Plus, Search } from "lucide-react";
+import { Pencil, X, Loader2, Check, ChevronLeft, ChevronRight, ChevronDown, Clock, FolderOpen, FolderPlus, Camera, Upload, Plus, Search, Shield, Save, Trash2, AlertTriangle } from "lucide-react";
 import { useContext, useState, useCallback, useEffect, useMemo, useRef } from "react";
 import PageShell from "@/components/PageShell";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -9,7 +9,7 @@ import remarkGfm from "remark-gfm";
 import { FullscreenMdEditor } from "@/components/FullscreenMdEditor";
 import { AvatarUpload } from "@/components/AvatarUpload";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
-import { useAgentsMonitor, useAgentFiles, saveAgentFile, useModelList, useConnectedModels, updateAgent, useAgentSessions, useSkillList } from "@/monitors/hooks";
+import { useAgentsMonitor, useAgentFiles, saveAgentFile, useModelList, useConnectedModels, updateAgent, useAgentSessions, useSkillList, useSecurityGroups, useAgentSecurityGroup, setAgentSecurityGroup, createSecurityGroup, deleteAgent } from "@/monitors/hooks";
 import type { SkillEntry } from "@/monitors/skills";
 import { agentsMonitor } from "@/monitors/instances";
 import { writeLocalModel } from "@/monitors/agents";
@@ -21,7 +21,7 @@ import { SessionRow } from "@/components/SessionRow";
 import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/workspace/WorkspaceExplorer";
 import { useJobsApi, type NamedWorkspace, type NamedWorkspaceDetail, type Task } from "@/gateway/jobsApi";
 import { useDevMode } from "@/contexts/DevModeContext";
-import { PromptInspector } from "@/components/PromptInspector";
+import { PromptTab } from "@/components/PromptTab";
 
 // -- File tabs we show in the Info view ----------------------------------------
 
@@ -34,8 +34,8 @@ const FILE_TABS = [
 
 // -- Top-level tabs ------------------------------------------------------------
 
-const BASE_TABS = ["Info", "Skills", "Workspace", "Files", "Chats", "Tasks"] as const;
-const DEV_TABS = ["Prompt"] as const;
+const BASE_TABS = ["Info", "Skills", "Workspace", "Chats", "Tasks", "Prompt", "Advanced"] as const;
+const DEV_TABS = [] as const;
 type AgentTab = (typeof BASE_TABS)[number] | (typeof DEV_TABS)[number];
 
 // -- Colour palette (matches Agents list page) ---------------------------------
@@ -96,9 +96,7 @@ export default function AgentDetail() {
   //   kind="agent"  → agent working directory (Workspace tab)
   //   kind="files"  → agent config directory (Files tab)
   const [agentWorkspace, setAgentWorkspace] = useState<NamedWorkspaceDetail | null>(null);
-  const [filesWorkspace, setFilesWorkspace] = useState<NamedWorkspaceDetail | null>(null);
   const agentExplorerRef = useRef<WorkspaceExplorerHandle>(null);
-  const filesExplorerRef = useRef<WorkspaceExplorerHandle>(null);
   useEffect(() => {
     if (!agentId) return;
     let cancelled = false;
@@ -110,10 +108,6 @@ export default function AgentDetail() {
         if (kind === "agent" || kind === "workspace") {
           api.getNamedWorkspace(ws.id).then((detail) => {
             if (!cancelled) setAgentWorkspace(detail);
-          }).catch(() => {});
-        } else if (kind === "files") {
-          api.getNamedWorkspace(ws.id).then((detail) => {
-            if (!cancelled) setFilesWorkspace(detail);
           }).catch(() => {});
         }
       }
@@ -133,6 +127,91 @@ export default function AgentDetail() {
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  // Security groups
+  const { groups: securityGroups, refetch: refetchGroups } = useSecurityGroups();
+  const { group: agentGroup, refetch: refetchAgentGroup } = useAgentSecurityGroup(agentId);
+  const [secGroupSaving, setSecGroupSaving] = useState(false);
+  const [newGroupName, setNewGroupName] = useState("");
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const [pendingGroupSwitch, setPendingGroupSwitch] = useState<{ groupId: string; groupName: string } | null>(null);
+
+  // Delete agent
+  const [deleteStep, setDeleteStep] = useState<0 | 1 | 2>(0); // 0=none, 1=first warning, 2=final confirm
+  const [deleteMovingFiles, setDeleteMovingFiles] = useState(true);
+  const [deleting, setDeleting] = useState(false);
+
+  const handleSecurityGroupChange = (groupId: string) => {
+    if (!agentId || secGroupSaving) return;
+    // Switching to "None" -- no warning needed
+    if (!groupId) {
+      doGroupSwitch(groupId);
+      return;
+    }
+    // Same group -- no-op
+    if (agentGroup?.id === groupId) return;
+    // Switching to a different existing group -- warn about credential change
+    const target = securityGroups.find((g) => g.id === groupId);
+    if (target && agentGroup) {
+      setPendingGroupSwitch({ groupId, groupName: target.name });
+    } else {
+      doGroupSwitch(groupId);
+    }
+  };
+
+  const doGroupSwitch = async (groupId: string) => {
+    if (!agentId) return;
+    setSecGroupSaving(true);
+    setPendingGroupSwitch(null);
+    try {
+      await setAgentSecurityGroup(gw, agentId, groupId || null);
+      refetchAgentGroup();
+      refetchGroups();
+      toast.success("Security group updated");
+    } catch (err) {
+      toast.error(`Failed to update security group: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSecGroupSaving(false);
+    }
+  };
+
+  const handleCreateGroup = async () => {
+    const trimmed = newGroupName.trim();
+    if (!trimmed || creatingGroup) return;
+    setCreatingGroup(true);
+    try {
+      // Copy credentials from current group so nothing is lost
+      const group = await createSecurityGroup(gw, trimmed, agentGroup?.id);
+      setNewGroupName("");
+      refetchGroups();
+      // Auto-assign to the newly created group
+      if (agentId) {
+        await setAgentSecurityGroup(gw, agentId, group.id);
+        refetchAgentGroup();
+        refetchGroups();
+      }
+      toast.success(`Created group "${trimmed}" with credentials copied from "${agentGroup?.name ?? "default"}"`);
+    } catch (err) {
+      toast.error(`Failed to create group: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setCreatingGroup(false);
+    }
+  };
+
+  const handleDeleteAgent = async () => {
+    if (!agentId || deleting) return;
+    setDeleting(true);
+    try {
+      await deleteAgent(gw, agentId, deleteMovingFiles);
+      toast.success(`Agent "${name}" has been deleted.`);
+      navigate("/agents");
+    } catch (err) {
+      toast.error(`Failed to delete agent: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setDeleting(false);
+      setDeleteStep(0);
+    }
+  };
 
   const activeFile = files.find((f) => f.name === activeFileTab);
 
@@ -270,7 +349,7 @@ export default function AgentDetail() {
     <PageShell>
       <div className="space-y-6">
       {/* Agent header */}
-      <div className="flex items-center gap-5">
+      <div className="flex gap-5">
         <AvatarEditable
           agentId={agentId!}
           avatarUrl={avatarUrl}
@@ -278,38 +357,46 @@ export default function AgentDetail() {
           fallback={name[0]?.toUpperCase() ?? "?"}
           color={color}
           gw={gw}
+          size="lg"
         />
-        <div className="flex-1 min-w-0">
-          <EditableName
-            name={name}
-            editing={editingName}
-            draft={nameDraft}
-            saving={nameSaving}
-            onDraftChange={setNameDraft}
-            onEdit={handleNameEdit}
-            onSave={handleNameSave}
-            onCancel={() => setEditingName(false)}
-          />
-          {agent?.isDefault && (
-            <p className="text-xs text-muted-foreground mt-0.5">Default agent</p>
+        <div className="flex-1 min-w-0 space-y-2.5">
+          <div className="flex items-center gap-2.5">
+            <EditableName
+              name={name}
+              editing={editingName}
+              draft={nameDraft}
+              saving={nameSaving}
+              onDraftChange={setNameDraft}
+              onEdit={handleNameEdit}
+              onSave={handleNameSave}
+              onCancel={() => setEditingName(false)}
+            />
+            {agent?.isDefault && (
+              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary shrink-0">Default agent</span>
+            )}
+          </div>
+          {agent?.profile?.strengths && (
+            <p className="text-sm text-muted-foreground leading-relaxed">{agent.profile.strengths}</p>
           )}
-          {agent?.profile && (
-            <>
-              <p className="text-sm text-muted-foreground mt-1">{agent.profile.strengths}</p>
-              <div className="flex flex-wrap gap-1.5 mt-2">
-                {agent.profile.capabilities.map((cap) => (
-                  <span key={cap} className="text-[11px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground">{cap}</span>
-                ))}
-              </div>
-            </>
-          )}
-          <ModelLabel
-            models={models}
-            currentModel={effectiveModel}
-            saving={modelSaving}
-            onEdit={() => setModelPickerOpen(true)}
-            onClear={effectiveModel ? handleModelClear : undefined}
-          />
+          <div className="flex flex-wrap items-center gap-3">
+            <ModelLabel
+              models={models}
+              currentModel={effectiveModel}
+              saving={modelSaving}
+              onEdit={() => setModelPickerOpen(true)}
+              onClear={effectiveModel ? handleModelClear : undefined}
+            />
+            <SecurityGroupLabel
+              groups={securityGroups}
+              currentGroup={agentGroup}
+              saving={secGroupSaving}
+              onChange={handleSecurityGroupChange}
+              newGroupName={newGroupName}
+              onNewGroupNameChange={setNewGroupName}
+              onCreateGroup={handleCreateGroup}
+              creatingGroup={creatingGroup}
+            />
+          </div>
         </div>
       </div>
 
@@ -339,48 +426,6 @@ export default function AgentDetail() {
         <ChatsTab {...sessionsState} />
       )}
 
-      {topTab === "Files" && (
-        filesWorkspace ? (
-          <div className="rounded-xl border border-border bg-card overflow-hidden">
-            <WorkspaceExplorer
-              ref={filesExplorerRef}
-              namedWorkspaceId={filesWorkspace.workspace.id}
-              mounts={filesWorkspace.mounts}
-              protectedPaths={filesWorkspace.protectedPaths}
-              protectedExact={filesWorkspace.protectedExact}
-              workspaceName={filesWorkspace.workspace.name}
-              mode="full"
-              hideToolbar
-              headerActions={
-                <>
-                  <button
-                    type="button"
-                    onClick={() => filesExplorerRef.current?.triggerUpload()}
-                    className="hidden md:inline-flex items-center justify-end gap-1 w-20 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer flex-shrink-0"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    Upload
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => filesExplorerRef.current?.triggerCreateFolder()}
-                    className="hidden md:inline-flex items-center justify-end gap-1 w-28 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer flex-shrink-0"
-                  >
-                    <FolderPlus className="h-3.5 w-3.5" />
-                    New Folder
-                  </button>
-                  <span className="w-8 flex-shrink-0" />
-                </>
-              }
-            />
-          </div>
-        ) : (
-          <div className="flex flex-col items-center gap-3 text-sm text-muted-foreground py-12 text-center">
-            <FolderOpen className="w-8 h-8 text-muted-foreground/40" />
-            No files workspace found for this agent.
-          </div>
-        )
-      )}
 
       {topTab === "Workspace" && (
         agentWorkspace ? (
@@ -441,8 +486,13 @@ export default function AgentDetail() {
         />
       )}
 
-      {topTab === "Prompt" && (
-        <PromptInspector files={files} loading={loading} profile={agent?.profile} isDefault={agent?.isDefault ?? false} globalToolsConfig={agentsState?.globalToolsConfig} />
+      {topTab === "Prompt" && agentId && (
+        <PromptTab
+          agentId={agentId}
+          profile={agent?.profile}
+          globalToolsConfig={agentsState?.globalToolsConfig}
+          agents={(agentsState?.agents ?? []).map((a) => ({ id: a.id, name: a.name }))}
+        />
       )}
 
       {modelPickerOpen && (
@@ -454,6 +504,164 @@ export default function AgentDetail() {
           onClear={effectiveModel ? handleModelClear : undefined}
           onClose={() => setModelPickerOpen(false)}
         />
+      )}
+
+      {pendingGroupSwitch && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={() => setPendingGroupSwitch(null)}>
+          <div className="bg-card border border-border rounded-xl p-6 max-w-md mx-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-sm font-semibold mb-3">Change security group?</h3>
+            <p className="text-sm text-muted-foreground mb-2">
+              This agent will switch from <span className="font-medium text-foreground">{agentGroup?.name}</span> to <span className="font-medium text-foreground">{pendingGroupSwitch.groupName}</span>.
+            </p>
+            <p className="text-sm text-muted-foreground mb-4">
+              The agent's <code className="text-xs bg-muted px-1 py-0.5 rounded">CREDENTIALS.md</code> will change to the credentials shared by the <span className="font-medium text-foreground">{pendingGroupSwitch.groupName}</span> group. Any credentials unique to the current group will remain there.
+            </p>
+            <p className="text-xs text-muted-foreground/70 mb-4">
+              If you need to migrate credentials, ask your agent to copy them to the new group first, or create a new group instead (which copies credentials automatically).
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingGroupSwitch(null)}
+                className="px-3 py-1.5 text-sm rounded-lg border border-border hover:bg-muted transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => doGroupSwitch(pendingGroupSwitch.groupId)}
+                className="px-3 py-1.5 text-sm rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+              >
+                Continue
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {topTab === "Advanced" && (
+        <div className="space-y-6">
+          {/* Danger zone -- only for non-default agents */}
+          {agent && !agent.isDefault ? (
+            <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-5">
+              <div className="flex items-center gap-2 mb-2">
+                <AlertTriangle className="w-4 h-4 text-destructive" />
+                <h3 className="text-sm font-semibold text-destructive">Danger Zone</h3>
+              </div>
+              <p className="text-sm text-muted-foreground mb-4">
+                Permanently delete this agent, its workspaces, sessions, Fold project, and connected cloud storage. This action cannot be undone.
+              </p>
+              <button
+                type="button"
+                onClick={() => setDeleteStep(1)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-lg border border-destructive text-destructive hover:bg-destructive hover:text-destructive-foreground transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete this agent
+              </button>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground py-12 text-center">
+              The default agent cannot be deleted.
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Delete confirmation modal -- step 1 */}
+      {deleteStep === 1 && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={() => setDeleteStep(0)}>
+          <div className="bg-card border border-border rounded-xl p-6 max-w-md mx-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2 mb-3">
+              <AlertTriangle className="w-5 h-5 text-destructive" />
+              <h3 className="text-sm font-semibold">Delete agent "{name}"?</h3>
+            </div>
+            <p className="text-sm text-muted-foreground mb-3">
+              This will permanently remove the agent and all associated data:
+            </p>
+            <ul className="text-sm text-muted-foreground mb-4 space-y-1 ml-4 list-disc">
+              <li>Agent workspace and all files</li>
+              <li>Session transcripts and chat history</li>
+              <li>Fold project index (if attached)</li>
+              <li>Connected cloud storage (Google Drive, etc.)</li>
+              <li>Security group assignment</li>
+            </ul>
+            <p className="text-xs text-amber-600 dark:text-amber-400 mb-3">
+              The gateway will restart after deletion. The page will reload automatically.
+            </p>
+            <label className="flex items-center gap-2 text-sm mb-4 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={deleteMovingFiles}
+                onChange={(e) => setDeleteMovingFiles(e.target.checked)}
+                className="rounded border-border"
+              />
+              <span className="text-muted-foreground">
+                Copy workspace files to default workspace before deleting
+              </span>
+            </label>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteStep(0)}
+                className="px-3 py-1.5 text-sm rounded-lg border border-border hover:bg-muted transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeleteStep(2)}
+                className="px-3 py-1.5 text-sm rounded-lg bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors"
+              >
+                Continue
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete confirmation modal -- step 2 (final) */}
+      {deleteStep === 2 && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={() => setDeleteStep(0)}>
+          <div className="bg-card border border-destructive/50 rounded-xl p-6 max-w-md mx-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2 mb-3">
+              <AlertTriangle className="w-5 h-5 text-destructive" />
+              <h3 className="text-sm font-semibold text-destructive">This is irreversible</h3>
+            </div>
+            <p className="text-sm text-muted-foreground mb-2">
+              You are about to permanently delete <span className="font-semibold text-foreground">{name}</span> ({agentId}).
+            </p>
+            <p className="text-sm text-muted-foreground mb-2">
+              All data will be lost{deleteMovingFiles ? " (workspace files will be copied to the default workspace first)" : ""}. There is no way to recover this agent after deletion.
+            </p>
+            <p className="text-xs text-amber-600 dark:text-amber-400 mb-4">
+              The gateway will restart after this operation completes.
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteStep(0)}
+                disabled={deleting}
+                className="px-3 py-1.5 text-sm rounded-lg border border-border hover:bg-muted transition-colors disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteAgent}
+                disabled={deleting}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-lg bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors disabled:opacity-50"
+              >
+                {deleting ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                {deleting ? "Deleting..." : "Yes, permanently delete"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Full-viewport editor modal */}
@@ -472,6 +680,10 @@ export default function AgentDetail() {
     </PageShell>
   );
 }
+
+// ---------------------------------------------------------------------------
+// (ProfileTab removed -- strengths editor is now in SkillsTab)
+// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // Skills tab -- shows which skills this agent sees (core vs catalogue)
@@ -547,6 +759,28 @@ function SkillsTab({ agentId, agentProfile, isDefault, skills }: { agentId: stri
   const core = relevant.filter(isCore);
   const deferred = relevant.filter((s) => !isCore(s));
 
+  // Strengths (profile) state
+  const [strengths, setStrengths] = useState(agentProfile?.strengths ?? "");
+  const [strengthsDirty, setStrengthsDirty] = useState(false);
+  const [savingStrengths, setSavingStrengths] = useState(false);
+
+  useEffect(() => { if (agentProfile) { setStrengths(agentProfile.strengths); setStrengthsDirty(false); } }, [agentProfile?.strengths]);
+
+  const saveStrengths = useCallback(async () => {
+    setSavingStrengths(true);
+    try {
+      const res = await gw.request("agent.profile.update", { agentId, strengths });
+      if (!res.ok) throw new Error("Failed to save");
+      setStrengthsDirty(false);
+      agentsMonitor.refresh();
+      toast.success("Strengths saved");
+    } catch (err) {
+      toast.error(`Failed to save: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSavingStrengths(false);
+    }
+  }, [gw, agentId, strengths]);
+
   // Preloaded skills state
   const [preloaded, setPreloaded] = useState<string[]>(agentProfile?.preloadSkills ?? []);
   const [saving, setSaving] = useState(false);
@@ -611,6 +845,35 @@ function SkillsTab({ agentId, agentProfile, isDefault, skills }: { agentId: stri
 
   return (
     <div className="space-y-6">
+      {/* Strengths / profession */}
+      {agentProfile && (
+        <div>
+          <h3 className="text-sm font-medium text-foreground mb-1.5">Strengths</h3>
+          <textarea
+            value={strengths}
+            onChange={(e) => { setStrengths(e.target.value); setStrengthsDirty(true); }}
+            rows={3}
+            className="w-full max-w-2xl px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground resize-y placeholder:text-muted-foreground"
+            placeholder="Describe what this agent is best at (and what to avoid assigning to it)..."
+          />
+          <div className="flex items-center gap-3 mt-1.5">
+            <p className="text-xs text-muted-foreground flex-1">
+              The coordinator reads this to decide which agent to assign tasks to.
+            </p>
+            {strengthsDirty && (
+              <button
+                onClick={saveStrengths}
+                disabled={savingStrengths}
+                className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50"
+              >
+                {savingStrengths ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
+                Save
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Preloaded skills */}
       <div>
         <div className="flex items-center gap-2 mb-2">
@@ -1027,6 +1290,7 @@ function AvatarEditable({
   fallback,
   color,
   gw,
+  size = "md",
 }: {
   agentId: string;
   avatarUrl?: string;
@@ -1034,7 +1298,11 @@ function AvatarEditable({
   fallback: string;
   color: string;
   gw: any;
+  size?: "md" | "lg";
 }) {
+  const sizeClasses = size === "lg"
+    ? { box: "w-[136px] h-[136px] rounded-2xl", text: "text-5xl", icon: "w-7 h-7" }
+    : { box: "w-16 h-16 rounded-2xl", text: "text-2xl", icon: "w-5 h-5" };
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
 
@@ -1090,17 +1358,17 @@ function AvatarEditable({
         onClick={() => inputRef.current?.click()}
       >
         {avatarUrl ? (
-          <img src={avatarUrl} alt="Avatar" className="w-16 h-16 rounded-2xl object-cover" />
+          <img src={avatarUrl} alt="Avatar" className={`${sizeClasses.box} object-cover`} />
         ) : (
-          <div className={`w-16 h-16 rounded-2xl ${color} flex items-center justify-center text-2xl font-bold text-foreground/60`}>
+          <div className={`${sizeClasses.box} ${color} flex items-center justify-center ${sizeClasses.text} font-bold text-foreground/60`}>
             {emoji || fallback}
           </div>
         )}
         <div className="absolute inset-0 rounded-2xl bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
           {uploading ? (
-            <Loader2 className="w-5 h-5 text-white animate-spin" />
+            <Loader2 className={`${sizeClasses.icon} text-white animate-spin`} />
           ) : (
-            <Camera className="w-5 h-5 text-white" />
+            <Camera className={`${sizeClasses.icon} text-white`} />
           )}
         </div>
       </div>
@@ -1121,6 +1389,7 @@ function EditableName({
   onEdit,
   onSave,
   onCancel,
+  centered,
 }: {
   name: string;
   editing: boolean;
@@ -1130,6 +1399,7 @@ function EditableName({
   onEdit: () => void;
   onSave: (name: string) => void;
   onCancel: () => void;
+  centered?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -1165,8 +1435,8 @@ function EditableName({
   }
 
   return (
-    <div className="flex items-center gap-2 group">
-      <h1 className="text-2xl font-bold text-foreground capitalize truncate">{name}</h1>
+    <div className={`flex items-center gap-2 group ${centered ? "justify-center" : ""}`}>
+      <h1 className={`font-bold text-foreground capitalize truncate ${centered ? "text-lg" : "text-2xl"}`}>{name}</h1>
       <button
         type="button"
         onClick={onEdit}
@@ -1204,32 +1474,159 @@ function ModelLabel({
   if (!label && models.length === 0) return null;
 
   return (
-    <div className="flex items-center gap-1.5 mt-1">
+    <div className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/50 pl-2.5 pr-1 py-1">
       {saving ? (
-        <Loader2 className="w-3 h-3 animate-spin text-muted-foreground" />
+        <Loader2 className="w-3 h-3 animate-spin text-muted-foreground mr-0.5" />
       ) : null}
-      <span className="text-xs text-muted-foreground/60 font-mono truncate max-w-[240px]">
-        {label || "No model set"}
-      </span>
       <button
         type="button"
         onClick={onEdit}
         disabled={saving}
-        className="text-muted-foreground/40 hover:text-foreground transition-colors disabled:opacity-50"
+        className="text-xs font-mono text-muted-foreground hover:text-foreground transition-colors truncate max-w-[200px]"
         title="Change model"
       >
-        <Pencil className="w-3 h-3" />
+        {label || "No model"}
       </button>
       {currentModel && onClear && (
         <button
           type="button"
-          onClick={onClear}
+          onClick={(e) => { e.stopPropagation(); onClear(); }}
           disabled={saving}
-          className="text-muted-foreground/40 hover:text-destructive transition-colors disabled:opacity-50"
+          className="p-0.5 rounded text-muted-foreground/40 hover:text-destructive transition-colors disabled:opacity-50"
           title="Clear model (use default)"
         >
           <X className="w-3 h-3" />
         </button>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Security group label (inline dropdown)
+// ---------------------------------------------------------------------------
+
+function SecurityGroupLabel({
+  groups,
+  currentGroup,
+  saving,
+  onChange,
+  newGroupName,
+  onNewGroupNameChange,
+  onCreateGroup,
+  creatingGroup,
+}: {
+  groups: { id: string; name: string; memberCount?: number }[];
+  currentGroup: { id: string; name: string } | null;
+  saving: boolean;
+  onChange: (groupId: string) => void;
+  newGroupName: string;
+  onNewGroupNameChange: (v: string) => void;
+  onCreateGroup: () => void;
+  creatingGroup: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  // Close on outside click
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) {
+        setOpen(false);
+        setShowCreate(false);
+        onNewGroupNameChange("");
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [open, onNewGroupNameChange]);
+
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        disabled={saving}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted/50 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+      >
+        <Shield className="w-3 h-3" />
+        {saving ? (
+          <Loader2 className="w-3 h-3 animate-spin" />
+        ) : (
+          <span className="truncate max-w-[120px]">{currentGroup?.name ?? "None"}</span>
+        )}
+        <ChevronDown className={`w-3 h-3 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+
+      {open && (
+        <div className="absolute left-0 top-full mt-1 z-50 w-52 rounded-lg border border-border bg-popover shadow-lg">
+          <div className="py-1">
+            <button
+              type="button"
+              onClick={() => { onChange(""); setOpen(false); }}
+              className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs transition-colors ${
+                !currentGroup ? "text-primary bg-primary/5" : "text-foreground hover:bg-accent/50"
+              }`}
+            >
+              None
+              {!currentGroup && <Check className="w-3 h-3 ml-auto text-primary" />}
+            </button>
+            {groups.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => { onChange(g.id); setOpen(false); }}
+                className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs transition-colors ${
+                  currentGroup?.id === g.id ? "text-primary bg-primary/5" : "text-foreground hover:bg-accent/50"
+                }`}
+              >
+                <span className="truncate">{g.name}</span>
+                {typeof g.memberCount === "number" && (
+                  <span className="text-[10px] text-muted-foreground/50 ml-auto tabular-nums">{g.memberCount}</span>
+                )}
+                {currentGroup?.id === g.id && <Check className="w-3 h-3 flex-shrink-0 text-primary" />}
+              </button>
+            ))}
+          </div>
+          <div className="border-t border-border p-2">
+            {!showCreate ? (
+              <button
+                type="button"
+                onClick={() => setShowCreate(true)}
+                className="w-full flex items-center gap-1.5 px-1 py-1 text-xs text-muted-foreground hover:text-foreground transition-colors rounded"
+              >
+                <Plus className="w-3 h-3" />
+                New group
+              </button>
+            ) : (
+              <div className="flex items-center gap-1">
+                <input
+                  type="text"
+                  value={newGroupName}
+                  onChange={(e) => onNewGroupNameChange(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && newGroupName.trim()) { onCreateGroup(); setShowCreate(false); setOpen(false); }
+                    if (e.key === "Escape") { setShowCreate(false); onNewGroupNameChange(""); }
+                  }}
+                  placeholder="Group name"
+                  className="flex-1 text-xs bg-transparent border border-border rounded px-2 py-1 text-foreground outline-none focus:ring-1 focus:ring-ring"
+                  autoFocus
+                  disabled={creatingGroup}
+                />
+                <button
+                  type="button"
+                  onClick={() => { onCreateGroup(); setShowCreate(false); setOpen(false); }}
+                  disabled={creatingGroup || !newGroupName.trim()}
+                  className="p-1 text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+                >
+                  {creatingGroup ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

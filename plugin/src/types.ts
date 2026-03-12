@@ -47,6 +47,10 @@ export type Workspace = {
   kind?: "workspace" | "agent" | "files";
   /** Fold project ID if semantic indexing is attached to this workspace. */
   foldProjectId?: string;
+  /** Whether the workspace is pinned to the top of the list. */
+  isPinned: boolean;
+  /** ISO timestamp of last user interaction (navigation, file access, etc.). */
+  lastUsedAt?: string;
   createdAt: string;
   updatedAt: string;
 };

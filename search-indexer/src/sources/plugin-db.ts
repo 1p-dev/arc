@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -114,9 +115,9 @@ export function readPluginDocuments(pluginDbPath: string, workspaceBasePath: str
 
       for (const entry of crawlWorkspaceFiles(effectiveRoot)) {
         docs.push({
-          id: `workspace_file:${workspaceId}:${entry.relativePath}`,
+          id: truncateId(`workspace_file:${workspaceId}:${entry.relativePath}`),
           type: "workspace_file",
-          source_id: `${workspaceId}:${entry.relativePath}`,
+          source_id: truncateId(`${workspaceId}:${entry.relativePath}`),
           title: entry.name,
           body: [
             entry.relativePath,
@@ -137,6 +138,13 @@ export function readPluginDocuments(pluginDbPath: string, workspaceBasePath: str
   } finally {
     db.close();
   }
+}
+
+/** Truncates to 191 chars (MySQL utf8mb4 indexed VARCHAR limit), appending a short hash to preserve uniqueness. */
+function truncateId(value: string, maxLen = 191): string {
+  if (value.length <= maxLen) return value;
+  const hash = crypto.createHash("sha256").update(value).digest("hex").slice(0, 12);
+  return `${value.slice(0, maxLen - 13)}:${hash}`;
 }
 
 function asOptionalString(value: unknown): string | undefined {

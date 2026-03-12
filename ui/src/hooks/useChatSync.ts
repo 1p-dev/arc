@@ -154,6 +154,24 @@ async function fetchHistory(
       createdAt,
     };
 
+    // Preserve model name and usage for assistant messages
+    if (role === "assistant") {
+      if (typeof msg.model === "string" && msg.model) {
+        entry.model = msg.model;
+      }
+      const rawUsage = msg.usage as Record<string, unknown> | undefined;
+      if (rawUsage && typeof rawUsage === "object") {
+        const usage: RawChatMessage["usage"] = {};
+        if (typeof rawUsage.input === "number") usage.input = rawUsage.input;
+        if (typeof rawUsage.output === "number") usage.output = rawUsage.output;
+        const cacheRead = rawUsage.cacheRead ?? rawUsage.cache_read_input_tokens ?? rawUsage.cache_read;
+        const cacheWrite = rawUsage.cacheWrite ?? rawUsage.cache_creation_input_tokens ?? rawUsage.cache_write;
+        if (typeof cacheRead === "number") usage.cacheRead = cacheRead;
+        if (typeof cacheWrite === "number") usage.cacheWrite = cacheWrite;
+        if (Object.keys(usage).length > 0) entry.usage = usage;
+      }
+    }
+
     // Preserve OpenClaw toolResult metadata for pairing
     if (role === "toolResult") {
       if (msg.toolCallId) entry.toolCallId = msg.toolCallId as string;
@@ -227,31 +245,33 @@ async function injectPersistedImages(
       continue;
     }
 
-    // Build signed URLs for each image ref
-    const imageBlocks: ChatContentBlock[] = [];
+    // Build signed URLs for each media ref (images and audio)
+    const mediaBlocks: ChatContentBlock[] = [];
     for (const ref of refs) {
       try {
         const url = await buildSignedImageUrl(gw, ref);
-        imageBlocks.push({
-          type: "image",
+        const isAudio = ref.mimeType?.startsWith("audio/") ||
+          /\.(webm|ogg|mp3|wav|mp4)$/.test(ref.path);
+        mediaBlocks.push({
+          type: isAudio ? "audio" : "image",
           source: { type: "url", url },
         } as ChatContentBlock);
       } catch {
-        // Skip unreachable images
+        // Skip unreachable media
       }
     }
-    if (imageBlocks.length === 0) {
+    if (mediaBlocks.length === 0) {
       result.push(messages[i]);
       continue;
     }
 
-    // Append image blocks to the user message content
+    // Append media blocks to the user message content
     const msg = messages[i];
     const existingContent: ChatContentBlock[] =
       typeof msg.content === "string"
         ? [{ type: "text", text: msg.content }]
         : [...msg.content];
-    result.push({ ...msg, content: [...existingContent, ...imageBlocks] });
+    result.push({ ...msg, content: [...existingContent, ...mediaBlocks] });
     changed = true;
   }
 
@@ -403,14 +423,19 @@ export function useChatSync(
       return;
     }
 
-    // If we have initial messages, use those and skip initial fetch
+    // If we have initial messages, use those for instant render, then
+    // immediately fetch full history (which includes model/usage metadata
+    // not present in preview messages).
     if (options?.initialMessages && options.initialMessages.length > 0) {
       lastMsgCountRef.current = options.initialMessages.length;
       setServerMessages(options.initialMessages);
+      void doFetch().then(() => {
+        if (isMountedRef.current) schedulePoll();
+      });
+    } else {
+      // Start polling loop
+      schedulePoll();
     }
-
-    // Start polling loop
-    schedulePoll();
 
     return () => {
       if (pollTimerRef.current) {
@@ -418,7 +443,7 @@ export function useChatSync(
         pollTimerRef.current = null;
       }
     };
-  }, [sessionKey, schedulePoll, options?.initialMessages]);
+  }, [sessionKey, schedulePoll, doFetch, options?.initialMessages]);
 
   // Visibility-aware polling: pause when tab is hidden
   useEffect(() => {
@@ -745,6 +770,17 @@ export function useChatSync(
               media_type: att.mimeType,
               data: att.content,
             },
+          } as ChatContentBlock);
+        } else if (att.mimeType.startsWith("audio/")) {
+          // Audio attachment -- create a blob URL for immediate playback
+          const binary = atob(att.content);
+          const bytes = new Uint8Array(binary.length);
+          for (let j = 0; j < binary.length; j++) bytes[j] = binary.charCodeAt(j);
+          const blob = new Blob([bytes], { type: att.mimeType });
+          const blobUrl = URL.createObjectURL(blob);
+          blocks.push({
+            type: "audio",
+            source: { type: "url", url: blobUrl },
           } as ChatContentBlock);
         }
       }

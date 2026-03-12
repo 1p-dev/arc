@@ -14,11 +14,77 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import * as os from "os";
 import { bootstrapAgentWorkspace, cleanPassthroughWorkspace, seedMainAgentWorkspace, type AgentRole } from "./agent-workspace-bootstrap.js";
+import { getDefaultConfig, writePromptConfigIfMissing } from "./prompt-config.js";
+import { ensureDefaultGroup, ensureSecureDirectory, getAgentSecurityGroup, assignAgentToGroup, linkCredentials } from "./security-groups.js";
 
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
 
 const AVATAR_FILENAME = "avatar.webp";
+
+// ── Plugin tool groups (allow-list approach) ─────────────────────────
+// Each role gets only the plugin tools it needs, composed from these groups.
+
+const TOOLS_COMMUNICATION = [
+  "teammate_message", "teammate_broadcast", "teammate_inbox",
+];
+
+const TOOLS_WORKSPACE_USE = [
+  "workspace_list_files", "workspace_read_file", "workspace_write_file",
+  "workspace_search", "workspace_show",
+];
+
+const TOOLS_WORKSPACE_MANAGE = [
+  "workspace_create", "workspace_delete", "workspace_get",
+  "workspace_list", "workspace_update",
+];
+
+const TOOLS_SEARCH = [
+  "fold_search", "fold_memories",
+  "search_query",
+];
+
+const TOOLS_WORKER_TASK = [
+  "task_add", "task_claim", "task_complete", "task_fail",
+  "task_submit_plan", "task_log", "task_attach", "task_link_session", "task_retry",
+  "session_digest",
+];
+
+const TOOLS_ORCHESTRATION = [
+  "job_create", "job_list", "job_status", "job_workspace_repair", "job_run",
+  "run_create", "run_start", "run_complete",
+  "task_approve_plan", "task_reject_plan",
+  "debug_session_list", "debug_session_read", "debug_job_trace",
+];
+
+const TOOLS_MANAGEMENT = [
+  "fold_status", "fold_stats", "fold_attach", "fold_detach", "fold_reindex",
+  "search_index_status", "search_reindex",
+];
+
+const TOOLS_PROVISIONING = [
+  "agent_create", "avatar_set", "site_admin",
+];
+
+// ── Composed role tool sets ──────────────────────────────────────────
+
+/** Coordinator: orchestration + communication + all workspace + search (no file/shell, no provisioning) */
+const COORDINATOR_PLUGIN_TOOLS = [
+  ...TOOLS_ORCHESTRATION,
+  ...TOOLS_COMMUNICATION,
+  ...TOOLS_WORKSPACE_USE,
+  ...TOOLS_WORKSPACE_MANAGE,
+  ...TOOLS_SEARCH,
+  ...TOOLS_WORKER_TASK,
+];
+
+/** Worker: task work + communication + workspace usage + search (no orchestration, no management, no provisioning) */
+export const WORKER_PLUGIN_TOOLS = [
+  ...TOOLS_WORKER_TASK,
+  ...TOOLS_COMMUNICATION,
+  ...TOOLS_WORKSPACE_USE,
+  ...TOOLS_SEARCH,
+];
 
 type AgentDef = {
   id: string;
@@ -35,7 +101,7 @@ type AgentDef = {
 const CORE_AGENTS: AgentDef[] = [
   {
     id: "coordinator",
-    name: "Coordinator",
+    name: "Echo - Coordinator",
     domain: "orchestration",
     description:
       "Autonomous job orchestration process. Delegates all work to specialist agents, monitors progress, handles failures, and drives jobs to completion. Never performs task work directly.",
@@ -46,62 +112,62 @@ const CORE_AGENTS: AgentDef[] = [
   },
   {
     id: "general",
-    name: "General",
+    name: "Sam - General",
     domain: "general",
     description:
       "General-purpose agent. Handles any task that does not fit a specialist domain. Versatile worker that can plan, execute, and adapt to a wide range of objectives.",
     skills: ["job-worker", "skill-catalogue-worker"],
-    avatarAsset: "planner.webp",
+    avatarAsset: "general.webp",
     emoji: "📋",
     role: "worker",
   },
   {
     id: "coder",
-    name: "Coder",
+    name: "Jake - Coder",
     domain: "code",
     description:
       "Software engineering agent. Writes, reviews, refactors, and tests code. Understands architecture, dependencies, build systems, and deployment pipelines.",
     skills: ["job-worker", "job-worker-code", "skill-catalogue-worker"],
-    avatarAsset: "full-stack-dev.webp",
+    avatarAsset: "coder.webp",
     emoji: "💻",
     role: "worker",
   },
   {
     id: "researcher",
-    name: "Researcher",
+    name: "Iris - Researcher",
     domain: "research",
     description:
       "Research and analysis agent. Investigates topics, evaluates sources, compares options, synthesises findings, and produces structured reports.",
     skills: ["job-worker", "job-worker-research", "skill-catalogue-worker"],
-    avatarAsset: "research-planner.webp",
+    avatarAsset: "researcher.webp",
     emoji: "🔍",
     role: "worker",
   },
   {
     id: "designer",
-    name: "Designer",
+    name: "Zoe - Designer",
     domain: "creative",
     description:
       "Frontend design and aesthetics agent. Builds distinctive, production-grade interfaces with function first and exceptional visual quality. Handles UI components, pages, layouts, and any task requiring design judgement -- always functional before beautiful.",
     skills: ["job-worker", "job-worker-creative", "frontend-design", "laws-of-ux", "skill-catalogue-worker"],
-    avatarAsset: "creative-planner.webp",
+    avatarAsset: "creative.webp",
     emoji: "🎨",
     role: "worker",
   },
   {
     id: "sysadmin",
-    name: "Sysadmin",
+    name: "Rex - Sysadmin",
     domain: "sysadmin",
     description:
       "Systems administration agent. Handles server administration, deployments, DNS, networking, CI/CD pipelines, compilation, monitoring, containers, and infrastructure security.",
     skills: ["job-worker", "job-worker-sysadmin", "skill-catalogue-worker"],
-    avatarAsset: "coder.webp",
+    avatarAsset: "sysadmin.webp",
     emoji: "🛠️",
     role: "worker",
   },
   {
     id: "writer",
-    name: "Writer",
+    name: "Mia - Writer",
     domain: "writing",
     description:
       "Technical writing and documentation agent. Produces guides, reports, documentation, articles, and structured content. Prioritises clarity and accuracy.",
@@ -112,12 +178,12 @@ const CORE_AGENTS: AgentDef[] = [
   },
   {
     id: "passthrough",
-    name: "Passthrough",
+    name: "Echo - Passthrough",
     domain: "utility",
     description:
-      "Pure LLM relay with no system prompt or tools. Used internally for provider credential testing.",
+      "Pure LLM relay with no system prompt or tools. Allows RAW LLM access.",
     skills: [],
-    avatarAsset: "planner.webp",
+    avatarAsset: "default-woman.webp",
     emoji: "⚡",
     role: "passthrough",
   },
@@ -213,7 +279,7 @@ export async function ensureDebuggerAgent(
     workspace,
     agentDir: agDir,
     skills: ["job-debugger", "skill-catalogue-worker"],
-    tools: { profile: "coding", alsoAllow: ["group:plugins", "web_search", "web_fetch", "browser", "message", "agents_list"] },
+    tools: { profile: "coding", alsoAllow: ["web_search", "web_fetch", "browser", "message", "agents_list", ...WORKER_PLUGIN_TOOLS, "debug_session_list", "debug_session_read", "debug_job_trace"] },
     subagents: { allowAgents: ["*"] },
     identity: {
       name: "Debugger",
@@ -238,7 +304,7 @@ export async function ensureDebuggerAgent(
   }
 
   // Copy a suitable avatar
-  await copyAvatarToWorkspace(workspace, "planner.webp", log);
+  await copyAvatarToWorkspace(workspace, "general.webp", log);
 
   try {
     await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");
@@ -298,7 +364,27 @@ export async function ensureCoreAgents(
           configChanged = true;
           log.info("agent-provision: set tools.deny=['*'] on passthrough agent");
         }
+        // Seed passthrough prompt config (mode: "none")
+        try {
+          await writePromptConfigIfMissing(existingWorkspace, getDefaultConfig("passthrough"));
+        } catch { /* non-fatal */ }
         continue;
+      }
+
+      // Migrate tools config to allow-list approach.
+      // Replace old group:plugins + deny with explicit plugin tool lists.
+      {
+        const targetTools = def.role === "coordinator"
+          ? { profile: "messaging", alsoAllow: ["web_search", "web_fetch", "agents_list", ...COORDINATOR_PLUGIN_TOOLS] }
+          : { profile: "coding", alsoAllow: ["web_search", "web_fetch", "browser", "message", "agents_list", ...WORKER_PLUGIN_TOOLS] };
+        const current = existing.tools ?? {};
+        const currentAllow = JSON.stringify(current.alsoAllow?.sort() ?? []);
+        const targetAllow = JSON.stringify(targetTools.alsoAllow.sort());
+        if (current.profile !== targetTools.profile || currentAllow !== targetAllow || current.deny) {
+          existing.tools = targetTools;
+          configChanged = true;
+          log.info(`agent-provision: migrated ${def.id} tools to allow-list (profile=${targetTools.profile}, ${targetTools.alsoAllow.length} tools)`);
+        }
       }
 
       // Ensure workspace files exist (writeIfMissing -- won't overwrite).
@@ -335,12 +421,23 @@ export async function ensureCoreAgents(
         avatar: AVATAR_FILENAME,
       },
     };
-    // Tool profiles: passthrough gets no tools; all others get "coding" profile
-    // to reduce system prompt size (~15 core tools instead of 60+).
+    // Tool config per role (allow-list approach):
+    // - passthrough: no tools
+    // - coordinator: messaging profile + orchestration/task/workspace/search plugin tools
+    // - workers: coding profile + task/workspace/search plugin tools
+    // - main: not provisioned here (gets everything)
     if (def.role === "passthrough") {
       entry.tools = { deny: ["*"] };
+    } else if (def.role === "coordinator") {
+      entry.tools = {
+        profile: "messaging",
+        alsoAllow: ["web_search", "web_fetch", "agents_list", ...COORDINATOR_PLUGIN_TOOLS],
+      };
     } else {
-      entry.tools = { profile: "coding", alsoAllow: ["group:plugins", "web_search", "web_fetch", "browser", "message", "agents_list"] };
+      entry.tools = {
+        profile: "coding",
+        alsoAllow: ["web_search", "web_fetch", "browser", "message", "agents_list", ...WORKER_PLUGIN_TOOLS],
+      };
     }
     config.agents.list.push(entry);
     configChanged = true;
@@ -364,9 +461,50 @@ export async function ensureCoreAgents(
     await copyAvatarToWorkspace(workspace, def.avatarAsset, log);
   }
 
+  // Sweep non-core agents: ensure all workers use the current WORKER_PLUGIN_TOOLS set.
+  const coreIds = new Set(CORE_AGENTS.map(d => d.id));
+  const workerToolsTarget = {
+    profile: "coding",
+    alsoAllow: ["web_search", "web_fetch", "browser", "message", "agents_list", ...WORKER_PLUGIN_TOOLS],
+  };
+  const workerTargetKey = JSON.stringify(workerToolsTarget.alsoAllow.sort());
+  for (const agent of config.agents.list) {
+    if (!agent.id || coreIds.has(agent.id)) continue;
+    if (agent.default) continue; // main agent keeps everything
+    const tools = agent.tools;
+    if (!tools || tools.profile === "messaging") continue; // coordinator-like, skip
+    const currentAllow = (tools.alsoAllow ?? []).slice().sort();
+    const currentKey = JSON.stringify(currentAllow);
+    if (tools.profile !== workerToolsTarget.profile || currentKey !== workerTargetKey || tools.deny) {
+      agent.tools = { ...workerToolsTarget };
+      configChanged = true;
+      log.info(`agent-provision: synced ${agent.id} tools to worker allow-list`);
+    }
+  }
+
   if (configChanged) {
+    // Re-read the config to avoid race conditions (OpenClaw may load the plugin
+    // in multiple contexts). Apply our tool changes to the fresh config.
     try {
-      await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");
+      const freshRaw = await fs.readFile(CONFIG_PATH, "utf-8");
+      const freshConfig = JSON.parse(freshRaw);
+      if (Array.isArray(freshConfig.agents?.list)) {
+        for (const agent of freshConfig.agents.list) {
+          const ours = config.agents.list.find((a: any) => a.id === agent.id);
+          if (ours) {
+            agent.tools = ours.tools;
+          }
+        }
+        // Append any new agents we created that don't exist in fresh config
+        for (const ours of config.agents.list) {
+          if (!freshConfig.agents.list.find((a: any) => a.id === ours.id)) {
+            freshConfig.agents.list.push(ours);
+          }
+        }
+        await fs.writeFile(CONFIG_PATH, JSON.stringify(freshConfig, null, 2) + "\n", "utf-8");
+      } else {
+        await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");
+      }
       log.info("agent-provision: updated openclaw.json with core agents");
     } catch (err) {
       log.warn(`agent-provision: failed to write openclaw.json: ${err}`);
@@ -390,5 +528,70 @@ export async function ensureCoreAgents(
     }
   } catch (err) {
     log.warn(`agent-provision: failed to seed main agent workspace: ${err}`);
+  }
+
+  // Ensure the default security group exists and assign all non-passthrough
+  // agents that are not yet in any group.
+  try {
+    const defaultGroup = ensureDefaultGroup();
+
+    // On first migration: if the main agent already has a real CREDENTIALS.md
+    // (not a symlink), import its contents into the default group's secure
+    // directory so existing credentials are preserved.
+    try {
+      const mainCredPath = path.join(defaultWorkspace, "CREDENTIALS.md");
+      const stat = await fs.lstat(mainCredPath);
+      if (stat.isFile() && !stat.isSymbolicLink()) {
+        const existingContent = await fs.readFile(mainCredPath, "utf-8");
+        if (existingContent.trim()) {
+          await ensureSecureDirectory(defaultGroup.name, existingContent);
+          log.info("agent-provision: imported main agent CREDENTIALS.md into default security group");
+        }
+      }
+    } catch {
+      // No existing credentials to import -- the default template will be used
+    }
+
+    // Ensure the secure directory + CREDENTIALS.md exist (no-op if already seeded above)
+    await ensureSecureDirectory(defaultGroup.name);
+
+    // Collect every agent that should be in a security group:
+    // core agents (except passthrough), non-core workers, and main.
+    const agentsToReconcile: Array<{ id: string; workspace: string }> = [];
+
+    for (const def of CORE_AGENTS) {
+      if (def.role === "passthrough") continue;
+      const ws = findAgent(config, def.id)?.workspace ?? agentWorkspaceDir(def.id);
+      agentsToReconcile.push({ id: def.id, workspace: ws });
+    }
+
+    for (const agent of config.agents?.list ?? []) {
+      if (!agent.id || coreIds.has(agent.id)) continue;
+      if (agent.default) continue; // main agent handled separately
+      if (agent.tools?.profile === "messaging") continue; // coordinator-like
+      agentsToReconcile.push({ id: agent.id, workspace: agent.workspace ?? agentWorkspaceDir(agent.id) });
+    }
+
+    if (mainAgent?.id) {
+      agentsToReconcile.push({ id: mainAgent.id, workspace: defaultWorkspace });
+    }
+
+    // For each agent: ensure DB assignment exists and symlink is in place.
+    // The symlink check runs every startup so missing links are self-healing.
+    for (const { id, workspace } of agentsToReconcile) {
+      const group = getAgentSecurityGroup(id);
+      const groupName = group?.name ?? defaultGroup.name;
+      if (!group) {
+        assignAgentToGroup(id, defaultGroup.id);
+        log.info(`agent-provision: assigned '${id}' to default security group`);
+      }
+      try {
+        await linkCredentials(workspace, groupName);
+      } catch (err) {
+        log.warn(`agent-provision: failed to link credentials for '${id}': ${err}`);
+      }
+    }
+  } catch (err) {
+    log.warn(`agent-provision: failed to provision security groups: ${err}`);
   }
 }

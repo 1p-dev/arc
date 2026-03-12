@@ -11,6 +11,8 @@ import {
   GitBranch,
   Link2,
   Loader2,
+  Pin,
+  PinOff,
   Plus,
   Star,
   Unplug,
@@ -431,6 +433,16 @@ export default function WorkspaceSelector() {
     }
   }, [api, load]);
 
+  const handleTogglePin = useCallback(async (wsId: string, pinned: boolean) => {
+    try {
+      await api.pinWorkspace(wsId, pinned);
+      toast.success(pinned ? "Pinned." : "Unpinned.");
+      void load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to update pin.");
+    }
+  }, [api, load]);
+
   // ── Render ──
 
   // Empty state: no workspaces at all
@@ -575,7 +587,7 @@ export default function WorkspaceSelector() {
             return (
               <button
                 key={ws.id}
-                onClick={() => navigate(`/workspaces/${ws.id}`)}
+                onClick={() => { void api.touchWorkspace(ws.id); navigate(`/workspaces/${ws.id}`); }}
                 className="w-full text-left rounded-lg border border-border bg-card p-4 hover:bg-accent transition-colors group"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -584,7 +596,22 @@ export default function WorkspaceSelector() {
                     : <FolderOpen className="h-4 w-4 shrink-0 text-muted-foreground" />}
                   <span className="text-sm font-medium text-foreground truncate flex-1">{ws.name}</span>
                   {ws.isDefault && <Star className="h-3 w-3 text-amber-500 fill-amber-500 shrink-0" />}
-                  {ws.updatedAt && <span className="text-xs text-muted-foreground shrink-0">{relativeTime(ws.updatedAt)}</span>}
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    onClick={(e) => { e.stopPropagation(); void handleTogglePin(ws.id, !ws.isPinned); }}
+                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.stopPropagation(); e.preventDefault(); void handleTogglePin(ws.id, !ws.isPinned); } }}
+                    className={`shrink-0 p-0.5 rounded transition-colors cursor-pointer ${
+                      ws.isPinned
+                        ? "text-primary hover:text-primary/70"
+                        : "text-muted-foreground/40 opacity-0 group-hover:opacity-100 hover:text-foreground"
+                    }`}
+                    title={ws.isPinned ? "Unpin" : "Pin to top"}
+                  >
+                    {ws.isPinned ? <Pin className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
+                  </span>
+                  {ws.lastUsedAt && <span className="text-xs text-muted-foreground shrink-0">{relativeTime(ws.lastUsedAt)}</span>}
+                  {!ws.lastUsedAt && ws.updatedAt && <span className="text-xs text-muted-foreground shrink-0">{relativeTime(ws.updatedAt)}</span>}
                 </div>
                 {ws.description && (
                   <p className="text-xs text-muted-foreground mt-1.5 ml-6.5 line-clamp-2">{ws.description}</p>

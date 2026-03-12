@@ -86,33 +86,28 @@ export function MarkdownEditor({
   placeholder,
 }: MarkdownEditorProps) {
   const editor = useMarkdownEditor(value);
-  const syncingRef = useRef(false);
+  const lastEmittedRef = useRef<string | null>(null);
 
   // Sync external value changes (e.g. switching tabs/files)
-  useMemo(() => {
+  useEffect(() => {
     if (editor) {
+      if (value === lastEmittedRef.current) return;
       try {
-        syncingRef.current = true;
         const nodes = editor
           .getApi(MarkdownPlugin)
           .markdown.deserialize(value);
         editor.tf.setValue(nodes);
       } catch {
         // ignore deserialize errors on stale editors
-      } finally {
-        // Reset after microtask so any sync onChange from setValue is skipped
-        queueMicrotask(() => { syncingRef.current = false; });
       }
     }
   }, [value]);
 
   const handleChange = () => {
-    // Skip onChange during programmatic setValue to prevent lossy
-    // markdown round-trips from overwriting the store.
-    if (syncingRef.current) return;
     if (onChange && editor) {
       try {
         const md = editor.getApi(MarkdownPlugin).markdown.serialize();
+        lastEmittedRef.current = md;
         onChange(md);
       } catch {
         // ignore serialize errors
@@ -144,29 +139,27 @@ export function MarkdownEditorRoot({
   children,
 }: MarkdownEditorRootProps) {
   const editor = useMarkdownEditor(value);
-  const syncingRef = useRef(false);
+  // Track the last value we emitted so we can ignore it coming back in.
+  const lastEmittedRef = useRef<string | null>(null);
 
-  // Sync external value
-  useMemo(() => {
+  // Sync external value -- but skip if this is just our own onChange echoing back.
+  useEffect(() => {
     if (editor) {
+      if (value === lastEmittedRef.current) return;
       try {
-        syncingRef.current = true;
         const nodes = editor
           .getApi(MarkdownPlugin)
           .markdown.deserialize(value);
         editor.tf.setValue(nodes);
       } catch {}
-      finally {
-        queueMicrotask(() => { syncingRef.current = false; });
-      }
     }
   }, [value]);
 
   const handleChange = () => {
-    if (syncingRef.current) return;
     if (onChange && editor) {
       try {
         const md = editor.getApi(MarkdownPlugin).markdown.serialize();
+        lastEmittedRef.current = md;
         onChange(md);
       } catch {}
     }
