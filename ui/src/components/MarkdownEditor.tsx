@@ -87,9 +87,14 @@ export function MarkdownEditor({
 }: MarkdownEditorProps) {
   const editor = useMarkdownEditor(value);
   const lastEmittedRef = useRef<string | null>(null);
+  const hasMountedRef = useRef(false);
 
   // Sync external value changes (e.g. switching tabs/files)
   useEffect(() => {
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
+    }
     if (editor) {
       if (value === lastEmittedRef.current) return;
       try {
@@ -141,9 +146,18 @@ export function MarkdownEditorRoot({
   const editor = useMarkdownEditor(value);
   // Track the last value we emitted so we can ignore it coming back in.
   const lastEmittedRef = useRef<string | null>(null);
+  // Skip the first run -- editor is already initialised with the correct value
+  // via useMarkdownEditor. Calling setValue on mount triggers onChange which
+  // round-trips through Plate's serialiser and silently drops unsupported
+  // markdown (lists, code blocks, links) before the user has typed anything.
+  const hasMountedRef = useRef(false);
 
   // Sync external value -- but skip if this is just our own onChange echoing back.
   useEffect(() => {
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
+    }
     if (editor) {
       if (value === lastEmittedRef.current) return;
       try {
