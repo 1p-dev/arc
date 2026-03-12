@@ -532,19 +532,19 @@ export function PromptTab({ agentId, profile, globalToolsConfig, agents }: Promp
   const bootstrapSections = useMemo(() => {
     const raw = inspectSections.filter(s => s.kind === "bootstrap" || s.kind === "custom");
     if (!draft) return raw;
-    return raw.map(s => {
-      if (s.kind === "bootstrap" && s.name in draft.bootstrap.standard) {
-        return { ...s, enabled: draft.bootstrap.standard[s.name] !== false };
-      }
-      if (s.kind === "custom") {
-        const match = draft.bootstrap.custom.find(c => c.path === s.name);
-        if (match) return { ...s, enabled: match.enabled };
-      }
-      return s;
-    });
+    return raw
+      .filter(s => s.kind !== "custom" || draft.bootstrap.custom.some(c => c.path === s.name))
+      .map(s => {
+        if (s.kind === "bootstrap" && s.name in draft.bootstrap.standard) {
+          return { ...s, enabled: draft.bootstrap.standard[s.name] !== false };
+        }
+        if (s.kind === "custom") {
+          const match = draft.bootstrap.custom.find(c => c.path === s.name);
+          if (match) return { ...s, enabled: match.enabled };
+        }
+        return s;
+      });
   }, [inspectSections, draft]);
-  const pluginSections = useMemo(() => inspectSections.filter(s => s.kind === "plugin" || s.kind === "plugin-text"), [inspectSections]);
-
   // Token totals
   const bootstrapTokens = useMemo(
     () => bootstrapSections.filter(s => s.enabled && s.chars > 0).reduce((sum, s) => sum + s.tokens, 0),
@@ -890,22 +890,12 @@ export function PromptTab({ agentId, profile, globalToolsConfig, agents }: Promp
         </div>
       )}
 
-      {/* Plugin context flags */}
-      {pluginSections.length > 0 && (
-        <Section title="Plugin context">
-          {pluginSections.map((section) => (
-            <ToggleableFileSection key={section.name} section={section} />
-          ))}
-        </Section>
-      )}
-
-      {/* Plugin config toggles */}
+      {/* Plugin context */}
       {draft && (
-        <Section title="Plugin injection" defaultOpen={false}>
+        <Section title="Plugin context">
           <div className="space-y-1 border border-border rounded-xl p-3">
             {([
               { key: "jobContext" as const, label: "Job Context", desc: "Inject job/task context" },
-              { key: "updates" as const, label: "Updates", desc: "Deliver pending update directives" },
               { key: "skillPreload" as const, label: "Skill Preloading", desc: "Inject skill read directives" },
             ]).map(({ key, label, desc }) => (
               <button

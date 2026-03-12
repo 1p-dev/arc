@@ -19,6 +19,13 @@ import {
   BlockquotePlugin,
   HorizontalRulePlugin,
 } from "@platejs/basic-nodes/react";
+import {
+  CodeBlockPlugin,
+  CodeLinePlugin,
+  CodeSyntaxPlugin,
+} from "@platejs/code-block/react";
+import { LinkPlugin } from "@platejs/link/react";
+import { ListPlugin } from "@platejs/list/react";
 import { MarkdownPlugin } from "@platejs/markdown";
 import {
   Heading1,
@@ -48,11 +55,16 @@ const plugins = [
   H3Plugin,
   BlockquotePlugin,
   HrPlugin,
+  ListPlugin,
+  CodeBlockPlugin,
+  CodeLinePlugin,
+  CodeSyntaxPlugin,
   BoldPlugin,
   ItalicPlugin,
   UnderlinePlugin,
   StrikethroughPlugin,
   CodePlugin,
+  LinkPlugin,
   MarkdownPlugin,
 ];
 
@@ -87,11 +99,15 @@ export function MarkdownEditor({
 }: MarkdownEditorProps) {
   const editor = useMarkdownEditor(value);
   const lastEmittedRef = useRef<string | null>(null);
+  // Capture the value the editor was seeded with. Skip the sync effect when
+  // value hasn't moved away from that initial value -- the editor is already
+  // correct and calling setValue would trigger a lossy onChange round-trip.
+  // This also handles React Strict Mode's double-invocation of effects.
+  const initialValueRef = useRef(value);
 
   // Sync external value changes (e.g. switching tabs/files)
   useEffect(() => {
-    if (editor) {
-      if (value === lastEmittedRef.current) return;
+    if (editor && value !== initialValueRef.current && value !== lastEmittedRef.current) {
       try {
         const nodes = editor
           .getApi(MarkdownPlugin)
@@ -141,11 +157,15 @@ export function MarkdownEditorRoot({
   const editor = useMarkdownEditor(value);
   // Track the last value we emitted so we can ignore it coming back in.
   const lastEmittedRef = useRef<string | null>(null);
+  // Capture the initial value so we can skip the sync effect on first run.
+  // The editor is already seeded by useMarkdownEditor -- calling setValue again
+  // would trigger a lossy onChange round-trip. Also works correctly under
+  // React Strict Mode's double-invocation of effects.
+  const initialValueRef = useRef(value);
 
-  // Sync external value -- but skip if this is just our own onChange echoing back.
+  // Sync external value -- skip when it matches the initial seed or our own echo.
   useEffect(() => {
-    if (editor) {
-      if (value === lastEmittedRef.current) return;
+    if (editor && value !== initialValueRef.current && value !== lastEmittedRef.current) {
       try {
         const nodes = editor
           .getApi(MarkdownPlugin)

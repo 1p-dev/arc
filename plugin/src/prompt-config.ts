@@ -37,8 +37,6 @@ export interface PromptConfig {
   plugin: {
     /** Inject job/task context for orchestration agents. */
     jobContext: boolean;
-    /** Inject pending update directives on first turn. */
-    updates: boolean;
     /** Inject skill preload directives on first turn. */
     skillPreload: boolean;
     /** Optional text prepended to the system prompt. */
@@ -103,7 +101,6 @@ function defaultFullConfig(): PromptConfig {
     },
     plugin: {
       jobContext: true,
-      updates: true,
       skillPreload: true,
     },
   };
@@ -119,7 +116,6 @@ function defaultPassthroughConfig(): PromptConfig {
     },
     plugin: {
       jobContext: false,
-      updates: false,
       skillPreload: false,
     },
   };

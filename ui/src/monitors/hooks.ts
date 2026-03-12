@@ -914,7 +914,6 @@ export type PromptConfig = {
   };
   plugin: {
     jobContext: boolean;
-    updates: boolean;
     skillPreload: boolean;
     prependText?: string;
     appendText?: string;
