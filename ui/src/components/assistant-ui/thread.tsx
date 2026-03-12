@@ -30,6 +30,7 @@ import { Progress } from "@/components/ui/progress";
 import { useAudioRecorder } from "@/hooks/useAudioRecorder";
 import { useAudioRecording } from "@/contexts/AudioRecordingContext";
 import { cn } from "@/lib/utils";
+import { describeChatAttachmentUploadError } from "@/lib/chat-attachment-store";
 import { useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
 import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
@@ -1262,7 +1263,7 @@ const Composer = ({ extra, placeholder, compact }: { extra?: ReactNode; placehol
     try {
       await audioCtx.sendAudio(blob);
     } catch (err) {
-      toast.error(`Failed to send audio: ${err instanceof Error ? err.message : String(err)}`);
+      toast.error(describeChatAttachmentUploadError(err));
     } finally {
       recorderControls.setIdle();
     }
@@ -1275,7 +1276,7 @@ const Composer = ({ extra, placeholder, compact }: { extra?: ReactNode; placehol
   // Sending: audio sent, waiting for transcription / upload
   if (recorderState.phase === "sending") {
     return (
-      <div className={`p-3 pt-0 ${compact ? "w-full" : "w-[795px] mx-auto"}`}>
+      <div className={`p-3 pt-0 ${compact ? "w-full" : "w-full max-w-[795px] mx-auto"}`}>
         <div className="border border-border rounded-2xl bg-card">
           <div className="flex items-center justify-center gap-2 px-4 py-4 text-muted-foreground">
             <Loader2 className="w-4 h-4 animate-spin" />
@@ -1289,7 +1290,7 @@ const Composer = ({ extra, placeholder, compact }: { extra?: ReactNode; placehol
   // Recording: full waveform UI
   if (recorderState.phase === "recording") {
     return (
-      <div className={`p-3 pt-0 ${compact ? "w-full" : "w-[795px] mx-auto"}`}>
+      <div className={`p-3 pt-0 ${compact ? "w-full" : "w-full max-w-[795px] mx-auto"}`}>
         <div className="border border-border rounded-2xl bg-card">
           <AudioRecorder
             state={recorderState}
@@ -1303,7 +1304,7 @@ const Composer = ({ extra, placeholder, compact }: { extra?: ReactNode; placehol
   }
 
   return (
-    <div className={`p-3 pt-0 ${compact ? "w-full" : "w-[795px] mx-auto"}`}>
+    <div className={`p-3 pt-0 ${compact ? "w-full" : "w-full max-w-[795px] mx-auto"}`}>
       <ComposerPrimitive.Root ref={composerRef} className="flex border border-border rounded-2xl bg-card">
         {/* Main composer area */}
         <div className="flex flex-col flex-1 min-w-0">

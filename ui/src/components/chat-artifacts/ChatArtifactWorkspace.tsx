@@ -454,8 +454,8 @@ function ChatArtifactWorkspaceView({
       onToolComplete={handleToolComplete}
       onRunComplete={handleRunComplete}
     >
-      <div className={cn("h-full min-h-0", className)}>
-        <div className="h-full min-h-0">
+      <div className={cn("h-full min-h-0 min-w-0 w-full", className)}>
+        <div className="h-full min-h-0 min-w-0 w-full">
           {isMobile ? (
             <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-card">
               <Tabs
@@ -492,9 +492,9 @@ function ChatArtifactWorkspaceView({
               </Tabs>
             </div>
           ) : (
-            <div className="relative h-full min-h-0 overflow-hidden">
-              <ResizablePanelGroup direction="horizontal">
-                <ResizablePanel defaultSize={rightPanelVisible ? 55 : 100} minSize={35}>
+            <div className="relative h-full min-h-0 min-w-0 overflow-hidden">
+              <ResizablePanelGroup direction="horizontal" className="min-w-0">
+                <ResizablePanel defaultSize={rightPanelVisible ? 60 : 100} minSize={45} className="min-w-0">
                   <div className="flex h-full min-h-0 flex-col">
                     <Thread
                       welcomeMessage={welcomeMessage}
@@ -518,11 +518,11 @@ function ChatArtifactWorkspaceView({
 
                 <ResizablePanel
                   ref={rightPanelRef}
-                  defaultSize={rightPanelVisible ? 45 : 0}
-                  minSize={30}
+                  defaultSize={rightPanelVisible ? 40 : 0}
+                  minSize={25}
                   collapsible
                   collapsedSize={0}
-                  className="overflow-hidden"
+                  className="min-w-0 overflow-hidden"
                 >
                   <RightPanel artifactPane={artifactPane} jobId={jobId} workspaces={workspaces} namedWorkspaceId={workspaceTarget?.workspaceId} workspacePath={workspaceTarget?.path} workspaceRequestKey={workspaceTarget?.requestKey} />
                 </ResizablePanel>

@@ -4,6 +4,7 @@ import mime from "mime";
 const MANIFEST_START = "<chat-attachments>";
 const MANIFEST_END = "</chat-attachments>";
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"] as const;
+export const MAX_CHAT_ATTACHMENT_BYTES = 1_000_000_000;
 
 const agentWorkspaceIdCache = new Map<string, string>();
 
@@ -37,6 +38,13 @@ interface UploadSessionChunkResult {
   receivedBytes: number;
   totalBytes: number;
   done: boolean;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1_000_000_000) return `${(bytes / 1_000_000_000).toFixed(1)} GB`;
+  if (bytes >= 1_000_000) return `${Math.round(bytes / 1_000_000)} MB`;
+  if (bytes >= 1_000) return `${Math.round(bytes / 1_000)} KB`;
+  return `${bytes} B`;
 }
 
 function normaliseMimeType(mimeType: string | undefined, fileName: string): string {
@@ -135,6 +143,10 @@ export async function uploadChatAttachment(
   const now = attachment.now ?? new Date();
   const mimeType = normaliseMimeType(attachment.mimeType, attachment.fileName);
   const fileSize = attachment.file.size;
+
+  if (fileSize > MAX_CHAT_ATTACHMENT_BYTES) {
+    throw new Error(`Attachment exceeds the ${formatBytes(MAX_CHAT_ATTACHMENT_BYTES)} upload limit.`);
+  }
 
   for (let attempt = 0; attempt < 100; attempt += 1) {
     const path = buildRelativePath(attachment.fileName, attempt, now);
@@ -376,6 +388,17 @@ function safeJsonParse<T>(text: string): T | null {
   } catch {
     return null;
   }
+}
+
+export function describeChatAttachmentUploadError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  if (message === "workspace_upload_too_large" || message.includes("exceeds the")) {
+    return `Attachment exceeds the ${formatBytes(MAX_CHAT_ATTACHMENT_BYTES)} upload limit.`;
+  }
+  if (message === "payload_too_large") {
+    return "Upload chunk was rejected by the server.";
+  }
+  return message || "Failed to upload attachment.";
 }
 
 export async function buildSignedWorkspaceFileUrl(

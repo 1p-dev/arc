@@ -4,6 +4,7 @@ import {
   AssistantRuntimeProvider,
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
+import { toast } from "sonner";
 import type { SessionMessage } from "@/contexts/SessionContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useGateway } from "@/gateway/hooks";
@@ -15,6 +16,7 @@ import {
   appendAttachmentManifest,
   blobToBase64,
   buildSignedWorkspaceFileUrl,
+  describeChatAttachmentUploadError,
   type ChatAttachmentRef,
   uploadChatAttachment,
 } from "@/lib/chat-attachment-store";
@@ -288,6 +290,7 @@ export function AgentRuntimeProvider({
         if (error instanceof Error && error.name === "AbortError") {
           return;
         }
+        toast.error(describeChatAttachmentUploadError(error));
         throw error;
       } finally {
         uploadAbortRef.current = null;
@@ -338,9 +341,9 @@ export function AgentRuntimeProvider({
       };
       await sendMessage(appendAttachmentManifest("", [ref]), undefined, [attachment], "");
     } catch (error) {
-        if (error instanceof Error && error.name === "AbortError") {
-          return;
-        }
+      if (error instanceof Error && error.name === "AbortError") {
+        return;
+      }
       throw error;
     } finally {
       uploadAbortRef.current = null;

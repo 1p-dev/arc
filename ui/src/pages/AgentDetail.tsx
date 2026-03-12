@@ -1,5 +1,5 @@
 import { useParams, useNavigate } from "react-router-dom";
-import { Pencil, X, Loader2, Check, ChevronLeft, ChevronRight, ChevronDown, Clock, FolderOpen, FolderPlus, Camera, Upload, Plus, Search, Shield, Save, Trash2, AlertTriangle } from "lucide-react";
+import { Pencil, X, Loader2, Check, ChevronLeft, ChevronRight, ChevronDown, Clock, FolderOpen, FolderPlus, Camera, Upload, Plus, Search, Shield, Save, Trash2, AlertTriangle, PanelLeft, PanelLeftClose } from "lucide-react";
 import { useContext, useState, useCallback, useEffect, useMemo, useRef } from "react";
 import PageShell from "@/components/PageShell";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -17,11 +17,14 @@ import type { AgentProfile } from "@/monitors/agents";
 import type { ModelChoice, SessionRow } from "@/monitors/hooks";
 import { GatewayContext } from "@/gateway/store";
 import { useSession } from "@/contexts/SessionContext";
-import { SessionRow } from "@/components/SessionRow";
+import { SessionRow, sessionTitle, formatAge } from "@/components/SessionRow";
 import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/workspace/WorkspaceExplorer";
 import { useJobsApi, type NamedWorkspace, type NamedWorkspaceDetail, type Task } from "@/gateway/jobsApi";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { PromptTab } from "@/components/PromptTab";
+import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
+import type { SessionMessage } from "@/contexts/SessionContext";
+import { useSearch } from "@/gateway/jobsApi";
 
 // -- File tabs we show in the Info view ----------------------------------------
 
@@ -345,10 +348,9 @@ export default function AgentDetail() {
   const avatarUrl = agent?.identity?.avatarUrl;
   const color = cardColor(agentIndex >= 0 ? agentIndex : 0);
 
-  return (
-    <PageShell>
-      <div className="space-y-6">
-      {/* Agent header */}
+  // Shared: agent header + tab bar used in both render paths
+  const agentHeaderJSX = (
+    <>
       <div className="flex gap-5">
         <AvatarEditable
           agentId={agentId!}
@@ -399,33 +401,82 @@ export default function AgentDetail() {
           </div>
         </div>
       </div>
+    </>
+  );
 
-      {/* Top-level tab bar (underline style) */}
-      <div className="sticky top-0 z-10 flex items-center gap-6 border-b border-border bg-background">
-        {agentTabs.map((tab) => (
-          <button
-            key={tab}
-            onClick={() => setTopTab(tab)}
-            className={`pb-3 text-sm font-medium border-b-2 transition-colors ${
-              topTab === tab
-                ? "border-primary text-primary"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {tab}
-          </button>
-        ))}
+  const tabBarJSX = (sticky: boolean) => (
+    <div className={`${sticky ? "sticky top-0 z-10 " : ""}flex items-center gap-6 border-b border-border bg-background`}>
+      {agentTabs.map((tab) => (
+        <button
+          key={tab}
+          onClick={() => setTopTab(tab)}
+          className={`pb-3 text-sm font-medium border-b-2 transition-colors ${
+            topTab === tab
+              ? "border-primary text-primary"
+              : "border-transparent text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          {tab}
+        </button>
+      ))}
+    </div>
+  );
+
+  // Full-height chat layout for Chats tab
+  if (topTab === "Chats" && agentId) {
+    return (
+      <div className="flex h-full min-w-0 flex-col overflow-hidden">
+        <div className="shrink-0 pt-6 px-6 space-y-6 max-w-5xl mx-auto w-full">
+          {agentHeaderJSX}
+          {tabBarJSX(false)}
+        </div>
+        <div className="flex-1 min-h-0 min-w-0 overflow-hidden max-w-5xl mx-auto w-full px-6">
+          <AgentChatsPage agentId={agentId} agentName={name} />
+        </div>
+        {modelPickerOpen && (
+          <ModelPickerModal
+            models={connectedModels}
+            connectedProviders={connectedProviders}
+            currentModel={effectiveModel}
+            onSelect={handleModelChange}
+            onClear={effectiveModel ? handleModelClear : undefined}
+            onClose={() => setModelPickerOpen(false)}
+          />
+        )}
+        {pendingGroupSwitch && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={() => setPendingGroupSwitch(null)}>
+            <div className="bg-card border border-border rounded-xl p-6 max-w-md mx-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
+              <h3 className="text-sm font-semibold mb-3">Change security group?</h3>
+              <p className="text-sm text-muted-foreground mb-2">
+                This agent will switch from <span className="font-medium text-foreground">{agentGroup?.name}</span> to <span className="font-medium text-foreground">{pendingGroupSwitch.groupName}</span>.
+              </p>
+              <p className="text-sm text-muted-foreground mb-4">
+                The agent's <code className="text-xs bg-muted px-1 py-0.5 rounded">CREDENTIALS.md</code> will change to the credentials shared by the <span className="font-medium text-foreground">{pendingGroupSwitch.groupName}</span> group. Any credentials unique to the current group will remain there.
+              </p>
+              <p className="text-xs text-muted-foreground/70 mb-4">
+                If you need to migrate credentials, ask your agent to copy them to the new group first, or create a new group instead (which copies credentials automatically).
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                <button type="button" onClick={() => setPendingGroupSwitch(null)} className="px-3 py-1.5 text-sm rounded-lg border border-border hover:bg-muted transition-colors">Cancel</button>
+                <button type="button" onClick={() => doGroupSwitch(pendingGroupSwitch.groupId)} className="px-3 py-1.5 text-sm rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors">Continue</button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
+    );
+  }
+
+  return (
+    <PageShell>
+      <div className="space-y-6">
+      {agentHeaderJSX}
+      {tabBarJSX(true)}
 
       {/* Tab content */}
       {topTab === "Tasks" && (
         <TasksTab agentId={agentId} api={api} />
       )}
-
-      {topTab === "Chats" && (
-        <ChatsTab {...sessionsState} />
-      )}
-
 
       {topTab === "Workspace" && (
         agentWorkspace ? (
@@ -1117,7 +1168,213 @@ function TasksTab({ agentId, api }: { agentId: string | undefined; api: ReturnTy
 }
 
 // ---------------------------------------------------------------------------
-// Chats tab (sessions, Activity-page card style)
+// Chats tab -- full embedded chat with sessions sidebar
+// ---------------------------------------------------------------------------
+
+function AgentChatsPage({ agentId, agentName }: { agentId: string; agentName: string }) {
+  const gw = useContext(GatewayContext);
+  const [allSessions, setAllSessions] = useState<SessionRow[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [activeKey, setActiveKey] = useState<string | undefined>(undefined);
+  const [activeMessages, setActiveMessages] = useState<SessionMessage[] | undefined>(undefined);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [chatNonce, setChatNonce] = useState(0);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+
+  // Fetch recent sessions (capped at 20)
+  useEffect(() => {
+    if (!agentId || gw.status !== "connected") {
+      setSessionsLoading(false);
+      return;
+    }
+    setSessionsLoading(true);
+    gw.request("sessions.list", {
+      agentId,
+      includeDerivedTitles: true,
+      includeLastMessage: true,
+    }).then((res) => {
+      if (res.ok && res.payload) {
+        const all = (res.payload as { sessions?: SessionRow[] }).sessions ?? [];
+        setAllSessions(all.slice(0, 20));
+      }
+      setSessionsLoading(false);
+    }).catch(() => setSessionsLoading(false));
+  }, [agentId, gw]);
+
+  // Server-side search via Meili
+  const { results: searchResults, loading: searchLoading } = useSearch({
+    query: search,
+    type: "session",
+    filter: `agent_id = "${agentId}"`,
+    limit: 20,
+    debounceMs: 250,
+  });
+
+  const searchSessions = useMemo<SessionRow[]>(() => {
+    if (!search || !searchResults) return [];
+    return searchResults.hits
+      .filter((h) => h.session_key)
+      .map((h) => ({
+        key: h.session_key!,
+        kind: "session",
+        label: h.session_title || undefined,
+        derivedTitle: h.session_title || h.title || undefined,
+        displayName: h.session_title || h.title || h.session_key!,
+        updatedAt: h.updated_at ? new Date(h.updated_at).getTime() : null,
+      } as SessionRow));
+  }, [search, searchResults]);
+
+  const handleOpenSession = async (key: string) => {
+    if (key === activeKey) return;
+    setLoadingHistory(true);
+    try {
+      const res = await gw.request("chat.history", { sessionKey: key, limit: 500 });
+      const raw = (res.ok && res.payload)
+        ? ((res.payload as { messages?: unknown[] }).messages ?? [])
+        : [];
+      const messages: SessionMessage[] = [];
+      for (const msg of raw as Array<{ role?: string; content?: unknown; text?: string }>) {
+        if (msg.role !== "user" && msg.role !== "assistant") continue;
+        const content = Array.isArray(msg.content) && msg.content.length > 0
+          ? msg.content
+          : typeof msg.content === "string" && msg.content
+            ? msg.content
+            : typeof msg.text === "string" && msg.text
+              ? msg.text
+              : null;
+        if (!content) continue;
+        messages.push({ role: msg.role as "user" | "assistant", content: content as SessionMessage["content"] });
+      }
+      setActiveKey(key);
+      setActiveMessages(messages);
+    } finally {
+      setLoadingHistory(false);
+    }
+  };
+
+  const handleNewChat = () => {
+    setActiveKey(undefined);
+    setActiveMessages(undefined);
+    setChatNonce((n) => n + 1);
+  };
+
+  const runtimeKey = activeKey ?? `new:${agentId}:${chatNonce}`;
+
+  const filtered = search ? searchSessions : allSessions;
+  const listLoading = search ? searchLoading : sessionsLoading;
+
+  return (
+    <div className="flex h-full min-h-0 min-w-0 w-full overflow-hidden">
+      {/* Sessions sidebar -- collapsible */}
+      <div
+        className={`shrink-0 border-r border-border flex flex-col overflow-hidden transition-[width] duration-200 min-w-0 ${
+          sidebarOpen ? "w-56" : "w-10"
+        }`}
+      >
+        {sidebarOpen ? (
+          <>
+            <div className="flex items-center gap-2 pr-3 pt-3 pb-2 min-w-0">
+              <div className="relative flex-1 min-w-0">
+                <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-muted-foreground" />
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search..."
+                  className="w-full bg-muted rounded-md pl-6 pr-2 py-1.5 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring"
+                />
+              </div>
+              <button
+                onClick={handleNewChat}
+                className="shrink-0 p-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+                title="New chat"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => setSidebarOpen(false)}
+                className="shrink-0 p-1 rounded-md text-muted-foreground hover:text-foreground transition-colors"
+                title="Collapse sidebar"
+              >
+                <PanelLeftClose className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto pr-3 pb-3">
+              {listLoading ? (
+                <div className="py-4 text-center">
+                  <Loader2 className="w-4 h-4 animate-spin mx-auto text-muted-foreground" />
+                </div>
+              ) : filtered.length === 0 ? (
+                <div className="text-xs text-muted-foreground py-4 text-center">
+                  {search ? "No matching chats" : "No chats yet"}
+                </div>
+              ) : (
+                <div className="space-y-0.5">
+                  {filtered.map((s) => {
+                    const title = sessionTitle(s);
+                    const age = s.updatedAt ? formatAge(Date.now() - s.updatedAt) : "";
+                    const isActive = s.key === activeKey;
+                    return (
+                      <button
+                        key={s.key}
+                        onClick={() => void handleOpenSession(s.key)}
+                        className={`w-full text-left px-2 py-2 rounded-md transition-colors ${
+                          isActive
+                            ? "bg-accent text-foreground"
+                            : "hover:bg-accent/50 text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        <div className="text-xs font-medium truncate">{title}</div>
+                        {age && <div className="text-[10px] text-muted-foreground mt-0.5">{age}</div>}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="flex flex-col items-center pt-3 gap-2">
+            <button
+              onClick={() => setSidebarOpen(true)}
+              className="p-1.5 rounded-md text-muted-foreground hover:text-foreground transition-colors"
+              title="Show chat history"
+            >
+              <PanelLeft className="w-4 h-4" />
+            </button>
+            <button
+              onClick={handleNewChat}
+              className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+              title="New chat"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+      </div>
+      {/* Chat area */}
+      <div className="flex-1 min-w-0 relative overflow-hidden">
+        {loadingHistory && (
+          <div className="absolute inset-0 bg-background/50 flex items-center justify-center z-10">
+            <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+          </div>
+        )}
+        <ChatArtifactWorkspace
+          key={runtimeKey}
+          agentName={agentId}
+          sessionKey={activeKey}
+          initialMessages={activeMessages}
+          onNewChat={handleNewChat}
+          placeholder={`Ask ${agentName} something...`}
+          className="h-full w-full min-w-0"
+        />
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Chats tab -- legacy session list (kept for reference, replaced by AgentChatsPage)
 // ---------------------------------------------------------------------------
 
 
