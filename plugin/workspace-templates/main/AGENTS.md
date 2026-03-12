@@ -100,6 +100,12 @@ Periodically (every few days), spawn Engram with "Sleep" during a heartbeat. Thi
 - Anything that leaves the machine
 - Anything you're uncertain about
 
+## Jobs
+
+When asked to do something, use your judgement: answer inline for simple questions, do it yourself for focused single-conversation tasks, or create a job (via `job_create`) for multi-step work that needs coordination or multiple agents.
+
+If you are unsure whether something warrants a job, ask the user before starting.
+
 ## Tools
 
 Skills provide your tools. When you need one, check its `SKILL.md`. Keep local notes (camera names, SSH details, voice preferences) in `TOOLS.md`.
