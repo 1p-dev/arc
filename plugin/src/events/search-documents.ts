@@ -1,3 +1,4 @@
+import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import { getJob, listActivities, listRuns, listTasks } from "../registry.js";
@@ -87,9 +88,9 @@ export async function buildWorkspaceFileSearchDocuments(workspaceId: string): Pr
   if (!workspace.localPath || !fs.existsSync(workspace.localPath)) return [];
 
   return crawlWorkspaceFiles(workspace.localPath).map((entry) => ({
-    id: `workspace_file:${workspaceId}:${entry.relativePath}`,
+    id: truncateId(`workspace_file:${workspaceId}:${entry.relativePath}`),
     type: "workspace_file",
-    source_id: `${workspaceId}:${entry.relativePath}`,
+    source_id: truncateId(`${workspaceId}:${entry.relativePath}`),
     title: entry.name,
     body: [
       entry.relativePath,
@@ -162,6 +163,13 @@ function crawlWorkspaceFiles(root: string): Array<{
   }
 
   return results;
+}
+
+/** Truncates a string to 255 chars, appending a short hash when truncation occurs to preserve uniqueness. */
+function truncateId(value: string, maxLen = 255): string {
+  if (value.length <= maxLen) return value;
+  const hash = crypto.createHash("sha256").update(value).digest("hex").slice(0, 12);
+  return `${value.slice(0, maxLen - 13)}:${hash}`;
 }
 
 function compactTags(values: Array<string | undefined>): string[] {
