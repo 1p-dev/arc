@@ -4,6 +4,10 @@ on:
   push:
     tags:
       - 'v*'
+      - 'v*-dev'
+      - 'v*-alpha'
+      - 'v*-beta'
+      - 'v*-rc*'
   workflow_dispatch:
     inputs:
       tag:
