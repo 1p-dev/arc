@@ -70,7 +70,7 @@ export function createAvatarSetTool() {
     name: "avatar_set",
     label: "Set Agent Avatar",
     description:
-      "Set or update an agent's avatar image. Provide an image URL or base64 data URL. The image is saved as avatar.webp in the agent's workspace.",
+      "Set an agent's avatar from a URL or base64 data URL.",
     parameters: AvatarSetInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { agentId, source } = params as { agentId: string; source: string };

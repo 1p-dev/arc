@@ -41,7 +41,7 @@ export function createDebugJobTraceTool() {
     name: "debug_job_trace",
     label: "Trace Job Execution",
     description:
-      "Trace the complete execution of a job across all agent sessions. Shows the coordinator session, every task session, their relationships, token usage, and system prompt previews. This is the primary tool for understanding how a job was coordinated and where tokens were spent.",
+      "Trace a job's execution across all agent sessions with token usage and relationships.",
     parameters: DebugJobTraceInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { jobId, includeTokenAnalysis, includeSystemPrompts } = params as {

@@ -27,8 +27,7 @@ export function createSearchQueryTool() {
     name: "search_query",
     label: "Search",
     description:
-      "Full-text search across all indexed content: jobs, tasks, workspace files, and configuration. " +
-      "Returns ranked results with highlighted matches.",
+      "Full-text search across jobs, tasks, workspace files, and configuration.",
     parameters: {
       type: "object",
       required: ["q"],
@@ -84,9 +83,7 @@ export function createSearchIndexStatusTool() {
   return {
     name: "search_index_status",
     label: "Search Index Status",
-    description:
-      "Check the health and statistics of the full-text search index. " +
-      "Returns document counts by type, recent sync runs, watcher status, and any errors.",
+    description: "Check health and statistics of the search index.",
     parameters: { type: "object", properties: {} },
     async execute() {
       try {
@@ -108,9 +105,7 @@ export function createSearchReindexTool() {
   return {
     name: "search_reindex",
     label: "Search Reindex",
-    description:
-      "Trigger a full reindex of all searchable content (jobs, tasks, workspace files, OpenClaw config). " +
-      "The reindex runs synchronously and returns counts of indexed and deleted documents.",
+    description: "Trigger a full reindex of all searchable content.",
     parameters: { type: "object", properties: {} },
     async execute() {
       try {

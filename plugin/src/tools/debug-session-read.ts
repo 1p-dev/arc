@@ -16,7 +16,7 @@ export function createDebugSessionReadTool() {
     name: "debug_session_read",
     label: "Read Session",
     description:
-      "Read messages from an OpenClaw session transcript. Returns the full message content including system prompts, user messages, assistant responses, tool calls, and tool results. Use offset/limit for pagination on large sessions. Set fullSystemPrompt=true to get the complete system prompt separately. Accepts either a sessionKey (looked up in stores) or a direct transcriptFile path (for deleted/archived sessions from debug_job_trace output).",
+      "Read messages from a session transcript. Accepts sessionKey or transcriptFile path.",
     parameters: DebugSessionReadInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const {

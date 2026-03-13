@@ -8,7 +8,7 @@ export function createTaskRetryTool(agentId?: string) {
     name: "task_retry",
     label: "Retry Task",
     description:
-      "Reset a failed or stalled task back to pending so it can be claimed again. Sends an escalation message to the coordinator with the failure context. Preserves the plan if one was approved.",
+      "Reset a failed task to pending and escalate to the coordinator.",
     parameters: TaskRetryInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { taskId, jobId, reason } = params as {

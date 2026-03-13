@@ -4,8 +4,7 @@ export function createWorkspaceCreateTool() {
   return {
     name: "workspace_create",
     label: "Create Workspace",
-    description:
-      "Create a named workspace directory. Returns the workspace ID and local filesystem path. Use this before cloning a git repo so the system can track and browse the workspace.",
+    description: "Create a named workspace directory. Returns ID and path.",
     parameters: {
       type: "object",
       required: ["name"],

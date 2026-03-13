@@ -5,8 +5,7 @@ export function createTaskLinkSessionTool(agentId?: string, ctxSessionKey?: stri
   return {
     name: "task_link_session",
     label: "Link Session",
-    description:
-      "Link the current OpenClaw session to a task. This lets the UI show the live transcript for the task.",
+    description: "Link the current session to a task for live UI transcript.",
     parameters: TaskLinkSessionInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { taskId, jobId, sessionKey: explicitKey } = params as {

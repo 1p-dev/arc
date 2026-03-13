@@ -58,8 +58,7 @@ export function createWorkspaceListTool() {
   return {
     name: "workspace_list",
     label: "List Workspaces",
-    description:
-      "List all workspaces with their IDs, names, paths, and types. Use this to discover available workspaces before operating on files.",
+    description: "List all workspaces.",
     parameters: {},
     async execute() {
       try {
@@ -130,7 +129,7 @@ export function createWorkspaceDeleteTool() {
     name: "workspace_delete",
     label: "Delete Workspace",
     description:
-      "Delete a workspace by ID. Cannot delete the default workspace or agent workspaces. Does not remove files from disk -- only removes the workspace record.",
+      "Delete a workspace by ID. Does not remove files from disk.",
     parameters: {
       type: "object",
       required: ["workspaceId"],
@@ -189,8 +188,7 @@ export function createWorkspaceListFilesTool() {
   return {
     name: "workspace_list_files",
     label: "List Workspace Files",
-    description:
-      "List files and directories in a workspace. Returns name, path, kind (file/directory), size, and modification date.",
+    description: "List files and directories in a workspace.",
     parameters: WorkspaceListFilesInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { workspaceId, basePath, path: relPath } = params as { workspaceId: string; basePath?: string; path?: string };
@@ -257,7 +255,7 @@ export function createWorkspaceWriteFileTool() {
     name: "workspace_write_file",
     label: "Write Workspace File",
     description:
-      "Write text content to a file in a workspace. Creates the file if it does not exist, overwrites if it does. Parent directories are created automatically.",
+      "Write a file to a workspace. Creates parent directories automatically.",
     parameters: WorkspaceWriteFileInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { workspaceId: rawWsId, basePath: rawBasePath, path: relPath, content, temp } = params as {
@@ -349,8 +347,7 @@ export function createWorkspaceShowTool() {
   return {
     name: "workspace_show",
     label: "Show Workspace",
-    description:
-      "Open the workspace file browser in the operator's UI. Optionally navigate to a specific directory. Use this after writing files so the operator can see the results, or to point the operator at relevant existing files.",
+    description: "Open the workspace file browser in the operator's UI.",
     parameters: WorkspaceShowInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { workspaceId, basePath, path: relPath } = params as { workspaceId: string; basePath?: string; path?: string };

@@ -6,7 +6,7 @@ export function createDebugSessionListTool() {
     name: "debug_session_list",
     label: "List Sessions",
     description:
-      "List OpenClaw sessions with optional filtering by agent, label, or recency. Returns session metadata including token usage, model, and spawn info. Use this to find sessions to inspect.",
+      "List sessions with optional filtering by agent, label, or recency.",
     parameters: DebugSessionListInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { agentId, label, hoursAgo, limit } = params as {

@@ -7,8 +7,7 @@ export function createJobWorkspaceRepairTool() {
   return {
     name: "job_workspace_repair",
     label: "Repair Job Workspaces",
-    description:
-      "Check and repair broken workspace links on a job. Re-creates missing workspace DB entries when the local directory still exists on disk.",
+    description: "Check and repair broken workspace links on a job.",
     parameters: {
       type: "object",
       required: ["jobId"],

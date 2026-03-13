@@ -79,7 +79,7 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
   return {
     name: "job_create",
     label: "Create Job",
-    description: "Create a new job with high-quality metadata (title, slug, short summary). By default, also creates a run and returns a coordinator spawn prompt (set autoRun: false to skip).",
+    description: "Create a new job. By default also creates a run (set autoRun: false to skip).",
     parameters: JobCreateInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as {

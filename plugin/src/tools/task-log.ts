@@ -5,8 +5,7 @@ export function createTaskLogTool(agentId?: string) {
   return {
     name: "task_log",
     label: "Log Task Activity",
-    description:
-      "Add a custom log entry to a task's activity timeline. Use for significant events: decisions made, blockers hit, approaches taken.",
+    description: "Add a log entry to a task's activity timeline.",
     parameters: TaskLogInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { taskId, jobId, message } = params as {

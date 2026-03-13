@@ -78,7 +78,7 @@ export function createAgentCreateTool() {
     name: "agent_create",
     label: "Create Agent",
     description:
-      "Provision a new OpenClaw agent with its own workspace, bootstrap files, and Engram memory. Use for creating specialist agents or other autonomous agents.",
+      "Provision a new agent with workspace and bootstrap files.",
     parameters: AgentCreateInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { agentId, name, domain, description, strengths, skills, preloadSkills } = params as {

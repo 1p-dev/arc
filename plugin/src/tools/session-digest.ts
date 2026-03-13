@@ -103,7 +103,7 @@ export function createSessionDigestTool(callerSessionKey?: string) {
     name: "session_digest",
     label: "Session Digest",
     description:
-      'Read a session transcript and return only the meaningful conversation as clean markdown. Strips thinking blocks, tool calls, tool results, and system prompts. Use sessionKey "self" to digest your own current session. Designed for passing session context to Engram or other learning agents.',
+      "Digest a session transcript into clean markdown, stripping tool calls and system prompts.",
     parameters: SessionDigestInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const {

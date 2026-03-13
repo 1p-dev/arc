@@ -137,7 +137,7 @@ export function createSiteAdminTool() {
     name: "site_admin",
     label: "Site Administration",
     description:
-      "Manage site configuration: list agents, view/update agent identity (name, emoji, avatar, theme), skills, tools config, and read config sections. All changes are persisted to openclaw.json.",
+      "Manage site configuration: agents, identity, skills, and tools.",
     parameters: SiteAdminInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const action = params.action as Action;
