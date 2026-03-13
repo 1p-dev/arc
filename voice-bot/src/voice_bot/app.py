@@ -39,6 +39,7 @@ logging.basicConfig(
 for _noisy in ("aiortc", "aioice", "websockets", "openai", "httpcore"):
     logging.getLogger(_noisy).setLevel(logging.WARNING)
 logging.getLogger("httpx").setLevel(logging.INFO)
+logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
 
 # Pipecat uses loguru instead of stdlib logging. Route loguru output into
 # our log file so TTS/STT errors are captured alongside everything else.

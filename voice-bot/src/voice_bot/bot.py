@@ -65,8 +65,28 @@ ERROR_PHRASES_FATAL = [
 ]
 
 
-def _build_context_aggregator():
+def _build_voice_system_message(session: SessionDescriptor) -> str:
+    """Build a system message describing the live voice connection."""
+    parts = [f"[Voice call active | Agent: {session.agent_id}]"]
+
+    stt = f"{session.stt_provider}/{session.stt_model}"
+    if session.stt_language:
+        stt += f" ({session.stt_language})"
+    parts.append(f"[STT: {stt}]")
+
+    tts = f"{session.tts_provider}/{session.tts_model}"
+    if session.tts_voice_id:
+        tts += f" voice {session.tts_voice_id}"
+    parts.append(f"[TTS: {tts}]")
+
+    parts.append("[Transport: pipecat → smallwebrtc → browser]")
+
+    return "\n".join(parts)
+
+
+def _build_context_aggregator(session: SessionDescriptor):
     context = LLMContext()
+    context.set_messages([{"role": "system", "content": _build_voice_system_message(session)}])
     return LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(
@@ -121,26 +141,30 @@ class SessionPhaseProcessor(FrameProcessor):
 
 
 class ContextResetProcessor(FrameProcessor):
-    """Clears LLMContext after each assistant turn.
+    """Resets LLMContext to the system message after each assistant turn.
 
     OpenClaw manages conversation history server-side via the session key.
-    Pipecat must send only the current user message each turn, not the
-    accumulated history.  This processor resets the shared LLMContext once
-    the assistant aggregator has finished processing the turn.
+    Pipecat must send only the system context + current user message each
+    turn, not the accumulated history.  This processor resets the shared
+    LLMContext once the assistant aggregator has finished processing the
+    turn (or on interruption).
     """
 
     def __init__(self, context: LLMContext, **kwargs):
         super().__init__(**kwargs)
         self._context = context
+        # Snapshot the initial system messages so we can restore them.
+        self._initial_messages = list(context.get_messages())
 
     async def process_frame(self, frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
         if isinstance(frame, (LLMFullResponseEndFrame, InterruptionFrame)):
             msg_count = len(self._context.get_messages())
-            if msg_count:
-                self._context.set_messages([])
+            base_count = len(self._initial_messages)
+            if msg_count > base_count:
+                self._context.set_messages(list(self._initial_messages))
                 reason = "interruption" if isinstance(frame, InterruptionFrame) else "turn end"
-                logger.debug("context reset (%s): cleared %d messages", reason, msg_count)
+                logger.debug("context reset (%s): cleared %d turn messages", reason, msg_count - base_count)
         await self.push_frame(frame, direction)
 
 
@@ -249,7 +273,7 @@ async def run_voice_session(
     llm = build_llm_service(session, config)
     tts = build_tts_service(session, config)
 
-    context_aggregator = _build_context_aggregator()
+    context_aggregator = _build_context_aggregator(session)
     # OpenClaw owns conversation history via the session key.  Reset the
     # local LLMContext after each turn so only the current user message is
     # sent to /v1/chat/completions on the next request.
