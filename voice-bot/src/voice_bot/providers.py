@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 from pipecat.services.elevenlabs.stt import (
     CommitStrategy,
     ElevenLabsRealtimeSTTService,
@@ -12,6 +14,8 @@ from pipecat.transcriptions.language import Language
 
 from voice_bot.config import AppConfig
 from voice_bot.models import SessionDescriptor
+
+logger = logging.getLogger(__name__)
 
 
 def _resolve_language(code: str) -> Language:
@@ -48,18 +52,28 @@ def build_stt_service(session: SessionDescriptor, config: AppConfig):
     language = _resolve_language(session.stt_language)
 
     if provider == "elevenlabs":
+        stt_settings = ElevenLabsRealtimeSTTSettings(
+            model=session.stt_model,
+            language=language,
+            vad_silence_threshold_secs=1.5,
+            vad_threshold=0.55,
+            min_speech_duration_ms=300,
+            min_silence_duration_ms=700,
+        )
+        logger.info(
+            "ElevenLabs STT config: model=%s commit=VAD "
+            "vad_silence=%.1fs vad_threshold=%.2f min_speech=%dms min_silence=%dms",
+            stt_settings.model,
+            stt_settings.vad_silence_threshold_secs,
+            stt_settings.vad_threshold,
+            stt_settings.min_speech_duration_ms,
+            stt_settings.min_silence_duration_ms,
+        )
         return ElevenLabsRealtimeSTTService(
             api_key=_resolve_stt_api_key(provider, session, config),
             base_url=(session.stt_base_url or config.providers.stt_base_url or "api.elevenlabs.io"),
             commit_strategy=CommitStrategy.VAD,
-            settings=ElevenLabsRealtimeSTTSettings(
-                model=session.stt_model,
-                language=language,
-                vad_silence_threshold_secs=2.4,
-                vad_threshold=0.55,
-                min_speech_duration_ms=300,
-                min_silence_duration_ms=700,
-            ),
+            settings=stt_settings,
         )
 
     if provider == "openai":

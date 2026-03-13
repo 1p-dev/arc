@@ -312,28 +312,26 @@ export function VoiceConfigurationForm({
                 {providerVoicesLoading ? "Loading voices..." : "No provider voices loaded yet."}
               </div>
             ) : (
-              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-                <div className="space-y-2">
-                  <Label htmlFor="tts-provider-voice">Saved account voice</Label>
-                  <Select value={value.ttsVoiceId || NONE_VALUE} onValueChange={(nextValue) => onChange({ ttsVoiceId: nextValue === NONE_VALUE ? "" : nextValue })}>
-                    <SelectTrigger id="tts-provider-voice">
-                      <SelectValue placeholder="Select an ElevenLabs voice" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={NONE_VALUE}>Keep manual voice ID</SelectItem>
-                      {providerVoices.map((voice) => (
-                        <SelectItem key={voice.voiceId} value={voice.voiceId}>
-                          {voice.name}{voice.category ? ` (${voice.category})` : ""}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+              <div className="space-y-2">
+                <Label htmlFor="tts-provider-voice">Voice</Label>
+                <Select value={value.ttsVoiceId || NONE_VALUE} onValueChange={(nextValue) => onChange({ ttsVoiceId: nextValue === NONE_VALUE ? "" : nextValue })}>
+                  <SelectTrigger id="tts-provider-voice">
+                    <SelectValue placeholder="Select an ElevenLabs voice" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE_VALUE}>Keep manual voice ID</SelectItem>
+                    {providerVoices.map((voice) => (
+                      <SelectItem key={voice.voiceId} value={voice.voiceId}>
+                        {voice.name}{voice.category ? ` (${voice.category})` : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 {selectedProviderVoice ? (
-                  <div className="text-xs text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     Using <span className="font-medium text-foreground">{selectedProviderVoice.name}</span>
                     {selectedProviderVoice.category ? ` (${selectedProviderVoice.category})` : ""}
-                  </div>
+                  </p>
                 ) : null}
               </div>
             )}

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import logging
+import sys
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,10 +20,12 @@ from voice_bot.models import SessionDescriptor
 config = load_config()
 
 _log_handlers: list[logging.Handler] = [logging.StreamHandler()]
+_file_handler: logging.FileHandler | None = None
 if config.runtime.log_path:
     log_path = Path(config.runtime.log_path)
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    _log_handlers.append(logging.FileHandler(log_path, encoding="utf-8"))
+    _file_handler = logging.FileHandler(log_path, encoding="utf-8")
+    _log_handlers.append(_file_handler)
 
 logging.basicConfig(
     level=getattr(logging, config.runtime.log_level.upper(), logging.INFO),
@@ -29,6 +33,32 @@ logging.basicConfig(
     handlers=_log_handlers,
     force=True,
 )
+
+# Silence high-frequency RTP/websocket frame logging from third-party libs.
+# Keep httpx at INFO so HTTP request/response status lines remain visible.
+for _noisy in ("aiortc", "aioice", "websockets", "openai", "httpcore"):
+    logging.getLogger(_noisy).setLevel(logging.WARNING)
+logging.getLogger("httpx").setLevel(logging.INFO)
+
+# Pipecat uses loguru instead of stdlib logging. Route loguru output into
+# our log file so TTS/STT errors are captured alongside everything else.
+try:
+    from loguru import logger as _loguru
+
+    _loguru.remove()  # Remove loguru's default stderr sink.
+
+    _log_format = "{time:YYYY-MM-DD HH:mm:ss,SSS} {level} pipecat.{name} {message}"
+    _loguru.add(sys.stderr, format=_log_format, level="DEBUG")
+    if _file_handler:
+        _loguru.add(
+            _file_handler.baseFilename,
+            format=_log_format,
+            level="DEBUG",
+            rotation=None,
+        )
+except ImportError:
+    pass
+
 logger = logging.getLogger(__name__)
 
 try:
@@ -113,8 +143,15 @@ def _match_session(
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("voice-bot starting with %s", build_config_summary(config))
-    yield
-    await small_webrtc_handler.close()
+    try:
+        yield
+    except asyncio.CancelledError:
+        logger.info("lifespan cancelled during shutdown")
+    finally:
+        try:
+            await small_webrtc_handler.close()
+        except (asyncio.CancelledError, Exception) as exc:
+            logger.debug("webrtc handler close interrupted: %s", exc)
 
 
 app = FastAPI(title="Agency Agent Voice Bot", lifespan=lifespan)

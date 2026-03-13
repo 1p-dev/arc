@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, Loader2, Mic, MicOff, Phone, PhoneOff, RefreshCw } from "lucide-react";
 import { PipecatClient, type BotOutputData, type TranscriptData, type TransportState } from "@pipecat-ai/client-js";
+import { PipecatClientAudio, PipecatClientProvider, usePipecatClientMediaDevices, usePipecatClientMediaTrack } from "@pipecat-ai/client-react";
 import { SmallWebRTCTransport } from "@pipecat-ai/small-webrtc-transport";
 import { Link } from "react-router-dom";
 import { VoiceConfigurationForm } from "@/components/voice/VoiceConfigurationForm";
@@ -35,6 +36,10 @@ type AudioState = {
 };
 
 const DEFAULT_SPEAKER_ID = "default";
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
 
 function extractErrorMessage(value: unknown): string | null {
   if (!value) return null;
@@ -103,50 +108,64 @@ function normaliseForm(form: VoiceSettings): VoiceStartRequest {
   };
 }
 
-function appendTranscript(
-  entries: TranscriptEntry[],
-  next: TranscriptEntry,
-): TranscriptEntry[] {
-  const text = next.text.trim();
-  if (!text) return entries;
-
-  const last = entries[entries.length - 1];
-  if (!last) return [...entries, { ...next, text }];
-
-  if (last.source === next.source && !last.final) {
-    return [...entries.slice(0, -1), { ...next, text }];
+/**
+ * Find the last entry index for a given source, searching backwards.
+ * Returns -1 if not found.
+ */
+function findLastIndex(entries: TranscriptEntry[], source: "user" | "bot"): number {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (entries[i].source === source) return i;
   }
-
-  if (last.source === next.source && last.text === text && last.final === next.final) {
-    return entries;
-  }
-
-  return [...entries, { ...next, text }];
+  return -1;
 }
 
-function appendBotText(entries: TranscriptEntry[], text: string, final: boolean): TranscriptEntry[] {
-  const trimmed = text.trim();
-  if (!trimmed) return entries;
+function appendBotTranscript(
+  entries: TranscriptEntry[],
+  text: string,
+): TranscriptEntry[] {
+  const lastBotIdx = findLastIndex(entries, "bot");
 
-  const last = entries[entries.length - 1];
-  if (!last) {
-    return [{ source: "bot", text: trimmed, final }];
+  // No prior bot entry, or there's a *final* user entry after it — start new.
+  if (lastBotIdx === -1) {
+    return [...entries, { source: "bot", text, final: true }];
   }
 
-  if (last.source !== "bot") {
-    return [...entries, { source: "bot", text: trimmed, final }];
+  const hasFinalUserAfter = entries
+    .slice(lastBotIdx + 1)
+    .some((e) => e.source === "user" && e.final);
+
+  if (hasFinalUserAfter) {
+    return [...entries, { source: "bot", text, final: true }];
   }
 
-  if (!last.final) {
-    const nextText = trimmed.startsWith(last.text) ? trimmed : `${last.text}${trimmed}`;
-    return [...entries.slice(0, -1), { source: "bot", text: nextText.trim(), final }];
+  // Merge into the existing bot entry (skip if already contained).
+  const prev = entries[lastBotIdx];
+  if (prev.text === text || prev.text.includes(text)) return entries;
+
+  const merged = text.startsWith(prev.text) ? text : `${prev.text}\n\n${text}`;
+  const updated = [...entries];
+  updated[lastBotIdx] = { ...prev, text: merged.trim(), final: true };
+  return updated;
+}
+
+function appendUserTranscript(
+  entries: TranscriptEntry[],
+  text: string,
+  final: boolean,
+): TranscriptEntry[] {
+  // Only commit final user transcripts as entries.
+  // Partial transcripts update the last partial user entry in-place.
+  const lastIdx = entries.length - 1;
+  const last = entries[lastIdx];
+
+  if (last?.source === "user" && !last.final) {
+    // Replace the in-progress partial.
+    const updated = [...entries];
+    updated[lastIdx] = { source: "user", text, final };
+    return updated;
   }
 
-  if (last.text === trimmed && last.final === final) {
-    return entries;
-  }
-
-  return [...entries, { source: "bot", text: trimmed, final }];
+  return [...entries, { source: "user", text, final }];
 }
 
 function buildConnectParams(startResponse: VoiceStartResponse) {
@@ -170,11 +189,54 @@ function validateVoiceRequest(request: VoiceStartRequest): string | null {
   }
 
   if (request.ttsProvider === "elevenlabs" && !request.ttsVoiceId) {
-    return "ElevenLabs TTS requires a Voice ID. Set one in Settings → Voice or on this page before starting a call.";
+    return "ElevenLabs TTS requires a Voice ID. Set one in Settings -> Voice or on this page before starting a call.";
   }
 
   return null;
 }
+
+// ---------------------------------------------------------------------------
+// VoiceAudioManager -- renders inside <PipecatClientProvider> and syncs
+// the SDK's audio/device state back into the parent's audioState.
+// ---------------------------------------------------------------------------
+
+function VoiceAudioManager({
+  onAudioStateChange,
+}: {
+  onAudioStateChange: (patch: Partial<AudioState>) => void;
+}) {
+  const botTrack = usePipecatClientMediaTrack("audio", "bot");
+  const { availableSpeakers, selectedSpeaker } = usePipecatClientMediaDevices();
+
+  useEffect(() => {
+    onAudioStateChange({
+      remoteTrackActive: !!botTrack,
+      remoteTrackId: botTrack?.id ?? null,
+      remoteParticipant: botTrack ? "bot" : null,
+    });
+  }, [botTrack, onAudioStateChange]);
+
+  // Sync speaker/device state into parent state.
+  useEffect(() => {
+    const speakerId = (selectedSpeaker && "deviceId" in selectedSpeaker && selectedSpeaker.deviceId)
+      ? selectedSpeaker.deviceId as string
+      : DEFAULT_SPEAKER_ID;
+    const speakerLabel = (selectedSpeaker && "label" in selectedSpeaker && selectedSpeaker.label)
+      ? selectedSpeaker.label as string
+      : "Default speaker";
+    onAudioStateChange({
+      availableSpeakers,
+      selectedSpeakerId: speakerId,
+      selectedSpeakerLabel: speakerLabel,
+    });
+  }, [availableSpeakers, selectedSpeaker, onAudioStateChange]);
+
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// VoicePage
+// ---------------------------------------------------------------------------
 
 export default function VoicePage() {
   const agents = useAgentList();
@@ -196,6 +258,7 @@ export default function VoicePage() {
   const [callStatus, setCallStatus] = useState<VoiceCallStatusResponse | null>(null);
   const [botReady, setBotReady] = useState(false);
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([]);
+  const [currentUtterance, setCurrentUtterance] = useState<string>("");
   const [audioState, setAudioState] = useState<AudioState>({
     remoteTrackActive: false,
     remoteTrackId: null,
@@ -205,32 +268,12 @@ export default function VoicePage() {
     selectedSpeakerId: DEFAULT_SPEAKER_ID,
     selectedSpeakerLabel: "Default speaker",
   });
+
+  // The client is stored in both a ref (stable access in callbacks) and
+  // state (triggers re-render so PipecatClientProvider mounts/unmounts).
   const clientRef = useRef<PipecatClient | null>(null);
   const callRef = useRef<VoiceStartResponse | null>(null);
-  const remoteAudioElementRef = useRef<HTMLAudioElement | null>(null);
-  const remoteAudioStreamRef = useRef<MediaStream | null>(null);
-
-  const ensureRemoteAudioElement = useCallback(() => {
-    if (remoteAudioElementRef.current) return remoteAudioElementRef.current;
-
-    const audio = document.createElement("audio");
-    audio.autoplay = true;
-    audio.playsInline = true;
-    audio.hidden = true;
-    audio.dataset.voiceBotAudio = "true";
-    document.body.appendChild(audio);
-    remoteAudioElementRef.current = audio;
-    return audio;
-  }, []);
-
-  const clearRemoteAudioElement = useCallback(() => {
-    const audio = remoteAudioElementRef.current;
-    if (audio) {
-      audio.pause();
-      audio.srcObject = null;
-    }
-    remoteAudioStreamRef.current = null;
-  }, []);
+  const [activeClient, setActiveClient] = useState<PipecatClient | null>(null);
 
   useEffect(() => {
     if (!form.agentId.trim() && agents.length > 0) {
@@ -251,140 +294,60 @@ export default function VoicePage() {
         onTransportStateChanged: (state) => setTransportState(state),
         onBotReady: () => setBotReady(true),
         onError: (message) => setError(formatVoiceError(message)),
-        onTrackStarted: (track, participant) => {
-          if (track.kind !== "audio") return;
-          const audio = ensureRemoteAudioElement();
-          const stream = new MediaStream([track]);
-          remoteAudioStreamRef.current = stream;
-          audio.srcObject = stream;
-          void audio.play().catch((playError) => {
-            setError(playError instanceof Error ? playError.message : String(playError));
-          });
-          setAudioState((current) => ({
-            ...current,
-            remoteTrackActive: true,
-            remoteTrackId: track.id,
-            remoteParticipant: participant?.name || participant?.id || "bot",
-          }));
-        },
-        onTrackStopped: (track) => {
-          if (track.kind !== "audio") return;
-          clearRemoteAudioElement();
-          setAudioState((current) => ({
-            ...current,
-            remoteTrackActive: false,
-            remoteTrackId: null,
-            remoteParticipant: null,
-            remoteAudioLevel: 0,
-          }));
-        },
         onRemoteAudioLevel: (level) => {
           setAudioState((current) => ({
             ...current,
             remoteAudioLevel: level,
           }));
         },
-        onAvailableSpeakersUpdated: (speakers) => {
-          setAudioState((current) => ({
-            ...current,
-            availableSpeakers: speakers,
-          }));
-        },
-        onSpeakerUpdated: (speaker) => {
-          setAudioState((current) => ({
-            ...current,
-            selectedSpeakerId: speaker?.deviceId || DEFAULT_SPEAKER_ID,
-            selectedSpeakerLabel: speaker?.label || "Default speaker",
-          }));
-        },
         onUserTranscript: (data: TranscriptData) => {
-          setTranscript((current) => appendTranscript(current, {
-            source: "user",
-            text: data.text,
-            final: data.final,
-          }));
+          const text = data.text.trim();
+          if (text) {
+            setTranscript((current) => appendUserTranscript(current, text, data.final));
+          }
         },
         onBotOutput: (data: BotOutputData) => {
-          setTranscript((current) => appendTranscript(current, {
-            source: "bot",
-            text: data.text,
-            final: true,
-          }));
+          const text = (data.text ?? "").trim();
+          if (!text) return;
+          const agg = (data as Record<string, unknown>).aggregated_by as string | undefined;
+          if (agg === "word") {
+            setCurrentUtterance(text);
+          } else {
+            setTranscript((current) => appendBotTranscript(current, text));
+          }
         },
-        onBotLlmText: (data) => {
-          const text = typeof data === "string"
-            ? data
-            : typeof data?.text === "string"
-              ? data.text
-              : "";
-          setTranscript((current) => appendBotText(current, text, false));
-        },
-        onBotTtsText: (data) => {
-          const text = typeof data === "string"
-            ? data
-            : typeof data?.text === "string"
-              ? data.text
-              : "";
-          setTranscript((current) => appendBotText(current, text, true));
+        onBotStoppedSpeaking: () => {
+          setCurrentUtterance("");
         },
       },
     });
 
     clientRef.current = client;
+    setActiveClient(client);
     return client;
-  }, [clearRemoteAudioElement, ensureRemoteAudioElement]);
+  }, []);
 
-  const initialiseAudioOutput = useCallback(async (client: PipecatClient) => {
-    try {
-      const speakers = await client.getAllSpeakers();
-      setAudioState((current) => ({
-        ...current,
-        availableSpeakers: speakers,
-      }));
-
-      const selectedSpeaker = client.selectedSpeaker;
-      const selectedSpeakerId =
-        "deviceId" in selectedSpeaker && typeof selectedSpeaker.deviceId === "string" && selectedSpeaker.deviceId
-          ? selectedSpeaker.deviceId
-          : DEFAULT_SPEAKER_ID;
-      const selectedSpeakerLabel =
-        "label" in selectedSpeaker && typeof selectedSpeaker.label === "string" && selectedSpeaker.label
-          ? selectedSpeaker.label
-          : "Default speaker";
-
-      setAudioState((current) => ({
-        ...current,
-        selectedSpeakerId,
-        selectedSpeakerLabel,
-      }));
-
-      if (!("deviceId" in selectedSpeaker) || !selectedSpeaker.deviceId) {
-        client.updateSpeaker(DEFAULT_SPEAKER_ID);
-      }
-
-      const audio = ensureRemoteAudioElement();
-      const sinkSetter = (audio as HTMLAudioElement & { setSinkId?: (deviceId: string) => Promise<void> }).setSinkId;
-      if (sinkSetter) {
-        await sinkSetter.call(audio, DEFAULT_SPEAKER_ID);
-      }
-    } catch (speakerError) {
-      setError(speakerError instanceof Error ? speakerError.message : String(speakerError));
-    }
-  }, [ensureRemoteAudioElement]);
+  const handleAudioStateChange = useCallback((patch: Partial<AudioState>) => {
+    setAudioState((current) => ({ ...current, ...patch }));
+  }, []);
 
   const refreshStatus = useCallback(async () => {
     if (!callRef.current?.callId) return;
     try {
       const [botStatus, sessionStatus] = await Promise.all([
-        getVoiceBotCall(callRef.current.callId),
+        getVoiceBotCall(callRef.current.callId).catch(() => null),
         getPreparedVoiceSession(gateway, {
           sessionKey: callRef.current.sessionKey,
           callId: callRef.current.callId,
-        }),
+        }).catch(() => null),
       ]);
-      setCallStatus(botStatus ?? sessionStatus);
-    } catch (refreshError) {
-      setError(refreshError instanceof Error ? refreshError.message : String(refreshError));
+      if (botStatus || sessionStatus) {
+        setCallStatus(botStatus ?? sessionStatus);
+      }
+    } catch {
+      // Silently ignore poll failures (timeouts, transient network errors).
+      // The next poll cycle will retry. Actual call errors surface through
+      // the PipecatClient onError callback instead.
     }
   }, [gateway]);
 
@@ -430,12 +393,14 @@ export default function VoicePage() {
       }
     } finally {
       callRef.current = null;
+      clientRef.current = null;
+      setActiveClient(null);
       setCall(null);
       setCallStatus(null);
+      setCurrentUtterance("");
       setMuted(false);
       setBusy(false);
       setTransportState("disconnected");
-      clearRemoteAudioElement();
       setAudioState({
         remoteTrackActive: false,
         remoteTrackId: null,
@@ -446,23 +411,19 @@ export default function VoicePage() {
         selectedSpeakerLabel: "Default speaker",
       });
     }
-  }, [clearRemoteAudioElement, gateway]);
+  }, [gateway]);
 
+  // Cleanup on unmount.
   useEffect(() => {
     return () => {
       const client = clientRef.current;
       if (client) {
         void client.disconnect();
       }
-      clearRemoteAudioElement();
-      const audio = remoteAudioElementRef.current;
-      if (audio?.parentElement) {
-        audio.parentElement.removeChild(audio);
-      }
-      remoteAudioElementRef.current = null;
     };
-  }, [clearRemoteAudioElement]);
+  }, []);
 
+  // Poll server status while call is active.
   useEffect(() => {
     if (!call?.callId) return;
 
@@ -510,7 +471,6 @@ export default function VoicePage() {
       callRef.current = startResponse;
 
       await client.connect(buildConnectParams(startResponse));
-      await initialiseAudioOutput(client);
       await refreshStatus();
     } catch (startError) {
       setError(startError instanceof Error ? startError.message : String(startError));
@@ -536,12 +496,14 @@ export default function VoicePage() {
         // Ignore follow-up cleanup errors.
       }
       callRef.current = null;
+      clientRef.current = null;
+      setActiveClient(null);
       setCall(null);
       setCallStatus(null);
     } finally {
       setBusy(false);
     }
-  }, [ensureClient, form, gateway, initialiseAudioOutput, ready, refreshStatus]);
+  }, [ensureClient, form, gateway, ready, refreshStatus]);
 
   const toggleMute = useCallback(() => {
     const client = clientRef.current;
@@ -556,13 +518,6 @@ export default function VoicePage() {
     if (!client) return;
     try {
       client.updateSpeaker(speakerId);
-      const audio = remoteAudioElementRef.current;
-      const sinkSetter = audio
-        ? (audio as HTMLAudioElement & { setSinkId?: (deviceId: string) => Promise<void> }).setSinkId
-        : undefined;
-      if (audio && sinkSetter) {
-        void sinkSetter.call(audio, speakerId);
-      }
     } catch (speakerError) {
       setError(speakerError instanceof Error ? speakerError.message : String(speakerError));
     }
@@ -573,6 +528,16 @@ export default function VoicePage() {
 
   return (
     <div className="h-full min-h-0 overflow-y-auto">
+      {/* PipecatClientProvider mounts when the client is created,
+          unmounts on disconnect.  PipecatClientAudio handles the
+          remote audio <audio> element and speaker routing. */}
+      {activeClient && (
+        <PipecatClientProvider client={activeClient}>
+          <PipecatClientAudio />
+          <VoiceAudioManager onAudioStateChange={handleAudioStateChange} />
+        </PipecatClientProvider>
+      )}
+
       <div className="mx-auto flex min-h-full w-full max-w-7xl flex-col gap-6 p-6 pb-10">
         <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
           <div>
@@ -602,7 +567,7 @@ export default function VoicePage() {
                 <p className="mt-1">
                   Edit the call profile below or manage credentials in{" "}
                   <Link to="/settings" className="font-medium text-primary hover:underline">
-                    Settings → Voice
+                    Settings &rarr; Voice
                   </Link>.
                 </p>
               </div>
@@ -698,19 +663,19 @@ export default function VoicePage() {
                 <dl className="space-y-2 text-sm">
                   <div className="flex items-center justify-between gap-4">
                     <dt className="text-muted-foreground">Call ID</dt>
-                    <dd className="max-w-[16rem] truncate font-mono text-xs text-foreground">{call?.callId || "—"}</dd>
+                    <dd className="max-w-[16rem] truncate font-mono text-xs text-foreground">{call?.callId || "\u2014"}</dd>
                   </div>
                   <div className="flex items-center justify-between gap-4">
                     <dt className="text-muted-foreground">Session ID</dt>
-                    <dd className="max-w-[16rem] truncate font-mono text-xs text-foreground">{call?.sessionId || "—"}</dd>
+                    <dd className="max-w-[16rem] truncate font-mono text-xs text-foreground">{call?.sessionId || "\u2014"}</dd>
                   </div>
                   <div className="flex items-center justify-between gap-4">
                     <dt className="text-muted-foreground">Session key</dt>
-                    <dd className="max-w-[16rem] truncate font-mono text-xs text-foreground">{call?.sessionKey || "—"}</dd>
+                    <dd className="max-w-[16rem] truncate font-mono text-xs text-foreground">{call?.sessionKey || "\u2014"}</dd>
                   </div>
                   <div className="flex items-center justify-between gap-4">
                     <dt className="text-muted-foreground">Status</dt>
-                    <dd className="font-medium text-foreground">{callStatus?.status || "—"}</dd>
+                    <dd className="font-medium text-foreground">{callStatus?.status || "\u2014"}</dd>
                   </div>
                 </dl>
               </div>
@@ -735,11 +700,11 @@ export default function VoicePage() {
                   </div>
                   <div className="flex items-center justify-between gap-4">
                     <dt className="text-muted-foreground">Remote track id</dt>
-                    <dd className="max-w-[16rem] truncate font-mono text-xs text-foreground">{audioState.remoteTrackId || "—"}</dd>
+                    <dd className="max-w-[16rem] truncate font-mono text-xs text-foreground">{audioState.remoteTrackId || "\u2014"}</dd>
                   </div>
                   <div className="flex items-center justify-between gap-4">
                     <dt className="text-muted-foreground">Participant</dt>
-                    <dd className="max-w-[16rem] truncate font-medium text-foreground">{audioState.remoteParticipant || "—"}</dd>
+                    <dd className="max-w-[16rem] truncate font-medium text-foreground">{audioState.remoteParticipant || "\u2014"}</dd>
                   </div>
                 </dl>
                 <div className="space-y-2">
@@ -784,6 +749,11 @@ export default function VoicePage() {
             <CardHeader>
               <CardTitle>Transcript</CardTitle>
               <CardDescription>Best-effort transcript events from the Pipecat browser client.</CardDescription>
+              {currentUtterance ? (
+                <div className="mt-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm text-foreground">
+                  {currentUtterance}
+                </div>
+              ) : null}
             </CardHeader>
             <CardContent>
               <div className="max-h-[420px] space-y-3 overflow-y-auto rounded-xl border border-border/70 bg-background p-4">

@@ -97,7 +97,19 @@ import { createDebugSessionListTool } from "./src/tools/debug-session-list.js";
 import { createDebugSessionReadTool } from "./src/tools/debug-session-read.js";
 import { createSessionDigestTool } from "./src/tools/session-digest.js";
 import { createDebugJobTraceTool } from "./src/tools/debug-job-trace.js";
-import { setStateDir, persistPreloadSkills } from "./src/tools/debug-utils.js";
+import {
+  setStateDir,
+  persistPreloadSkills,
+  listSessionKeys,
+  loadSessionStore,
+  resolveSessionFile,
+  readTranscript,
+  readSystemPrompt,
+  analyseTranscriptTokens,
+  estimateTokens,
+  parseAgentIdFromKey,
+  findDeletedTranscriptById,
+} from "./src/tools/debug-utils.js";
 import { startAuthHealthCheck } from "./src/auth-health.js";
 import { createJobWorkspaceRepairTool } from "./src/tools/job-workspace-repair.js";
 import { workspaceOAuthStart } from "./src/tools/workspace-oauth-start.js";
@@ -3824,6 +3836,162 @@ const teamOrchestration = {
         }
       } catch (err: any) {
         respond(false, { message: err?.message ?? "Failed to check onboarding status" });
+      }
+    });
+
+    // --- Debug session inspection (UI) ---
+
+    api.registerGatewayMethod("debug.session.list", async ({ params, respond }: any) => {
+      try {
+        const { agentId, label, hoursAgo, limit, offset } = (params ?? {}) as {
+          agentId?: string; label?: string; hoursAgo?: number; limit?: number; offset?: number;
+        };
+        const minUpdatedAt = hoursAgo ? Date.now() - hoursAgo * 60 * 60 * 1000 : undefined;
+        const sessions = await listSessionKeys({ agentId, labelContains: label, minUpdatedAt });
+        const start = offset ?? 0;
+        const sliced = sessions.slice(start, start + (limit ?? 50));
+        respond(true, {
+          total: sessions.length,
+          showing: sliced.length,
+          offset: start,
+          sessions: sliced.map((s: any) => ({
+            sessionKey: s.sessionKey,
+            sessionId: s.sessionId,
+            agentId: s.agentId,
+            label: s.label ?? s.displayName,
+            model: s.model,
+            provider: s.modelProvider,
+            inputTokens: s.inputTokens,
+            outputTokens: s.outputTokens,
+            totalTokens: s.totalTokens,
+            contextTokens: s.contextTokens,
+            spawnedBy: s.spawnedBy,
+            spawnDepth: s.spawnDepth,
+            updatedAt: s.updatedAt ? new Date(s.updatedAt).toISOString() : undefined,
+          })),
+        });
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to list sessions" });
+      }
+    });
+
+    api.registerGatewayMethod("debug.session.read", async ({ params, respond }: any) => {
+      try {
+        const {
+          sessionKey, sessionId: paramSessionId, transcriptFile: paramTranscriptFile,
+          offset, limit, roles, fullSystemPrompt, tokenAnalysis,
+        } = (params ?? {}) as {
+          sessionKey?: string; sessionId?: string; transcriptFile?: string;
+          offset?: number; limit?: number; roles?: string[];
+          fullSystemPrompt?: boolean; tokenAnalysis?: boolean;
+        };
+
+        let filePath: string | null = null;
+        let meta: Record<string, unknown> | null = null;
+        let resolvedSessionId = paramSessionId;
+
+        if (paramTranscriptFile) {
+          try { await fs.access(paramTranscriptFile); filePath = paramTranscriptFile; } catch { /* not found */ }
+        }
+
+        if (!filePath && sessionKey) {
+          const store = await loadSessionStore();
+          const storeMeta = store[sessionKey];
+          if (storeMeta) {
+            meta = storeMeta as any;
+            resolvedSessionId = (storeMeta as any).sessionId;
+            filePath = await resolveSessionFile(storeMeta as any, sessionKey);
+          } else {
+            const agentDir = parseAgentIdFromKey(sessionKey);
+            if (agentDir && paramSessionId) {
+              filePath = await findDeletedTranscriptById(agentDir, paramSessionId);
+            }
+          }
+        }
+
+        if (!filePath && resolvedSessionId && sessionKey) {
+          const agentDir = parseAgentIdFromKey(sessionKey);
+          if (agentDir) filePath = await findDeletedTranscriptById(agentDir, resolvedSessionId);
+        }
+
+        if (!filePath) {
+          respond(false, { error: "session_not_found", message: "Could not locate transcript." });
+          return;
+        }
+
+        const { entries, total, fileBytes } = await readTranscript(filePath, {
+          offset, limit: limit ?? 100, roles,
+        });
+
+        const result: Record<string, unknown> = {
+          sessionKey: sessionKey ?? "(direct file)",
+          sessionId: resolvedSessionId,
+          transcriptFile: filePath,
+          transcriptBytes: fileBytes,
+          totalMessages: total,
+          showing: entries.length,
+          offset: offset ?? 0,
+        };
+
+        if (meta) {
+          result.model = (meta as any).model;
+          result.provider = (meta as any).modelProvider;
+        }
+
+        result.messages = entries.map((entry: any, idx: number) => {
+          const msg = entry.message;
+          if (!msg) return { index: (offset ?? 0) + idx, raw: entry };
+          const out: Record<string, unknown> = { index: (offset ?? 0) + idx, role: msg.role };
+          if (typeof msg.content === "string") {
+            out.content = msg.content;
+            out.contentLength = msg.content.length;
+            out.estimatedTokens = estimateTokens(msg.content);
+          } else if (msg.content != null) {
+            out.content = msg.content;
+            out.estimatedTokens = estimateTokens(msg.content);
+          }
+          if (msg.toolCalls?.length > 0) {
+            out.toolCalls = msg.toolCalls.map((tc: any) => ({
+              id: tc.id, name: tc.function?.name ?? tc.name,
+              arguments: tc.function?.arguments ?? tc.arguments,
+            }));
+            out.toolCallCount = msg.toolCalls.length;
+          }
+          if (msg.role === "tool") { out.toolCallId = msg.toolCallId; out.toolName = msg.name; }
+          if (msg.timestamp) out.timestamp = msg.timestamp;
+          return out;
+        });
+
+        if (fullSystemPrompt) {
+          const sysPrompt = await readSystemPrompt(filePath);
+          result.systemPrompt = sysPrompt;
+          if (sysPrompt) {
+            result.systemPromptLength = sysPrompt.length;
+            result.systemPromptEstimatedTokens = estimateTokens(sysPrompt);
+          }
+        }
+
+        if (tokenAnalysis) {
+          result.tokenBreakdown = await analyseTranscriptTokens(filePath);
+        }
+
+        if (meta) {
+          result.meta = {
+            label: (meta as any).label,
+            displayName: (meta as any).displayName,
+            inputTokens: (meta as any).inputTokens,
+            outputTokens: (meta as any).outputTokens,
+            totalTokens: (meta as any).totalTokens,
+            contextTokens: (meta as any).contextTokens,
+            spawnedBy: (meta as any).spawnedBy,
+            spawnDepth: (meta as any).spawnDepth,
+            updatedAt: (meta as any).updatedAt ? new Date((meta as any).updatedAt).toISOString() : undefined,
+          };
+        }
+
+        respond(true, result);
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to read session" });
       }
     });
 

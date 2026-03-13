@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ArrowLeft,
+  Braces,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -129,6 +130,8 @@ function roleBadgeColour(role?: string): string {
 // Session List View
 // ---------------------------------------------------------------------------
 
+const PAGE_SIZE = 50;
+
 function SessionList({
   onSelect,
 }: {
@@ -136,14 +139,27 @@ function SessionList({
 }) {
   const gw = useGateway();
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [filter, setFilter] = useState("");
+  const [agentFilter, setAgentFilter] = useState("");
+  const [showRawJson, setShowRawJson] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  const buildParams = useCallback(
+    (offset: number) => {
+      const p: Record<string, unknown> = { limit: PAGE_SIZE, offset };
+      if (agentFilter) p.agentId = agentFilter;
+      return p;
+    },
+    [agentFilter],
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await gw.request("debug.session.list", { limit: 500 });
+      const res = await gw.request("debug.session.list", buildParams(0));
       if (res.ok) {
         const payload =
           typeof res.payload === "string"
@@ -152,12 +168,36 @@ function SessionList({
         const data =
           payload?.sessions ?? (Array.isArray(payload) ? payload : []);
         setSessions(data);
+        setTotal(payload?.total ?? data.length);
       }
     } catch {
       /* ignore */
     }
     setLoading(false);
-  }, [gw]);
+  }, [gw, buildParams]);
+
+  const loadMore = useCallback(async () => {
+    setLoadingMore(true);
+    try {
+      const res = await gw.request(
+        "debug.session.list",
+        buildParams(sessions.length),
+      );
+      if (res.ok) {
+        const payload =
+          typeof res.payload === "string"
+            ? JSON.parse(res.payload)
+            : res.payload;
+        const data =
+          payload?.sessions ?? (Array.isArray(payload) ? payload : []);
+        setSessions((prev) => [...prev, ...data]);
+        setTotal(payload?.total ?? sessions.length + data.length);
+      }
+    } catch {
+      /* ignore */
+    }
+    setLoadingMore(false);
+  }, [gw, buildParams, sessions.length]);
 
   useEffect(() => {
     load();
@@ -178,15 +218,27 @@ function SessionList({
   const virtualizer = useVirtualizer({
     count: filtered.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => 72,
+    estimateSize: () => 88,
     overscan: 20,
   });
 
   if (loading) {
     return (
-      <div className="space-y-2 p-4">
-        {Array.from({ length: 12 }).map((_, i) => (
-          <Skeleton key={i} className="h-16 w-full" />
+      <div className="flex flex-col h-full">
+        {Array.from({ length: 8 }).map((_, i) => (
+          <div key={i} className="px-4 py-4 border-b border-border/50 space-y-3">
+            <div className="flex items-center gap-2">
+              <Skeleton className="h-6 flex-1 max-w-[480px]" />
+              <Skeleton className="h-5 w-20 ml-auto" />
+            </div>
+            <Skeleton className="h-5 w-[65%]" />
+            <div className="flex items-center gap-3">
+              <Skeleton className="h-5 w-28" />
+              <Skeleton className="h-6 w-32 rounded-full" />
+              <Skeleton className="h-5 w-16" />
+              <Skeleton className="h-5 w-20" />
+            </div>
+          </div>
         ))}
       </div>
     );
@@ -195,13 +247,13 @@ function SessionList({
   return (
     <div className="flex flex-col h-full">
       {/* Filter bar */}
-      <div className="flex items-center gap-2 px-4 py-3 border-b border-border">
-        <div className="relative flex-1">
+      <div className="flex items-center gap-2 px-4 py-3 border-b border-border flex-wrap">
+        <div className="relative flex-1 min-w-[200px]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder="Filter sessions (label, agent, model...)"
+            placeholder="Filter loaded sessions..."
             className="pl-9 h-9"
           />
           {filter && (
@@ -213,15 +265,52 @@ function SessionList({
             </button>
           )}
         </div>
+        <Input
+          value={agentFilter}
+          onChange={(e) => setAgentFilter(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") load(); }}
+          placeholder="Agent ID (server)"
+          className="h-9 w-[160px] shrink-0 text-xs font-mono"
+        />
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setShowRawJson(!showRawJson)}
+          className={`shrink-0 ${showRawJson ? "bg-muted" : ""}`}
+          title="Toggle raw JSON"
+        >
+          <Braces className="w-4 h-4" />
+        </Button>
         <Button variant="ghost" size="sm" onClick={load} className="shrink-0">
           <RefreshCw className="w-4 h-4" />
         </Button>
         <span className="text-xs text-muted-foreground shrink-0">
-          {filtered.length} session{filtered.length !== 1 ? "s" : ""}
+          {filtered.length} of {total} session{total !== 1 ? "s" : ""}
         </span>
       </div>
 
-      {/* Virtualized list */}
+      {/* Content */}
+      {showRawJson ? (
+        <div className="flex-1 overflow-auto p-4">
+          <div className="flex items-center gap-2 mb-2">
+            <span className="text-xs font-medium text-muted-foreground">
+              Raw session list ({filtered.length} sessions)
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => navigator.clipboard.writeText(JSON.stringify(filtered, null, 2))}
+              className="h-6 px-2 text-xs"
+            >
+              <Copy className="w-3 h-3 mr-1" />
+              Copy
+            </Button>
+          </div>
+          <pre className="text-xs font-mono whitespace-pre-wrap break-words bg-muted/50 rounded-md p-3 border border-border/50">
+            {JSON.stringify(filtered, null, 2)}
+          </pre>
+        </div>
+      ) : (
       <div ref={scrollRef} className="flex-1 overflow-auto">
         <div
           style={{ height: virtualizer.getTotalSize(), position: "relative" }}
@@ -246,15 +335,25 @@ function SessionList({
                   className="w-full text-left px-4 py-2.5 hover:bg-muted/50 transition-colors border-b border-border/50"
                 >
                   <div className="flex items-center gap-2 mb-1">
-                    <span className="font-medium text-sm truncate flex-1">
-                      {s.label || s.sessionKey}
+                    <span className="font-mono text-sm truncate flex-1">
+                      {s.sessionKey}
                     </span>
                     <span className="text-xs text-muted-foreground shrink-0">
                       {relativeTime(s.updatedAt)}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  {s.label && s.label !== s.sessionKey && (
+                    <div className="text-[11px] text-muted-foreground truncate mb-1">
+                      {s.label}
+                    </div>
+                  )}
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground flex-wrap">
                     <span className="font-mono">{s.agentId}</span>
+                    {s.sessionId && (
+                      <span className="font-mono text-[10px] opacity-60">
+                        id:{s.sessionId.slice(0, 8)}
+                      </span>
+                    )}
                     {s.model && (
                       <Badge
                         variant="outline"
@@ -263,8 +362,16 @@ function SessionList({
                         {s.model}
                       </Badge>
                     )}
+                    {s.provider && (
+                      <span className="text-[10px] opacity-60">{s.provider}</span>
+                    )}
                     {s.totalTokens != null && (
                       <span>{formatNumber(s.totalTokens)} tok</span>
+                    )}
+                    {s.spawnedBy && (
+                      <span className="text-[10px] opacity-60">
+                        spawn:{s.spawnedBy}
+                      </span>
                     )}
                     {s.spawnDepth != null && s.spawnDepth > 0 && (
                       <Badge
@@ -280,7 +387,21 @@ function SessionList({
             );
           })}
         </div>
+        {sessions.length < total && !filter && (
+          <div className="flex items-center justify-center py-3 border-t border-border/50">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={loadMore}
+              disabled={loadingMore}
+              className="text-xs"
+            >
+              {loadingMore ? "Loading..." : `Load more (${sessions.length} of ${total})`}
+            </Button>
+          </div>
+        )}
       </div>
+      )}
     </div>
   );
 }
@@ -409,6 +530,7 @@ function SessionDetailView({
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<string | null>(null);
+  const [showRawJson, setShowRawJson] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -510,8 +632,17 @@ function SessionDetailView({
           <Button
             variant="ghost"
             size="sm"
+            onClick={() => setShowRawJson(!showRawJson)}
+            className={`ml-auto h-7 px-2 ${showRawJson ? "bg-muted" : ""}`}
+            title="Toggle raw JSON"
+          >
+            <Braces className="w-4 h-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={load}
-            className="ml-auto h-7 px-2"
+            className="h-7 px-2"
           >
             <RefreshCw className="w-4 h-4" />
           </Button>
@@ -520,11 +651,25 @@ function SessionDetailView({
         {/* Metadata */}
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground ml-9">
           <span>
-            <strong>Agent:</strong> {session.agentId}
+            <strong>Session key:</strong>{" "}
+            <span className="font-mono">{session.sessionKey}</span>
+          </span>
+          <span>
+            <strong>Session ID:</strong>{" "}
+            <span className="font-mono">{session.sessionId}</span>
+          </span>
+          <span>
+            <strong>Agent:</strong>{" "}
+            <span className="font-mono">{session.agentId}</span>
           </span>
           <span>
             <strong>Model:</strong> {session.model ?? "-"}
           </span>
+          {session.provider && (
+            <span>
+              <strong>Provider:</strong> {session.provider}
+            </span>
+          )}
           <span>
             <strong>Messages:</strong> {detail.totalMessages}
           </span>
@@ -545,6 +690,22 @@ function SessionDetailView({
               <strong>System prompt:</strong>{" "}
               {formatNumber(detail.systemPromptLength)} chars / ~
               {formatNumber(detail.systemPromptEstimatedTokens)} tok
+            </span>
+          )}
+          {session.spawnedBy && (
+            <span>
+              <strong>Spawned by:</strong>{" "}
+              <span className="font-mono">{session.spawnedBy}</span>
+            </span>
+          )}
+          {session.spawnDepth != null && session.spawnDepth > 0 && (
+            <span>
+              <strong>Spawn depth:</strong> {session.spawnDepth}
+            </span>
+          )}
+          {session.updatedAt && (
+            <span>
+              <strong>Updated:</strong> {session.updatedAt}
             </span>
           )}
         </div>
@@ -602,17 +763,42 @@ function SessionDetailView({
         </div>
       </div>
 
-      {/* Messages */}
-      <div ref={scrollRef} className="flex-1 overflow-auto">
-        {filteredMessages.map((msg) => (
-          <MessageRow key={msg.index} msg={msg} />
-        ))}
-        {filteredMessages.length === 0 && (
-          <div className="p-8 text-center text-muted-foreground text-sm">
-            No messages match the current filter.
+      {/* Content */}
+      {showRawJson ? (
+        <div ref={scrollRef} className="flex-1 overflow-auto p-4">
+          <div className="flex items-center gap-2 mb-2">
+            <span className="text-xs font-medium text-muted-foreground">
+              Raw session data (session summary + detail response)
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                const raw = JSON.stringify({ summary: session, detail }, null, 2);
+                navigator.clipboard.writeText(raw);
+              }}
+              className="h-6 px-2 text-xs"
+            >
+              <Copy className="w-3 h-3 mr-1" />
+              Copy
+            </Button>
           </div>
-        )}
-      </div>
+          <pre className="text-xs font-mono whitespace-pre-wrap break-words bg-muted/50 rounded-md p-3 border border-border/50">
+            {JSON.stringify({ summary: session, detail }, null, 2)}
+          </pre>
+        </div>
+      ) : (
+        <div ref={scrollRef} className="flex-1 overflow-auto">
+          {filteredMessages.map((msg) => (
+            <MessageRow key={msg.index} msg={msg} />
+          ))}
+          {filteredMessages.length === 0 && (
+            <div className="p-8 text-center text-muted-foreground text-sm">
+              No messages match the current filter.
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
