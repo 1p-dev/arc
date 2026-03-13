@@ -410,7 +410,22 @@ function SessionList({
 // Message Row
 // ---------------------------------------------------------------------------
 
-function MessageRow({ msg }: { msg: TranscriptMessage }) {
+function formatTime(iso: string): string {
+  const d = new Date(iso);
+  return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function formatDelta(ms: number): string {
+  if (ms < 0) return "";
+  if (ms < 1000) return `+${ms}ms`;
+  const secs = ms / 1000;
+  if (secs < 60) return `+${secs.toFixed(1)}s`;
+  const mins = Math.floor(secs / 60);
+  const remSecs = (secs % 60).toFixed(0);
+  return `+${mins}m${remSecs}s`;
+}
+
+function MessageRow({ msg, prevTimestamp }: { msg: TranscriptMessage; prevTimestamp?: string }) {
   const [expanded, setExpanded] = useState(false);
   const text = contentToString(msg.content);
   const charCount = text.length;
@@ -460,6 +475,15 @@ function MessageRow({ msg }: { msg: TranscriptMessage }) {
             <> / ~{formatNumber(msg.estimatedTokens)} tok</>
           )}
         </span>
+        {msg.timestamp && (
+          <span className="text-[10px] text-muted-foreground shrink-0 font-mono tabular-nums">
+            {formatTime(msg.timestamp)}
+            {prevTimestamp && (() => {
+              const delta = new Date(msg.timestamp!).getTime() - new Date(prevTimestamp).getTime();
+              return delta > 0 ? <span className="opacity-50 ml-1">{formatDelta(delta)}</span> : null;
+            })()}
+          </span>
+        )}
       </button>
 
       {/* Expanded content */}
@@ -789,8 +813,12 @@ function SessionDetailView({
         </div>
       ) : (
         <div ref={scrollRef} className="flex-1 overflow-auto">
-          {filteredMessages.map((msg) => (
-            <MessageRow key={msg.index} msg={msg} />
+          {filteredMessages.map((msg, i) => (
+            <MessageRow
+              key={msg.index}
+              msg={msg}
+              prevTimestamp={i > 0 ? filteredMessages[i - 1].timestamp : undefined}
+            />
           ))}
           {filteredMessages.length === 0 && (
             <div className="p-8 text-center text-muted-foreground text-sm">
