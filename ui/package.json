@@ -17,6 +17,8 @@
     "@hello-pangea/dnd": "^17.0.0",
     "@hookform/resolvers": "^3.10.0",
     "@noble/ed25519": "^3.0.0",
+    "@pipecat-ai/client-js": "^1.6.1",
+    "@pipecat-ai/small-webrtc-transport": "^1.9.0",
     "@platejs/basic-nodes": "^52.0.11",
     "@platejs/code-block": "^52.0.11",
     "@platejs/link": "^52.0.11",

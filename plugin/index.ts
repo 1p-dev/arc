@@ -61,6 +61,7 @@ import {
   startVoiceSession,
 } from "./src/voice-sessions.js";
 import {
+  listProviderVoices,
   listVoiceCredentials,
   removeVoiceCredential,
   resolveVoiceCredentials,
@@ -1495,6 +1496,22 @@ const teamOrchestration = {
       } catch (error) {
         respond(false, undefined, {
           code: "voice_credential_remove_error",
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    });
+
+    api.registerGatewayMethod("voice.provider.listVoices", async ({ params, respond }: any) => {
+      try {
+        const voices = await listProviderVoices({
+          stateDir,
+          provider: params?.provider,
+          credentialId: params?.credentialId ?? params?.credential_id,
+        });
+        respond(true, { voices });
+      } catch (error) {
+        respond(false, undefined, {
+          code: "voice_provider_list_voices_error",
           message: error instanceof Error ? error.message : String(error),
         });
       }

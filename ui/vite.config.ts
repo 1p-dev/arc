@@ -23,6 +23,17 @@ export default defineConfig(({ mode }) => ({
     port: 3248,
     https: loadDevCerts(mode),
     proxy: {
+      "/api": {
+        target: "http://127.0.0.1:18080",
+        changeOrigin: true,
+        secure: false,
+      },
+      "/voice-bot": {
+        target: "http://127.0.0.1:7860",
+        changeOrigin: true,
+        secure: false,
+        rewrite: (path) => path.replace(/^\/voice-bot/, ""),
+      },
       "/oauth/callback": {
         target: "https://openclaw.gateway",
         changeOrigin: true,

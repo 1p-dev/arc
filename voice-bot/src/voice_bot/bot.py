@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import warnings
 
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.runner import PipelineRunner
@@ -18,6 +19,15 @@ from voice_bot.providers import build_stt_service, build_tts_service
 
 
 logger = logging.getLogger(__name__)
+
+
+def _build_context_aggregator(llm):
+    # Pipecat 0.0.105 still emits migration warnings for its context aggregator
+    # path even though the universal pair is not exposed in the installed package.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        context = OpenAILLMContext(messages=[])
+        return llm.create_context_aggregator(context)
 
 
 async def run_voice_session(
@@ -47,8 +57,7 @@ async def run_voice_session(
     llm = build_llm_service(session, config)
     tts = build_tts_service(session, config)
 
-    context = OpenAILLMContext(messages=[])
-    context_aggregator = llm.create_context_aggregator(context)
+    context_aggregator = _build_context_aggregator(llm)
 
     pipeline = Pipeline(
         [

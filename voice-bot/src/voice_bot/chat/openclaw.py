@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pipecat.services.openai.base_llm import OpenAILLMSettings
 from pipecat.services.openai.llm import OpenAILLMService
 
 from voice_bot.config import AppConfig
@@ -22,7 +23,9 @@ def build_llm_service(session: SessionDescriptor, config: AppConfig) -> OpenAILL
         return OpenAILLMService(
             api_key=config.chat.api_key or "openclaw",
             base_url=config.chat.api_base_url,
-            model=f"agent:{session.agent_id}",
+            settings=OpenAILLMSettings(
+                model=f"agent:{session.agent_id}",
+            ),
             default_headers=headers,
         )
 
@@ -30,5 +33,7 @@ def build_llm_service(session: SessionDescriptor, config: AppConfig) -> OpenAILL
     return OpenAILLMService(
         api_key=config.chat.api_key or "openai-compatible",
         base_url=config.chat.api_base_url,
-        model=model,
+        settings=OpenAILLMSettings(
+            model=model,
+        ),
     )

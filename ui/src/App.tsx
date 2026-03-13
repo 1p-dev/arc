@@ -16,6 +16,7 @@ import { ClipboardProvider } from "./contexts/ClipboardContext";
 import { DevModeProvider } from "./contexts/DevModeContext";
 import { HeaderSearchProvider } from "./contexts/HeaderSearchContext";
 import { SiteSettingsProvider } from "./contexts/SiteSettingsContext";
+import { VoiceSettingsProvider } from "./contexts/VoiceSettingsContext";
 import { GatewayProvider } from "./gateway/store";
 import Activity from "./pages/Activity";
 import AgentDetail from "./pages/AgentDetail";
@@ -29,6 +30,7 @@ import Settings from "./pages/Settings";
 import Skills from "./pages/Skills";
 import AgentForge from "./pages/AgentForge";
 import Usage from "./pages/Usage";
+import Voice from "./pages/Voice";
 import WorkspaceSelector from "./pages/WorkspaceSelector";
 import WorkspaceFiles from "./pages/WorkspaceFiles";
 import DebugSessions from "./pages/DebugSessions";
@@ -38,6 +40,7 @@ const queryClient = new QueryClient();
 const App = () => (
   <ThemeProvider attribute="class" defaultTheme="light" storageKey="aa-theme">
   <SiteSettingsProvider>
+  <VoiceSettingsProvider>
   <DevModeProvider>
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
@@ -64,6 +67,7 @@ const App = () => (
                     <Route path="/jobs/:jobId" element={<Jobs />} />
                     <Route path="/skills" element={<Skills />} />
                     <Route path="/usage" element={<Usage />} />
+                    <Route path="/voice" element={<Voice />} />
                     <Route path="/search" element={<SearchPage />} />
                     <Route path="/workspaces" element={<WorkspaceSelector />} />
                     <Route path="/workspaces/:workspaceId" element={<WorkspaceFiles />} />
@@ -86,6 +90,7 @@ const App = () => (
     </TooltipProvider>
   </QueryClientProvider>
   </DevModeProvider>
+  </VoiceSettingsProvider>
   </SiteSettingsProvider>
   </ThemeProvider>
 );

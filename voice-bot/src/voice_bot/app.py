@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from voice_bot.bot import run_voice_session
 from voice_bot.config import AppConfig, build_config_summary, load_config
-from voice_bot.control.openclaw import OpenClawControlError, start_voice_session
+from voice_bot.control.openclaw import OpenClawControlError, end_voice_session, start_voice_session
 from voice_bot.models import SessionDescriptor
 
 config = load_config()
@@ -43,6 +43,25 @@ def _build_request_handler(app_config: AppConfig) -> SmallWebRTCRequestHandler:
 
 small_webrtc_handler = _build_request_handler(config)
 active_sessions: dict[str, dict[str, Any]] = {}
+
+
+def _match_session(
+    *,
+    session_id: str | None = None,
+    session_key: str | None = None,
+    call_id: str | None = None,
+) -> tuple[str, dict[str, Any]] | tuple[None, None]:
+    if session_id:
+        session = active_sessions.get(session_id)
+        return (session_id, session) if session else (None, None)
+
+    for existing_session_id, session in active_sessions.items():
+        if session_key and session.get("session_key") == session_key:
+            return existing_session_id, session
+        if call_id and session.get("call_id") == call_id:
+            return existing_session_id, session
+
+    return None, None
 
 
 @asynccontextmanager
@@ -78,9 +97,10 @@ async def start_session(request: Request) -> dict[str, object]:
     payload = await request.json()
     session_id = str(uuid4())
     body = payload.get("body", {}) if isinstance(payload, dict) else {}
+    prepared_session = bool(payload.get("preparedSession")) if isinstance(payload, dict) else False
     session = SessionDescriptor.from_payload(body, config)
 
-    if config.chat.target == "openclaw":
+    if config.chat.target == "openclaw" and not prepared_session:
         try:
             session = await start_voice_session(session, config)
         except OpenClawControlError as exc:
@@ -94,6 +114,59 @@ async def start_session(request: Request) -> dict[str, object]:
         "session": public_session,
         "sessionKey": session.session_key,
         "callId": session.call_id,
+    }
+    if config.runtime.ice_servers:
+        result["iceConfig"] = {
+            "iceServers": [{"urls": [url]} for url in config.runtime.ice_servers]
+        }
+    return result
+
+
+@app.post("/end")
+async def end_session(request: Request) -> dict[str, object]:
+    payload = await request.json()
+    session_id = payload.get("sessionId") if isinstance(payload, dict) else None
+    session_key = payload.get("sessionKey") if isinstance(payload, dict) else None
+    call_id = payload.get("callId") if isinstance(payload, dict) else None
+
+    matched_session_id, active_session = _match_session(
+        session_id=str(session_id).strip() if session_id else None,
+        session_key=str(session_key).strip() if session_key else None,
+        call_id=str(call_id).strip() if call_id else None,
+    )
+    if not matched_session_id or not active_session:
+        raise HTTPException(status_code=404, detail="Voice session not found")
+
+    session = SessionDescriptor.from_payload(active_session, config)
+    if config.chat.target == "openclaw":
+        try:
+            await end_voice_session(session, config)
+        except OpenClawControlError as exc:
+            if exc.status_code != 404:
+                raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    active_sessions.pop(matched_session_id, None)
+    return {
+        "ok": True,
+        "sessionId": matched_session_id,
+        "callId": session.call_id,
+        "sessionKey": session.session_key,
+    }
+
+
+@app.get("/calls/{call_id}")
+async def get_call(call_id: str) -> dict[str, object]:
+    matched_session_id, active_session = _match_session(call_id=call_id)
+    if not matched_session_id or not active_session:
+        raise HTTPException(status_code=404, detail="Voice session not found")
+
+    session = SessionDescriptor.from_payload(active_session, config)
+    result: dict[str, object] = {
+        "sessionId": matched_session_id,
+        "session": session.public_dict(),
+        "sessionKey": session.session_key,
+        "callId": session.call_id or call_id,
+        "status": "prepared",
     }
     if config.runtime.ice_servers:
         result["iceConfig"] = {

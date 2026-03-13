@@ -5,7 +5,7 @@ from pipecat.services.elevenlabs.stt import (
     ElevenLabsRealtimeSTTService,
     ElevenLabsRealtimeSTTSettings,
 )
-from pipecat.services.elevenlabs.tts import ElevenLabsTTSService
+from pipecat.services.elevenlabs.tts import ElevenLabsTTSService, ElevenLabsTTSSettings
 from pipecat.services.openai.stt import OpenAIRealtimeSTTService
 from pipecat.services.openai.tts import OpenAITTSService
 from pipecat.transcriptions.language import Language
@@ -51,7 +51,6 @@ def build_stt_service(session: SessionDescriptor, config: AppConfig):
         return ElevenLabsRealtimeSTTService(
             api_key=_resolve_stt_api_key(provider, session, config),
             base_url=(session.stt_base_url or config.providers.stt_base_url or "api.elevenlabs.io"),
-            model=session.stt_model,
             commit_strategy=CommitStrategy.VAD,
             settings=ElevenLabsRealtimeSTTSettings(
                 model=session.stt_model,
@@ -78,9 +77,11 @@ def build_tts_service(session: SessionDescriptor, config: AppConfig):
         return ElevenLabsTTSService(
             api_key=_resolve_tts_api_key(provider, session, config),
             url=(session.tts_base_url or config.providers.tts_base_url or "wss://api.elevenlabs.io"),
-            voice_id=session.tts_voice_id,
-            model=session.tts_model,
             auto_mode=True,
+            settings=ElevenLabsTTSSettings(
+                model=session.tts_model,
+                voice=session.tts_voice_id,
+            ),
         )
 
     if provider == "openai":

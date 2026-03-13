@@ -66,6 +66,8 @@ services:
       Sidecar__SeedPassword: ${SIDECAR_SEED_PASSWORD:-admin123}
       Sidecar__GatewayToken: ${OPENCLAW_GATEWAY_TOKEN}
       Sidecar__GatewayUrl: ${SIDECAR_GATEWAY_URL}
+      Sidecar__VoiceBotInternalUrl: ${SIDECAR_VOICE_BOT_INTERNAL_URL:-http://voice-bot:7860}
+      Sidecar__VoiceBotPublicUrl: ${SIDECAR_VOICE_BOT_PUBLIC_URL:-http://localhost:8080/voice-bot}
       
       # Model providers
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
@@ -176,6 +178,14 @@ services:
       - agency
     ports:
       - "${VOICE_BOT_HTTP_PORT:-7860}:7860"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.voice-bot.rule=PathPrefix(`/voice-bot`)"
+      - "traefik.http.routers.voice-bot.entrypoints=web"
+      - "traefik.http.routers.voice-bot.priority=20"
+      - "traefik.http.routers.voice-bot.middlewares=voice-bot-strip"
+      - "traefik.http.middlewares.voice-bot-strip.stripprefix.prefixes=/voice-bot"
+      - "traefik.http.services.voice-bot.loadbalancer.server.port=7860"
     environment:
       PYTHONUNBUFFERED: "1"
       VOICE_BOT_HOST: 0.0.0.0

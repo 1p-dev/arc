@@ -11,9 +11,10 @@ import { useAgentList } from "@/monitors/hooks";
 import { ConnectionStatus } from "@/components/setup/ConnectionStatus";
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
 import { ModelsSection } from "@/components/settings/ModelsSection";
+import { VoiceSettingsSection } from "@/components/settings/VoiceSettingsSection";
 import type { GatewayConfig } from "@/gateway/types";
 
-const settingsTabs = ["Site", "Gateway", "Providers", "Appearance", "Search", "Fold"] as const;
+const settingsTabs = ["Site", "Gateway", "Providers", "Voice", "Appearance", "Search", "Fold"] as const;
 type SettingsTab = (typeof settingsTabs)[number];
 
 export default function Settings() {
@@ -279,6 +280,10 @@ export default function Settings() {
             <ModelsSection />
             <ProvidersSection />
           </div>
+        ) : null}
+
+        {activeTab === "Voice" ? (
+          <VoiceSettingsSection agents={agents} />
         ) : null}
 
         {activeTab === "Appearance" ? (
