@@ -10,6 +10,10 @@ disable-model-invocation: true
 
 You have been assigned a task as part of a larger job. Your role is to execute the task according to its description and report the result.
 
+## Claim
+
+Your first action -- before any other work -- is to call `task_claim(taskId, jobId)` to register yourself as the task owner. This ensures the task is attributed to you, not the coordinator. Do not skip this step.
+
 ## Execution
 
 1. Read the task description carefully. It should contain everything you need to start.
@@ -69,6 +73,7 @@ Do not skip this step. The coordinator will verify your update.
 
 ## Available Tools
 
+- `task_claim` -- register yourself as the task owner (call first, before any work)
 - `task_complete` -- mark the task as done with a result summary
 - `task_fail` -- mark the task as failed with a reason
 - `task_log` -- record a progress log entry

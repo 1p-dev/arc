@@ -20,18 +20,17 @@ If the operator asks for a deeper search, use `fold_search` on the job workspace
 
 ## Step 1: Plan
 
-A "Setup & Plan" task has already been pre-created for this run (task ID: `{{setupTaskId}}`). Your very first action is to claim it and spawn a planner. No analysis, no thinking first.
+A "Setup & Plan" task has already been pre-created for this run (task ID: `{{setupTaskId}}`). Your very first action is to spawn a planner. No analysis, no thinking first.
 
-1. `task_claim("{{setupTaskId}}", jobId)` -- claim it immediately.
-2. Do NOT call `task_add` for this task -- it already exists.
+1. Do NOT call `task_add` for this task -- it already exists.
+2. Do NOT call `task_claim` -- the planner will claim the task itself.
 3. `sessions_spawn(agentId: "general", task, label: "Setup & Plan")` -- always use the `general` agent for planning. The spawn prompt MUST include:
    - Task ID, job ID, run ID
    - The full job objective
    - Workspace paths and indexes (workspaceId and basePath)
    - The **Planning Protocol** section below (copy it into the spawn prompt so the planner has the full methodology)
    - "Write the plan to plan.md at the ROOT of the workspace (not in a subdirectory). If plan.md already exists, read it first and amend it -- do not replace it."
-   - The standard task completion instruction (see Step 3 below)
-4. `task_link_session(taskId, childSessionKey)` -- link the session.
+   - The standard task completion and claim instructions (see Step 3 below)
 
 Wait for the setup task to complete. Then read the plan from the workspace (`workspace_read_file(workspaceId, basePath, "plan.md")`) and proceed to Step 1b.
 
@@ -144,19 +143,18 @@ Need a new specialist? Create one with `agent_create(agentId: "devops", name: "D
 For every task:
 
 1. **Create** -- `task_add(title, description, runId, dependencies, workspaceIndexes)`.
-2. **Claim** -- `task_claim(taskId, jobId)`.
-3. **Spawn** -- `sessions_spawn` targeting the chosen agent. Always set a short `label`. The spawn prompt must include:
+2. **Spawn** -- `sessions_spawn` targeting the chosen agent. Always set a short `label`. The spawn prompt must include:
    - Task ID, job ID, run ID
    - Workspace ID and basePath (from the workspace list in your system prompt). The agent must pass both `workspaceId` and `basePath` on every workspace tool call.
    - Full task description (agent must be able to start without questions)
    - **Plan context**: read the current plan from `plan.md` in the workspace (`workspace_read_file`) and include the relevant phase section -- the Status block plus the phase containing this task. Keep it concise (the active phase only, not the full plan).
+   - This exact instruction: "Your FIRST action is to call task_claim(taskId, jobId) to register yourself as the task owner. Do this before any other work."
    - This exact instruction: "Before ending, decide: Did every part of this task succeed without errors? YES -> call task_complete(taskId, jobId, result). NO -> call task_fail(taskId, jobId, reason). Call task_fail if ANY of the following is true: an error or exception occurred, a file/resource was missing, a command returned a non-zero exit code, output was wrong or unexpected, the task only partially completed, or you had to skip or work around any requirement. Do not call task_complete as a fallback when things went wrong. Do not end your session without calling one of these two tools."
    - This exact instruction: "After completing or failing your task, read the `plan-update` skill and update the living plan. Tick your task checkbox, add your outcome, and append any decisions or risks you discovered. Do not skip this step."
-4. **Link** -- `task_link_session(taskId, childSessionKey)` from the spawn response.
-5. **On completion** -- when the agent result is announced:
-   - Agent should have called `task_complete` or `task_fail`.
+3. **On completion** -- when the agent result is announced:
+   - Agent should have called `task_claim`, then `task_complete` or `task_fail`.
    - Call `job_status` to verify.
-   - If task is still "claimed" (agent forgot), call `task_complete` or `task_fail` yourself based on the announcement.
+   - If task is still "pending" (agent forgot to claim) or "claimed" (agent forgot to complete), call `task_complete` or `task_fail` yourself based on the announcement.
    - **Verify plan update**: read `plan.md` from the workspace (`workspace_read_file`) and check the agent updated its task line. If the agent skipped the plan update, do it yourself -- tick the checkbox, add the outcome, update the Status block (`workspace_write_file`).
    - Immediately proceed to the next unblocked task. Do not pause.
 
@@ -185,9 +183,9 @@ After dispatching tasks, do NOT wait passively. Active monitoring loop:
 When all work tasks are complete, create a final verification task before closing the run. This catches mistakes agents missed.
 
 1. `task_add(title: "Verify & Close", description: "Check that all deliverables are complete, plan.md is up to date, links work, and the job objective has been met.", runId)`
-2. `task_claim(taskId, jobId)` -- claim it.
-3. `sessions_spawn` targeting the same agent type as the primary domain. The spawn prompt MUST include:
+2. `sessions_spawn` targeting the same agent type as the primary domain. The spawn prompt MUST include:
    - Task ID, job ID, run ID
+   - "Your FIRST action is to call task_claim(taskId, jobId) to register yourself as the task owner."
    - "This is the final verification task. Check the following:"
    - "1. Read plan.md -- confirm every task checkbox is ticked and has an outcome note."
    - "2. Check that all deliverables mentioned in the plan actually exist in the workspace (use workspace_list_files)."
@@ -195,7 +193,6 @@ When all work tasks are complete, create a final verification task before closin
    - "4. Confirm the Status block in plan.md shows the correct final progress count and phase status."
    - "5. If anything is missing or broken, fix it directly or note it in the task result."
    - The standard task completion instruction.
-4. `task_link_session(taskId, childSessionKey)`.
 
 After the verification task completes:
    - Synthesise outcomes from all tasks.
@@ -375,9 +372,7 @@ After delivering results to the operator (Step 5), decide whether this job produ
 ## Tools
 
 - `task_add` -- create tasks (dependencies, workspaceIndexes)
-- `task_claim` -- claim for delegation
-- `task_link_session` -- link spawned session to task
-- `task_complete` / `task_fail` -- set task outcome
+- `task_complete` / `task_fail` -- set task outcome (use as fallback if the specialist forgot)
 - `task_retry` -- re-queue failed task
 - `job_status` -- check progress (call after every state change)
 - `run_complete` -- close current run with summary
