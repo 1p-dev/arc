@@ -150,8 +150,8 @@ async def lifespan(app: FastAPI):
         logger.info("lifespan cancelled during shutdown")
     finally:
         try:
-            await small_webrtc_handler.close()
-        except (asyncio.CancelledError, Exception) as exc:
+            await asyncio.wait_for(small_webrtc_handler.close(), timeout=3.0)
+        except (asyncio.TimeoutError, asyncio.CancelledError, Exception) as exc:
             logger.debug("webrtc handler close interrupted: %s", exc)
 
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import random
 import time
@@ -11,6 +12,8 @@ from pipecat.frames.frames import (
     InterruptionFrame,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
+    LLMMessagesFrame,
+    TextFrame,
     TTSAudioRawFrame,
     TTSSpeakFrame,
     TTSStartedFrame,
@@ -63,6 +66,22 @@ ERROR_PHRASES_FATAL = [
     "I'm sorry, something has gone wrong and I can't recover. Please try reconnecting.",
     "There's been a serious error. You may need to start a new call.",
 ]
+
+# Spoken when the LLM returns an empty response (no text content).
+ERROR_PHRASES_EMPTY_RETRY = [
+    "Sorry, there seems to be a problem. Let me try again.",
+    "Hmm, I didn't get a response. Trying again now.",
+    "Something went wrong there. One moment, retrying.",
+    "That didn't come through. Let me give it another go.",
+    "Hold on, the system didn't respond. Trying again.",
+]
+
+ERROR_PHRASE_NO_LONGER_RESPONDING = (
+    "The system is no longer responding. Please try again later."
+)
+ERROR_PHRASE_STILL_NOT_RESPONDING = (
+    "Still not responding. Please try again later."
+)
 
 
 def _build_voice_system_message(session: SessionDescriptor) -> str:
@@ -165,6 +184,200 @@ class ContextResetProcessor(FrameProcessor):
                 self._context.set_messages(list(self._initial_messages))
                 reason = "interruption" if isinstance(frame, InterruptionFrame) else "turn end"
                 logger.debug("context reset (%s): cleared %d turn messages", reason, msg_count - base_count)
+        await self.push_frame(frame, direction)
+
+
+class _FirstTokenGate:
+    """Shared state between InterruptionGateProcessor and FirstTokenTrackerProcessor.
+
+    OpenClaw has high first-token latency (~13s for bootstrap processing).
+    During this window, VAD can trigger false interruptions from background
+    noise, killing the LLM stream before it produces any output.  These two
+    processors cooperate to suppress interruptions until the LLM emits its
+    first text token.
+    """
+
+    def __init__(self, max_gate_secs: float = 30.0):
+        self._awaiting = False
+        self._gate_start: float = 0
+        self._max_gate_secs = max_gate_secs
+
+    @property
+    def active(self) -> bool:
+        if not self._awaiting:
+            return False
+        if time.monotonic() - self._gate_start > self._max_gate_secs:
+            logger.warning("first-token gate timed out after %.0fs", self._max_gate_secs)
+            self._awaiting = False
+            return False
+        return True
+
+    def open(self) -> None:
+        self._awaiting = True
+        self._gate_start = time.monotonic()
+
+    def close(self) -> None:
+        self._awaiting = False
+
+
+class _UserMessageBuffer:
+    """Shared buffer for user messages from turns where the LLM was down.
+
+    When the LLM fails repeatedly, the user may keep talking.  This buffer
+    collects what was said so the next successful LLM call receives the
+    full context.
+    """
+
+    def __init__(self):
+        self._pending: list[str] = []
+        self._current: str | None = None
+
+    def on_new_message(self, text: str) -> str | None:
+        """Register a new user message.  Returns enriched text if there
+        are buffered messages from previous failed turns, else None."""
+        self._current = text
+        if not self._pending:
+            return None
+        lines = "\n".join(f"- {t}" for t in self._pending)
+        return (
+            f"[The user said the following while the system was unavailable:\n"
+            f"{lines}]\n\n{text}"
+        )
+
+    def on_success(self) -> None:
+        """LLM responded -- clear everything."""
+        self._pending.clear()
+        self._current = None
+
+    def on_failure(self) -> None:
+        """LLM returned empty -- move current message into the pending buffer."""
+        if self._current:
+            self._pending.append(self._current)
+        self._current = None
+
+    @property
+    def has_pending(self) -> bool:
+        return bool(self._pending)
+
+
+class MessageBufferProcessor(FrameProcessor):
+    """Sits before the LLM.  When previous turns failed (LLM down), enriches
+    the user message with buffered context so the LLM gets the full picture."""
+
+    def __init__(self, buffer: _UserMessageBuffer, **kwargs):
+        super().__init__(**kwargs)
+        self._buffer = buffer
+
+    async def process_frame(self, frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+
+        if isinstance(frame, LLMMessagesFrame):
+            messages = list(frame.messages)
+            for i, msg in enumerate(messages):
+                if msg.get("role") == "user":
+                    enriched = self._buffer.on_new_message(msg["content"])
+                    if enriched:
+                        messages[i] = {**msg, "content": enriched}
+                        frame = LLMMessagesFrame(messages=messages)
+                        logger.info(
+                            "enriched user prompt with %d buffered messages",
+                            len(self._buffer._pending),
+                        )
+                    break
+
+        await self.push_frame(frame, direction)
+
+
+class InterruptionGateProcessor(FrameProcessor):
+    """Placed before the LLM.  Drops downstream InterruptionFrames while
+    the gate is active (waiting for the LLM's first text token)."""
+
+    def __init__(self, gate: _FirstTokenGate, **kwargs):
+        super().__init__(**kwargs)
+        self._gate = gate
+
+    async def process_frame(self, frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, InterruptionFrame) and self._gate.active:
+            logger.info("suppressing interruption: awaiting LLM first token")
+            return
+        await self.push_frame(frame, direction)
+
+
+class FirstTokenTrackerProcessor(FrameProcessor):
+    """Placed after the LLM.  Opens the gate on LLMFullResponseStartFrame,
+    closes it on the first TextFrame (or on response end / error).
+
+    When the LLM returns an empty response (no TextFrame before end),
+    speaks an error message and retries once by re-sending the same
+    messages upstream to the LLM.
+    """
+
+    def __init__(self, gate: _FirstTokenGate, context: LLMContext,
+                 message_buffer: _UserMessageBuffer, **kwargs):
+        super().__init__(**kwargs)
+        self._gate = gate
+        self._context = context
+        self._message_buffer = message_buffer
+        self._consecutive_empty: int = 0
+        self._retry_messages: list | None = None
+
+    async def process_frame(self, frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+
+        if isinstance(frame, LLMFullResponseStartFrame):
+            self._gate.open()
+            # Snapshot messages for potential retry.
+            self._retry_messages = list(self._context.get_messages())
+
+        elif isinstance(frame, TextFrame) and self._gate.active:
+            elapsed = (time.monotonic() - self._gate._gate_start) * 1000
+            logger.info("first LLM token after %.0fms, interruptions re-enabled", elapsed)
+            self._gate.close()
+            self._consecutive_empty = 0
+            self._message_buffer.on_success()
+
+        elif isinstance(frame, LLMFullResponseEndFrame) and self._gate.active:
+            # Empty response -- LLM streamed back nothing.
+            self._consecutive_empty += 1
+            self._gate.close()
+
+            if self._consecutive_empty <= 1 and self._retry_messages:
+                phrase = random.choice(ERROR_PHRASES_EMPTY_RETRY)
+                logger.warning("empty LLM response, speaking error and retrying: %s", phrase)
+                await self.push_frame(
+                    TTSSpeakFrame(text=phrase),
+                    FrameDirection.DOWNSTREAM,
+                )
+                # Let the pipeline complete this turn cleanly.
+                await self.push_frame(frame, direction)
+                # Re-send the same messages upstream to the LLM for a retry.
+                retry_msgs = self._retry_messages
+                self._retry_messages = None
+                await self.push_frame(
+                    LLMMessagesFrame(messages=retry_msgs),
+                    FrameDirection.UPSTREAM,
+                )
+                return
+
+            logger.error("consecutive empty LLM responses (%d), giving up", self._consecutive_empty)
+            self._message_buffer.on_failure()
+            self._retry_messages = None
+            phrase = (
+                ERROR_PHRASE_STILL_NOT_RESPONDING
+                if self._consecutive_empty > 2
+                else ERROR_PHRASE_NO_LONGER_RESPONDING
+            )
+            await self.push_frame(
+                TTSSpeakFrame(text=phrase),
+                FrameDirection.DOWNSTREAM,
+            )
+
+        elif isinstance(frame, (LLMFullResponseEndFrame, ErrorFrame)):
+            self._gate.close()
+            self._consecutive_empty = 0
+            self._retry_messages = None
+
         await self.push_frame(frame, direction)
 
 
@@ -279,13 +492,27 @@ async def run_voice_session(
     # sent to /v1/chat/completions on the next request.
     context_reset = ContextResetProcessor(context_aggregator.user().context)
 
+    # Gate: suppress interruptions while waiting for the LLM's first text
+    # token.  OpenClaw bootstrap processing causes ~13s first-token latency;
+    # during that window, VAD false-positives would kill the response.
+    first_token_gate = _FirstTokenGate()
+    interruption_gate = InterruptionGateProcessor(first_token_gate)
+    user_message_buffer = _UserMessageBuffer()
+    message_buffer_processor = MessageBufferProcessor(user_message_buffer)
+    first_token_tracker = FirstTokenTrackerProcessor(
+        first_token_gate, context_aggregator.user().context, user_message_buffer,
+    )
+
     pipeline = Pipeline(
         [
             transport.input(),
             stt,
             phase_processor,
             context_aggregator.user(),
+            interruption_gate,
+            message_buffer_processor,
             llm,
+            first_token_tracker,
             error_speaker,
             tts,
             transport.output(),
@@ -339,10 +566,18 @@ async def run_voice_session(
             message="Voice pipeline finished cleanly",
             status="finished",
         )
+    except (asyncio.CancelledError, KeyboardInterrupt):
+        logger.info("voice session cancelled agent=%s", session.agent_id)
     finally:
         if config.chat.target == "openclaw":
             try:
-                await end_voice_session(session, config)
+                await asyncio.wait_for(end_voice_session(session, config), timeout=3.0)
+            except asyncio.TimeoutError:
+                logger.warning(
+                    "timed out ending OpenClaw voice session agent=%s session_key=%s",
+                    session.agent_id,
+                    session.session_key,
+                )
             except OpenClawControlError as exc:
                 if exc.status_code == 404:
                     logger.debug(
@@ -356,9 +591,9 @@ async def run_voice_session(
                         session.agent_id,
                         session.session_key,
                     )
-            except Exception:
-                logger.exception(
-                    "failed to end OpenClaw voice session agent=%s session_key=%s",
+            except (asyncio.CancelledError, Exception):
+                logger.debug(
+                    "end voice session interrupted agent=%s session_key=%s",
                     session.agent_id,
                     session.session_key,
                 )
