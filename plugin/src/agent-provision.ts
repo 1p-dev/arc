@@ -66,6 +66,10 @@ const TOOLS_PROVISIONING = [
   "agent_create", "avatar_set", "site_admin",
 ];
 
+// Built-in gateway tools that profiles may not include.
+// Added explicitly so every non-passthrough agent can spawn/stop sessions.
+const TOOLS_SESSIONS = ["sessions_spawn", "sessions_stop"];
+
 // ── Composed role tool sets ──────────────────────────────────────────
 
 /** Coordinator: orchestration + communication + all workspace + search (no file/shell, no provisioning) */
@@ -76,6 +80,7 @@ const COORDINATOR_PLUGIN_TOOLS = [
   ...TOOLS_WORKSPACE_MANAGE,
   ...TOOLS_SEARCH,
   ...TOOLS_WORKER_TASK,
+  ...TOOLS_SESSIONS,
 ];
 
 /** Worker: task work + communication + workspace usage + search (no orchestration, no management, no provisioning) */
@@ -84,6 +89,7 @@ export const WORKER_PLUGIN_TOOLS = [
   ...TOOLS_COMMUNICATION,
   ...TOOLS_WORKSPACE_USE,
   ...TOOLS_SEARCH,
+  ...TOOLS_SESSIONS,
 ];
 
 type AgentDef = {
