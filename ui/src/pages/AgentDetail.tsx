@@ -425,7 +425,7 @@ export default function AgentDetail() {
   // Full-height chat layout for Chats tab
   if (topTab === "Chats" && agentId) {
     return (
-      <div className="flex h-full min-w-0 flex-col overflow-hidden">
+      <div className="flex h-full min-w-0 flex-col overflow-hidden" style={{ scrollbarGutter: "stable" }}>
         <div className="shrink-0 pt-6 px-6 space-y-6 max-w-5xl mx-auto w-full">
           {agentHeaderJSX}
           {tabBarJSX(false)}
