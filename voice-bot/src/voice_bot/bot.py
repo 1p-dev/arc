@@ -188,13 +188,10 @@ class ContextResetProcessor(FrameProcessor):
 
 
 class _FirstTokenGate:
-    """Shared state between InterruptionGateProcessor and FirstTokenTrackerProcessor.
+    """Tracks whether we are waiting for the LLM's first text token.
 
-    OpenClaw has high first-token latency (~13s for bootstrap processing).
-    During this window, VAD can trigger false interruptions from background
-    noise, killing the LLM stream before it produces any output.  These two
-    processors cooperate to suppress interruptions until the LLM emits its
-    first text token.
+    Used by FirstTokenTrackerProcessor for latency logging, eager context
+    reset, and empty-response detection.
     """
 
     def __init__(self, max_gate_secs: float = 30.0):
@@ -288,22 +285,6 @@ class MessageBufferProcessor(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
-class InterruptionGateProcessor(FrameProcessor):
-    """Placed before the LLM.  Drops downstream InterruptionFrames while
-    the gate is active (waiting for the LLM's first text token)."""
-
-    def __init__(self, gate: _FirstTokenGate, **kwargs):
-        super().__init__(**kwargs)
-        self._gate = gate
-
-    async def process_frame(self, frame, direction: FrameDirection):
-        await super().process_frame(frame, direction)
-        if isinstance(frame, InterruptionFrame) and self._gate.active:
-            logger.info("suppressing interruption: awaiting LLM first token")
-            return
-        await self.push_frame(frame, direction)
-
-
 class FirstTokenTrackerProcessor(FrameProcessor):
     """Placed after the LLM.  Opens the gate on LLMFullResponseStartFrame,
     closes it on the first TextFrame (or on response end / error).
@@ -318,6 +299,7 @@ class FirstTokenTrackerProcessor(FrameProcessor):
         super().__init__(**kwargs)
         self._gate = gate
         self._context = context
+        self._initial_messages = list(context.get_messages())
         self._message_buffer = message_buffer
         self._consecutive_empty: int = 0
         self._retry_messages: list | None = None
@@ -329,6 +311,10 @@ class FirstTokenTrackerProcessor(FrameProcessor):
             self._gate.open()
             # Snapshot messages for potential retry.
             self._retry_messages = list(self._context.get_messages())
+            # Eagerly reset the shared context now that the LLM has captured
+            # its messages for the API call.  This prevents stale turn data
+            # from accumulating when the user speaks during the response.
+            self._context.set_messages(list(self._initial_messages))
 
         elif isinstance(frame, TextFrame) and self._gate.active:
             elapsed = (time.monotonic() - self._gate._gate_start) * 1000
@@ -372,6 +358,14 @@ class FirstTokenTrackerProcessor(FrameProcessor):
                 TTSSpeakFrame(text=phrase),
                 FrameDirection.DOWNSTREAM,
             )
+
+        elif isinstance(frame, InterruptionFrame):
+            if self._gate.active:
+                logger.info("LLM interrupted by user, gate closed")
+            self._gate.close()
+            self._consecutive_empty = 0
+            self._retry_messages = None
+            self._message_buffer.on_success()
 
         elif isinstance(frame, (LLMFullResponseEndFrame, ErrorFrame)):
             self._gate.close()
@@ -492,11 +486,9 @@ async def run_voice_session(
     # sent to /v1/chat/completions on the next request.
     context_reset = ContextResetProcessor(context_aggregator.user().context)
 
-    # Gate: suppress interruptions while waiting for the LLM's first text
-    # token.  OpenClaw bootstrap processing causes ~13s first-token latency;
-    # during that window, VAD false-positives would kill the response.
+    # Track first-token latency, detect empty responses, and eagerly reset
+    # the shared LLMContext so stale turns don't accumulate.
     first_token_gate = _FirstTokenGate()
-    interruption_gate = InterruptionGateProcessor(first_token_gate)
     user_message_buffer = _UserMessageBuffer()
     message_buffer_processor = MessageBufferProcessor(user_message_buffer)
     first_token_tracker = FirstTokenTrackerProcessor(
@@ -509,7 +501,6 @@ async def run_voice_session(
             stt,
             phase_processor,
             context_aggregator.user(),
-            interruption_gate,
             message_buffer_processor,
             llm,
             first_token_tracker,
@@ -567,7 +558,11 @@ async def run_voice_session(
             status="finished",
         )
     except (asyncio.CancelledError, KeyboardInterrupt):
-        logger.info("voice session cancelled agent=%s", session.agent_id)
+        logger.info("voice session cancelled agent=%s, stopping pipeline", session.agent_id)
+        try:
+            await asyncio.wait_for(task.cancel(), timeout=2.0)
+        except (asyncio.TimeoutError, asyncio.CancelledError, Exception):
+            pass
     finally:
         if config.chat.target == "openclaw":
             try:

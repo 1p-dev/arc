@@ -45,7 +45,13 @@ function isTextLikeMime(mime: string): boolean {
     mime === "application/json" ||
     mime === "application/javascript" ||
     mime === "application/typescript" ||
-    mime === "application/xml"
+    mime === "application/xml" ||
+    mime === "application/x-sh" ||
+    mime === "application/x-httpd-php" ||
+    mime === "application/sql" ||
+    mime === "application/x-perl" ||
+    mime === "application/toml" ||
+    mime === "application/x-tex"
   );
 }
 
@@ -1057,12 +1063,7 @@ export default function FileViewer({
     );
   }
 
-  if (
-    mime === "text/plain" ||
-    mime.startsWith("text/") ||
-    mime === "application/javascript" ||
-    mime === "application/typescript"
-  ) {
+  if (isTextLikeMime(mime)) {
     if (editable) {
       return (
         <Textarea
