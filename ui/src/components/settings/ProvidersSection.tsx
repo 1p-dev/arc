@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw } from "lucide-react";
 import { useGateway } from "@/gateway/hooks";
 import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
+import { isModelFresh } from "@/components/ModelPickerModal";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -93,15 +94,20 @@ function pickSmallest(matching: ModelEntry[]): ModelEntry | undefined {
   return matching[0];
 }
 
-/** Find a model from the given provider, preferring smaller/cheaper ones. */
+/** Find a model from the given provider, preferring smaller/cheaper ones.
+ *  Filters through the freshness rules first so outdated models are excluded. */
 function pickTestModel(models: ModelEntry[], provider: string): ModelEntry | undefined {
-  const exact = models.filter((m) => m.provider.toLowerCase() === provider.toLowerCase());
+  const exact = models
+    .filter((m) => m.provider.toLowerCase() === provider.toLowerCase())
+    .filter(isModelFresh);
   if (exact.length > 0) return pickSmallest(exact);
 
   const fallbacks = PROVIDER_FALLBACKS[provider];
   if (fallbacks) {
     for (const fb of fallbacks) {
-      const fbMatch = models.filter((m) => m.provider.toLowerCase() === fb.toLowerCase());
+      const fbMatch = models
+        .filter((m) => m.provider.toLowerCase() === fb.toLowerCase())
+        .filter(isModelFresh);
       if (fbMatch.length > 0) return pickSmallest(fbMatch);
     }
   }

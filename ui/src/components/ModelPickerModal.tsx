@@ -308,7 +308,7 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
   },
 ];
 
-function isModelFresh(m: ModelChoice): boolean {
+export function isModelFresh(m: { id: string; provider: string }): boolean {
   for (const { provider, rules } of FRESHNESS_RULES) {
     if (!provider.test(m.provider)) continue;
     for (const [re, keep] of rules) {
