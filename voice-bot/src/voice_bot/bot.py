@@ -87,7 +87,7 @@ ERROR_PHRASE_STILL_NOT_RESPONDING = (
 )
 
 # Hold sound: looped while waiting for the LLM's first token (after a delay).
-HOLD_SOUND_PATH = Path(__file__).resolve().parent.parent.parent.parent / "assets" / "hold-loop.mp3"
+HOLD_SOUND_PATH = Path(__file__).resolve().parent.parent.parent / "assets" / "hold-loop.mp3"
 HOLD_SOUND_DELAY_SECS = 5.0
 HOLD_SOUND_SAMPLE_RATE = 24000  # Must match transport output sample rate.
 HOLD_SOUND_CHUNK_MS = 20  # Push audio in 20ms chunks.
@@ -235,12 +235,20 @@ class _FirstTokenGate:
 
     Used by FirstTokenTrackerProcessor for latency logging, eager context
     reset, and empty-response detection.
+
+    Also carries an interruption flag: MessageBufferProcessor (before the
+    LLM) sets it when it sees an InterruptionFrame.  FirstTokenTrackerProcessor
+    (after the LLM) consumes it to distinguish user interruptions from
+    genuine empty responses -- the LLM emits LLMFullResponseEndFrame before
+    forwarding the InterruptionFrame, so without this flag the tracker
+    would treat every interrupted call as an empty response error.
     """
 
     def __init__(self, max_gate_secs: float = 30.0):
         self._awaiting = False
         self._gate_start: float = 0
         self._max_gate_secs = max_gate_secs
+        self._interruption_pending = False
 
     @property
     def active(self) -> bool:
@@ -258,6 +266,15 @@ class _FirstTokenGate:
 
     def close(self) -> None:
         self._awaiting = False
+        self._interruption_pending = False
+
+    def mark_interruption(self) -> None:
+        self._interruption_pending = True
+
+    def consume_interruption(self) -> bool:
+        was = self._interruption_pending
+        self._interruption_pending = False
+        return was
 
 
 class _UserMessageBuffer:
@@ -302,16 +319,25 @@ class _UserMessageBuffer:
 
 class MessageBufferProcessor(FrameProcessor):
     """Sits before the LLM.  When previous turns failed (LLM down), enriches
-    the user message with buffered context so the LLM gets the full picture."""
+    the user message with buffered context so the LLM gets the full picture.
 
-    def __init__(self, buffer: _UserMessageBuffer, **kwargs):
+    Also marks the gate when an InterruptionFrame passes through, so the
+    tracker (after the LLM) knows the subsequent LLMFullResponseEndFrame
+    was from a cancellation, not a genuine empty response.
+    """
+
+    def __init__(self, buffer: _UserMessageBuffer, gate: _FirstTokenGate, **kwargs):
         super().__init__(**kwargs)
         self._buffer = buffer
+        self._gate = gate
 
     async def process_frame(self, frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
 
-        if isinstance(frame, LLMMessagesFrame):
+        if isinstance(frame, InterruptionFrame):
+            self._gate.mark_interruption()
+
+        elif isinstance(frame, LLMMessagesFrame):
             messages = list(frame.messages)
             has_user = False
             for i, msg in enumerate(messages):
@@ -414,12 +440,22 @@ class FirstTokenTrackerProcessor(FrameProcessor):
             self._message_buffer.on_success()
 
         elif isinstance(frame, LLMFullResponseEndFrame) and self._gate.active:
-            # Empty response -- LLM streamed back nothing.
-            self._consecutive_empty += 1
             self._stop_hold_sound()
+            # Check if this was a user interruption (not a genuine empty response).
+            if self._gate.consume_interruption():
+                logger.info("LLM cancelled by user interruption, not treating as error")
+                self._gate.close()
+                self._retry_messages = None
+                await self.push_frame(frame, direction)
+                return
+            # Genuine empty response -- LLM streamed back nothing.
+            self._consecutive_empty += 1
             self._gate.close()
 
-            if self._consecutive_empty <= 1 and self._retry_messages:
+            has_user_msg = self._retry_messages and any(
+                m.get("role") == "user" for m in self._retry_messages
+            )
+            if self._consecutive_empty <= 1 and has_user_msg:
                 phrase = random.choice(ERROR_PHRASES_EMPTY_RETRY)
                 logger.warning("empty LLM response, speaking error and retrying: %s", phrase)
                 await self.push_frame(
@@ -583,7 +619,7 @@ async def run_voice_session(
     # the shared LLMContext so stale turns don't accumulate.
     first_token_gate = _FirstTokenGate()
     user_message_buffer = _UserMessageBuffer()
-    message_buffer_processor = MessageBufferProcessor(user_message_buffer)
+    message_buffer_processor = MessageBufferProcessor(user_message_buffer, first_token_gate)
     hold_pcm = _decode_hold_sound()
     first_token_tracker = FirstTokenTrackerProcessor(
         first_token_gate, context_aggregator.user().context, user_message_buffer,

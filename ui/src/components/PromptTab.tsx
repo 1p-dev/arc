@@ -792,8 +792,21 @@ export function PromptTab({ agentId, profile, globalToolsConfig, agents }: Promp
 
             {/* System prompt */}
             <div className="border border-border rounded-xl overflow-hidden">
-              <div className="px-3 py-1.5 bg-muted/50 border-b border-border text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                System prompt
+              <div className="px-3 py-1.5 bg-muted/50 border-b border-border flex items-center justify-between">
+                <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  System prompt
+                </span>
+                <button
+                  onClick={() => {
+                    navigator.clipboard.writeText(capturedInput.content);
+                    showToast("Copied to clipboard");
+                  }}
+                  className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors"
+                  title="Copy system prompt"
+                >
+                  <Copy className="w-3 h-3" />
+                  Copy
+                </button>
               </div>
               <div className="px-4 py-3 text-sm prose prose-sm dark:prose-invert max-w-none prose-headings:text-sm prose-headings:font-semibold prose-p:text-sm prose-li:text-sm max-h-[600px] overflow-y-auto">
                 <ReactMarkdown remarkPlugins={[remarkGfm]}>{capturedInput.content}</ReactMarkdown>
