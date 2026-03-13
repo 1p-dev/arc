@@ -87,7 +87,7 @@ function summariseAgent(a: Record<string, any>): Record<string, any> {
     domain: a.domain ?? "",
     skills: a.skills ?? [],
     workspace: a.workspace ?? "",
-    model: a.model?.primary ?? null,
+    model: a.model?.primary || null,
   };
 }
 

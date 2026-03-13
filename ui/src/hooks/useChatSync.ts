@@ -719,11 +719,10 @@ export function useChatSync(
           lastEmittedRef.current = { text: "", toolCount: 0, toolsDone: 0 };
           emitStreamingMsg(displayedTextRef.current, true);
 
-          // If the run errored and produced no assistant text, inject a
-          // synthetic error message so the user sees what went wrong.
+          // If the run errored, inject a synthetic error message so the
+          // user sees what went wrong -- even if partial text was produced.
           const hasError = phase === "error" || p.data?.error;
-          const producedNoText = !streamTextRef.current && streamToolsRef.current.length === 0;
-          if (hasError && producedNoText) {
+          if (hasError) {
             const errRaw = p.data?.error;
             const errText = typeof errRaw === "string"
               ? errRaw
@@ -915,11 +914,16 @@ export function useChatSync(
 
       if (!res.ok) {
         const errMsg = (res.error as { message?: string })?.message ?? "Request failed";
-        streamTextRef.current = `[Error: ${errMsg}]`;
-        displayedTextRef.current = streamTextRef.current;
-        emitStreamingMsg(displayedTextRef.current);
+        const errorMsg: RawChatMessage = {
+          role: "assistant",
+          content: [{ type: "text", text: `**Error:** \`${errMsg}\`` }],
+          createdAt: new Date(),
+        };
+        setServerMessages((prev) => [...prev, errorMsg]);
+        lastMsgCountRef.current += 1;
+        setStreamingMessage(null);
+        resetStreamState();
         setIsRunning(false);
-        setTimeout(() => setStreamingMessage(null), 3000);
         return;
       }
 
@@ -929,18 +933,29 @@ export function useChatSync(
         `runId=${activeRunIdRef.current ?? "none"}`);
 
       if (!activeRunIdRef.current) {
-        streamTextRef.current = "[Error: no runId received]";
-        displayedTextRef.current = streamTextRef.current;
-        emitStreamingMsg(displayedTextRef.current);
+        const errorMsg: RawChatMessage = {
+          role: "assistant",
+          content: [{ type: "text", text: "**Error:** `No runId received -- the agent may not have started.`" }],
+          createdAt: new Date(),
+        };
+        setServerMessages((prev) => [...prev, errorMsg]);
+        lastMsgCountRef.current += 1;
+        setStreamingMessage(null);
+        resetStreamState();
         setIsRunning(false);
-        setTimeout(() => setStreamingMessage(null), 3000);
       }
     } catch (err) {
-      streamTextRef.current = `[Error: ${err instanceof Error ? err.message : String(err)}]`;
-      displayedTextRef.current = streamTextRef.current;
-      emitStreamingMsg(displayedTextRef.current);
+      const errText = err instanceof Error ? err.message : String(err);
+      const errorMsg: RawChatMessage = {
+        role: "assistant",
+        content: [{ type: "text", text: `**Error:** \`${errText}\`` }],
+        createdAt: new Date(),
+      };
+      setServerMessages((prev) => [...prev, errorMsg]);
+      lastMsgCountRef.current += 1;
+      setStreamingMessage(null);
+      resetStreamState();
       setIsRunning(false);
-      setTimeout(() => setStreamingMessage(null), 3000);
     }
   }, [gateway, options?.agentId, resetStreamState, emitStreamingMsg]);
 

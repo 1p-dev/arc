@@ -3,7 +3,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
+import subprocess
 import time
+from pathlib import Path
 from typing import Any, Callable
 
 from pipecat.frames.frames import (
@@ -13,6 +15,7 @@ from pipecat.frames.frames import (
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
     LLMMessagesFrame,
+    OutputAudioRawFrame,
     TextFrame,
     TTSAudioRawFrame,
     TTSSpeakFrame,
@@ -82,6 +85,46 @@ ERROR_PHRASE_NO_LONGER_RESPONDING = (
 ERROR_PHRASE_STILL_NOT_RESPONDING = (
     "Still not responding. Please try again later."
 )
+
+# Hold sound: looped while waiting for the LLM's first token (after a delay).
+HOLD_SOUND_PATH = Path(__file__).resolve().parent.parent.parent.parent / "assets" / "hold-loop.mp3"
+HOLD_SOUND_DELAY_SECS = 5.0
+HOLD_SOUND_SAMPLE_RATE = 24000  # Must match transport output sample rate.
+HOLD_SOUND_CHUNK_MS = 20  # Push audio in 20ms chunks.
+
+
+def _decode_hold_sound() -> bytes | None:
+    """Decode the hold-loop MP3 to raw 24kHz mono 16-bit PCM using ffmpeg."""
+    if not HOLD_SOUND_PATH.exists():
+        logger.warning("hold sound not found: %s", HOLD_SOUND_PATH)
+        return None
+    try:
+        result = subprocess.run(
+            [
+                "ffmpeg", "-i", str(HOLD_SOUND_PATH),
+                "-f", "s16le", "-acodec", "pcm_s16le",
+                "-ar", str(HOLD_SOUND_SAMPLE_RATE),
+                "-ac", "1",
+                "-v", "quiet",
+                "pipe:1",
+            ],
+            capture_output=True,
+            timeout=10,
+        )
+        if result.returncode != 0:
+            logger.warning("ffmpeg failed decoding hold sound: %s", result.stderr[:200])
+            return None
+        logger.info("decoded hold sound: %d bytes (%.1fs at %dHz)",
+                     len(result.stdout),
+                     len(result.stdout) / (HOLD_SOUND_SAMPLE_RATE * 2),
+                     HOLD_SOUND_SAMPLE_RATE)
+        return result.stdout
+    except FileNotFoundError:
+        logger.warning("ffmpeg not found, hold sound disabled")
+        return None
+    except subprocess.TimeoutExpired:
+        logger.warning("ffmpeg timed out decoding hold sound")
+        return None
 
 
 def _build_voice_system_message(session: SessionDescriptor) -> str:
@@ -270,8 +313,10 @@ class MessageBufferProcessor(FrameProcessor):
 
         if isinstance(frame, LLMMessagesFrame):
             messages = list(frame.messages)
+            has_user = False
             for i, msg in enumerate(messages):
                 if msg.get("role") == "user":
+                    has_user = True
                     enriched = self._buffer.on_new_message(msg["content"])
                     if enriched:
                         messages[i] = {**msg, "content": enriched}
@@ -281,6 +326,9 @@ class MessageBufferProcessor(FrameProcessor):
                             len(self._buffer._pending),
                         )
                     break
+            if not has_user:
+                logger.warning("dropping LLMMessagesFrame with no user message")
+                return
 
         await self.push_frame(frame, direction)
 
@@ -292,10 +340,14 @@ class FirstTokenTrackerProcessor(FrameProcessor):
     When the LLM returns an empty response (no TextFrame before end),
     speaks an error message and retries once by re-sending the same
     messages upstream to the LLM.
+
+    Plays a looping hold sound after HOLD_SOUND_DELAY_SECS of waiting
+    for the first token, to reassure the user that the call is alive.
     """
 
     def __init__(self, gate: _FirstTokenGate, context: LLMContext,
-                 message_buffer: _UserMessageBuffer, **kwargs):
+                 message_buffer: _UserMessageBuffer,
+                 hold_pcm: bytes | None = None, **kwargs):
         super().__init__(**kwargs)
         self._gate = gate
         self._context = context
@@ -303,6 +355,39 @@ class FirstTokenTrackerProcessor(FrameProcessor):
         self._message_buffer = message_buffer
         self._consecutive_empty: int = 0
         self._retry_messages: list | None = None
+        # Hold sound: raw PCM at HOLD_SOUND_SAMPLE_RATE, mono 16-bit.
+        self._hold_pcm = hold_pcm
+        self._hold_task: asyncio.Task | None = None
+
+    def _stop_hold_sound(self) -> None:
+        if self._hold_task and not self._hold_task.done():
+            self._hold_task.cancel()
+            self._hold_task = None
+
+    async def _play_hold_loop(self) -> None:
+        """Wait HOLD_SOUND_DELAY_SECS, then loop the hold sound until cancelled."""
+        try:
+            await asyncio.sleep(HOLD_SOUND_DELAY_SECS)
+            logger.info("starting hold sound loop")
+            chunk_bytes = HOLD_SOUND_SAMPLE_RATE * 2 * HOLD_SOUND_CHUNK_MS // 1000
+            chunk_secs = HOLD_SOUND_CHUNK_MS / 1000
+            pcm = self._hold_pcm
+            while True:
+                offset = 0
+                while offset < len(pcm):
+                    end = min(offset + chunk_bytes, len(pcm))
+                    await self.push_frame(
+                        OutputAudioRawFrame(
+                            audio=pcm[offset:end],
+                            sample_rate=HOLD_SOUND_SAMPLE_RATE,
+                            num_channels=1,
+                        ),
+                        FrameDirection.DOWNSTREAM,
+                    )
+                    offset = end
+                    await asyncio.sleep(chunk_secs)
+        except asyncio.CancelledError:
+            logger.info("hold sound stopped")
 
     async def process_frame(self, frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
@@ -315,10 +400,15 @@ class FirstTokenTrackerProcessor(FrameProcessor):
             # its messages for the API call.  This prevents stale turn data
             # from accumulating when the user speaks during the response.
             self._context.set_messages(list(self._initial_messages))
+            # Start hold sound timer (cancelled when first token arrives).
+            if self._hold_pcm:
+                self._stop_hold_sound()
+                self._hold_task = asyncio.create_task(self._play_hold_loop())
 
         elif isinstance(frame, TextFrame) and self._gate.active:
             elapsed = (time.monotonic() - self._gate._gate_start) * 1000
-            logger.info("first LLM token after %.0fms, interruptions re-enabled", elapsed)
+            logger.info("first LLM token after %.0fms", elapsed)
+            self._stop_hold_sound()
             self._gate.close()
             self._consecutive_empty = 0
             self._message_buffer.on_success()
@@ -326,6 +416,7 @@ class FirstTokenTrackerProcessor(FrameProcessor):
         elif isinstance(frame, LLMFullResponseEndFrame) and self._gate.active:
             # Empty response -- LLM streamed back nothing.
             self._consecutive_empty += 1
+            self._stop_hold_sound()
             self._gate.close()
 
             if self._consecutive_empty <= 1 and self._retry_messages:
@@ -362,12 +453,14 @@ class FirstTokenTrackerProcessor(FrameProcessor):
         elif isinstance(frame, InterruptionFrame):
             if self._gate.active:
                 logger.info("LLM interrupted by user, gate closed")
+            self._stop_hold_sound()
             self._gate.close()
             self._consecutive_empty = 0
             self._retry_messages = None
             self._message_buffer.on_success()
 
         elif isinstance(frame, (LLMFullResponseEndFrame, ErrorFrame)):
+            self._stop_hold_sound()
             self._gate.close()
             self._consecutive_empty = 0
             self._retry_messages = None
@@ -491,8 +584,10 @@ async def run_voice_session(
     first_token_gate = _FirstTokenGate()
     user_message_buffer = _UserMessageBuffer()
     message_buffer_processor = MessageBufferProcessor(user_message_buffer)
+    hold_pcm = _decode_hold_sound()
     first_token_tracker = FirstTokenTrackerProcessor(
         first_token_gate, context_aggregator.user().context, user_message_buffer,
+        hold_pcm=hold_pcm,
     )
 
     pipeline = Pipeline(
