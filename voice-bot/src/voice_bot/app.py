@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -15,9 +17,17 @@ from voice_bot.models import SessionDescriptor
 
 config = load_config()
 
+_log_handlers: list[logging.Handler] = [logging.StreamHandler()]
+if config.runtime.log_path:
+    log_path = Path(config.runtime.log_path)
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    _log_handlers.append(logging.FileHandler(log_path, encoding="utf-8"))
+
 logging.basicConfig(
     level=getattr(logging, config.runtime.log_level.upper(), logging.INFO),
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    handlers=_log_handlers,
+    force=True,
 )
 logger = logging.getLogger(__name__)
 
@@ -43,6 +53,42 @@ def _build_request_handler(app_config: AppConfig) -> SmallWebRTCRequestHandler:
 
 small_webrtc_handler = _build_request_handler(config)
 active_sessions: dict[str, dict[str, Any]] = {}
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _record_session_event(
+    session_id: str,
+    phase: str,
+    *,
+    message: str | None = None,
+    data: dict[str, Any] | None = None,
+    status: str | None = None,
+) -> None:
+    session = active_sessions.get(session_id)
+    if session is None:
+        return
+
+    event: dict[str, Any] = {
+        "timestamp": _now_iso(),
+        "phase": phase,
+    }
+    if message:
+        event["message"] = message
+    if data:
+        event["data"] = data
+
+    events = session.setdefault("events", [])
+    events.append(event)
+    if len(events) > 50:
+        del events[:-50]
+
+    session["last_phase"] = phase
+    session["updated_at"] = event["timestamp"]
+    if status:
+        session["status"] = status
 
 
 def _match_session(
@@ -106,7 +152,24 @@ async def start_session(request: Request) -> dict[str, object]:
         except OpenClawControlError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    active_sessions[session_id] = session.model_dump(exclude_none=True)
+    active_sessions[session_id] = {
+        **session.model_dump(exclude_none=True),
+        "status": "created",
+        "created_at": _now_iso(),
+        "updated_at": _now_iso(),
+        "events": [],
+    }
+    _record_session_event(
+        session_id,
+        "session_created",
+        message=f"Voice session prepared for agent {session.agent_id}",
+        data={
+            "agentId": session.agent_id,
+            "sttProvider": session.stt_provider,
+            "ttsProvider": session.tts_provider,
+        },
+        status="created",
+    )
     public_session = session.public_dict()
 
     result: dict[str, object] = {
@@ -166,7 +229,11 @@ async def get_call(call_id: str) -> dict[str, object]:
         "session": session.public_dict(),
         "sessionKey": session.session_key,
         "callId": session.call_id or call_id,
-        "status": "prepared",
+        "status": active_session.get("status", "prepared"),
+        "events": active_session.get("events", []),
+        "lastPhase": active_session.get("last_phase"),
+        "createdAt": active_session.get("created_at"),
+        "updatedAt": active_session.get("updated_at"),
     }
     if config.runtime.ice_servers:
         result["iceConfig"] = {
@@ -182,7 +249,32 @@ async def offer(request: SmallWebRTCRequest, background_tasks: BackgroundTasks):
 
     async def webrtc_connection_callback(connection: SmallWebRTCConnection):
         session = SessionDescriptor.from_payload(request.request_data, config)
-        background_tasks.add_task(run_voice_session, connection, session, config)
+        session_id = str(request.request_data.get("sessionId") or "")
+        if session_id:
+            _record_session_event(
+                session_id,
+                "webrtc_offer_accepted",
+                message="WebRTC offer accepted by voice-bot",
+                status="connecting",
+            )
+
+        def report_phase(
+            phase: str,
+            *,
+            message: str | None = None,
+            data: dict[str, Any] | None = None,
+            status: str | None = None,
+        ) -> None:
+            if session_id:
+                _record_session_event(
+                    session_id,
+                    phase,
+                    message=message,
+                    data=data,
+                    status=status,
+                )
+
+        background_tasks.add_task(run_voice_session, connection, session, config, report_phase)
 
     return await small_webrtc_handler.handle_web_request(
         request=request,
@@ -221,7 +313,10 @@ async def proxy_session_request(
                 restart_pc=request_data.get("restart_pc"),
                 request_data=request_data.get("request_data")
                 or request_data.get("requestData")
-                or active_session,
+                or {
+                    **active_session,
+                    "sessionId": session_id,
+                },
             )
             return await offer(webrtc_request, background_tasks)
 

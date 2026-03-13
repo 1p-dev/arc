@@ -28,6 +28,15 @@ export interface VoiceStartResponse {
 
 export interface VoiceCallStatusResponse extends VoiceStartResponse {
   status?: string;
+  lastPhase?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  events?: Array<{
+    timestamp: string;
+    phase: string;
+    message?: string;
+    data?: Record<string, unknown>;
+  }>;
 }
 
 export interface VoiceEndRequest {

@@ -18,6 +18,12 @@ const loadDevCerts = (mode: string) => {
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
+  optimizeDeps: {
+    exclude: [
+      "@pipecat-ai/client-js",
+      "@pipecat-ai/small-webrtc-transport",
+    ],
+  },
   server: {
     host: "::",
     port: 3248,
@@ -56,6 +62,8 @@ export default defineConfig(({ mode }) => ({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      events: path.resolve(__dirname, "./src/shims/events.ts"),
+      "lodash/cloneDeep": path.resolve(__dirname, "./src/shims/lodash-cloneDeep.ts"),
     },
   },
 }));

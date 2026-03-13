@@ -55,6 +55,10 @@ def build_stt_service(session: SessionDescriptor, config: AppConfig):
             settings=ElevenLabsRealtimeSTTSettings(
                 model=session.stt_model,
                 language=language,
+                vad_silence_threshold_secs=2.4,
+                vad_threshold=0.55,
+                min_speech_duration_ms=300,
+                min_silence_duration_ms=700,
             ),
         )
 

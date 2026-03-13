@@ -19,9 +19,9 @@ const STORAGE_KEY = "aa:voice-settings";
 const DEFAULT_ELEVENLABS_VOICE_ID = "21m00Tcm4TlvDq8ikWAM";
 
 export const defaultVoiceSettings: VoiceSettings = {
-  agentId: "main",
-  voiceModelProvider: "",
-  voiceModel: "",
+  agentId: "passthrough",
+  voiceModelProvider: "anthropic",
+  voiceModel: "claude-haiku-4-5",
   sttProvider: "elevenlabs",
   sttModel: "scribe_v2_realtime",
   sttLanguage: "en",

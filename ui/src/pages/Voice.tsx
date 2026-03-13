@@ -7,6 +7,8 @@ import { VoiceConfigurationForm } from "@/components/voice/VoiceConfigurationFor
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { useVoiceSettings, type VoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
@@ -21,6 +23,18 @@ type TranscriptEntry = {
   text: string;
   final: boolean;
 };
+
+type AudioState = {
+  remoteTrackActive: boolean;
+  remoteTrackId: string | null;
+  remoteParticipant: string | null;
+  remoteAudioLevel: number;
+  availableSpeakers: MediaDeviceInfo[];
+  selectedSpeakerId: string;
+  selectedSpeakerLabel: string;
+};
+
+const DEFAULT_SPEAKER_ID = "default";
 
 function extractErrorMessage(value: unknown): string | null {
   if (!value) return null;
@@ -110,6 +124,31 @@ function appendTranscript(
   return [...entries, { ...next, text }];
 }
 
+function appendBotText(entries: TranscriptEntry[], text: string, final: boolean): TranscriptEntry[] {
+  const trimmed = text.trim();
+  if (!trimmed) return entries;
+
+  const last = entries[entries.length - 1];
+  if (!last) {
+    return [{ source: "bot", text: trimmed, final }];
+  }
+
+  if (last.source !== "bot") {
+    return [...entries, { source: "bot", text: trimmed, final }];
+  }
+
+  if (!last.final) {
+    const nextText = trimmed.startsWith(last.text) ? trimmed : `${last.text}${trimmed}`;
+    return [...entries.slice(0, -1), { source: "bot", text: nextText.trim(), final }];
+  }
+
+  if (last.text === trimmed && last.final === final) {
+    return entries;
+  }
+
+  return [...entries, { source: "bot", text: trimmed, final }];
+}
+
 function buildConnectParams(startResponse: VoiceStartResponse) {
   return {
     webrtcRequestParams: startResponse.webrtcRequestParams,
@@ -157,8 +196,41 @@ export default function VoicePage() {
   const [callStatus, setCallStatus] = useState<VoiceCallStatusResponse | null>(null);
   const [botReady, setBotReady] = useState(false);
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([]);
+  const [audioState, setAudioState] = useState<AudioState>({
+    remoteTrackActive: false,
+    remoteTrackId: null,
+    remoteParticipant: null,
+    remoteAudioLevel: 0,
+    availableSpeakers: [],
+    selectedSpeakerId: DEFAULT_SPEAKER_ID,
+    selectedSpeakerLabel: "Default speaker",
+  });
   const clientRef = useRef<PipecatClient | null>(null);
   const callRef = useRef<VoiceStartResponse | null>(null);
+  const remoteAudioElementRef = useRef<HTMLAudioElement | null>(null);
+  const remoteAudioStreamRef = useRef<MediaStream | null>(null);
+
+  const ensureRemoteAudioElement = useCallback(() => {
+    if (remoteAudioElementRef.current) return remoteAudioElementRef.current;
+
+    const audio = document.createElement("audio");
+    audio.autoplay = true;
+    audio.playsInline = true;
+    audio.hidden = true;
+    audio.dataset.voiceBotAudio = "true";
+    document.body.appendChild(audio);
+    remoteAudioElementRef.current = audio;
+    return audio;
+  }, []);
+
+  const clearRemoteAudioElement = useCallback(() => {
+    const audio = remoteAudioElementRef.current;
+    if (audio) {
+      audio.pause();
+      audio.srcObject = null;
+    }
+    remoteAudioStreamRef.current = null;
+  }, []);
 
   useEffect(() => {
     if (!form.agentId.trim() && agents.length > 0) {
@@ -179,6 +251,52 @@ export default function VoicePage() {
         onTransportStateChanged: (state) => setTransportState(state),
         onBotReady: () => setBotReady(true),
         onError: (message) => setError(formatVoiceError(message)),
+        onTrackStarted: (track, participant) => {
+          if (track.kind !== "audio") return;
+          const audio = ensureRemoteAudioElement();
+          const stream = new MediaStream([track]);
+          remoteAudioStreamRef.current = stream;
+          audio.srcObject = stream;
+          void audio.play().catch((playError) => {
+            setError(playError instanceof Error ? playError.message : String(playError));
+          });
+          setAudioState((current) => ({
+            ...current,
+            remoteTrackActive: true,
+            remoteTrackId: track.id,
+            remoteParticipant: participant?.name || participant?.id || "bot",
+          }));
+        },
+        onTrackStopped: (track) => {
+          if (track.kind !== "audio") return;
+          clearRemoteAudioElement();
+          setAudioState((current) => ({
+            ...current,
+            remoteTrackActive: false,
+            remoteTrackId: null,
+            remoteParticipant: null,
+            remoteAudioLevel: 0,
+          }));
+        },
+        onRemoteAudioLevel: (level) => {
+          setAudioState((current) => ({
+            ...current,
+            remoteAudioLevel: level,
+          }));
+        },
+        onAvailableSpeakersUpdated: (speakers) => {
+          setAudioState((current) => ({
+            ...current,
+            availableSpeakers: speakers,
+          }));
+        },
+        onSpeakerUpdated: (speaker) => {
+          setAudioState((current) => ({
+            ...current,
+            selectedSpeakerId: speaker?.deviceId || DEFAULT_SPEAKER_ID,
+            selectedSpeakerLabel: speaker?.label || "Default speaker",
+          }));
+        },
         onUserTranscript: (data: TranscriptData) => {
           setTranscript((current) => appendTranscript(current, {
             source: "user",
@@ -193,12 +311,66 @@ export default function VoicePage() {
             final: true,
           }));
         },
+        onBotLlmText: (data) => {
+          const text = typeof data === "string"
+            ? data
+            : typeof data?.text === "string"
+              ? data.text
+              : "";
+          setTranscript((current) => appendBotText(current, text, false));
+        },
+        onBotTtsText: (data) => {
+          const text = typeof data === "string"
+            ? data
+            : typeof data?.text === "string"
+              ? data.text
+              : "";
+          setTranscript((current) => appendBotText(current, text, true));
+        },
       },
     });
 
     clientRef.current = client;
     return client;
-  }, []);
+  }, [clearRemoteAudioElement, ensureRemoteAudioElement]);
+
+  const initialiseAudioOutput = useCallback(async (client: PipecatClient) => {
+    try {
+      const speakers = await client.getAllSpeakers();
+      setAudioState((current) => ({
+        ...current,
+        availableSpeakers: speakers,
+      }));
+
+      const selectedSpeaker = client.selectedSpeaker;
+      const selectedSpeakerId =
+        "deviceId" in selectedSpeaker && typeof selectedSpeaker.deviceId === "string" && selectedSpeaker.deviceId
+          ? selectedSpeaker.deviceId
+          : DEFAULT_SPEAKER_ID;
+      const selectedSpeakerLabel =
+        "label" in selectedSpeaker && typeof selectedSpeaker.label === "string" && selectedSpeaker.label
+          ? selectedSpeaker.label
+          : "Default speaker";
+
+      setAudioState((current) => ({
+        ...current,
+        selectedSpeakerId,
+        selectedSpeakerLabel,
+      }));
+
+      if (!("deviceId" in selectedSpeaker) || !selectedSpeaker.deviceId) {
+        client.updateSpeaker(DEFAULT_SPEAKER_ID);
+      }
+
+      const audio = ensureRemoteAudioElement();
+      const sinkSetter = (audio as HTMLAudioElement & { setSinkId?: (deviceId: string) => Promise<void> }).setSinkId;
+      if (sinkSetter) {
+        await sinkSetter.call(audio, DEFAULT_SPEAKER_ID);
+      }
+    } catch (speakerError) {
+      setError(speakerError instanceof Error ? speakerError.message : String(speakerError));
+    }
+  }, [ensureRemoteAudioElement]);
 
   const refreshStatus = useCallback(async () => {
     if (!callRef.current?.callId) return;
@@ -263,8 +435,18 @@ export default function VoicePage() {
       setMuted(false);
       setBusy(false);
       setTransportState("disconnected");
+      clearRemoteAudioElement();
+      setAudioState({
+        remoteTrackActive: false,
+        remoteTrackId: null,
+        remoteParticipant: null,
+        remoteAudioLevel: 0,
+        availableSpeakers: [],
+        selectedSpeakerId: DEFAULT_SPEAKER_ID,
+        selectedSpeakerLabel: "Default speaker",
+      });
     }
-  }, [gateway]);
+  }, [clearRemoteAudioElement, gateway]);
 
   useEffect(() => {
     return () => {
@@ -272,8 +454,24 @@ export default function VoicePage() {
       if (client) {
         void client.disconnect();
       }
+      clearRemoteAudioElement();
+      const audio = remoteAudioElementRef.current;
+      if (audio?.parentElement) {
+        audio.parentElement.removeChild(audio);
+      }
+      remoteAudioElementRef.current = null;
     };
-  }, []);
+  }, [clearRemoteAudioElement]);
+
+  useEffect(() => {
+    if (!call?.callId) return;
+
+    const timer = window.setInterval(() => {
+      void refreshStatus();
+    }, 2000);
+
+    return () => window.clearInterval(timer);
+  }, [call?.callId, refreshStatus]);
 
   const startCall = useCallback(async () => {
     if (!ready) {
@@ -312,6 +510,7 @@ export default function VoicePage() {
       callRef.current = startResponse;
 
       await client.connect(buildConnectParams(startResponse));
+      await initialiseAudioOutput(client);
       await refreshStatus();
     } catch (startError) {
       setError(startError instanceof Error ? startError.message : String(startError));
@@ -342,7 +541,7 @@ export default function VoicePage() {
     } finally {
       setBusy(false);
     }
-  }, [ensureClient, form, gateway, ready, refreshStatus]);
+  }, [ensureClient, form, gateway, initialiseAudioOutput, ready, refreshStatus]);
 
   const toggleMute = useCallback(() => {
     const client = clientRef.current;
@@ -352,7 +551,25 @@ export default function VoicePage() {
     setMuted(nextMuted);
   }, [muted]);
 
+  const handleSpeakerChange = useCallback((speakerId: string) => {
+    const client = clientRef.current;
+    if (!client) return;
+    try {
+      client.updateSpeaker(speakerId);
+      const audio = remoteAudioElementRef.current;
+      const sinkSetter = audio
+        ? (audio as HTMLAudioElement & { setSinkId?: (deviceId: string) => Promise<void> }).setSinkId
+        : undefined;
+      if (audio && sinkSetter) {
+        void sinkSetter.call(audio, speakerId);
+      }
+    } catch (speakerError) {
+      setError(speakerError instanceof Error ? speakerError.message : String(speakerError));
+    }
+  }, []);
+
   const isConnected = transportState === "connected" || transportState === "ready";
+  const remoteAudioPercent = Math.max(0, Math.min(100, Math.round(audioState.remoteAudioLevel * 100)));
 
   return (
     <div className="h-full min-h-0 overflow-y-auto">
@@ -465,6 +682,14 @@ export default function VoicePage() {
                     <dt className="text-muted-foreground">Mic</dt>
                     <dd className="font-medium text-foreground">{muted ? "muted" : "live"}</dd>
                   </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <dt className="text-muted-foreground">Remote audio track</dt>
+                    <dd className="font-medium text-foreground">{audioState.remoteTrackActive ? "attached" : "none"}</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <dt className="text-muted-foreground">Remote audio level</dt>
+                    <dd className="font-medium text-foreground">{remoteAudioPercent}%</dd>
+                  </div>
                 </dl>
               </div>
 
@@ -488,6 +713,69 @@ export default function VoicePage() {
                     <dd className="font-medium text-foreground">{callStatus?.status || "—"}</dd>
                   </div>
                 </dl>
+              </div>
+            </CardContent>
+          </Card>
+
+            <Card>
+            <CardHeader>
+              <CardTitle>Audio Output</CardTitle>
+              <CardDescription>Browser speaker selection and remote output diagnostics.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_220px]">
+              <div className="space-y-3 rounded-xl border border-border/70 bg-background p-4">
+                <dl className="space-y-2 text-sm">
+                  <div className="flex items-center justify-between gap-4">
+                    <dt className="text-muted-foreground">Selected speaker</dt>
+                    <dd className="max-w-[16rem] truncate font-medium text-foreground">{audioState.selectedSpeakerLabel}</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <dt className="text-muted-foreground">Output devices</dt>
+                    <dd className="font-medium text-foreground">{audioState.availableSpeakers.length || 1}</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <dt className="text-muted-foreground">Remote track id</dt>
+                    <dd className="max-w-[16rem] truncate font-mono text-xs text-foreground">{audioState.remoteTrackId || "—"}</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <dt className="text-muted-foreground">Participant</dt>
+                    <dd className="max-w-[16rem] truncate font-medium text-foreground">{audioState.remoteParticipant || "—"}</dd>
+                  </div>
+                </dl>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span>Audio activity</span>
+                    <span>{remoteAudioPercent}%</span>
+                  </div>
+                  <div className="h-2 overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full bg-primary transition-[width] duration-150"
+                      style={{ width: `${remoteAudioPercent}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2 rounded-xl border border-border/70 bg-background p-4">
+                <Label htmlFor="voice-speaker">Speaker</Label>
+                <Select value={audioState.selectedSpeakerId} onValueChange={handleSpeakerChange}>
+                  <SelectTrigger id="voice-speaker">
+                    <SelectValue placeholder="Select output device" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={DEFAULT_SPEAKER_ID}>Default speaker</SelectItem>
+                    {audioState.availableSpeakers
+                      .filter((speaker) => speaker.deviceId && speaker.deviceId !== DEFAULT_SPEAKER_ID)
+                      .map((speaker) => (
+                        <SelectItem key={speaker.deviceId} value={speaker.deviceId}>
+                          {speaker.label || speaker.deviceId}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  If the bot text appears but you hear nothing, switch the speaker here and watch whether the audio activity meter moves.
+                </p>
               </div>
             </CardContent>
           </Card>
@@ -524,15 +812,38 @@ export default function VoicePage() {
             <Card>
             <CardHeader>
               <CardTitle>Debug</CardTitle>
-              <CardDescription>Raw start and status payloads for this call.</CardDescription>
+              <CardDescription>Server-side phases and raw payloads for this call.</CardDescription>
             </CardHeader>
-            <CardContent className="grid gap-4 lg:grid-cols-2">
+            <CardContent className="grid gap-4">
+              <div className="rounded-xl border border-border/70 bg-background p-4">
+                <div className="mb-3 text-sm font-medium text-foreground">Call phases</div>
+                <div className="max-h-[240px] space-y-2 overflow-y-auto">
+                  {(callStatus?.events?.length ?? 0) === 0 ? (
+                    <p className="text-sm text-muted-foreground">No server-side call events yet.</p>
+                  ) : callStatus?.events?.map((event, index) => (
+                    <div
+                      key={`${event.timestamp}-${event.phase}-${index}`}
+                      className="rounded-lg border border-border/70 bg-muted/20 px-3 py-2 text-sm"
+                    >
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="font-medium text-foreground">{event.phase}</div>
+                        <div className="font-mono text-[11px] text-muted-foreground">{event.timestamp}</div>
+                      </div>
+                      {event.message ? (
+                        <div className="mt-1 text-muted-foreground">{event.message}</div>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="grid gap-4 lg:grid-cols-2">
               <pre className="overflow-x-auto rounded-xl border border-border/70 bg-background p-4 text-xs text-foreground">
                 {JSON.stringify(call, null, 2)}
               </pre>
               <pre className="overflow-x-auto rounded-xl border border-border/70 bg-background p-4 text-xs text-foreground">
                 {JSON.stringify(callStatus, null, 2)}
               </pre>
+              </div>
             </CardContent>
           </Card>
           </div>
