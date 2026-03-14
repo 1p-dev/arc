@@ -128,12 +128,11 @@ function useWaveformRing(
 // Word ticker
 // ---------------------------------------------------------------------------
 
-function WordTicker({ words, orbSize }: { words: WordEntry[]; orbSize: number }) {
+function WordTicker({ words, orbSize, fading }: { words: WordEntry[]; orbSize: number; fading: boolean }) {
   const visible = words.slice(-5);
   const maxActiveFontSize = Math.max(20, Math.round(orbSize * 0.18));
   const maxWidth = orbSize * 0.72;
   const lineHeight = maxActiveFontSize * 0.9;
-  // Circular clip radius -- slightly inset so words vanish before the orb edge
   const clipRadius = orbSize * 0.42;
 
   return (
@@ -151,13 +150,14 @@ function WordTicker({ words, orbSize }: { words: WordEntry[]; orbSize: number })
           width: clipRadius * 2,
           borderRadius: "50%",
           overflow: "hidden",
+          mask: "radial-gradient(circle, white 40%, transparent 70%)",
+          WebkitMask: "radial-gradient(circle, white 40%, transparent 70%)",
         }}
       >
         {visible.map((entry, i) => {
           const age = visible.length - 1 - i;
           const isActive = age === 0;
 
-          // Size-to-fit: shrink font if the word is too wide
           let fontSize = isActive
             ? maxActiveFontSize
             : maxActiveFontSize * Math.max(0.5, 1 - age * 0.12);
@@ -168,11 +168,14 @@ function WordTicker({ words, orbSize }: { words: WordEntry[]; orbSize: number })
             }
           }
 
-          // 3D zoom-away: words slide up and recede into the orb
           const yOffset = -age * lineHeight;
-          const zOffset = -age * 45; // recede into the sphere
+          const zOffset = -age * 45;
           const scale = isActive ? 1 : Math.max(0.3, 1 - age * 0.2);
-          const opacity = isActive ? 1 : Math.max(0, 0.7 - age * 0.22);
+          const baseOpacity = isActive ? 1 : Math.max(0, 0.7 - age * 0.22);
+
+          // Staggered fade-out: active word fades first, oldest words last
+          const fadeDelay = fading ? i * 0.1 : 0;
+          const fadeOpacity = fading ? 0 : baseOpacity;
 
           return (
             <div
@@ -180,9 +183,11 @@ function WordTicker({ words, orbSize }: { words: WordEntry[]; orbSize: number })
               className="absolute left-0 right-0 text-center"
               style={{
                 top: "50%",
-                transform: `translateY(calc(-50% + ${yOffset}px)) translateZ(${zOffset}px) scale(${scale})`,
-                opacity,
-                transition: "all 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94)",
+                transform: `translateY(calc(-50% + ${yOffset}px)) translateZ(${zOffset}px) scale(${fading ? scale * 0.85 : scale})`,
+                opacity: fadeOpacity,
+                transition: fading
+                  ? `opacity 0.5s ease ${fadeDelay}s, transform 0.5s ease ${fadeDelay}s`
+                  : "all 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94)",
                 fontSize,
                 fontWeight: 800,
                 letterSpacing: "-0.03em",
@@ -371,11 +376,25 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const [phase, setPhase] = useState<OrbPhase>("idle");
   const [error, setError] = useState<string | null>(null);
   const [words, setWords] = useState<WordEntry[]>([]);
+  const [wordsFading, setWordsFading] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
   const [localAudioLevel, setLocalAudioLevel] = useState(0);
   const [muted, setMuted] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const wordIdRef = useRef(0);
+  const fadingTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  const fadeOutWordsRef = useRef<() => void>();
+
+  // Fade out then clear words (instead of instant removal)
+  const fadeOutWords = useCallback(() => {
+    setWordsFading(true);
+    clearTimeout(fadingTimerRef.current);
+    fadingTimerRef.current = setTimeout(() => {
+      setWords([]);
+      setWordsFading(false);
+    }, 900); // staggered fade: ~0.5s per word + last word's 0.5s transition
+  }, []);
+  fadeOutWordsRef.current = fadeOutWords;
 
   const clientRef = useRef<PipecatClient | null>(null);
   const callRef = useRef<VoiceStartResponse | null>(null);
@@ -390,13 +409,23 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
 
   // Fade out words after 3s of no new words
   useEffect(() => {
-    if (words.length === 0) return;
+    if (words.length === 0 || wordsFading) return;
     const latest = words[words.length - 1].ts;
     const elapsed = Date.now() - latest;
     const remaining = Math.max(0, 3000 - elapsed);
-    const timer = setTimeout(() => setWords([]), remaining);
+    const timer = setTimeout(() => fadeOutWords(), remaining);
     return () => clearTimeout(timer);
-  }, [words]);
+  }, [words, wordsFading, fadeOutWords]);
+
+  // Cancel fade if new words arrive (track previous count to detect additions)
+  const prevWordCountRef = useRef(0);
+  useEffect(() => {
+    if (wordsFading && words.length > prevWordCountRef.current) {
+      clearTimeout(fadingTimerRef.current);
+      setWordsFading(false);
+    }
+    prevWordCountRef.current = words.length;
+  }, [words, wordsFading]);
 
   // Combined audio for reactivity
   const combinedAudio = Math.max(audioLevel, localAudioLevel);
@@ -457,7 +486,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         onUserStoppedSpeaking: () => setWaiting(true),
         onBotStartedSpeaking: () => { setWaiting(false); setError(null); },
         onBotStoppedSpeaking: () => {
-          setTimeout(() => setWords([]), 500);
+          setTimeout(() => fadeOutWordsRef.current?.(), 500);
         },
       },
     });
@@ -502,6 +531,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     setLocalAudioLevel(0);
     setMuted(false);
     setWaiting(false);
+    setWordsFading(false);
+    clearTimeout(fadingTimerRef.current);
     setTimeout(() => setPhase((p) => (p === "disconnecting" ? "idle" : p)), 2000);
   }, [gateway]);
 
@@ -847,7 +878,9 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         })()}
 
         {/* Words overlay */}
-        {words.length > 0 && <WordTicker words={words} orbSize={size} />}
+        {words.length > 0 && (
+          <WordTicker words={words} orbSize={size} fading={wordsFading} />
+        )}
       </div>
 
       {/* Status label -- always rendered with fixed height to prevent layout shift */}
