@@ -311,7 +311,8 @@ export default function VoicePage() {
           if (!text) return;
           const agg = (data as Record<string, unknown>).aggregated_by as string | undefined;
           if (agg === "word") {
-            setCurrentUtterance(text);
+            // Delay word display to compensate for WebRTC audio playout buffer.
+            setTimeout(() => setCurrentUtterance(text), 200);
           } else {
             setTranscript((current) => appendBotTranscript(current, text));
           }

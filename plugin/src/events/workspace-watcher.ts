@@ -3,12 +3,10 @@ import * as nodePath from "node:path";
 import type { PluginLogger } from "openclaw/plugin-sdk";
 import { subscribeDomainEvents } from "./bus.js";
 import { emitWorkspaceFilesUpdated } from "./publishers.js";
-import { triggerSearchIndexerFullReindex } from "./search-indexer.js";
 import { workspaceGet, workspaceList } from "../tools/workspace-manager.js";
 import { resolveWorkspaceBase } from "../workspace.js";
 import { createFoldChangeNotifier, type FoldChangeNotifier, type FoldChangeNotifierStats } from "./fold-change-notifier.js";
 
-const REINDEX_INTERVAL_MS = 10 * 60 * 1000;
 const DEBOUNCE_MS = 3000;
 const SKIP_PREFIXES = ["/tmp", "/var/tmp"];
 
@@ -32,14 +30,14 @@ function matchWorkspace(changedPath: string, entries: WorkspaceEntry[]): Workspa
   return best;
 }
 
-export type ReindexSchedulerStats = {
+export type WorkspaceWatcherStats = {
   watcherCount: number;
   workspaceCount: number;
   roots: Array<{ root: string; workspaces: number }>;
   foldNotifier?: FoldChangeNotifierStats;
 };
 
-export function startSearchReindexScheduler(logger?: PluginLogger): { stop: () => void; stats: () => ReindexSchedulerStats } {
+export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void; stats: () => WorkspaceWatcherStats } {
   const watchers = new Map<string, fs.FSWatcher>();
   const watcherEntries = new Map<string, WorkspaceEntry[]>();
   const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -53,7 +51,7 @@ export function startSearchReindexScheduler(logger?: PluginLogger): { stop: () =
       workspaceId,
       setTimeout(() => {
         debounceTimers.delete(workspaceId);
-        logger?.info?.(`[search-reindex] fs change detected workspace=${workspaceId}`);
+        logger?.info?.(`[workspace-watcher] fs change detected workspace=${workspaceId}`);
         emitWorkspaceFilesUpdated(workspaceId, { action: "fs_change", origin: "watcher" });
       }, DEBOUNCE_MS),
     );
@@ -83,13 +81,13 @@ export function startSearchReindexScheduler(logger?: PluginLogger): { stop: () =
         }
       });
       watcher.on("error", (err) => {
-        logger?.warn?.(`[search-reindex] watcher error root=${root}: ${err.message}`);
+        logger?.warn?.(`[workspace-watcher] watcher error root=${root}: ${err.message}`);
       });
       watchers.set(root, watcher);
       watcherEntries.set(root, entries);
-      logger?.info?.(`[search-reindex] watching root=${root} (${entries.length} workspaces)`);
+      logger?.info?.(`[workspace-watcher] watching root=${root} (${entries.length} workspaces)`);
     } catch (err) {
-      logger?.warn?.(`[search-reindex] failed to watch root=${root}: ${err instanceof Error ? err.message : String(err)}`);
+      logger?.warn?.(`[workspace-watcher] failed to watch root=${root}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
@@ -168,26 +166,6 @@ export function startSearchReindexScheduler(logger?: PluginLogger): { stop: () =
     startWatcher(resolved, [entry]);
   }
 
-  // -- Periodic full reindex ------------------------------------------------
-  const reindexTimer = setInterval(() => {
-    logger?.info?.("[search-reindex] starting periodic full reindex");
-    triggerSearchIndexerFullReindex()
-      .then((result) => {
-        if (result.ok) {
-          logger?.info?.(`[search-reindex] periodic reindex completed runId=${result.runId} indexed=${result.indexed} deleted=${result.deleted}`);
-        } else {
-          logger?.warn?.(`[search-reindex] periodic reindex failed: ${result.error}`);
-        }
-      })
-      .catch((err) => {
-        logger?.warn?.(`[search-reindex] periodic reindex error: ${err instanceof Error ? err.message : String(err)}`);
-      });
-  }, REINDEX_INTERVAL_MS);
-
-  if (reindexTimer && typeof reindexTimer === "object" && "unref" in reindexTimer) {
-    (reindexTimer as { unref: () => void }).unref();
-  }
-
   // -- Domain event listener ------------------------------------------------
   const unsubscribe = subscribeDomainEvents((event) => {
     if (event.type === "workspace.updated" && event.workspaceId) {
@@ -213,15 +191,14 @@ export function startSearchReindexScheduler(logger?: PluginLogger): { stop: () =
         }
       }
       setupWatchers(valid);
-      logger?.info?.(`[search-reindex] scheduler started: ${watchers.size} watchers covering ${valid.length} workspaces, reindex every ${REINDEX_INTERVAL_MS / 1000}s`);
+      logger?.info?.(`[workspace-watcher] started: ${watchers.size} watchers covering ${valid.length} workspaces`);
     })
     .catch((err) => {
-      logger?.warn?.(`[search-reindex] failed to list workspaces: ${err instanceof Error ? err.message : String(err)}`);
+      logger?.warn?.(`[workspace-watcher] failed to list workspaces: ${err instanceof Error ? err.message : String(err)}`);
     });
 
   return {
     stop() {
-      clearInterval(reindexTimer);
       unsubscribe();
       foldNotifier.stop();
       for (const root of [...watchers.keys()]) stopWatcher(root);
