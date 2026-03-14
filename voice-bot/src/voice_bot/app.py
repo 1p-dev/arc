@@ -48,14 +48,33 @@ try:
 
     _loguru.remove()  # Remove loguru's default stderr sink.
 
+    # Throttle repetitive warnings (e.g. "No audio frame received") so they
+    # log the first occurrence, then once every 30 seconds instead of every 2s.
+    _throttled_messages: dict[str, float] = {}
+    _THROTTLE_INTERVAL = 30.0  # seconds between repeated identical warnings
+
+    def _throttle_filter(record) -> bool:
+        import time as _time
+
+        if record["level"].name != "WARNING":
+            return True
+        msg = record["message"]
+        now = _time.monotonic()
+        last = _throttled_messages.get(msg)
+        if last is not None and now - last < _THROTTLE_INTERVAL:
+            return False
+        _throttled_messages[msg] = now
+        return True
+
     _log_format = "{time:YYYY-MM-DD HH:mm:ss,SSS} {level} pipecat.{name} {message}"
-    _loguru.add(sys.stderr, format=_log_format, level="DEBUG")
+    _loguru.add(sys.stderr, format=_log_format, level="DEBUG", filter=_throttle_filter)
     if _file_handler:
         _loguru.add(
             _file_handler.baseFilename,
             format=_log_format,
             level="DEBUG",
             rotation=None,
+            filter=_throttle_filter,
         )
 except ImportError:
     pass
