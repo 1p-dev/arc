@@ -1,4 +1,4 @@
-import { Search, ChevronDown, Plus, Star, Pencil, Check, X } from "lucide-react";
+import { Search, ChevronDown, Plus, Pencil, Check, X, Pin } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useState, useRef, useEffect, useMemo, useCallback, useContext } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -14,6 +14,7 @@ import { GatewayContext } from "@/gateway/store";
 import type { AgentEntry } from "@/monitors/agents";
 import { SessionRow, sessionTitle, formatAge } from "@/components/SessionRow";
 import type { TaggedSessionRow } from "@/monitors/hooks";
+import VoiceOrb from "@/components/voice/VoiceOrb";
 
 const ONBOARDED_KEY = "aa:onboarded";
 
@@ -195,10 +196,10 @@ function ChatItemRow({
               role="button"
               tabIndex={0}
               onClick={(e) => { e.stopPropagation(); e.preventDefault(); isPinned ? onUnpin() : onPin(title); }}
-              className={`p-1 rounded hover:bg-accent ${isPinned ? "text-amber-500" : "text-muted-foreground hover:text-foreground"}`}
+              className={`p-1 rounded hover:bg-accent ${isPinned ? "text-primary" : "text-muted-foreground hover:text-foreground"}`}
               title={isPinned ? "Unpin" : "Pin"}
             >
-              <Star className={`w-3 h-3 ${isPinned ? "fill-current" : ""}`} />
+              <Pin className={`w-3 h-3 ${isPinned ? "fill-current" : ""}`} />
             </span>
           </span>
         </span>
@@ -212,7 +213,21 @@ function ChatItemRow({
 // Recent chats (middle column)
 // ---------------------------------------------------------------------------
 
-function RecentChats({ agentId, agentName, onOpenSession }: { agentId: string; agentName: string; onOpenSession: (key: string) => void }) {
+function RecentChats({
+  agentId,
+  agentName,
+  onOpenSession,
+  pinnedKeys,
+  onPin,
+  onUnpin,
+}: {
+  agentId: string;
+  agentName: string;
+  onOpenSession: (key: string, title?: string) => void;
+  pinnedKeys: Set<string>;
+  onPin: (key: string, label?: string) => void;
+  onUnpin: (key: string) => void;
+}) {
   const { sessions, loading } = useAgentSessions(agentId);
   const recent = sessions.slice(0, 4);
 
@@ -232,14 +247,30 @@ function RecentChats({ agentId, agentName, onOpenSession }: { agentId: string; a
         </div>
       ) : (
         <div className="bg-card rounded-xl border border-border divide-y divide-border">
-          {recent.map((s) => (
-            <SessionRow
-              key={s.key}
-              session={s}
-              onClick={() => onOpenSession(s.key)}
-              compact
-            />
-          ))}
+          {recent.map((s) => {
+            const pinned = pinnedKeys.has(s.key);
+            const title = sessionTitle(s);
+            return (
+              <div key={s.key} className="group relative">
+                <SessionRow
+                  session={s}
+                  onClick={() => onOpenSession(s.key, title)}
+                  compact
+                />
+                <span
+                  role="button"
+                  tabIndex={0}
+                  onClick={(e) => { e.stopPropagation(); pinned ? onUnpin(s.key) : onPin(s.key, title); }}
+                  className={`absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-accent transition-opacity ${
+                    pinned ? "opacity-100 text-primary" : "opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-foreground"
+                  }`}
+                  title={pinned ? "Unpin" : "Pin"}
+                >
+                  <Pin className={`w-3 h-3 ${pinned ? "fill-current" : ""}`} />
+                </span>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
@@ -451,10 +482,10 @@ function PinnedChatItem({
               role="button"
               tabIndex={0}
               onClick={(e) => { e.stopPropagation(); e.preventDefault(); onUnpin(); }}
-              className="p-1 rounded hover:bg-accent text-amber-500 hover:text-amber-600"
+              className="p-1 rounded hover:bg-accent text-primary hover:text-primary/80"
               title="Unpin"
             >
-              <Star className="w-3 h-3 fill-current" />
+              <Pin className="w-3 h-3 fill-current" />
             </span>
           </span>
         </span>
@@ -498,7 +529,7 @@ function PinnedChatsColumn({
         <div className="text-xs font-medium text-muted-foreground mb-2">Pinned</div>
         <div className="flex-1 min-h-0 bg-card rounded-xl border border-border flex items-center justify-center">
           <div className="text-xs text-muted-foreground text-center px-4 py-6">
-            Star a chat to pin it here
+            Pin a chat to save it here
           </div>
         </div>
       </div>
@@ -659,10 +690,11 @@ export default function Dashboard() {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const navigate = useNavigate();
   const { "*": chatPath } = useParams();
-  const { activeSession, loading: sessionLoading, chatNonce, continueSession, clearSession, resetChat } = useSession();
+  const { activeSession, chatNonce, continueSession, clearSession, resetChat, setChatTitle } = useSession();
   const gw = useContext(GatewayContext);
   const { pins, loading: pinsLoading, pin, unpin } = usePinnedSessions();
   const { onboarded, markOnboarded } = useOnboarded();
+  const [voiceMode, setVoiceMode] = useState(false);
 
   const pinnedKeys = useMemo(() => new Set(pins.map((p) => p.sessionKey)), [pins]);
 
@@ -672,15 +704,17 @@ export default function Dashboard() {
 
   const handleRenameSession = useCallback(async (key: string, label: string) => {
     await renameSession(gw, key, label);
-  }, [gw]);
+    if (activeSession?.key === key) setChatTitle(label);
+  }, [gw, activeSession, setChatTitle]);
 
   // Mark onboarded once the user sends their first message; rename the chat early
   useEffect(() => {
     if (!onboarded && activeSession) {
       markOnboarded();
       renameSession(gw, activeSession.key, "Introduction");
+      setChatTitle("Introduction");
     }
-  }, [onboarded, activeSession, markOnboarded, gw]);
+  }, [onboarded, activeSession, markOnboarded, gw, setChatTitle]);
 
   // Always start with a blank chat unless arriving via /chat/... deep link
   useEffect(() => {
@@ -702,14 +736,19 @@ export default function Dashboard() {
       if (idx >= 0) setSelectedIndex(idx);
     }
 
+    // Try to resolve a title from pins
+    const pinEntry = pins.find((p) => p.sessionKey === sessionKeyFromPath);
+    if (pinEntry?.label) setChatTitle(pinEntry.label);
+
     void continueSession(sessionKeyFromPath);
-  }, [sessionKeyFromPath, agents, continueSession]);
+  }, [sessionKeyFromPath, agents, continueSession, pins, setChatTitle]);
 
   // Helper: open a session and update the URL
-  const openSession = useCallback((key: string) => {
+  const openSession = useCallback((key: string, title?: string) => {
     void continueSession(key);
+    setChatTitle(title ?? null);
     navigate(`/chat/${key.replaceAll(":", "/")}`, { replace: true });
-  }, [continueSession, navigate]);
+  }, [continueSession, navigate, setChatTitle]);
 
   // Helper: reset chat and clear session from URL
   const handleResetChat = useCallback(() => {
@@ -745,25 +784,28 @@ export default function Dashboard() {
     }
   };
 
-  if (sessionLoading) {
-    return (
-      <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
-        <Skeleton className="h-12 w-64 rounded-2xl" />
-      </div>
-    );
-  }
-
   return (
     <div className="absolute inset-0 flex flex-col">
-      {selected ? (
+      {voiceMode ? (
+        <div className="flex-1 flex items-center justify-center relative" style={{ background: "#0c0e13" }}>
+          <button
+            onClick={() => setVoiceMode(false)}
+            className="absolute top-4 right-4 text-white/40 hover:text-white/80 transition-colors text-sm"
+          >
+            Back to chat
+          </button>
+          <VoiceOrb size={200} autoStart onDisconnected={() => setVoiceMode(false)} />
+        </div>
+      ) : selected ? (
         <ChatArtifactWorkspace
           key={runtimeKey}
           agentName={effectiveAgentId}
           sessionKey={activeSession?.key}
           initialMessages={activeSession?.messages}
           onNewChat={handleResetChat}
+          onVoiceCall={() => setVoiceMode(true)}
           welcomeMessage={
-            !onboarded ? (
+            onboarded === false ? (
               <div className="flex flex-col items-center justify-center w-full max-w-md mx-auto min-h-full">
                 <ThreadPrimitive.Suggestion
                   prompt="hello!"
@@ -773,62 +815,69 @@ export default function Dashboard() {
                   <div className="text-lg font-semibold text-foreground">Say Hello!</div>
                 </ThreadPrimitive.Suggestion>
               </div>
-            ) : (
-              <div className="flex h-full px-6 pb-4 pt-2 overflow-hidden">
-                <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)] gap-6 w-full max-w-6xl mx-auto h-full">
-                  {/* Left column -- all chats (top-aligned, fills height) */}
-                  <div className="flex flex-col min-h-0 h-full">
-                    <AllChatsColumn
-                      agents={agents}
-                      agentId={effectiveAgentId}
+            ) : onboarded === true ? (
+              <div className="flex flex-col h-full px-6 pb-4 pt-2 overflow-hidden">
+                <div className="flex flex-col items-stretch gap-3 w-full max-w-xl mx-auto mt-auto">
+                  {/* Pinned chats popover */}
+                  {pins.length > 0 && (
+                    <div className="flex justify-end">
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <button
+                            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                            title="Pinned chats"
+                          >
+                            <Pin className="w-3.5 h-3.5" />
+                            <span>{pins.length} pinned</span>
+                          </button>
+                        </PopoverTrigger>
+                        <PopoverContent align="end" side="bottom" className="w-72 p-0">
+                          <div className="py-1 max-h-72 overflow-y-auto divide-y divide-border">
+                            {pins.map((p) => {
+                              const title = displayTitle(p.label || p.sessionKey);
+                              return (
+                                <button
+                                  key={p.sessionKey}
+                                  onClick={() => openSession(p.sessionKey, title)}
+                                  className="w-full text-left px-4 py-2.5 text-xs text-foreground hover:bg-accent/50 transition-colors truncate"
+                                >
+                                  {title}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </PopoverContent>
+                      </Popover>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full">
+                    {suggestions.map((s) => (
+                      <ThreadPrimitive.Suggestion
+                        key={s.title}
+                        prompt={s.description}
+                        send
+                        className="text-left bg-card border border-border rounded-2xl px-5 py-3 hover:bg-accent transition-colors"
+                      >
+                        <div className="text-sm font-semibold text-foreground">{s.title}</div>
+                        <div className="text-xs text-muted-foreground mt-1">{s.description}</div>
+                      </ThreadPrimitive.Suggestion>
+                    ))}
+                  </div>
+
+                  {selected && (
+                    <RecentChats
+                      agentId={selected.id}
+                      agentName={name}
                       onOpenSession={openSession}
-                      hasActiveSession={!!activeSession}
-                      onNewChat={handleResetChat}
                       pinnedKeys={pinnedKeys}
                       onPin={(key, label) => void pin(key, label)}
                       onUnpin={(key) => void unpin(key)}
-                      onRename={handleRenameSession}
                     />
-                  </div>
-
-                  {/* Middle column -- suggestions + recent chats with preview (bottom-aligned) */}
-                  <div className="hidden lg:flex flex-col items-stretch gap-3 self-end">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full">
-                      {suggestions.map((s) => (
-                        <ThreadPrimitive.Suggestion
-                          key={s.title}
-                          prompt={s.description}
-                          send
-                          className="text-left bg-card border border-border rounded-2xl px-5 py-3 hover:bg-accent transition-colors"
-                        >
-                          <div className="text-sm font-semibold text-foreground">{s.title}</div>
-                          <div className="text-xs text-muted-foreground mt-1">{s.description}</div>
-                        </ThreadPrimitive.Suggestion>
-                      ))}
-                    </div>
-
-                    {selected && (
-                      <RecentChats
-                        agentId={selected.id}
-                        agentName={name}
-                        onOpenSession={openSession}
-                      />
-                    )}
-                  </div>
-
-                  {/* Right column -- pinned chats */}
-                  <div className="flex flex-col min-h-0 h-full">
-                    <PinnedChatsColumn
-                      pins={pins}
-                      loading={pinsLoading}
-                      onOpenSession={openSession}
-                      onUnpin={(key) => void unpin(key)}
-                      onRename={handleRenameSession}
-                    />
-                  </div>
+                  )}
                 </div>
               </div>
-            )
+            ) : null
           }
           composerExtra={
             <AgentSelector agents={agents} selectedIndex={safeIndex} onSelect={handleAgentSelect} />

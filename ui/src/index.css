@@ -3,6 +3,13 @@
 @tailwind utilities;
 
 @layer base {
+  /* Apple-style squircle corners (continuous curvature) */
+  *,
+  *::before,
+  *::after {
+    corner-shape: squircle;
+  }
+
   :root {
     --background: 40 20% 97%;
     --foreground: 220 20% 10%;
@@ -32,7 +39,7 @@
     --input: 40 10% 90%;
     --ring: 197 100% 50%;
 
-    --radius: 0.625rem;
+    --radius: 0.875rem;
 
     --sidebar-background: 0 0% 100%;
     --sidebar-foreground: 220 12% 24%;

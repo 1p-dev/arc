@@ -72,6 +72,10 @@ interface SessionContextValue {
   clearSession: () => void;
   /** Clear the session AND bump chatNonce so the chat runtime remounts with a fresh key. */
   resetChat: () => void;
+  /** Display title for the active chat session (set by the chat page). */
+  chatTitle: string | null;
+  /** Update the display title for the active chat session. */
+  setChatTitle: (title: string | null) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -146,6 +150,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(false);
   const [chatNonce, setChatNonce] = useState(0);
   const [chatActive, setChatActive] = useState(false);
+  const [chatTitle, setChatTitle] = useState<string | null>(null);
   const fetchRef = useRef(0);
 
   const continueSession = useCallback(
@@ -192,6 +197,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     fetchRef.current++;
     setLoading(false);
     setActiveSession(null);
+    setChatTitle(null);
   }, []);
 
   const resetChat = useCallback(() => {
@@ -202,7 +208,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   return (
     <SessionContextInner.Provider
-      value={{ activeSession, loading, chatNonce, chatActive, setChatActive, continueSession, newSession, clearSession, resetChat }}
+      value={{ activeSession, loading, chatNonce, chatActive, setChatActive, continueSession, newSession, clearSession, resetChat, chatTitle, setChatTitle }}
     >
       {children}
     </SessionContextInner.Provider>

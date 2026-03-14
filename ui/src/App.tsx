@@ -31,6 +31,7 @@ import Skills from "./pages/Skills";
 import AgentForge from "./pages/AgentForge";
 import Usage from "./pages/Usage";
 import Voice from "./pages/Voice";
+import TestVoice from "./pages/TestVoice";
 import WorkspaceSelector from "./pages/WorkspaceSelector";
 import WorkspaceFiles from "./pages/WorkspaceFiles";
 import DebugSessions from "./pages/DebugSessions";
@@ -68,6 +69,7 @@ const App = () => (
                     <Route path="/skills" element={<Skills />} />
                     <Route path="/usage" element={<Usage />} />
                     <Route path="/voice" element={<Voice />} />
+                    <Route path="/test-voice" element={<TestVoice />} />
                     <Route path="/search" element={<SearchPage />} />
                     <Route path="/workspaces" element={<WorkspaceSelector />} />
                     <Route path="/workspaces/:workspaceId" element={<WorkspaceFiles />} />

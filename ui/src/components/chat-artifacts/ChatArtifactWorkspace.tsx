@@ -52,6 +52,7 @@ interface ChatArtifactWorkspaceProps {
   placeholder?: string;
   className?: string;
   onNewChat?: () => void;
+  onVoiceCall?: () => void;
   jobId?: string;
   workspaces?: WorkspaceRef[];
 }
@@ -215,6 +216,7 @@ function ChatArtifactWorkspaceView({
   placeholder,
   className,
   onNewChat,
+  onVoiceCall,
   jobId,
   workspaces,
   workspaceTarget,
@@ -232,6 +234,7 @@ function ChatArtifactWorkspaceView({
   placeholder?: string;
   className?: string;
   onNewChat?: () => void;
+  onVoiceCall?: () => void;
   jobId?: string;
   workspaces?: WorkspaceRef[];
   workspaceTarget: WorkspaceTarget | null;
@@ -483,6 +486,7 @@ function ChatArtifactWorkspaceView({
                     onArtifactOpen={openArtifact}
                     onWorkspaceOpen={handleWorkspaceOpen}
                     onNewChat={onNewChat}
+                    onVoiceCall={onVoiceCall}
                     artifactStreaming={artifactStreaming}
                   />
                 </TabsContent>
@@ -503,6 +507,7 @@ function ChatArtifactWorkspaceView({
                       onArtifactOpen={openArtifact}
                       onWorkspaceOpen={handleWorkspaceOpen}
                       onNewChat={onNewChat}
+                      onVoiceCall={onVoiceCall}
                       artifactStreaming={artifactStreaming}
                     />
                   </div>
@@ -554,6 +559,7 @@ export default function ChatArtifactWorkspace({
   placeholder,
   className,
   onNewChat,
+  onVoiceCall,
   jobId,
   workspaces,
 }: ChatArtifactWorkspaceProps) {
@@ -610,6 +616,7 @@ export default function ChatArtifactWorkspace({
         placeholder={placeholder}
         className={className}
         onNewChat={onNewChat}
+        onVoiceCall={onVoiceCall}
         jobId={jobId}
         workspaces={workspaces}
         workspaceTarget={workspaceTarget}

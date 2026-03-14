@@ -1,11 +1,12 @@
-import { Search, ArrowLeft, SlidersHorizontal } from "lucide-react";
-import { useMemo, useState, useEffect, useRef } from "react";
+import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X } from "lucide-react";
+import { useMemo, useState, useEffect, useRef, useCallback, useContext } from "react";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { useAgentList, useSkillList } from "@/monitors/hooks";
+import { useAgentList, useSkillList, usePinnedSessions, renameSession } from "@/monitors/hooks";
 import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot } from "@/gateway/jobsApi";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useSession } from "@/contexts/SessionContext";
+import { GatewayContext } from "@/gateway/store";
 import FlowingRope from "./FlowingRope";
 import OperatorInbox from "./OperatorInbox";
 import { PluginBanner } from "./setup/PluginBanner";
@@ -288,9 +289,36 @@ export default function Layout() {
     "/usage": { title: "Usage", subtitle: usageSubtitle },
   };
 
-  const { activeSession, chatActive, resetChat } = useSession();
+  const { activeSession, chatActive, resetChat, chatTitle, setChatTitle } = useSession();
+  const gw = useContext(GatewayContext);
+  const { pins, pin, unpin } = usePinnedSessions();
+  const pinnedKeys = useMemo(() => new Set(pins.map((p) => p.sessionKey)), [pins]);
 
   const isChatRoute = location.pathname === "/" || location.pathname.startsWith("/chat/");
+
+  // Inline rename state for chat header
+  const [renamingChat, setRenamingChat] = useState(false);
+  const [renameValue, setRenameValue] = useState("");
+  const renameInputRef = useRef<HTMLInputElement>(null);
+
+  const startRenameChat = useCallback(() => {
+    setRenameValue(chatTitle || "");
+    setRenamingChat(true);
+    setTimeout(() => renameInputRef.current?.focus(), 50);
+  }, [chatTitle]);
+
+  const confirmRenameChat = useCallback(async () => {
+    const trimmed = renameValue.trim();
+    if (trimmed && activeSession) {
+      await renameSession(gw, activeSession.key, trimmed);
+      setChatTitle(trimmed);
+    }
+    setRenamingChat(false);
+  }, [renameValue, activeSession, gw, setChatTitle]);
+
+  const cancelRenameChat = useCallback(() => {
+    setRenamingChat(false);
+  }, []);
 
   const info = location.pathname.startsWith("/agents/")
     ? { title: "Agent Detail" }
@@ -432,9 +460,68 @@ export default function Layout() {
                 <ArrowLeft className="w-4 h-4" />
               </button>
             )}
-            <div>
-              <span className="text-sm font-semibold text-foreground">{info.title}</span>
-              {info.subtitle && <p className="text-xs text-muted-foreground leading-tight">{info.subtitle}</p>}
+            <div className="flex items-center gap-2 min-w-0">
+              {isChatRoute && chatTitle && !renamingChat ? (
+                <>
+                  <button
+                    onClick={startRenameChat}
+                    className="text-sm font-semibold text-foreground truncate max-w-[200px] hover:text-primary transition-colors"
+                    title="Click to rename"
+                  >
+                    {chatTitle}
+                  </button>
+                  {activeSession && (
+                    <button
+                      onClick={() => {
+                        const key = activeSession.key;
+                        if (pinnedKeys.has(key)) {
+                          void unpin(key);
+                        } else {
+                          void pin(key, chatTitle);
+                        }
+                      }}
+                      className={`flex items-center justify-center w-6 h-6 rounded hover:bg-accent transition-colors ${
+                        pinnedKeys.has(activeSession.key) ? "text-primary" : "text-muted-foreground hover:text-foreground"
+                      }`}
+                      title={pinnedKeys.has(activeSession.key) ? "Unpin" : "Pin"}
+                    >
+                      <Pin className={`w-3.5 h-3.5 ${pinnedKeys.has(activeSession.key) ? "fill-current" : ""}`} />
+                    </button>
+                  )}
+                </>
+              ) : isChatRoute && renamingChat ? (
+                <div className="flex items-center gap-1">
+                  <input
+                    ref={renameInputRef}
+                    value={renameValue}
+                    onChange={(e) => setRenameValue(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") { e.preventDefault(); void confirmRenameChat(); }
+                      else if (e.key === "Escape") cancelRenameChat();
+                    }}
+                    onBlur={cancelRenameChat}
+                    className="text-sm font-semibold bg-muted rounded px-2 py-0.5 text-foreground outline-none focus:ring-1 focus:ring-ring max-w-[200px]"
+                    maxLength={64}
+                  />
+                  <button
+                    onMouseDown={(e) => { e.preventDefault(); void confirmRenameChat(); }}
+                    className="text-primary hover:text-primary/80"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onMouseDown={(e) => { e.preventDefault(); cancelRenameChat(); }}
+                    className="text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <div>
+                  <span className="text-sm font-semibold text-foreground">{info.title}</span>
+                  {info.subtitle && <p className="text-xs text-muted-foreground leading-tight">{info.subtitle}</p>}
+                </div>
+              )}
             </div>
           </div>
           {/* Centred search -- absolutely positioned so left/right items can't push it */}

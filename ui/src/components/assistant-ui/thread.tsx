@@ -5,7 +5,7 @@ import type {
   ToolCallContentPartComponent,
 } from "@assistant-ui/react";
 import { useAui, useAuiState } from "@assistant-ui/store";
-import { ArrowUp, Brain, Check, ChevronDown, ChevronRight, Copy, Download, FileText, Folder, Image, Loader2, Mic, Paperclip, Square, Wrench, X } from "lucide-react";
+import { ArrowUp, AudioLines, Brain, Check, ChevronDown, ChevronRight, Copy, Download, FileText, Folder, Image, Loader2, Mic, Paperclip, Square, Wrench, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   Children,
@@ -40,6 +40,7 @@ import remarkGfm from "remark-gfm";
 // Thread's `components` prop which would create new inline arrow functions on
 // every render, causing assistant-ui to unmount/remount all messages.
 const ArtifactStreamingContext = createContext(false);
+
 
 interface MessageCallbacks {
   onArtifactOpen?: (artifactId: string) => void;
@@ -1062,6 +1063,8 @@ interface ThreadProps {
   onNewChat?: () => void;
   /** True when the assistant is streaming an artifact block (content stripped from chat). */
   artifactStreaming?: boolean;
+  /** Called when the user clicks the voice call button in the composer. */
+  onVoiceCall?: () => void;
 }
 
 const Thread = ({
@@ -1074,6 +1077,7 @@ const Thread = ({
   onWorkspaceOpen,
   onNewChat,
   artifactStreaming,
+  onVoiceCall,
 }: ThreadProps) => {
   // Memoise callbacks object so the context value is stable across renders.
   // The individual callbacks may change, but the context ref only updates
@@ -1116,7 +1120,7 @@ const Thread = ({
         </div>
       </ThreadPrimitive.Viewport>
 
-      <Composer extra={composerExtra} placeholder={placeholder} compact={compact} onNewChat={onNewChat} />
+      <Composer extra={composerExtra} placeholder={placeholder} compact={compact} onNewChat={onNewChat} onVoiceCall={onVoiceCall} />
     </ComposerPrimitive.AttachmentDropzone>
     </ThreadPrimitive.Root>
     </MessageCallbacksContext.Provider>
@@ -1238,7 +1242,20 @@ const ComposerAddAttachmentButton = () => {
   );
 };
 
-const Composer = ({ extra, placeholder, compact }: { extra?: ReactNode; placeholder?: string; compact?: boolean; onNewChat?: () => void }) => {
+const VoiceCallButton = ({ onClick }: { onClick?: () => void }) => {
+  return (
+    <button
+      type="button"
+      onClick={() => onClick?.()}
+      title="Voice call"
+      className="shrink-0 w-8 h-8 rounded-full bg-foreground text-background flex items-center justify-center hover:bg-foreground/80 transition-colors"
+    >
+      <AudioLines className="w-4 h-4" />
+    </button>
+  );
+};
+
+const Composer = ({ extra, placeholder, compact, onVoiceCall }: { extra?: ReactNode; placeholder?: string; compact?: boolean; onNewChat?: () => void; onVoiceCall?: () => void }) => {
   const composerRef = useRef<HTMLFormElement>(null);
   const [recorderState, recorderControls] = useAudioRecorder();
   const audioCtx = useAudioRecording();
@@ -1358,20 +1375,23 @@ const Composer = ({ extra, placeholder, compact }: { extra?: ReactNode; placehol
             </div>
           </div>
         </div>
-        {/* Right button column: record above send */}
-        <div className="flex flex-col items-center justify-end gap-1 pr-3 pb-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={handleStartRecording}
-            disabled={recorderState.phase === "warming"}
-            title="Record audio"
-            className="shrink-0 w-8 h-8 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
-          >
-            {recorderState.phase === "warming"
-              ? <Loader2 className="w-4 h-4 animate-spin" />
-              : <Mic className="w-4 h-4" />}
-          </button>
-          <SendOrCancel />
+        {/* Right buttons: voice left of send column, mic above send */}
+        <div className="flex items-end gap-1 pr-3 pb-2.5 shrink-0">
+          <VoiceCallButton onClick={onVoiceCall} />
+          <div className="flex flex-col items-center gap-1">
+            <button
+              type="button"
+              onClick={handleStartRecording}
+              disabled={recorderState.phase === "warming"}
+              title="Record audio"
+              className="shrink-0 w-8 h-8 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
+            >
+              {recorderState.phase === "warming"
+                ? <Loader2 className="w-4 h-4 animate-spin" />
+                : <Mic className="w-4 h-4" />}
+            </button>
+            <SendOrCancel />
+          </div>
         </div>
       </ComposerPrimitive.Root>
     </div>

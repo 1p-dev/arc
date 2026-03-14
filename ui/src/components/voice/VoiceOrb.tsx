@@ -1,0 +1,871 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Mic, MicOff } from "lucide-react";
+import { PipecatClient, LogLevel, logger, type BotOutputData, type TranscriptData, type TransportState } from "@pipecat-ai/client-js";
+
+// Suppress verbose RTVI message logging from the client library
+logger.setLevel(LogLevel.WARN);
+import { PipecatClientAudio, PipecatClientProvider } from "@pipecat-ai/client-react";
+import { SmallWebRTCTransport } from "@pipecat-ai/small-webrtc-transport";
+import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
+import { useGateway } from "@/gateway/hooks";
+import { useVoiceCredentials } from "@/hooks/useVoiceCredentials";
+import { prepareVoiceSession, endPreparedVoiceSession } from "@/gateway/voiceGatewayApi";
+import { startPreparedVoiceBotSession, endVoiceBotSession } from "@/gateway/voiceBotApi";
+import type { VoiceStartRequest, VoiceStartResponse } from "@/gateway/voiceApi";
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+export type OrbPhase = "idle" | "connecting" | "connected" | "disconnecting";
+
+interface WordEntry {
+  word: string;
+  id: number;
+  ts: number;
+}
+
+// ---------------------------------------------------------------------------
+// Audio waveform ring (Canvas 2D -- no WebGL)
+// ---------------------------------------------------------------------------
+
+function useWaveformRing(
+  canvasRef: React.RefObject<HTMLCanvasElement | null>,
+  phase: OrbPhase,
+  audioLevel: number,
+  size: number,
+) {
+  const rafRef = useRef(0);
+  const audioSmoothed = useRef(0);
+  const barsRef = useRef<number[]>(Array(48).fill(0));
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const dpr = Math.min(window.devicePixelRatio, 2);
+    canvas.width = size * dpr;
+    canvas.height = size * dpr;
+    ctx.scale(dpr, dpr);
+
+    let lastAudio = 0;
+
+    function draw() {
+      rafRef.current = requestAnimationFrame(draw);
+      if (!ctx) return;
+
+      const isActive = phase === "connected";
+      const raw = audioLevel;
+
+      // Smooth audio
+      const alpha = raw > audioSmoothed.current ? 0.4 : 0.06;
+      audioSmoothed.current += (raw - audioSmoothed.current) * alpha;
+      const audio = audioSmoothed.current;
+
+      // Update bars with decay
+      const bars = barsRef.current;
+      for (let i = 0; i < bars.length; i++) {
+        if (isActive) {
+          // Each bar gets a slightly different response
+          const offset = (i / bars.length) * Math.PI * 2;
+          const wave = Math.sin(Date.now() * 0.003 + offset) * 0.3 + 0.7;
+          const target = audio * wave;
+          bars[i] += (target - bars[i]) * 0.15;
+        } else {
+          bars[i] *= 0.92; // decay to zero
+        }
+      }
+
+      ctx.clearRect(0, 0, size, size);
+
+      const cx = size / 2;
+      const cy = size / 2;
+      const radius = size / 2 - 8;
+      const barWidth = 2;
+      const maxBarHeight = 14;
+
+      for (let i = 0; i < bars.length; i++) {
+        const angle = (i / bars.length) * Math.PI * 2 - Math.PI / 2;
+        const barHeight = Math.max(1.5, bars[i] * maxBarHeight);
+
+        const innerR = radius - 2;
+        const outerR = radius - 2 + barHeight;
+
+        const x1 = cx + Math.cos(angle) * innerR;
+        const y1 = cy + Math.sin(angle) * innerR;
+        const x2 = cx + Math.cos(angle) * outerR;
+        const y2 = cy + Math.sin(angle) * outerR;
+
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.strokeStyle = isActive
+          ? `rgba(140, 180, 255, ${0.3 + bars[i] * 0.7})`
+          : "rgba(140, 180, 255, 0.08)";
+        ctx.lineWidth = barWidth;
+        ctx.lineCap = "round";
+        ctx.stroke();
+      }
+
+      lastAudio = audio;
+    }
+
+    draw();
+
+    return () => cancelAnimationFrame(rafRef.current);
+  }, [canvasRef, phase, size]); // audioLevel read via ref in the loop
+
+  // Keep the audio level accessible to the draw loop
+  useEffect(() => {
+    // audioLevel is read directly in the closure via the prop
+  }, [audioLevel]);
+}
+
+// ---------------------------------------------------------------------------
+// Word ticker
+// ---------------------------------------------------------------------------
+
+function WordTicker({ words, orbSize }: { words: WordEntry[]; orbSize: number }) {
+  const visible = words.slice(-5);
+  const maxActiveFontSize = Math.max(20, Math.round(orbSize * 0.18));
+  const maxWidth = orbSize * 0.72;
+  const lineHeight = maxActiveFontSize * 0.9;
+  // Circular clip radius -- slightly inset so words vanish before the orb edge
+  const clipRadius = orbSize * 0.42;
+
+  return (
+    <div
+      className="absolute inset-0 flex items-center justify-center pointer-events-none select-none"
+      style={{
+        perspective: orbSize * 2,
+        perspectiveOrigin: "center center",
+      }}
+    >
+      <div
+        className="relative"
+        style={{
+          height: clipRadius * 2,
+          width: clipRadius * 2,
+          borderRadius: "50%",
+          overflow: "hidden",
+        }}
+      >
+        {visible.map((entry, i) => {
+          const age = visible.length - 1 - i;
+          const isActive = age === 0;
+
+          // Size-to-fit: shrink font if the word is too wide
+          let fontSize = isActive
+            ? maxActiveFontSize
+            : maxActiveFontSize * Math.max(0.5, 1 - age * 0.12);
+          if (isActive) {
+            const estimatedWidth = entry.word.length * fontSize * 0.6;
+            if (estimatedWidth > maxWidth) {
+              fontSize = maxWidth / (entry.word.length * 0.6);
+            }
+          }
+
+          // 3D zoom-away: words slide up and recede into the orb
+          const yOffset = -age * lineHeight;
+          const zOffset = -age * 45; // recede into the sphere
+          const scale = isActive ? 1 : Math.max(0.3, 1 - age * 0.2);
+          const opacity = isActive ? 1 : Math.max(0, 0.7 - age * 0.22);
+
+          return (
+            <div
+              key={entry.id}
+              className="absolute left-0 right-0 text-center"
+              style={{
+                top: "50%",
+                transform: `translateY(calc(-50% + ${yOffset}px)) translateZ(${zOffset}px) scale(${scale})`,
+                opacity,
+                transition: "all 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94)",
+                fontSize,
+                fontWeight: 800,
+                letterSpacing: "-0.03em",
+                color: isActive ? "#FFDA44" : "rgba(255,255,255,0.85)",
+                textShadow: isActive
+                  ? "0 1px 14px rgba(255,218,68,0.4), 0 0 2px rgba(0,0,0,0.9)"
+                  : "0 1px 4px rgba(0,0,0,0.6)",
+                whiteSpace: "nowrap",
+                lineHeight: 1.2,
+              }}
+            >
+              {entry.word}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// CSS animation keyframes (injected once)
+// ---------------------------------------------------------------------------
+
+const STYLE_ID = "voice-orb-styles";
+
+function ensureStyles() {
+  if (document.getElementById(STYLE_ID)) return;
+  const style = document.createElement("style");
+  style.id = STYLE_ID;
+  style.textContent = `
+    @keyframes orb-specular-drift {
+      0%   { transform: translate(0%, 0%); }
+      25%  { transform: translate(8%, 4%); }
+      50%  { transform: translate(4%, 8%); }
+      75%  { transform: translate(-4%, 3%); }
+      100% { transform: translate(0%, 0%); }
+    }
+    @keyframes orb-specular-drift-2 {
+      0%   { transform: translate(0%, 0%); }
+      30%  { transform: translate(5%, -3%); }
+      60%  { transform: translate(-3%, 5%); }
+      100% { transform: translate(0%, 0%); }
+    }
+    @keyframes orb-wave-bar {
+      0%, 100% { transform: scaleX(0.3); opacity: 0.2; }
+      50%      { transform: scaleX(1); opacity: 0.85; }
+    }
+    @keyframes orb-breathe {
+      0%, 100% { transform: scale(1); }
+      50%      { transform: scale(1.03); }
+    }
+    @keyframes orb-pulse-in {
+      0%   { transform: scale(0.96); opacity: 0.7; }
+      50%  { transform: scale(1.04); }
+      100% { transform: scale(1); opacity: 1; }
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function normaliseForm(form: {
+  agentId: string;
+  voiceModelProvider: string;
+  voiceModel: string;
+  sttProvider: string;
+  sttModel: string;
+  sttLanguage: string;
+  sttCredentialId: string;
+  ttsProvider: string;
+  ttsModel: string;
+  ttsVoiceId: string;
+  ttsInstructions: string;
+  ttsCredentialId: string;
+}): VoiceStartRequest {
+  return {
+    agentId: form.agentId.trim(),
+    voiceModelProvider: form.voiceModelProvider.trim() || undefined,
+    voiceModel: form.voiceModel.trim() || undefined,
+    sttProvider: form.sttProvider.trim(),
+    sttModel: form.sttModel.trim(),
+    sttLanguage: form.sttLanguage.trim(),
+    sttCredentialId: form.sttCredentialId?.trim() || undefined,
+    ttsProvider: form.ttsProvider.trim(),
+    ttsModel: form.ttsModel.trim(),
+    ttsVoiceId: form.ttsVoiceId?.trim() || undefined,
+    ttsInstructions: form.ttsInstructions?.trim() || undefined,
+    ttsCredentialId: form.ttsCredentialId?.trim() || undefined,
+  };
+}
+
+function buildConnectParams(startResponse: VoiceStartResponse) {
+  return {
+    webrtcRequestParams: startResponse.webrtcRequestParams,
+    iceConfig: startResponse.iceConfig,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Phase-based style config
+// ---------------------------------------------------------------------------
+
+function getOrbStyles(phase: OrbPhase, audioLevel: number) {
+  const audioSpread = Math.round(audioLevel * 30);
+  const audioScale = 1 + audioLevel * 0.12;
+
+  switch (phase) {
+    case "idle":
+      return {
+        background: "radial-gradient(circle at 35% 30%, #585962 0%, #3a3c44 40%, #24262c 75%, #1a1c22 100%)",
+        boxShadow: `
+          inset 0 2px 3px rgba(255,255,255,0.12),
+          inset 0 -3px 8px rgba(0,0,0,0.25),
+          0 0 25px rgba(80,90,110,0.2),
+          0 0 1px rgba(255,255,255,0.08),
+          0 4px 16px rgba(0,0,0,0.4)
+        `,
+        transform: "scale(1)",
+        border: "1px solid rgba(255,255,255,0.10)",
+      };
+    case "connecting":
+      return {
+        background: "radial-gradient(circle at 35% 30%, #4a5580 0%, #2e3860 40%, #1e2545 75%, #161c34 100%)",
+        boxShadow: `
+          inset 0 2px 4px rgba(150,180,255,0.18),
+          inset 0 -3px 10px rgba(0,0,20,0.3),
+          0 0 35px rgba(90,120,240,0.25),
+          0 0 70px rgba(80,100,220,0.12),
+          0 4px 20px rgba(0,0,0,0.3)
+        `,
+        transform: "scale(1)",
+        border: "1px solid rgba(120,150,255,0.20)",
+        animation: "orb-breathe 2s ease-in-out infinite",
+      };
+    case "connected":
+      return {
+        background: "radial-gradient(circle at 35% 30%, #3e4a80 0%, #2a3568 40%, #1e2850 75%, #161e38 100%)",
+        boxShadow: `
+          inset 0 2px 4px rgba(160,190,255,0.2),
+          inset 0 -3px 10px rgba(0,0,20,0.3),
+          0 0 ${30 + audioSpread}px rgba(100,130,250,${0.25 + audioLevel * 0.35}),
+          0 0 ${60 + audioSpread * 2}px rgba(80,110,230,${0.12 + audioLevel * 0.15}),
+          0 0 ${90 + audioSpread * 3}px rgba(70,95,210,${0.04 + audioLevel * 0.08}),
+          0 4px 20px rgba(0,0,0,0.3)
+        `,
+        transform: `scale(${audioScale})`,
+        border: "1px solid rgba(130,160,255,0.22)",
+      };
+    case "disconnecting":
+      return {
+        background: "radial-gradient(circle at 35% 30%, #50483a 0%, #38322a 40%, #24201a 75%, #1a1816 100%)",
+        boxShadow: `
+          inset 0 2px 3px rgba(255,210,120,0.15),
+          inset 0 -3px 8px rgba(0,0,0,0.25),
+          0 0 45px rgba(210,170,90,0.2),
+          0 0 3px rgba(255,210,120,0.25),
+          0 4px 16px rgba(0,0,0,0.4)
+        `,
+        transform: "scale(1)",
+        border: "1px solid rgba(255,210,120,0.12)",
+        animation: "orb-pulse-in 0.4s ease-out",
+      };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// VoiceOrb
+// ---------------------------------------------------------------------------
+
+export interface VoiceOrbProps {
+  size?: number;
+  className?: string;
+  /** Automatically start the call on mount. */
+  autoStart?: boolean;
+  /** Called when the call ends and the orb returns to idle. */
+  onDisconnected?: () => void;
+}
+
+export default function VoiceOrb({ size = 200, className, autoStart, onDisconnected }: VoiceOrbProps) {
+  const waveformRef = useRef<HTMLCanvasElement>(null);
+
+  const [phase, setPhase] = useState<OrbPhase>("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [words, setWords] = useState<WordEntry[]>([]);
+  const [audioLevel, setAudioLevel] = useState(0);
+  const [localAudioLevel, setLocalAudioLevel] = useState(0);
+  const [muted, setMuted] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const wordIdRef = useRef(0);
+
+  const clientRef = useRef<PipecatClient | null>(null);
+  const callRef = useRef<VoiceStartResponse | null>(null);
+  const [activeClient, setActiveClient] = useState<PipecatClient | null>(null);
+
+  const { settings: form } = useVoiceSettings();
+  const gateway = useGateway();
+  const { ready } = useVoiceCredentials();
+
+  // Inject CSS keyframes
+  useEffect(() => ensureStyles(), []);
+
+  // Fade out words after 3s of no new words
+  useEffect(() => {
+    if (words.length === 0) return;
+    const latest = words[words.length - 1].ts;
+    const elapsed = Date.now() - latest;
+    const remaining = Math.max(0, 3000 - elapsed);
+    const timer = setTimeout(() => setWords([]), remaining);
+    return () => clearTimeout(timer);
+  }, [words]);
+
+  // Combined audio for reactivity
+  const combinedAudio = Math.max(audioLevel, localAudioLevel);
+
+  // Waveform ring
+  useWaveformRing(waveformRef, phase, combinedAudio, size);
+
+  const mapTransportToPhase = useCallback((state: TransportState): OrbPhase => {
+    switch (state) {
+      case "connected":
+      case "ready":
+        return "connected";
+      case "connecting":
+      case "authenticating":
+      case "initializing":
+      case "initialized":
+        return "connecting";
+      case "disconnecting":
+        return "disconnecting";
+      default:
+        return "idle";
+    }
+  }, []);
+
+  const ensureClient = useCallback(() => {
+    if (clientRef.current) return clientRef.current;
+
+    const client = new PipecatClient({
+      transport: new SmallWebRTCTransport(),
+      enableMic: true,
+      enableCam: false,
+      callbacks: {
+        onConnected: () => setError(null),
+        onDisconnected: () => setPhase("idle"),
+        onTransportStateChanged: (state) => setPhase(mapTransportToPhase(state)),
+        onBotReady: () => { setPhase("connected"); setError(null); },
+        onError: (message) => {
+          const msg = typeof message === "string" ? message
+            : message instanceof Error ? message.message
+            : "Voice error";
+          setError(msg);
+        },
+        onRemoteAudioLevel: (level) => setAudioLevel(level),
+        onLocalAudioLevel: (level: number) => setLocalAudioLevel(level),
+        onUserTranscript: (_data: TranscriptData) => {},
+        onBotOutput: (data: BotOutputData) => {
+          const text = (data.text ?? "").trim();
+          if (!text) return;
+          const agg = (data as Record<string, unknown>).aggregated_by as string | undefined;
+          if (agg === "word") {
+            setTimeout(() => {
+              const id = ++wordIdRef.current;
+              setWords((prev) => [...prev.slice(-5), { word: text, id, ts: Date.now() }]);
+            }, 200);
+          }
+        },
+        onUserStartedSpeaking: () => setWaiting(false),
+        onUserStoppedSpeaking: () => setWaiting(true),
+        onBotStartedSpeaking: () => { setWaiting(false); setError(null); },
+        onBotStoppedSpeaking: () => {
+          setTimeout(() => setWords([]), 500);
+        },
+      },
+    });
+
+    clientRef.current = client;
+    setActiveClient(client);
+    return client;
+  }, [mapTransportToPhase]);
+
+  const stopCall = useCallback(async () => {
+    const activeCall = callRef.current;
+    const client = clientRef.current;
+
+    setPhase("disconnecting");
+
+    try { if (client) await client.disconnect(); } catch { /* best-effort */ }
+
+    try {
+      if (activeCall) {
+        await endVoiceBotSession({
+          sessionId: activeCall.sessionId,
+          sessionKey: activeCall.sessionKey,
+          callId: activeCall.callId,
+        });
+      }
+    } catch { /* ignore */ }
+
+    try {
+      if (activeCall?.sessionKey || activeCall?.callId) {
+        await endPreparedVoiceSession(gateway, {
+          sessionKey: activeCall?.sessionKey,
+          callId: activeCall?.callId,
+        });
+      }
+    } catch { /* ignore */ }
+
+    callRef.current = null;
+    clientRef.current = null;
+    setActiveClient(null);
+    setWords([]);
+    setAudioLevel(0);
+    setLocalAudioLevel(0);
+    setMuted(false);
+    setWaiting(false);
+    setTimeout(() => setPhase((p) => (p === "disconnecting" ? "idle" : p)), 2000);
+  }, [gateway]);
+
+  const startCall = useCallback(async () => {
+    if (!ready) {
+      setError("Gateway not connected");
+      return;
+    }
+
+    const client = ensureClient();
+    const requestData = normaliseForm(form);
+
+    if (!requestData.agentId || !requestData.sttProvider || !requestData.ttsProvider) {
+      setError("Voice settings incomplete");
+      return;
+    }
+
+    setPhase("connecting");
+    setError(null);
+    setWords([]);
+
+    try {
+      const preparedSession = await prepareVoiceSession(gateway, requestData);
+      const preparedPayload = {
+        ...(preparedSession.session ?? {}),
+        ...(preparedSession.runtime ?? {}),
+      };
+      const startResponse = await startPreparedVoiceBotSession({
+        preparedSession: true,
+        body: preparedPayload,
+      });
+
+      callRef.current = startResponse;
+      await client.connect(buildConnectParams(startResponse));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+
+      if (callRef.current) {
+        try {
+          await endVoiceBotSession({
+            sessionId: callRef.current.sessionId,
+            sessionKey: callRef.current.sessionKey,
+            callId: callRef.current.callId,
+          });
+        } catch { /* ignore */ }
+        try {
+          await endPreparedVoiceSession(gateway, {
+            sessionKey: callRef.current?.sessionKey,
+            callId: callRef.current?.callId,
+          });
+        } catch { /* ignore */ }
+      }
+
+      callRef.current = null;
+      clientRef.current = null;
+      setActiveClient(null);
+      setPhase("idle");
+    }
+  }, [ensureClient, form, gateway, ready]);
+
+  const handleClick = useCallback(() => {
+    if (phase === "idle") void startCall();
+    else if (phase === "connected" || phase === "connecting") void stopCall();
+  }, [phase, startCall, stopCall]);
+
+  const toggleMute = useCallback((e: React.MouseEvent) => {
+    e.stopPropagation();
+    const client = clientRef.current;
+    if (!client) return;
+    const next = !muted;
+    setMuted(next);
+    client.enableMic(!next);
+  }, [muted]);
+
+  // Auto-start call on mount
+  const autoStartedRef = useRef(false);
+  useEffect(() => {
+    if (autoStart && !autoStartedRef.current && phase === "idle" && ready) {
+      autoStartedRef.current = true;
+      void startCall();
+    }
+  }, [autoStart, phase, ready, startCall]);
+
+  // Fire onDisconnected when call ends (phase returns to idle after being active)
+  const wasActiveRef = useRef(false);
+  useEffect(() => {
+    if (phase === "connecting" || phase === "connected" || phase === "disconnecting") {
+      wasActiveRef.current = true;
+    } else if (phase === "idle" && wasActiveRef.current) {
+      wasActiveRef.current = false;
+      onDisconnected?.();
+    }
+  }, [phase, onDisconnected]);
+
+  useEffect(() => {
+    return () => {
+      const client = clientRef.current;
+      if (client) void client.disconnect();
+    };
+  }, []);
+
+  const cursor = phase === "disconnecting" ? "wait" : "pointer";
+  const orbStyles = getOrbStyles(phase, combinedAudio);
+
+  const statusText = useMemo(() => {
+    if (error) return error;
+    switch (phase) {
+      case "idle": return "Tap to speak";
+      case "connecting": return "Connecting";
+      case "connected": return "";
+      case "disconnecting": return "Ending";
+    }
+  }, [phase, error]);
+
+  return (
+    <div
+      className={`flex flex-col items-center ${className ?? ""}`}
+      style={{ userSelect: "none", gap: size * 0.12 }}
+    >
+      {/* Audio provider -- zero-layout, never affects orb */}
+      {activeClient && (
+        <div style={{ position: "fixed", width: 0, height: 0, overflow: "hidden", pointerEvents: "none" }}>
+          <PipecatClientProvider client={activeClient}>
+            <PipecatClientAudio />
+          </PipecatClientProvider>
+        </div>
+      )}
+
+      {/* Orb */}
+      <div
+        className="relative"
+        style={{ width: size, height: size, cursor }}
+        onClick={handleClick}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") handleClick(); }}
+        aria-label={phase === "idle" ? "Start voice call" : "End voice call"}
+      >
+        {/* Waveform ring (Canvas 2D) */}
+        <canvas
+          ref={waveformRef}
+          className="absolute inset-0 pointer-events-none"
+          style={{ width: size, height: size }}
+        />
+
+        {/* Main orb surface */}
+        <div
+          className="absolute rounded-full"
+          style={{
+            inset: 6,
+            background: orbStyles.background,
+            boxShadow: orbStyles.boxShadow,
+            border: orbStyles.border,
+            transform: orbStyles.transform,
+            animation: orbStyles.animation,
+            transition: "background 0.8s ease, box-shadow 0.3s ease, transform 0.15s ease, border 0.8s ease",
+          }}
+        >
+          {/* Inner highlight (top-left specular) -- slow drift */}
+          <div
+            className="absolute rounded-full"
+            style={{
+              top: "6%",
+              left: "10%",
+              width: "40%",
+              height: "30%",
+              background: "radial-gradient(ellipse at center, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0.04) 50%, transparent 75%)",
+              filter: "blur(3px)",
+              animation: "orb-specular-drift 12s ease-in-out infinite",
+            }}
+          />
+          {/* Secondary specular (smaller, sharper) -- slow drift, offset timing */}
+          <div
+            className="absolute rounded-full"
+            style={{
+              top: "10%",
+              left: "18%",
+              width: "18%",
+              height: "12%",
+              background: "radial-gradient(ellipse at center, rgba(255,255,255,0.25) 0%, transparent 70%)",
+              filter: "blur(1.5px)",
+              animation: "orb-specular-drift-2 15s ease-in-out infinite",
+            }}
+          />
+
+          {/* Subtle inner border ring */}
+          <div
+            className="absolute rounded-full"
+            style={{
+              inset: 3,
+              border: phase === "connected"
+                ? "1px solid rgba(120,150,255,0.08)"
+                : "1px solid rgba(255,255,255,0.03)",
+              transition: "border 0.8s ease",
+            }}
+          />
+
+          {/* Rotating conic border -- connecting state */}
+          <div
+            className="absolute rounded-full"
+            style={{
+              inset: -2,
+              background: "conic-gradient(from var(--border-angle), transparent 30%, rgba(110,140,255,0.7) 50%, transparent 70%)",
+              animation: "border-rotate 2.5s linear infinite",
+              opacity: phase === "connecting" ? 1 : 0,
+              transition: "opacity 0.4s ease",
+              mask: "linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)",
+              WebkitMask: "linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)",
+              maskComposite: "exclude",
+              WebkitMaskComposite: "xor",
+              padding: 2,
+            } as React.CSSProperties}
+          />
+        </div>
+
+        {/* Mic icon -- centred when idle, slides to bottom as mute squircle when connected */}
+        {(() => {
+          const isActive = phase === "connected";
+          const isVisible = phase === "idle" || phase === "connected";
+          const iconSize = isActive ? size * 0.18 : size * 0.38;
+          const btnSize = size * 0.24;
+          const squircleRadius = btnSize * 0.32; // Apple-style superellipse feel
+          const yShift = isActive ? size * 0.28 : 0;
+
+          return (
+            <div
+              className="absolute inset-0 flex items-center justify-center pointer-events-none"
+              style={{
+                transform: isVisible
+                  ? `translateY(${yShift}px) scale(1)`
+                  : "translateY(30px) scale(0.5)",
+                opacity: isVisible ? 1 : 0,
+                transition: "all 0.45s cubic-bezier(0.4, 0, 0.2, 1)",
+                zIndex: 20,
+              }}
+            >
+              {/* Squircle mute button -- only this element is clickable */}
+              <div
+                className="flex items-center justify-center"
+                onClick={isActive ? toggleMute : undefined}
+                role={isActive ? "button" : undefined}
+                aria-label={isActive ? (muted ? "Unmute microphone" : "Mute microphone") : undefined}
+                style={{
+                  width: isActive ? btnSize : "auto",
+                  height: isActive ? btnSize : "auto",
+                  borderRadius: squircleRadius,
+                  background: isActive
+                    ? muted ? "rgba(200, 60, 60, 0.2)" : "rgba(255, 255, 255, 0.06)"
+                    : "transparent",
+                  border: isActive
+                    ? muted ? "1px solid rgba(220, 80, 80, 0.35)" : "1px solid rgba(255, 255, 255, 0.1)"
+                    : "1px solid transparent",
+                  backdropFilter: isActive ? "blur(8px)" : "none",
+                  WebkitBackdropFilter: isActive ? "blur(8px)" : "none",
+                  boxShadow: isActive
+                    ? muted
+                      ? "0 0 12px rgba(200, 60, 60, 0.15), inset 0 1px 1px rgba(255,255,255,0.04)"
+                      : "0 2px 8px rgba(0,0,0,0.3), inset 0 1px 1px rgba(255,255,255,0.06)"
+                    : "none",
+                  transition: "all 0.35s cubic-bezier(0.4, 0, 0.2, 1) 0.1s",
+                  pointerEvents: isActive ? "auto" : "none",
+                  cursor: isActive ? "pointer" : "default",
+                  position: "relative",
+                }}
+              >
+                {/* Mic / MicOff icon */}
+                {muted && isActive ? (
+                  <MicOff
+                    strokeWidth={1.5}
+                    style={{
+                      width: iconSize,
+                      height: iconSize,
+                      color: "rgba(220, 100, 100, 0.85)",
+                      filter: "drop-shadow(0 2px 6px rgba(0,0,0,0.5))",
+                      transition: "all 0.3s ease",
+                    }}
+                  />
+                ) : (
+                  <Mic
+                    strokeWidth={1.5}
+                    style={{
+                      width: iconSize,
+                      height: iconSize,
+                      color: isActive ? "rgba(255,255,255,0.55)" : "rgba(255,255,255,0.45)",
+                      filter: "drop-shadow(0 2px 6px rgba(0,0,0,0.5))",
+                      transition: "all 0.3s ease",
+                    }}
+                  />
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Waiting indicator -- horizontal wave bars emanating sideways */}
+        {(() => {
+          const show = phase === "connected" && waiting && words.length === 0;
+          const barCount = 7;
+          const barHeight = size * 0.025;
+          const gap = size * 0.018;
+          const centre = (barCount - 1) / 2;
+
+          return (
+            <div
+              className="absolute inset-0 flex items-center justify-center pointer-events-none"
+              style={{
+                opacity: show ? 1 : 0,
+                transition: "opacity 0.4s ease",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap,
+                }}
+              >
+                {Array.from({ length: barCount }).map((_, i) => {
+                  const distFromCentre = Math.abs(i - centre);
+                  const t = distFromCentre / centre; // 0 at centre, 1 at edge
+                  const barWidth = size * (0.11 - t * 0.06); // centre widest, edges smallest
+                  const delay = distFromCentre * 0.12;
+
+                  return (
+                    <div
+                      key={i}
+                      style={{
+                        width: barWidth,
+                        height: barHeight,
+                        borderRadius: barHeight / 2,
+                        background: `rgba(140,170,255,${0.8 - t * 0.4})`,
+                        boxShadow: `0 0 ${4 - t * 2}px rgba(120,150,255,${0.3 - t * 0.15})`,
+                        animation: show ? `orb-wave-bar 1.4s ease-in-out ${delay}s infinite` : "none",
+                        transformOrigin: "center center",
+                        opacity: show ? undefined : 0,
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Words overlay */}
+        {words.length > 0 && <WordTicker words={words} orbSize={size} />}
+      </div>
+
+      {/* Status label -- always rendered with fixed height to prevent layout shift */}
+      <p
+        className={`text-center ${error ? "text-red-400/70" : "text-white/25"}`}
+        style={{
+          fontSize: Math.max(10, Math.round(size * 0.055)),
+          fontWeight: 500,
+          letterSpacing: "0.1em",
+          textTransform: "uppercase",
+          maxWidth: size * 1.5,
+          height: Math.round(size * 0.055) + 8,
+          opacity: statusText ? 1 : 0,
+          transition: "opacity 0.3s ease",
+        }}
+      >
+        {statusText || "\u00A0"}
+      </p>
+    </div>
+  );
+}

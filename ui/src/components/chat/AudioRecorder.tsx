@@ -6,7 +6,7 @@
  */
 
 import { useCallback, useEffect, useRef } from "react";
-import { ArrowUp, Trash2 } from "lucide-react";
+import { ArrowUp, Square } from "lucide-react";
 import type { AudioRecorderState, AudioRecorderControls } from "@/hooks/useAudioRecorder";
 
 interface AudioRecorderProps {
@@ -87,14 +87,14 @@ export function AudioRecorder({ state, controls, onComplete, onCancel }: AudioRe
 
   return (
     <div className="flex items-center gap-3 w-full px-4 py-3">
-      {/* Cancel / trash button */}
+      {/* Stop / cancel button */}
       <button
         type="button"
         onClick={handleCancel}
-        className="shrink-0 w-8 h-8 rounded-full hover:bg-destructive/10 flex items-center justify-center transition-colors text-muted-foreground hover:text-destructive"
-        title="Discard recording"
+        className="shrink-0 w-8 h-8 rounded-full bg-red-500 hover:bg-red-600 flex items-center justify-center transition-colors text-white"
+        title="Stop recording"
       >
-        <Trash2 className="w-4 h-4" />
+        <Square className="w-3.5 h-3.5 fill-current" />
       </button>
 
       {/* Pulsing record indicator + time */}
