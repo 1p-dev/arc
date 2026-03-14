@@ -91,6 +91,10 @@ services:
       BRAVE_API_KEY: ${BRAVE_API_KEY:-}
       ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
 
+      # Search indexer
+      SEARCH_INDEXER_URL: http://search-indexer:4318
+      SEARCH_INDEXER_API_KEY: ${SEARCH_INDEXER_API_KEY:-}
+
       # Fold semantic indexing
       FOLD_URL: http://fold:3030
       FOLD_TOKEN: ${FOLD_TOKEN:-}
@@ -103,12 +107,66 @@ services:
       - ../.docker-volumes/openclaw:/home/node/.openclaw
       - ../.docker-volumes/state:/data/state
       - ../.docker-volumes/tools:/data/tools
+    depends_on:
+      meilisearch:
+        condition: service_started
+      mysql:
+        condition: service_started
     healthcheck:
       test: ["CMD", "curl", "-f", "http://127.0.0.1:8080/health"]
       interval: 30s
       timeout: 10s
       start_period: 20s
       retries: 3
+
+  # ── Search stack ──────────────────────────────────────
+  search-indexer:
+    build:
+      context: ../search-indexer
+    restart: unless-stopped
+    networks:
+      - agency
+    environment:
+      SEARCH_INDEXER_PORT: "4318"
+      SEARCH_INDEXER_MEILI_URL: http://meilisearch:7700
+      SEARCH_INDEXER_MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-}
+      SEARCH_INDEXER_MEILI_INDEX: global_search
+      SEARCH_INDEXER_MYSQL_URL: mysql://${MYSQL_USER:-agency}:${MYSQL_PASSWORD:-agency}@mysql:3306/${MYSQL_DATABASE:-agency}
+      SEARCH_INDEXER_OPENCLAW_CONFIG_PATH: /openclaw/openclaw.json
+      SEARCH_INDEXER_OPENCLAW_STATE_DIR: /state
+      SEARCH_INDEXER_PLUGIN_DB_PATH: /openclaw/jobs/orchestration.db
+      SEARCH_INDEXER_WORKSPACE_BASE_PATH: /openclaw/workspaces
+      SEARCH_INDEXER_HOME_DIR: /home/node
+      SEARCH_INDEXER_API_KEY: ${SEARCH_INDEXER_API_KEY:-}
+    volumes:
+      - ../.docker-volumes/openclaw:/openclaw:ro
+      - ../.docker-volumes/state:/state:ro
+    depends_on:
+      - mysql
+      - meilisearch
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.12
+    restart: unless-stopped
+    networks:
+      - agency
+    environment:
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-}
+    volumes:
+      - ../.docker-volumes/meili:/meili_data
+
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    networks:
+      - agency
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-agency}
+      MYSQL_USER: ${MYSQL_USER:-agency}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-agency}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpassword}
+    volumes:
+      - ../.docker-volumes/mysql:/var/lib/mysql
 
   # ── Voice stack (Pipecat) ────────────────────────────
   voice-bot:
@@ -195,6 +253,7 @@ services:
       # Fold needs access to workspace files for local-provider indexing
       - ../.docker-volumes/openclaw/workspaces:/data/workspaces:ro
     depends_on:
+      - mysql
       - qdrant
     healthcheck:
       test: ["CMD", "curl", "-f", "http://127.0.0.1:3030/health"]

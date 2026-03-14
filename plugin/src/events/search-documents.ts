@@ -1,0 +1,286 @@
+import * as crypto from "crypto";
+import * as fs from "fs";
+import * as path from "path";
+import { getJob, listActivities, listRuns, listTasks } from "../registry.js";
+import { workspaceGet, workspaceList } from "../tools/workspace-manager.js";
+import type { Job, Run, Task, TaskActivity } from "../types.js";
+
+export type SearchDocumentType = "job" | "task" | "workspace_file";
+
+export type SearchDocument = {
+  id: string;
+  type: SearchDocumentType;
+  source_id: string;
+  title: string;
+  body: string;
+  scope_key?: string;
+  staleness_key?: string;
+  created_at?: string;
+  updated_at?: string;
+  job_id?: string;
+  run_id?: string;
+  task_id?: string;
+  agent_id?: string;
+  workspace_id?: string;
+  workspace_path?: string;
+  tags?: string[];
+};
+
+export async function buildJobSearchDocuments(jobId: string): Promise<SearchDocument[]> {
+  const job = await getJob(jobId);
+  if (!job) return [];
+  const runs = await listRuns(jobId);
+
+  return [{
+    id: `job:${job.id}`,
+    type: "job",
+    source_id: job.id,
+    title: job.title || job.id,
+    body: buildJobBody(job, runs),
+    scope_key: `job:${job.id}`,
+    created_at: job.createdAt,
+    updated_at: job.updatedAt,
+    job_id: job.id,
+    tags: compactTags(["job", job.status]),
+  }];
+}
+
+export async function buildTaskSearchDocuments(jobId: string): Promise<SearchDocument[]> {
+  const [job, runs, tasks, activities] = await Promise.all([
+    getJob(jobId),
+    listRuns(jobId),
+    listTasks(jobId),
+    listActivities(jobId),
+  ]);
+
+  const runsById = new Map(runs.map((run) => [run.id, run]));
+  const activitiesByTaskId = groupBy(activities, (activity) => activity.taskId);
+
+  return tasks.map((task) => ({
+    id: `task:${task.id}`,
+    type: "task",
+    source_id: task.id,
+    title: task.title || task.id,
+    body: buildTaskBody({
+      task,
+      job: job ?? undefined,
+      run: runsById.get(task.runId),
+      activities: activitiesByTaskId.get(task.id) ?? [],
+    }),
+    scope_key: `job_tasks:${jobId}`,
+    created_at: task.createdAt,
+    updated_at: latestTimestamp([
+      task.completedAt,
+      task.claimedAt,
+      ...(activitiesByTaskId.get(task.id) ?? []).map((activity) => activity.timestamp),
+    ]),
+    job_id: task.jobId,
+    run_id: task.runId,
+    task_id: task.id,
+    agent_id: task.assignedTo,
+    tags: compactTags(["task", task.status, task.assignedTo]),
+  }));
+}
+
+export async function buildWorkspaceFileSearchDocuments(workspaceId: string): Promise<SearchDocument[]> {
+  const workspace = await workspaceGet(workspaceId);
+  if (!workspace) return [];
+  if (!workspace.localPath || !fs.existsSync(workspace.localPath)) return [];
+
+  return crawlWorkspaceFiles(workspace.localPath).map((entry) => ({
+    id: truncateId(`workspace_file:${workspaceId}:${entry.relativePath}`),
+    type: "workspace_file",
+    source_id: truncateId(`${workspaceId}:${entry.relativePath}`),
+    title: entry.name,
+    body: [
+      entry.relativePath,
+      workspace.name,
+      workspace.slug,
+      workspace.description,
+    ].filter(Boolean).join("\n"),
+    scope_key: `workspace_files:${workspaceId}`,
+    updated_at: entry.modifiedAt,
+    workspace_id: workspaceId,
+    workspace_path: entry.relativePath,
+    tags: compactTags(["workspace_file", entry.extension || "noext"]),
+  }));
+}
+
+export async function findOwningWorkspaceIdForLocalPath(localPath: string): Promise<string | null> {
+  const target = path.resolve(localPath);
+  const workspaces = await workspaceList();
+
+  let best: { id: string; root: string } | null = null;
+  for (const workspace of workspaces) {
+    if (!workspace.localPath) continue;
+    const root = path.resolve(workspace.localPath);
+    const prefix = `${root}${path.sep}`;
+    if (target !== root && !target.startsWith(prefix)) continue;
+    if (!best || root.length > best.root.length) {
+      best = { id: workspace.id, root };
+    }
+  }
+
+  return best?.id ?? null;
+}
+
+function crawlWorkspaceFiles(root: string): Array<{
+  relativePath: string;
+  name: string;
+  extension: string;
+  modifiedAt: string;
+}> {
+  const results: Array<{
+    relativePath: string;
+    name: string;
+    extension: string;
+    modifiedAt: string;
+  }> = [];
+  const stack = [root];
+
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current) break;
+
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      if (entry.name.startsWith(".")) continue;
+      const abs = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(abs);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+
+      const stat = fs.statSync(abs);
+      const relativePath = path.relative(root, abs).replace(/\\/g, "/");
+      results.push({
+        relativePath,
+        name: entry.name,
+        extension: path.extname(entry.name).replace(/^\./, "").toLowerCase(),
+        modifiedAt: stat.mtime.toISOString(),
+      });
+    }
+  }
+
+  return results;
+}
+
+/** Truncates a string to 191 chars (MySQL utf8mb4 indexed VARCHAR limit), appending a short hash when truncation occurs to preserve uniqueness. */
+function truncateId(value: string, maxLen = 191): string {
+  if (value.length <= maxLen) return value;
+  const hash = crypto.createHash("sha256").update(value).digest("hex").slice(0, 12);
+  return `${value.slice(0, maxLen - 13)}:${hash}`;
+}
+
+function compactTags(values: Array<string | undefined>): string[] {
+  return values.filter((value): value is string => Boolean(value && value.trim()));
+}
+
+function latestTimestamp(values: Array<string | undefined>): string | undefined {
+  let best: string | undefined;
+  let bestValue = -Infinity;
+
+  for (const value of values) {
+    if (!value) continue;
+    const parsed = Date.parse(value);
+    if (Number.isNaN(parsed)) continue;
+    if (parsed > bestValue) {
+      bestValue = parsed;
+      best = value;
+    }
+  }
+
+  return best;
+}
+
+function groupBy<T>(items: T[], keyFn: (item: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const key = keyFn(item);
+    const existing = groups.get(key);
+    if (existing) {
+      existing.push(item);
+    } else {
+      groups.set(key, [item]);
+    }
+  }
+  return groups;
+}
+
+function buildJobBody(job: Job, runs: Run[]): string {
+  const sections = [
+    job.shortDescription,
+    job.description,
+    job.workspaces.length > 0
+      ? `Workspaces:\n${job.workspaces
+          .map((workspace) => [
+            workspace.label,
+            workspace.uri,
+            workspace.provider,
+            workspace.mountPath,
+          ].filter(Boolean).join(" | "))
+          .filter(Boolean)
+          .join("\n")}`
+      : undefined,
+    job.team.members.length > 0
+      ? `Team:\n${job.team.members
+          .map((member) => [
+            member.agentId,
+            member.role,
+            ...(member.capabilities ?? []),
+          ].filter(Boolean).join(" | "))
+          .filter(Boolean)
+          .join("\n")}`
+      : undefined,
+    runs.length > 0
+      ? `Runs:\n${runs
+          .map((run) => buildRunSummary(run))
+          .filter(Boolean)
+          .join("\n\n")}`
+      : undefined,
+  ];
+
+  return sections.filter(Boolean).join("\n\n");
+}
+
+function buildTaskBody(params: {
+  task: Task;
+  job?: Job;
+  run?: Run;
+  activities: TaskActivity[];
+}): string {
+  const sections = [
+    params.task.description,
+    params.task.plan,
+    params.task.result,
+    params.job ? buildJobContext(params.job) : undefined,
+    params.run ? buildRunContext(params.run) : undefined,
+    buildActivityContext(params.activities),
+  ];
+
+  return sections.filter(Boolean).join("\n\n");
+}
+
+function buildJobContext(job: Job): string | undefined {
+  const parts = [job.title, job.shortDescription, job.description].filter(Boolean);
+  return parts.length > 0 ? `Job Context:\n${parts.join("\n")}` : undefined;
+}
+
+function buildRunContext(run: Run): string | undefined {
+  const parts = [run.instruction, run.plan, run.summary, run.status].filter(Boolean);
+  return parts.length > 0 ? `Run Context:\n${parts.join("\n")}` : undefined;
+}
+
+function buildActivityContext(activities: TaskActivity[]): string | undefined {
+  const lines = activities
+    .slice(-8)
+    .map((activity) => [activity.kind, activity.agent, activity.message].filter(Boolean).join(" | "))
+    .filter(Boolean);
+
+  return lines.length > 0 ? `Recent Activity:\n${lines.join("\n")}` : undefined;
+}
+
+function buildRunSummary(run: Run): string | undefined {
+  const parts = [run.instruction, run.plan, run.summary, run.status].filter(Boolean);
+  return parts.length > 0 ? parts.join("\n") : undefined;
+}

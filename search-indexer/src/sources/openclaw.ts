@@ -1,0 +1,458 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { SearchDocument } from "../types.js";
+import { parseFrontmatter } from "../frontmatter.js";
+import {
+  loadOpenClawConfig,
+  resolveAgentIds,
+  resolveAgentWorkspaceDir,
+  resolveSessionStorePath,
+  type OpenClawConfigLite,
+} from "../openclaw-config.js";
+
+type SessionEntry = {
+  sessionId?: string;
+  updatedAt?: number;
+  sessionFile?: string;
+  displayName?: string;
+  subject?: string;
+};
+
+type TranscriptMessage = {
+  id?: string;
+  role?: string;
+  content?: string | Array<{ type?: string; text?: string }>;
+  text?: string;
+  timestamp?: string | number;
+  createdAt?: string | number;
+  created_at?: string | number;
+};
+
+export function readOpenClawDocuments(params: {
+  configPath: string;
+  stateDir: string;
+  homeDir?: string;
+}): SearchDocument[] {
+  const config = loadOpenClawConfig(params.configPath);
+  const configUpdatedAt = safeFileMtimeIso(params.configPath);
+  const docs: SearchDocument[] = [];
+
+  docs.push(...readAgentDocuments({ config, stateDir: params.stateDir, configUpdatedAt }));
+  docs.push(...readSkillDocuments({ config, stateDir: params.stateDir, homeDir: params.homeDir }));
+  docs.push(...readSessionDocuments({ config, stateDir: params.stateDir }));
+
+  return docs;
+}
+
+function readAgentDocuments(params: {
+  config: OpenClawConfigLite;
+  stateDir: string;
+  configUpdatedAt?: string;
+}): SearchDocument[] {
+  const docs: SearchDocument[] = [];
+  for (const agentId of resolveAgentIds(params.config)) {
+    const entry = (params.config.agents?.list ?? []).find(
+      (item) => item.id?.trim().toLowerCase() === agentId,
+    );
+    const title = entry?.name?.trim() || entry?.identity?.name?.trim() || agentId;
+    const body = [
+      entry?.name,
+      entry?.identity?.name,
+      entry?.identity?.theme,
+      entry?.identity?.emoji,
+      entry?.workspace,
+      entry ? JSON.stringify(entry) : undefined,
+    ]
+      .filter(Boolean)
+      .join("\n");
+    docs.push({
+      id: `agent:${agentId}`,
+      type: "agent",
+      source_id: agentId,
+      title,
+      body,
+      scope_key: `agent:${agentId}`,
+      updated_at: params.configUpdatedAt,
+      agent_id: agentId,
+      tags: ["agent"],
+    });
+  }
+  return docs;
+}
+
+function readSkillDocuments(params: {
+  config: OpenClawConfigLite;
+  stateDir: string;
+  homeDir?: string;
+}): SearchDocument[] {
+  const docs: SearchDocument[] = [];
+  const seen = new Set<string>();
+  const skillRoots = resolveSkillRoots(params);
+
+  for (const root of skillRoots) {
+    if (!root || !fs.existsSync(root)) continue;
+    for (const skillFile of findSkillFiles(root)) {
+      const raw = safeReadUtf8(skillFile);
+      if (!raw) continue;
+      const frontmatter = parseFrontmatter(raw);
+      const skillDir = path.dirname(skillFile);
+      const skillName = path.basename(skillDir);
+      if (seen.has(skillName)) continue;
+      seen.add(skillName);
+
+      const title = skillName;
+      const description = extractSkillDescription(raw);
+      const skillUpdatedAt = safeFileMtimeIso(skillFile);
+      const body = [
+        extractSkillTitle(raw),
+        description,
+        stringField(frontmatter.description),
+        stringField(frontmatter.emoji),
+        stringField(frontmatter.homepage),
+        stringField(frontmatter["primary-env"]),
+        stringField(frontmatter["skill-key"]),
+        extractSearchableMarkdown(raw),
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      docs.push({
+        id: `skill:${skillName}`,
+        type: "skill",
+        source_id: skillName,
+        title,
+        body,
+        scope_key: `skill:${skillName}`,
+        updated_at: skillUpdatedAt,
+        skill_key: stringField(frontmatter["skill-key"]) || skillName,
+        tags: ["skill", sourceTagForSkillPath(root, skillFile)],
+      });
+    }
+  }
+
+  return docs;
+}
+
+function readSessionDocuments(params: {
+  config: OpenClawConfigLite;
+  stateDir: string;
+}): SearchDocument[] {
+  const docs: SearchDocument[] = [];
+  const sharedStorePath = params.config.session?.store && !params.config.session.store.includes("{agentId}")
+    ? path.resolve(params.config.session.store)
+    : null;
+
+  if (sharedStorePath) {
+    const store = loadSessionStore(sharedStorePath);
+    docs.push(...sessionStoreToDocs({ store, storePath: sharedStorePath, agentId: "main" }));
+    return dedupeById(docs);
+  }
+
+  for (const agentId of resolveAgentIds(params.config)) {
+    const storePath = resolveSessionStorePath({
+      config: params.config,
+      stateDir: params.stateDir,
+      agentId,
+    });
+    const store = loadSessionStore(storePath);
+    docs.push(...sessionStoreToDocs({ store, storePath, agentId }));
+  }
+
+  return dedupeById(docs);
+}
+
+function resolveSkillRoots(params: {
+  config: OpenClawConfigLite;
+  stateDir: string;
+  homeDir?: string;
+}): string[] {
+  const roots = new Set<string>();
+  roots.add(path.join(params.stateDir, "skills"));
+
+  for (const agentId of resolveAgentIds(params.config)) {
+    const workspaceDir = resolveAgentWorkspaceDir({
+      config: params.config,
+      stateDir: params.stateDir,
+      agentId,
+    });
+    roots.add(path.join(workspaceDir, "skills"));
+    roots.add(path.join(workspaceDir, ".agents", "skills"));
+  }
+
+  for (const extraDir of params.config.skills?.load?.extraDirs ?? []) {
+    const trimmed = extraDir.trim();
+    if (trimmed) roots.add(path.resolve(trimmed));
+  }
+
+  const home = params.homeDir?.trim() || process.env.SEARCH_INDEXER_HOME_DIR?.trim() || os.homedir();
+  roots.add(path.join(home, ".agents", "skills"));
+
+  return [...roots];
+}
+
+function findSkillFiles(root: string): string[] {
+  const results: string[] = [];
+  if (fs.existsSync(path.join(root, "SKILL.md"))) {
+    results.push(path.join(root, "SKILL.md"));
+  }
+  for (const entry of safeReadDir(root)) {
+    if (!entry.isDirectory()) continue;
+    const nested = path.join(root, entry.name, "SKILL.md");
+    if (fs.existsSync(nested)) results.push(nested);
+  }
+  return results;
+}
+
+function safeReadDir(dir: string): fs.Dirent[] {
+  try {
+    return fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+}
+
+function safeReadUtf8(filePath: string): string | null {
+  try {
+    return fs.readFileSync(filePath, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+function extractSkillDescription(raw: string): string {
+  const stripped = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+  const lines = stripped
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return lines.find((line) => !line.startsWith("#")) ?? "";
+}
+
+function extractSkillTitle(raw: string): string | undefined {
+  const stripped = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+  const titleLine = stripped
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line.startsWith("# "));
+  return titleLine?.replace(/^#\s+/, "").trim() || undefined;
+}
+
+function extractSearchableMarkdown(raw: string): string {
+  const stripped = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+  return stripped
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .filter((line) => !line.startsWith("#"))
+    .slice(0, 20)
+    .join("\n");
+}
+
+function stringField(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function sourceTagForSkillPath(root: string, filePath: string): string {
+  const normalized = `${root} ${filePath}`.toLowerCase();
+  if (normalized.includes(".agents")) return "agents-skills";
+  if (normalized.includes("/skills") || normalized.includes("\\skills")) return "skills";
+  return "skill";
+}
+
+function loadSessionStore(storePath: string): Record<string, SessionEntry> {
+  if (!fs.existsSync(storePath)) return {};
+  try {
+    const raw = fs.readFileSync(storePath, "utf8");
+    const parsed = JSON.parse(raw) as unknown;
+    if (Array.isArray(parsed)) return {};
+    if (!parsed || typeof parsed !== "object") return {};
+    return parsed as Record<string, SessionEntry>;
+  } catch {
+    return {};
+  }
+}
+
+function sessionStoreToDocs(params: {
+  store: Record<string, SessionEntry>;
+  storePath: string;
+  agentId: string;
+}): SearchDocument[] {
+  const docs: SearchDocument[] = [];
+  const sessionsDir = path.dirname(params.storePath);
+
+  for (const [sessionKey, entry] of Object.entries(params.store)) {
+    if (!entry?.sessionId) continue;
+    const transcriptPath = resolveTranscriptPath({
+      sessionsDir,
+      sessionId: entry.sessionId,
+      sessionFile: entry.sessionFile,
+    });
+    const transcriptUpdatedAt = safeFileMtimeIso(transcriptPath);
+    const messages = readTranscriptMessages(transcriptPath);
+    const messageDocs = buildSessionMessageDocuments({
+      sessionKey,
+      messages,
+      scopeKey: `session:${sessionKey}`,
+      agentId: deriveAgentIdFromSessionKey(sessionKey) || params.agentId,
+      fallbackUpdatedAt: transcriptUpdatedAt,
+    });
+    const body = messageDocs
+      .map((message) => `${message.message_role ?? "unknown"}: ${message.body}`)
+      .join("\n");
+    const title =
+      entry.displayName?.trim() ||
+      entry.subject?.trim() ||
+      firstUserText(messages) ||
+      sessionKey;
+    docs.push({
+      id: `session:${sessionKey}`,
+      type: "session",
+      source_id: sessionKey,
+      title,
+      body: [entry.displayName?.trim(), entry.subject?.trim(), body].filter(Boolean).join("\n"),
+      scope_key: `session:${sessionKey}`,
+      updated_at:
+        typeof entry.updatedAt === "number"
+          ? new Date(entry.updatedAt).toISOString()
+          : transcriptUpdatedAt,
+      session_key: sessionKey,
+      agent_id: deriveAgentIdFromSessionKey(sessionKey) || params.agentId,
+      tags: ["session"],
+    });
+    for (const doc of messageDocs) {
+      docs.push({
+        ...doc,
+        session_title: title,
+      });
+    }
+  }
+
+  return docs;
+}
+
+function resolveTranscriptPath(params: {
+  sessionsDir: string;
+  sessionId: string;
+  sessionFile?: string;
+}): string {
+  if (params.sessionFile?.trim()) {
+    const candidate = params.sessionFile.trim();
+    if (path.isAbsolute(candidate)) return candidate;
+    return path.join(params.sessionsDir, candidate);
+  }
+  return path.join(params.sessionsDir, `${params.sessionId}.jsonl`);
+}
+
+function readTranscriptMessages(filePath: string): TranscriptMessage[] {
+  if (!fs.existsSync(filePath)) return [];
+  try {
+    const lines = fs.readFileSync(filePath, "utf8").split(/\r?\n/);
+    const out: TranscriptMessage[] = [];
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      const parsed = JSON.parse(line) as { message?: TranscriptMessage };
+      if (parsed?.message) out.push(parsed.message);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function extractMessageText(message: TranscriptMessage): string {
+  if (typeof message.content === "string") return message.content.trim();
+  if (Array.isArray(message.content)) {
+    return message.content
+      .map((part) => (typeof part.text === "string" ? part.text.trim() : ""))
+      .filter(Boolean)
+      .join("\n");
+  }
+  if (typeof message.text === "string") return message.text.trim();
+  return "";
+}
+
+function buildSessionMessageDocuments(params: {
+  sessionKey: string;
+  messages: TranscriptMessage[];
+  scopeKey: string;
+  agentId: string;
+  fallbackUpdatedAt?: string;
+}): SearchDocument[] {
+  const docs: SearchDocument[] = [];
+  params.messages.forEach((message, index) => {
+    const text = extractMessageText(message);
+    if (!text) return;
+    const messageCreatedAt = coerceTimestamp(message) ?? params.fallbackUpdatedAt;
+    docs.push({
+      id: `session_message:${params.sessionKey}:${index}`,
+      type: "session_message",
+      source_id: `${params.sessionKey}:${message.id ?? index}`,
+      title: buildSessionMessageTitle(params.sessionKey, index, message.role),
+      body: text,
+      scope_key: params.scopeKey,
+      session_key: params.sessionKey,
+      agent_id: params.agentId,
+      message_index: index,
+      message_role: message.role ?? "unknown",
+      message_created_at: messageCreatedAt,
+      updated_at: messageCreatedAt,
+      tags: ["session_message", message.role ?? "unknown"],
+    });
+  });
+  return docs;
+}
+
+function safeFileMtimeIso(filePath: string): string | undefined {
+  try {
+    return fs.statSync(filePath).mtime.toISOString();
+  } catch {
+    return undefined;
+  }
+}
+
+function buildSessionMessageTitle(sessionKey: string, index: number, role?: string): string {
+  return `${role ?? "message"} #${index + 1} (${sessionKey})`;
+}
+
+function coerceTimestamp(message: TranscriptMessage): string | undefined {
+  const raw = message.createdAt ?? message.created_at ?? message.timestamp;
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    return new Date(raw).toISOString();
+  }
+  if (typeof raw === "string" && raw.trim()) {
+    const parsed = Date.parse(raw);
+    if (!Number.isNaN(parsed)) {
+      return new Date(parsed).toISOString();
+    }
+  }
+  return undefined;
+}
+
+function firstUserText(messages: TranscriptMessage[]): string | undefined {
+  for (const message of messages) {
+    if (message.role !== "user") continue;
+    const text = extractMessageText(message);
+    if (text) return text.length > 120 ? `${text.slice(0, 117)}...` : text;
+  }
+  return undefined;
+}
+
+function deriveAgentIdFromSessionKey(sessionKey: string): string | undefined {
+  const parts = sessionKey.split(":");
+  if (parts.length >= 2 && parts[0] === "agent" && parts[1].trim()) {
+    return parts[1].trim().toLowerCase();
+  }
+  return undefined;
+}
+
+function dedupeById<T extends { id: string }>(items: T[]): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const item of items) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    out.push(item);
+  }
+  return out;
+}
