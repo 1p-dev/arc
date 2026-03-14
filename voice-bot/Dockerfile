@@ -23,4 +23,4 @@ COPY src ./src
 
 EXPOSE 7860
 
-CMD ["uvicorn", "voice_bot.app:app", "--host", "0.0.0.0", "--port", "7860"]
+CMD ["uvicorn", "voice_bot.app:app", "--host", "0.0.0.0", "--port", "7860", "--timeout-graceful-shutdown", "3"]

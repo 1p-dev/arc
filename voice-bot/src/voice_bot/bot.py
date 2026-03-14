@@ -118,7 +118,12 @@ def _decode_hold_sound() -> bytes | None:
                      len(result.stdout),
                      len(result.stdout) / (HOLD_SOUND_SAMPLE_RATE * 2),
                      HOLD_SOUND_SAMPLE_RATE)
-        return result.stdout
+        # Reduce hold sound volume by 30%
+        import array
+        samples = array.array("h", result.stdout)
+        for i in range(len(samples)):
+            samples[i] = int(samples[i] * 0.7)
+        return samples.tobytes()
     except FileNotFoundError:
         logger.warning("ffmpeg not found, hold sound disabled")
         return None
@@ -697,7 +702,7 @@ async def run_voice_session(
     finally:
         if config.chat.target == "openclaw":
             try:
-                await asyncio.wait_for(end_voice_session(session, config), timeout=3.0)
+                await asyncio.wait_for(end_voice_session(session, config), timeout=2.0)
             except asyncio.TimeoutError:
                 logger.warning(
                     "timed out ending OpenClaw voice session agent=%s session_key=%s",

@@ -84,7 +84,7 @@ def _build_request_handler(app_config: AppConfig) -> SmallWebRTCRequestHandler:
 
 small_webrtc_handler = _build_request_handler(config)
 active_sessions: dict[str, dict[str, Any]] = {}
-_running_tasks: set[asyncio.Task] = {}
+_running_tasks: set[asyncio.Task] = set()
 
 
 def _now_iso() -> str:
@@ -154,10 +154,10 @@ async def lifespan(app: FastAPI):
             logger.info("cancelling %d active voice session(s)", len(_running_tasks))
             for t in _running_tasks:
                 t.cancel()
-            await asyncio.wait(_running_tasks, timeout=3.0)
+            await asyncio.wait(_running_tasks, timeout=2.0)
             _running_tasks.clear()
         try:
-            await asyncio.wait_for(small_webrtc_handler.close(), timeout=3.0)
+            await asyncio.wait_for(small_webrtc_handler.close(), timeout=1.0)
         except (asyncio.TimeoutError, asyncio.CancelledError, Exception) as exc:
             logger.debug("webrtc handler close interrupted: %s", exc)
 
