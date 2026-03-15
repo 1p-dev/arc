@@ -92,6 +92,8 @@ def build_tts_service(session: SessionDescriptor, config: AppConfig):
     provider = session.tts_provider
 
     if provider == "elevenlabs":
+        if not session.tts_voice_id:
+            raise ValueError("ElevenLabs TTS requires a voice_id but none was provided")
         return ElevenLabsTTSService(
             api_key=_resolve_tts_api_key(provider, session, config),
             url=(session.tts_base_url or config.providers.tts_base_url or "wss://api.elevenlabs.io"),

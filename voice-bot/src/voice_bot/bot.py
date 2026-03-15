@@ -317,42 +317,22 @@ class _FirstTokenGate:
 
 
 class _InterruptedTextTracker:
-    """Tracks what the bot was saying when the user interrupted.
+    """Stores interrupted-text reported by the client.
 
-    Accumulates LLM TextFrame output during each response.  On interruption,
-    saves the partial text so it can be injected into the next prompt,
-    giving the LLM context about where it was cut off.
+    The browser tracks the last N bot-tts-text words in real time.  When
+    the user interrupts, the client sends those words back via an RTVI
+    client-message.  MessageBufferProcessor receives it and calls set().
+    On the next user message, consume() returns the text for injection.
     """
 
     def __init__(self):
-        self._fragments: list[str] = []
         self._interrupted_text: str | None = None
 
-    def on_text(self, text: str) -> None:
-        """Accumulate a text fragment from the LLM response."""
-        self._fragments.append(text)
-
-    def on_response_start(self) -> None:
-        """New LLM response starting -- clear accumulated fragments."""
-        self._fragments.clear()
-
-    def on_response_end(self) -> None:
-        """Response completed normally -- keep fragments until next response
-        starts or an interruption consumes them.  The InterruptionFrame often
-        arrives *after* LLMFullResponseEndFrame, so clearing here would lose
-        the accumulated text."""
-        pass
-
-    def on_interruption(self) -> None:
-        """User interrupted -- save what was said so far."""
-        spoken = "".join(self._fragments).strip()
-        if spoken:
-            self._interrupted_text = spoken
-            logger.info("interrupted after: %s", spoken[:120])
-        self._fragments.clear()
+    def set(self, text: str) -> None:
+        self._interrupted_text = text
+        logger.info("client reported interruption: ...%s", text)
 
     def consume(self) -> str | None:
-        """Return and clear the interrupted text, if any."""
         text = self._interrupted_text
         self._interrupted_text = None
         return text
@@ -492,14 +472,12 @@ class FirstTokenTrackerProcessor(FrameProcessor):
 
     def __init__(self, gate: _FirstTokenGate, context: LLMContext,
                  message_buffer: _UserMessageBuffer,
-                 interrupted_tracker: _InterruptedTextTracker,
                  hold_pcm: bytes | None = None, **kwargs):
         super().__init__(**kwargs)
         self._gate = gate
         self._context = context
         self._initial_messages = list(context.get_messages())
         self._message_buffer = message_buffer
-        self._interrupted_tracker = interrupted_tracker
         self._consecutive_empty: int = 0
         self._retry_messages: list | None = None
         # Hold sound: raw PCM at HOLD_SOUND_SAMPLE_RATE, mono 16-bit.
@@ -541,7 +519,6 @@ class FirstTokenTrackerProcessor(FrameProcessor):
 
         if isinstance(frame, LLMFullResponseStartFrame):
             self._gate.open()
-            self._interrupted_tracker.on_response_start()
             # Snapshot messages for potential retry.
             self._retry_messages = list(self._context.get_messages())
             # Eagerly reset the shared context now that the LLM has captured
@@ -554,7 +531,6 @@ class FirstTokenTrackerProcessor(FrameProcessor):
                 self._hold_task = asyncio.create_task(self._play_hold_loop())
 
         elif isinstance(frame, TextFrame):
-            self._interrupted_tracker.on_text(frame.text)
             if self._gate.active:
                 elapsed = (time.monotonic() - self._gate._gate_start) * 1000
                 logger.info("first LLM token after %.0fms", elapsed)
@@ -613,7 +589,6 @@ class FirstTokenTrackerProcessor(FrameProcessor):
         elif isinstance(frame, InterruptionFrame):
             if self._gate.active:
                 logger.info("LLM interrupted by user, gate closed")
-            self._interrupted_tracker.on_interruption()
             self._stop_hold_sound()
             self._gate.close()
             self._consecutive_empty = 0
@@ -623,7 +598,6 @@ class FirstTokenTrackerProcessor(FrameProcessor):
         elif isinstance(frame, (LLMFullResponseEndFrame, ErrorFrame)):
             self._stop_hold_sound()
             self._gate.close()
-            self._interrupted_tracker.on_response_end()
             self._consecutive_empty = 0
             self._retry_messages = None
 
@@ -769,7 +743,6 @@ async def run_voice_session(
     hold_pcm = _decode_hold_sound()
     first_token_tracker = FirstTokenTrackerProcessor(
         first_token_gate, context_aggregator.user().context, user_message_buffer,
-        interrupted_tracker,
         hold_pcm=hold_pcm,
     )
 
@@ -809,6 +782,20 @@ async def run_voice_session(
             break
     logger.info("RTVIObserver no-queue patch applied: %s", _patched)
 
+    # Handle interrupted-text messages from the client.  The browser tracks
+    # bot-tts-text words in real time and sends the last N words when the
+    # user interrupts.  We store them so MessageBufferProcessor can prepend
+    # them to the next user message.
+    if task.rtvi:
+        @task.rtvi.event_handler("on_client_message")
+        async def _on_client_message(_processor, message):
+            if message.type == "interrupted-text":
+                text = ""
+                if isinstance(message.data, dict):
+                    text = message.data.get("text", "")
+                if text:
+                    interrupted_tracker.set(text)
+
     # Event handlers registered after task creation so greeting can be queued.
     @transport.event_handler("on_first_participant_joined")
     async def _on_first_participant_joined(_transport, participant_id):
@@ -827,6 +814,8 @@ async def run_voice_session(
             message=f"Participant disconnected: {participant_id}",
             status="disconnected",
         )
+        logger.info("client disconnected, ending pipeline")
+        await task.cancel()
 
     runner = PipelineRunner(
         name=f"voice-session:{session.agent_id}",
