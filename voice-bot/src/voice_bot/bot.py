@@ -435,9 +435,7 @@ class MessageBufferProcessor(FrameProcessor):
                     # where it was cut off and can continue.
                     if interrupted:
                         content = (
-                            f'[You were interrupted while saying: "{interrupted}"]\n'
-                            "[The user interrupted you. If they ask you to continue, "
-                            "pick up from where you left off.]\n\n"
+                            f'[You were interrupted while saying: "{interrupted}"]\n\n'
                             + content
                         )
                         logger.info("injected interrupted-text context (%d chars)", len(interrupted))
