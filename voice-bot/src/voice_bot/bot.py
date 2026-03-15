@@ -17,6 +17,7 @@ from pipecat.frames.frames import (
     LLMMessagesFrame,
     OutputAudioRawFrame,
     TextFrame,
+    TransportMessageUrgentFrame,
     TTSAudioRawFrame,
     TTSSpeakFrame,
     TTSStartedFrame,
@@ -661,6 +662,17 @@ class ErrorSpeakProcessor(FrameProcessor):
                         status="error",
                     )
                     await self.push_frame(TTSSpeakFrame(text=phrase), FrameDirection.DOWNSTREAM)
+                    # Also send over RTVI data channel so the client can show the error
+                    # even if TTS itself is down.
+                    import json as _json
+                    error_msg = TransportMessageUrgentFrame(
+                        message=_json.dumps({
+                            "label": "rtvi-ai",
+                            "type": "error",
+                            "data": {"message": phrase, "error": frame.error},
+                        })
+                    )
+                    await self.push_frame(error_msg, FrameDirection.DOWNSTREAM)
 
         await self.push_frame(frame, direction)
 

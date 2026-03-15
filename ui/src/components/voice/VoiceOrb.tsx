@@ -408,6 +408,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
 
   const clientRef = useRef<LiveKitVoiceClient | null>(null);
   const callRef = useRef<VoiceStartResponse | null>(null);
+  const userStopTimerRef = useRef<ReturnType<typeof setTimeout>>(0 as any);
 
   const { settings: form } = useVoiceSettings();
   const gateway = useGateway();
@@ -471,9 +472,21 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
           }, 200);
         }
       },
-      onUserStartedSpeaking: () => { setWaiting(false); setUserSpeaking(true); setUserText(""); },
-      onUserStoppedSpeaking: () => { setWaiting(true); setUserSpeaking(false); },
-      onBotStartedSpeaking: () => { setWaiting(false); setError(null); clearTimeout(wordIdleTimerRef.current); },
+      onUserStartedSpeaking: () => {
+        clearTimeout(userStopTimerRef.current);
+        setWaiting(false);
+        setUserSpeaking(true);
+        setUserText("");
+      },
+      onUserStoppedSpeaking: () => {
+        // Delay the transition to waiting bars so the final transcript
+        // doesn't flicker away immediately.
+        userStopTimerRef.current = setTimeout(() => {
+          setWaiting(true);
+          setUserSpeaking(false);
+        }, 600);
+      },
+      onBotStartedSpeaking: () => { setWaiting(false); clearTimeout(wordIdleTimerRef.current); },
       onBotStoppedSpeaking: () => {},
     });
 
@@ -553,8 +566,6 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         ? { agentId: agentIdOverride, ttsVoiceId: "", ttsModel: "", ttsInstructions: "" }
         : {}),
     };
-
-    console.log("[VoiceOrb] agentIdOverride:", agentIdOverride, "requestData:", JSON.stringify({ agentId: requestData.agentId, ttsVoiceId: requestData.ttsVoiceId, ttsModel: requestData.ttsModel }));
 
     if (!requestData.agentId || !requestData.sttProvider || !requestData.ttsProvider) {
       setError("Voice settings incomplete");
