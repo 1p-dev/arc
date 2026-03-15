@@ -17,6 +17,7 @@ import { bootstrapAgentWorkspace, cleanPassthroughWorkspace, seedMainAgentWorksp
 import { getDefaultConfig, writePromptConfigIfMissing } from "./prompt-config.js";
 import { ensureDefaultGroup, ensureSecureDirectory, getAgentSecurityGroup, assignAgentToGroup, linkCredentials } from "./security-groups.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "./voice-config.js";
+import { ensureAuthProfileSymlink } from "./auth-profiles-link.js";
 
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
@@ -495,6 +496,14 @@ export async function ensureCoreAgents(
       log.info(`agent-provision: created '${def.id}' (${result.filesWritten.length} files at ${workspace})`);
     } catch (err) {
       log.warn(`agent-provision: failed to bootstrap workspace for '${def.id}': ${err}`);
+    }
+
+    // Symlink auth-profiles.json to canonical file.
+    try {
+      ensureAuthProfileSymlink(agDir);
+      ensureAuthProfileSymlink(path.join(agDir, "agent"));
+    } catch (err) {
+      log.warn(`agent-provision: failed to symlink auth-profiles for '${def.id}': ${err}`);
     }
 
     // Copy avatar into workspace

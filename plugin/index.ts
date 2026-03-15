@@ -113,6 +113,7 @@ import {
   findDeletedTranscriptById,
 } from "./src/tools/debug-utils.js";
 import { startAuthHealthCheck } from "./src/auth-health.js";
+import { ensureAuthProfileSymlinks } from "./src/auth-profiles-link.js";
 import { createJobWorkspaceRepairTool } from "./src/tools/job-workspace-repair.js";
 import { workspaceOAuthStart } from "./src/tools/workspace-oauth-start.js";
 import { workspaceOAuthStatus } from "./src/tools/workspace-oauth-status.js";
@@ -796,7 +797,10 @@ const teamOrchestration = {
       .then(() => migrateJobsToDefaultWorkspace())
       .catch((err: unknown) => console.error("[workspace] startup migration failed:", err));
 
-    // Proactive OAuth token refresh -- keeps tokens alive even when idle.
+    // Ensure all agent auth-profiles.json files symlink to the canonical file.
+    ensureAuthProfileSymlinks(api.logger);
+
+    // Proactive OAuth token health monitor.
     startAuthHealthCheck(api.logger);
 
     api.registerService(createOrchestrationService());
