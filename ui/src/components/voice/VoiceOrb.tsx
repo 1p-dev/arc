@@ -583,19 +583,26 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     setWords([]);
 
     try {
+      console.log("[VoiceOrb] prepareVoiceSession…", { agentId: requestData.agentId, sessionKey: requestData.sessionKey });
       const preparedSession = await prepareVoiceSession(gateway, requestData);
+      console.log("[VoiceOrb] prepareVoiceSession OK", { sessionKey: preparedSession.sessionKey, hasRuntime: !!preparedSession.runtime });
       const preparedPayload = {
         ...(preparedSession.session ?? {}),
         ...(preparedSession.runtime ?? {}),
       };
+      console.log("[VoiceOrb] startPreparedVoiceBotSession…");
       const startResponse = await startPreparedVoiceBotSession({
         preparedSession: true,
         body: preparedPayload,
       });
+      console.log("[VoiceOrb] startPreparedVoiceBotSession OK", { sessionId: startResponse.sessionId });
 
       callRef.current = startResponse;
+      console.log("[VoiceOrb] client.connect…");
       await client.connect(buildConnectParams(startResponse));
+      console.log("[VoiceOrb] client.connect OK");
     } catch (err) {
+      console.error("[VoiceOrb] startCall error:", err);
       setError(err instanceof Error ? err.message : String(err));
 
       if (callRef.current) {
