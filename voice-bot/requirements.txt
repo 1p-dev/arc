@@ -1,3 +1,4 @@
 pipecat-ai[elevenlabs,openai,livekit]==0.0.105
 livekit-api>=1.0.0
+fastapi>=0.115.0
 uvicorn[standard]==0.41.0
