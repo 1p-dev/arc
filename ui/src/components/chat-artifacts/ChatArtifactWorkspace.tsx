@@ -53,6 +53,8 @@ interface ChatArtifactWorkspaceProps {
   className?: string;
   onNewChat?: () => void;
   onVoiceCall?: () => void;
+  voiceMode?: boolean;
+  onVoiceEnd?: () => void;
   jobId?: string;
   workspaces?: WorkspaceRef[];
 }
@@ -217,6 +219,8 @@ function ChatArtifactWorkspaceView({
   className,
   onNewChat,
   onVoiceCall,
+  voiceMode,
+  onVoiceEnd,
   jobId,
   workspaces,
   workspaceTarget,
@@ -235,6 +239,8 @@ function ChatArtifactWorkspaceView({
   className?: string;
   onNewChat?: () => void;
   onVoiceCall?: () => void;
+  voiceMode?: boolean;
+  onVoiceEnd?: () => void;
   jobId?: string;
   workspaces?: WorkspaceRef[];
   workspaceTarget: WorkspaceTarget | null;
@@ -487,6 +493,8 @@ function ChatArtifactWorkspaceView({
                     onWorkspaceOpen={handleWorkspaceOpen}
                     onNewChat={onNewChat}
                     onVoiceCall={onVoiceCall}
+                    voiceMode={voiceMode}
+                    onVoiceEnd={onVoiceEnd}
                     artifactStreaming={artifactStreaming}
                   />
                 </TabsContent>
@@ -508,6 +516,8 @@ function ChatArtifactWorkspaceView({
                       onWorkspaceOpen={handleWorkspaceOpen}
                       onNewChat={onNewChat}
                       onVoiceCall={onVoiceCall}
+                      voiceMode={voiceMode}
+                      onVoiceEnd={onVoiceEnd}
                       artifactStreaming={artifactStreaming}
                     />
                   </div>
@@ -560,6 +570,8 @@ export default function ChatArtifactWorkspace({
   className,
   onNewChat,
   onVoiceCall,
+  voiceMode,
+  onVoiceEnd,
   jobId,
   workspaces,
 }: ChatArtifactWorkspaceProps) {
@@ -617,6 +629,8 @@ export default function ChatArtifactWorkspace({
         className={className}
         onNewChat={onNewChat}
         onVoiceCall={onVoiceCall}
+        voiceMode={voiceMode}
+        onVoiceEnd={onVoiceEnd}
         jobId={jobId}
         workspaces={workspaces}
         workspaceTarget={workspaceTarget}

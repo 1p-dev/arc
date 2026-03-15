@@ -92,6 +92,8 @@ import { createTeammateInboxTool } from "./src/tools/teammate-inbox.js";
 import { createTeammateMessageTool } from "./src/tools/teammate-message.js";
 import { createAgentCreateTool } from "./src/tools/agent-create.js";
 import { createAvatarSetTool } from "./src/tools/avatar-set.js";
+import { createVoiceCredentialSaveTool } from "./src/tools/voice-credential-save.js";
+import { getAgentVoiceConfig } from "./src/voice-config.js";
 import { createSiteAdminTool } from "./src/tools/site-admin.js";
 import { createDebugSessionListTool } from "./src/tools/debug-session-list.js";
 import { createDebugSessionReadTool } from "./src/tools/debug-session-read.js";
@@ -829,6 +831,7 @@ const teamOrchestration = {
     // --- Agent provisioning ---
     api.registerTool((_ctx: any) => createAgentCreateTool());
     api.registerTool((_ctx: any) => createAvatarSetTool());
+    api.registerTool((_ctx: any) => createVoiceCredentialSaveTool());
     api.registerTool((_ctx: any) => createSiteAdminTool());
 
     // --- Workspace management (agent tools) ---
@@ -1328,8 +1331,15 @@ const teamOrchestration = {
 
     api.registerGatewayMethod("voice.session.start", async ({ params, respond }: any) => {
       try {
+        // Load per-agent voice defaults (from voice_setup tool's set_voice action).
+        const requestAgentId = (readVoiceParam(params, "agentId", "agent_id") as string | undefined) || "main";
+        const agentVoice = getAgentVoiceConfig(requestAgentId, stateDir);
+        // Helper: use request value, fall back to agent config, then undefined.
+        const withDefault = (requestVal: string | undefined, configVal: string | undefined) =>
+          requestVal || configVal || undefined;
+
         const session = startVoiceSession({
-          agentId: readVoiceParam(params, "agentId", "agent_id") as string | undefined,
+          agentId: requestAgentId,
           callId: readVoiceParam(params, "callId", "call_id") as string | undefined,
           sessionKey: readVoiceParam(params, "sessionKey", "session_key") as string | undefined,
           transport: readVoiceParam(params, "transport") as string | undefined,
@@ -1347,28 +1357,39 @@ const teamOrchestration = {
             "voiceModel",
             "voice_model",
           ) as string | undefined,
-          sttProvider: readVoiceParam(params, "sttProvider", "stt_provider") as string | undefined,
-          sttModel: readVoiceParam(params, "sttModel", "stt_model") as string | undefined,
-          sttLanguage: readVoiceParam(params, "sttLanguage", "stt_language") as string | undefined,
+          sttProvider: withDefault(
+            readVoiceParam(params, "sttProvider", "stt_provider") as string | undefined,
+            agentVoice?.sttProvider,
+          ),
+          sttModel: withDefault(
+            readVoiceParam(params, "sttModel", "stt_model") as string | undefined,
+            agentVoice?.sttModel,
+          ),
+          sttLanguage: withDefault(
+            readVoiceParam(params, "sttLanguage", "stt_language") as string | undefined,
+            agentVoice?.sttLanguage,
+          ),
           sttCredentialId: readVoiceParam(
             params,
             "sttCredentialId",
             "stt_credential_id",
           ) as string | undefined,
-          ttsProvider: readVoiceParam(params, "ttsProvider", "tts_provider") as string | undefined,
-          ttsModel: readVoiceParam(params, "ttsModel", "tts_model") as string | undefined,
-          ttsVoiceId: readVoiceParam(
-            params,
-            "ttsVoiceId",
-            "tts_voice_id",
-            "voiceId",
-            "voice_id",
-          ) as string | undefined,
-          ttsInstructions: readVoiceParam(
-            params,
-            "ttsInstructions",
-            "tts_instructions",
-          ) as string | undefined,
+          ttsProvider: withDefault(
+            readVoiceParam(params, "ttsProvider", "tts_provider") as string | undefined,
+            agentVoice?.ttsProvider,
+          ),
+          ttsModel: withDefault(
+            readVoiceParam(params, "ttsModel", "tts_model") as string | undefined,
+            agentVoice?.ttsModel,
+          ),
+          ttsVoiceId: withDefault(
+            readVoiceParam(params, "ttsVoiceId", "tts_voice_id", "voiceId", "voice_id") as string | undefined,
+            agentVoice?.ttsVoiceId,
+          ),
+          ttsInstructions: withDefault(
+            readVoiceParam(params, "ttsInstructions", "tts_instructions") as string | undefined,
+            agentVoice?.ttsInstructions,
+          ),
           ttsCredentialId: readVoiceParam(
             params,
             "ttsCredentialId",
@@ -1527,6 +1548,11 @@ const teamOrchestration = {
           message: error instanceof Error ? error.message : String(error),
         });
       }
+    });
+
+    api.registerGatewayMethod("voice.config.get", async ({ params, respond }: any) => {
+      const agentId = (params?.agentId ?? params?.agent_id ?? "main") as string;
+      respond(true, { agentId, config: getAgentVoiceConfig(agentId, stateDir) || {} });
     });
 
     // --- Onboard auth ---

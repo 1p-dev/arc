@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Activity, Loader2, Mic, MicOff, Phone, PhoneOff, RefreshCw } from "lucide-react";
+import { Activity, KeyRound, Loader2, Mic, MicOff, Phone, PhoneOff, RefreshCw } from "lucide-react";
 import { PipecatClient, type BotOutputData, type TranscriptData, type TransportState } from "@pipecat-ai/client-js";
 import { PipecatClientAudio, PipecatClientProvider, usePipecatClientMediaDevices, usePipecatClientMediaTrack } from "@pipecat-ai/client-react";
 import { SmallWebRTCTransport } from "@pipecat-ai/small-webrtc-transport";
@@ -17,6 +17,7 @@ import { endPreparedVoiceSession, getPreparedVoiceSession, prepareVoiceSession }
 import { useVoiceCredentials } from "@/hooks/useVoiceCredentials";
 import { endVoiceBotSession, getVoiceBotBaseUrl, getVoiceBotCall, startPreparedVoiceBotSession } from "@/gateway/voiceBotApi";
 import { type VoiceCallStatusResponse, type VoiceStartRequest, type VoiceStartResponse } from "@/gateway/voiceApi";
+import { Input } from "@/components/ui/input";
 import { useAgentList } from "@/monitors/hooks";
 
 type TranscriptEntry = {
@@ -235,6 +236,92 @@ function VoiceAudioManager({
 }
 
 // ---------------------------------------------------------------------------
+// VoiceCredentialSetup -- shown when no credentials are stored yet.
+// ---------------------------------------------------------------------------
+
+function VoiceCredentialSetup({
+  onSaved,
+  api,
+}: {
+  onSaved: () => Promise<void>;
+  api: { upsertCredential: (req: { provider: string; apiKey: string; profileName: string; kind: "shared" }) => Promise<unknown> };
+}) {
+  const [provider, setProvider] = useState<"elevenlabs" | "openai">("elevenlabs");
+  const [apiKey, setApiKey] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSave() {
+    const key = apiKey.trim();
+    if (!key) {
+      setError("Paste your API key first.");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await api.upsertCredential({ provider, apiKey: key, profileName: "default", kind: "shared" });
+      await onSaved();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : String(saveError));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">
+      <div>
+        <h3 className="text-sm font-semibold text-foreground">Voice setup required</h3>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Voice calls need an API key for speech-to-text and text-to-speech.{" "}
+          {provider === "elevenlabs" ? (
+            <>
+              Create a free <a href="https://elevenlabs.io" target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:underline">ElevenLabs</a> account, copy your API key from the dashboard, and paste it below.
+            </>
+          ) : (
+            <>
+              Copy your API key from the <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:underline">OpenAI dashboard</a> and paste it below.
+            </>
+          )}
+        </p>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-[140px_1fr_auto]">
+        <Select value={provider} onValueChange={(v: "elevenlabs" | "openai") => setProvider(v)}>
+          <SelectTrigger>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="elevenlabs">ElevenLabs</SelectItem>
+            <SelectItem value="openai">OpenAI</SelectItem>
+          </SelectContent>
+        </Select>
+
+        <Input
+          type="password"
+          value={apiKey}
+          onChange={(e) => setApiKey(e.target.value)}
+          placeholder={provider === "elevenlabs" ? "sk_..." : "sk-..."}
+          onKeyDown={(e) => { if (e.key === "Enter") void handleSave(); }}
+        />
+
+        <Button onClick={() => void handleSave()} disabled={saving}>
+          {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <KeyRound className="mr-2 h-4 w-4" />}
+          Save
+        </Button>
+      </div>
+
+      {error ? (
+        <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+          {error}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // VoicePage
 // ---------------------------------------------------------------------------
 
@@ -248,8 +335,19 @@ export default function VoicePage() {
     credentials,
     loading: credentialsLoading,
     error: credentialsError,
+    refresh: refreshCredentials,
     ready,
   } = useVoiceCredentials();
+  // Clear stale credential references that no longer exist on the backend.
+  useEffect(() => {
+    if (credentialsLoading || !ready) return;
+    const ids = new Set(credentials.map((c) => c.credentialId));
+    const patch: Partial<VoiceSettings> = {};
+    if (form.sttCredentialId && !ids.has(form.sttCredentialId)) patch.sttCredentialId = "";
+    if (form.ttsCredentialId && !ids.has(form.ttsCredentialId)) patch.ttsCredentialId = "";
+    if (Object.keys(patch).length > 0) update(patch);
+  }, [credentials, credentialsLoading, ready, form.sttCredentialId, form.ttsCredentialId, update]);
+
   const [transportState, setTransportState] = useState<TransportState>("disconnected");
   const [busy, setBusy] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -572,6 +670,13 @@ export default function VoicePage() {
                   </Link>.
                 </p>
               </div>
+
+              {!credentialsLoading && credentials.length === 0 && ready ? (
+                <VoiceCredentialSetup
+                  api={voiceCredentialsApi}
+                  onSaved={refreshCredentials}
+                />
+              ) : null}
 
               <VoiceConfigurationForm
                 value={form}

@@ -90,6 +90,7 @@ export const WORKER_PLUGIN_TOOLS = [
   ...TOOLS_WORKSPACE_USE,
   ...TOOLS_SEARCH,
   ...TOOLS_SESSIONS,
+  "voice_setup",
 ];
 
 type AgentDef = {

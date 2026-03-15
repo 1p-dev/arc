@@ -1,0 +1,77 @@
+/**
+ * Per-agent voice configuration.
+ *
+ * Stores voice preferences (provider, voice ID, model, etc.) per agent
+ * in a `voice-config.json` file inside the agent's workspace directory.
+ */
+
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+
+const CONFIG_FILENAME = "voice-config.json";
+
+export type AgentVoiceConfig = {
+  ttsProvider?: string;
+  ttsModel?: string;
+  ttsVoiceId?: string;
+  ttsVoiceName?: string;
+  ttsInstructions?: string;
+  sttProvider?: string;
+  sttModel?: string;
+  sttLanguage?: string;
+  updatedAt?: string;
+};
+
+function resolveWorkspace(agentId: string, stateDir?: string): string {
+  const base = stateDir?.trim() || process.env.OPENCLAW_STATE_DIR?.trim() || path.join(os.homedir(), ".openclaw");
+  // Try to read the config to find the workspace path.
+  try {
+    const configPath = path.join(base, "openclaw.json");
+    const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    const agents = config?.agents?.list;
+    if (Array.isArray(agents)) {
+      const agent = agents.find((a: any) => a.id === agentId);
+      if (agent?.workspace) return agent.workspace;
+    }
+  } catch { /* fall through to default */ }
+  return path.join(base, "workspaces", agentId);
+}
+
+export function getAgentVoiceConfig(agentId: string, stateDir?: string): AgentVoiceConfig | null {
+  const workspace = resolveWorkspace(agentId, stateDir);
+  const filePath = path.join(workspace, CONFIG_FILENAME);
+  try {
+    const raw = fs.readFileSync(filePath, "utf-8");
+    return JSON.parse(raw) as AgentVoiceConfig;
+  } catch {
+    return null;
+  }
+}
+
+export function setAgentVoiceConfig(
+  agentId: string,
+  patch: Partial<AgentVoiceConfig>,
+  stateDir?: string,
+): AgentVoiceConfig {
+  const workspace = resolveWorkspace(agentId, stateDir);
+  const filePath = path.join(workspace, CONFIG_FILENAME);
+
+  let existing: AgentVoiceConfig = {};
+  try {
+    existing = JSON.parse(fs.readFileSync(filePath, "utf-8"));
+  } catch { /* start fresh */ }
+
+  // Merge: only set non-undefined values from patch.
+  const merged: AgentVoiceConfig = { ...existing };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value !== undefined && value !== null && value !== "") {
+      (merged as any)[key] = value;
+    }
+  }
+  merged.updatedAt = new Date().toISOString();
+
+  fs.mkdirSync(workspace, { recursive: true });
+  fs.writeFileSync(filePath, JSON.stringify(merged, null, 2) + "\n", "utf-8");
+  return merged;
+}

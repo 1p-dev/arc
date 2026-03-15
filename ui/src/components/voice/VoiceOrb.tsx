@@ -7,6 +7,7 @@ logger.setLevel(LogLevel.WARN);
 import { PipecatClientAudio, PipecatClientProvider } from "@pipecat-ai/client-react";
 import { SmallWebRTCTransport } from "@pipecat-ai/small-webrtc-transport";
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
+import { useVoiceSendRef } from "@/contexts/VoiceSendContext";
 import { useGateway } from "@/gateway/hooks";
 import { useVoiceCredentials } from "@/hooks/useVoiceCredentials";
 import { prepareVoiceSession, endPreparedVoiceSession } from "@/gateway/voiceGatewayApi";
@@ -381,6 +382,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const [localAudioLevel, setLocalAudioLevel] = useState(0);
   const [muted, setMuted] = useState(false);
   const [waiting, setWaiting] = useState(false);
+  const [userText, setUserText] = useState("");
+  const [userSpeaking, setUserSpeaking] = useState(false);
   const wordIdRef = useRef(0);
   const fadingTimerRef = useRef<ReturnType<typeof setTimeout>>();
   const fadeOutWordsRef = useRef<() => void>();
@@ -402,7 +405,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
 
   const { settings: form } = useVoiceSettings();
   const gateway = useGateway();
-  const { ready } = useVoiceCredentials();
+  const voiceSendRef = useVoiceSendRef();
+  const { credentials, refresh: refreshCredentials, ready } = useVoiceCredentials();
 
   // Inject CSS keyframes
   useEffect(() => ensureStyles(), []);
@@ -470,7 +474,10 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         },
         onRemoteAudioLevel: (level) => setAudioLevel(level),
         onLocalAudioLevel: (level: number) => setLocalAudioLevel(level),
-        onUserTranscript: (_data: TranscriptData) => {},
+        onUserTranscript: (data: TranscriptData) => {
+          const text = (data.text ?? "").trim();
+          if (text) setUserText(text.split(/\s+/).slice(-5).join(" "));
+        },
         onBotOutput: (data: BotOutputData) => {
           const text = (data.text ?? "").trim();
           if (!text) return;
@@ -482,8 +489,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
             }, 200);
           }
         },
-        onUserStartedSpeaking: () => setWaiting(false),
-        onUserStoppedSpeaking: () => setWaiting(true),
+        onUserStartedSpeaking: () => { setWaiting(false); setUserSpeaking(true); setUserText(""); },
+        onUserStoppedSpeaking: () => { setWaiting(true); setUserSpeaking(false); },
         onBotStartedSpeaking: () => { setWaiting(false); setError(null); },
         onBotStoppedSpeaking: () => {
           setTimeout(() => fadeOutWordsRef.current?.(), 500);
@@ -531,6 +538,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     setLocalAudioLevel(0);
     setMuted(false);
     setWaiting(false);
+    setUserText("");
+    setUserSpeaking(false);
     setWordsFading(false);
     clearTimeout(fadingTimerRef.current);
     setTimeout(() => setPhase((p) => (p === "disconnecting" ? "idle" : p)), 2000);
@@ -539,6 +548,21 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const startCall = useCallback(async () => {
     if (!ready) {
       setError("Gateway not connected");
+      return;
+    }
+
+    // Refresh credentials in case they were just saved via the voice_setup tool.
+    const freshCredentials = await refreshCredentials();
+    // If still no voice credentials, ask the agent to run the setup guide.
+    if (freshCredentials.length === 0) {
+      voiceSendRef.current?.(
+        "Set up voice calling",
+        "The user tapped the voice call button but no voice API keys are configured. " +
+          "Read VOICE-SETUP.md and follow its instructions to help them set up voice. " +
+          "Let them know you are configuring voice and guide them through getting an API key.",
+        "Set up voice calling",
+      );
+      onDisconnected?.();
       return;
     }
 
@@ -591,7 +615,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       setActiveClient(null);
       setPhase("idle");
     }
-  }, [ensureClient, form, gateway, ready]);
+  }, [ensureClient, form, gateway, onDisconnected, ready, refreshCredentials, voiceSendRef]);
 
   const handleClick = useCallback(() => {
     if (phase === "idle") void startCall();
@@ -616,13 +640,13 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     }
   }, [autoStart, phase, ready, startCall]);
 
-  // Fire onDisconnected when call ends (phase returns to idle after being active)
-  const wasActiveRef = useRef(false);
+  // Fire onDisconnected when call ends (phase returns to idle after having been connected)
+  const wasConnectedRef = useRef(false);
   useEffect(() => {
-    if (phase === "connecting" || phase === "connected" || phase === "disconnecting") {
-      wasActiveRef.current = true;
-    } else if (phase === "idle" && wasActiveRef.current) {
-      wasActiveRef.current = false;
+    if (phase === "connected") {
+      wasConnectedRef.current = true;
+    } else if (phase === "idle" && wasConnectedRef.current) {
+      wasConnectedRef.current = false;
       onDisconnected?.();
     }
   }, [phase, onDisconnected]);
@@ -876,6 +900,37 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
             </div>
           );
         })()}
+
+        {/* User speech transcript */}
+        {phase === "connected" && userSpeaking && words.length === 0 && (
+          <div
+            className="absolute inset-0 flex items-center justify-center pointer-events-none select-none"
+            style={{
+              opacity: userText ? 0.7 : 0,
+              transition: "opacity 0.3s ease",
+            }}
+          >
+            <p
+              style={{
+                fontSize: Math.max(12, Math.round(size * 0.09)),
+                fontWeight: 600,
+                color: "rgba(255, 255, 255, 0.6)",
+                textShadow: "0 1px 4px rgba(0,0,0,0.6)",
+                letterSpacing: "-0.02em",
+                maxWidth: size * 0.7,
+                textAlign: "center",
+                lineHeight: 1.3,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                display: "-webkit-box",
+                WebkitLineClamp: 2,
+                WebkitBoxOrient: "vertical",
+              } as React.CSSProperties}
+            >
+              {userText}
+            </p>
+          </div>
+        )}
 
         {/* Words overlay */}
         {words.length > 0 && (

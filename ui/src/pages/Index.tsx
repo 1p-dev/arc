@@ -14,6 +14,7 @@ import { GatewayContext } from "@/gateway/store";
 import type { AgentEntry } from "@/monitors/agents";
 import { SessionRow, sessionTitle, formatAge } from "@/components/SessionRow";
 import type { TaggedSessionRow } from "@/monitors/hooks";
+
 import VoiceOrb from "@/components/voice/VoiceOrb";
 
 const ONBOARDED_KEY = "aa:onboarded";
@@ -786,17 +787,7 @@ export default function Dashboard() {
 
   return (
     <div className="absolute inset-0 flex flex-col">
-      {voiceMode ? (
-        <div className="flex-1 flex items-center justify-center relative" style={{ background: "#0c0e13" }}>
-          <button
-            onClick={() => setVoiceMode(false)}
-            className="absolute top-4 right-4 text-white/40 hover:text-white/80 transition-colors text-sm"
-          >
-            Back to chat
-          </button>
-          <VoiceOrb size={200} autoStart onDisconnected={() => setVoiceMode(false)} />
-        </div>
-      ) : selected ? (
+      {selected ? (
         <ChatArtifactWorkspace
           key={runtimeKey}
           agentName={effectiveAgentId}
@@ -804,6 +795,8 @@ export default function Dashboard() {
           initialMessages={activeSession?.messages}
           onNewChat={handleResetChat}
           onVoiceCall={() => setVoiceMode(true)}
+          voiceMode={voiceMode}
+          onVoiceEnd={() => setVoiceMode(false)}
           welcomeMessage={
             onboarded === false ? (
               <div className="flex flex-col items-center justify-center w-full max-w-md mx-auto min-h-full">

@@ -23,6 +23,7 @@ import {
   useState,
 } from "react";
 import { ModelSelectorButton } from "@/components/chat/ModelSelectorButton";
+import VoiceOrb from "@/components/voice/VoiceOrb";
 import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
 import { AudioRecorder } from "@/components/chat/AudioRecorder";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
@@ -1065,6 +1066,10 @@ interface ThreadProps {
   artifactStreaming?: boolean;
   /** Called when the user clicks the voice call button in the composer. */
   onVoiceCall?: () => void;
+  /** When true, the composer is replaced by the voice orb. */
+  voiceMode?: boolean;
+  /** Called when the voice call ends (orb returns to idle). */
+  onVoiceEnd?: () => void;
 }
 
 const Thread = ({
@@ -1078,6 +1083,8 @@ const Thread = ({
   onNewChat,
   artifactStreaming,
   onVoiceCall,
+  voiceMode,
+  onVoiceEnd,
 }: ThreadProps) => {
   // Memoise callbacks object so the context value is stable across renders.
   // The individual callbacks may change, but the context ref only updates
@@ -1120,7 +1127,7 @@ const Thread = ({
         </div>
       </ThreadPrimitive.Viewport>
 
-      <Composer extra={composerExtra} placeholder={placeholder} compact={compact} onNewChat={onNewChat} onVoiceCall={onVoiceCall} />
+      <Composer extra={composerExtra} placeholder={placeholder} compact={compact} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} />
     </ComposerPrimitive.AttachmentDropzone>
     </ThreadPrimitive.Root>
     </MessageCallbacksContext.Provider>
@@ -1255,7 +1262,7 @@ const VoiceCallButton = ({ onClick }: { onClick?: () => void }) => {
   );
 };
 
-const Composer = ({ extra, placeholder, compact, onVoiceCall }: { extra?: ReactNode; placeholder?: string; compact?: boolean; onNewChat?: () => void; onVoiceCall?: () => void }) => {
+const Composer = ({ extra, placeholder, compact, onVoiceCall, voiceMode, onVoiceEnd }: { extra?: ReactNode; placeholder?: string; compact?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void }) => {
   const composerRef = useRef<HTMLFormElement>(null);
   const [recorderState, recorderControls] = useAudioRecorder();
   const audioCtx = useAudioRecording();
@@ -1320,10 +1327,28 @@ const Composer = ({ extra, placeholder, compact, onVoiceCall }: { extra?: ReactN
     );
   }
 
+  // Keep VoiceOrb mounted briefly after voiceMode turns off so slide-out plays
+  const [orbMounted, setOrbMounted] = useState(false);
+  useEffect(() => {
+    if (voiceMode) {
+      setOrbMounted(true);
+    } else if (orbMounted) {
+      const t = setTimeout(() => setOrbMounted(false), 400);
+      return () => clearTimeout(t);
+    }
+  }, [voiceMode]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <div className={`p-3 pt-0 ${compact ? "w-full" : "w-full max-w-[795px] mx-auto"}`}>
+      {/* Composer -- slides down out of view when voiceMode is on */}
+      <div
+        className="overflow-hidden transition-all duration-300 ease-in-out"
+        style={{
+          maxHeight: voiceMode ? 0 : 500,
+          opacity: voiceMode ? 0 : 1,
+        }}
+      >
       <ComposerPrimitive.Root ref={composerRef} className="flex border border-border rounded-2xl bg-card">
-        {/* Main composer area */}
         <div className="flex flex-col flex-1 min-w-0">
           <div className="flex gap-2 px-3 pt-3 empty:hidden flex-wrap">
             <ComposerPrimitive.Attachments
@@ -1375,7 +1400,6 @@ const Composer = ({ extra, placeholder, compact, onVoiceCall }: { extra?: ReactN
             </div>
           </div>
         </div>
-        {/* Right buttons: voice left of send column, mic above send */}
         <div className="flex items-end gap-1 pr-3 pb-2.5 shrink-0">
           <VoiceCallButton onClick={onVoiceCall} />
           <div className="flex flex-col items-center gap-1">
@@ -1394,6 +1418,26 @@ const Composer = ({ extra, placeholder, compact, onVoiceCall }: { extra?: ReactN
           </div>
         </div>
       </ComposerPrimitive.Root>
+      </div>
+
+      {/* Voice orb -- slides up when voiceMode is on */}
+      {orbMounted && (
+        <div
+          className="overflow-hidden transition-all duration-300 ease-in-out flex items-center justify-center"
+          style={{
+            maxHeight: voiceMode ? 240 : 0,
+            opacity: voiceMode ? 1 : 0,
+            paddingTop: voiceMode ? 12 : 0,
+            paddingBottom: voiceMode ? 12 : 0,
+          }}
+        >
+          <VoiceOrb
+            size={200}
+            autoStart
+            onDisconnected={onVoiceEnd}
+          />
+        </div>
+      )}
     </div>
   );
 };

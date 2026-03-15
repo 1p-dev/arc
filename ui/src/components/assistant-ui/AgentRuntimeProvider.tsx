@@ -9,6 +9,7 @@ import type { SessionMessage } from "@/contexts/SessionContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useGateway } from "@/gateway/hooks";
 import { useChatSync } from "@/hooks/useChatSync";
+import { VoiceSendProvider, type VoiceSendFn } from "@/contexts/VoiceSendContext";
 import type { ToolEventInfo, RpcAttachment, RunCompleteInfo } from "@/hooks/useChatSync";
 import { convertToThreadMessages } from "@/lib/message-converter";
 import type { RawChatMessage } from "@/lib/message-converter";
@@ -151,6 +152,15 @@ export function AgentRuntimeProvider({
     };
     return () => { chatModelSendRef.current = null; };
   }, [sendMessage, chatModelSendRef]);
+
+  // Wire voice setup send function (sends with extraSystemPrompt + displayText).
+  const voiceSendRef = useRef<VoiceSendFn | null>(null);
+  useEffect(() => {
+    voiceSendRef.current = (text: string, extraSystemPrompt: string, displayText: string) => {
+      void sendMessage(text, extraSystemPrompt, undefined, displayText);
+    };
+    return () => { voiceSendRef.current = null; };
+  }, [sendMessage]);
 
   // Convert raw messages to ThreadMessageLike for assistant-ui
   const threadMessages = useMemo(
@@ -353,11 +363,13 @@ export function AgentRuntimeProvider({
 
   return (
     <AudioRecordingProvider onSendAudio={handleSendAudio}>
+      <VoiceSendProvider value={voiceSendRef}>
       <ChatUploadProgressContext.Provider value={uploadProgress}>
         <AssistantRuntimeProvider runtime={runtime}>
           {children}
         </AssistantRuntimeProvider>
       </ChatUploadProgressContext.Provider>
+      </VoiceSendProvider>
     </AudioRecordingProvider>
   );
 }
