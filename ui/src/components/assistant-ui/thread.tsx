@@ -1074,6 +1074,8 @@ interface ThreadProps {
   voiceSessionKey?: string;
   /** Agent ID for the current chat -- passed to VoiceOrb so voice routes through this agent. */
   agentName?: string;
+  /** Called when the voice session is created with the backend session key. */
+  onVoiceSessionCreated?: (sessionKey: string) => void;
 }
 
 const Thread = ({
@@ -1091,6 +1093,7 @@ const Thread = ({
   onVoiceEnd,
   voiceSessionKey,
   agentName,
+  onVoiceSessionCreated,
 }: ThreadProps) => {
   // Memoise callbacks object so the context value is stable across renders.
   // The individual callbacks may change, but the context ref only updates
@@ -1141,7 +1144,7 @@ const Thread = ({
           className="absolute bottom-3 left-0 right-0 flex items-center justify-center z-10 pointer-events-none animate-[voice-orb-in_400ms_ease-out_both]"
         >
           <div className="pointer-events-auto">
-            <VoiceOrb size={200} autoStart onDisconnected={onVoiceEnd} statusRight sessionKey={voiceSessionKey} agentId={agentName} />
+            <VoiceOrb size={200} autoStart onDisconnected={onVoiceEnd} statusRight sessionKey={voiceSessionKey} agentId={agentName} onSessionCreated={onVoiceSessionCreated} />
           </div>
         </div>
       )}

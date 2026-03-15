@@ -373,9 +373,11 @@ export interface VoiceOrbProps {
   sessionKey?: string;
   /** Override the agent ID from voice settings. Used by inline chat to route voice through the current agent. */
   agentId?: string;
+  /** Called when the voice session is created with the backend session key. */
+  onSessionCreated?: (sessionKey: string) => void;
 }
 
-export default function VoiceOrb({ size = 200, className, autoStart, onDisconnected, statusRight, sessionKey, agentId: agentIdOverride }: VoiceOrbProps) {
+export default function VoiceOrb({ size = 200, className, autoStart, onDisconnected, statusRight, sessionKey, agentId: agentIdOverride, onSessionCreated }: VoiceOrbProps) {
   const waveformRef = useRef<HTMLCanvasElement>(null);
 
   const [phase, setPhase] = useState<OrbPhase>("idle");
@@ -552,6 +554,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         : {}),
     };
 
+    console.log("[VoiceOrb] agentIdOverride:", agentIdOverride, "requestData:", JSON.stringify({ agentId: requestData.agentId, ttsVoiceId: requestData.ttsVoiceId, ttsModel: requestData.ttsModel }));
+
     if (!requestData.agentId || !requestData.sttProvider || !requestData.ttsProvider) {
       setError("Voice settings incomplete");
       return;
@@ -573,6 +577,11 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       });
 
       callRef.current = startResponse;
+
+      // Notify parent of the backend session key so the chat thread can pick it up.
+      if (preparedSession.sessionKey) {
+        onSessionCreated?.(preparedSession.sessionKey);
+      }
 
       const livekitUrl = getLivekitPublicUrl(startResponse.livekitUrl);
       const livekitToken = startResponse.livekitToken;

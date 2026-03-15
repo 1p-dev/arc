@@ -55,6 +55,7 @@ interface ChatArtifactWorkspaceProps {
   onVoiceCall?: () => void;
   voiceMode?: boolean;
   onVoiceEnd?: () => void;
+  onVoiceSessionCreated?: (sessionKey: string) => void;
   jobId?: string;
   workspaces?: WorkspaceRef[];
 }
@@ -221,6 +222,7 @@ function ChatArtifactWorkspaceView({
   onVoiceCall,
   voiceMode,
   onVoiceEnd,
+  onVoiceSessionCreated,
   jobId,
   workspaces,
   workspaceTarget,
@@ -241,6 +243,7 @@ function ChatArtifactWorkspaceView({
   onVoiceCall?: () => void;
   voiceMode?: boolean;
   onVoiceEnd?: () => void;
+  onVoiceSessionCreated?: (sessionKey: string) => void;
   jobId?: string;
   workspaces?: WorkspaceRef[];
   workspaceTarget: WorkspaceTarget | null;
@@ -498,6 +501,7 @@ function ChatArtifactWorkspaceView({
                     voiceSessionKey={sessionKey}
                     artifactStreaming={artifactStreaming}
                     agentName={agentName}
+                    onVoiceSessionCreated={onVoiceSessionCreated}
                   />
                 </TabsContent>
                 <TabsContent value="canvas" className="mt-0 flex-1 min-h-0">
@@ -522,6 +526,8 @@ function ChatArtifactWorkspaceView({
                       onVoiceEnd={onVoiceEnd}
                       voiceSessionKey={sessionKey}
                       artifactStreaming={artifactStreaming}
+                      agentName={agentName}
+                      onVoiceSessionCreated={onVoiceSessionCreated}
                     />
                   </div>
                 </ResizablePanel>
@@ -575,6 +581,7 @@ export default function ChatArtifactWorkspace({
   onVoiceCall,
   voiceMode,
   onVoiceEnd,
+  onVoiceSessionCreated,
   jobId,
   workspaces,
 }: ChatArtifactWorkspaceProps) {
@@ -634,6 +641,7 @@ export default function ChatArtifactWorkspace({
         onVoiceCall={onVoiceCall}
         voiceMode={voiceMode}
         onVoiceEnd={onVoiceEnd}
+        onVoiceSessionCreated={onVoiceSessionCreated}
         jobId={jobId}
         workspaces={workspaces}
         workspaceTarget={workspaceTarget}

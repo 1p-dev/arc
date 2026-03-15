@@ -691,7 +691,7 @@ export default function Dashboard() {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const navigate = useNavigate();
   const { "*": chatPath } = useParams();
-  const { activeSession, chatNonce, continueSession, clearSession, resetChat, setChatTitle } = useSession();
+  const { activeSession, chatNonce, continueSession, clearSession, resetChat, setChatTitle, newSession } = useSession();
   const gw = useContext(GatewayContext);
   const { pins, loading: pinsLoading, pin, unpin } = usePinnedSessions();
   const { onboarded, markOnboarded } = useOnboarded();
@@ -797,6 +797,9 @@ export default function Dashboard() {
           onVoiceCall={() => setVoiceMode(true)}
           voiceMode={voiceMode}
           onVoiceEnd={() => setVoiceMode(false)}
+          onVoiceSessionCreated={(key) => {
+            if (!activeSession) continueSession(key);
+          }}
           welcomeMessage={
             onboarded === false ? (
               <div className="flex flex-col items-center justify-center w-full max-w-md mx-auto min-h-full">
