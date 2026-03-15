@@ -1416,13 +1416,20 @@ const teamOrchestration = {
         };
         try {
           const json = JSON.stringify(payload);
-          api.logger.info(`voice.session.start respond payload=${json.length} bytes`);
+          const keys = `session=[${Object.keys(payload.session || {}).join(",")}] runtime=[${Object.keys(payload.runtime || {}).join(",")}]`;
+          api.logger.info(`voice.session.start respond payload=${json.length} bytes ${keys}`);
         } catch (serErr) {
           api.logger.error(`voice.session.start payload serialisation failed: ${serErr}`);
         }
         try {
-          respond(true, payload);
-          api.logger.info(`voice.session.start respond() returned`);
+          const result = respond(true, payload);
+          api.logger.info(`voice.session.start respond() returned type=${typeof result} val=${result}`);
+          if (result && typeof result === "object" && typeof result.then === "function") {
+            result.then(
+              (v: unknown) => api.logger.info(`voice.session.start respond() resolved: ${v}`),
+              (e: unknown) => api.logger.error(`voice.session.start respond() rejected: ${e}`),
+            );
+          }
         } catch (respondErr) {
           api.logger.error(`voice.session.start respond() threw: ${respondErr}`);
         }
