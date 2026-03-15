@@ -8,6 +8,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { FullscreenMdEditor } from "@/components/FullscreenMdEditor";
 import { AvatarUpload } from "@/components/AvatarUpload";
+import { AvatarCropDialog } from "@/components/AvatarCropDialog";
 import { ModelRoutingEditor, toModelList, fromModelList, parseModelConfig, modelListsEqual, type ModelConfig } from "@/components/ModelRoutingEditor";
 import { useAgentsMonitor, useAgentFiles, saveAgentFile, useConnectedModels, updateAgent, useAgentSessions, useSkillList, useSecurityGroups, useAgentSecurityGroup, setAgentSecurityGroup, createSecurityGroup, deleteAgent } from "@/monitors/hooks";
 import type { SkillEntry } from "@/monitors/skills";
@@ -1546,27 +1547,18 @@ function AvatarEditable({
     : { box: "w-16 h-16 rounded-2xl", text: "text-2xl", icon: "w-5 h-5" };
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const [cropFile, setCropFile] = useState<File | null>(null);
 
-  const handleFile = useCallback(async (file: File) => {
+  const handleFileSelect = useCallback((file: File) => {
     if (!file.type.startsWith("image/") || !gw) return;
+    setCropFile(file);
+  }, [gw]);
+
+  const handleCropConfirm = useCallback(async (dataUrl: string) => {
+    setCropFile(null);
+    if (!gw) return;
     setUploading(true);
     try {
-      // Convert to webp via canvas
-      const bitmap = await createImageBitmap(file);
-      const size = Math.min(bitmap.width, bitmap.height, 512);
-      const canvas = new OffscreenCanvas(size, size);
-      const ctx = canvas.getContext("2d")!;
-      const sx = (bitmap.width - size) / 2;
-      const sy = (bitmap.height - size) / 2;
-      ctx.drawImage(bitmap, sx, sy, size, size, 0, 0, size, size);
-      const blob = await canvas.convertToBlob({ type: "image/webp", quality: 0.85 });
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result as string);
-        reader.onerror = reject;
-        reader.readAsDataURL(blob);
-      });
-
       const res = await gw.request("agent.avatar.upload", { agentId, dataUrl });
       if (res.ok) {
         toast.success("Avatar updated. Refresh may be needed.");
@@ -1590,7 +1582,7 @@ function AvatarEditable({
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
-          if (f) handleFile(f);
+          if (f) handleFileSelect(f);
           e.target.value = "";
         }}
       />
@@ -1613,6 +1605,11 @@ function AvatarEditable({
           )}
         </div>
       </div>
+      <AvatarCropDialog
+        file={cropFile}
+        onConfirm={handleCropConfirm}
+        onCancel={() => setCropFile(null)}
+      />
     </>
   );
 }

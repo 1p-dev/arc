@@ -1,36 +1,14 @@
 /**
  * Avatar upload component.
  *
- * Accepts an image file, converts it to webp via canvas,
- * and returns the base64 data URL. Used in AgentForge and AgentDetail pages.
+ * Accepts an image file, opens a crop/reposition dialog, then converts
+ * the result to webp and returns the base64 data URL.
+ * Used in AgentForge and AgentDetail pages.
  */
 
 import { useCallback, useRef, useState } from "react";
 import { Camera, Loader2, X } from "lucide-react";
-
-const MAX_SIZE = 512;
-const WEBP_QUALITY = 0.85;
-
-/** Convert an image file to a square-cropped webp data URL. */
-async function fileToWebpDataUrl(file: File): Promise<string> {
-  const bitmap = await createImageBitmap(file);
-  const size = Math.min(bitmap.width, bitmap.height, MAX_SIZE);
-  const canvas = new OffscreenCanvas(size, size);
-  const ctx = canvas.getContext("2d")!;
-
-  // Centre-crop
-  const sx = (bitmap.width - size) / 2;
-  const sy = (bitmap.height - size) / 2;
-  ctx.drawImage(bitmap, sx, sy, size, size, 0, 0, size, size);
-
-  const blob = await canvas.convertToBlob({ type: "image/webp", quality: WEBP_QUALITY });
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = reject;
-    reader.readAsDataURL(blob);
-  });
-}
+import { AvatarCropDialog } from "./AvatarCropDialog";
 
 interface AvatarUploadProps {
   /** Current avatar preview URL (data URL, http URL, or undefined). */
@@ -50,10 +28,10 @@ export function AvatarUpload({
   className = "",
 }: AvatarUploadProps) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [converting, setConverting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cropFile, setCropFile] = useState<File | null>(null);
 
-  const handleFile = useCallback(async (file: File) => {
+  const handleFile = useCallback((file: File) => {
     if (!file.type.startsWith("image/")) {
       setError("Not an image file");
       return;
@@ -63,16 +41,8 @@ export function AvatarUpload({
       return;
     }
     setError(null);
-    setConverting(true);
-    try {
-      const dataUrl = await fileToWebpDataUrl(file);
-      onChange(dataUrl);
-    } catch {
-      setError("Failed to process image");
-    } finally {
-      setConverting(false);
-    }
-  }, [onChange]);
+    setCropFile(file);
+  }, []);
 
   const handleInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -92,6 +62,15 @@ export function AvatarUpload({
     onChange(undefined);
     setError(null);
   }, [onChange]);
+
+  const handleCropConfirm = useCallback((dataUrl: string) => {
+    setCropFile(null);
+    onChange(dataUrl);
+  }, [onChange]);
+
+  const handleCropCancel = useCallback(() => {
+    setCropFile(null);
+  }, []);
 
   return (
     <div className={className}>
@@ -130,20 +109,20 @@ export function AvatarUpload({
           </>
         ) : (
           <div className="w-full h-full rounded-2xl border-2 border-dashed border-border hover:border-primary transition-colors bg-muted/50 flex flex-col items-center justify-center gap-1">
-            {converting ? (
-              <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
-            ) : (
-              <>
-                <Camera className="w-5 h-5 text-muted-foreground" />
-                <span className="text-[10px] text-muted-foreground">Avatar</span>
-              </>
-            )}
+            <Camera className="w-5 h-5 text-muted-foreground" />
+            <span className="text-[10px] text-muted-foreground">Avatar</span>
           </div>
         )}
       </div>
       {error && (
         <p className="text-[11px] text-destructive mt-1 max-w-[120px]">{error}</p>
       )}
+
+      <AvatarCropDialog
+        file={cropFile}
+        onConfirm={handleCropConfirm}
+        onCancel={handleCropCancel}
+      />
     </div>
   );
 }
