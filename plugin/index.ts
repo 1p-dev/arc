@@ -33,7 +33,7 @@ import {
 import { buildJobResumePrompt, buildJobSystemPrompt } from "./src/job-prompt.js";
 import { isCoordinatorAgent, isOrchestrationAgent } from "./src/tool-schemas.js";
 import { getPreloadSkills, loadPreloadSkillsFromConfig, setPreloadSkills, registerAgent } from "./src/agent-registry.js";
-import { getDb } from "./src/db.js";
+import { getDb, sqlParams } from "./src/db.js";
 import {
   type PromptConfig,
   type AgentRoleHint,
@@ -93,7 +93,7 @@ import { createTeammateMessageTool } from "./src/tools/teammate-message.js";
 import { createAgentCreateTool } from "./src/tools/agent-create.js";
 import { createAvatarSetTool } from "./src/tools/avatar-set.js";
 import { createVoiceCredentialSaveTool } from "./src/tools/voice-credential-save.js";
-import { getAgentVoiceConfig } from "./src/voice-config.js";
+import { getAgentVoiceConfig, setAgentVoiceConfig } from "./src/voice-config.js";
 import { createSiteAdminTool } from "./src/tools/site-admin.js";
 import { createDebugSessionListTool } from "./src/tools/debug-session-list.js";
 import { createDebugSessionReadTool } from "./src/tools/debug-session-read.js";
@@ -880,7 +880,7 @@ const teamOrchestration = {
       description: "Launch the session debugger agent for inspecting job execution and token usage.",
       acceptsArgs: true,
       requireAuth: true,
-      handler: async (ctx) => {
+      handler: async (ctx: any) => {
         // Ensure the debugger agent exists
         const configPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
         let config: any;
@@ -1557,6 +1557,20 @@ const teamOrchestration = {
     api.registerGatewayMethod("voice.config.get", async ({ params, respond }: any) => {
       const agentId = (params?.agentId ?? params?.agent_id ?? "main") as string;
       respond(true, { agentId, config: getAgentVoiceConfig(agentId, stateDir) || {} });
+    });
+
+    api.registerGatewayMethod("voice.config.set", async ({ params, respond }: any) => {
+      try {
+        const agentId = (params?.agentId ?? params?.agent_id ?? "main") as string;
+        const patch = params?.config ?? params?.patch ?? {};
+        const updated = setAgentVoiceConfig(agentId, patch, stateDir);
+        respond(true, { agentId, config: updated });
+      } catch (error) {
+        respond(false, undefined, {
+          code: "VOICE_CONFIG_SET_FAILED",
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
     });
 
     // --- Onboard auth ---
@@ -2290,7 +2304,7 @@ const teamOrchestration = {
 
       // Plugin context flags
       sections.push({ name: "Job Context", chars: -1, enabled: config.plugin.jobContext });
-      sections.push({ name: "Updates", chars: -1, enabled: config.plugin.updates });
+      sections.push({ name: "Updates", chars: -1, enabled: config.plugin.updates ?? false });
       sections.push({ name: "Skill Preload", chars: -1, enabled: config.plugin.skillPreload });
       if (config.plugin.prependText) sections.push({ name: "Prepend Text", chars: config.plugin.prependText.length, enabled: true });
       if (config.plugin.appendText) sections.push({ name: "Append Text", chars: config.plugin.appendText.length, enabled: true });
@@ -3680,7 +3694,7 @@ const teamOrchestration = {
         const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
         // Jobs in range
-        const jobRows = db.prepare(`SELECT id, title, status, createdAt, createdByAgent FROM jobs ${where} ORDER BY createdAt ASC`).all(...bindings) as Array<Record<string, unknown>>;
+        const jobRows = db.prepare(`SELECT id, title, status, createdAt, createdByAgent FROM jobs ${where} ORDER BY createdAt ASC`).all(...sqlParams(...bindings)) as Array<Record<string, unknown>>;
 
         // Tasks -- filter by date window using createdAt
         const taskConditions: string[] = [];
@@ -3688,7 +3702,7 @@ const teamOrchestration = {
         if (since) { taskConditions.push("createdAt >= ?"); taskBindings.push(since); }
         if (until) { taskConditions.push("createdAt <= ?"); taskBindings.push(until); }
         const taskWhere = taskConditions.length > 0 ? `WHERE ${taskConditions.join(" AND ")}` : "";
-        const taskRows = db.prepare(`SELECT id, jobId, status, assignedTo, createdAt, completedAt FROM tasks ${taskWhere} ORDER BY createdAt ASC`).all(...taskBindings) as Array<Record<string, unknown>>;
+        const taskRows = db.prepare(`SELECT id, jobId, status, assignedTo, createdAt, completedAt FROM tasks ${taskWhere} ORDER BY createdAt ASC`).all(...sqlParams(...taskBindings)) as Array<Record<string, unknown>>;
 
         // Activities in range -- for timeline
         const activityBindings: unknown[] = [];
@@ -3696,7 +3710,7 @@ const teamOrchestration = {
         if (since) { activityConditions.push("timestamp >= ?"); activityBindings.push(since); }
         if (until) { activityConditions.push("timestamp <= ?"); activityBindings.push(until); }
         const activityWhere = activityConditions.length > 0 ? `WHERE ${activityConditions.join(" AND ")}` : "";
-        const activityRows = db.prepare(`SELECT kind, agent, timestamp FROM activities ${activityWhere} ORDER BY timestamp ASC`).all(...activityBindings) as Array<Record<string, unknown>>;
+        const activityRows = db.prepare(`SELECT kind, agent, timestamp FROM activities ${activityWhere} ORDER BY timestamp ASC`).all(...sqlParams(...activityBindings)) as Array<Record<string, unknown>>;
 
         // --- Daily buckets (for chart) ---
         const dayMap = new Map<string, { jobs: number; tasks: number; activity: number }>();

@@ -20,8 +20,8 @@ const DEFAULT_ELEVENLABS_VOICE_ID = "21m00Tcm4TlvDq8ikWAM";
 
 export const defaultVoiceSettings: VoiceSettings = {
   agentId: "passthrough",
-  voiceModelProvider: "anthropic",
-  voiceModel: "claude-haiku-4-5",
+  voiceModelProvider: "",
+  voiceModel: "",
   sttProvider: "elevenlabs",
   sttModel: "scribe_v2_realtime",
   sttLanguage: "en",

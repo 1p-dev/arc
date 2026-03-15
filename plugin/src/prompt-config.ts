@@ -39,6 +39,8 @@ export interface PromptConfig {
     jobContext: boolean;
     /** Inject skill preload directives on first turn. */
     skillPreload: boolean;
+    /** Inject plugin update notices. */
+    updates?: boolean;
     /** Optional text prepended to the system prompt. */
     prependText?: string;
     /** Optional text appended to the system prompt. */

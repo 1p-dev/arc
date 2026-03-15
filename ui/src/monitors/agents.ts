@@ -129,19 +129,54 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
 
     const payload = res.payload as AgentsListPayload;
 
-    // Fetch capability profiles (non-blocking -- missing profiles are fine)
+    // Fetch capability profiles and per-agent models (non-blocking)
     let profileMap = new Map<string, AgentProfile>();
     let globalToolsConfig: ToolsConfig | undefined;
+    let agentModelMap = new Map<string, string>();
     try {
-      const profileRes = await gw.request("agents.profiles", {});
+      const [profileRes, configRes] = await Promise.all([
+        gw.request("agents.profiles", {}),
+        gw.request("config.get", {}),
+      ]);
       if (profileRes.ok && profileRes.payload) {
         const p = profileRes.payload as { profiles: AgentProfile[]; globalToolsConfig?: ToolsConfig };
         const profiles = p.profiles ?? [];
         profileMap = new Map(profiles.map((pr) => [pr.agentId, pr]));
         globalToolsConfig = p.globalToolsConfig;
       }
+      if (configRes.ok && configRes.payload) {
+        const cfg = configRes.payload as {
+          config?: {
+            agents?: {
+              defaults?: { model?: string | { primary?: string } };
+              list?: Array<{ id: string; model?: string | { primary?: string; fallbacks?: string[] } }>;
+            };
+          };
+        };
+        // Resolve global default primary model
+        const defaultsModel = cfg.config?.agents?.defaults?.model;
+        const globalPrimary = typeof defaultsModel === "string"
+          ? defaultsModel
+          : defaultsModel?.primary ?? null;
+        // Build per-agent model map (primary only for display)
+        for (const entry of cfg.config?.agents?.list ?? []) {
+          if (!entry?.id) continue;
+          const m = entry.model;
+          const primary = typeof m === "string" ? m : m?.primary;
+          // Use per-agent primary, fall back to global default
+          agentModelMap.set(entry.id, primary ?? globalPrimary ?? "");
+        }
+        // For agents not in the list, use global default
+        if (globalPrimary) {
+          for (const row of payload.agents ?? []) {
+            if (!agentModelMap.has(row.id)) {
+              agentModelMap.set(row.id, globalPrimary);
+            }
+          }
+        }
+      }
     } catch {
-      // Plugin may not be deployed yet -- continue without profiles.
+      // Plugin or config may not be available -- continue gracefully.
     }
 
     const agents: AgentEntry[] = (payload.agents ?? []).map((row) => ({
@@ -149,7 +184,7 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
       name: row.name ?? row.identity?.name,
       isDefault: row.id === payload.defaultId,
       identity: row.identity,
-      model: row.model ?? readLocalModel(row.id),
+      model: row.model ?? agentModelMap.get(row.id) ?? readLocalModel(row.id),
       profile: profileMap.get(row.id),
       sessions: { count: 0 },
     }));

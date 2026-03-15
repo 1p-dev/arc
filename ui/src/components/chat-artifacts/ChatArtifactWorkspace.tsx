@@ -578,13 +578,29 @@ export default function ChatArtifactWorkspace({
   placeholder,
   className,
   onNewChat,
-  onVoiceCall,
-  voiceMode,
-  onVoiceEnd,
+  onVoiceCall: externalOnVoiceCall,
+  voiceMode: externalVoiceMode,
+  onVoiceEnd: externalOnVoiceEnd,
   onVoiceSessionCreated,
   jobId,
   workspaces,
 }: ChatArtifactWorkspaceProps) {
+  // Voice mode -- use external state if provided, otherwise manage internally.
+  const [internalVoiceMode, setInternalVoiceMode] = useState(false);
+  const [voiceSessionKey, setVoiceSessionKey] = useState<string | undefined>(undefined);
+  const voiceMode = externalVoiceMode ?? internalVoiceMode;
+  const onVoiceCall = externalOnVoiceCall ?? (() => setInternalVoiceMode(true));
+  const onVoiceEnd = externalOnVoiceEnd ?? (() => { setInternalVoiceMode(false); setVoiceSessionKey(undefined); });
+
+  // When a voice session is created, track it so the runtime polls that session.
+  const handleVoiceSessionCreated = useCallback((key: string) => {
+    setVoiceSessionKey(key);
+    onVoiceSessionCreated?.(key);
+  }, [onVoiceSessionCreated]);
+
+  // Use voice session key when active, otherwise the prop session key.
+  const effectiveSessionKey = voiceSessionKey ?? sessionKey;
+
   const hydration = useMemo(
     () => buildInitialHydration(initialMessages),
     [initialMessages],
@@ -627,7 +643,7 @@ export default function ChatArtifactWorkspace({
     >
       <ChatArtifactWorkspaceView
         agentName={agentName}
-        sessionKey={sessionKey}
+        sessionKey={effectiveSessionKey}
         hydration={hydration}
         artifacts={artifacts}
         dispatch={dispatch}
@@ -641,7 +657,7 @@ export default function ChatArtifactWorkspace({
         onVoiceCall={onVoiceCall}
         voiceMode={voiceMode}
         onVoiceEnd={onVoiceEnd}
-        onVoiceSessionCreated={onVoiceSessionCreated}
+        onVoiceSessionCreated={handleVoiceSessionCreated}
         jobId={jobId}
         workspaces={workspaces}
         workspaceTarget={workspaceTarget}

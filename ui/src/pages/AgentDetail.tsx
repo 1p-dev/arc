@@ -22,6 +22,7 @@ import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/wo
 import { useJobsApi, type NamedWorkspace, type NamedWorkspaceDetail, type Task } from "@/gateway/jobsApi";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { PromptTab } from "@/components/PromptTab";
+import { AgentVoiceEditor } from "@/components/AgentVoiceEditor";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import type { SessionMessage } from "@/contexts/SessionContext";
 import { useSearch } from "@/gateway/jobsApi";
@@ -37,7 +38,7 @@ const FILE_TABS = [
 
 // -- Top-level tabs ------------------------------------------------------------
 
-const BASE_TABS = ["Info", "Skills", "Workspace", "Chats", "Tasks", "Models", "Prompt", "Advanced"] as const;
+const BASE_TABS = ["Info", "Skills", "Workspace", "Chats", "Tasks", "Models", "Voice", "Prompt", "Advanced"] as const;
 const DEV_TABS = [] as const;
 type AgentTab = (typeof BASE_TABS)[number] | (typeof DEV_TABS)[number];
 
@@ -531,6 +532,10 @@ export default function AgentDetail() {
             subtitle="Primary model first, then fallbacks. Falls back through auth profiles within a provider before moving to the next model."
           />
         </div>
+      )}
+
+      {topTab === "Voice" && agentId && (
+        <AgentVoiceEditor agentId={agentId} />
       )}
 
       {topTab === "Prompt" && agentId && (

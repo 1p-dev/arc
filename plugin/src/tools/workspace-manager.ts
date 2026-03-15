@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import { getDb } from "../db.js";
+import { getDb, sqlParams } from "../db.js";
 import {
   emitWorkspaceDeleted,
   emitWorkspaceFilesUpdated,
@@ -431,7 +431,7 @@ export async function workspaceUpdate(id: string, params: { name?: string; descr
   values.push(now);
   values.push(id);
 
-  db.prepare(`UPDATE workspaces SET ${updates.join(", ")} WHERE id = ?`).run(...values);
+  db.prepare(`UPDATE workspaces SET ${updates.join(", ")} WHERE id = ?`).run(...sqlParams(...values));
 
   emitWorkspaceUpdated(id);
   const updated = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as Record<string, unknown>;

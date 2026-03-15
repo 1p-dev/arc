@@ -592,8 +592,6 @@ export default function VoicePage() {
                 value={form}
                 onChange={update}
                 agents={agents}
-                credentials={credentials}
-                loadProviderVoices={voiceCredentialsApi.listProviderVoices}
               />
 
               <Separator />
