@@ -16,6 +16,7 @@ import * as os from "os";
 import { bootstrapAgentWorkspace, cleanPassthroughWorkspace, seedMainAgentWorkspace, type AgentRole } from "./agent-workspace-bootstrap.js";
 import { getDefaultConfig, writePromptConfigIfMissing } from "./prompt-config.js";
 import { ensureDefaultGroup, ensureSecureDirectory, getAgentSecurityGroup, assignAgentToGroup, linkCredentials } from "./security-groups.js";
+import { getAgentVoiceConfig, setAgentVoiceConfig } from "./voice-config.js";
 
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
@@ -103,6 +104,8 @@ type AgentDef = {
   avatarAsset: string;
   emoji: string;
   role: AgentRole;
+  /** Default voice config seeded into voice-config.json on first bootstrap. */
+  voice?: { ttsVoiceId: string; ttsVoiceName: string };
 };
 
 const CORE_AGENTS: AgentDef[] = [
@@ -116,6 +119,7 @@ const CORE_AGENTS: AgentDef[] = [
     avatarAsset: "coordinator.webp",
     emoji: "🎬",
     role: "coordinator",
+    voice: { ttsVoiceId: "onwK4e9ZLuTAKqWW03F9", ttsVoiceName: "Daniel" },
   },
   {
     id: "general",
@@ -127,6 +131,7 @@ const CORE_AGENTS: AgentDef[] = [
     avatarAsset: "general.webp",
     emoji: "📋",
     role: "worker",
+    voice: { ttsVoiceId: "iP95p4xoKVk53GoZ742B", ttsVoiceName: "Chris" },
   },
   {
     id: "coder",
@@ -138,6 +143,7 @@ const CORE_AGENTS: AgentDef[] = [
     avatarAsset: "coder.webp",
     emoji: "💻",
     role: "worker",
+    voice: { ttsVoiceId: "cjVigY5qzO86Huf0OWal", ttsVoiceName: "Eric" },
   },
   {
     id: "researcher",
@@ -149,6 +155,7 @@ const CORE_AGENTS: AgentDef[] = [
     avatarAsset: "researcher.webp",
     emoji: "🔍",
     role: "worker",
+    voice: { ttsVoiceId: "Xb7hH8MSUJpSbSDYk0k2", ttsVoiceName: "Alice" },
   },
   {
     id: "designer",
@@ -160,6 +167,7 @@ const CORE_AGENTS: AgentDef[] = [
     avatarAsset: "creative.webp",
     emoji: "🎨",
     role: "worker",
+    voice: { ttsVoiceId: "cgSgspJ2msm6clMCkdW9", ttsVoiceName: "Jessica" },
   },
   {
     id: "sysadmin",
@@ -171,6 +179,7 @@ const CORE_AGENTS: AgentDef[] = [
     avatarAsset: "sysadmin.webp",
     emoji: "🛠️",
     role: "worker",
+    voice: { ttsVoiceId: "CwhRBWXzGAHq8TQ4Fs17", ttsVoiceName: "Roger" },
   },
   {
     id: "writer",
@@ -182,6 +191,7 @@ const CORE_AGENTS: AgentDef[] = [
     avatarAsset: "writer.webp",
     emoji: "✍️",
     role: "worker",
+    voice: { ttsVoiceId: "pFZP5JQG7iQjIQuC4Bku", ttsVoiceName: "Lily" },
   },
   {
     id: "passthrough",
@@ -242,6 +252,28 @@ async function copyAvatarToWorkspace(
   } catch (err) {
     log.warn(`agent-provision: failed to copy avatar ${assetFilename} to ${dest}: ${err}`);
     return false;
+  }
+}
+
+/**
+ * Seed voice-config.json for an agent if it doesn't already exist.
+ * Uses the default voice from the agent definition.
+ */
+function seedVoiceConfig(
+  def: AgentDef,
+  log: { info: (msg: string) => void; warn: (msg: string) => void },
+): void {
+  if (!def.voice) return;
+  const existing = getAgentVoiceConfig(def.id);
+  if (existing) return; // already configured -- don't overwrite
+  try {
+    setAgentVoiceConfig(def.id, {
+      ttsVoiceId: def.voice.ttsVoiceId,
+      ttsVoiceName: def.voice.ttsVoiceName,
+    });
+    log.info(`agent-provision: seeded voice config for '${def.id}' (${def.voice.ttsVoiceName})`);
+  } catch (err) {
+    log.warn(`agent-provision: failed to seed voice config for '${def.id}': ${err}`);
   }
 }
 
@@ -408,6 +440,7 @@ export async function ensureCoreAgents(
       } catch (err) {
         log.warn(`agent-provision: failed to ensure workspace files for '${def.id}': ${err}`);
       }
+      seedVoiceConfig(def, log);
       continue;
     }
 
@@ -466,6 +499,7 @@ export async function ensureCoreAgents(
 
     // Copy avatar into workspace
     await copyAvatarToWorkspace(workspace, def.avatarAsset, log);
+    seedVoiceConfig(def, log);
   }
 
   // Sweep non-core agents: ensure all workers use the current WORKER_PLUGIN_TOOLS set.
@@ -535,6 +569,23 @@ export async function ensureCoreAgents(
     }
   } catch (err) {
     log.warn(`agent-provision: failed to seed main agent workspace: ${err}`);
+  }
+
+  // Seed main agent voice config (Isla)
+  {
+    const mainId = mainAgent?.id ?? "main";
+    const existing = getAgentVoiceConfig(mainId);
+    if (!existing) {
+      try {
+        setAgentVoiceConfig(mainId, {
+          ttsVoiceId: "pgQOHa0cakrESXpJ5ZlF",
+          ttsVoiceName: "Heather",
+        });
+        log.info("agent-provision: seeded voice config for main agent (Heather)");
+      } catch (err) {
+        log.warn(`agent-provision: failed to seed main voice config: ${err}`);
+      }
+    }
   }
 
   // Ensure the default security group exists and assign all non-passthrough

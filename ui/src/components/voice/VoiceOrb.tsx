@@ -545,7 +545,11 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     const requestData = {
       ...normaliseForm(form),
       sessionKey,
-      ...(agentIdOverride ? { agentId: agentIdOverride } : {}),
+      // When launched inline from a chat, override the agent and clear TTS
+      // settings so the server-side per-agent voice config takes effect.
+      ...(agentIdOverride
+        ? { agentId: agentIdOverride, ttsVoiceId: "", ttsModel: "", ttsInstructions: "" }
+        : {}),
     };
 
     if (!requestData.agentId || !requestData.sttProvider || !requestData.ttsProvider) {
