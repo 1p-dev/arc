@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Loader2, Play, RefreshCw, Save, Search, Square } from "lucide-react";
+import { Check, Loader2, Play, RefreshCw, Save, Search, Square, X } from "lucide-react";
 import { toast } from "sonner";
 import { useGateway } from "@/gateway/hooks";
 import { useVoiceCredentials } from "@/hooks/useVoiceCredentials";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { VoiceProviderVoiceRecord } from "@/gateway/voiceSettingsApi";
 
 // ---------------------------------------------------------------------------
@@ -24,6 +25,44 @@ interface AgentVoiceConfig {
 }
 
 // ---------------------------------------------------------------------------
+// Filter helpers
+// ---------------------------------------------------------------------------
+
+type FilterKey = "gender" | "accent" | "age" | "useCase";
+
+const FILTER_LABELS: Record<FilterKey, string> = {
+  gender: "Gender",
+  accent: "Accent",
+  age: "Age",
+  useCase: "Use case",
+};
+
+function labelCase(s: string): string {
+  return s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function collectFilterOptions(voices: VoiceProviderVoiceRecord[], key: FilterKey): string[] {
+  const set = new Set<string>();
+  for (const v of voices) {
+    const val = v[key];
+    if (val) set.add(val);
+  }
+  return [...set].sort();
+}
+
+function voiceMatchesLabel(voice: VoiceProviderVoiceRecord, q: string): boolean {
+  return (
+    voice.name.toLowerCase().includes(q) ||
+    !!voice.category?.toLowerCase().includes(q) ||
+    !!voice.accent?.toLowerCase().includes(q) ||
+    !!voice.gender?.toLowerCase().includes(q) ||
+    !!voice.age?.toLowerCase().includes(q) ||
+    !!voice.description?.toLowerCase().includes(q) ||
+    !!voice.useCase?.toLowerCase().includes(q)
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
 
@@ -40,8 +79,9 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
   const [voices, setVoices] = useState<VoiceProviderVoiceRecord[]>([]);
   const [voicesLoading, setVoicesLoading] = useState(false);
 
-  // Search
+  // Search + filters
   const [search, setSearch] = useState("");
+  const [filters, setFilters] = useState<Partial<Record<FilterKey, string>>>({});
 
   // Preview playback
   const [playingVoiceId, setPlayingVoiceId] = useState<string | null>(null);
@@ -121,15 +161,35 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
   const isDirty = draftVoiceId !== (serverConfig.ttsVoiceId ?? "");
   const serverVoice = voices.find((v) => v.voiceId === serverConfig.ttsVoiceId);
 
-  // Filter voices by search
+  // Available filter options derived from loaded voices
+  const filterOptions = useMemo(() => ({
+    gender: collectFilterOptions(voices, "gender"),
+    accent: collectFilterOptions(voices, "accent"),
+    age: collectFilterOptions(voices, "age"),
+    useCase: collectFilterOptions(voices, "useCase"),
+  }), [voices]);
+
+  const hasActiveFilters = Object.values(filters).some(Boolean);
+
+  // Filter voices by search + filters
   const filteredVoices = useMemo(() => {
-    if (!search.trim()) return voices;
-    const q = search.toLowerCase();
-    return voices.filter((v) =>
-      v.name.toLowerCase().includes(q) ||
-      (v.category?.toLowerCase().includes(q)),
-    );
-  }, [voices, search]);
+    let result = voices;
+
+    // Apply dropdown filters
+    for (const [key, value] of Object.entries(filters)) {
+      if (value) {
+        result = result.filter((v) => v[key as FilterKey] === value);
+      }
+    }
+
+    // Apply text search
+    if (search.trim()) {
+      const q = search.toLowerCase();
+      result = result.filter((v) => voiceMatchesLabel(v, q));
+    }
+
+    return result;
+  }, [voices, search, filters]);
 
   // Group by category
   const grouped = useMemo(() => {
@@ -163,6 +223,15 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
       setSaving(false);
     }
   }, [agentId, gw, draftVoiceId, voices]);
+
+  const setFilter = useCallback((key: FilterKey, value: string | undefined) => {
+    setFilters((prev) => {
+      const next = { ...prev };
+      if (value) next[key] = value;
+      else delete next[key];
+      return next;
+    });
+  }, []);
 
   if (loading) {
     return (
@@ -231,33 +300,69 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
         </div>
       ) : (
         <div className="space-y-2">
-          {/* Search */}
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground/50" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={`Search ${voices.length} voices...`}
-              className="pl-9 h-9"
-            />
+          {/* Search + filters */}
+          <div className="flex items-center gap-1.5">
+            <div className="relative flex-1 min-w-0">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground/50" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={`Search ${voices.length} voices...`}
+                className="pl-9 h-8 text-xs"
+              />
+            </div>
+            {(Object.keys(FILTER_LABELS) as FilterKey[]).map((key) => {
+              const options = filterOptions[key];
+              if (options.length === 0) return null;
+              const active = filters[key];
+              return (
+                <Select
+                  key={key}
+                  value={active ?? "__all__"}
+                  onValueChange={(v) => setFilter(key, v === "__all__" ? undefined : v)}
+                >
+                  <SelectTrigger className={`shrink-0 h-8 w-auto min-w-0 text-[11px] gap-1 px-2 ${
+                    active ? "border-primary/40 bg-primary/10 text-primary font-medium" : ""
+                  }`}>
+                    <SelectValue placeholder={FILTER_LABELS[key]} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__all__">{FILTER_LABELS[key]}</SelectItem>
+                    {options.map((opt) => (
+                      <SelectItem key={opt} value={opt}>{labelCase(opt)}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              );
+            })}
+            {hasActiveFilters && (
+              <button
+                onClick={() => setFilters({})}
+                className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted/50 transition-colors"
+                title="Clear filters"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
           {/* Voice list */}
           <div className="border border-border rounded-lg max-h-[360px] overflow-y-auto">
             {filteredVoices.length === 0 ? (
               <div className="px-4 py-6 text-center text-sm text-muted-foreground">
-                No voices matching "{search}"
+                No voices matching your filters
               </div>
             ) : (
               [...grouped.entries()].map(([category, categoryVoices]) => (
                 <div key={category}>
                   <div className="sticky top-0 bg-muted/80 backdrop-blur-sm px-3 py-1.5 text-[11px] font-medium text-muted-foreground uppercase tracking-wider border-b border-border">
-                    {category}
+                    {labelCase(category)}
                   </div>
                   {categoryVoices.map((voice) => {
                     const isSelected = draftVoiceId === voice.voiceId;
                     const isCurrent = serverConfig.ttsVoiceId === voice.voiceId;
                     const isPlaying = playingVoiceId === voice.voiceId;
+                    const labels = [voice.gender, voice.accent, voice.age].filter(Boolean);
 
                     return (
                       <div
@@ -286,6 +391,20 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
                               <span className="text-[10px] text-muted-foreground">current</span>
                             )}
                           </div>
+                          {labels.length > 0 && (
+                            <div className="flex items-center gap-1.5 mt-0.5">
+                              {labels.map((label) => (
+                                <span key={label} className="text-[10px] text-muted-foreground/70">
+                                  {labelCase(label!)}
+                                </span>
+                              ))}
+                              {voice.description && (
+                                <span className="text-[10px] text-muted-foreground/50 truncate">
+                                  {voice.description}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
 
                         {voice.previewUrl && (
@@ -313,7 +432,7 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
 
           <div className="text-[11px] text-muted-foreground">
             {filteredVoices.length} of {voices.length} voices
-            {search && ` matching "${search}"`}
+            {(search || hasActiveFilters) && " matching filters"}
           </div>
         </div>
       )}

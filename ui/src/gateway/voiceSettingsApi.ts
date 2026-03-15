@@ -12,6 +12,11 @@ export type VoiceProviderVoiceRecord = {
   name: string;
   category?: string;
   previewUrl?: string;
+  accent?: string;
+  gender?: string;
+  age?: string;
+  description?: string;
+  useCase?: string;
 };
 
 export type VoiceCredentialUpsertRequest = {
