@@ -5,6 +5,7 @@ import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { useVoiceSendRef } from "@/contexts/VoiceSendContext";
 import { useGateway } from "@/gateway/hooks";
 import { useVoiceCredentials } from "@/hooks/useVoiceCredentials";
+import { useWakeLock } from "@/hooks/useWakeLock";
 import { prepareVoiceSession, endPreparedVoiceSession } from "@/gateway/voiceGatewayApi";
 import { startPreparedVoiceBotSession, endVoiceBotSession } from "@/gateway/voiceBotApi";
 import type { VoiceStartRequest, VoiceStartResponse } from "@/gateway/voiceApi";
@@ -414,6 +415,9 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const gateway = useGateway();
   const voiceSendRef = useVoiceSendRef();
   const { credentials, refresh: refreshCredentials, ready } = useVoiceCredentials();
+
+  // Keep the screen awake while a voice call is active.
+  useWakeLock(phase === "connecting" || phase === "connected");
 
   // Inject CSS keyframes
   useEffect(() => ensureStyles(), []);
