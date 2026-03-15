@@ -8,11 +8,10 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { FullscreenMdEditor } from "@/components/FullscreenMdEditor";
 import { AvatarUpload } from "@/components/AvatarUpload";
-import { ModelPickerModal } from "@/components/ModelPickerModal";
-import { useAgentsMonitor, useAgentFiles, saveAgentFile, useModelList, useConnectedModels, updateAgent, useAgentSessions, useSkillList, useSecurityGroups, useAgentSecurityGroup, setAgentSecurityGroup, createSecurityGroup, deleteAgent } from "@/monitors/hooks";
+import { ModelRoutingEditor, toModelList, fromModelList, parseModelConfig, modelListsEqual, type ModelConfig } from "@/components/ModelRoutingEditor";
+import { useAgentsMonitor, useAgentFiles, saveAgentFile, useConnectedModels, updateAgent, useAgentSessions, useSkillList, useSecurityGroups, useAgentSecurityGroup, setAgentSecurityGroup, createSecurityGroup, deleteAgent } from "@/monitors/hooks";
 import type { SkillEntry } from "@/monitors/skills";
 import { agentsMonitor } from "@/monitors/instances";
-import { writeLocalModel } from "@/monitors/agents";
 import type { AgentProfile } from "@/monitors/agents";
 import type { ModelChoice, SessionRow } from "@/monitors/hooks";
 import { GatewayContext } from "@/gateway/store";
@@ -37,7 +36,7 @@ const FILE_TABS = [
 
 // -- Top-level tabs ------------------------------------------------------------
 
-const BASE_TABS = ["Info", "Skills", "Workspace", "Chats", "Tasks", "Prompt", "Advanced"] as const;
+const BASE_TABS = ["Info", "Skills", "Workspace", "Chats", "Tasks", "Models", "Prompt", "Advanced"] as const;
 const DEV_TABS = [] as const;
 type AgentTab = (typeof BASE_TABS)[number] | (typeof DEV_TABS)[number];
 
@@ -84,7 +83,6 @@ export default function AgentDetail() {
   const agentIndex = agents.findIndex((a) => a.id === agentId);
   const agent = agentIndex >= 0 ? agents[agentIndex] : null;
   const { files, loading, error, refetch } = useAgentFiles(agentId);
-  const { models } = useModelList();
   const { models: connectedModels, providers: connectedProviders } = useConnectedModels();
   const sessionsState = useAgentSessions(agentId);
   const allSkills = useSkillList();
@@ -121,8 +119,9 @@ export default function AgentDetail() {
   const [topTab, setTopTab] = useState<AgentTab>("Info");
   const [activeFileTab, setActiveFileTab] = useState<string>(FILE_TABS[0].key);
   const [modelSaving, setModelSaving] = useState(false);
-  const [modelPickerOpen, setModelPickerOpen] = useState(false);
-  const [optimisticModel, setOptimisticModel] = useState<string | null>(null);
+  const [modelListLoading, setModelListLoading] = useState(true);
+  const serverModelList = useRef<string[]>([]);
+  const [agentModelList, setAgentModelList] = useState<string[]>([]);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [nameSaving, setNameSaving] = useState(false);
@@ -276,60 +275,55 @@ export default function AgentDetail() {
     }
   };
 
-  const handleModelChange = async (modelId: string) => {
+  // Load the full per-agent model config (primary + fallbacks) from gateway config
+  useEffect(() => {
     if (!agentId) return;
-    setModelPickerOpen(false);
-    setOptimisticModel(modelId);
+    let cancelled = false;
+    setModelListLoading(true);
+    gw.request("config.get", {}).then((res) => {
+      if (cancelled || !res.ok) { setModelListLoading(false); return; }
+      const payload = res.payload as { config?: { agents?: { list?: Array<{ id: string; model?: string | ModelConfig }> } } };
+      const entry = payload.config?.agents?.list?.find((a) => a.id === agentId);
+      const list = toModelList(parseModelConfig(entry?.model));
+      serverModelList.current = list;
+      setAgentModelList(list);
+      setModelListLoading(false);
+    }).catch(() => { if (!cancelled) setModelListLoading(false); });
+    return () => { cancelled = true; };
+  }, [agentId, gw]);
+
+  const agentModelDirty = !modelListsEqual(agentModelList, serverModelList.current);
+
+  const handleAgentModelApply = async () => {
+    if (!agentId) return;
     setModelSaving(true);
     try {
-      // Use config.patch with object form to avoid legacy migration
-      // creating a "models" (plural) catalog entry from a string value
       const configRes = await gw.request("config.get", {});
       if (!configRes.ok) throw new Error("Failed to read config");
       const baseHash = (configRes.payload as { hash?: string }).hash;
-      const patch = { agents: { list: [{ id: agentId, model: { primary: modelId } }] } };
+      const cfg = fromModelList(agentModelList);
+      const modelValue: unknown = cfg.primary
+        ? { primary: cfg.primary, ...(cfg.fallbacks?.length ? { fallbacks: cfg.fallbacks } : {}) }
+        : null;
+      const patch = { agents: { list: [{ id: agentId, model: modelValue }] } };
       const patchParams: Record<string, unknown> = { raw: JSON.stringify(patch) };
       if (baseHash) patchParams.baseHash = baseHash;
       const patchRes = await gw.request("config.patch", patchParams);
       if (!patchRes.ok) throw new Error((patchRes.error as { message?: string })?.message ?? "Patch failed");
-      writeLocalModel(agentId, modelId);
+      serverModelList.current = [...agentModelList];
       await agentsMonitor.refresh();
-      toast.success(`Model changed to ${modelId}`);
+      toast.success(agentModelList.length > 0 ? `Model routing updated` : "Model cleared (using default)");
     } catch (err) {
-      setOptimisticModel(null);
-      toast.error(`Failed to change model: ${err instanceof Error ? err.message : String(err)}`);
+      setAgentModelList(serverModelList.current);
+      toast.error(`Failed to update model: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setModelSaving(false);
     }
   };
 
-  const handleModelClear = async () => {
-    if (!agentId) return;
-    setModelPickerOpen(false);
-    setOptimisticModel("");
-    setModelSaving(true);
-    try {
-      // agents.update doesn't support clearing model (requires non-empty string),
-      // so we use config.patch to set model: null on the agent entry directly.
-      const configRes = await gw.request("config.get", {});
-      if (!configRes.ok) throw new Error("Failed to read config");
-      const baseHash = (configRes.payload as { hash?: string }).hash;
-      const patch = { agents: { list: [{ id: agentId, model: null }] } };
-      const patchParams: Record<string, unknown> = { raw: JSON.stringify(patch) };
-      if (baseHash) patchParams.baseHash = baseHash;
-      const patchRes = await gw.request("config.patch", patchParams);
-      if (!patchRes.ok) throw new Error((patchRes.error as { message?: string })?.message ?? "Patch failed");
-      writeLocalModel(agentId, "");
-      toast.success("Model cleared (using default)");
-    } catch (err) {
-      setOptimisticModel(null);
-      toast.error(`Failed to clear model: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setModelSaving(false);
-    }
+  const handleAgentModelDiscard = () => {
+    setAgentModelList(serverModelList.current);
   };
-
-  const effectiveModel = (optimisticModel ?? agent?.model) || undefined;
 
   // -- Loading state --------------------------------------------------------
 
@@ -381,13 +375,6 @@ export default function AgentDetail() {
             <p className="text-sm text-muted-foreground leading-relaxed">{agent.profile.strengths}</p>
           )}
           <div className="flex flex-wrap items-center gap-3">
-            <ModelLabel
-              models={models}
-              currentModel={effectiveModel}
-              saving={modelSaving}
-              onEdit={() => setModelPickerOpen(true)}
-              onClear={effectiveModel ? handleModelClear : undefined}
-            />
             <SecurityGroupLabel
               groups={securityGroups}
               currentGroup={agentGroup}
@@ -433,16 +420,6 @@ export default function AgentDetail() {
         <div className="flex-1 min-h-0 min-w-0 overflow-hidden max-w-5xl mx-auto w-full px-6">
           <AgentChatsPage agentId={agentId} agentName={name} />
         </div>
-        {modelPickerOpen && (
-          <ModelPickerModal
-            models={connectedModels}
-            connectedProviders={connectedProviders}
-            currentModel={effectiveModel}
-            onSelect={handleModelChange}
-            onClear={effectiveModel ? handleModelClear : undefined}
-            onClose={() => setModelPickerOpen(false)}
-          />
-        )}
         {pendingGroupSwitch && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={() => setPendingGroupSwitch(null)}>
             <div className="bg-card border border-border rounded-xl p-6 max-w-md mx-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
@@ -537,23 +514,30 @@ export default function AgentDetail() {
         />
       )}
 
+      {topTab === "Models" && (
+        <div className="bg-card border border-border rounded-xl p-5">
+          <ModelRoutingEditor
+            modelList={agentModelList}
+            onChange={setAgentModelList}
+            connectedModels={connectedModels}
+            connectedProviders={connectedProviders}
+            saving={modelSaving}
+            showActions
+            isDirty={agentModelDirty}
+            onApply={() => void handleAgentModelApply()}
+            onDiscard={handleAgentModelDiscard}
+            label="Model Routing"
+            subtitle="Primary model first, then fallbacks. Falls back through auth profiles within a provider before moving to the next model."
+          />
+        </div>
+      )}
+
       {topTab === "Prompt" && agentId && (
         <PromptTab
           agentId={agentId}
           profile={agent?.profile}
           globalToolsConfig={agentsState?.globalToolsConfig}
           agents={(agentsState?.agents ?? []).map((a) => ({ id: a.id, name: a.name }))}
-        />
-      )}
-
-      {modelPickerOpen && (
-        <ModelPickerModal
-          models={connectedModels}
-          connectedProviders={connectedProviders}
-          currentModel={effectiveModel}
-          onSelect={handleModelChange}
-          onClear={effectiveModel ? handleModelClear : undefined}
-          onClose={() => setModelPickerOpen(false)}
         />
       )}
 
@@ -1702,59 +1686,6 @@ function EditableName({
       >
         <Pencil className="w-3.5 h-3.5" />
       </button>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Model label (inline display + edit pencil)
-// ---------------------------------------------------------------------------
-
-function ModelLabel({
-  models,
-  currentModel,
-  saving,
-  onEdit,
-  onClear,
-}: {
-  models: ModelChoice[];
-  currentModel?: string;
-  saving: boolean;
-  onEdit: () => void;
-  onClear?: () => void;
-}) {
-  const current = models.find(
-    (m) => currentModel === `${m.provider}/${m.id}` || currentModel === m.id,
-  );
-  const label = current?.name ?? currentModel;
-
-  if (!label && models.length === 0) return null;
-
-  return (
-    <div className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/50 pl-2.5 pr-1 py-1">
-      {saving ? (
-        <Loader2 className="w-3 h-3 animate-spin text-muted-foreground mr-0.5" />
-      ) : null}
-      <button
-        type="button"
-        onClick={onEdit}
-        disabled={saving}
-        className="text-xs font-mono text-muted-foreground hover:text-foreground transition-colors truncate max-w-[200px]"
-        title="Change model"
-      >
-        {label || "No model"}
-      </button>
-      {currentModel && onClear && (
-        <button
-          type="button"
-          onClick={(e) => { e.stopPropagation(); onClear(); }}
-          disabled={saving}
-          className="p-0.5 rounded text-muted-foreground/40 hover:text-destructive transition-colors disabled:opacity-50"
-          title="Clear model (use default)"
-        >
-          <X className="w-3 h-3" />
-        </button>
-      )}
     </div>
   );
 }
