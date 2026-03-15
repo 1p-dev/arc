@@ -695,7 +695,6 @@ export default function Dashboard() {
   const gw = useContext(GatewayContext);
   const { pins, loading: pinsLoading, pin, unpin } = usePinnedSessions();
   const { onboarded, markOnboarded } = useOnboarded();
-  const [voiceMode, setVoiceMode] = useState(false);
 
   const pinnedKeys = useMemo(() => new Set(pins.map((p) => p.sessionKey)), [pins]);
 
@@ -794,9 +793,6 @@ export default function Dashboard() {
           sessionKey={activeSession?.key}
           initialMessages={activeSession?.messages}
           onNewChat={handleResetChat}
-          onVoiceCall={() => setVoiceMode(true)}
-          voiceMode={voiceMode}
-          onVoiceEnd={() => setVoiceMode(false)}
           onVoiceSessionCreated={(key) => {
             if (!activeSession) continueSession(key);
           }}
@@ -862,14 +858,22 @@ export default function Dashboard() {
                   </div>
 
                   {selected && (
-                    <RecentChats
-                      agentId={selected.id}
-                      agentName={name}
-                      onOpenSession={openSession}
-                      pinnedKeys={pinnedKeys}
-                      onPin={(key, label) => void pin(key, label)}
-                      onUnpin={(key) => void unpin(key)}
-                    />
+                    <>
+                      <RecentChats
+                        agentId={selected.id}
+                        agentName={name}
+                        onOpenSession={openSession}
+                        pinnedKeys={pinnedKeys}
+                        onPin={(key, label) => void pin(key, label)}
+                        onUnpin={(key) => void unpin(key)}
+                      />
+                      <button
+                        onClick={() => navigate(`/search?scope=sessions&agent=${encodeURIComponent(selected.id)}`)}
+                        className="text-xs text-muted-foreground hover:text-foreground transition-colors mt-1"
+                      >
+                        All {name} chats &rarr;
+                      </button>
+                    </>
                   )}
                 </div>
               </div>

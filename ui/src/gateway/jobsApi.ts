@@ -568,6 +568,7 @@ export type SearchQueryParams = {
   filter?: string;
   limit?: number;
   offset?: number;
+  sort?: string[];
 };
 
 export type SearchHit = {

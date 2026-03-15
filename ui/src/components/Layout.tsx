@@ -1,4 +1,4 @@
-import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X } from "lucide-react";
+import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot } from "lucide-react";
 import { useMemo, useState, useEffect, useRef, useCallback, useContext } from "react";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAgentList, useSkillList, usePinnedSessions, renameSession } from "@/monitors/hooks";
@@ -13,10 +13,10 @@ import { PluginBanner } from "./setup/PluginBanner";
 import Sidebar from "./Sidebar";
 
 const pageInfo: Record<string, { title: string; subtitle?: string }> = {
-  "/": { title: "Search Everything" },
+  "/": { title: "Search Chats" },
   "/activity": { title: "Messages", subtitle: "Operator inbox and history" },
   "/usage": { title: "Usage" },
-  "/search": { title: "Search" },
+  "/search": { title: "Search" }, // overridden by dynamic scope title below
   "/workspaces": { title: "Workspaces", subtitle: "Manage workspaces and cloud storage" },
   "/jobs": { title: "Jobs", subtitle: "Search and manage jobs" },
 };
@@ -283,7 +283,7 @@ export default function Layout() {
     : undefined;
 
   const dynamicInfo: Record<string, { title: string; subtitle?: string }> = {
-    "/": { title: "Search Everything", subtitle: startSubtitle },
+    "/": { title: "Search Chats", subtitle: startSubtitle },
     "/agents": { title: "Agents", subtitle: `${agents.length} agent${agents.length !== 1 ? "s" : ""} configured` },
     "/skills": { title: "Skills", subtitle: `${skills.length} skill${skills.length !== 1 ? "s" : ""} configured` },
     "/usage": { title: "Usage", subtitle: usageSubtitle },
@@ -320,6 +320,17 @@ export default function Layout() {
     setRenamingChat(false);
   }, []);
 
+  const searchScopeTitles: Record<string, string> = {
+    agents: "Search Agents",
+    jobs: "Search Jobs",
+    tasks: "Search Tasks",
+    sessions: "Search Chats",
+    messages: "Search Messages",
+    files: "Search Files",
+  };
+  const searchScope = new URLSearchParams(location.search).get("scope") ?? "";
+  const searchTitle = searchScopeTitles[searchScope] ?? "Search";
+
   const info = location.pathname.startsWith("/agents/")
     ? { title: "Agent Detail" }
     : location.pathname.startsWith("/jobs/")
@@ -328,6 +339,8 @@ export default function Layout() {
     ? { title: "Workspace", subtitle: jobDetailSubtitle }
     : location.pathname.startsWith("/chat/")
     ? { title: "Chat" }
+    : location.pathname === "/search"
+    ? { title: searchTitle }
     : dynamicInfo[location.pathname] ?? pageInfo[location.pathname] ?? { title: "Page" };
 
   const showBackButton = isChatRoute && (activeSession !== null || chatActive);
@@ -344,8 +357,15 @@ export default function Layout() {
     path === "/jobs" || path === "/agents" || path === "/skills" || path === "/activity"
     || path === "/workspaces" || path.startsWith("/workspaces/");
 
+  const searchScopePlaceholders: Record<string, string> = {
+    agents: "Search agents...",
+    jobs: "Search jobs...",
+    sessions: "Search chats...",
+    messages: "Search messages...",
+    files: "Search files...",
+  };
   const searchPlaceholder = isOnSearch
-    ? "Search everything..."
+    ? (searchScopePlaceholders[searchScope] ?? "Search everything...")
     : path.startsWith("/jobs")
     ? "Search jobs and tasks..."
     : path.startsWith("/agents")
@@ -361,7 +381,7 @@ export default function Layout() {
     : path === "/usage"
     ? "Search usage..."
     : path === "/"
-    ? "Search everything..."
+    ? "Search chats..."
     : "Search...";
 
   // Shared header search context -- pages read this for live filtering
@@ -535,7 +555,7 @@ export default function Layout() {
                   type="text"
                   value={isSearchActive ? headerQuery : ""}
                   onChange={(e) => handleHeaderSearchChange(e.target.value)}
-                  onFocus={() => { if (!isSearchActive) navigate("/search"); }}
+                  onFocus={() => { if (!isSearchActive) navigate(isChatRoute ? "/search?scope=sessions" : "/search"); }}
                   placeholder={searchPlaceholder}
                   className={`relative z-[1] w-full h-10 rounded-xl pl-9 pr-9 text-sm text-foreground placeholder:text-muted-foreground outline-none ${isOnSearch ? "bg-transparent cursor-text" : isFilterablePage ? "bg-muted cursor-text" : "bg-muted cursor-pointer"}`}
                   readOnly={!isSearchActive}
@@ -570,6 +590,60 @@ export default function Layout() {
             </div>
           </div>
         </header>
+        {isOnSearch && (
+          <div className="shrink-0 border-b border-border bg-card z-20 flex justify-center px-6 py-2">
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  { key: "", label: "All" },
+                  { key: "agents", label: "Agents" },
+                  { key: "jobs", label: "Jobs" },
+                  { key: "sessions", label: "Chats" },
+                  { key: "messages", label: "Messages" },
+                  { key: "files", label: "Files" },
+                ] as const
+              ).map((s) => {
+                const isActive = searchScope === s.key;
+                return (
+                  <button
+                    key={s.key}
+                    onClick={() => {
+                      const next = new URLSearchParams(location.search);
+                      if (s.key) next.set("scope", s.key); else next.delete("scope");
+                      navigate(`/search?${next.toString()}`, { replace: true });
+                    }}
+                    className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${
+                      isActive
+                        ? "bg-foreground text-background"
+                        : "bg-muted text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                );
+              })}
+            </div>
+            {(searchScope === "sessions" || searchScope === "messages") && agents.length > 0 && (
+              <div className="ml-3 flex items-center gap-1.5 rounded-full bg-foreground px-1 py-0.5">
+                <Bot className="w-3 h-3 text-background ml-1.5" />
+                <select
+                  value={new URLSearchParams(location.search).get("agent") ?? ""}
+                  onChange={(e) => {
+                    const next = new URLSearchParams(location.search);
+                    if (e.target.value) next.set("agent", e.target.value); else next.delete("agent");
+                    navigate(`/search?${next.toString()}`, { replace: true });
+                  }}
+                  className="px-1 py-0.5 text-xs font-medium rounded-full bg-transparent text-background border-none outline-none cursor-pointer"
+                >
+                  <option value="">All agents</option>
+                  {agents.map((a) => (
+                    <option key={a.id} value={a.id}>{a.name || a.id}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+        )}
         {isChatRoute && (
           <div className="absolute bottom-0 left-0 right-0 pointer-events-none z-0" style={{ height: "200px" }}>
             <FlowingRope />

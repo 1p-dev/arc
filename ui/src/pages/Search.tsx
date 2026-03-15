@@ -2,10 +2,12 @@ import { useMemo, useCallback } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { Bot, Briefcase, MessageSquare, Zap, Clock, Users, FileText, Search, Loader2, Sparkles } from "lucide-react";
 import PageShell from "@/components/PageShell";
-import { useAgentList } from "@/monitors/hooks";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useAgentList, useRecentSessions } from "@/monitors/hooks";
 import { useJobList, useOperatorInbox, useSearch } from "@/gateway/jobsApi";
 import type { SearchHit } from "@/gateway/jobsApi";
 import { useSession, parseAgentIdFromKey } from "@/contexts/SessionContext";
+import { sessionTitle, formatAge } from "@/components/SessionRow";
 
 const AGENT_COLOURS = [
   { bg: "bg-sky-100 dark:bg-sky-900/40", text: "text-sky-700 dark:text-sky-300", border: "border-t-sky-400" },
@@ -130,13 +132,12 @@ function hitBody(hit: SearchHit): string {
 // Search page
 // ---------------------------------------------------------------------------
 
-type Scope = "all" | "jobs" | "agents" | "messages" | "sessions" | "tasks" | "files";
+type Scope = "all" | "jobs" | "agents" | "messages" | "sessions" | "files";
 
 const scopeMeta: Record<Scope, { label: string; color: string; meiliType?: string }> = {
   all: { label: "All", color: "bg-foreground text-background" },
   agents: { label: "Agents", color: "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400", meiliType: "agent" },
   jobs: { label: "Jobs", color: "bg-info/15 text-info", meiliType: "job" },
-  tasks: { label: "Tasks", color: "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400", meiliType: "task" },
   sessions: { label: "Chats", color: "bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-400", meiliType: "session" },
   messages: { label: "Messages", color: "bg-warning/15 text-warning", meiliType: "session_message" },
   files: { label: "Files", color: "bg-rose-100 text-rose-600 dark:bg-rose-900/30 dark:text-rose-400", meiliType: "workspace_file" },
@@ -149,6 +150,7 @@ export default function SearchPage() {
   const queryRaw = searchParams.get("q") ?? "";
   const q = queryRaw.trim();
   const scope = (searchParams.get("scope") || "all") as Scope;
+  const agentFilter = searchParams.get("agent") ?? "";
   const isSearching = q.length > 0;
 
   const handleScopeChange = (s: Scope) => {
@@ -159,11 +161,20 @@ export default function SearchPage() {
     }, { replace: true });
   };
 
+  const handleAgentFilterChange = (id: string) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (id) next.set("agent", id); else next.delete("agent");
+      return next;
+    }, { replace: true });
+  };
+
   /** Navigate to a search hit -- sessions use continueSession for proper chat loading. */
   const handleHitClick = useCallback((hit: SearchHit) => {
     if (hit.type === "session" || hit.type === "session_message") {
       const sessionKey = hit.session_key ?? hit.source_id;
-      void continueSession(sessionKey).then(() => navigate("/"));
+      void continueSession(sessionKey);
+      navigate(`/chat/${sessionKey.replaceAll(":", "/")}`);
     } else {
       navigate(hitRoute(hit));
     }
@@ -174,9 +185,10 @@ export default function SearchPage() {
   const { jobs } = useJobList({ limit: 50 });
   const { messages } = useOperatorInbox({ limit: 20, includeRead: true, onlyInputNeeded: false, toOperatorOnly: false, poll: false });
 
-  // Live Meili search -- pass type filter from scope
+  // Live Meili search -- pass type filter from scope, agent filter for chats
   const meiliType = scope !== "all" ? scopeMeta[scope]?.meiliType : undefined;
-  const { results: searchResults, loading: searchLoading } = useSearch({ query: q, type: meiliType, limit: 40 });
+  const meiliFilter = agentFilter && (scope === "sessions" || scope === "messages") ? `agent_id = "${agentFilter}"` : undefined;
+  const { results: searchResults, loading: searchLoading } = useSearch({ query: q, type: meiliType, filter: meiliFilter, limit: 40 });
 
   // Split search hits by type
   const agentHits = useMemo(() =>
@@ -192,11 +204,23 @@ export default function SearchPage() {
   const showAgents = scope === "all" || scope === "agents";
   const showJobs = scope === "all" || scope === "jobs";
   const showMessages = scope === "all" || scope === "messages";
+  const showSessions = scope === "all" || scope === "sessions";
+
+  // Recent sessions via gateway RPC (with titles)
+  const { sessions: allSessions, loading: sessionsLoading } = useRecentSessions(agents, agents[0]?.id ?? "", true);
 
   // Placeholder slices
   const recentAgents = useMemo(() => showAgents ? agents.slice(0, 4) : [], [agents, showAgents]);
   const recentJobs = useMemo(() => showJobs ? jobs.slice(0, 5) : [], [jobs, showJobs]);
-  const recentMessages = useMemo(() => showMessages ? messages.slice(0, 5) : [], [messages, showMessages]);
+  const messagesLimit = scope === "messages" ? 10 : 5;
+  const recentMessages = useMemo(() => showMessages ? messages.slice(0, messagesLimit) : [], [messages, showMessages, messagesLimit]);
+  const sessionsLimit = scope === "sessions" ? 10 : 5;
+  const filteredSessions = useMemo(() => {
+    if (!showSessions) return [];
+    const filtered = agentFilter ? allSessions.filter((s) => s.agentId === agentFilter) : allSessions;
+    return filtered.slice(0, sessionsLimit);
+  }, [allSessions, showSessions, sessionsLimit, agentFilter]);
+  const recentSessions = filteredSessions;
 
   // Stats
   const activeJobs = jobs.filter((j) => j.status === "active").length;
@@ -206,30 +230,10 @@ export default function SearchPage() {
   // Render: active search results
   // -------------------------------------------------------------------------
 
-  const scopePills = (
-    <div className="flex flex-wrap gap-1.5">
-      {(Object.keys(scopeMeta) as Scope[]).map((s) => {
-        const isActive = scope === s;
-        return (
-          <button
-            key={s}
-            onClick={() => handleScopeChange(s)}
-            className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${
-              isActive ? scopeMeta[s].color : "bg-muted text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {scopeMeta[s].label}
-          </button>
-        );
-      })}
-    </div>
-  );
-
   if (isSearching) {
     return (
       <PageShell>
         <div className="space-y-6">
-          {scopePills}
 
           {/* Loading indicator */}
           {searchLoading && (
@@ -396,8 +400,6 @@ export default function SearchPage() {
           </div>
         </div>
 
-        {scopePills}
-
         {/* Agents -- limited to 4 */}
         {recentAgents.length > 0 && (
           <section>
@@ -431,6 +433,7 @@ export default function SearchPage() {
         )}
 
         {/* Two columns: Recent Jobs + Recent Messages */}
+        {(recentJobs.length > 0 || recentMessages.length > 0) && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Recent Jobs */}
           {recentJobs.length > 0 && (
@@ -474,48 +477,193 @@ export default function SearchPage() {
 
           {/* Recent Messages */}
           {recentMessages.length > 0 && (
-            <section>
+            <section className={scope === "messages" ? "md:col-span-2" : ""}>
               <div className="flex items-center gap-2 mb-3">
                 <div className="w-5 h-5 rounded bg-warning/10 flex items-center justify-center">
                   <MessageSquare className="w-3 h-3 text-warning" />
                 </div>
                 <h2 className="text-sm font-semibold text-foreground">Recent Messages</h2>
               </div>
+              {scope === "messages" ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {[0, 1].map((col) => (
+                    <div key={col} className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
+                      {recentMessages.slice(col * 5, col * 5 + 5).map((msg) => {
+                        const agentName = msg.fromAgentId.split(":").at(-1) ?? "?";
+                        const avatarColor = MSG_COLOURS[hashStr(msg.fromAgentId) % MSG_COLOURS.length];
+                        const isUnread = !msg.readBy.includes("operator");
+                        return (
+                          <button
+                            key={msg.id}
+                            onClick={() => navigate(`/jobs/${msg.jobId}`)}
+                            className={`w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-accent transition-colors ${isUnread ? "bg-accent/40" : ""}`}
+                          >
+                            <div className={`w-7 h-7 rounded-full ${avatarColor} flex items-center justify-center text-[11px] font-bold shrink-0`}>
+                              {agentName[0]?.toUpperCase()}
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="text-sm text-card-foreground truncate">{msg.subject ?? msg.body.slice(0, 80)}</span>
+                                {isUnread && <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />}
+                              </div>
+                              <div className="text-xs text-muted-foreground">
+                                {agentName} &middot; {timeAgo(msg.sentAt)}
+                              </div>
+                            </div>
+                            {msg.inputNeeded && isUnread && (
+                              <span className="text-[11px] px-2 py-0.5 rounded-full font-medium bg-warning/15 text-warning shrink-0">
+                                needs input
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
+                  {recentMessages.map((msg) => {
+                    const agentName = msg.fromAgentId.split(":").at(-1) ?? "?";
+                    const avatarColor = MSG_COLOURS[hashStr(msg.fromAgentId) % MSG_COLOURS.length];
+                    const isUnread = !msg.readBy.includes("operator");
+                    return (
+                      <button
+                        key={msg.id}
+                        onClick={() => navigate(`/jobs/${msg.jobId}`)}
+                        className={`w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-accent transition-colors ${isUnread ? "bg-accent/40" : ""}`}
+                      >
+                        <div className={`w-7 h-7 rounded-full ${avatarColor} flex items-center justify-center text-[11px] font-bold shrink-0`}>
+                          {agentName[0]?.toUpperCase()}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm text-card-foreground truncate">{msg.subject ?? msg.body.slice(0, 80)}</span>
+                            {isUnread && <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />}
+                          </div>
+                          <div className="text-xs text-muted-foreground">
+                            {agentName} &middot; {timeAgo(msg.sentAt)}
+                          </div>
+                        </div>
+                        {msg.inputNeeded && isUnread && (
+                          <span className="text-[11px] px-2 py-0.5 rounded-full font-medium bg-warning/15 text-warning shrink-0">
+                            needs input
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+        </div>
+        )}
+
+        {/* Recent Chats */}
+        {(recentSessions.length > 0 || (sessionsLoading && showSessions)) && (
+          <section>
+            <div className="flex items-center gap-2 mb-3">
+              <div className="w-5 h-5 rounded bg-sky-100 dark:bg-sky-900/30 flex items-center justify-center">
+                <MessageSquare className="w-3 h-3 text-sky-500" />
+              </div>
+              <h2 className="text-sm font-semibold text-foreground">Recent Chats</h2>
+            </div>
+            {sessionsLoading ? (
+              scope === "sessions" ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {[0, 1].map((col) => (
+                    <div key={col} className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
+                      {Array.from({ length: 5 }).map((_, i) => (
+                        <div key={i} className="flex items-center gap-3 px-4 py-3">
+                          <Skeleton className="w-7 h-7 rounded-lg shrink-0" />
+                          <div className="flex-1 min-w-0 space-y-1.5">
+                            <Skeleton className="h-3.5 w-3/4" />
+                            <Skeleton className="h-3 w-1/3" />
+                          </div>
+                          <Skeleton className="h-3 w-10 shrink-0" />
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
+                  {Array.from({ length: 5 }).map((_, i) => (
+                    <div key={i} className="flex items-center gap-3 px-4 py-3">
+                      <Skeleton className="w-7 h-7 rounded-lg shrink-0" />
+                      <div className="flex-1 min-w-0 space-y-1.5">
+                        <Skeleton className="h-3.5 w-3/4" />
+                        <Skeleton className="h-3 w-1/3" />
+                      </div>
+                      <Skeleton className="h-3 w-10 shrink-0" />
+                    </div>
+                  ))}
+                </div>
+              )
+            ) : scope === "sessions" ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {[0, 1].map((col) => (
+                  <div key={col} className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
+                    {recentSessions.slice(col * 5, col * 5 + 5).map((s) => {
+                      const title = sessionTitle(s) || s.key;
+                      const age = s.updatedAt ? formatAge(Date.now() - s.updatedAt) : "";
+                      const sessionKey = s.key;
+                      return (
+                        <button
+                          key={sessionKey}
+                          onClick={() => { void continueSession(sessionKey); navigate(`/chat/${sessionKey.replaceAll(":", "/")}`); }}
+                          className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-accent transition-colors"
+                        >
+                          <div className="w-7 h-7 rounded-lg bg-sky-100 dark:bg-sky-900/30 flex items-center justify-center shrink-0">
+                            <MessageSquare className="w-3.5 h-3.5 text-sky-500" />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="text-sm font-medium text-card-foreground truncate">{title}</div>
+                            {s.agentId && (
+                              <div className="text-xs text-muted-foreground">{s.agentId.split(":").at(-1)}</div>
+                            )}
+                          </div>
+                          {age && (
+                            <span className="text-[11px] text-muted-foreground shrink-0">{age}</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            ) : (
               <div className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
-                {recentMessages.map((msg) => {
-                  const agentName = msg.fromAgentId.split(":").at(-1) ?? "?";
-                  const avatarColor = MSG_COLOURS[hashStr(msg.fromAgentId) % MSG_COLOURS.length];
-                  const isUnread = !msg.readBy.includes("operator");
+                {recentSessions.map((s) => {
+                  const title = sessionTitle(s) || s.key;
+                  const age = s.updatedAt ? formatAge(Date.now() - s.updatedAt) : "";
+                  const sessionKey = s.key;
                   return (
                     <button
-                      key={msg.id}
-                      onClick={() => navigate(`/jobs/${msg.jobId}`)}
-                      className={`w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-accent transition-colors ${isUnread ? "bg-accent/40" : ""}`}
+                      key={sessionKey}
+                      onClick={() => { void continueSession(sessionKey); navigate(`/chat/${sessionKey.replaceAll(":", "/")}`); }}
+                      className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-accent transition-colors"
                     >
-                      <div className={`w-7 h-7 rounded-full ${avatarColor} flex items-center justify-center text-[11px] font-bold shrink-0`}>
-                        {agentName[0]?.toUpperCase()}
+                      <div className="w-7 h-7 rounded-lg bg-sky-100 dark:bg-sky-900/30 flex items-center justify-center shrink-0">
+                        <MessageSquare className="w-3.5 h-3.5 text-sky-500" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm text-card-foreground truncate">{msg.subject ?? msg.body.slice(0, 80)}</span>
-                          {isUnread && <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />}
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                          {agentName} &middot; {timeAgo(msg.sentAt)}
-                        </div>
+                        <div className="text-sm font-medium text-card-foreground truncate">{title}</div>
+                        {s.agentId && (
+                          <div className="text-xs text-muted-foreground">{s.agentId.split(":").at(-1)}</div>
+                        )}
                       </div>
-                      {msg.inputNeeded && isUnread && (
-                        <span className="text-[11px] px-2 py-0.5 rounded-full font-medium bg-warning/15 text-warning shrink-0">
-                          needs input
-                        </span>
+                      {age && (
+                        <span className="text-[11px] text-muted-foreground shrink-0">{age}</span>
                       )}
                     </button>
                   );
                 })}
               </div>
-            </section>
-          )}
-        </div>
+            )}
+          </section>
+        )}
       </div>
     </PageShell>
   );
