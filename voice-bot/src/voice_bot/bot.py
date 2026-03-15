@@ -12,6 +12,7 @@ from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
     ErrorFrame,
     InterruptionFrame,
+    LLMContextFrame,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
     LLMMessagesFrame,
@@ -336,8 +337,11 @@ class _InterruptedTextTracker:
         self._fragments.clear()
 
     def on_response_end(self) -> None:
-        """Response completed normally -- no interruption."""
-        self._fragments.clear()
+        """Response completed normally -- keep fragments until next response
+        starts or an interruption consumes them.  The InterruptionFrame often
+        arrives *after* LLMFullResponseEndFrame, so clearing here would lose
+        the accumulated text."""
+        pass
 
     def on_interruption(self) -> None:
         """User interrupted -- save what was said so far."""
@@ -410,52 +414,66 @@ class MessageBufferProcessor(FrameProcessor):
         self._gate = gate
         self._interrupted_tracker = interrupted_tracker
 
+    def _enrich_messages(self, messages: list) -> list | None:
+        """Enrich the user message with interrupted-text and buffered context.
+
+        Returns the modified messages list, or None if no user message found.
+        """
+        has_user = False
+        interrupted = self._interrupted_tracker.consume()
+
+        for i, msg in enumerate(messages):
+            if msg.get("role") == "user":
+                has_user = True
+                content = msg["content"]
+
+                if interrupted:
+                    content = (
+                        f'[You were interrupted while saying: "{interrupted}"]\n\n'
+                        + content
+                    )
+                    logger.info("injected interrupted-text context (%d chars)", len(interrupted))
+
+                enriched = self._buffer.on_new_message(content)
+                if enriched:
+                    content = enriched
+                    logger.info(
+                        "enriched user prompt with %d buffered messages",
+                        len(self._buffer._pending),
+                    )
+
+                if content != msg["content"]:
+                    messages[i] = {**msg, "content": content}
+                break
+
+        if not has_user:
+            return None
+        return messages
+
     async def process_frame(self, frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
 
         if isinstance(frame, InterruptionFrame):
             self._gate.mark_interruption()
 
+        elif isinstance(frame, LLMContextFrame):
+            # Universal context aggregator pushes LLMContextFrame (not LLMMessagesFrame).
+            # Mutate the context's messages in place.
+            messages = list(frame.context.get_messages())
+            result = self._enrich_messages(messages)
+            if result is None:
+                logger.warning("dropping LLMContextFrame with no user message")
+                return
+            frame.context.set_messages(result)
+
         elif isinstance(frame, LLMMessagesFrame):
+            # Legacy path (kept for compatibility).
             messages = list(frame.messages)
-            has_user = False
-
-            # Consume interrupted-text context so we can prepend it to the
-            # user message.  Must go INTO the user message (not a separate
-            # system message) because OpenClaw manages history server-side
-            # and only extracts user-role content from the request.
-            interrupted = self._interrupted_tracker.consume()
-
-            for i, msg in enumerate(messages):
-                if msg.get("role") == "user":
-                    has_user = True
-                    content = msg["content"]
-
-                    # Prepend interrupted-text context so the LLM knows
-                    # where it was cut off and can continue.
-                    if interrupted:
-                        content = (
-                            f'[You were interrupted while saying: "{interrupted}"]\n\n'
-                            + content
-                        )
-                        logger.info("injected interrupted-text context (%d chars)", len(interrupted))
-
-                    enriched = self._buffer.on_new_message(content)
-                    if enriched:
-                        content = enriched
-                        logger.info(
-                            "enriched user prompt with %d buffered messages",
-                            len(self._buffer._pending),
-                        )
-
-                    if content != msg["content"]:
-                        messages[i] = {**msg, "content": content}
-                    break
-            if not has_user:
+            result = self._enrich_messages(messages)
+            if result is None:
                 logger.warning("dropping LLMMessagesFrame with no user message")
                 return
-
-            frame = LLMMessagesFrame(messages=messages)
+            frame = LLMMessagesFrame(messages=result)
 
         await self.push_frame(frame, direction)
 
