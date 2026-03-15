@@ -409,7 +409,8 @@ class MessageBufferProcessor(FrameProcessor):
 
                 if interrupted:
                     content = (
-                        f'[You were interrupted while saying: "{interrupted}"]\n\n'
+                        f'[Interrupt: You were interrupted while saying: "{interrupted}". '
+                        f"If the user asks you to continue, pick up from where you left off. Do not mention this note.]\n\n"
                         + content
                     )
                     logger.info("injected interrupted-text context (%d chars)", len(interrupted))
@@ -786,15 +787,18 @@ async def run_voice_session(
     # bot-tts-text words in real time and sends the last N words when the
     # user interrupts.  We store them so MessageBufferProcessor can prepend
     # them to the next user message.
-    if task.rtvi:
-        @task.rtvi.event_handler("on_client_message")
-        async def _on_client_message(_processor, message):
-            if message.type == "interrupted-text":
-                text = ""
-                if isinstance(message.data, dict):
-                    text = message.data.get("text", "")
-                if text:
-                    interrupted_tracker.set(text)
+    @transport.event_handler("on_data_received")
+    async def _on_data_received(_transport, data: bytes, _participant_id: str):
+        try:
+            msg = __import__("json").loads(data)
+            if msg.get("type") == "client-message":
+                inner = msg.get("data", {})
+                if inner.get("t") == "interrupted-text":
+                    text = (inner.get("d") or {}).get("text", "")
+                    if text:
+                        interrupted_tracker.set(text)
+        except Exception:
+            pass
 
     # Event handlers registered after task creation so greeting can be queued.
     @transport.event_handler("on_first_participant_joined")

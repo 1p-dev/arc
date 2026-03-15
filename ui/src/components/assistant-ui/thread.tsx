@@ -1780,6 +1780,17 @@ function extractAudioParts(content: ReadonlyArray<{ type?: string; url?: string 
     .map((p) => p.url);
 }
 
+// ── Interrupt prefix parsing ─────────────────────────────────────────
+// Matches: [Interrupt: Note silently that you were interrupted while saying: "...". If the user asks you to continue, pick up from where you left off.]
+const INTERRUPT_RE =
+  /^\[Interrupt:\s*Note silently that you were interrupted while saying:\s*"([^"]+)"\..*?\]\s*/;
+
+function parseInterruptPrefix(text: string): { interruptedAt: string | null; cleanText: string } {
+  const m = text.match(INTERRUPT_RE);
+  if (!m) return { interruptedAt: null, cleanText: text };
+  return { interruptedAt: m[1], cleanText: text.slice(m[0].length) };
+}
+
 const UserMessage = () => {
   const message = useMessage();
   const isSystem = isSystemOriginatedMessage(message.content);
@@ -1787,10 +1798,11 @@ const UserMessage = () => {
   const audioUrls = extractAudioParts(contentParts);
   const fileParts = extractFileParts(contentParts);
   const imageParts = extractImageParts(contentParts);
-  const textContent =
+  const rawTextContent =
     typeof message.content === "string"
       ? message.content
       : extractMessageText(contentParts);
+  const { interruptedAt, cleanText: textContent } = parseInterruptPrefix(rawTextContent);
   const hasText = textContent.trim().length > 0;
 
   // System-originated messages (subagent context, internal events) render
@@ -1898,8 +1910,17 @@ const UserMessage = () => {
 
   return (
     <MessagePrimitive.Root className="flex flex-col items-end">
+      {interruptedAt && (
+        <span className="text-[11px] text-muted-foreground/70 italic mr-2 mb-0.5 max-w-[80%] truncate">
+          Interrupted at &ldquo;{interruptedAt}&rdquo;
+        </span>
+      )}
       <div className="bg-muted text-foreground rounded-xl px-4 py-1 text-base max-w-[80%]">
-        <MessagePrimitive.Content components={smartTextComponents} />
+        {interruptedAt ? (
+          <SmartText text={textContent} />
+        ) : (
+          <MessagePrimitive.Content components={smartTextComponents} />
+        )}
         {audioUrls.map((url, i) => (
           <AudioMessagePart key={i} url={url} />
         ))}
