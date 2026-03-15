@@ -2,6 +2,7 @@ import type { APIRequest } from "@pipecat-ai/client-js";
 
 export interface VoiceStartRequest {
   agentId: string;
+  sessionKey?: string;
   voiceModelProvider?: string;
   voiceModel?: string;
   sttProvider: string;

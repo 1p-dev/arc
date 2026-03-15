@@ -114,6 +114,12 @@
   }
 }
 
+/* Voice orb slide-up entrance */
+@keyframes voice-orb-in {
+  from { transform: translateY(120%); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
 /* Rotating border pulse for active task cards */
 @keyframes border-rotate {
   from { --border-angle: 0deg; }

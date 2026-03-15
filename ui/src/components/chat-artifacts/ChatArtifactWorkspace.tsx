@@ -495,6 +495,7 @@ function ChatArtifactWorkspaceView({
                     onVoiceCall={onVoiceCall}
                     voiceMode={voiceMode}
                     onVoiceEnd={onVoiceEnd}
+                    voiceSessionKey={sessionKey}
                     artifactStreaming={artifactStreaming}
                   />
                 </TabsContent>
@@ -518,6 +519,7 @@ function ChatArtifactWorkspaceView({
                       onVoiceCall={onVoiceCall}
                       voiceMode={voiceMode}
                       onVoiceEnd={onVoiceEnd}
+                      voiceSessionKey={sessionKey}
                       artifactStreaming={artifactStreaming}
                     />
                   </div>

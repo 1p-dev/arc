@@ -1070,6 +1070,8 @@ interface ThreadProps {
   voiceMode?: boolean;
   /** Called when the voice call ends (orb returns to idle). */
   onVoiceEnd?: () => void;
+  /** Active chat session key -- passed to VoiceOrb so voice uses the same session. */
+  voiceSessionKey?: string;
 }
 
 const Thread = ({
@@ -1085,6 +1087,7 @@ const Thread = ({
   onVoiceCall,
   voiceMode,
   onVoiceEnd,
+  voiceSessionKey,
 }: ThreadProps) => {
   // Memoise callbacks object so the context value is stable across renders.
   // The individual callbacks may change, but the context ref only updates
@@ -1123,11 +1126,22 @@ const Thread = ({
             AssistantMessage,
           }}
         />
-        {!compact && <div className="h-[60px] shrink-0" />}
+        {!compact && <div className="shrink-0" style={{ height: voiceMode ? 90 : 60, transition: "height 400ms ease-in-out" }} />}
         </div>
       </ThreadPrimitive.Viewport>
 
       <Composer extra={composerExtra} placeholder={placeholder} compact={compact} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} />
+
+      {/* Voice orb -- absolute overlay, animates up from below */}
+      {voiceMode && (
+        <div
+          className="absolute bottom-3 left-0 right-0 flex items-center justify-center z-10 pointer-events-none animate-[voice-orb-in_400ms_ease-out_both]"
+        >
+          <div className="pointer-events-auto">
+            <VoiceOrb size={200} autoStart onDisconnected={onVoiceEnd} statusRight sessionKey={voiceSessionKey} />
+          </div>
+        </div>
+      )}
     </ComposerPrimitive.AttachmentDropzone>
     </ThreadPrimitive.Root>
     </MessageCallbacksContext.Provider>
@@ -1327,25 +1341,14 @@ const Composer = ({ extra, placeholder, compact, onVoiceCall, voiceMode, onVoice
     );
   }
 
-  // Keep VoiceOrb mounted briefly after voiceMode turns off so slide-out plays
-  const [orbMounted, setOrbMounted] = useState(false);
-  useEffect(() => {
-    if (voiceMode) {
-      setOrbMounted(true);
-    } else if (orbMounted) {
-      const t = setTimeout(() => setOrbMounted(false), 400);
-      return () => clearTimeout(t);
-    }
-  }, [voiceMode]); // eslint-disable-line react-hooks/exhaustive-deps
-
   return (
     <div className={`p-3 pt-0 ${compact ? "w-full" : "w-full max-w-[795px] mx-auto"}`}>
-      {/* Composer -- slides down out of view when voiceMode is on */}
+      {/* Composer -- fades out but holds space when voiceMode is on */}
       <div
-        className="overflow-hidden transition-all duration-300 ease-in-out"
         style={{
-          maxHeight: voiceMode ? 0 : 500,
+          transition: "opacity 250ms ease-in-out",
           opacity: voiceMode ? 0 : 1,
+          pointerEvents: voiceMode ? "none" : "auto",
         }}
       >
       <ComposerPrimitive.Root ref={composerRef} className="flex border border-border rounded-2xl bg-card">
@@ -1420,24 +1423,6 @@ const Composer = ({ extra, placeholder, compact, onVoiceCall, voiceMode, onVoice
       </ComposerPrimitive.Root>
       </div>
 
-      {/* Voice orb -- slides up when voiceMode is on */}
-      {orbMounted && (
-        <div
-          className="overflow-hidden transition-all duration-300 ease-in-out flex items-center justify-center"
-          style={{
-            maxHeight: voiceMode ? 240 : 0,
-            opacity: voiceMode ? 1 : 0,
-            paddingTop: voiceMode ? 12 : 0,
-            paddingBottom: voiceMode ? 12 : 0,
-          }}
-        >
-          <VoiceOrb
-            size={200}
-            autoStart
-            onDisconnected={onVoiceEnd}
-          />
-        </div>
-      )}
     </div>
   );
 };

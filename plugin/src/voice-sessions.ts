@@ -139,9 +139,6 @@ export function buildVoiceSessionKey(agentId: string, callId?: string): string {
 
 export function startVoiceSession(input: VoiceSessionStartInput): VoiceSessionRecord {
   const requestedSessionKey = cleanString(input.sessionKey);
-  if (requestedSessionKey && !isVoiceSessionKey(requestedSessionKey)) {
-    throw new Error("Voice session keys must include ':voice:' so VOICE.md can be activated.");
-  }
 
   const agentId = cleanString(input.agentId) ?? "main";
   const callId =

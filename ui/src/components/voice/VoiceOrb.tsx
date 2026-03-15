@@ -369,9 +369,13 @@ export interface VoiceOrbProps {
   autoStart?: boolean;
   /** Called when the call ends and the orb returns to idle. */
   onDisconnected?: () => void;
+  /** Place the status text to the right of the orb instead of below. */
+  statusRight?: boolean;
+  /** Chat session key -- when provided, voice uses the same OpenClaw session as the chat. */
+  sessionKey?: string;
 }
 
-export default function VoiceOrb({ size = 200, className, autoStart, onDisconnected }: VoiceOrbProps) {
+export default function VoiceOrb({ size = 200, className, autoStart, onDisconnected, statusRight, sessionKey }: VoiceOrbProps) {
   const waveformRef = useRef<HTMLCanvasElement>(null);
 
   const [phase, setPhase] = useState<OrbPhase>("idle");
@@ -567,7 +571,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     }
 
     const client = ensureClient();
-    const requestData = normaliseForm(form);
+    const requestData = { ...normaliseForm(form), sessionKey };
 
     if (!requestData.agentId || !requestData.sttProvider || !requestData.ttsProvider) {
       setError("Voice settings incomplete");
@@ -615,12 +619,18 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       setActiveClient(null);
       setPhase("idle");
     }
-  }, [ensureClient, form, gateway, onDisconnected, ready, refreshCredentials, voiceSendRef]);
+  }, [ensureClient, form, gateway, onDisconnected, ready, refreshCredentials, sessionKey, voiceSendRef]);
 
   const handleClick = useCallback(() => {
+    if (statusRight) {
+      // Chat-embedded mode: click always dismisses
+      if (phase === "connected" || phase === "connecting") void stopCall();
+      onDisconnected?.();
+      return;
+    }
     if (phase === "idle") void startCall();
     else if (phase === "connected" || phase === "connecting") void stopCall();
-  }, [phase, startCall, stopCall]);
+  }, [phase, startCall, stopCall, statusRight, onDisconnected]);
 
   const toggleMute = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
@@ -664,17 +674,17 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const statusText = useMemo(() => {
     if (error) return error;
     switch (phase) {
-      case "idle": return "Tap to speak";
+      case "idle": return statusRight ? "" : "Tap to speak";
       case "connecting": return "Connecting";
       case "connected": return "";
       case "disconnecting": return "Ending";
     }
-  }, [phase, error]);
+  }, [phase, error, statusRight]);
 
   return (
     <div
-      className={`flex flex-col items-center ${className ?? ""}`}
-      style={{ userSelect: "none", gap: size * 0.12 }}
+      className={`flex flex-col items-center ${statusRight ? "relative" : ""} ${className ?? ""}`}
+      style={{ userSelect: "none", gap: statusRight ? 0 : size * 0.12 }}
     >
       {/* Audio provider -- zero-layout, never affects orb */}
       {activeClient && (
@@ -772,10 +782,10 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
           />
         </div>
 
-        {/* Mic icon -- centred when idle, slides to bottom as mute squircle when connected */}
+        {/* Mic icon -- centred when idle/connecting, slides to bottom as mute squircle when connected */}
         {(() => {
           const isActive = phase === "connected";
-          const isVisible = phase === "idle" || phase === "connected";
+          const isVisible = phase === "idle" || phase === "connecting" || phase === "connected";
           const iconSize = isActive ? size * 0.18 : size * 0.38;
           const btnSize = size * 0.24;
           const squircleRadius = btnSize * 0.32; // Apple-style superellipse feel
@@ -938,18 +948,26 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         )}
       </div>
 
-      {/* Status label -- always rendered with fixed height to prevent layout shift */}
+      {/* Status label */}
       <p
-        className={`text-center ${error ? "text-red-400/70" : "text-white/25"}`}
+        className={`${error ? "text-red-400/70" : "text-white/25"} whitespace-nowrap`}
         style={{
           fontSize: Math.max(10, Math.round(size * 0.055)),
           fontWeight: 500,
           letterSpacing: "0.1em",
           textTransform: "uppercase",
-          maxWidth: size * 1.5,
-          height: Math.round(size * 0.055) + 8,
           opacity: statusText ? 1 : 0,
           transition: "opacity 0.3s ease",
+          ...(statusRight ? {
+            position: "absolute" as const,
+            left: `calc(100% + ${size * 0.15}px)`,
+            top: "50%",
+            transform: "translateY(-50%)",
+          } : {
+            textAlign: "center" as const,
+            maxWidth: size * 1.5,
+            height: Math.round(size * 0.055) + 8,
+          }),
         }}
       >
         {statusText || "\u00A0"}
