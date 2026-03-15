@@ -149,21 +149,38 @@ def _decode_hold_sound() -> bytes | None:
 
 def _build_voice_system_message(session: SessionDescriptor) -> str:
     """Build a system message describing the live voice connection."""
-    parts = [f"[Voice call active | Agent: {session.agent_id}]"]
-
     stt = f"{session.stt_provider}/{session.stt_model}"
     if session.stt_language:
         stt += f" ({session.stt_language})"
-    parts.append(f"[STT: {stt}]")
 
     tts = f"{session.tts_provider}/{session.tts_model}"
     if session.tts_voice_id:
         tts += f" voice {session.tts_voice_id}"
-    parts.append(f"[TTS: {tts}]")
 
-    parts.append("[Transport: pipecat → livekit → browser]")
-
-    return "\n".join(parts)
+    return (
+        f"[Voice call active | Agent: {session.agent_id}]\n"
+        f"[STT: {stt} | TTS: {tts}]\n"
+        f"[Transport: pipecat → livekit → browser]\n"
+        "\n"
+        "You are on a live voice call. Your responses are converted to speech "
+        "via text-to-speech and played to the user in real time.\n"
+        "\n"
+        "Voice mode guidelines:\n"
+        "- Keep responses concise and conversational. Long blocks of text "
+        "sound unnatural when spoken aloud.\n"
+        "- Do not use markdown, bullet points, code blocks, or other visual "
+        "formatting -- the user hears your words, they do not read them.\n"
+        "- Avoid lists. If you need to cover multiple points, weave them "
+        "into natural speech.\n"
+        "- The user can interrupt you at any time by speaking. If they do, "
+        "you will receive context about what you were saying when cut off.\n"
+        "- Speak naturally. Use short sentences. Pause between ideas.\n"
+        "- If the user asks you to continue or go on, resume from where you "
+        "were interrupted -- do not restart from the beginning.\n"
+        "- If the user asks about voice settings, changing voices, or setup, "
+        "read VOICE-SETUP.md for instructions. Use the voice_setup tool, "
+        "do not guess about UI controls."
+    )
 
 
 def _build_context_aggregator(session: SessionDescriptor):
@@ -297,6 +314,45 @@ class _FirstTokenGate:
         return was
 
 
+class _InterruptedTextTracker:
+    """Tracks what the bot was saying when the user interrupted.
+
+    Accumulates LLM TextFrame output during each response.  On interruption,
+    saves the partial text so it can be injected into the next prompt,
+    giving the LLM context about where it was cut off.
+    """
+
+    def __init__(self):
+        self._fragments: list[str] = []
+        self._interrupted_text: str | None = None
+
+    def on_text(self, text: str) -> None:
+        """Accumulate a text fragment from the LLM response."""
+        self._fragments.append(text)
+
+    def on_response_start(self) -> None:
+        """New LLM response starting -- clear accumulated fragments."""
+        self._fragments.clear()
+
+    def on_response_end(self) -> None:
+        """Response completed normally -- no interruption."""
+        self._fragments.clear()
+
+    def on_interruption(self) -> None:
+        """User interrupted -- save what was said so far."""
+        spoken = "".join(self._fragments).strip()
+        if spoken:
+            self._interrupted_text = spoken
+            logger.info("interrupted after: %s", spoken[:120])
+        self._fragments.clear()
+
+    def consume(self) -> str | None:
+        """Return and clear the interrupted text, if any."""
+        text = self._interrupted_text
+        self._interrupted_text = None
+        return text
+
+
 class _UserMessageBuffer:
     """Shared buffer for user messages from turns where the LLM was down.
 
@@ -346,10 +402,12 @@ class MessageBufferProcessor(FrameProcessor):
     was from a cancellation, not a genuine empty response.
     """
 
-    def __init__(self, buffer: _UserMessageBuffer, gate: _FirstTokenGate, **kwargs):
+    def __init__(self, buffer: _UserMessageBuffer, gate: _FirstTokenGate,
+                 interrupted_tracker: _InterruptedTextTracker, **kwargs):
         super().__init__(**kwargs)
         self._buffer = buffer
         self._gate = gate
+        self._interrupted_tracker = interrupted_tracker
 
     async def process_frame(self, frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
@@ -360,13 +418,30 @@ class MessageBufferProcessor(FrameProcessor):
         elif isinstance(frame, LLMMessagesFrame):
             messages = list(frame.messages)
             has_user = False
+
+            # Inject interrupted-text context so the LLM knows where it
+            # was cut off and can continue if the user asks.
+            interrupted = self._interrupted_tracker.consume()
+            if interrupted:
+                messages.insert(
+                    len(messages) - 1,
+                    {
+                        "role": "system",
+                        "content": (
+                            f'[You were interrupted while saying: "{interrupted}"]\n'
+                            "[The user interrupted you. If they ask you to continue, "
+                            "pick up from where you left off.]"
+                        ),
+                    },
+                )
+                logger.info("injected interrupted-text context (%d chars)", len(interrupted))
+
             for i, msg in enumerate(messages):
                 if msg.get("role") == "user":
                     has_user = True
                     enriched = self._buffer.on_new_message(msg["content"])
                     if enriched:
                         messages[i] = {**msg, "content": enriched}
-                        frame = LLMMessagesFrame(messages=messages)
                         logger.info(
                             "enriched user prompt with %d buffered messages",
                             len(self._buffer._pending),
@@ -375,6 +450,8 @@ class MessageBufferProcessor(FrameProcessor):
             if not has_user:
                 logger.warning("dropping LLMMessagesFrame with no user message")
                 return
+
+            frame = LLMMessagesFrame(messages=messages)
 
         await self.push_frame(frame, direction)
 
@@ -393,12 +470,14 @@ class FirstTokenTrackerProcessor(FrameProcessor):
 
     def __init__(self, gate: _FirstTokenGate, context: LLMContext,
                  message_buffer: _UserMessageBuffer,
+                 interrupted_tracker: _InterruptedTextTracker,
                  hold_pcm: bytes | None = None, **kwargs):
         super().__init__(**kwargs)
         self._gate = gate
         self._context = context
         self._initial_messages = list(context.get_messages())
         self._message_buffer = message_buffer
+        self._interrupted_tracker = interrupted_tracker
         self._consecutive_empty: int = 0
         self._retry_messages: list | None = None
         # Hold sound: raw PCM at HOLD_SOUND_SAMPLE_RATE, mono 16-bit.
@@ -440,6 +519,7 @@ class FirstTokenTrackerProcessor(FrameProcessor):
 
         if isinstance(frame, LLMFullResponseStartFrame):
             self._gate.open()
+            self._interrupted_tracker.on_response_start()
             # Snapshot messages for potential retry.
             self._retry_messages = list(self._context.get_messages())
             # Eagerly reset the shared context now that the LLM has captured
@@ -451,13 +531,15 @@ class FirstTokenTrackerProcessor(FrameProcessor):
                 self._stop_hold_sound()
                 self._hold_task = asyncio.create_task(self._play_hold_loop())
 
-        elif isinstance(frame, TextFrame) and self._gate.active:
-            elapsed = (time.monotonic() - self._gate._gate_start) * 1000
-            logger.info("first LLM token after %.0fms", elapsed)
-            self._stop_hold_sound()
-            self._gate.close()
-            self._consecutive_empty = 0
-            self._message_buffer.on_success()
+        elif isinstance(frame, TextFrame):
+            self._interrupted_tracker.on_text(frame.text)
+            if self._gate.active:
+                elapsed = (time.monotonic() - self._gate._gate_start) * 1000
+                logger.info("first LLM token after %.0fms", elapsed)
+                self._stop_hold_sound()
+                self._gate.close()
+                self._consecutive_empty = 0
+                self._message_buffer.on_success()
 
         elif isinstance(frame, LLMFullResponseEndFrame) and self._gate.active:
             self._stop_hold_sound()
@@ -509,6 +591,7 @@ class FirstTokenTrackerProcessor(FrameProcessor):
         elif isinstance(frame, InterruptionFrame):
             if self._gate.active:
                 logger.info("LLM interrupted by user, gate closed")
+            self._interrupted_tracker.on_interruption()
             self._stop_hold_sound()
             self._gate.close()
             self._consecutive_empty = 0
@@ -518,6 +601,7 @@ class FirstTokenTrackerProcessor(FrameProcessor):
         elif isinstance(frame, (LLMFullResponseEndFrame, ErrorFrame)):
             self._stop_hold_sound()
             self._gate.close()
+            self._interrupted_tracker.on_response_end()
             self._consecutive_empty = 0
             self._retry_messages = None
 
@@ -645,10 +729,14 @@ async def run_voice_session(
     # the shared LLMContext so stale turns don't accumulate.
     first_token_gate = _FirstTokenGate()
     user_message_buffer = _UserMessageBuffer()
-    message_buffer_processor = MessageBufferProcessor(user_message_buffer, first_token_gate)
+    interrupted_tracker = _InterruptedTextTracker()
+    message_buffer_processor = MessageBufferProcessor(
+        user_message_buffer, first_token_gate, interrupted_tracker,
+    )
     hold_pcm = _decode_hold_sound()
     first_token_tracker = FirstTokenTrackerProcessor(
         first_token_gate, context_aggregator.user().context, user_message_buffer,
+        interrupted_tracker,
         hold_pcm=hold_pcm,
     )
 

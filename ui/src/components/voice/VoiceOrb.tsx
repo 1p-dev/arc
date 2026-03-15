@@ -371,9 +371,11 @@ export interface VoiceOrbProps {
   statusRight?: boolean;
   /** Chat session key -- when provided, voice uses the same OpenClaw session as the chat. */
   sessionKey?: string;
+  /** Override the agent ID from voice settings. Used by inline chat to route voice through the current agent. */
+  agentId?: string;
 }
 
-export default function VoiceOrb({ size = 200, className, autoStart, onDisconnected, statusRight, sessionKey }: VoiceOrbProps) {
+export default function VoiceOrb({ size = 200, className, autoStart, onDisconnected, statusRight, sessionKey, agentId: agentIdOverride }: VoiceOrbProps) {
   const waveformRef = useRef<HTMLCanvasElement>(null);
 
   const [phase, setPhase] = useState<OrbPhase>("idle");
@@ -540,7 +542,11 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     }
 
     const client = ensureClient();
-    const requestData = { ...normaliseForm(form), sessionKey };
+    const requestData = {
+      ...normaliseForm(form),
+      sessionKey,
+      ...(agentIdOverride ? { agentId: agentIdOverride } : {}),
+    };
 
     if (!requestData.agentId || !requestData.sttProvider || !requestData.ttsProvider) {
       setError("Voice settings incomplete");
