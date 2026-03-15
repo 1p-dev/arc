@@ -420,7 +420,7 @@ export default function Jobs() {
   }
 
   const stickyHeader = (
-      <div className="flex items-center border-b border-border bg-card px-4">
+      <div className="flex items-center border-b border-border bg-card px-4 overflow-x-auto scrollbar-none">
         {visibleTabs.map((tab) => {
           const isActive = activeTab === tab;
           const count = tab === "Tasks" ? tasks.length : tab === "Messages" ? messages.length : tab === "Activity" ? activities.length : null;
@@ -428,7 +428,7 @@ export default function Jobs() {
             <button
               key={tab}
               onClick={() => selectTab(tab)}
-              className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
+              className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
                 isActive
                   ? "border-primary text-primary"
                   : "border-transparent text-muted-foreground hover:text-foreground"

@@ -394,12 +394,12 @@ export default function AgentDetail() {
   );
 
   const tabBarJSX = (sticky: boolean) => (
-    <div className={`${sticky ? "sticky top-0 z-10 " : ""}flex items-center gap-6 border-b border-border bg-background`}>
+    <div className={`${sticky ? "sticky top-0 z-10 " : ""}flex items-center gap-6 border-b border-border bg-background overflow-x-auto scrollbar-none`}>
       {agentTabs.map((tab) => (
         <button
           key={tab}
           onClick={() => setTopTab(tab)}
-          className={`pb-3 text-sm font-medium border-b-2 transition-colors ${
+          className={`pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
             topTab === tab
               ? "border-primary text-primary"
               : "border-transparent text-muted-foreground hover:text-foreground"

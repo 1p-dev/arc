@@ -25,9 +25,9 @@ export default defineConfig(({ mode }) => ({
     ],
   },
   server: {
-    host: "::",
+    host: "0.0.0.0",
     port: 3248,
-    https: loadDevCerts(mode),
+    https: process.env.VITE_NO_HTTPS ? undefined : loadDevCerts(mode),
     proxy: {
       "/api": {
         target: "http://127.0.0.1:18080",

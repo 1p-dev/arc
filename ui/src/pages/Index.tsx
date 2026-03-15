@@ -230,7 +230,8 @@ function RecentChats({
   onUnpin: (key: string) => void;
 }) {
   const { sessions, loading } = useAgentSessions(agentId);
-  const recent = sessions.slice(0, 4);
+  const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
+  const recent = sessions.slice(0, isMobile ? 2 : 4);
 
   if (!loading && recent.length === 0) return null;
 
@@ -238,8 +239,8 @@ function RecentChats({
     <div className="w-full mt-3">
       <div className="text-xs font-medium text-muted-foreground mb-2">Recent chats with {agentName}</div>
       {loading ? (
-        <div className="bg-card rounded-xl border border-border divide-y divide-border" style={{ height: 247 }}>
-          {Array.from({ length: 4 }).map((_, i) => (
+        <div className="bg-card rounded-xl border border-border divide-y divide-border">
+          {Array.from({ length: isMobile ? 2 : 4 }).map((_, i) => (
             <div key={i} className="px-4 py-3 space-y-1.5">
               <Skeleton className="h-3.5 w-3/4" />
               <Skeleton className="h-3 w-full" />

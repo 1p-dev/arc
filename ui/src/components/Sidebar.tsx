@@ -118,9 +118,9 @@ export default function Sidebar() {
     <>
       <button
         onClick={() => setMobileOpen(true)}
-        className="fixed top-3 left-3 z-50 w-10 h-10 rounded-lg bg-card border border-border flex items-center justify-center md:hidden shadow-sm"
+        className="fixed top-0 left-0 z-50 h-14 px-4 flex items-center justify-center md:hidden"
       >
-        <Menu className="w-5 h-5 text-foreground" />
+        <Menu className="w-6 h-6 text-muted-foreground" />
       </button>
 
       {mobileOpen && <div className="fixed inset-0 bg-black/50 z-40 md:hidden" onClick={() => setMobileOpen(false)} />}

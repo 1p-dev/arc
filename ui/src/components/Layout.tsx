@@ -439,7 +439,7 @@ export default function Layout() {
   };
 
   return (
-    <div className="flex h-screen bg-background overflow-hidden">
+    <div className="flex h-dvh bg-background overflow-hidden">
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0 relative">
         <header className="relative h-14 shrink-0 border-b border-border flex items-center px-6 pl-14 md:pl-6 gap-4 bg-card z-20">
@@ -536,6 +536,27 @@ export default function Layout() {
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
+              ) : isOnSearch ? (
+                /* Mobile: inline search input replaces title; Desktop: title hidden, centred input used */
+                <>
+                  <div className="md:hidden flex-1 min-w-0">
+                    <div className="relative rounded-xl">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                      <input
+                        ref={inputRef}
+                        type="search"
+                        enterKeyHint="search"
+                        value={headerQuery}
+                        onChange={(e) => handleHeaderSearchChange(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+                        placeholder={searchPlaceholder}
+                        className="w-full h-9 rounded-xl pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground bg-muted outline-none"
+                        autoFocus
+                      />
+                    </div>
+                  </div>
+                  <span className="hidden md:inline text-sm font-semibold text-foreground">{info.title}</span>
+                </>
               ) : (
                 <div>
                   <span className="text-sm font-semibold text-foreground">{info.title}</span>
@@ -551,7 +572,6 @@ export default function Layout() {
               <div className={`hidden md:block relative rounded-xl ${isOnSearch ? "search-border-glow" : ""}`}>
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground z-[2]" />
                 <input
-                  ref={inputRef}
                   type="text"
                   value={isSearchActive ? headerQuery : ""}
                   onChange={(e) => handleHeaderSearchChange(e.target.value)}
@@ -568,15 +588,15 @@ export default function Layout() {
                   <SlidersHorizontal className="w-4 h-4" />
                 </button>
               </div>
-              <button
-                onClick={() => navigate("/search")}
-                className="md:hidden flex items-center justify-center w-8 h-8 rounded-lg hover:bg-accent transition-colors text-muted-foreground hover:text-foreground"
-              >
-                <Search className="w-4 h-4" />
-              </button>
             </div>
           </div>
           <div className="flex-1" />
+          <button
+            onClick={() => navigate("/search")}
+            className={`md:hidden flex items-center justify-center w-8 h-8 rounded-lg hover:bg-accent transition-colors text-muted-foreground hover:text-foreground ${isOnSearch ? "hidden" : ""}`}
+          >
+            <Search className="w-4 h-4" />
+          </button>
           <OperatorInbox />
           <div className="hidden md:flex items-center gap-4 text-sm">
             <div className="text-right cursor-pointer hover:opacity-80 transition-opacity" onClick={() => navigate("/jobs")}>
@@ -591,8 +611,8 @@ export default function Layout() {
           </div>
         </header>
         {isOnSearch && (
-          <div className="shrink-0 border-b border-border bg-card z-20 flex justify-center px-6 py-2">
-            <div className="flex flex-wrap gap-1.5">
+          <div className="shrink-0 border-b border-border bg-card z-20 flex justify-center px-6 py-2 overflow-x-auto scrollbar-none">
+            <div className="flex gap-1.5 shrink-0">
               {(
                 [
                   { key: "", label: "All" },

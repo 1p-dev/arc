@@ -219,16 +219,16 @@ function FoldOverviewCard({
   const unattached = workspaces.filter((ws) => !ws.foldProjectId).length;
 
   return (
-    <div className="rounded-lg border border-violet-500/30 bg-violet-500/5 p-3 flex items-center gap-3">
+    <div className="rounded-lg border border-violet-500/30 bg-violet-500/5 p-3 flex items-center gap-3 overflow-hidden">
       <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-violet-500/15 shrink-0">
         <Brain className="h-4.5 w-4.5 text-violet-500" />
       </div>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
           <span className="text-sm font-medium text-foreground">Fold</span>
-          <span className="text-xs text-muted-foreground">semantic indexing</span>
+          <span className="text-xs text-muted-foreground hidden sm:inline">semantic indexing</span>
         </div>
-        <div className="flex items-center gap-3 mt-0.5 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-0.5 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1">
             <Database className="h-3 w-3" />
             {foldProjects.length} project{foldProjects.length !== 1 ? "s" : ""}
@@ -248,7 +248,7 @@ function FoldOverviewCard({
           className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md bg-violet-600 text-white hover:bg-violet-700 transition-colors disabled:opacity-50 cursor-pointer shrink-0"
         >
           {attaching ? <Loader2 className="h-3 w-3 animate-spin" /> : <Link2 className="h-3 w-3" />}
-          Attach all
+          <span className="hidden sm:inline">Attach all</span>
         </button>
       )}
     </div>
@@ -512,11 +512,14 @@ export default function WorkspaceSelector() {
             </PopoverContent>
           </Popover>
         ))}
-        <div className="ml-auto flex items-center gap-2">
-          <ConnectStorageButton onConnected={() => void load()} />
-          <Button type="button" size="sm" onClick={() => setShowCreate(true)}>
+        <div className="ml-auto flex items-center gap-2 shrink-0">
+          <div className="hidden md:block"><ConnectStorageButton onConnected={() => void load()} /></div>
+          <Button type="button" size="sm" onClick={() => setShowCreate(true)} className="hidden md:inline-flex">
             <Plus className="h-3.5 w-3.5" />
             New workspace
+          </Button>
+          <Button type="button" size="icon" variant="outline" onClick={() => setShowCreate(true)} className="md:hidden w-8 h-8" title="New workspace">
+            <Plus className="h-4 w-4" />
           </Button>
         </div>
       </div>

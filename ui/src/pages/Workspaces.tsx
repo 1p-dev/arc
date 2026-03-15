@@ -163,7 +163,7 @@ function WorkspaceActionsMenu({
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="ml-auto flex items-center px-2.5 py-2 text-sm text-muted-foreground hover:text-foreground border-b-2 border-transparent transition-colors"
+          className="ml-auto flex items-center px-2.5 py-2 text-sm text-muted-foreground hover:text-foreground border-b-2 border-transparent transition-colors shrink-0"
           title="Workspace actions"
         >
           <MoreVertical className="h-4 w-4" />
@@ -659,19 +659,21 @@ export default function Workspaces() {
   // ── Render ──
 
   const stickyHeader = (
-    <div className="py-3 flex flex-wrap items-center gap-4">
+    <div className="py-3 flex flex-wrap items-center gap-2 overflow-hidden">
       {remotes.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           {remotes.map((remote) => (
-            <Badge key={remote.id} variant="secondary" className="gap-1.5">
-              <Cloud className="h-3 w-3" />
+            <Badge key={remote.id} variant="secondary" className="gap-1.5 truncate">
+              <Cloud className="h-3 w-3 shrink-0" />
               {providerLabel(remote.provider)}
             </Badge>
           ))}
         </div>
       )}
-      <div className="ml-auto flex items-center gap-2">
-        <ConnectStorageButton onConnected={() => void load()} />
+      <div className="ml-auto flex items-center gap-2 shrink-0">
+        <div className="hidden md:block">
+          <ConnectStorageButton onConnected={() => void load()} />
+        </div>
         <StatusInfoMenu rcloneStatus={rcloneStatus} remotes={remotes} />
       </div>
     </div>
@@ -719,7 +721,7 @@ export default function Workspaces() {
         <>
           {/* Tab bar */}
           <div className="rounded-lg border border-border bg-card overflow-hidden">
-            <div className="flex items-stretch border-b border-border">
+            <div className="flex items-stretch border-b border-border overflow-x-auto scrollbar-none">
               {visibleTabs.map((ws) => (
                 <button
                   key={ws.id}

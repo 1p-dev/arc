@@ -108,6 +108,12 @@
     @apply border-border;
   }
 
+  html, body {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
   body {
     @apply bg-background text-foreground font-sans;
     font-size: var(--font-size-body);
@@ -304,6 +310,15 @@
 }
 .prose tbody tr:nth-child(even) {
   background: hsl(var(--muted) / 0.3);
+}
+
+/* Hide scrollbar but keep scrollability (horizontal tab bars, etc.) */
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
 }
 
 /* Stable scrollbar -- reserves gutter space so content doesn't jump */
