@@ -602,7 +602,10 @@ function AgentSelector({
 
   useEffect(() => {
     if (open) {
-      setTimeout(() => inputRef.current?.focus(), 50);
+      // Don't auto-focus search on mobile -- it opens the keyboard
+      if (window.innerWidth >= 768) {
+        setTimeout(() => inputRef.current?.focus(), 50);
+      }
     } else {
       setSearch("");
     }
