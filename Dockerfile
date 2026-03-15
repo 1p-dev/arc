@@ -59,7 +59,8 @@ RUN dotnet publish -c Release -o /build/publish
 # ============================================
 # Stage 3: Final Runtime
 # ============================================
-FROM ghcr.io/openclaw/openclaw:2026.3.8
+# openclaw 2026.3.13-1
+FROM ghcr.io/openclaw/openclaw@sha256:a5a4c83b773aca85a8ba99cf155f09afa33946c0aa5cc6a9ccb6162738b5da02
 
 USER root
 
