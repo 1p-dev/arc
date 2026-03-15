@@ -168,7 +168,38 @@ services:
     volumes:
       - ../.docker-volumes/mysql:/var/lib/mysql
 
-  # ── Voice stack (Pipecat) ────────────────────────────
+  # ── Voice stack (Pipecat + LiveKit) ──────────────────
+  livekit:
+    image: livekit/livekit-server:latest
+    restart: unless-stopped
+    networks:
+      - agency
+    ports:
+      - "${LIVEKIT_RTC_PORT_START:-50000}-${LIVEKIT_RTC_PORT_END:-50200}:50000-50200/udp"
+    command: ["--config", "/etc/livekit.yaml"]
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:-devkey}: ${LIVEKIT_API_SECRET:-devsecret}"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.livekit.rule=PathPrefix(`/livekit`)"
+      - "traefik.http.routers.livekit.entrypoints=web"
+      - "traefik.http.routers.livekit.priority=20"
+      - "traefik.http.routers.livekit.middlewares=livekit-strip"
+      - "traefik.http.middlewares.livekit-strip.stripprefix.prefixes=/livekit"
+      - "traefik.http.services.livekit.loadbalancer.server.port=7880"
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    depends_on:
+      - redis
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    networks:
+      - agency
+    volumes:
+      - ../.docker-volumes/redis:/data
+
   voice-bot:
     build:
       context: ../voice-bot
@@ -191,8 +222,9 @@ services:
       VOICE_BOT_HOST: 0.0.0.0
       VOICE_BOT_PORT: 7860
       VOICE_BOT_LOG_LEVEL: ${VOICE_BOT_LOG_LEVEL:-info}
-      VOICE_PREBUILT_UI_ENABLED: ${VOICE_PREBUILT_UI_ENABLED:-true}
-      VOICE_ICE_SERVERS: ${VOICE_ICE_SERVERS:-stun:stun.l.google.com:19302}
+      LIVEKIT_URL: ${LIVEKIT_URL:-ws://livekit:7880}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-devsecret}
       OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
@@ -218,6 +250,8 @@ services:
     depends_on:
       agency-agent:
         condition: service_healthy
+      livekit:
+        condition: service_started
     healthcheck:
       test: ["CMD", "curl", "-f", "http://127.0.0.1:7860/health"]
       interval: 30s

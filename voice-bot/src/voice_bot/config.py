@@ -42,14 +42,19 @@ def _parse_csv(value: str | None) -> tuple[str, ...]:
 
 
 @dataclass(frozen=True)
+class LiveKitConfig:
+    url: str
+    api_key: str
+    api_secret: str
+
+
+@dataclass(frozen=True)
 class RuntimeConfig:
     host: str
     port: int
     log_level: str
     log_path: str | None
     boot_mode: str
-    prebuilt_ui_enabled: bool
-    ice_servers: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -87,6 +92,7 @@ class ProviderConfig:
 @dataclass(frozen=True)
 class AppConfig:
     runtime: RuntimeConfig
+    livekit: LiveKitConfig
     chat: ChatConfig
     defaults: VoiceDefaults
     providers: ProviderConfig
@@ -103,8 +109,12 @@ def load_config() -> AppConfig:
         log_level=os.getenv("VOICE_BOT_LOG_LEVEL", "info"),
         log_path=(os.getenv("VOICE_BOT_LOG_PATH") or "").strip() or None,
         boot_mode=os.getenv("VOICE_BOOT_MODE", "live").strip().lower(),
-        prebuilt_ui_enabled=_parse_bool(os.getenv("VOICE_PREBUILT_UI_ENABLED"), True),
-        ice_servers=_parse_csv(os.getenv("VOICE_ICE_SERVERS", "stun:stun.l.google.com:19302")),
+    )
+
+    livekit = LiveKitConfig(
+        url=os.getenv("LIVEKIT_URL", "ws://livekit:7880"),
+        api_key=os.getenv("LIVEKIT_API_KEY", "devkey"),
+        api_secret=os.getenv("LIVEKIT_API_SECRET", "devsecret"),
     )
 
     chat = ChatConfig(
@@ -138,6 +148,7 @@ def load_config() -> AppConfig:
 
     return AppConfig(
         runtime=runtime,
+        livekit=livekit,
         chat=chat,
         defaults=defaults,
         providers=providers,

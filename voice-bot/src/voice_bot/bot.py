@@ -23,9 +23,11 @@ from pipecat.frames.frames import (
     TTSStoppedFrame,
     TranscriptionFrame,
 )
+from pipecat.frames.frames import AggregatedTextFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.runner import PipelineRunner
 from pipecat.pipeline.task import PipelineTask
+from pipecat.processors.frameworks.rtvi.observer import RTVIObserver
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import (
@@ -33,9 +35,7 @@ from pipecat.processors.aggregators.llm_response_universal import (
     LLMUserAggregatorParams,
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
-from pipecat.transports.base_transport import TransportParams
-from pipecat.transports.smallwebrtc.connection import SmallWebRTCConnection
-from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
+from pipecat.transports.livekit.transport import LiveKitTransport, LiveKitParams
 
 from voice_bot.chat.openclaw import build_llm_service
 from voice_bot.config import AppConfig
@@ -46,6 +46,21 @@ from voice_bot.providers import build_stt_service, build_tts_service
 
 logger = logging.getLogger(__name__)
 PhaseReporter = Callable[[str], None]
+
+
+class NoQueueRTVIObserver(RTVIObserver):
+    """RTVIObserver that never queues word-level text frames.
+
+    Pipecat's default RTVIObserver queues AggregatedTextFrame when
+    _bot_is_speaking is False.  BotStoppedSpeakingFrame can arrive before
+    the last few TTSTextFrame word events, causing those words to be
+    queued and only flushed on the *next* BotStartedSpeakingFrame.
+
+    This subclass sends every frame immediately so no words are dropped.
+    """
+
+    async def _handle_aggregated_llm_text(self, frame: AggregatedTextFrame):
+        await self._send_aggregated_llm_text(frame)
 
 GREETING_TEXT = "Connected."
 
@@ -146,7 +161,7 @@ def _build_voice_system_message(session: SessionDescriptor) -> str:
         tts += f" voice {session.tts_voice_id}"
     parts.append(f"[TTS: {tts}]")
 
-    parts.append("[Transport: pipecat → smallwebrtc → browser]")
+    parts.append("[Transport: pipecat → livekit → browser]")
 
     return "\n".join(parts)
 
@@ -567,7 +582,10 @@ class ErrorSpeakProcessor(FrameProcessor):
 
 
 async def run_voice_session(
-    connection: SmallWebRTCConnection,
+    *,
+    livekit_url: str,
+    livekit_token: str,
+    room_name: str,
     session: SessionDescriptor,
     config: AppConfig,
     reporter: Callable[..., None] | None = None,
@@ -583,18 +601,21 @@ async def run_voice_session(
             reporter(phase, message=message, data=data, status=status)
 
     logger.info(
-        "starting voice session agent=%s session_key=%s stt=%s/%s tts=%s/%s",
+        "starting voice session agent=%s session_key=%s room=%s stt=%s/%s tts=%s/%s",
         session.agent_id,
         session.session_key,
+        room_name,
         session.stt_provider,
         session.stt_model,
         session.tts_provider,
         session.tts_model,
     )
 
-    transport = SmallWebRTCTransport(
-        connection,
-        TransportParams(
+    transport = LiveKitTransport(
+        url=livekit_url,
+        token=livekit_token,
+        room_name=room_name,
+        params=LiveKitParams(
             audio_in_enabled=True,
             audio_out_enabled=True,
         ),
@@ -654,29 +675,35 @@ async def run_voice_session(
         idle_timeout_secs=300,
     )
 
+    # Patch the auto-created RTVIObserver so it never queues word events.
+    # The default queues AggregatedTextFrame when _bot_is_speaking is False,
+    # which drops late-arriving words after BotStoppedSpeakingFrame.
+    _patched = False
+    for obs in task._observer._observers:
+        if isinstance(obs, RTVIObserver):
+            async def _always_send(frame, _obs=obs):
+                await _obs._send_aggregated_llm_text(frame)
+            obs._handle_aggregated_llm_text = _always_send
+            _patched = True
+            break
+    logger.info("RTVIObserver no-queue patch applied: %s", _patched)
+
     # Event handlers registered after task creation so greeting can be queued.
-    @transport.event_handler("on_client_connected")
-    async def _on_client_connected(_transport, _client_connection):
+    @transport.event_handler("on_first_participant_joined")
+    async def _on_first_participant_joined(_transport, participant_id):
         report(
             "peer_connected",
-            message="Browser WebRTC peer connected",
+            message=f"Browser participant joined: {participant_id}",
             status="connected",
         )
-        # NOTE: Do NOT call connection.ask_to_renegotiate() here.
-        # replaceTrack() (done internally by Pipecat when the pipeline starts)
-        # is seamless and doesn't need renegotiation. Triggering a renegotiation
-        # causes the browser's remote track to stop and be replaced, which hits
-        # the SmallWebRTC SDK race condition (onTrackStarted only fires on
-        # "unmute" event, missing tracks that are already unmuted).
-        # Queue a short greeting through TTS to test the audio path immediately.
         logger.info("queuing audio-path test greeting: %r", GREETING_TEXT)
         await task.queue_frame(TTSSpeakFrame(text=GREETING_TEXT))
 
-    @transport.event_handler("on_client_disconnected")
-    async def _on_client_disconnected(_transport, _client_connection):
+    @transport.event_handler("on_participant_disconnected")
+    async def _on_participant_disconnected(_transport, participant_id):
         report(
             "peer_disconnected",
-            message="Browser WebRTC peer disconnected",
+            message=f"Participant disconnected: {participant_id}",
             status="disconnected",
         )
 

@@ -1,5 +1,3 @@
-import type { APIRequest } from "@pipecat-ai/client-js";
-
 export interface VoiceStartRequest {
   agentId: string;
   sessionKey?: string;
@@ -20,10 +18,9 @@ export interface VoiceStartResponse {
   sessionId: string;
   sessionKey: string;
   callId?: string;
-  webrtcRequestParams?: APIRequest;
-  iceConfig?: {
-    iceServers?: RTCIceServer[];
-  };
+  livekitUrl?: string;
+  livekitToken?: string;
+  roomName?: string;
   session?: Record<string, unknown>;
 }
 

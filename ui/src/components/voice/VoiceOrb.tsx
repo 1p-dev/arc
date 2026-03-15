@@ -1,11 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Mic, MicOff } from "lucide-react";
-import { PipecatClient, LogLevel, logger, type BotOutputData, type TranscriptData, type TransportState } from "@pipecat-ai/client-js";
-
-// Suppress verbose RTVI message logging from the client library
-logger.setLevel(LogLevel.WARN);
-import { PipecatClientAudio, PipecatClientProvider } from "@pipecat-ai/client-react";
-import { SmallWebRTCTransport } from "@pipecat-ai/small-webrtc-transport";
+import { LiveKitVoiceClient } from "./livekitClient";
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { useVoiceSendRef } from "@/contexts/VoiceSendContext";
 import { useGateway } from "@/gateway/hooks";
@@ -284,11 +279,14 @@ function normaliseForm(form: {
   };
 }
 
-function buildConnectParams(startResponse: VoiceStartResponse) {
-  return {
-    webrtcRequestParams: startResponse.webrtcRequestParams,
-    iceConfig: startResponse.iceConfig,
-  };
+// LiveKit public URL: browser connects to this WebSocket endpoint.
+// Falls back to same-origin /livekit path (Traefik-proxied).
+function getLivekitPublicUrl(serverUrl?: string): string {
+  if (serverUrl && !serverUrl.startsWith("ws://livekit")) {
+    return serverUrl;
+  }
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${proto}//${window.location.host}/livekit`;
 }
 
 // ---------------------------------------------------------------------------
@@ -391,6 +389,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const wordIdRef = useRef(0);
   const fadingTimerRef = useRef<ReturnType<typeof setTimeout>>();
   const fadeOutWordsRef = useRef<() => void>();
+  const wordIdleTimerRef = useRef<ReturnType<typeof setTimeout>>();
 
   // Fade out then clear words (instead of instant removal)
   const fadeOutWords = useCallback(() => {
@@ -403,9 +402,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   }, []);
   fadeOutWordsRef.current = fadeOutWords;
 
-  const clientRef = useRef<PipecatClient | null>(null);
+  const clientRef = useRef<LiveKitVoiceClient | null>(null);
   const callRef = useRef<VoiceStartResponse | null>(null);
-  const [activeClient, setActiveClient] = useState<PipecatClient | null>(null);
 
   const { settings: form } = useVoiceSettings();
   const gateway = useGateway();
@@ -441,71 +439,43 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   // Waveform ring
   useWaveformRing(waveformRef, phase, combinedAudio, size);
 
-  const mapTransportToPhase = useCallback((state: TransportState): OrbPhase => {
-    switch (state) {
-      case "connected":
-      case "ready":
-        return "connected";
-      case "connecting":
-      case "authenticating":
-      case "initializing":
-      case "initialized":
-        return "connecting";
-      case "disconnecting":
-        return "disconnecting";
-      default:
-        return "idle";
-    }
-  }, []);
-
   const ensureClient = useCallback(() => {
     if (clientRef.current) return clientRef.current;
 
-    const client = new PipecatClient({
-      transport: new SmallWebRTCTransport(),
-      enableMic: true,
-      enableCam: false,
-      callbacks: {
-        onConnected: () => setError(null),
-        onDisconnected: () => setPhase("idle"),
-        onTransportStateChanged: (state) => setPhase(mapTransportToPhase(state)),
-        onBotReady: () => { setPhase("connected"); setError(null); },
-        onError: (message) => {
-          const msg = typeof message === "string" ? message
-            : message instanceof Error ? message.message
-            : "Voice error";
-          setError(msg);
-        },
-        onRemoteAudioLevel: (level) => setAudioLevel(level),
-        onLocalAudioLevel: (level: number) => setLocalAudioLevel(level),
-        onUserTranscript: (data: TranscriptData) => {
-          const text = (data.text ?? "").trim();
-          if (text) setUserText(text.split(/\s+/).slice(-5).join(" "));
-        },
-        onBotOutput: (data: BotOutputData) => {
-          const text = (data.text ?? "").trim();
-          if (!text) return;
-          const agg = (data as Record<string, unknown>).aggregated_by as string | undefined;
-          if (agg === "word") {
-            setTimeout(() => {
-              const id = ++wordIdRef.current;
-              setWords((prev) => [...prev.slice(-5), { word: text, id, ts: Date.now() }]);
-            }, 200);
-          }
-        },
-        onUserStartedSpeaking: () => { setWaiting(false); setUserSpeaking(true); setUserText(""); },
-        onUserStoppedSpeaking: () => { setWaiting(true); setUserSpeaking(false); },
-        onBotStartedSpeaking: () => { setWaiting(false); setError(null); },
-        onBotStoppedSpeaking: () => {
-          setTimeout(() => fadeOutWordsRef.current?.(), 500);
-        },
+    const client = new LiveKitVoiceClient({
+      onConnected: () => { setPhase("connected"); setError(null); },
+      onDisconnected: () => setPhase("idle"),
+      onError: (msg) => {
+        setError(msg);
+        setPhase((p) => (p === "connecting" ? "idle" : p));
       },
+      onRemoteAudioLevel: (level) => setAudioLevel(level),
+      onLocalAudioLevel: (level) => setLocalAudioLevel(level),
+      onUserTranscript: (data) => {
+        const text = (data.text ?? "").trim();
+        if (text) setUserText(text.split(/\s+/).slice(-5).join(" "));
+      },
+      onBotOutput: (data) => {
+        const text = (data.text ?? "").trim();
+        if (!text) return;
+        if (data.aggregated_by === "word") {
+          setTimeout(() => {
+            const id = ++wordIdRef.current;
+            setWords((prev) => [...prev.slice(-5), { word: text, id, ts: Date.now() }]);
+            clearTimeout(wordIdleTimerRef.current);
+            wordIdleTimerRef.current = setTimeout(() => fadeOutWordsRef.current?.(), 1500);
+          }, 200);
+        }
+      },
+      onUserStartedSpeaking: () => { setWaiting(false); setUserSpeaking(true); setUserText(""); },
+      onUserStoppedSpeaking: () => { setWaiting(true); setUserSpeaking(false); },
+      onBotStartedSpeaking: () => { setWaiting(false); setError(null); clearTimeout(wordIdleTimerRef.current); },
+      onBotStoppedSpeaking: () => {},
     });
 
     clientRef.current = client;
-    setActiveClient(client);
     return client;
-  }, [mapTransportToPhase]);
+  }, []);
 
   const stopCall = useCallback(async () => {
     const activeCall = callRef.current;
@@ -536,7 +506,6 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
 
     callRef.current = null;
     clientRef.current = null;
-    setActiveClient(null);
     setWords([]);
     setAudioLevel(0);
     setLocalAudioLevel(0);
@@ -583,26 +552,26 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     setWords([]);
 
     try {
-      console.log("[VoiceOrb] prepareVoiceSession…", { agentId: requestData.agentId, sessionKey: requestData.sessionKey });
       const preparedSession = await prepareVoiceSession(gateway, requestData);
-      console.log("[VoiceOrb] prepareVoiceSession OK", { sessionKey: preparedSession.sessionKey, hasRuntime: !!preparedSession.runtime });
       const preparedPayload = {
         ...(preparedSession.session ?? {}),
         ...(preparedSession.runtime ?? {}),
       };
-      console.log("[VoiceOrb] startPreparedVoiceBotSession…");
       const startResponse = await startPreparedVoiceBotSession({
         preparedSession: true,
         body: preparedPayload,
       });
-      console.log("[VoiceOrb] startPreparedVoiceBotSession OK", { sessionId: startResponse.sessionId });
 
       callRef.current = startResponse;
-      console.log("[VoiceOrb] client.connect…");
-      await client.connect(buildConnectParams(startResponse));
-      console.log("[VoiceOrb] client.connect OK");
+
+      const livekitUrl = getLivekitPublicUrl(startResponse.livekitUrl);
+      const livekitToken = startResponse.livekitToken;
+      if (!livekitToken) {
+        throw new Error("No LiveKit token in start response");
+      }
+
+      await client.connect(livekitUrl, livekitToken);
     } catch (err) {
-      console.error("[VoiceOrb] startCall error:", err);
       setError(err instanceof Error ? err.message : String(err));
 
       if (callRef.current) {
@@ -623,7 +592,6 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
 
       callRef.current = null;
       clientRef.current = null;
-      setActiveClient(null);
       setPhase("idle");
     }
   }, [ensureClient, form, gateway, onDisconnected, ready, refreshCredentials, sessionKey, voiceSendRef]);
@@ -645,7 +613,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     if (!client) return;
     const next = !muted;
     setMuted(next);
-    client.enableMic(!next);
+    client.enableMic(!next);  // true = mic on, false = mic off
   }, [muted]);
 
   // Auto-start call on mount
@@ -693,15 +661,6 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       className={`flex flex-col items-center ${statusRight ? "relative" : ""} ${className ?? ""}`}
       style={{ userSelect: "none", gap: statusRight ? 0 : size * 0.12 }}
     >
-      {/* Audio provider -- zero-layout, never affects orb */}
-      {activeClient && (
-        <div style={{ position: "fixed", width: 0, height: 0, overflow: "hidden", pointerEvents: "none" }}>
-          <PipecatClientProvider client={activeClient}>
-            <PipecatClientAudio />
-          </PipecatClientProvider>
-        </div>
-      )}
-
       {/* Orb */}
       <div
         className="relative"

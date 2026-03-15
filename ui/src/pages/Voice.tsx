@@ -1,14 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, KeyRound, Loader2, Mic, MicOff, Phone, PhoneOff, RefreshCw } from "lucide-react";
-import { PipecatClient, type BotOutputData, type TranscriptData, type TransportState } from "@pipecat-ai/client-js";
-import { PipecatClientAudio, PipecatClientProvider, usePipecatClientMediaDevices, usePipecatClientMediaTrack } from "@pipecat-ai/client-react";
-import { SmallWebRTCTransport } from "@pipecat-ai/small-webrtc-transport";
+import { LiveKitVoiceClient } from "@/components/voice/livekitClient";
 import { Link } from "react-router-dom";
 import { VoiceConfigurationForm } from "@/components/voice/VoiceConfigurationForm";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { useVoiceSettings, type VoiceSettings } from "@/contexts/VoiceSettingsContext";
@@ -27,16 +24,9 @@ type TranscriptEntry = {
 };
 
 type AudioState = {
-  remoteTrackActive: boolean;
-  remoteTrackId: string | null;
-  remoteParticipant: string | null;
   remoteAudioLevel: number;
-  availableSpeakers: MediaDeviceInfo[];
-  selectedSpeakerId: string;
-  selectedSpeakerLabel: string;
+  connected: boolean;
 };
-
-const DEFAULT_SPEAKER_ID = "default";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -169,11 +159,12 @@ function appendUserTranscript(
   return [...entries, { source: "user", text, final }];
 }
 
-function buildConnectParams(startResponse: VoiceStartResponse) {
-  return {
-    webrtcRequestParams: startResponse.webrtcRequestParams,
-    iceConfig: startResponse.iceConfig,
-  };
+function getLivekitPublicUrl(serverUrl?: string): string {
+  if (serverUrl && !serverUrl.startsWith("ws://livekit")) {
+    return serverUrl;
+  }
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${proto}//${window.location.host}/livekit`;
 }
 
 function validateVoiceRequest(request: VoiceStartRequest): string | null {
@@ -192,45 +183,6 @@ function validateVoiceRequest(request: VoiceStartRequest): string | null {
   if (request.ttsProvider === "elevenlabs" && !request.ttsVoiceId) {
     return "ElevenLabs TTS requires a Voice ID. Set one in Settings -> Voice or on this page before starting a call.";
   }
-
-  return null;
-}
-
-// ---------------------------------------------------------------------------
-// VoiceAudioManager -- renders inside <PipecatClientProvider> and syncs
-// the SDK's audio/device state back into the parent's audioState.
-// ---------------------------------------------------------------------------
-
-function VoiceAudioManager({
-  onAudioStateChange,
-}: {
-  onAudioStateChange: (patch: Partial<AudioState>) => void;
-}) {
-  const botTrack = usePipecatClientMediaTrack("audio", "bot");
-  const { availableSpeakers, selectedSpeaker } = usePipecatClientMediaDevices();
-
-  useEffect(() => {
-    onAudioStateChange({
-      remoteTrackActive: !!botTrack,
-      remoteTrackId: botTrack?.id ?? null,
-      remoteParticipant: botTrack ? "bot" : null,
-    });
-  }, [botTrack, onAudioStateChange]);
-
-  // Sync speaker/device state into parent state.
-  useEffect(() => {
-    const speakerId = (selectedSpeaker && "deviceId" in selectedSpeaker && selectedSpeaker.deviceId)
-      ? selectedSpeaker.deviceId as string
-      : DEFAULT_SPEAKER_ID;
-    const speakerLabel = (selectedSpeaker && "label" in selectedSpeaker && selectedSpeaker.label)
-      ? selectedSpeaker.label as string
-      : "Default speaker";
-    onAudioStateChange({
-      availableSpeakers,
-      selectedSpeakerId: speakerId,
-      selectedSpeakerLabel: speakerLabel,
-    });
-  }, [availableSpeakers, selectedSpeaker, onAudioStateChange]);
 
   return null;
 }
@@ -348,7 +300,7 @@ export default function VoicePage() {
     if (Object.keys(patch).length > 0) update(patch);
   }, [credentials, credentialsLoading, ready, form.sttCredentialId, form.ttsCredentialId, update]);
 
-  const [transportState, setTransportState] = useState<TransportState>("disconnected");
+  const [transportState, setTransportState] = useState<"disconnected" | "connecting" | "connected">("disconnected");
   const [busy, setBusy] = useState(false);
   const [muted, setMuted] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -358,20 +310,12 @@ export default function VoicePage() {
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([]);
   const [currentUtterance, setCurrentUtterance] = useState<string>("");
   const [audioState, setAudioState] = useState<AudioState>({
-    remoteTrackActive: false,
-    remoteTrackId: null,
-    remoteParticipant: null,
     remoteAudioLevel: 0,
-    availableSpeakers: [],
-    selectedSpeakerId: DEFAULT_SPEAKER_ID,
-    selectedSpeakerLabel: "Default speaker",
+    connected: false,
   });
 
-  // The client is stored in both a ref (stable access in callbacks) and
-  // state (triggers re-render so PipecatClientProvider mounts/unmounts).
-  const clientRef = useRef<PipecatClient | null>(null);
+  const clientRef = useRef<LiveKitVoiceClient | null>(null);
   const callRef = useRef<VoiceStartResponse | null>(null);
-  const [activeClient, setActiveClient] = useState<PipecatClient | null>(null);
 
   useEffect(() => {
     if (!form.agentId.trim() && agents.length > 0) {
@@ -382,52 +326,46 @@ export default function VoicePage() {
   const ensureClient = useCallback(() => {
     if (clientRef.current) return clientRef.current;
 
-    const client = new PipecatClient({
-      transport: new SmallWebRTCTransport(),
-      enableMic: true,
-      enableCam: false,
-      callbacks: {
-        onConnected: () => setError(null),
-        onDisconnected: () => setTransportState("disconnected"),
-        onTransportStateChanged: (state) => setTransportState(state),
-        onBotReady: () => setBotReady(true),
-        onError: (message) => setError(formatVoiceError(message)),
-        onRemoteAudioLevel: (level) => {
-          setAudioState((current) => ({
-            ...current,
-            remoteAudioLevel: level,
-          }));
-        },
-        onUserTranscript: (data: TranscriptData) => {
-          const text = data.text.trim();
-          if (text) {
-            setTranscript((current) => appendUserTranscript(current, text, data.final));
-          }
-        },
-        onBotOutput: (data: BotOutputData) => {
-          const text = (data.text ?? "").trim();
-          if (!text) return;
-          const agg = (data as Record<string, unknown>).aggregated_by as string | undefined;
-          if (agg === "word") {
-            // Delay word display to compensate for WebRTC audio playout buffer.
-            setTimeout(() => setCurrentUtterance(text), 200);
-          } else {
-            setTranscript((current) => appendBotTranscript(current, text));
-          }
-        },
-        onBotStoppedSpeaking: () => {
-          setCurrentUtterance("");
-        },
+    const client = new LiveKitVoiceClient({
+      onConnected: () => {
+        setError(null);
+        setTransportState("connected");
+        setBotReady(true);
+        setAudioState((s) => ({ ...s, connected: true }));
+      },
+      onDisconnected: () => {
+        setTransportState("disconnected");
+        setAudioState((s) => ({ ...s, connected: false, remoteAudioLevel: 0 }));
+      },
+      onError: (message) => {
+        setError(formatVoiceError(message));
+        setTransportState((s) => (s === "connecting" ? "disconnected" : s));
+      },
+      onRemoteAudioLevel: (level) => {
+        setAudioState((s) => ({ ...s, remoteAudioLevel: level }));
+      },
+      onUserTranscript: (data) => {
+        const text = data.text.trim();
+        if (text) {
+          setTranscript((current) => appendUserTranscript(current, text, true));
+        }
+      },
+      onBotOutput: (data) => {
+        const text = (data.text ?? "").trim();
+        if (!text) return;
+        if (data.aggregated_by === "word") {
+          setTimeout(() => setCurrentUtterance(text), 200);
+        } else {
+          setTranscript((current) => appendBotTranscript(current, text));
+        }
+      },
+      onBotStoppedSpeaking: () => {
+        setCurrentUtterance("");
       },
     });
 
     clientRef.current = client;
-    setActiveClient(client);
     return client;
-  }, []);
-
-  const handleAudioStateChange = useCallback((patch: Partial<AudioState>) => {
-    setAudioState((current) => ({ ...current, ...patch }));
   }, []);
 
   const refreshStatus = useCallback(async () => {
@@ -493,22 +431,13 @@ export default function VoicePage() {
     } finally {
       callRef.current = null;
       clientRef.current = null;
-      setActiveClient(null);
       setCall(null);
       setCallStatus(null);
       setCurrentUtterance("");
       setMuted(false);
       setBusy(false);
       setTransportState("disconnected");
-      setAudioState({
-        remoteTrackActive: false,
-        remoteTrackId: null,
-        remoteParticipant: null,
-        remoteAudioLevel: 0,
-        availableSpeakers: [],
-        selectedSpeakerId: DEFAULT_SPEAKER_ID,
-        selectedSpeakerLabel: "Default speaker",
-      });
+      setAudioState({ remoteAudioLevel: 0, connected: false });
     }
   }, [gateway]);
 
@@ -569,7 +498,9 @@ export default function VoicePage() {
       setCall(startResponse);
       callRef.current = startResponse;
 
-      await client.connect(buildConnectParams(startResponse));
+      setTransportState("connecting");
+      const livekitUrl = getLivekitPublicUrl(startResponse.livekitUrl);
+      await client.connect(livekitUrl, startResponse.livekitToken!);
       await refreshStatus();
     } catch (startError) {
       setError(startError instanceof Error ? startError.message : String(startError));
@@ -596,7 +527,6 @@ export default function VoicePage() {
       }
       callRef.current = null;
       clientRef.current = null;
-      setActiveClient(null);
       setCall(null);
       setCallStatus(null);
     } finally {
@@ -612,31 +542,11 @@ export default function VoicePage() {
     setMuted(nextMuted);
   }, [muted]);
 
-  const handleSpeakerChange = useCallback((speakerId: string) => {
-    const client = clientRef.current;
-    if (!client) return;
-    try {
-      client.updateSpeaker(speakerId);
-    } catch (speakerError) {
-      setError(speakerError instanceof Error ? speakerError.message : String(speakerError));
-    }
-  }, []);
-
-  const isConnected = transportState === "connected" || transportState === "ready";
+  const isConnected = transportState === "connected";
   const remoteAudioPercent = Math.max(0, Math.min(100, Math.round(audioState.remoteAudioLevel * 100)));
 
   return (
     <div className="h-full min-h-0 overflow-y-auto">
-      {/* PipecatClientProvider mounts when the client is created,
-          unmounts on disconnect.  PipecatClientAudio handles the
-          remote audio <audio> element and speaker routing. */}
-      {activeClient && (
-        <PipecatClientProvider client={activeClient}>
-          <PipecatClientAudio />
-          <VoiceAudioManager onAudioStateChange={handleAudioStateChange} />
-        </PipecatClientProvider>
-      )}
-
       <div className="mx-auto flex min-h-full w-full max-w-7xl flex-col gap-6 p-6 pb-10">
         <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
           <div>
@@ -657,7 +567,7 @@ export default function VoicePage() {
             <CardHeader>
               <CardTitle>Call Setup</CardTitle>
               <CardDescription>
-                This page uses gateway voice session APIs and the browser Pipecat SmallWebRTC client.
+                This page uses gateway voice session APIs and the LiveKit WebRTC client.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-5">
@@ -754,10 +664,6 @@ export default function VoicePage() {
                     <dd className="font-medium text-foreground">{muted ? "muted" : "live"}</dd>
                   </div>
                   <div className="flex items-center justify-between gap-4">
-                    <dt className="text-muted-foreground">Remote audio track</dt>
-                    <dd className="font-medium text-foreground">{audioState.remoteTrackActive ? "attached" : "none"}</dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-4">
                     <dt className="text-muted-foreground">Remote audio level</dt>
                     <dd className="font-medium text-foreground">{remoteAudioPercent}%</dd>
                   </div>
@@ -791,28 +697,10 @@ export default function VoicePage() {
             <Card>
             <CardHeader>
               <CardTitle>Audio Output</CardTitle>
-              <CardDescription>Browser speaker selection and remote output diagnostics.</CardDescription>
+              <CardDescription>Remote audio activity from LiveKit.</CardDescription>
             </CardHeader>
-            <CardContent className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_220px]">
+            <CardContent>
               <div className="space-y-3 rounded-xl border border-border/70 bg-background p-4">
-                <dl className="space-y-2 text-sm">
-                  <div className="flex items-center justify-between gap-4">
-                    <dt className="text-muted-foreground">Selected speaker</dt>
-                    <dd className="max-w-[16rem] truncate font-medium text-foreground">{audioState.selectedSpeakerLabel}</dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <dt className="text-muted-foreground">Output devices</dt>
-                    <dd className="font-medium text-foreground">{audioState.availableSpeakers.length || 1}</dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <dt className="text-muted-foreground">Remote track id</dt>
-                    <dd className="max-w-[16rem] truncate font-mono text-xs text-foreground">{audioState.remoteTrackId || "\u2014"}</dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <dt className="text-muted-foreground">Participant</dt>
-                    <dd className="max-w-[16rem] truncate font-medium text-foreground">{audioState.remoteParticipant || "\u2014"}</dd>
-                  </div>
-                </dl>
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs text-muted-foreground">
                     <span>Audio activity</span>
@@ -825,27 +713,8 @@ export default function VoicePage() {
                     />
                   </div>
                 </div>
-              </div>
-
-              <div className="space-y-2 rounded-xl border border-border/70 bg-background p-4">
-                <Label htmlFor="voice-speaker">Speaker</Label>
-                <Select value={audioState.selectedSpeakerId} onValueChange={handleSpeakerChange}>
-                  <SelectTrigger id="voice-speaker">
-                    <SelectValue placeholder="Select output device" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={DEFAULT_SPEAKER_ID}>Default speaker</SelectItem>
-                    {audioState.availableSpeakers
-                      .filter((speaker) => speaker.deviceId && speaker.deviceId !== DEFAULT_SPEAKER_ID)
-                      .map((speaker) => (
-                        <SelectItem key={speaker.deviceId} value={speaker.deviceId}>
-                          {speaker.label || speaker.deviceId}
-                        </SelectItem>
-                      ))}
-                  </SelectContent>
-                </Select>
                 <p className="text-xs text-muted-foreground">
-                  If the bot text appears but you hear nothing, switch the speaker here and watch whether the audio activity meter moves.
+                  LiveKit handles audio output via the default system speaker.
                 </p>
               </div>
             </CardContent>
@@ -854,7 +723,7 @@ export default function VoicePage() {
             <Card>
             <CardHeader>
               <CardTitle>Transcript</CardTitle>
-              <CardDescription>Best-effort transcript events from the Pipecat browser client.</CardDescription>
+              <CardDescription>Best-effort transcript events from the voice pipeline.</CardDescription>
               {currentUtterance ? (
                 <div className="mt-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm text-foreground">
                   {currentUtterance}

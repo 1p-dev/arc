@@ -45,17 +45,10 @@ export function getVoiceBotBaseUrl(): string {
 export async function startPreparedVoiceBotSession(
   requestBody: VoiceBotStartRequest,
 ): Promise<VoiceStartResponse> {
-  const response = await request<VoiceStartResponse>(getVoiceBotBaseUrl(), "/start", {
+  return await request<VoiceStartResponse>(getVoiceBotBaseUrl(), "/start", {
     method: "POST",
     body: JSON.stringify(requestBody),
   });
-
-  return {
-    ...response,
-    webrtcRequestParams: {
-      endpoint: `${getVoiceBotBaseUrl()}/sessions/${encodeURIComponent(response.sessionId)}/api/offer`,
-    },
-  };
 }
 
 export async function endVoiceBotSession(requestBody: VoiceEndRequest): Promise<void> {
@@ -70,12 +63,7 @@ export async function getVoiceBotCall(callId: string): Promise<VoiceCallStatusRe
     const response = await request<VoiceCallStatusResponse>(getVoiceBotBaseUrl(), `/calls/${encodeURIComponent(callId)}`, {
       method: "GET",
     });
-    return {
-      ...response,
-      webrtcRequestParams: response.sessionId
-        ? { endpoint: `${getVoiceBotBaseUrl()}/sessions/${encodeURIComponent(response.sessionId)}/api/offer` }
-        : undefined,
-    };
+    return response;
   } catch (error) {
     if (error instanceof Error && error.message === "Not found") {
       return null;
