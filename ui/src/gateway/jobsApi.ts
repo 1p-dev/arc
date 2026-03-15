@@ -1795,8 +1795,6 @@ function zeroCostTotals(): UsageTotals {
 // Header stats -- lightweight aggregate for the layout header
 // ---------------------------------------------------------------------------
 
-const HEADER_STATS_INTERVAL = 15_000;
-
 export type HeaderStats = {
   runsActive: number;
   sessions: number;
@@ -1812,31 +1810,9 @@ export function useHeaderStats(agentIds: string[]): {
   const [stats, setStats] = useState<HeaderStats>({ runsActive: 0, sessions: 0, tokensToday: 0 });
   const [loading, setLoading] = useState(true);
   const connected = status === "connected";
-  const agentIdsKey = agentIds.join(",");
 
-  // Session counts are expensive (one gateway call per agent) so we cache
-  // them and only refresh on the slow 15s interval, never on events.
-  const sessionCacheRef = useRef(0);
-
-  const fetchSessionCounts = useCallback(async () => {
-    const ids = agentIdsKey.split(",").filter(Boolean);
-    if (ids.length === 0) return 0;
-    let total = 0;
-    // Sequential to avoid flooding the gateway with N parallel calls
-    for (const id of ids) {
-      try {
-        const r = await gw.request("sessions.list", { agentId: id });
-        total += r.ok && r.payload ? ((r.payload as any).count ?? (r.payload as any).sessions?.length ?? 0) : 0;
-      } catch {
-        // ignore individual failures
-      }
-    }
-    sessionCacheRef.current = total;
-    return total;
-  }, [gw, agentIdsKey]);
-
-  // Light fetch: jobs + usage only (2 gateway calls, no sessions.list)
-  const fetchLight = useCallback(async () => {
+  // Fetch jobs (cheap) -- only source of runsActive for the header.
+  const fetchJobs = useCallback(async () => {
     if (!connected) return;
     try {
       const jobsRes = await gw.request("job.list");
@@ -1848,41 +1824,22 @@ export function useHeaderStats(agentIds: string[]): {
           }
         }
       }
-
-      const today = new Date().toISOString().slice(0, 10);
-      let tokensToday = 0;
-      const usageRes = await gw.request("sessions.usage", {
-        limit: 1000,
-        mode: "specific",
-        startDate: today,
-        endDate: today,
-        utcOffset: formatUtcOffset(),
-      }).catch(() => null);
-      if (usageRes?.ok && usageRes.payload) {
-        tokensToday = (usageRes.payload as any).totals?.totalTokens ?? 0;
-      }
-
-      setStats({ runsActive, sessions: sessionCacheRef.current, tokensToday });
+      setStats((prev) => ({ ...prev, runsActive }));
       setLoading(false);
     } catch {
       setLoading(false);
     }
   }, [gw, connected]);
 
-  // Full fetch: sessions (slow) + jobs + usage. Runs on the 15s interval only.
-  const fetchFull = useCallback(async () => {
-    if (!connected) return;
-    await fetchSessionCounts();
-    await fetchLight();
-  }, [connected, fetchSessionCounts, fetchLight]);
-
+  // Fetch once on connect -- no polling interval.
+  // sessions.usage and sessions.list are extremely expensive gateway calls
+  // that read every session transcript from disk. Polling them caused OOM
+  // crashes on the NAS gateway. Token counts are available on the Usage page.
   useEffect(() => {
-    fetchFull();
-    const timer = setInterval(fetchFull, HEADER_STATS_INTERVAL);
-    return () => clearInterval(timer);
-  }, [fetchFull]);
+    fetchJobs();
+  }, [fetchJobs]);
 
-  // Orchestration events trigger a light refresh (no sessions.list calls)
+  // Orchestration events trigger a jobs refresh so runsActive stays current.
   const debouncedFetch = useRef<ReturnType<typeof setTimeout> | null>(null);
   useOrchestrationEvents(
     useCallback(
@@ -1893,10 +1850,10 @@ export function useHeaderStats(agentIds: string[]): {
           event.type === "tasks.updated"
         ) {
           if (debouncedFetch.current) clearTimeout(debouncedFetch.current);
-          debouncedFetch.current = setTimeout(fetchLight, 2_000);
+          debouncedFetch.current = setTimeout(fetchJobs, 2_000);
         }
       },
-      [fetchLight],
+      [fetchJobs],
     ),
   );
 

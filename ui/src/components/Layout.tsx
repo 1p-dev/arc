@@ -21,12 +21,6 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/jobs": { title: "Jobs", subtitle: "Search and manage jobs" },
 };
 
-function formatTokenCount(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(0)}K`;
-  return String(n);
-}
-
 function formatResetTime(resetAt: number): string {
   const now = Date.now();
   const diffMs = resetAt - now;
@@ -604,10 +598,6 @@ export default function Layout() {
               <div className="font-semibold text-foreground">{stats.runsActive}</div>
             </div>
             <HeaderUsageIndicator />
-            <div className="text-right cursor-pointer hover:opacity-80 transition-opacity" onClick={() => navigate("/usage")}>
-              <div className="text-[11px] text-muted-foreground uppercase tracking-wider">Tokens</div>
-              <div className="font-semibold text-foreground">{formatTokenCount(stats.tokensToday)}</div>
-            </div>
           </div>
         </header>
         {isOnSearch && (
