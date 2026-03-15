@@ -1408,17 +1408,34 @@ const teamOrchestration = {
           ttsCredentialId: session.ttsCredentialId,
         });
         api.logger.info(`voice.session.start ${session.sessionKey} agent=${session.agentId}`);
-        respond(true, {
+        const payload = {
           session,
           sessionKey: session.sessionKey,
           callId: session.callId,
           runtime,
-        });
+        };
+        try {
+          const json = JSON.stringify(payload);
+          api.logger.info(`voice.session.start respond payload=${json.length} bytes`);
+        } catch (serErr) {
+          api.logger.error(`voice.session.start payload serialisation failed: ${serErr}`);
+        }
+        try {
+          respond(true, payload);
+          api.logger.info(`voice.session.start respond() returned`);
+        } catch (respondErr) {
+          api.logger.error(`voice.session.start respond() threw: ${respondErr}`);
+        }
       } catch (error) {
-        respond(false, undefined, {
-          code: "voice_session_start_error",
-          message: error instanceof Error ? error.message : String(error),
-        });
+        api.logger.error(`voice.session.start handler error: ${error}`);
+        try {
+          respond(false, undefined, {
+            code: "voice_session_start_error",
+            message: error instanceof Error ? error.message : String(error),
+          });
+        } catch (respondErr2) {
+          api.logger.error(`voice.session.start error-respond() threw: ${respondErr2}`);
+        }
       }
     });
 
