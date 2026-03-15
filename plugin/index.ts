@@ -1408,41 +1408,17 @@ const teamOrchestration = {
           ttsCredentialId: session.ttsCredentialId,
         });
         api.logger.info(`voice.session.start ${session.sessionKey} agent=${session.agentId}`);
-        const payload = {
+        respond(true, {
           session,
           sessionKey: session.sessionKey,
           callId: session.callId,
           runtime,
-        };
-        try {
-          const json = JSON.stringify(payload);
-          const keys = `session=[${Object.keys(payload.session || {}).join(",")}] runtime=[${Object.keys(payload.runtime || {}).join(",")}]`;
-          api.logger.info(`voice.session.start respond payload=${json.length} bytes ${keys}`);
-        } catch (serErr) {
-          api.logger.error(`voice.session.start payload serialisation failed: ${serErr}`);
-        }
-        try {
-          const result = respond(true, payload);
-          api.logger.info(`voice.session.start respond() returned type=${typeof result} val=${result}`);
-          if (result && typeof result === "object" && typeof result.then === "function") {
-            result.then(
-              (v: unknown) => api.logger.info(`voice.session.start respond() resolved: ${v}`),
-              (e: unknown) => api.logger.error(`voice.session.start respond() rejected: ${e}`),
-            );
-          }
-        } catch (respondErr) {
-          api.logger.error(`voice.session.start respond() threw: ${respondErr}`);
-        }
+        });
       } catch (error) {
-        api.logger.error(`voice.session.start handler error: ${error}`);
-        try {
-          respond(false, undefined, {
-            code: "voice_session_start_error",
-            message: error instanceof Error ? error.message : String(error),
-          });
-        } catch (respondErr2) {
-          api.logger.error(`voice.session.start error-respond() threw: ${respondErr2}`);
-        }
+        respond(false, undefined, {
+          code: "voice_session_start_error",
+          message: error instanceof Error ? error.message : String(error),
+        });
       }
     });
 
