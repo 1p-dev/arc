@@ -123,14 +123,14 @@ export default function Settings() {
   const documentsByType = Object.entries(searchStatus?.documents?.byType ?? {});
   const recentRuns = searchStatus?.runs?.recent ?? [];
   const stickyHeader = (
-    <div className="flex items-center border-b border-border bg-card px-4">
+    <div className="flex items-center border-b border-border bg-card px-4 overflow-x-auto scrollbar-none">
       {settingsTabs.map((tab) => {
         const isActive = activeTab === tab;
         return (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
-            className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
+            className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
               isActive
                 ? "border-primary text-primary"
                 : "border-transparent text-muted-foreground hover:text-foreground"
