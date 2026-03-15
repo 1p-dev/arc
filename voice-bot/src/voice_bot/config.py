@@ -44,6 +44,7 @@ def _parse_csv(value: str | None) -> tuple[str, ...]:
 @dataclass(frozen=True)
 class LiveKitConfig:
     url: str
+    public_url: str
     api_key: str
     api_secret: str
 
@@ -111,8 +112,10 @@ def load_config() -> AppConfig:
         boot_mode=os.getenv("VOICE_BOOT_MODE", "live").strip().lower(),
     )
 
+    livekit_url = os.getenv("LIVEKIT_URL", "ws://livekit:7880")
     livekit = LiveKitConfig(
-        url=os.getenv("LIVEKIT_URL", "ws://livekit:7880"),
+        url=livekit_url,
+        public_url=os.getenv("LIVEKIT_PUBLIC_URL", livekit_url),
         api_key=os.getenv("LIVEKIT_API_KEY", "devkey"),
         api_secret=os.getenv("LIVEKIT_API_SECRET", "devsecret"),
     )

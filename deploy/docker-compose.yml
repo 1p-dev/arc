@@ -223,9 +223,12 @@ services:
       VOICE_BOT_PORT: 7860
       VOICE_BOT_LOG_LEVEL: ${VOICE_BOT_LOG_LEVEL:-info}
       LIVEKIT_URL: ${LIVEKIT_URL:-ws://livekit:7880}
+      LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-${LIVEKIT_URL:-ws://livekit:7880}}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-devsecret}
       OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN}
+      # Fallback keys -- only used when session payload has no per-session keys.
+      # In standard deployments, credentials flow from voice-credentials.json via the gateway plugin.
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
       VOICE_BOOT_MODE: ${VOICE_BOOT_MODE:-live}

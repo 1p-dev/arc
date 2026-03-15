@@ -265,7 +265,7 @@ async def start_session(request: Request, background_tasks: BackgroundTasks) -> 
         "session": public_session,
         "sessionKey": session.session_key,
         "callId": session.call_id,
-        "livekitUrl": config.livekit.url,
+        "livekitUrl": config.livekit.public_url,
         "livekitToken": participant_token,
         "roomName": room_name,
     }
