@@ -43,7 +43,7 @@ function makeChecks(): HealthCheck[] {
 
 export function VoiceHealthSection() {
   const gateway = useGateway();
-  const gatewayStatus = useGatewayStatus();
+  const { status: gatewayStatus } = useGatewayStatus();
   const [checks, setChecks] = useState<HealthCheck[]>(makeChecks);
   const [running, setRunning] = useState(false);
   const [lastRun, setLastRun] = useState<string | null>(null);
