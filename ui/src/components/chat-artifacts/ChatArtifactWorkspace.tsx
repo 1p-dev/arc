@@ -475,7 +475,7 @@ function ChatArtifactWorkspaceView({
                 onValueChange={(value) => setMobileTab(value as "chat" | "canvas")}
                 className="flex h-full min-h-0 flex-col"
               >
-                <div className="flex items-center justify-between border-b border-border px-3 py-2">
+                <div className="flex items-center justify-end border-b border-border px-3 py-2">
                   <TabsList className="h-8">
                     <TabsTrigger value="chat" className="h-7 px-2 text-xs">
                       <MessageSquareText className="h-3.5 w-3.5" />
