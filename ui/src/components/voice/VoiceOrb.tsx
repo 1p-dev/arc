@@ -464,7 +464,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       onLocalAudioLevel: (level) => setLocalAudioLevel(level),
       onUserTranscript: (data) => {
         const text = (data.text ?? "").trim();
-        if (text) setUserText(text.split(/\s+/).slice(-5).join(" "));
+        if (text) setUserText(text.split(/\s+/).slice(-16).join(" "));
       },
       onBotOutput: (data) => {
         const text = (data.text ?? "").trim();
@@ -918,10 +918,13 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         {/* User speech transcript -- stays visible during the hold period after user stops */}
         {phase === "connected" && userText && words.length === 0 && (
           <div
-            className="absolute inset-0 flex items-center justify-center pointer-events-none select-none"
+            className="absolute inset-x-0 top-0 flex items-center justify-center pointer-events-none select-none"
             style={{
+              bottom: "30%",
               opacity: userText ? 0.7 : 0,
               transition: "opacity 0.3s ease",
+              maskImage: "radial-gradient(ellipse 70% 60% at center, black 30%, transparent 85%)",
+              WebkitMaskImage: "radial-gradient(ellipse 70% 60% at center, black 30%, transparent 85%)",
             }}
           >
             <p
@@ -931,13 +934,12 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
                 color: "rgba(255, 255, 255, 0.6)",
                 textShadow: "0 1px 4px rgba(0,0,0,0.6)",
                 letterSpacing: "-0.02em",
-                maxWidth: size * 0.7,
+                maxWidth: size * 0.85,
                 textAlign: "center",
                 lineHeight: 1.3,
                 overflow: "hidden",
-                textOverflow: "ellipsis",
                 display: "-webkit-box",
-                WebkitLineClamp: 2,
+                WebkitLineClamp: 4,
                 WebkitBoxOrient: "vertical",
               } as React.CSSProperties}
             >

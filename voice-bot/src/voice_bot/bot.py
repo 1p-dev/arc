@@ -812,10 +812,9 @@ async def run_voice_session(
     # Speed control: LLM can emit [speed:X.X] tags to change TTS speed mid-call.
     def _persist_speed(new_speed: float) -> None:
         if config.chat.target == "openclaw":
-            asyncio.get_event_loop().call_soon(
-                lambda: asyncio.ensure_future(
-                    update_voice_config(session.agent_id, config, {"ttsSpeed": new_speed})
-                )
+            logger.info("persisting speed %.2f for agent %s", new_speed, session.agent_id)
+            asyncio.ensure_future(
+                update_voice_config(session.agent_id, config, {"ttsSpeed": new_speed})
             )
     speed_processor = SpeedCommandProcessor(
         initial_speed=session.tts_speed or 1.0,

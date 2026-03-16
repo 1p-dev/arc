@@ -56,7 +56,7 @@ The caller can interrupt you at any time by speaking. When they do, context abou
 
 ## Speed Control
 
-You can change your speaking speed mid-call. Include `[speed:X.X]` anywhere in your response (the tag is stripped before speaking). Range is 0.7 (slow) to 1.2 (fast). Default is 1.0.
+You can change your speaking speed mid-call. Include `[speed:X.X]` anywhere in your response (the tag is stripped before speaking). ElevenLabs range is 0.7 (slow) to 1.2 (fast). Default is 1.0.
 
 When the caller asks you to speak faster or slower, adjust in small steps (0.05 to 0.1). Confirm the change: "Sure, I've sped up a bit." The new speed persists for future calls.
 
