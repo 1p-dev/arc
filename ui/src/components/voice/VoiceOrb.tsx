@@ -570,8 +570,28 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     // Reset if credentials now exist.
     if (freshCredentials.length > 0) promptedCredentialsRef.current = false;
 
-    // If the target agent has no voice, the server falls back to main's voice config.
-    // No blocking check needed -- just proceed with the call.
+    // Block if the target agent has no voice configured. Prompt once per session.
+    const targetAgentId = agentIdOverride || form.agentId;
+    if (targetAgentId) {
+      try {
+        const configRes = await gateway.request("voice.config.get", { agentId: targetAgentId });
+        const agentConfig = (configRes as any)?.payload?.config;
+        if (!agentConfig?.ttsVoiceId) {
+          voiceSendRef.current?.(
+            "Pick a voice",
+            "The user tapped the voice call button but agent \"" + targetAgentId + "\" has no voice assigned. " +
+              "Use voice_setup(action: \"list_voices\", provider: \"elevenlabs\") to list available voices, " +
+              "then ask the user which one they want. Once they pick, call " +
+              "voice_setup(action: \"set_voice\", agentId: \"" + targetAgentId + "\", ttsVoiceId: \"<id>\", ttsVoiceName: \"<name>\"). " +
+              "You MUST include agentId. " +
+              "They can also preview voices with audio samples in the agent details page under the Voice tab.",
+            "Pick a voice for " + targetAgentId,
+          );
+          onDisconnected?.();
+          return;
+        }
+      } catch { /* voice.config.get failed, proceed anyway */ }
+    }
 
     const client = ensureClient();
     const requestData = {

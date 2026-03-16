@@ -1339,10 +1339,9 @@ const teamOrchestration = {
 
     api.registerGatewayMethod("voice.session.start", async ({ params, respond }: any) => {
       try {
-        // Load per-agent voice defaults, falling back to main agent's config.
+        // Load per-agent voice defaults (from voice_setup tool's set_voice action).
         const requestAgentId = (readVoiceParam(params, "agentId", "agent_id") as string | undefined) || "main";
-        const agentVoice = getAgentVoiceConfig(requestAgentId, stateDir)
-          ?? (requestAgentId !== "main" ? getAgentVoiceConfig("main", stateDir) : null);
+        const agentVoice = getAgentVoiceConfig(requestAgentId, stateDir);
         // Helper: use request value, fall back to agent config, then undefined.
         const withDefault = (requestVal: string | undefined, configVal: string | undefined) =>
           requestVal || configVal || undefined;
