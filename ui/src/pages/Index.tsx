@@ -702,6 +702,10 @@ export default function Dashboard() {
 
   const pinnedKeys = useMemo(() => new Set(pins.map((p) => p.sessionKey)), [pins]);
 
+  // Deferred voice session loading -- we store the key here and load it
+  // when voice ends so the runtime key doesn't change mid-call.
+  const pendingVoiceSessionRef = useRef<string | null>(null);
+
   // Convert between session keys (colon-separated) and URL paths (slash-separated)
   // e.g. "agent:triage:aa:abc-123" <-> "agent/triage/aa/abc-123"
   const sessionKeyFromPath = chatPath ? chatPath.replaceAll("/", ":") : null;
@@ -798,7 +802,15 @@ export default function Dashboard() {
           initialMessages={activeSession?.messages}
           onNewChat={handleResetChat}
           onVoiceSessionCreated={(key) => {
-            if (!activeSession) continueSession(key);
+            // Defer continueSession until voice ends -- calling it now would
+            // change runtimeKey, remounting ChatArtifactWorkspace and killing
+            // the VoiceOrb mid-connection.
+            pendingVoiceSessionRef.current = key;
+          }}
+          onVoiceEnd={() => {
+            const key = pendingVoiceSessionRef.current;
+            pendingVoiceSessionRef.current = null;
+            if (key && !activeSession) void continueSession(key);
           }}
           welcomeMessage={
             onboarded === false ? (

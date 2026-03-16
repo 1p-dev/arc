@@ -480,17 +480,19 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         clearTimeout(userStopTimerRef.current);
         setWaiting(false);
         setUserSpeaking(true);
-        setUserText("");
+        // Don't clear userText here -- keep previous words visible until
+        // the new transcript arrives, avoiding a flash of empty space.
       },
       onUserStoppedSpeaking: () => {
-        // Delay the transition to waiting bars so the final transcript
-        // doesn't flicker away immediately.
+        // Keep the user's words visible for a few seconds so they don't
+        // flash away.  Only transition to "waiting" bars after the hold.
         userStopTimerRef.current = setTimeout(() => {
-          setWaiting(true);
           setUserSpeaking(false);
-        }, 600);
+          setUserText("");
+          setWaiting(true);
+        }, 3500);
       },
-      onBotStartedSpeaking: () => { setWaiting(false); clearTimeout(wordIdleTimerRef.current); },
+      onBotStartedSpeaking: () => { setWaiting(false); setUserText(""); clearTimeout(userStopTimerRef.current); clearTimeout(wordIdleTimerRef.current); },
       onBotStoppedSpeaking: () => {},
     });
 
@@ -911,8 +913,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
           );
         })()}
 
-        {/* User speech transcript */}
-        {phase === "connected" && userSpeaking && words.length === 0 && (
+        {/* User speech transcript -- stays visible during the hold period after user stops */}
+        {phase === "connected" && userText && words.length === 0 && (
           <div
             className="absolute inset-0 flex items-center justify-center pointer-events-none select-none"
             style={{

@@ -16,6 +16,7 @@ import { ClipboardProvider } from "./contexts/ClipboardContext";
 import { DevModeProvider } from "./contexts/DevModeContext";
 import { HeaderSearchProvider } from "./contexts/HeaderSearchContext";
 import { SiteSettingsProvider } from "./contexts/SiteSettingsContext";
+import { VoiceSessionProvider } from "./contexts/VoiceSessionContext";
 import { VoiceSettingsProvider } from "./contexts/VoiceSettingsContext";
 import { GatewayProvider } from "./gateway/store";
 import Activity from "./pages/Activity";
@@ -51,6 +52,7 @@ const App = () => (
         <OnboardingGate>
           <SessionProvider>
             <ChatProvider>
+            <VoiceSessionProvider>
               <Toaster />
               <Sonner />
               <BrowserRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
@@ -83,6 +85,7 @@ const App = () => (
                 <ChatWidget />
                 <ChatDebugPanel />
               </BrowserRouter>
+            </VoiceSessionProvider>
             </ChatProvider>
           </SessionProvider>
         </OnboardingGate>

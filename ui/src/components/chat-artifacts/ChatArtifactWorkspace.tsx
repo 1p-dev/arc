@@ -1,4 +1,4 @@
-import { type Dispatch, type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { type Dispatch, type ReactNode, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
 import { ChevronRight, MessageSquareText } from "lucide-react";
 import type { WorkspaceRef } from "@/gateway/jobsApi";
 import Thread from "@/components/assistant-ui/thread";
@@ -30,6 +30,7 @@ import {
 import type { ArtifactRecord, ArtifactUpsertInput } from "./types";
 import { RightPanel, RightPanelProvider, useRightPanel } from "@/components/right-panel";
 import { ChatModelProvider } from "@/contexts/ChatModelContext";
+import { useGlobalVoiceSession } from "@/contexts/VoiceSessionContext";
 
 const WORKSPACE_TRIGGER_TOOLS = new Set([
   "workspace_write_file",
@@ -585,12 +586,23 @@ export default function ChatArtifactWorkspace({
   jobId,
   workspaces,
 }: ChatArtifactWorkspaceProps) {
-  // Voice mode -- use external state if provided, otherwise manage internally.
-  const [internalVoiceMode, setInternalVoiceMode] = useState(false);
+  // Voice mode -- global singleton ensures only one voice session site-wide.
+  const voiceOwnerId = useId();
   const [voiceSessionKey, setVoiceSessionKey] = useState<string | undefined>(undefined);
-  const voiceMode = externalVoiceMode ?? internalVoiceMode;
-  const onVoiceCall = externalOnVoiceCall ?? (() => setInternalVoiceMode(true));
-  const onVoiceEnd = externalOnVoiceEnd ?? (() => { setInternalVoiceMode(false); setVoiceSessionKey(undefined); });
+  const externalOnVoiceEndRef = useRef(externalOnVoiceEnd);
+  externalOnVoiceEndRef.current = externalOnVoiceEnd;
+  const globalVoice = useGlobalVoiceSession(voiceOwnerId, () => {
+    // Called when another component takes over voice -- clean up local state.
+    setVoiceSessionKey(undefined);
+    externalOnVoiceEndRef.current?.();
+  });
+  const voiceMode = externalVoiceMode ?? globalVoice.voiceMode;
+  const onVoiceCall = externalOnVoiceCall ?? globalVoice.onVoiceCall;
+  const onVoiceEnd = useCallback(() => {
+    globalVoice.onVoiceEnd();
+    setVoiceSessionKey(undefined);
+    externalOnVoiceEnd?.();
+  }, [globalVoice.onVoiceEnd, externalOnVoiceEnd]);
 
   // When a voice session is created, track it so the runtime polls that session.
   const handleVoiceSessionCreated = useCallback((key: string) => {
