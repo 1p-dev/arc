@@ -9,6 +9,7 @@ import { workspaceGet } from "./tools/workspace-manager.js";
 import { getStateDir } from "./tools/debug-utils.js";
 import { listVoiceCredentials, removeVoiceCredential, resolveVoiceCredentials, upsertVoiceCredential } from "./voice-credentials.js";
 import { endVoiceSession, getVoiceSession, startVoiceSession } from "./voice-sessions.js";
+import { setAgentVoiceConfig } from "./voice-config.js";
 import { writeWorkspaceFileFromLocalPath } from "./workspace.js";
 
 const { join, extname, resolve, sep, basename } = path;
@@ -332,6 +333,7 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
         ttsModel: payload?.ttsModel ?? payload?.tts_model,
         ttsVoiceId: payload?.ttsVoiceId ?? payload?.tts_voice_id ?? payload?.voiceId ?? payload?.voice_id,
         ttsInstructions: payload?.ttsInstructions ?? payload?.tts_instructions,
+        ttsSpeed: payload?.ttsSpeed != null ? Number(payload.ttsSpeed) : payload?.tts_speed != null ? Number(payload.tts_speed) : undefined,
         ttsCredentialId: payload?.ttsCredentialId ?? payload?.tts_credential_id,
         metadata:
           payload?.metadata && typeof payload.metadata === "object" && !Array.isArray(payload.metadata)
@@ -390,6 +392,22 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
         sessionKey: session.sessionKey,
         callId: session.callId,
       });
+      return;
+    }
+
+    if (action === "update-config") {
+      const agentId = payload?.agentId ?? payload?.agent_id;
+      if (!agentId) {
+        json(res, 400, { error: "missing_agent_id", message: "agentId is required." });
+        return;
+      }
+      const patch: Record<string, unknown> = {};
+      if (payload?.ttsSpeed != null) patch.ttsSpeed = Number(payload.ttsSpeed);
+      if (payload?.ttsVoiceId != null) patch.ttsVoiceId = String(payload.ttsVoiceId);
+      if (payload?.ttsModel != null) patch.ttsModel = String(payload.ttsModel);
+      if (payload?.ttsInstructions != null) patch.ttsInstructions = String(payload.ttsInstructions);
+      const updated = setAgentVoiceConfig(agentId, patch as any);
+      json(res, 200, { ok: true, config: updated });
       return;
     }
 

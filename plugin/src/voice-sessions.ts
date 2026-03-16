@@ -17,6 +17,7 @@ export type VoiceSessionRecord = {
   ttsModel?: string;
   ttsVoiceId?: string;
   ttsInstructions?: string;
+  ttsSpeed?: number;
   ttsCredentialId?: string;
   metadata?: Record<string, unknown>;
 };
@@ -36,6 +37,7 @@ export type VoiceSessionStartInput = {
   ttsModel?: string;
   ttsVoiceId?: string;
   ttsInstructions?: string;
+  ttsSpeed?: number;
   ttsCredentialId?: string;
   metadata?: Record<string, unknown>;
 };
@@ -113,6 +115,7 @@ function buildRecord(
     ttsModel: cleanString(input.ttsModel) ?? existing?.ttsModel,
     ttsVoiceId: cleanString(input.ttsVoiceId) ?? existing?.ttsVoiceId,
     ttsInstructions: cleanString(input.ttsInstructions) ?? existing?.ttsInstructions,
+    ttsSpeed: input.ttsSpeed ?? existing?.ttsSpeed,
     ttsCredentialId: cleanString(input.ttsCredentialId) ?? existing?.ttsCredentialId,
     metadata: cleanMetadata(input.metadata) ?? existing?.metadata,
   };

@@ -18,6 +18,7 @@ interface AgentVoiceConfig {
   ttsVoiceId?: string;
   ttsVoiceName?: string;
   ttsInstructions?: string;
+  ttsSpeed?: number;
   sttProvider?: string;
   sttModel?: string;
   sttLanguage?: string;

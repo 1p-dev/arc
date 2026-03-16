@@ -11,6 +11,7 @@ export interface VoiceStartRequest {
   ttsModel: string;
   ttsVoiceId?: string;
   ttsInstructions?: string;
+  ttsSpeed?: number;
   ttsCredentialId?: string;
 }
 

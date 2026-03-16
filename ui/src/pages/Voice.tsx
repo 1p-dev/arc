@@ -95,6 +95,7 @@ function normaliseForm(form: VoiceSettings): VoiceStartRequest {
     ttsModel: form.ttsModel.trim(),
     ttsVoiceId: form.ttsVoiceId?.trim() || undefined,
     ttsInstructions: form.ttsInstructions?.trim() || undefined,
+    ttsSpeed: form.ttsSpeed !== 1.0 ? form.ttsSpeed : undefined,
     ttsCredentialId: form.ttsCredentialId?.trim() || undefined,
   };
 }

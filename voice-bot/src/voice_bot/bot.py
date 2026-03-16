@@ -23,6 +23,7 @@ from pipecat.frames.frames import (
     TTSSpeakFrame,
     TTSStartedFrame,
     TTSStoppedFrame,
+    TTSUpdateSettingsFrame,
     TranscriptionFrame,
 )
 from pipecat.frames.frames import AggregatedTextFrame
@@ -41,7 +42,7 @@ from pipecat.transports.livekit.transport import LiveKitTransport, LiveKitParams
 
 from voice_bot.chat.openclaw import build_llm_service
 from voice_bot.config import AppConfig
-from voice_bot.control.openclaw import OpenClawControlError, end_voice_session
+from voice_bot.control.openclaw import OpenClawControlError, end_voice_session, update_voice_config
 from voice_bot.models import SessionDescriptor
 from voice_bot.providers import build_stt_service, build_tts_service
 
@@ -159,9 +160,11 @@ def _build_voice_system_message(session: SessionDescriptor) -> str:
     if session.tts_voice_id:
         tts += f" voice {session.tts_voice_id}"
 
+    speed = session.tts_speed or 1.0
+
     return (
         f"[Voice call active | Agent: {session.agent_id}]\n"
-        f"[STT: {stt} | TTS: {tts}]\n"
+        f"[STT: {stt} | TTS: {tts} | Speed: {speed:.1f}x]\n"
         f"[Transport: pipecat → livekit → browser]\n"
         "\n"
         "You are on a live voice call. Your responses are converted to speech "
@@ -181,7 +184,14 @@ def _build_voice_system_message(session: SessionDescriptor) -> str:
         "were interrupted -- do not restart from the beginning.\n"
         "- If the user asks about voice settings, changing voices, or setup, "
         "read VOICE-SETUP.md for instructions. Use the voice_setup tool, "
-        "do not guess about UI controls."
+        "do not guess about UI controls.\n"
+        "\n"
+        "Speed control:\n"
+        f"- Current speech speed: {speed:.1f}x (range 0.7 to 1.2).\n"
+        "- To change speed, include [speed:X.X] anywhere in your response "
+        "(e.g. [speed:1.1]). The tag is stripped before speaking.\n"
+        "- Use this when the user asks you to speak faster, slower, etc. "
+        "Adjust in small increments (0.05--0.1). Report the new speed."
     )
 
 
@@ -673,6 +683,58 @@ class ErrorSpeakProcessor(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
+import re as _re
+
+_SPEED_TAG_RE = _re.compile(r"\[speed:\s*([\d.]+)\]", _re.IGNORECASE)
+
+
+class SpeedCommandProcessor(FrameProcessor):
+    """Intercepts [speed:X.X] tags from LLM text output.
+
+    Strips the tag, pushes a TTSUpdateSettingsFrame to change TTS speed,
+    and optionally calls a persistence callback to save the setting globally.
+    """
+
+    def __init__(
+        self,
+        initial_speed: float = 1.0,
+        on_speed_changed: Callable[[float], None] | None = None,
+        **kwargs,
+    ):
+        super().__init__(**kwargs)
+        self._speed = initial_speed
+        self._on_speed_changed = on_speed_changed
+
+    @property
+    def current_speed(self) -> float:
+        return self._speed
+
+    async def process_frame(self, frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+
+        if isinstance(frame, TextFrame):
+            text = frame.text
+            m = _SPEED_TAG_RE.search(text)
+            if m:
+                new_speed = max(0.7, min(1.2, float(m.group(1))))
+                cleaned = _SPEED_TAG_RE.sub("", text).strip()
+                if new_speed != self._speed:
+                    self._speed = new_speed
+                    logger.info("TTS speed changed to %.2f", new_speed)
+                    from pipecat.services.elevenlabs.tts import ElevenLabsTTSSettings
+                    await self.push_frame(
+                        TTSUpdateSettingsFrame(delta=ElevenLabsTTSSettings(speed=new_speed)),
+                        FrameDirection.DOWNSTREAM,
+                    )
+                    if self._on_speed_changed:
+                        self._on_speed_changed(new_speed)
+                if cleaned:
+                    await self.push_frame(TextFrame(text=cleaned), direction)
+                return
+
+        await self.push_frame(frame, direction)
+
+
 async def run_voice_session(
     *,
     livekit_url: str,
@@ -747,6 +809,19 @@ async def run_voice_session(
         hold_pcm=hold_pcm,
     )
 
+    # Speed control: LLM can emit [speed:X.X] tags to change TTS speed mid-call.
+    def _persist_speed(new_speed: float) -> None:
+        if config.chat.target == "openclaw":
+            asyncio.get_event_loop().call_soon(
+                lambda: asyncio.ensure_future(
+                    update_voice_config(session.agent_id, config, {"ttsSpeed": new_speed})
+                )
+            )
+    speed_processor = SpeedCommandProcessor(
+        initial_speed=session.tts_speed or 1.0,
+        on_speed_changed=_persist_speed,
+    )
+
     pipeline = Pipeline(
         [
             transport.input(),
@@ -755,6 +830,7 @@ async def run_voice_session(
             context_aggregator.user(),
             message_buffer_processor,
             llm,
+            speed_processor,
             first_token_tracker,
             error_speaker,
             tts,

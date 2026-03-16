@@ -12,6 +12,7 @@ export interface VoiceSettings {
   ttsModel: string;
   ttsVoiceId: string;
   ttsInstructions: string;
+  ttsSpeed: number;
   ttsCredentialId: string;
 }
 
@@ -30,6 +31,7 @@ export const defaultVoiceSettings: VoiceSettings = {
   ttsModel: "eleven_flash_v2_5",
   ttsVoiceId: DEFAULT_ELEVENLABS_VOICE_ID,
   ttsInstructions: "",
+  ttsSpeed: 1.0,
   ttsCredentialId: "",
 };
 

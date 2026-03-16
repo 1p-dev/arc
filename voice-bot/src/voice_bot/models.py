@@ -33,6 +33,7 @@ class SessionDescriptor(BaseModel):
     tts_model: str
     tts_voice_id: str | None = None
     tts_instructions: str | None = None
+    tts_speed: float | None = None
     tts_credential_id: str | None = None
     tts_api_key: str | None = None
     tts_base_url: str | None = None
@@ -61,6 +62,8 @@ class SessionDescriptor(BaseModel):
         )
         tts_voice_id = _pick(data, "tts_voice_id", "ttsVoiceId", "voice_id", "voiceId")
         tts_instructions = _pick(data, "tts_instructions", "ttsInstructions")
+        raw_speed = _pick(data, "tts_speed", "ttsSpeed")
+        tts_speed = float(raw_speed) if raw_speed is not None else None
 
         return cls(
             agent_id=agent_id,
@@ -112,6 +115,7 @@ class SessionDescriptor(BaseModel):
                 if tts_instructions
                 else config.defaults.tts_instructions
             ),
+            tts_speed=tts_speed,
             tts_credential_id=(
                 str(_pick(data, "tts_credential_id", "ttsCredentialId")).strip()
                 if _pick(data, "tts_credential_id", "ttsCredentialId")

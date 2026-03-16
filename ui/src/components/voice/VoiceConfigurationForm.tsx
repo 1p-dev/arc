@@ -213,6 +213,24 @@ export function VoiceConfigurationForm({
               rows={2}
             />
           </div>
+          <div className="space-y-2">
+            <Label htmlFor="tts-speed">Speed ({value.ttsSpeed?.toFixed(1) ?? "1.0"}x)</Label>
+            <input
+              id="tts-speed"
+              type="range"
+              min={0.7}
+              max={1.2}
+              step={0.05}
+              value={value.ttsSpeed ?? 1.0}
+              onChange={(event) => onChange({ ttsSpeed: parseFloat(event.target.value) })}
+              className="w-full accent-primary"
+            />
+            <div className="flex justify-between text-[10px] text-muted-foreground">
+              <span>0.7x</span>
+              <span>1.0x</span>
+              <span>1.2x</span>
+            </div>
+          </div>
         </div>
       </div>
     </div>

@@ -101,6 +101,7 @@ def build_tts_service(session: SessionDescriptor, config: AppConfig):
             settings=ElevenLabsTTSSettings(
                 model=session.tts_model,
                 voice=session.tts_voice_id,
+                **({"speed": session.tts_speed} if session.tts_speed is not None else {}),
             ),
         )
 

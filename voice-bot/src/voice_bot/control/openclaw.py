@@ -134,3 +134,10 @@ async def end_voice_session(session: SessionDescriptor, config: AppConfig) -> di
     if session.call_id:
         payload["callId"] = session.call_id
     return await _post_json(config, "end", payload)
+
+
+async def update_voice_config(
+    agent_id: str, config: AppConfig, patch: dict[str, Any],
+) -> None:
+    """Persist a voice config change (e.g. speed) for the given agent."""
+    await _post_json(config, "update-config", {"agentId": agent_id, **patch})
