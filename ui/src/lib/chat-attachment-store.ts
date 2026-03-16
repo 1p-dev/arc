@@ -178,6 +178,44 @@ export async function uploadChatAttachment(
   throw new Error(`Failed to create a unique attachment path for ${attachment.fileName}`);
 }
 
+/**
+ * Wait for the gateway to reach "connected" status (up to ~10 s).
+ * Resolves immediately if already connected; rejects on abort or timeout.
+ */
+function waitForGatewayConnection(
+  gateway: GatewayClient,
+  signal?: AbortSignal,
+  timeoutMs = 10_000,
+): Promise<void> {
+  if (gateway.httpBaseUrl && gateway.token) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error("Gateway connection timed out — cannot upload attachments."));
+    }, timeoutMs);
+
+    const onAbort = () => {
+      cleanup();
+      reject(createAbortError());
+    };
+
+    const unsub = gateway.onStatus((status) => {
+      if (status === "connected" && gateway.httpBaseUrl && gateway.token) {
+        cleanup();
+        resolve();
+      }
+    });
+
+    function cleanup() {
+      clearTimeout(timer);
+      unsub();
+      signal?.removeEventListener("abort", onAbort);
+    }
+
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 async function uploadWorkspaceFileHttp(
   gateway: GatewayClient,
   input: {
@@ -189,10 +227,11 @@ async function uploadWorkspaceFileHttp(
     signal?: AbortSignal;
   },
 ): Promise<{ size?: number }> {
+  await waitForGatewayConnection(gateway, input.signal);
   const base = gateway.httpBaseUrl;
   const token = gateway.token;
   if (!base || !token) {
-    throw new Error("No HTTP upload transport available");
+    throw new Error("Gateway not connected — cannot upload attachments.");
   }
 
   const startUrl = new URL("/__jobs__/workspace-upload/start", base);
