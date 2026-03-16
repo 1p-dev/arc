@@ -58,24 +58,66 @@ fi
 mkdir -p /data/state/agents/main/agent
 chown -R node:node /data/state
 
-# Centralise auth-profiles: symlink every non-main agent to main's store.
-# Prevents per-agent token cloning and wasted concurrent refresh attempts
-# (see openclaw/openclaw#26322). All agents share one OAuth credential file.
-MAIN_AUTH="/data/state/agents/main/agent/auth-profiles.json"
-if [ -f "$MAIN_AUTH" ]; then
-  for agent_dir in /data/state/agents/*/agent; do
-    [ "$agent_dir" = "/data/state/agents/main/agent" ] && continue
-    auth_file="${agent_dir}/auth-profiles.json"
-    if [ -f "$auth_file" ] && [ ! -L "$auth_file" ]; then
-      echo "Centralising auth: $(basename "$(dirname "$agent_dir")") -> main"
-      rm "$auth_file"
-      ln -s "$MAIN_AUTH" "$auth_file"
-    elif [ ! -e "$auth_file" ]; then
-      mkdir -p "$agent_dir"
-      ln -s "$MAIN_AUTH" "$auth_file"
-    fi
-  done
+# Centralise auth-profiles: ONE canonical file for the entire system.
+# The gateway config uses agentDir under ~/.openclaw/agents/<name> while
+# /data/state/agents/<name>/agent is legacy workspace state. Both trees must
+# resolve to the same file to prevent cross-file credential divergence
+# (Anthropic rotates refresh tokens, so separate copies revoke each other).
+#
+# Canonical file: ~/.openclaw/agents/default/agent/auth-profiles.json
+#   (the plugin and gateway both resolve here for the default agent)
+#
+# All other locations -- both /data/state and ~/.openclaw trees -- are symlinks.
+CANONICAL_DIR="${HOME}/.openclaw/agents/default/agent"
+CANONICAL="${CANONICAL_DIR}/auth-profiles.json"
+mkdir -p "$CANONICAL_DIR"
+
+# Seed canonical file if missing (merge from /data/state/main if it exists)
+if [ ! -f "$CANONICAL" ] || [ -L "$CANONICAL" ]; then
+  DATA_MAIN="/data/state/agents/main/agent/auth-profiles.json"
+  if [ -f "$DATA_MAIN" ] && [ ! -L "$DATA_MAIN" ]; then
+    echo "Seeding canonical auth from /data/state/main"
+    cp "$DATA_MAIN" "$CANONICAL"
+  else
+    echo '{"version":1,"profiles":{}}' > "$CANONICAL"
+  fi
 fi
+
+# Helper: replace a regular file or broken symlink with a symlink to canonical
+link_auth() {
+  auth_file="$1"
+  if [ -L "$auth_file" ]; then
+    # Already a symlink -- check it points to canonical
+    link_target="$(readlink -f "$auth_file" 2>/dev/null || true)"
+    canonical_real="$(readlink -f "$CANONICAL" 2>/dev/null || true)"
+    [ "$link_target" = "$canonical_real" ] && return 0
+    rm -f "$auth_file"
+  elif [ -f "$auth_file" ]; then
+    rm "$auth_file"
+  fi
+  mkdir -p "$(dirname "$auth_file")"
+  ln -s "$CANONICAL" "$auth_file"
+}
+
+# Link /data/state/agents/*/agent/auth-profiles.json
+for agent_dir in /data/state/agents/*/agent; do
+  link_auth "${agent_dir}/auth-profiles.json"
+done
+
+# Link ~/.openclaw/agents/*/auth-profiles.json and ~/.openclaw/agents/*/agent/auth-profiles.json
+CANONICAL_REAL="$(readlink -f "$CANONICAL" 2>/dev/null || echo "$CANONICAL")"
+for agent_entry in "${HOME}"/.openclaw/agents/*/; do
+  # Link the top-level auth-profiles.json
+  link_auth "${agent_entry}auth-profiles.json"
+  # Link the agent/ subdir if it exists (but never the canonical file itself)
+  sub="${agent_entry}agent/auth-profiles.json"
+  sub_real="$(readlink -f "$sub" 2>/dev/null || echo "$sub")"
+  if [ "$sub_real" != "$CANONICAL_REAL" ] && [ -d "${agent_entry}agent" ]; then
+    link_auth "$sub"
+  fi
+done
+
+echo "Auth centralised: all agents -> $CANONICAL"
 
 # Seed custom workspace templates before the gateway creates defaults.
 # writeFileIfMissing in OpenClaw means our files take precedence if placed first.

@@ -28,6 +28,32 @@ const WARN_THRESHOLD_MS = 30 * 60 * 1000;
 
 type Logger = { info(msg: string): void; warn(msg: string): void; error(msg: string): void };
 
+// ---------------------------------------------------------------------------
+// Persistent debug log (survives process restarts)
+// ---------------------------------------------------------------------------
+
+function resolveDebugLogPath(): string {
+  // Docker: /data is a persistent volume
+  if (fs.existsSync("/data")) return "/data/oauth-debug.log";
+  return path.join(os.homedir(), ".openclaw", "oauth-debug.log");
+}
+
+function debugLog(event: string, data: Record<string, unknown>): void {
+  try {
+    const ts = new Date().toISOString();
+    const line = JSON.stringify({ ts, event, ...data });
+    fs.appendFileSync(resolveDebugLogPath(), line + "\n");
+  } catch {
+    // Best effort -- don't crash if write fails.
+  }
+}
+
+/** Hash a token for safe logging (last 8 chars). */
+function tokenTail(token: string | undefined): string {
+  if (!token) return "NONE";
+  return token.slice(-8);
+}
+
 type OAuthCredential = {
   type: "oauth";
   provider: string;
@@ -84,23 +110,71 @@ function isOAuthCredential(cred: unknown): cred is OAuthCredential {
 
 async function runHealthCheck(log: Logger): Promise<void> {
   const stateDir = resolveStateDir();
-  const mainAgentDir = path.join(stateDir, "agents", "main", "agent");
-  const store = loadAuthStore(mainAgentDir);
-  if (!store) return;
 
-  const now = Date.now();
+  // Check all paths where auth-profiles.json might live.
+  const checkPaths = [
+    path.join(stateDir, "agents", "main", "agent"),
+    path.join(stateDir, "agents", "default", "agent"),
+  ];
 
-  for (const [profileId, cred] of Object.entries(store.profiles)) {
-    if (!isOAuthCredential(cred)) continue;
-    if (!cred.refresh) continue;
+  const seen = new Set<string>();
+  const snapshot: Record<string, unknown>[] = [];
 
-    const timeLeft = cred.expires - now;
+  for (const agentDir of checkPaths) {
+    const filePath = path.join(agentDir, AUTH_PROFILE_FILENAME);
 
-    if (timeLeft <= 0) {
-      log.warn(`[auth-health] ${profileId}: token expired ${Math.round(-timeLeft / 60000)}m ago (gateway will refresh on next use)`);
-    } else if (timeLeft < WARN_THRESHOLD_MS) {
-      log.info(`[auth-health] ${profileId}: token expires in ${Math.round(timeLeft / 60000)}m (gateway will refresh on next use)`);
+    // Resolve symlink target for diagnostics
+    let realPath = filePath;
+    let isSymlink = false;
+    try {
+      const stat = fs.lstatSync(filePath);
+      isSymlink = stat.isSymbolicLink();
+      if (isSymlink) realPath = fs.realpathSync(filePath);
+    } catch {
+      continue;
     }
+
+    // Skip if we already checked this real file
+    if (seen.has(realPath)) continue;
+    seen.add(realPath);
+
+    const store = loadAuthStore(agentDir);
+    if (!store) continue;
+
+    const now = Date.now();
+
+    for (const [profileId, cred] of Object.entries(store.profiles)) {
+      if (!isOAuthCredential(cred)) continue;
+
+      const timeLeft = cred.expires - now;
+      const hasRefresh = !!cred.refresh;
+      const refreshTail = tokenTail(cred.refresh);
+      const usageStats = (store.usageStats as Record<string, Record<string, unknown>> | undefined)?.[profileId];
+
+      // Always write to debug log for every check
+      const entry = {
+        profileId,
+        provider: cred.provider,
+        expiresIn: `${Math.round(timeLeft / 60000)}m`,
+        expiresAt: new Date(cred.expires).toISOString(),
+        hasRefresh,
+        refreshTail,
+        isSymlink,
+        realPath,
+        usageStats: usageStats || null,
+      };
+      snapshot.push(entry);
+
+      if (timeLeft <= 0) {
+        log.warn(`[auth-health] ${profileId}: token expired ${Math.round(-timeLeft / 60000)}m ago (gateway will refresh on next use)`);
+      } else if (timeLeft < WARN_THRESHOLD_MS) {
+        log.info(`[auth-health] ${profileId}: token expires in ${Math.round(timeLeft / 60000)}m (gateway will refresh on next use)`);
+      }
+    }
+  }
+
+  if (snapshot.length > 0) {
+    debugLog("health_check", { profiles: snapshot });
   }
 }
 
