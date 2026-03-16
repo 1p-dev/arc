@@ -112,7 +112,7 @@ type AgentDef = {
 const CORE_AGENTS: AgentDef[] = [
   {
     id: "coordinator",
-    name: "Echo - Coordinator",
+    name: "Coordinator",
     domain: "orchestration",
     description:
       "Autonomous job orchestration process. Delegates all work to specialist agents, monitors progress, handles failures, and drives jobs to completion. Never performs task work directly.",
@@ -201,7 +201,7 @@ const CORE_AGENTS: AgentDef[] = [
     description:
       "Pure LLM relay with no system prompt or tools. Allows RAW LLM access.",
     skills: [],
-    avatarAsset: "default-woman.webp",
+    avatarAsset: "passthrough.webp",
     emoji: "⚡",
     role: "passthrough",
   },
