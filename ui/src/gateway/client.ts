@@ -271,6 +271,11 @@ export class GatewayClient {
         clearTimeout(req.timer);
         this.pending.delete(res.id);
         req.resolve(res);
+      } else if (!res.ok && res.error) {
+        // Late error frame for an already-resolved request (e.g. agent run
+        // that was accepted with a runId but later failed during execution).
+        // Surface it as a synthetic event so callers can react immediately.
+        this.dispatchEvent("res:error", res);
       }
       return;
     }

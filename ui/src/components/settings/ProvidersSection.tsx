@@ -202,17 +202,42 @@ export function ProvidersSection() {
         sessionKey,
         idempotencyKey,
       });
+      // Fail immediately if the agent RPC itself errors (rate limit, no models, etc.)
       if (!agentRes.ok) {
         throw new Error(agentRes.error?.message ?? "Agent request failed");
       }
       const { runId } = agentRes.payload as { runId?: string };
       if (!runId) throw new Error("No runId returned");
 
-      const waitRes = await gw.request("agent.wait", { runId, timeoutMs: 60_000 });
-      if (!waitRes.ok) throw new Error(waitRes.error?.message ?? "Wait failed");
-      const waitPayload = waitRes.payload as { status?: string; error?: string };
-      if (waitPayload.status === "timeout") throw new Error("Test timed out");
-      if (waitPayload.status === "error") throw new Error(waitPayload.error ?? "Agent error");
+      // Race agent.wait against a late error frame for the same request.
+      // The gateway sends a second res frame when an accepted run fails
+      // (e.g. rate limit after failover), which arrives before agent.wait
+      // completes. Catch it so we fail fast instead of waiting 30-60s.
+      const waitResult = await new Promise<{ ok: true; payload: unknown } | { ok: false; error: string }>((resolve) => {
+        const unsub = gw.on("res:error", (payload: unknown) => {
+          const frame = payload as { id?: string; error?: { message?: string } };
+          if (frame.id === agentRes.id) {
+            unsub();
+            resolve({ ok: false, error: frame.error?.message ?? "Agent run failed" });
+          }
+        });
+        gw.request("agent.wait", { runId, timeoutMs: 60_000 }).then((waitRes) => {
+          unsub();
+          if (!waitRes.ok) {
+            resolve({ ok: false, error: waitRes.error?.message ?? "Wait failed" });
+            return;
+          }
+          const wp = waitRes.payload as { status?: string; error?: string; errorMessage?: string };
+          if (wp.status === "timeout") {
+            resolve({ ok: false, error: "Test timed out" });
+          } else if (wp.status === "error") {
+            resolve({ ok: false, error: wp.errorMessage || wp.error || "Agent error" });
+          } else {
+            resolve({ ok: true, payload: waitRes.payload });
+          }
+        });
+      });
+      if (!waitResult.ok) throw new Error(waitResult.error);
 
       const histRes = await gw.request("chat.history", { sessionKey, limit: 10 });
       let reply = "";
@@ -238,9 +263,13 @@ export function ProvidersSection() {
         [p.id]: { status: "ok", model: model.id, reply: reply || "(empty)", latencyMs },
       }));
     } catch (err) {
+      let msg = err instanceof Error ? err.message : String(err);
+      // Simplify verbose failover messages like "All models failed (2): provider/model: actual error (code) | ..."
+      const innerMatch = msg.match(/:\s*(.+?)(?:\s*\([\w_]+\))?(?:\s*\|.*)?$/);
+      if (innerMatch) msg = innerMatch[1].trim();
       setTestResults(prev => ({
         ...prev,
-        [p.id]: { status: "fail", error: err instanceof Error ? err.message : String(err) },
+        [p.id]: { status: "fail", error: msg },
       }));
     }
   }, [gw]);
