@@ -382,28 +382,22 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
                           {isSelected && <Check className="w-2.5 h-2.5 text-primary-foreground" />}
                         </div>
 
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-medium text-foreground truncate">
-                              {voice.name}
+                        <div className="flex-1 min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span className="text-sm font-medium text-foreground truncate shrink-0">
+                            {voice.name}
+                          </span>
+                          {isCurrent && !isSelected && (
+                            <span className="text-[10px] text-muted-foreground shrink-0">current</span>
+                          )}
+                          {labels.map((label) => (
+                            <span key={label} className="text-[10px] text-muted-foreground/70 shrink-0">
+                              {labelCase(label!)}
                             </span>
-                            {isCurrent && !isSelected && (
-                              <span className="text-[10px] text-muted-foreground">current</span>
-                            )}
-                          </div>
-                          {labels.length > 0 && (
-                            <div className="flex items-center gap-1.5 mt-0.5">
-                              {labels.map((label) => (
-                                <span key={label} className="text-[10px] text-muted-foreground/70">
-                                  {labelCase(label!)}
-                                </span>
-                              ))}
-                              {voice.description && (
-                                <span className="text-[10px] text-muted-foreground/50 truncate">
-                                  {voice.description}
-                                </span>
-                              )}
-                            </div>
+                          ))}
+                          {voice.description && (
+                            <span className="text-[10px] text-muted-foreground/50 truncate basis-full sm:basis-auto">
+                              {voice.description}
+                            </span>
                           )}
                         </div>
 
