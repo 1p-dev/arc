@@ -10,6 +10,11 @@
     corner-shape: squircle;
   }
 
+  option {
+    color: hsl(var(--foreground));
+    background-color: hsl(var(--background));
+  }
+
   :root {
     --background: 40 20% 97%;
     --foreground: 220 20% 10%;

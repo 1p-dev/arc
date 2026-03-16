@@ -26,6 +26,7 @@ import { AgentVoiceEditor } from "@/components/AgentVoiceEditor";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import type { SessionMessage } from "@/contexts/SessionContext";
 import { useSearch } from "@/gateway/jobsApi";
+import { useIsMobile } from "@/hooks/use-mobile";
 
 // -- File tabs we show in the Info view ----------------------------------------
 
@@ -1163,6 +1164,7 @@ function TasksTab({ agentId, api }: { agentId: string | undefined; api: ReturnTy
 
 function AgentChatsPage({ agentId, agentName }: { agentId: string; agentName: string }) {
   const gw = useContext(GatewayContext);
+  const isMobile = useIsMobile();
   const [allSessions, setAllSessions] = useState<SessionRow[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -1170,7 +1172,7 @@ function AgentChatsPage({ agentId, agentName }: { agentId: string; agentName: st
   const [activeMessages, setActiveMessages] = useState<SessionMessage[] | undefined>(undefined);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [chatNonce, setChatNonce] = useState(0);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   // Fetch recent sessions (capped at 20)
   useEffect(() => {
@@ -1238,6 +1240,7 @@ function AgentChatsPage({ agentId, agentName }: { agentId: string; agentName: st
       }
       setActiveKey(key);
       setActiveMessages(messages);
+      setSidebarOpen(false);
     } finally {
       setLoadingHistory(false);
     }
@@ -1255,11 +1258,15 @@ function AgentChatsPage({ agentId, agentName }: { agentId: string; agentName: st
   const listLoading = search ? searchLoading : sessionsLoading;
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 w-full overflow-hidden">
-      {/* Sessions sidebar -- collapsible */}
+    <div className="flex h-full min-h-0 min-w-0 w-full overflow-hidden relative">
+      {/* Backdrop */}
+      {sidebarOpen && (
+        <div className="absolute inset-0 bg-black/40 z-20" onClick={() => setSidebarOpen(false)} />
+      )}
+      {/* Sessions sidebar -- collapsible, absolute overlay on mobile */}
       <div
-        className={`shrink-0 border-r border-border flex flex-col overflow-hidden transition-[width] duration-200 min-w-0 ${
-          sidebarOpen ? "w-56" : "w-10"
+        className={`absolute top-0 left-0 h-full z-30 bg-background border-r border-border flex flex-col overflow-hidden transition-[width] duration-200 min-w-0 ${
+          sidebarOpen ? (isMobile ? "w-[80vw]" : "w-72") : "w-0 border-r-0"
         }`}
       >
         {sidebarOpen ? (
@@ -1323,27 +1330,19 @@ function AgentChatsPage({ agentId, agentName }: { agentId: string; agentName: st
               )}
             </div>
           </>
-        ) : (
-          <div className="flex flex-col items-center pt-3 gap-2">
-            <button
-              onClick={() => setSidebarOpen(true)}
-              className="p-1.5 rounded-md text-muted-foreground hover:text-foreground transition-colors"
-              title="Show chat history"
-            >
-              <PanelLeft className="w-4 h-4" />
-            </button>
-            <button
-              onClick={handleNewChat}
-              className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
-              title="New chat"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
+        ) : null}
       </div>
       {/* Chat area */}
       <div className="flex-1 min-w-0 relative overflow-hidden">
+        {!sidebarOpen && (
+          <button
+            onClick={() => setSidebarOpen(true)}
+            className="absolute top-2 left-2 z-10 p-1.5 rounded-md bg-muted/80 text-muted-foreground hover:text-foreground transition-colors"
+            title="Show chat history"
+          >
+            <PanelLeft className="w-4 h-4" />
+          </button>
+        )}
         {loadingHistory && (
           <div className="absolute inset-0 bg-background/50 flex items-center justify-center z-10">
             <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
