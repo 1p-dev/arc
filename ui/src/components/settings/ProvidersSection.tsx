@@ -302,91 +302,110 @@ export function ProvidersSection() {
             return (
               <div
                 key={p.id}
-                className="flex items-center gap-2 px-3 py-2.5 rounded-lg border border-border"
+                className="rounded-lg border border-border"
               >
-                  <span className={`shrink-0 w-7 h-7 rounded text-xs font-bold flex items-center justify-center ${providerColor(p.provider)}`}>
-                    {p.source === "env" ? (
-                      <Globe className="w-4 h-4" />
-                    ) : p.type === "oauth" ? (
-                      <Shield className="w-4 h-4" />
-                    ) : (
-                      initials
-                    )}
-                  </span>
+                  <div className="flex items-center gap-2 px-3 py-2.5">
+                    <span className={`shrink-0 w-7 h-7 rounded text-xs font-bold flex items-center justify-center ${providerColor(p.provider)}`}>
+                      {p.source === "env" ? (
+                        <Globe className="w-4 h-4" />
+                      ) : p.type === "oauth" ? (
+                        <Shield className="w-4 h-4" />
+                      ) : (
+                        initials
+                      )}
+                    </span>
 
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm font-medium text-foreground truncate">
-                      {providerDisplayName(p.provider)}
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-medium text-foreground truncate">
+                        {providerDisplayName(p.provider)}
+                      </div>
+                      <div className="flex items-center gap-2 mt-0.5">
+                        <span className="text-[11px] text-muted-foreground font-mono truncate">
+                          {credTypeBadge(p)}{p.preview ? ` \u00b7 ${p.preview}` : ""}
+                        </span>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      <span className="text-[11px] text-muted-foreground font-mono truncate">
-                        {credTypeBadge(p)}{p.preview ? ` \u00b7 ${p.preview}` : ""}
-                      </span>
+
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      {/* Test button */}
+                      <button
+                        onClick={() => void handleTest(p)}
+                        disabled={test.status === "testing"}
+                        className="p-1.5 rounded text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
+                        title="Test credential"
+                      >
+                        {test.status === "testing" ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : test.status === "ok" ? (
+                          <Check className="w-4 h-4 text-green-500" />
+                        ) : test.status === "fail" ? (
+                          <X className="w-4 h-4 text-destructive" />
+                        ) : (
+                          <Zap className="w-4 h-4" />
+                        )}
+                      </button>
+
+                      {/* Re-auth button -- opens modal pre-selecting this provider */}
+                      <button
+                        onClick={() => openModal(PROVIDER_TO_SETUP_ID[p.provider])}
+                        className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+                        title="Re-authenticate"
+                      >
+                        <RefreshCw className="w-4 h-4" />
+                      </button>
+
+                      {/* Remove button (two-step) */}
+                      <button
+                        onClick={() => handleRemoveClick(p.id)}
+                        disabled={removing === p.id}
+                        className={`p-1.5 rounded transition-colors disabled:opacity-50 ${
+                          confirmRemove === p.id
+                            ? "bg-destructive/10 text-destructive"
+                            : "text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                        }`}
+                        title={confirmRemove === p.id ? "Click again to confirm" : "Remove provider"}
+                      >
+                        {removing === p.id ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : confirmRemove === p.id ? (
+                          <span className="text-xs font-medium px-0.5">Remove?</span>
+                        ) : (
+                          <Trash2 className="w-4 h-4" />
+                        )}
+                      </button>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    {/* Test button */}
-                    <button
-                      onClick={() => void handleTest(p)}
-                      disabled={test.status === "testing"}
-                      className="p-1.5 rounded text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
-                      title="Test credential"
-                    >
-                      {test.status === "testing" ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : test.status === "ok" ? (
-                        <Check className="w-4 h-4 text-green-500" />
-                      ) : test.status === "fail" ? (
-                        <X className="w-4 h-4 text-destructive" />
-                      ) : (
-                        <Zap className="w-4 h-4" />
-                      )}
-                    </button>
-
-                    {/* Re-auth button -- opens modal pre-selecting this provider */}
-                    <button
-                      onClick={() => openModal(PROVIDER_TO_SETUP_ID[p.provider])}
-                      className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
-                      title="Re-authenticate"
-                    >
-                      <RefreshCw className="w-4 h-4" />
-                    </button>
-
-                    {/* Remove button (two-step) */}
-                    <button
-                      onClick={() => handleRemoveClick(p.id)}
-                      disabled={removing === p.id}
-                      className={`p-1.5 rounded transition-colors disabled:opacity-50 ${
-                        confirmRemove === p.id
-                          ? "bg-destructive/10 text-destructive"
-                          : "text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                      }`}
-                      title={confirmRemove === p.id ? "Click again to confirm" : "Remove provider"}
-                    >
-                      {removing === p.id ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : confirmRemove === p.id ? (
-                        <span className="text-xs font-medium px-0.5">Remove?</span>
-                      ) : (
-                        <Trash2 className="w-4 h-4" />
-                      )}
-                    </button>
+                  {/* Test result row -- animates into view */}
+                  <div
+                    className="grid transition-[grid-template-rows] duration-150 ease-out"
+                    style={{ gridTemplateRows: test.status === "testing" || test.status === "ok" || test.status === "fail" ? "1fr" : "0fr" }}
+                  >
+                    <div className="overflow-hidden">
+                      <div className="flex items-center gap-2 px-3 py-2 border-t border-border">
+                        {test.status === "testing" && (
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <Loader2 className="w-3 h-3 animate-spin text-muted-foreground shrink-0" />
+                            <span className="text-[11px] text-muted-foreground">Testing connection...</span>
+                          </div>
+                        )}
+                        {test.status === "ok" && (
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <Check className="w-3 h-3 text-green-500 shrink-0" />
+                            <span className="text-[11px] text-green-600 truncate">
+                              {test.model} &middot; {test.latencyMs}ms
+                            </span>
+                          </div>
+                        )}
+                        {test.status === "fail" && (
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <X className="w-3 h-3 text-destructive shrink-0" />
+                            <span className="text-[11px] text-destructive truncate">{test.error}</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
                   </div>
-
-                  {/* Test result -- inline after buttons */}
-                  {test.status === "ok" && (
-                    <div className="flex items-center gap-1 shrink-0">
-                      <Check className="w-3 h-3 text-green-500" />
-                      <span className="text-[10px] text-green-600">{test.latencyMs}ms</span>
-                    </div>
-                  )}
-                  {test.status === "fail" && (
-                    <div className="flex items-center gap-1 shrink-0 max-w-[120px]">
-                      <X className="w-3 h-3 text-destructive shrink-0" />
-                      <span className="text-[10px] text-destructive truncate">{test.error}</span>
-                    </div>
-                  )}
               </div>
             );
           })}
