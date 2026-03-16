@@ -1,8 +1,12 @@
+import { useState, useMemo } from "react";
+import { ChevronDown } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import { ModelPickerModal } from "@/components/ModelPickerModal";
+import { useConnectedModels } from "@/monitors/hooks";
 import type { VoiceSettings } from "@/contexts/VoiceSettingsContext";
 
 type AgentOption = {
@@ -38,9 +42,28 @@ export function VoiceConfigurationForm({
   onChange,
   agents,
 }: VoiceConfigurationFormProps) {
+  const { models, providers } = useConnectedModels();
+  const [showModelPicker, setShowModelPicker] = useState(false);
+
   const agentOptions = value.agentId && !agents.some((agent) => agent.id === value.agentId)
     ? [{ id: value.agentId, name: value.agentId }, ...agents]
     : agents;
+
+  // Combine provider/model for the picker's currentModel prop
+  const currentModelId = value.voiceModelProvider && value.voiceModel
+    ? `${value.voiceModelProvider}/${value.voiceModel}`
+    : undefined;
+
+  // Resolve display label from connected models list
+  const selectedModel = useMemo(() => {
+    if (!currentModelId) return null;
+    return models.find(
+      (m) => `${m.provider}/${m.id}` === currentModelId || m.id === value.voiceModel,
+    );
+  }, [currentModelId, models, value.voiceModel]);
+
+  const modelLabel = selectedModel?.name
+    ?? (value.voiceModel ? value.voiceModel.split("/").pop() : "Select model");
 
   return (
     <div className="space-y-5">
@@ -65,6 +88,45 @@ export function VoiceConfigurationForm({
             value={value.agentId}
             onChange={(event) => onChange({ agentId: event.target.value })}
             placeholder="main"
+          />
+        )}
+      </div>
+
+      <Separator />
+
+      <div className="space-y-3">
+        <div>
+          <h2 className="text-sm font-medium text-foreground">Voice LLM</h2>
+          <p className="text-xs text-muted-foreground">Model used by the agent during voice calls. Smaller, faster models reduce latency.</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowModelPicker(true)}
+          className="flex items-center gap-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm hover:bg-accent transition-colors"
+        >
+          <span className="flex-1 text-left truncate">
+            {modelLabel}
+          </span>
+          <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
+        </button>
+        {showModelPicker && (
+          <ModelPickerModal
+            models={models}
+            connectedProviders={providers}
+            currentModel={currentModelId}
+            onSelect={(modelId) => {
+              const slashIdx = modelId.indexOf("/");
+              if (slashIdx >= 0) {
+                onChange({
+                  voiceModelProvider: modelId.slice(0, slashIdx),
+                  voiceModel: modelId.slice(slashIdx + 1),
+                });
+              } else {
+                onChange({ voiceModel: modelId });
+              }
+              setShowModelPicker(false);
+            }}
+            onClose={() => setShowModelPicker(false)}
           />
         )}
       </div>

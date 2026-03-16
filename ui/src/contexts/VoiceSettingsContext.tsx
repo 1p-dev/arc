@@ -20,8 +20,8 @@ const DEFAULT_ELEVENLABS_VOICE_ID = "21m00Tcm4TlvDq8ikWAM";
 
 export const defaultVoiceSettings: VoiceSettings = {
   agentId: "passthrough",
-  voiceModelProvider: "",
-  voiceModel: "",
+  voiceModelProvider: "anthropic",
+  voiceModel: "claude-haiku-4-5-20251001",
   sttProvider: "elevenlabs",
   sttModel: "scribe_v2_realtime",
   sttLanguage: "en",
@@ -34,13 +34,21 @@ export const defaultVoiceSettings: VoiceSettings = {
 };
 
 function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
-  if (settings.ttsProvider === "elevenlabs" && !settings.ttsVoiceId.trim()) {
-    return {
-      ...settings,
-      ttsVoiceId: DEFAULT_ELEVENLABS_VOICE_ID,
-    };
+  const patched = { ...settings };
+
+  // Migrate: ensure a voice LLM model is always set.
+  if (!patched.voiceModel.trim()) {
+    patched.voiceModel = defaultVoiceSettings.voiceModel;
   }
-  return settings;
+  if (!patched.voiceModelProvider.trim()) {
+    patched.voiceModelProvider = defaultVoiceSettings.voiceModelProvider;
+  }
+
+  if (patched.ttsProvider === "elevenlabs" && !patched.ttsVoiceId.trim()) {
+    patched.ttsVoiceId = DEFAULT_ELEVENLABS_VOICE_ID;
+  }
+
+  return patched;
 }
 
 function loadVoiceSettings(): VoiceSettings {
