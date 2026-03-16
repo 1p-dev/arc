@@ -10,7 +10,6 @@ metadata:
       bins: ["gws"]
     cliHelp: "gws gmail --help"
 tier: deferred
-audience: [main, worker]
 ---
 
 # gmail (v1)

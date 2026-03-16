@@ -6,7 +6,6 @@ metadata:
   openclaw:
     emoji: "📚"
 tier: deferred
-audience: [worker]
 
 
 # Literature Review

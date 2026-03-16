@@ -10,7 +10,6 @@ metadata:
       bins: ["gws"]
     cliHelp: "gws licensing --help"
 tier: deferred
-audience: [main, worker]
 ---
 
 # licensing (v1)

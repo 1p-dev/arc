@@ -10,7 +10,6 @@ metadata:
       bins: ["gws"]
     cliHelp: "gws people --help"
 tier: deferred
-audience: [main, worker]
 ---
 
 # people (v1)

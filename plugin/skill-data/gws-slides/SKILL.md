@@ -10,7 +10,6 @@ metadata:
       bins: ["gws"]
     cliHelp: "gws slides --help"
 tier: deferred
-audience: [main, worker]
 ---
 
 # slides (v1)

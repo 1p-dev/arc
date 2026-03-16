@@ -10,7 +10,6 @@ metadata:
       bins: ["gws"]
     cliHelp: "gws calendar +insert --help"
 tier: deferred
-audience: [main, worker]
 ---
 
 # calendar +insert

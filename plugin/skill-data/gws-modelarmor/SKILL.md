@@ -10,7 +10,6 @@ metadata:
       bins: ["gws"]
     cliHelp: "gws modelarmor --help"
 tier: deferred
-audience: [main, worker]
 ---
 
 # modelarmor (v1)

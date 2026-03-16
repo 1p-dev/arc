@@ -10,7 +10,6 @@ metadata:
       bins: ["gws"]
     cliHelp: "gws modelarmor +sanitize-prompt --help"
 tier: deferred
-audience: [main, worker]
 ---
 
 # modelarmor +sanitize-prompt

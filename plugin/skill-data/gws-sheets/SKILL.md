@@ -10,7 +10,6 @@ metadata:
       bins: ["gws"]
     cliHelp: "gws sheets --help"
 tier: deferred
-audience: [main, worker]
 ---
 
 # sheets (v4)

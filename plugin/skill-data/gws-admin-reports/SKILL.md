@@ -10,7 +10,6 @@ metadata:
       bins: ["gws"]
     cliHelp: "gws admin-reports --help"
 tier: deferred
-audience: [main, worker]
 ---
 
 # admin-reports (reports_v1)

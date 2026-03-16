@@ -5,7 +5,6 @@ metadata:
   openclaw:
     emoji: "🧪"
 tier: deferred
-audience: [worker]
 
 
 ## Core Principle

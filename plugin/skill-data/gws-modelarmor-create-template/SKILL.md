@@ -10,7 +10,6 @@ metadata:
       bins: ["gws"]
     cliHelp: "gws modelarmor +create-template --help"
 tier: deferred
-audience: [main, worker]
 ---
 
 # modelarmor +create-template

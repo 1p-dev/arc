@@ -10,7 +10,6 @@ metadata:
       bins: ["gws"]
     cliHelp: "gws sheets +read --help"
 tier: deferred
-audience: [main, worker]
 ---
 
 # sheets +read

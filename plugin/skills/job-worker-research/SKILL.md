@@ -5,7 +5,6 @@ metadata:
   {"openclaw": {"emoji": "🔍", "always": true}}
 disable-model-invocation: true
 tier: deferred
-audience: [worker]
 ---
 
 # Researcher Protocol

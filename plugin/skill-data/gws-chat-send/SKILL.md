@@ -10,7 +10,6 @@ metadata:
       bins: ["gws"]
     cliHelp: "gws chat +send --help"
 tier: deferred
-audience: [main, worker]
 ---
 
 # chat +send

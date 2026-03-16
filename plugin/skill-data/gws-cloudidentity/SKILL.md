@@ -10,7 +10,6 @@ metadata:
       bins: ["gws"]
     cliHelp: "gws cloudidentity --help"
 tier: deferred
-audience: [main, worker]
 ---
 
 # cloudidentity (v1)

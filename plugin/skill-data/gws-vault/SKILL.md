@@ -10,7 +10,6 @@ metadata:
       bins: ["gws"]
     cliHelp: "gws vault --help"
 tier: deferred
-audience: [main, worker]
 ---
 
 # vault (v1)

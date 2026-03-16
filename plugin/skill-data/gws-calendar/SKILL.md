@@ -10,7 +10,6 @@ metadata:
       bins: ["gws"]
     cliHelp: "gws calendar --help"
 tier: deferred
-audience: [main, worker]
 ---
 
 # calendar (v3)

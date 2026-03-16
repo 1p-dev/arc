@@ -10,7 +10,6 @@ metadata:
       bins: ["gws"]
     cliHelp: "gws events +renew --help"
 tier: deferred
-audience: [main, worker]
 ---
 
 # events +renew

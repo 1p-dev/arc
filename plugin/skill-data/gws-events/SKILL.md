@@ -10,7 +10,6 @@ metadata:
       bins: ["gws"]
     cliHelp: "gws events --help"
 tier: deferred
-audience: [main, worker]
 ---
 
 # events (v1)

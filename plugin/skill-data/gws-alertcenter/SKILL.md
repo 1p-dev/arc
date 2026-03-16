@@ -10,7 +10,6 @@ metadata:
       bins: ["gws"]
     cliHelp: "gws alertcenter --help"
 tier: deferred
-audience: [main, worker]
 ---
 
 # alertcenter (v1beta1)

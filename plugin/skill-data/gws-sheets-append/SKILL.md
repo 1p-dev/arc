@@ -10,7 +10,6 @@ metadata:
       bins: ["gws"]
     cliHelp: "gws sheets +append --help"
 tier: deferred
-audience: [main, worker]
 ---
 
 # sheets +append

@@ -10,7 +10,6 @@ metadata:
       bins: ["gws"]
     cliHelp: "gws gmail +watch --help"
 tier: deferred
-audience: [main, worker]
 ---
 
 # gmail +watch

@@ -10,7 +10,6 @@ metadata:
       bins: ["gws"]
     cliHelp: "gws forms --help"
 tier: deferred
-audience: [main, worker]
 ---
 
 # forms (v1)
