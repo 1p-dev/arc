@@ -23,6 +23,7 @@ const VoiceSetupInput = {
     ttsVoiceName: { type: "string" },
     ttsModel: { type: "string" },
     ttsInstructions: { type: "string" },
+    ttsSpeed: { type: "number", description: "TTS speed (0.7-1.2). set_voice only." },
   },
 } as const;
 
@@ -71,6 +72,7 @@ export function createVoiceCredentialSaveTool() {
               ttsVoiceName: params.ttsVoiceName as string | undefined,
               ttsModel: params.ttsModel as string | undefined,
               ttsInstructions: params.ttsInstructions as string | undefined,
+              ttsSpeed: params.ttsSpeed != null ? Number(params.ttsSpeed) : undefined,
             });
             return ok({ agentId, config });
           }
