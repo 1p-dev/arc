@@ -87,6 +87,8 @@ except ImportError as exc:  # pragma: no cover - surfaced via app boot.
     raise RuntimeError("LiveKit Python SDK is not installed correctly") from exc
 active_sessions: dict[str, dict[str, Any]] = {}
 _running_tasks: set[asyncio.Task] = set()
+# Maps agent_id → (session_id, asyncio.Task) so we can cancel stale pipelines.
+_agent_tasks: dict[str, tuple[str, asyncio.Task]] = {}
 
 
 def _now_iso() -> str:
@@ -235,6 +237,18 @@ async def start_session(request: Request, background_tasks: BackgroundTasks) -> 
     bot_token = _create_livekit_token(room_name, f"bot-{session.agent_id}")
     participant_token = _create_livekit_token(room_name, f"user-{session_id[:8]}")
 
+    # Cancel any existing pipeline for this agent to avoid leaked ElevenLabs streams.
+    prev = _agent_tasks.pop(session.agent_id, None)
+    if prev:
+        prev_sid, prev_task = prev
+        if not prev_task.done():
+            logger.warning(
+                "cancelling stale pipeline for agent %s (session %s) before starting new one",
+                session.agent_id, prev_sid,
+            )
+            prev_task.cancel()
+        active_sessions.pop(prev_sid, None)
+
     # Spawn the voice pipeline as the bot participant.
     def report_phase(
         phase: str,
@@ -257,6 +271,7 @@ async def start_session(request: Request, background_tasks: BackgroundTasks) -> 
     )
     _running_tasks.add(t)
     t.add_done_callback(_running_tasks.discard)
+    _agent_tasks[session.agent_id] = (session_id, t)
 
     public_session = session.public_dict()
 
@@ -295,6 +310,11 @@ async def end_session(request: Request) -> dict[str, object]:
                 raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     active_sessions.pop(matched_session_id, None)
+    # Clean up agent task tracking.
+    agent_id = session.agent_id
+    prev = _agent_tasks.get(agent_id)
+    if prev and prev[0] == matched_session_id:
+        _agent_tasks.pop(agent_id, None)
     return {
         "ok": True,
         "sessionId": matched_session_id,

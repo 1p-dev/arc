@@ -18,7 +18,7 @@ const VoiceSetupInput = {
     },
     provider: { type: "string", enum: ["elevenlabs", "openai"] },
     apiKey: { type: "string", description: "Provider API key (save_credential)." },
-    agentId: { type: "string", description: "Agent ID (set_voice/get_config). Default: main." },
+    agentId: { type: "string", description: "Agent ID. Required for set_voice. Defaults to main for get_config." },
     ttsVoiceId: { type: "string" },
     ttsVoiceName: { type: "string" },
     ttsModel: { type: "string" },
@@ -65,7 +65,8 @@ export function createVoiceCredentialSaveTool() {
           }
 
           case "set_voice": {
-            const agentId = (params.agentId as string) || "main";
+            const agentId = params.agentId as string;
+            if (!agentId) return fail("missing_params", "agentId is required for set_voice");
             const config = setAgentVoiceConfig(agentId, {
               ttsProvider: params.provider as string | undefined,
               ttsVoiceId: params.ttsVoiceId as string | undefined,

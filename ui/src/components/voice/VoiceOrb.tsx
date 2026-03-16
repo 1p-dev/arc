@@ -418,6 +418,9 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const voiceSendRef = useVoiceSendRef();
   const { credentials, refresh: refreshCredentials, ready } = useVoiceCredentials();
 
+  // Track setup prompts so we only block once per missing item.
+  const promptedCredentialsRef = useRef(false);
+
   // Keep the screen awake while a voice call is active.
   useWakeLock(phase === "connecting" || phase === "connected");
 
@@ -551,8 +554,9 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
 
     // Refresh credentials in case they were just saved via the voice_setup tool.
     const freshCredentials = await refreshCredentials();
-    // If still no voice credentials, ask the agent to run the setup guide.
-    if (freshCredentials.length === 0) {
+    // If still no voice credentials, ask the agent to run the setup guide (once).
+    if (freshCredentials.length === 0 && !promptedCredentialsRef.current) {
+      promptedCredentialsRef.current = true;
       voiceSendRef.current?.(
         "Set up voice calling",
         "The user tapped the voice call button but no voice API keys are configured. " +
@@ -563,6 +567,11 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       onDisconnected?.();
       return;
     }
+    // Reset if credentials now exist.
+    if (freshCredentials.length > 0) promptedCredentialsRef.current = false;
+
+    // If the target agent has no voice, the server falls back to main's voice config.
+    // No blocking check needed -- just proceed with the call.
 
     const client = ensureClient();
     const requestData = {
@@ -632,7 +641,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       clientRef.current = null;
       setPhase("idle");
     }
-  }, [ensureClient, form, gateway, onDisconnected, ready, refreshCredentials, sessionKey, voiceSendRef]);
+  }, [agentIdOverride, ensureClient, form, gateway, onDisconnected, ready, refreshCredentials, sessionKey, voiceSendRef]);
 
   const handleClick = useCallback(() => {
     if (statusRight) {
@@ -654,10 +663,15 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     client.enableMic(!next);  // true = mic on, false = mic off
   }, [muted]);
 
-  // Auto-start call on mount
+  // Auto-start call when autoStart transitions to true
   const autoStartedRef = useRef(false);
   useEffect(() => {
-    if (autoStart && !autoStartedRef.current && phase === "idle" && ready) {
+    if (!autoStart) {
+      // Reset so the next autoStart=true triggers a fresh start.
+      autoStartedRef.current = false;
+      return;
+    }
+    if (!autoStartedRef.current && phase === "idle" && ready) {
       autoStartedRef.current = true;
       void startCall();
     }
