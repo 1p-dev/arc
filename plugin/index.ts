@@ -98,6 +98,7 @@ import { createSiteAdminTool } from "./src/tools/site-admin.js";
 import { createDebugSessionListTool } from "./src/tools/debug-session-list.js";
 import { createDebugSessionReadTool } from "./src/tools/debug-session-read.js";
 import { createSessionDigestTool } from "./src/tools/session-digest.js";
+import { createSkillsSearchTool } from "./src/tools/skills-search.js";
 import { createDebugJobTraceTool } from "./src/tools/debug-job-trace.js";
 import {
   setStateDir,
@@ -871,6 +872,9 @@ const teamOrchestration = {
 
     // --- Session digest (clean transcript for Engram) ---
     api.registerTool((ctx: any) => createSessionDigestTool(ctx.sessionKey));
+
+    // --- Skills search (discover deferred skills at runtime) ---
+    api.registerTool((_ctx: any) => createSkillsSearchTool());
 
     // --- /trace hidden command ---
     // Creates the debugger agent on demand and tells the user how to use it.
@@ -1710,6 +1714,26 @@ const teamOrchestration = {
         results.push({ name, content: stripped, charCount: stripped.length });
       }
       respond(true, { skills: results });
+    });
+
+    api.registerGatewayMethod("skills.search", async ({ params, respond }: any) => {
+      const { query, limit } = (params ?? {}) as { query?: string; limit?: number };
+      if (!query || typeof query !== "string") {
+        respond(false, { error: "query must be a non-empty string" });
+        return;
+      }
+      const { searchSkills: search } = await import("./src/skills-sync.js");
+      const results = search(query, typeof limit === "number" ? Math.min(limit, 50) : 10);
+      respond(true, {
+        results: results.map((s) => ({
+          name: s.name,
+          description: s.description,
+          path: s.path,
+          emoji: s.emoji,
+          tags: s.tags,
+          tier: s.tier,
+        })),
+      });
     });
 
     api.registerGatewayMethod("agents.profiles", async ({ respond }: any) => {

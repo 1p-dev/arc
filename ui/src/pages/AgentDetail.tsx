@@ -502,7 +502,7 @@ export default function AgentDetail() {
       )}
 
       {topTab === "Skills" && (
-        <SkillsTab agentId={agentId!} agentProfile={agent?.profile} isDefault={agent?.isDefault ?? false} skills={allSkills} />
+        <SkillsTab agentId={agentId!} agentProfile={agent?.profile} skills={allSkills} />
       )}
 
       {topTab === "Info" && (
@@ -731,52 +731,10 @@ export default function AgentDetail() {
 // Skills tab -- shows which skills this agent sees (core vs catalogue)
 // ---------------------------------------------------------------------------
 
-/** Map agent role to the audience tag used in skill frontmatter. */
-function roleToAudience(role: string | undefined, isDefault: boolean): "main" | "coordinator" | "worker" {
-  if (isDefault) return "main";
-  if (role === "coordinator" || role === "orchestrator") return "coordinator";
-  return "worker";
-}
-
 /**
- * Derive whether a skill is relevant to an audience based on its name.
- * This mirrors the `audience` frontmatter field set in plugin/skills/.
- *
- * Rules:
- * - gws-* sub-skills: main + worker
- * - job-worker-*: worker only
- * - job-coordinator: coordinator only (merged into coordinator prompt)
- * - job-triage: main only
- * - plan-update: worker + coordinator
- * - skill-catalogue-coordinator: coordinator only
- * - skill-catalogue-worker: worker only
- * - skill-catalogue (default): main only
- * - Everything else without a specific pattern: all audiences
- */
-function skillAudience(name: string): Set<string> {
-  if (name.startsWith("gws-")) return new Set(["main", "worker"]);
-  if (name.startsWith("job-worker-")) return new Set(["worker"]);
-  if (name === "job-triage") return new Set(["main"]);
-  if (name === "plan-update") return new Set(["worker", "coordinator"]);
-  if (name === "skill-catalogue-coordinator") return new Set(["coordinator"]);
-  if (name === "skill-catalogue-worker") return new Set(["worker"]);
-  if (name === "skill-catalogue") return new Set(["main"]);
-  // Domain skills for workers
-  if (["frontend-design", "laws-of-ux", "academic-deep-research", "literature-review",
-       "synthesize", "fact-checker", "american-writing-style", "british-writing-style",
-       "jina-reader"].includes(name)) {
-    return new Set(["worker"]);
-  }
-  if (["fold-manage", "git-workspace", "search-index"].includes(name)) {
-    return new Set(["main", "worker"]);
-  }
-  return new Set(["main", "coordinator", "worker"]);
-}
-
-/**
- * Core skills -- these stay in the system prompt. Everything else is deferred.
- * Must match the skills that have `tier: core` (or no tier) in frontmatter.
- * See plugin/skills/README.md for the full list.
+ * Core skills -- these stay in the system prompt. Everything else is deferred
+ * and discoverable via skills_search. Matches skills with `tier: core` (or no tier)
+ * in frontmatter. See plugin/skills/README.md.
  */
 const CORE_SKILL_NAMES = new Set([
   "fold-search",
@@ -784,22 +742,17 @@ const CORE_SKILL_NAMES = new Set([
   "search-index",
   "workspace-guide",
   "skill-catalogue",
-  "skill-catalogue-coordinator",
-  "skill-catalogue-worker",
 ]);
 
 function isCore(skill: SkillEntry): boolean {
   return CORE_SKILL_NAMES.has(skill.name);
 }
 
-function SkillsTab({ agentId, agentProfile, isDefault, skills }: { agentId: string; agentProfile?: AgentProfile; isDefault: boolean; skills: SkillEntry[] }) {
+function SkillsTab({ agentId, agentProfile, skills }: { agentId: string; agentProfile?: AgentProfile; isDefault?: boolean; skills: SkillEntry[] }) {
   const gw = useContext(GatewayContext);
-  const agentRole = agentProfile?.role;
-  const audience = roleToAudience(agentRole, isDefault);
 
-  const relevant = skills.filter((s) => skillAudience(s.name).has(audience));
-  const core = relevant.filter(isCore);
-  const deferred = relevant.filter((s) => !isCore(s));
+  const core = skills.filter(isCore);
+  const deferred = skills.filter((s) => !isCore(s));
 
   // Strengths (profile) state
   const [strengths, setStrengths] = useState(agentProfile?.strengths ?? "");

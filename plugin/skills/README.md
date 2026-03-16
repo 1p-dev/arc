@@ -6,7 +6,7 @@ Skills are lazy-loaded playbooks that tell agents how to handle specific tasks. 
 
 With 65+ skills, the XML list alone costs 3,000-6,000 tokens per session -- even when most skills are never used. Every session pays this cost upfront.
 
-## Solution: tiered loading
+## Solution: tiered loading + search
 
 Split skills into two tiers:
 
@@ -22,14 +22,15 @@ These appear in the system prompt XML list as normal. They cover routing, orches
 | `fold-search` | Memory/codebase search |
 | `workspace-guide` | File operations |
 | `toolbox` | Tool installation |
+| `skill-catalogue` | Points agents to `skills_search` tool |
 
-### Tier 2: Deferred (loaded via catalogue)
+### Tier 2: Deferred (discoverable via search)
 
-Everything else. These skills are excluded from the system prompt and listed in a single **`skill-catalogue`** skill instead.
+Everything else. These skills are excluded from the system prompt and discoverable via the `skills_search` agent tool.
 
-When the agent reads `skill-catalogue/SKILL.md`, it gets a compact table of all deferred skills with one-line descriptions and file paths. It then reads the specific skill it needs.
+When an agent's task doesn't match any core skill, it reads the `skill-catalogue` SKILL.md which tells it to use the `skills_search` tool. The tool returns matching skills with file paths. The agent reads the specific skill it needs.
 
-**Cost:** ~50 tokens in the prompt for the catalogue entry. ~500-800 tokens when the catalogue is read (only when needed). Saves ~2,500-5,000 tokens per session.
+**Cost:** ~50 tokens in the prompt for the catalogue entry + ~60 tokens for the search tool schema. Zero tokens for deferred skills until searched. Saves ~2,500-5,000 tokens per session vs listing all skills in the prompt.
 
 ### How it works
 
@@ -51,84 +52,62 @@ Agent scans prompt skills:
   - job-triage: mandatory --> reads it
   - Nothing else matches
   - skill-catalogue: "capabilities beyond what's listed" --> reads it
-  - Catalogue lists literature-review --> reads it
-  - Agent follows the skill
+  - Catalogue says: use skills_search tool
+  - Agent calls skills_search("literature review")
+  - Gets back: literature-review with path
+  - Agent reads literature-review/SKILL.md --> follows it
 ```
 
 ## Implementation
 
-### Frontmatter field
-
-Add `tier: "deferred"` to any skill that should be excluded from the prompt and listed in the catalogue instead:
+### Frontmatter fields
 
 ```yaml
 ---
 name: literature-review
-description: "..."
+description: "Conduct structured literature reviews with systematic source discovery."
 tier: deferred
+tags: [research, academic, writing]
 ---
 ```
+
+- `tier: deferred` -- excluded from the prompt, discoverable via search. Omit or set to `core` to keep in prompt.
+- `tags` -- optional array used to improve search relevance. The `skills_search` tool matches against name, description, and tags.
 
 Skills without a `tier` field (or with `tier: core`) remain in the prompt as normal.
 
-### Audience field
+### Search tool
 
-Control which agent roles see a skill via the `audience` field:
+The `skills_search` tool is registered as an agent tool by the plugin. Agents call it with a natural language query describing what capability they need:
 
-```yaml
----
-name: job-worker-code
-description: "..."
-tier: deferred
-audience: [worker]
----
+```
+skills_search({ query: "write a literature review" })
 ```
 
-Valid values: `main`, `coordinator`, `worker`. If omitted, the skill is visible to all audiences.
+Returns matching skills with names, descriptions, and file paths. The agent reads the SKILL.md at the returned path.
 
-This means different agent sessions get different catalogues:
+The search uses word overlap matching on name + description + tags. Name matches get a bonus score, tag matches get a smaller bonus. Simple and fast -- no embeddings needed for short, distinctive skill names.
 
-| Agent role | Core skills | Catalogue contains |
-|-----------|------------|-------------------|
-| **Main** (chat, Telegram, etc.) | triage, google-workspace, fold-search, workspace-guide, toolbox, skill-catalogue | All deferred skills with `audience` containing `main` (or no audience set) |
-| **Coordinator** | planner, workspace-guide, skill-catalogue | Skills with `audience` containing `coordinator`. The coordinator protocol is injected inline via `appendSystemContext`, not as a skill. |
-| **Worker** | worker (generic), workspace-guide, toolbox, skill-catalogue | Domain skills (`job-worker-code`, `frontend-design`, etc.) with `audience` containing `worker` |
+### Search RPC
 
-When the coordinator spawns a worker, it passes the worker's domain skill name. The worker session gets that domain skill as core, plus a worker-scoped catalogue for supplementary skills.
+The UI can also search skills via the `skills.search` gateway RPC:
 
-#### Examples
-
-A skill everyone can use:
-```yaml
-audience: [main, coordinator, worker]
-# or just omit audience entirely
+```json
+{ "method": "skills.search", "params": { "query": "gmail", "limit": 10 } }
 ```
 
-A skill only relevant for workers doing tasks:
-```yaml
-audience: [worker]
-```
+Returns the same results as the agent tool but includes tier information for display.
 
-A skill only the main agent needs (user-facing routing):
-```yaml
-audience: [main]
-```
+### Child skills
 
-### Catalogue generation
-
-`skills-sync.ts` generates `skill-catalogue/SKILL.md` at startup by scanning all deferred skills and building a markdown table from their frontmatter (name + description + path). The catalogue is regenerated whenever any skill file changes (content hash comparison).
-
-### Splitting the GWS sub-skills
-
-The `google-workspace` router skill already handles this pattern. All `gws-*` sub-skills should be `tier: deferred` -- the GWS router points agents to the right one. The sub-skills never need to be in the prompt directly.
+Skills nested inside a parent skill directory (e.g. `google-workspace/gws-gmail/`) are synced to `~/.openclaw/skill-data/` (not `skills/`) to avoid OpenClaw's recursive scanner. They are excluded from the search index -- the parent skill acts as a router.
 
 ## Per-agent skill preloading
 
 Agents can have skills automatically loaded at session start via `preloadSkills` in their agent profile (`agent-registry.ts`). On the first turn of any session, the `before_prompt_build` hook injects a mandatory directive telling the agent to read those SKILL.md files before starting work.
 
-This is distinct from tier and audience:
-- **Tier** controls whether a skill is in the prompt list (core) or in the catalogue (deferred).
-- **Audience** controls which catalogue a deferred skill appears in.
+This is distinct from tier:
+- **Tier** controls whether a skill is in the prompt list (core) or discoverable via search (deferred).
 - **preloadSkills** controls which skills an agent reads automatically at session start, regardless of tier.
 
 ### Built-in defaults
@@ -160,8 +139,8 @@ When creating agents via `agent_create`, pass `preloadSkills` to override the de
 
 1. Create `plugin/skills/<name>/SKILL.md` with frontmatter.
 2. Set `tier: deferred` unless it needs to be in every session's prompt.
-3. Restart the plugin. `skills-sync.ts` picks it up automatically.
-4. The catalogue regenerates to include the new skill.
+3. Optionally add `tags: [keyword1, keyword2]` to improve search relevance.
+4. Restart the plugin. `skills-sync.ts` picks it up and indexes it automatically.
 
 ## Deciding on tier
 
