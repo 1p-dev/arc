@@ -1104,7 +1104,7 @@ const teamOrchestration = {
             const modelOverride = suffix.slice(slashIdx + 1);
             if (providerOverride && modelOverride) {
               api.logger.info(`passthrough: model override → ${providerOverride}/${modelOverride}`);
-              return { providerOverride, modelOverride };
+              return { providerOverride, modelOverride, disableFailover: true };
             }
           }
         }
@@ -1669,7 +1669,40 @@ const teamOrchestration = {
       }
     });
 
-
+    api.registerGatewayMethod("onboard.auth.clearCooldown", async ({ params, respond }: any) => {
+      try {
+        const provider = params?.provider as string | undefined;
+        if (!provider) {
+          respond(false, undefined, { code: "missing_provider", message: "provider is required" });
+          return;
+        }
+        const canonicalPath = nodePath.join(os.homedir(), ".openclaw", "agents", "default", "agent", "auth-profiles.json");
+        const raw = await fs.readFile(canonicalPath, "utf-8");
+        const store = JSON.parse(raw);
+        const usageStats = store.usageStats ?? {};
+        let cleared = 0;
+        for (const [profileId, stats] of Object.entries(usageStats)) {
+          if (!profileId.startsWith(provider + ":") || !stats) continue;
+          const s = stats as Record<string, unknown>;
+          s.cooldownUntil = undefined;
+          s.disabledUntil = undefined;
+          s.disabledReason = undefined;
+          s.errorCount = 0;
+          s.failureCounts = undefined;
+          cleared++;
+        }
+        if (cleared > 0) {
+          await fs.writeFile(canonicalPath, JSON.stringify(store, null, 2) + "\n", "utf-8");
+        }
+        api.logger.info(`[auth] cleared cooldown for ${cleared} ${provider} profile(s)`);
+        respond(true, { ok: true, cleared });
+      } catch (error) {
+        respond(false, undefined, {
+          code: "clear_cooldown_error",
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    });
 
     // --- Gateway methods ---
     api.registerGatewayMethod("job.ping", async ({ respond }: any) => {

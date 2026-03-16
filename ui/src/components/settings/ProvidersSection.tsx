@@ -177,6 +177,9 @@ export function ProvidersSection() {
     setTestResults(prev => ({ ...prev, [p.id]: { status: "testing" } }));
 
     try {
+      // Clear any cooldowns for this provider so the test gets a fresh start
+      await gw.request("onboard.auth.clearCooldown", { provider: p.provider }).catch(() => {});
+
       if (!modelsRef.current) {
         const modelsRes = await gw.request("models.list", {});
         if (!modelsRes.ok) throw new Error("Failed to fetch models");
@@ -264,9 +267,17 @@ export function ProvidersSection() {
       }));
     } catch (err) {
       let msg = err instanceof Error ? err.message : String(err);
-      // Simplify verbose failover messages like "All models failed (2): provider/model: actual error (code) | ..."
-      const innerMatch = msg.match(/:\s*(.+?)(?:\s*\([\w_]+\))?(?:\s*\|.*)?$/);
-      if (innerMatch) msg = innerMatch[1].trim();
+      // Simplify verbose failover messages like:
+      //   "All models failed (2): provider/model: actual error (code) | provider2/model2: error (code)"
+      // Strip the wrapper, then extract the first human-readable error.
+      const stripped = msg.replace(/^.*?All models failed\s*\(\d+\):\s*/, "");
+      if (stripped !== msg) {
+        const segments = stripped.match(/(?:^|[|])\s*[\w-]+\/[\w.-]+:\s*(.+?)(?:\s*\([\w_]+\))\s*(?=[|]|$)/g);
+        if (segments?.length) {
+          const clean = segments[0].replace(/^[|]?\s*[\w-]+\/[\w.-]+:\s*/, "").replace(/\s*\([\w_]+\)\s*$/, "").trim();
+          if (clean) msg = clean;
+        }
+      }
       setTestResults(prev => ({
         ...prev,
         [p.id]: { status: "fail", error: msg },
