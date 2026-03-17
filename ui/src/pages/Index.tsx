@@ -6,7 +6,7 @@ import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { ThreadPrimitive } from "@assistant-ui/react";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
-import { useAgentList, useAgentSessions, renameSession } from "@/monitors/hooks";
+import { useAgentList, useAgentSessions } from "@/monitors/hooks";
 import { useSession, parseAgentIdFromKey } from "@/contexts/SessionContext";
 import { GatewayContext } from "@/gateway/store";
 import type { AgentEntry } from "@/monitors/agents";
@@ -291,14 +291,12 @@ export default function Dashboard() {
   // e.g. "agent:triage:aa:abc-123" <-> "agent/triage/aa/abc-123"
   const sessionKeyFromPath = chatPath ? chatPath.replaceAll("/", ":") : null;
 
-  // Mark onboarded once the user sends their first message; rename the chat early
+  // Mark onboarded once the user sends their first message
   useEffect(() => {
     if (!onboarded && activeSession) {
       markOnboarded();
-      renameSession(gw, activeSession.key, "Introduction");
-      setChatTitle("Introduction");
     }
-  }, [onboarded, activeSession, markOnboarded, gw, setChatTitle]);
+  }, [onboarded, activeSession, markOnboarded]);
 
   // Always start with a blank chat unless arriving via /chat/... deep link
   useEffect(() => {
