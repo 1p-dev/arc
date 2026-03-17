@@ -4350,6 +4350,9 @@ const teamOrchestration = {
             kind: s.kind ? String(s.kind) : undefined,
             model: s.model ? String(s.model) : undefined,
             updatedAt: s.updatedAt ? new Date(typeof s.updatedAt === "number" ? s.updatedAt : s.updatedAt).toISOString() : undefined,
+            firstText: s.firstText ? String(s.firstText) : undefined,
+            lastText: s.lastMessagePreview ? String(s.lastMessagePreview) : undefined,
+            messageCount: typeof s.messageCount === "number" ? s.messageCount : undefined,
           };
         }).filter((e) => e.sessionKey && e.sessionId);
 

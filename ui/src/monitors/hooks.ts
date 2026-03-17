@@ -267,6 +267,8 @@ export interface SessionRow {
   derivedTitle?: string;
   lastMessagePreview?: string;
   updatedAt: number | null;
+  /** Timestamp of the last actual message (not metadata bumps). */
+  lastTextAt?: number | null;
   model?: string;
   totalTokens?: number;
   inputTokens?: number;
@@ -293,6 +295,8 @@ interface SessionIndexRow {
   messageCount: number;
   lastText: string | null;
   firstText: string | null;
+  lastTextAt: string | null;
+  firstTextAt: string | null;
   inputTokens: number;
   outputTokens: number;
   totalTokens: number;
@@ -313,6 +317,7 @@ function indexRowToTagged(row: SessionIndexRow): TaggedSessionRow {
     label: row.title ?? undefined,
     lastMessagePreview: row.lastText ?? undefined,
     updatedAt: row.updatedAt ? new Date(row.updatedAt).getTime() : null,
+    lastTextAt: row.lastTextAt ? new Date(row.lastTextAt).getTime() : null,
     model: row.model ?? undefined,
     inputTokens: row.inputTokens || undefined,
     outputTokens: row.outputTokens || undefined,

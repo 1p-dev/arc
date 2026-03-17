@@ -169,11 +169,13 @@ export function sessionIndexOnMessage(params: {
 
   const isFirst = !existing?.firstText;
 
-  // Derive a title candidate from user messages
-  const titleCandidate = params.role === "user" ? deriveTitleFromText(text) : null;
+  // Only derive a title from the message if the current title is bad (null, empty, or a raw key)
+  const titleCandidate = params.role === "user" && isBadTitle(existing?.title)
+    ? deriveTitleFromText(text)
+    : null;
 
   if (isFirst) {
-    // First message: set firstText, firstTextAt, and title (from first user message)
+    // First message for this index row: set firstText, firstTextAt, and title if needed
     db.prepare(
       `UPDATE session_index SET
          firstText   = ?,
@@ -187,8 +189,9 @@ export function sessionIndexOnMessage(params: {
        WHERE sessionKey = ?`,
     ).run(...sqlParams(snippet, ts, snippet, ts, titleCandidate, agentId, ts, sessionKey));
   } else {
-    // Subsequent messages: update lastText; fix title if current one is bad
-    const titleUpdate = isBadTitle(existing?.title) ? titleCandidate : null;
+    // Subsequent messages: update lastText only; never overwrite title from message text
+    // (auto-title or manual rename handle title updates separately)
+    const titleUpdate = null;
     db.prepare(
       `UPDATE session_index SET
          lastText     = ?,
@@ -452,6 +455,9 @@ export type SessionIndexBulkEntry = {
   kind?: string;
   model?: string;
   updatedAt?: string;
+  firstText?: string;
+  lastText?: string;
+  messageCount?: number;
 };
 
 /** Upsert sessions from a bulk import (e.g. from sessions.list). Only inserts missing rows or updates metadata on existing ones. */
@@ -461,15 +467,20 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): number
   let imported = 0;
 
   const stmt = db.prepare(
-    `INSERT INTO session_index (sessionKey, sessionId, agentId, title, kind, model, createdAt, updatedAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO session_index (sessionKey, sessionId, agentId, title, kind, model, firstText, firstTextAt, lastText, lastTextAt, messageCount, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
-       sessionId = COALESCE(excluded.sessionId, session_index.sessionId),
-       agentId   = COALESCE(excluded.agentId, session_index.agentId),
-       title     = COALESCE(excluded.title, session_index.title),
-       kind      = COALESCE(excluded.kind, session_index.kind),
-       model     = COALESCE(excluded.model, session_index.model),
-       updatedAt = CASE WHEN excluded.updatedAt > session_index.updatedAt THEN excluded.updatedAt ELSE session_index.updatedAt END`,
+       sessionId    = COALESCE(excluded.sessionId, session_index.sessionId),
+       agentId      = COALESCE(excluded.agentId, session_index.agentId),
+       title        = COALESCE(excluded.title, session_index.title),
+       kind         = COALESCE(excluded.kind, session_index.kind),
+       model        = COALESCE(excluded.model, session_index.model),
+       firstText    = COALESCE(session_index.firstText, excluded.firstText),
+       firstTextAt  = COALESCE(session_index.firstTextAt, excluded.firstTextAt),
+       lastText     = COALESCE(excluded.lastText, session_index.lastText),
+       lastTextAt   = COALESCE(excluded.lastTextAt, session_index.lastTextAt),
+       messageCount = CASE WHEN excluded.messageCount > session_index.messageCount THEN excluded.messageCount ELSE session_index.messageCount END,
+       updatedAt    = CASE WHEN excluded.updatedAt > session_index.updatedAt THEN excluded.updatedAt ELSE session_index.updatedAt END`,
   );
 
   for (const entry of entries) {
@@ -483,6 +494,11 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): number
       title,
       entry.kind ?? null,
       entry.model ?? null,
+      entry.firstText ?? null,
+      entry.firstText ? (entry.updatedAt ?? ts) : null,
+      entry.lastText ?? null,
+      entry.lastText ? (entry.updatedAt ?? ts) : null,
+      entry.messageCount ?? 0,
       createdAt,
       entry.updatedAt ?? ts,
     ));

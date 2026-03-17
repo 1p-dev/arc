@@ -318,25 +318,34 @@ export default function Layout() {
   const [renamingChat, setRenamingChat] = useState(false);
   const [renameValue, setRenameValue] = useState("");
   const renameInputRef = useRef<HTMLInputElement>(null);
+  const renameCancelledRef = useRef(false);
 
   const startRenameChat = useCallback(() => {
+    renameCancelledRef.current = false;
     setRenameValue(chatTitle || "");
     setRenamingChat(true);
     setTimeout(() => renameInputRef.current?.focus(), 50);
   }, [chatTitle]);
 
-  const confirmRenameChat = useCallback(async () => {
+  const confirmRenameChat = useCallback(() => {
     const trimmed = renameValue.trim();
     if (trimmed && activeSession) {
-      await renameSession(gw, activeSession.key, trimmed);
       setChatTitle(trimmed);
+      void renameSession(gw, activeSession.key, trimmed);
     }
     setRenamingChat(false);
   }, [renameValue, activeSession, gw, setChatTitle]);
 
   const cancelRenameChat = useCallback(() => {
+    renameCancelledRef.current = true;
     setRenamingChat(false);
   }, []);
+
+  const handleRenameBlur = useCallback(() => {
+    if (!renameCancelledRef.current) {
+      confirmRenameChat();
+    }
+  }, [confirmRenameChat]);
 
   const searchScopeTitles: Record<string, string> = {
     agents: "Search Agents",
@@ -542,15 +551,15 @@ export default function Layout() {
                     value={renameValue}
                     onChange={(e) => setRenameValue(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") { e.preventDefault(); void confirmRenameChat(); }
+                      if (e.key === "Enter") { e.preventDefault(); confirmRenameChat(); }
                       else if (e.key === "Escape") cancelRenameChat();
                     }}
-                    onBlur={cancelRenameChat}
+                    onBlur={handleRenameBlur}
                     className="text-sm font-semibold bg-muted rounded px-2 py-0.5 text-foreground outline-none focus:ring-1 focus:ring-ring max-w-[200px]"
                     maxLength={64}
                   />
                   <button
-                    onMouseDown={(e) => { e.preventDefault(); void confirmRenameChat(); }}
+                    onMouseDown={(e) => { e.preventDefault(); confirmRenameChat(); }}
                     className="text-primary hover:text-primary/80"
                   >
                     <Check className="w-3.5 h-3.5" />

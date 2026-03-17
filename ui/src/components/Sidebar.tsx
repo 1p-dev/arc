@@ -326,7 +326,7 @@ function SidebarRecentChats() {
                 {/* Session items */}
                 <div className="space-y-0.5">
                   {group.sessions.map((s) => {
-                    const raw = sessionTitle(s);
+                    const raw = s.pinLabel || sessionTitle(s);
                     const title = displayTitle(raw);
                     const isPinned = effectivePinnedKeys.has(s.key);
                     return (
