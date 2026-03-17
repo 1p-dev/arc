@@ -32,7 +32,7 @@ import { useAudioRecorder } from "@/hooks/useAudioRecorder";
 import { useAudioRecording } from "@/contexts/AudioRecordingContext";
 import { cn } from "@/lib/utils";
 import { describeChatAttachmentUploadError } from "@/lib/chat-attachment-store";
-import { useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { useChatUploadProgress, useMessageWindow } from "@/components/assistant-ui/AgentRuntimeProvider";
 import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -1076,8 +1076,6 @@ interface ThreadProps {
   agentName?: string;
   /** Called when the voice session is created with the backend session key. */
   onVoiceSessionCreated?: (sessionKey: string) => void;
-  /** When set, scroll to the message at this index after messages render and briefly highlight it. */
-  scrollToMessageIndex?: number | null;
 }
 
 const Thread = ({
@@ -1096,7 +1094,6 @@ const Thread = ({
   voiceSessionKey,
   agentName,
   onVoiceSessionCreated,
-  scrollToMessageIndex,
 }: ThreadProps) => {
   // Memoise callbacks object so the context value is stable across renders.
   // The individual callbacks may change, but the context ref only updates
@@ -1106,20 +1103,22 @@ const Thread = ({
     [onArtifactOpen, onWorkspaceOpen],
   );
 
+  // Message window (progressive loading for large threads)
+  const { hasOlder, loadOlder, adjustedScrollIndex } = useMessageWindow();
+
   // Scroll-to-message: after messages render, find the Nth message and scroll + highlight it.
   const scrollAttempted = useRef<number | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (scrollToMessageIndex == null || scrollToMessageIndex === scrollAttempted.current) return;
+    if (adjustedScrollIndex == null || adjustedScrollIndex === scrollAttempted.current) return;
     let attempts = 0;
     const tryScroll = () => {
       const viewport = viewportRef.current;
       if (!viewport) { if (attempts < 20) { attempts++; setTimeout(tryScroll, 300); } return; }
-      // assistant-ui adds data-message-id to each MessagePrimitive.Root
       const msgs = viewport.querySelectorAll<HTMLElement>("[data-message-id]");
-      if (scrollToMessageIndex < msgs.length) {
-        scrollAttempted.current = scrollToMessageIndex;
-        const target = msgs[scrollToMessageIndex];
+      if (adjustedScrollIndex < msgs.length) {
+        scrollAttempted.current = adjustedScrollIndex;
+        const target = msgs[adjustedScrollIndex];
         target.scrollIntoView({ behavior: "smooth", block: "center" });
         target.classList.add("search-highlight-msg");
         setTimeout(() => target.classList.remove("search-highlight-msg"), 3000);
@@ -1129,7 +1128,7 @@ const Thread = ({
       }
     };
     tryScroll();
-  }, [scrollToMessageIndex]);
+  }, [adjustedScrollIndex]);
 
   return (
     <ArtifactStreamingContext.Provider value={!!artifactStreaming}>
@@ -1154,6 +1153,15 @@ const Thread = ({
         </ThreadPrimitive.Empty>
         <div className={`space-y-4 w-full ${compact ? "" : "max-w-[720px] mx-auto"}`}>
 
+        {hasOlder && (
+          <button
+            type="button"
+            onClick={loadOlder}
+            className="w-full py-2 text-xs text-muted-foreground hover:text-foreground transition-colors"
+          >
+            Load older messages...
+          </button>
+        )}
         <ThreadPrimitive.Messages
           components={{
             UserMessage,

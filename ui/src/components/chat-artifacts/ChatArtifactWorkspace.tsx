@@ -469,6 +469,7 @@ function ChatArtifactWorkspaceView({
       sessionKey={sessionKey}
       initialMessages={hydration.messages}
       autoSendMessage={autoSendMessage}
+      scrollToMessageIndex={scrollToMessageIndex}
       transformUserMessage={transformUserMessage}
       transformAssistantText={transformAssistantText}
       stripAssistantText={stripAssistantText}
@@ -511,7 +512,6 @@ function ChatArtifactWorkspaceView({
                     artifactStreaming={artifactStreaming}
                     agentName={agentName}
                     onVoiceSessionCreated={onVoiceSessionCreated}
-                    scrollToMessageIndex={scrollToMessageIndex}
                   />
                 </TabsContent>
                 <TabsContent value="canvas" className="mt-0 flex-1 min-h-0">
@@ -538,8 +538,7 @@ function ChatArtifactWorkspaceView({
                       artifactStreaming={artifactStreaming}
                       agentName={agentName}
                       onVoiceSessionCreated={onVoiceSessionCreated}
-                      scrollToMessageIndex={scrollToMessageIndex}
-                    />
+                      />
                   </div>
                 </ResizablePanel>
 

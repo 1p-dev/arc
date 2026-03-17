@@ -28,6 +28,22 @@ import { AudioRecordingProvider } from "@/contexts/AudioRecordingContext";
 const attachmentAdapter = new ChatAttachmentAdapter();
 
 // ---------------------------------------------------------------------------
+// Message window context -- allows Thread to trigger "load older messages"
+// ---------------------------------------------------------------------------
+
+const INITIAL_WINDOW = 50;
+const WINDOW_STEP = 50;
+
+interface MessageWindowCtx {
+  hasOlder: boolean;
+  loadOlder: () => void;
+  /** scrollToMessageIndex adjusted for the current window offset. */
+  adjustedScrollIndex: number | null | undefined;
+}
+const MessageWindowContext = createContext<MessageWindowCtx>({ hasOlder: false, loadOlder: () => {}, adjustedScrollIndex: undefined });
+export function useMessageWindow() { return useContext(MessageWindowContext); }
+
+// ---------------------------------------------------------------------------
 // Transform callback types (re-exported for consumers)
 // ---------------------------------------------------------------------------
 
@@ -89,6 +105,7 @@ export function AgentRuntimeProvider({
   sessionKey,
   initialMessages,
   autoSendMessage,
+  scrollToMessageIndex,
   transformUserMessage,
   transformAssistantText,
   stripAssistantText,
@@ -103,6 +120,8 @@ export function AgentRuntimeProvider({
   initialMessages?: SessionMessage[];
   /** If set, automatically sends this message once after mount. */
   autoSendMessage?: string;
+  /** When set, ensures the message window includes this index so scroll-to works. */
+  scrollToMessageIndex?: number | null;
   /** Optional user message transform before sending to gateway. */
   transformUserMessage?: TransformUserMessage;
   /** Optional streaming text transform (e.g. strip artifact blocks before rendering). May have side effects -- only called from event handlers. */
@@ -175,10 +194,65 @@ export function AgentRuntimeProvider({
     return () => { voiceSendRef.current = null; };
   }, [sendMessage]);
 
+  // -------------------------------------------------------------------------
+  // Message windowing -- only feed the last N messages into the runtime so
+  // threads with hundreds/thousands of messages don't choke the DOM.
+  // -------------------------------------------------------------------------
+  const [windowSize, setWindowSize] = useState(INITIAL_WINDOW);
+  const totalMessages = messages.length;
+
+  // If scrollToMessageIndex targets a message outside the current window,
+  // expand the window to include it (with some padding).
+  useEffect(() => {
+    if (scrollToMessageIndex == null || totalMessages === 0) return;
+    const windowStart = Math.max(0, totalMessages - windowSize);
+    if (scrollToMessageIndex < windowStart) {
+      // Expand window so the target is near the top with some context
+      const needed = totalMessages - scrollToMessageIndex + 10;
+      setWindowSize((prev) => Math.max(prev, needed));
+    }
+  }, [scrollToMessageIndex, totalMessages, windowSize]);
+
+  // When total messages changes (new messages arrive), keep the window at
+  // least as large as it was so "load older" progress isn't lost.
+  // But for brand-new sessions, reset to the initial window.
+  const prevTotalRef = useRef(totalMessages);
+  useEffect(() => {
+    if (totalMessages < prevTotalRef.current) {
+      // Session changed (fewer messages) -- reset window
+      setWindowSize(INITIAL_WINDOW);
+    }
+    prevTotalRef.current = totalMessages;
+  }, [totalMessages]);
+
+  const windowedMessages = useMemo(() => {
+    if (totalMessages <= windowSize) return messages;
+    return messages.slice(totalMessages - windowSize);
+  }, [messages, totalMessages, windowSize]);
+
+  const hasOlderMessages = totalMessages > windowSize;
+  const loadOlderMessages = useCallback(() => {
+    setWindowSize((prev) => Math.min(totalMessages, prev + WINDOW_STEP));
+  }, [totalMessages]);
+
+  // Adjust scrollToMessageIndex for the windowed offset so Thread receives
+  // an index relative to the windowed array, not the full history.
+  const adjustedScrollIndex = useMemo(() => {
+    if (scrollToMessageIndex == null || totalMessages === 0) return scrollToMessageIndex;
+    const windowStart = Math.max(0, totalMessages - windowSize);
+    if (scrollToMessageIndex < windowStart) return null; // not in window yet
+    return scrollToMessageIndex - windowStart;
+  }, [scrollToMessageIndex, totalMessages, windowSize]);
+
+  const messageWindowCtx = useMemo<MessageWindowCtx>(
+    () => ({ hasOlder: hasOlderMessages, loadOlder: loadOlderMessages, adjustedScrollIndex }),
+    [hasOlderMessages, loadOlderMessages, adjustedScrollIndex],
+  );
+
   // Convert raw messages to ThreadMessageLike for assistant-ui
   const threadMessages = useMemo(
-    () => convertToThreadMessages(messages),
-    [messages],
+    () => convertToThreadMessages(windowedMessages),
+    [windowedMessages],
   );
 
   const runtime = useExternalStoreRuntime({
@@ -378,9 +452,11 @@ export function AgentRuntimeProvider({
     <AudioRecordingProvider onSendAudio={handleSendAudio}>
       <VoiceSendProvider value={voiceSendRef}>
       <ChatUploadProgressContext.Provider value={uploadProgress}>
+      <MessageWindowContext.Provider value={messageWindowCtx}>
         <AssistantRuntimeProvider runtime={runtime}>
           {children}
         </AssistantRuntimeProvider>
+      </MessageWindowContext.Provider>
       </ChatUploadProgressContext.Provider>
       </VoiceSendProvider>
     </AudioRecordingProvider>
