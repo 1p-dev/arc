@@ -10,7 +10,9 @@ export type OrchestrationEventType =
   | "workspace.updated"
   | "workspace.deleted"
   | "workspace.files.updated"
-  | "session_index.updated";
+  | "session_index.updated"
+  | "skills.updated"
+  | "agents.updated";
 
 export type OrchestrationEvent = {
   seq: number;

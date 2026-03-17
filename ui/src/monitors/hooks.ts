@@ -6,6 +6,7 @@ import type { ResourceMonitor } from "./resource-monitor";
 import type { AgentEntry, AgentsState } from "./agents";
 import type { SkillEntry, SkillsState } from "./skills";
 import { agentsMonitor, skillsMonitor } from "./instances";
+import { useOrchestrationEvents } from "../gateway/useOrchestrationEvents";
 
 // ---------------------------------------------------------------------------
 // Generic hook -- works with any ResourceMonitor<T>
@@ -539,7 +540,7 @@ export async function renameSession(
 }
 
 // ---------------------------------------------------------------------------
-// Pinned sessions (via plugin RPC)
+// Pinned sessions (via session index)
 // ---------------------------------------------------------------------------
 
 export interface PinnedSession {
@@ -568,11 +569,16 @@ export function usePinnedSessions(): {
     }
     const id = ++fetchRef.current;
     setLoading(true);
-    gw.request("sessions.pin.list", {}).then(
+    gw.request("session_index.list", { isPinned: true, limit: 200 }).then(
       (res) => {
         if (id !== fetchRef.current) return;
         if (res.ok && res.payload) {
-          setPins((res.payload as { pins: PinnedSession[] }).pins ?? []);
+          const rows = (res.payload as { sessions: SessionIndexRow[] }).sessions ?? [];
+          setPins(rows.map((r) => ({
+            sessionKey: r.sessionKey,
+            label: r.pinLabel ?? r.title ?? null,
+            pinnedAt: r.updatedAt,
+          })));
         }
         setLoading(false);
       },
@@ -591,15 +597,17 @@ export function usePinnedSessions(): {
     return unsub;
   }, [gw, doFetch]);
 
+  useOrchestrationEvents(useCallback((event) => {
+    if (event.type === "session_index.updated") doFetch();
+  }, [doFetch]));
+
   const pin = useCallback(async (sessionKey: string, label?: string) => {
-    await gw.request("sessions.pin", { sessionKey, label });
-    doFetch();
-  }, [gw, doFetch]);
+    await gw.request("session_index.pin", { sessionKey, label });
+  }, [gw]);
 
   const unpin = useCallback(async (sessionKey: string) => {
-    await gw.request("sessions.unpin", { sessionKey });
-    doFetch();
-  }, [gw, doFetch]);
+    await gw.request("session_index.unpin", { sessionKey });
+  }, [gw]);
 
   return { pins, loading, refetch: doFetch, pin, unpin };
 }

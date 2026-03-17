@@ -1,10 +1,10 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, BarChart3, Bot, Bug, CheckSquare, ChevronLeft, ChevronRight, HardDrive, List, Loader2, LogOut, Menu, MessageSquare, Pin, Settings, Sparkles, Trash2, X, Phone } from "lucide-react";
+import { Activity, BarChart3, Bot, Bug, CheckSquare, ChevronLeft, ChevronRight, HardDrive, List, Loader2, LogOut, Menu, MessageSquare, Pin, Search, Settings, Sparkles, Trash2, X, Phone } from "lucide-react";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
-import { useAgentList, usePinnedSessions } from "@/monitors/hooks";
+import { useAgentList } from "@/monitors/hooks";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import { GatewayContext } from "@/gateway/store";
 import { sessionTitle } from "@/components/SessionRow";
@@ -43,16 +43,18 @@ function groupByDay(sessions: TaggedSessionRow[]): DayGroup[] {
 }
 
 // ---------------------------------------------------------------------------
-// Lightweight sidebar sessions fetch (max 15 per agent)
+// Sidebar sessions fetch via session index
 // ---------------------------------------------------------------------------
 
-const SIDEBAR_SESSIONS_LIMIT = 15;
+const SIDEBAR_SESSIONS_LIMIT = 100;
 
 const SIDEBAR_POLL_INTERVAL = 120_000; // refresh every 2 mins
 
+type SidebarSession = TaggedSessionRow & { isPinned: boolean; pinLabel: string | null };
+
 function useSidebarSessions(agents: { id: string }[]) {
   const gw = useContext(GatewayContext);
-  const [sessions, setSessions] = useState<TaggedSessionRow[]>([]);
+  const [sessions, setSessions] = useState<SidebarSession[]>([]);
   const [loading, setLoading] = useState(true);
   const fetchRef = useRef(0);
 
@@ -63,6 +65,7 @@ function useSidebarSessions(agents: { id: string }[]) {
     const id = ++fetchRef.current;
     setLoading(true);
     gw.request("session_index.list", {
+      agentId: "main",
       limit: SIDEBAR_SESSIONS_LIMIT,
       orderBy: "updatedAt",
       order: "desc",
@@ -72,6 +75,7 @@ function useSidebarSessions(agents: { id: string }[]) {
         if (!res.ok || !res.payload) { setSessions([]); setLoading(false); return; }
         const rows = ((res.payload as any).sessions ?? []) as Array<{
           sessionKey: string; agentId: string | null; title: string | null;
+          isPinned: boolean; pinLabel: string | null;
           kind: string | null; model: string | null; lastText: string | null;
           updatedAt: string; createdAt: string;
         }>;
@@ -83,6 +87,8 @@ function useSidebarSessions(agents: { id: string }[]) {
           updatedAt: r.updatedAt ? new Date(r.updatedAt).getTime() : null,
           model: r.model ?? undefined,
           agentId: r.agentId ?? undefined,
+          isPinned: !!r.isPinned,
+          pinLabel: r.pinLabel ?? null,
         })));
         setLoading(false);
       },
@@ -126,32 +132,35 @@ function SidebarRecentChats() {
   const agents = useAgentList();
   const navigate = useNavigate();
   const { continueSession } = useSession();
+  const gw = useContext(GatewayContext);
 
   const [showPinned, setShowPinned] = useState(() => localStorage.getItem(SIDEBAR_PINNED_KEY) === "1");
-  const { sessions, loading: recentsLoading, refetch: refetchSessions } = useSidebarSessions(agents);
-  const { pins, loading: pinsLoading, pin, unpin } = usePinnedSessions();
+  const { sessions, loading, refetch } = useSidebarSessions(agents);
+
+  // Derive pinned items from the same index data
+  const pinnedSessions = useMemo(() => sessions.filter((s) => s.isPinned), [sessions]);
+  const pinnedKeys = useMemo(() => new Set(pinnedSessions.map((s) => s.key)), [pinnedSessions]);
 
   // Track in-flight pin/unpin for spinner feedback
   const [busyKeys, setBusyKeys] = useState<Set<string>>(new Set());
 
   // Optimistic pin state so the UI updates instantly
   const [optimisticPins, setOptimisticPins] = useState<Set<string>>(new Set());
-  const serverPinnedKeys = useMemo(() => new Set(pins.map((p) => p.sessionKey)), [pins]);
-  const pinnedKeys = useMemo(() => {
-    const merged = new Set(serverPinnedKeys);
+  const effectivePinnedKeys = useMemo(() => {
+    const merged = new Set(pinnedKeys);
     optimisticPins.forEach((k) => merged.add(k));
     return merged;
-  }, [serverPinnedKeys, optimisticPins]);
+  }, [pinnedKeys, optimisticPins]);
 
   // Clear optimistic state once server catches up
   useEffect(() => {
     if (optimisticPins.size === 0) return;
     setOptimisticPins((prev) => {
       const next = new Set<string>();
-      prev.forEach((k) => { if (!serverPinnedKeys.has(k)) next.add(k); });
+      prev.forEach((k) => { if (!pinnedKeys.has(k)) next.add(k); });
       return next.size === prev.size ? prev : next;
     });
-  }, [serverPinnedKeys, optimisticPins]);
+  }, [pinnedKeys, optimisticPins]);
 
   const groups = useMemo(() => groupByDay(sessions), [sessions]);
 
@@ -169,20 +178,19 @@ function SidebarRecentChats() {
   const handlePin = (key: string, title: string) => {
     setBusyKeys((prev) => new Set(prev).add(key));
     setOptimisticPins((prev) => new Set(prev).add(key));
-    void pin(key, title).then(refetchSessions).finally(() => {
+    void gw.request("session_index.pin", { sessionKey: key, label: title }).then(() => refetch()).finally(() => {
       setBusyKeys((prev) => { const next = new Set(prev); next.delete(key); return next; });
     });
   };
 
   const handleUnpin = (key: string) => {
     setBusyKeys((prev) => new Set(prev).add(key));
-    void unpin(key).then(refetchSessions).finally(() => {
+    void gw.request("session_index.unpin", { sessionKey: key }).then(() => refetch()).finally(() => {
       setBusyKeys((prev) => { const next = new Set(prev); next.delete(key); return next; });
     });
   };
 
-  const loading = showPinned ? pinsLoading : recentsLoading;
-  if (loading && (showPinned ? pins.length === 0 : sessions.length === 0)) {
+  if (loading && sessions.length === 0) {
     return <div className="flex-1 min-h-0" />;
   }
 
@@ -207,27 +215,27 @@ function SidebarRecentChats() {
               <List className="w-3 h-3" />
             </button>
           </div>
-          {pins.length === 0 ? (
+          {pinnedSessions.length === 0 ? (
             <div className="px-5 py-4 text-[13px] text-muted-foreground">No pinned chats</div>
           ) : (
-            pins.map((p) => {
-              const title = displayTitle(p.label || p.sessionKey);
+            pinnedSessions.map((s) => {
+              const title = displayTitle(s.pinLabel || s.label || s.key);
               return (
-                <div key={p.sessionKey} className="group relative">
+                <div key={s.key} className="group relative">
                   <button
-                    onClick={() => openSession(p.sessionKey)}
+                    onClick={() => openSession(s.key)}
                     className="w-full text-left pl-5 pr-2 py-1.5 text-[13px] text-sidebar-foreground truncate hover:bg-sidebar-accent transition-colors"
                     title={title}
                   >
                     {title}
                   </button>
-                  {busyKeys.has(p.sessionKey) ? (
+                  {busyKeys.has(s.key) ? (
                     <span className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground">
                       <Loader2 className="w-3 h-3 animate-spin" />
                     </span>
                   ) : (
                   <button
-                    onClick={() => handleUnpin(p.sessionKey)}
+                    onClick={() => handleUnpin(s.key)}
                     className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-destructive hover:bg-sidebar-accent transition-opacity"
                     title="Remove"
                   >
@@ -258,8 +266,8 @@ function SidebarRecentChats() {
                   {gi === 0 && (
                     <button
                       onClick={togglePinned}
-                      className={`transition-colors shrink-0 ${pinnedKeys.size > 0 ? "text-muted-foreground hover:text-foreground" : "text-muted-foreground/40"}`}
-                      title={pinnedKeys.size > 0 ? "Show pinned chats" : "No pinned chats"}
+                      className={`transition-colors shrink-0 ${effectivePinnedKeys.size > 0 ? "text-muted-foreground hover:text-foreground" : "text-muted-foreground/40"}`}
+                      title={effectivePinnedKeys.size > 0 ? "Show pinned chats" : "No pinned chats"}
                     >
                       <Pin className="w-3 h-3" />
                     </button>
@@ -269,7 +277,7 @@ function SidebarRecentChats() {
                 {group.sessions.map((s) => {
                   const raw = sessionTitle(s);
                   const title = displayTitle(raw);
-                  const isPinned = pinnedKeys.has(s.key);
+                  const isPinned = effectivePinnedKeys.has(s.key);
                   return (
                     <div key={s.key} className="group relative">
                       <button
@@ -303,6 +311,14 @@ function SidebarRecentChats() {
           )}
         </>
       )}
+      {/* Search all chats link */}
+      <button
+        onClick={() => navigate("/search?scope=sessions")}
+        className="flex items-center gap-2 px-5 py-2.5 text-[12px] text-muted-foreground hover:text-foreground transition-colors w-full"
+      >
+        <Search className="w-3 h-3" />
+        <span>Search all chats</span>
+      </button>
     </div>
   );
 }
