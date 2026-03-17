@@ -40,6 +40,7 @@ import {
   sessionIndexOnEnd,
   sessionIndexSetPinned,
   sessionIndexSetTitle,
+  sessionIndexAddTokens,
   sessionIndexDelete,
   sessionIndexList,
   sessionIndexGet,
@@ -207,7 +208,7 @@ import { ensureCoreAgents } from "./src/agent-provision.js";
 import { initUpdates, consumeUpdatesForAgent, hasPendingUpdates } from "./src/updates.js";
 import { handleOnboardAuthToken, checkOnboardStatus, handleOnboardOAuthStart, handleOnboardOAuthCallback, handleOnboardAuthRemove, handleOnboardOAuthRefresh } from "./src/onboard-auth.js";
 import { initializePluginEvents, getReindexSchedulerStats } from "./src/events/init.js";
-import { emitJobDeleted, emitJobUpdated, emitWorkspaceFilesUpdated } from "./src/events/publishers.js";
+import { emitJobDeleted, emitJobUpdated, emitSessionIndexUpdated, emitWorkspaceFilesUpdated } from "./src/events/publishers.js";
 import { findOwningWorkspaceIdForLocalPath } from "./src/events/search-documents.js";
 import { getSearchIndexerStatus, querySearchIndex, triggerSearchIndexerFullReindex } from "./src/events/search-indexer.js";
 import type { SearchQueryParams } from "./src/events/search-indexer.js";
@@ -1158,6 +1159,7 @@ const teamOrchestration = {
       if (!sessionKey) return;
       try {
         sessionIndexOnStart({ sessionKey, sessionId, agentId: ctx.agentId });
+        emitSessionIndexUpdated(sessionKey, { action: "session_start" });
       } catch (err) {
         api.logger.warn(`session-index: session_start failed: ${err}`);
       }
@@ -1172,6 +1174,7 @@ const teamOrchestration = {
           messageCount: typeof _event.messageCount === "number" ? _event.messageCount : undefined,
           durationMs: typeof _event.durationMs === "number" ? _event.durationMs : undefined,
         });
+        emitSessionIndexUpdated(sessionKey, { action: "session_end" });
       } catch (err) {
         api.logger.warn(`session-index: session_end failed: ${err}`);
       }
@@ -1196,8 +1199,24 @@ const teamOrchestration = {
       if (!text.trim()) return;
       try {
         sessionIndexOnMessage({ sessionKey, text, role, agentId: ctx.agentId });
+        emitSessionIndexUpdated(sessionKey, { action: "message" });
       } catch (err) {
         api.logger.warn(`session-index: before_message_write failed: ${err}`);
+      }
+    });
+
+    api.on("llm_output", (_event: any, ctx: any) => {
+      const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
+      if (!sessionKey) return;
+      const usage = _event.usage;
+      if (!usage) return;
+      const input = typeof usage.input === "number" ? usage.input : 0;
+      const output = typeof usage.output === "number" ? usage.output : 0;
+      if (input === 0 && output === 0) return;
+      try {
+        sessionIndexAddTokens(sessionKey, input, output);
+      } catch (err) {
+        api.logger.warn(`session-index: llm_output failed: ${err}`);
       }
     });
 
@@ -4214,6 +4233,7 @@ const teamOrchestration = {
       try {
         const pin = pinSession(sessionKey, label);
         sessionIndexSetPinned(sessionKey, true, label);
+        emitSessionIndexUpdated(sessionKey, { action: "pin" });
         respond(true, pin);
       } catch (err: any) {
         respond(false, { message: err?.message ?? "Failed to pin session" });
@@ -4226,6 +4246,7 @@ const teamOrchestration = {
       try {
         const deleted = unpinSession(sessionKey);
         sessionIndexSetPinned(sessionKey, false);
+        emitSessionIndexUpdated(sessionKey, { action: "unpin" });
         respond(true, { ok: deleted });
       } catch (err: any) {
         respond(false, { message: err?.message ?? "Failed to unpin session" });
@@ -4238,6 +4259,7 @@ const teamOrchestration = {
       try {
         const updated = updatePinnedSessionLabel(sessionKey, label);
         sessionIndexSetPinned(sessionKey, true, label);
+        emitSessionIndexUpdated(sessionKey, { action: "pin_update" });
         respond(true, { ok: updated });
       } catch (err: any) {
         respond(false, { message: err?.message ?? "Failed to update pinned session label" });
@@ -4251,6 +4273,7 @@ const teamOrchestration = {
       if (!sessionKey) { respond(false, { error: "missing sessionKey" }); return; }
       try {
         sessionIndexDelete(sessionKey);
+        emitSessionIndexUpdated(sessionKey, { action: "delete" });
         respond(true, { ok: true });
       } catch (err: any) {
         respond(false, { message: err?.message ?? "Failed to delete session from index" });
@@ -4264,6 +4287,7 @@ const teamOrchestration = {
       if (!sessionKey) { respond(false, { error: "missing sessionKey" }); return; }
       try {
         sessionIndexSetTitle(sessionKey, title ?? null);
+        emitSessionIndexUpdated(sessionKey, { action: "title" });
         respond(true, { ok: true });
       } catch (err: any) {
         respond(false, { message: err?.message ?? "Failed to set session title" });
@@ -4347,10 +4371,13 @@ const teamOrchestration = {
           // Extract agentId from session key format "agent:<agentId>:<name>"
           const parts = key.split(":");
           const agentId = parts.length >= 2 && parts[0] === "agent" ? parts[1] : undefined;
+          // Derive title from label, displayName, or derivedTitle (priority order)
+          const title = s.label || s.displayName || s.derivedTitle || undefined;
           return {
             sessionKey: key,
             sessionId: s.sessionId ? String(s.sessionId) : undefined,
             agentId,
+            title: title ? String(title) : undefined,
             kind: s.kind ? String(s.kind) : undefined,
             model: s.model ? String(s.model) : undefined,
             updatedAt: s.updatedAt ? new Date(typeof s.updatedAt === "number" ? s.updatedAt : s.updatedAt).toISOString() : undefined,
@@ -4359,6 +4386,7 @@ const teamOrchestration = {
 
         const imported = sessionIndexBulkUpsert(entries);
         const stats = sessionIndexStats();
+        emitSessionIndexUpdated("*", { action: "reindex", imported });
         respond(true, { ok: true, imported, stats });
       } catch (err: any) {
         respond(false, { message: err?.message ?? "Failed to reindex sessions" });

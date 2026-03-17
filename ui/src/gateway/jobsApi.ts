@@ -577,6 +577,9 @@ export type SessionIndexRow = {
   lastText: string | null;
   firstTextAt: string | null;
   lastTextAt: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
@@ -602,6 +605,9 @@ export type SessionIndexStats = {
   active: number;
   deleted: number;
   pinned: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  totalTokens: number;
   byAgent: Record<string, number>;
   oldestAt: string | null;
   newestAt: string | null;
@@ -1392,7 +1398,7 @@ export function useJobsApi() {
 
     reindexSessions: async (): Promise<SessionIndexReindexResult> => {
       // Step 1: fetch all sessions from the gateway
-      const listRes = await gw.request("sessions.list");
+      const listRes = await gw.request("sessions.list", { includeDerivedTitles: true });
       const sessions = (listRes.payload as any)?.sessions ?? [];
       // Step 2: pass them to the session index for bulk upsert
       const res = await gw.request("session_index.reindex", { sessions });

@@ -1477,21 +1477,32 @@ function AgentChatsPage({ agentId, agentName, pendingSession, onPendingConsumed,
     onPendingConsumed?.();
   }, [pendingSession]);
 
-  // Fetch recent sessions (capped at 20)
+  // Fetch recent sessions from session index (capped at 20)
   useEffect(() => {
     if (!agentId || gw.status !== "connected") {
       setSessionsLoading(false);
       return;
     }
     setSessionsLoading(true);
-    gw.request("sessions.list", {
+    gw.request("session_index.list", {
       agentId,
-      includeDerivedTitles: true,
-      includeLastMessage: true,
+      limit: 20,
+      orderBy: "updatedAt",
+      order: "desc",
     }).then((res) => {
       if (res.ok && res.payload) {
-        const all = (res.payload as { sessions?: SessionRow[] }).sessions ?? [];
-        setAllSessions(all.slice(0, 20));
+        const rows = ((res.payload as any).sessions ?? []) as Array<{
+          sessionKey: string; title: string | null; kind: string | null;
+          model: string | null; lastText: string | null; updatedAt: string;
+        }>;
+        setAllSessions(rows.map((r) => ({
+          key: r.sessionKey,
+          kind: r.kind ?? "direct",
+          label: r.title ?? undefined,
+          lastMessagePreview: r.lastText ?? undefined,
+          updatedAt: r.updatedAt ? new Date(r.updatedAt).getTime() : null,
+          model: r.model ?? undefined,
+        })));
       }
       setSessionsLoading(false);
     }).catch(() => setSessionsLoading(false));

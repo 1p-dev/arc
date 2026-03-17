@@ -56,30 +56,43 @@ function useSidebarSessions(agents: { id: string }[]) {
   const [loading, setLoading] = useState(true);
   const fetchRef = useRef(0);
 
-  const agentIds = useMemo(() => agents.map((a) => a.id), [agents]);
+  const hasAgents = agents.length > 0;
 
   const doFetch = useCallback(() => {
-    if (agentIds.length === 0) { setSessions([]); setLoading(false); return; }
+    if (!hasAgents || gw.status !== "connected") { setSessions([]); setLoading(false); return; }
     const id = ++fetchRef.current;
     setLoading(true);
-    Promise.all(
-      agentIds.map((aid) =>
-        gw.request("sessions.list", { agentId: aid, includeDerivedTitles: true, limit: SIDEBAR_SESSIONS_LIMIT })
-          .then((res) => {
-            if (!res.ok || !res.payload) return [] as TaggedSessionRow[];
-            return ((res.payload as any).sessions ?? []).map((s: any) => ({ ...s, agentId: aid }));
-          })
-          .catch(() => [] as TaggedSessionRow[]),
-      ),
-    ).then((all) => {
-      if (fetchRef.current !== id) return;
-      const merged = all.flat().sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-      const seen = new Set<string>();
-      const unique = merged.filter((s) => { if (seen.has(s.key)) return false; seen.add(s.key); return true; });
-      setSessions(unique);
-      setLoading(false);
-    });
-  }, [gw, agentIds]);
+    gw.request("session_index.list", {
+      limit: SIDEBAR_SESSIONS_LIMIT,
+      orderBy: "updatedAt",
+      order: "desc",
+    }).then(
+      (res) => {
+        if (fetchRef.current !== id) return;
+        if (!res.ok || !res.payload) { setSessions([]); setLoading(false); return; }
+        const rows = ((res.payload as any).sessions ?? []) as Array<{
+          sessionKey: string; agentId: string | null; title: string | null;
+          kind: string | null; model: string | null; lastText: string | null;
+          updatedAt: string; createdAt: string;
+        }>;
+        setSessions(rows.map((r) => ({
+          key: r.sessionKey,
+          kind: r.kind ?? "direct",
+          label: r.title ?? undefined,
+          lastMessagePreview: r.lastText ?? undefined,
+          updatedAt: r.updatedAt ? new Date(r.updatedAt).getTime() : null,
+          model: r.model ?? undefined,
+          agentId: r.agentId ?? undefined,
+        })));
+        setLoading(false);
+      },
+      () => {
+        if (fetchRef.current !== id) return;
+        setSessions([]);
+        setLoading(false);
+      },
+    );
+  }, [gw, hasAgents]);
 
   // Initial fetch + refetch on gateway reconnect
   useEffect(() => {

@@ -272,11 +272,55 @@ export interface SessionRow {
   outputTokens?: number;
 }
 
-interface SessionsListPayload {
-  ts: number;
-  count: number;
-  sessions: SessionRow[];
+export type TaggedSessionRow = SessionRow & { agentId?: string };
+
+// ---------------------------------------------------------------------------
+// Session index helpers
+// ---------------------------------------------------------------------------
+
+interface SessionIndexRow {
+  sessionKey: string;
+  sessionId: string | null;
+  agentId: string | null;
+  title: string | null;
+  isPinned: boolean;
+  pinLabel: string | null;
+  kind: string | null;
+  model: string | null;
+  messageCount: number;
+  lastText: string | null;
+  firstText: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  updatedAt: string;
+  createdAt: string;
 }
+
+interface SessionIndexListResult {
+  sessions: SessionIndexRow[];
+  total: number;
+}
+
+/** Convert a session index row to the SessionRow shape consumed by all UI components. */
+function indexRowToTagged(row: SessionIndexRow): TaggedSessionRow {
+  return {
+    key: row.sessionKey,
+    kind: row.kind ?? "direct",
+    label: row.title ?? undefined,
+    lastMessagePreview: row.lastText ?? undefined,
+    updatedAt: row.updatedAt ? new Date(row.updatedAt).getTime() : null,
+    model: row.model ?? undefined,
+    inputTokens: row.inputTokens || undefined,
+    outputTokens: row.outputTokens || undefined,
+    totalTokens: row.totalTokens || undefined,
+    agentId: row.agentId ?? undefined,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Agent sessions (paginated, single agent)
+// ---------------------------------------------------------------------------
 
 const SESSIONS_PAGE_SIZE = 20;
 
@@ -313,24 +357,23 @@ export function useAgentSessions(agentId: string | undefined): {
     setLoading(true);
     setError(null);
 
-    gw.request("sessions.list", {
+    gw.request("session_index.list", {
       agentId,
-      includeDerivedTitles: true,
-      includeLastMessage: true,
+      limit: SESSIONS_PAGE_SIZE,
+      offset: page * SESSIONS_PAGE_SIZE,
+      orderBy: "updatedAt",
+      order: "desc",
     }).then(
       (res) => {
         if (id !== fetchRef.current) return;
         if (!res.ok || !res.payload) {
-          setError(res.error?.message ?? "sessions.list failed");
+          setError(res.error?.message ?? "session_index.list failed");
           setLoading(false);
           return;
         }
-        const payload = res.payload as SessionsListPayload;
-        const all = payload.sessions ?? [];
-        setTotalCount(all.length);
-        // Client-side paging -- the gateway returns all sessions for an agent
-        const start = page * SESSIONS_PAGE_SIZE;
-        setSessions(all.slice(start, start + SESSIONS_PAGE_SIZE));
+        const payload = res.payload as SessionIndexListResult;
+        setTotalCount(payload.total ?? 0);
+        setSessions((payload.sessions ?? []).map(indexRowToTagged));
         setLoading(false);
       },
       (err) => {
@@ -358,8 +401,6 @@ export function useAgentSessions(agentId: string | undefined): {
 // All sessions across agents (for global chat list)
 // ---------------------------------------------------------------------------
 
-export type TaggedSessionRow = SessionRow & { agentId?: string };
-
 export function useAllSessions(agents: { id: string }[]): {
   sessions: TaggedSessionRow[];
   loading: boolean;
@@ -373,8 +414,7 @@ export function useAllSessions(agents: { id: string }[]): {
   const agentIds = agents.map((a) => a.id).join(",");
 
   const doFetch = useCallback(() => {
-    const ids = agentIds.split(",").filter(Boolean);
-    if (ids.length === 0 || gw.status !== "connected") {
+    if (!agentIds || gw.status !== "connected") {
       setSessions([]);
       setLoading(false);
       return;
@@ -383,31 +423,24 @@ export function useAllSessions(agents: { id: string }[]): {
     const id = ++fetchRef.current;
     setLoading(true);
 
-    Promise.all(
-      ids.map((agentId) =>
-        gw.request("sessions.list", {
-          agentId,
-          includeDerivedTitles: true,
-        }).then(
-          (res) => {
-            if (!res.ok || !res.payload) return [] as TaggedSessionRow[];
-            const rows = (res.payload as SessionsListPayload).sessions ?? [];
-            return rows.map((s) => ({ ...s, agentId }));
-          },
-          () => [] as TaggedSessionRow[],
-        ),
-      ),
-    ).then((results) => {
-      if (id !== fetchRef.current) return;
-      // Dedupe by key (a session may appear under multiple agents)
-      const seen = new Set<string>();
-      const merged: TaggedSessionRow[] = [];
-      for (const s of results.flat().sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))) {
-        if (!seen.has(s.key)) { seen.add(s.key); merged.push(s); }
-      }
-      setSessions(merged);
-      setLoading(false);
-    });
+    gw.request("session_index.list", {
+      limit: 200,
+      orderBy: "updatedAt",
+      order: "desc",
+    }).then(
+      (res) => {
+        if (id !== fetchRef.current) return;
+        if (!res.ok || !res.payload) { setSessions([]); setLoading(false); return; }
+        const payload = res.payload as SessionIndexListResult;
+        setSessions((payload.sessions ?? []).map(indexRowToTagged));
+        setLoading(false);
+      },
+      () => {
+        if (id !== fetchRef.current) return;
+        setSessions([]);
+        setLoading(false);
+      },
+    );
   }, [gw, agentIds]);
 
   useEffect(() => {
@@ -428,8 +461,7 @@ export function useAllSessions(agents: { id: string }[]): {
 const RECENT_SESSIONS_LIMIT = 50;
 
 /**
- * Fetches recent sessions for a single agent (or all agents) with a server-side limit.
- * Much lighter than useAllSessions which fetches everything.
+ * Fetches recent sessions from the session index, optionally filtered by agent.
  */
 export function useRecentSessions(
   agents: { id: string }[],
@@ -445,13 +477,10 @@ export function useRecentSessions(
   const [loading, setLoading] = useState(true);
   const fetchRef = useRef(0);
 
-  // Stable key for the agent(s) we're fetching
-  const targetIds = allAgents ? agents.map((a) => a.id) : [agentId];
-  const targetKey = targetIds.join(",");
+  const targetAgent = allAgents ? undefined : agentId;
 
   const doFetch = useCallback(() => {
-    const ids = targetKey.split(",").filter(Boolean);
-    if (ids.length === 0 || gw.status !== "connected") {
+    if (gw.status !== "connected" || (agents.length === 0 && !targetAgent)) {
       setSessions([]);
       setLoading(false);
       return;
@@ -460,32 +489,26 @@ export function useRecentSessions(
     const id = ++fetchRef.current;
     setLoading(true);
 
-    Promise.all(
-      ids.map((aid) =>
-        gw.request("sessions.list", {
-          agentId: aid,
-          includeDerivedTitles: true,
-          limit: RECENT_SESSIONS_LIMIT,
-        }).then(
-          (res) => {
-            if (!res.ok || !res.payload) return [] as TaggedSessionRow[];
-            const rows = (res.payload as SessionsListPayload).sessions ?? [];
-            return rows.map((s) => ({ ...s, agentId: aid }));
-          },
-          () => [] as TaggedSessionRow[],
-        ),
-      ),
-    ).then((results) => {
-      if (id !== fetchRef.current) return;
-      const seen = new Set<string>();
-      const merged: TaggedSessionRow[] = [];
-      for (const s of results.flat().sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))) {
-        if (!seen.has(s.key)) { seen.add(s.key); merged.push(s); }
-      }
-      setSessions(merged);
-      setLoading(false);
-    });
-  }, [gw, targetKey]);
+    gw.request("session_index.list", {
+      ...(targetAgent ? { agentId: targetAgent } : {}),
+      limit: RECENT_SESSIONS_LIMIT,
+      orderBy: "updatedAt",
+      order: "desc",
+    }).then(
+      (res) => {
+        if (id !== fetchRef.current) return;
+        if (!res.ok || !res.payload) { setSessions([]); setLoading(false); return; }
+        const payload = res.payload as SessionIndexListResult;
+        setSessions((payload.sessions ?? []).map(indexRowToTagged));
+        setLoading(false);
+      },
+      () => {
+        if (id !== fetchRef.current) return;
+        setSessions([]);
+        setLoading(false);
+      },
+    );
+  }, [gw, agents.length, targetAgent]);
 
   useEffect(() => {
     doFetch();

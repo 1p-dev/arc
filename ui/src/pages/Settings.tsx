@@ -341,6 +341,14 @@ export default function Settings() {
                 <RunMetric label="Deleted" value={sessionIndexStats?.deleted ?? 0} />
               </div>
 
+              {(sessionIndexStats?.totalTokens ?? 0) > 0 && (
+                <div className="grid grid-cols-3 gap-3">
+                  <RunMetric label="Input Tokens" value={sessionIndexStats?.totalInputTokens ?? 0} />
+                  <RunMetric label="Output Tokens" value={sessionIndexStats?.totalOutputTokens ?? 0} />
+                  <RunMetric label="Total Tokens" value={sessionIndexStats?.totalTokens ?? 0} />
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
                 <div className="space-y-1">
                   <div className="text-xs font-medium text-muted-foreground">Oldest Session</div>

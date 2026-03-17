@@ -19,6 +19,9 @@ export type SessionIndexRow = {
   lastText: string | null;
   firstTextAt: string | null;
   lastTextAt: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
@@ -67,6 +70,9 @@ function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
     lastText: row.lastText != null ? String(row.lastText) : null,
     firstTextAt: row.firstTextAt != null ? String(row.firstTextAt) : null,
     lastTextAt: row.lastTextAt != null ? String(row.lastTextAt) : null,
+    inputTokens: Number(row.inputTokens ?? 0),
+    outputTokens: Number(row.outputTokens ?? 0),
+    totalTokens: Number(row.totalTokens ?? 0),
     createdAt: String(row.createdAt ?? ""),
     updatedAt: String(row.updatedAt ?? ""),
     deletedAt: row.deletedAt != null ? String(row.deletedAt) : null,
@@ -245,6 +251,28 @@ export function sessionIndexSetKind(sessionKey: string, kind: string): void {
   ).run(...sqlParams(kind, now(), sessionKey));
 }
 
+/** Accumulate token usage from an LLM call. */
+export function sessionIndexAddTokens(sessionKey: string, input: number, output: number): void {
+  if (!sessionKey) return;
+  const db = getDb();
+  const ts = now();
+  // Ensure row exists
+  db.prepare(
+    `INSERT INTO session_index (sessionKey, createdAt, updatedAt)
+     VALUES (?, ?, ?)
+     ON CONFLICT(sessionKey) DO NOTHING`,
+  ).run(...sqlParams(sessionKey, ts, ts));
+
+  db.prepare(
+    `UPDATE session_index SET
+       inputTokens  = inputTokens + ?,
+       outputTokens = outputTokens + ?,
+       totalTokens  = totalTokens + ? + ?,
+       updatedAt    = ?
+     WHERE sessionKey = ?`,
+  ).run(...sqlParams(input, output, input, output, ts, sessionKey));
+}
+
 // ---------------------------------------------------------------------------
 // Reads
 // ---------------------------------------------------------------------------
@@ -323,6 +351,9 @@ export type SessionIndexStats = {
   active: number;
   deleted: number;
   pinned: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  totalTokens: number;
   byAgent: Record<string, number>;
   oldestAt: string | null;
   newestAt: string | null;
@@ -340,6 +371,10 @@ export function sessionIndexStats(): SessionIndexStats {
   const pinned = Number(
     (db.prepare("SELECT COUNT(*) as cnt FROM session_index WHERE isPinned = 1 AND deletedAt IS NULL").get() as any)?.cnt ?? 0,
   );
+  const tokenSums = db.prepare(
+    "SELECT COALESCE(SUM(inputTokens), 0) as inp, COALESCE(SUM(outputTokens), 0) as outp, COALESCE(SUM(totalTokens), 0) as tot FROM session_index WHERE deletedAt IS NULL",
+  ).get() as { inp: number; outp: number; tot: number } | undefined;
+
   const oldest = db.prepare(
     "SELECT MIN(createdAt) as v FROM session_index WHERE deletedAt IS NULL",
   ).get() as { v: string | null } | undefined;
@@ -355,7 +390,13 @@ export function sessionIndexStats(): SessionIndexStats {
     byAgent[row.agentId] = Number(row.cnt);
   }
 
-  return { total, active, deleted, pinned, byAgent, oldestAt: oldest?.v ?? null, newestAt: newest?.v ?? null };
+  return {
+    total, active, deleted, pinned,
+    totalInputTokens: Number(tokenSums?.inp ?? 0),
+    totalOutputTokens: Number(tokenSums?.outp ?? 0),
+    totalTokens: Number(tokenSums?.tot ?? 0),
+    byAgent, oldestAt: oldest?.v ?? null, newestAt: newest?.v ?? null,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -366,6 +407,7 @@ export type SessionIndexBulkEntry = {
   sessionKey: string;
   sessionId?: string;
   agentId?: string;
+  title?: string;
   kind?: string;
   model?: string;
   updatedAt?: string;
@@ -378,11 +420,12 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): number
   let imported = 0;
 
   const stmt = db.prepare(
-    `INSERT INTO session_index (sessionKey, sessionId, agentId, kind, model, createdAt, updatedAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO session_index (sessionKey, sessionId, agentId, title, kind, model, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
        sessionId = COALESCE(excluded.sessionId, session_index.sessionId),
        agentId   = COALESCE(excluded.agentId, session_index.agentId),
+       title     = COALESCE(excluded.title, session_index.title),
        kind      = COALESCE(excluded.kind, session_index.kind),
        model     = COALESCE(excluded.model, session_index.model),
        updatedAt = CASE WHEN excluded.updatedAt > session_index.updatedAt THEN excluded.updatedAt ELSE session_index.updatedAt END`,
@@ -394,6 +437,7 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): number
       entry.sessionKey,
       entry.sessionId ?? null,
       entry.agentId ?? null,
+      entry.title ?? null,
       entry.kind ?? null,
       entry.model ?? null,
       createdAt,
