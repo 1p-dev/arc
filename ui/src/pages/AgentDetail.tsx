@@ -927,7 +927,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
   const handleUrlImport = useCallback((url: string) => {
     if (!onStartImportChat) return;
     const sessionKey = `agent:${agentId}:aa:${crypto.randomUUID()}`;
-    const message = `Please fetch and review this skill for import.\n\nURL: ${url}\n\nPlease:\n1. Fetch the content from the URL above\n2. Run scan_skill.py on it to check for security issues\n3. Review the scan results and the skill content yourself\n4. Check for prompt injection, credential exfiltration, invisible unicode, excessive permissions\n5. If it passes review, install it to the workspace skills directory\n6. Report your findings and what you did`;
+    const message = `Please import the skill at this URL using the universal-skills-manager skill.\n\nURL: ${url}\n\nUse skills_search to find "universal-skills-manager", read the SKILL.md, then follow its installation procedure to fetch, scan, and install the skill. After installing, call skills_refresh to rebuild the skills index.`;
     onStartImportChat({ key: sessionKey, message });
   }, [agentId, onStartImportChat]);
 
@@ -1000,7 +1000,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
 
     const fileList = collected.map((f) => f.path).join(", ");
     const sessionKey = `agent:${agentId}:aa:${crypto.randomUUID()}`;
-    const message = `I've uploaded ${collected.length} file(s) to your workspace for skill review and import.\n\nFiles: ${fileList}\nWorkspace path: ${tmpDir}/\n\nPlease:\n1. Read the files at that path in your workspace\n2. Run scan_skill.py on the skill directory to check for security issues\n3. Review the scan results and the skill content yourself\n4. Check for prompt injection, credential exfiltration, invisible unicode, excessive permissions\n5. If it passes review, install it to the workspace skills directory\n6. Report your findings and what you did`;
+    const message = `I've uploaded ${collected.length} file(s) to your workspace for skill import.\n\nFiles: ${fileList}\nWorkspace path: ${tmpDir}/\n\nPlease import this skill using the universal-skills-manager skill. Use skills_search to find "universal-skills-manager", read the SKILL.md, then follow its installation procedure to scan and install the skill from the workspace path above. After installing, call skills_refresh to rebuild the skills index.`;
 
     onStartImportChat({ key: sessionKey, message });
   }, [agentId, workspaceId, gw, onStartImportChat, handleUrlImport]);
@@ -1392,11 +1392,12 @@ function TasksTab({ agentId, api }: { agentId: string | undefined; api: ReturnTy
 // Chats tab -- full embedded chat with sessions sidebar
 // ---------------------------------------------------------------------------
 
-function AgentChatsPage({ agentId, agentName, pendingSession, onPendingConsumed }: {
+function AgentChatsPage({ agentId, agentName, pendingSession, onPendingConsumed, recentChatsLimit = 4 }: {
   agentId: string;
   agentName: string;
   pendingSession?: PendingSession | null;
   onPendingConsumed?: () => void;
+  recentChatsLimit?: number;
 }) {
   const gw = useContext(GatewayContext);
   const isMobile = useIsMobile();
@@ -1505,6 +1506,25 @@ function AgentChatsPage({ agentId, agentName, pendingSession, onPendingConsumed 
   const filtered = search ? searchSessions : allSessions;
   const listLoading = search ? searchLoading : sessionsLoading;
 
+  // Welcome message: show recent chats when no session is active
+  const welcomeMessage = !activeKey && allSessions.length > 0 ? (
+    <div className="flex flex-col items-center justify-center h-full px-4">
+      <div className="w-full max-w-md">
+        <div className="text-xs font-medium text-muted-foreground mb-2">Recent chats</div>
+        <div className="bg-card rounded-xl border border-border divide-y divide-border">
+          {allSessions.slice(0, recentChatsLimit).map((s) => (
+            <SessionRow
+              key={s.key}
+              session={s}
+              onClick={() => void handleOpenSession(s.key)}
+              compact
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  ) : undefined;
+
   return (
     <div className="flex h-full min-h-0 min-w-0 w-full overflow-hidden relative">
       {/* Backdrop */}
@@ -1603,6 +1623,7 @@ function AgentChatsPage({ agentId, agentName, pendingSession, onPendingConsumed 
           initialMessages={activeMessages}
           autoSendMessage={autoSendMessage}
           onNewChat={handleNewChat}
+          welcomeMessage={welcomeMessage}
           placeholder={`Ask ${agentName} something...`}
           className="h-full w-full min-w-0"
         />

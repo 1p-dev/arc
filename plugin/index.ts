@@ -99,6 +99,7 @@ import { createDebugSessionListTool } from "./src/tools/debug-session-list.js";
 import { createDebugSessionReadTool } from "./src/tools/debug-session-read.js";
 import { createSessionDigestTool } from "./src/tools/session-digest.js";
 import { createSkillsSearchTool } from "./src/tools/skills-search.js";
+import { createSkillsRefreshTool } from "./src/tools/skills-refresh.js";
 import { createDebugJobTraceTool } from "./src/tools/debug-job-trace.js";
 import {
   setStateDir,
@@ -873,8 +874,9 @@ const teamOrchestration = {
     // --- Session digest (clean transcript for Engram) ---
     api.registerTool((ctx: any) => createSessionDigestTool(ctx.sessionKey));
 
-    // --- Skills search (discover deferred skills at runtime) ---
+    // --- Skills search & refresh ---
     api.registerTool((_ctx: any) => createSkillsSearchTool());
+    api.registerTool((_ctx: any) => createSkillsRefreshTool(api.logger));
 
     // --- /trace hidden command ---
     // Creates the debugger agent on demand and tells the user how to use it.
@@ -1771,6 +1773,12 @@ const teamOrchestration = {
           tier: s.tier,
         })),
       });
+    });
+
+    api.registerGatewayMethod("skills.refresh", async ({ respond }: any) => {
+      const { refreshSkillIndex } = await import("./src/skills-sync.js");
+      const result = await refreshSkillIndex(api.logger);
+      respond(true, { message: `Skills index refreshed`, count: result.count });
     });
 
     api.registerGatewayMethod("agents.profiles", async ({ respond }: any) => {
