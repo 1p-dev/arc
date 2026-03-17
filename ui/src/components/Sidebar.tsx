@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, BarChart3, Bot, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, HardDrive, List, Loader2, LogOut, Menu, MessageSquare, Pin, Search, Settings, Sparkles, Trash2, Wrench, X, Phone } from "lucide-react";
+import { Activity, BarChart3, Bot, Bug, CheckSquare, ChevronDown, ChevronLeft, HardDrive, List, Loader2, LogOut, Menu, MessageSquare, Pin, Search, Settings, Sparkles, Trash2, Wrench, X, Phone } from "lucide-react";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
@@ -336,7 +336,7 @@ function SidebarRecentChats() {
                           className="w-full text-left px-3 py-2 rounded-lg text-[13px] text-sidebar-foreground truncate hover:bg-sidebar-accent transition-colors flex items-center gap-1.5"
                           title={title}
                         >
-                          {isPinned && <ChevronRight className="w-3 h-3 text-muted-foreground shrink-0" />}
+                          {isPinned && <Pin className="w-3 h-3 text-muted-foreground shrink-0" />}
                           <span className="truncate">{title}</span>
                         </button>
                         {!isPinned && (
