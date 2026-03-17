@@ -12,7 +12,7 @@ import { AvatarCropDialog } from "@/components/AvatarCropDialog";
 import { ModelRoutingEditor, toModelList, fromModelList, parseModelConfig, modelListsEqual, type ModelConfig } from "@/components/ModelRoutingEditor";
 import { useAgentsMonitor, useAgentFiles, saveAgentFile, useConnectedModels, updateAgent, useAgentSessions, useSkillList, useSecurityGroups, useAgentSecurityGroup, setAgentSecurityGroup, createSecurityGroup, deleteAgent } from "@/monitors/hooks";
 import type { SkillEntry } from "@/monitors/skills";
-import { agentsMonitor } from "@/monitors/instances";
+import { agentsMonitor, skillsMonitor } from "@/monitors/instances";
 import type { AgentProfile } from "@/monitors/agents";
 import type { ModelChoice, SessionRow } from "@/monitors/hooks";
 import { GatewayContext } from "@/gateway/store";
@@ -829,6 +829,13 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
   const gw = useContext(GatewayContext);
   const [subTab, setSubTab] = useState<SkillsSubTab>("select");
 
+  // Refresh skills data when entering the Select sub-tab
+  useEffect(() => {
+    if (subTab === "select") {
+      void skillsMonitor.refresh();
+    }
+  }, [subTab]);
+
   // Strengths (profile) state
   const [strengths, setStrengths] = useState(agentProfile?.strengths ?? "");
   const [strengthsDirty, setStrengthsDirty] = useState(false);
@@ -927,7 +934,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
   const handleUrlImport = useCallback((url: string) => {
     if (!onStartImportChat) return;
     const sessionKey = `agent:${agentId}:aa:${crypto.randomUUID()}`;
-    const message = `Please import the skill at this URL using the universal-skills-manager skill.\n\nURL: ${url}\n\nUse skills_search to find "universal-skills-manager", read the SKILL.md, then follow its installation procedure to fetch, scan, and install the skill. After installing, call skills_refresh to rebuild the skills index.`;
+    const message = `Please import the skill at this URL using the universal-skills-manager skill.\n\nURL: ${url}\n\nUse skills_search to find "universal-skills-manager", read the SKILL.md, then follow its installation procedure to fetch, scan, and install the skill. If the skill's frontmatter doesn't include an emoji in metadata.openclaw.emoji, add an appropriate one. After installing, call skills_refresh to rebuild the skills index.`;
     onStartImportChat({ key: sessionKey, message });
   }, [agentId, onStartImportChat]);
 
@@ -1000,7 +1007,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
 
     const fileList = collected.map((f) => f.path).join(", ");
     const sessionKey = `agent:${agentId}:aa:${crypto.randomUUID()}`;
-    const message = `I've uploaded ${collected.length} file(s) to your workspace for skill import.\n\nFiles: ${fileList}\nWorkspace path: ${tmpDir}/\n\nPlease import this skill using the universal-skills-manager skill. Use skills_search to find "universal-skills-manager", read the SKILL.md, then follow its installation procedure to scan and install the skill from the workspace path above. After installing, call skills_refresh to rebuild the skills index.`;
+    const message = `I've uploaded ${collected.length} file(s) to your workspace for skill import.\n\nFiles: ${fileList}\nWorkspace path: ${tmpDir}/\n\nPlease import this skill using the universal-skills-manager skill. Use skills_search to find "universal-skills-manager", read the SKILL.md, then follow its installation procedure to scan and install the skill from the workspace path above. If the skill's frontmatter doesn't include an emoji in metadata.openclaw.emoji, add an appropriate one. After installing, call skills_refresh to rebuild the skills index.`;
 
     onStartImportChat({ key: sessionKey, message });
   }, [agentId, workspaceId, gw, onStartImportChat, handleUrlImport]);
