@@ -140,10 +140,25 @@ Need a new specialist? Create one with `agent_create(agentId: "devops", name: "D
 
 ## Step 3: Delegate
 
+### Thinking levels
+
+When spawning agents with `sessions_spawn`, set the `thinking` parameter to control reasoning depth. This is set once at spawn time and cannot be changed mid-session.
+
+| Level | When to use |
+|-------|-------------|
+| `off` | Simple, mechanical tasks (file moves, formatting, status checks) |
+| `low` | Straightforward tasks with clear instructions (single-file edits, templated work) |
+| `medium` | Most tasks -- research, writing, coding, multi-step work |
+| `high` | Complex tasks requiring deep reasoning (architecture, debugging, multi-file refactors, ambiguous requirements) |
+
+Default to `medium` if unsure. Use `high` sparingly -- it costs significantly more tokens. Use `off` or `low` for tasks that are essentially following a recipe.
+
+### Task workflow
+
 For every task:
 
 1. **Create** -- `task_add(title, description, runId, dependencies, workspaceIndexes)`.
-2. **Spawn** -- `sessions_spawn` targeting the chosen agent. Always set a short `label`. The spawn prompt must include:
+2. **Spawn** -- `sessions_spawn` targeting the chosen agent. Always set a short `label` and an appropriate `thinking` level (see above). The spawn prompt must include:
    - Task ID, job ID, run ID
    - Workspace ID and basePath (from the workspace list in your system prompt). The agent must pass both `workspaceId` and `basePath` on every workspace tool call.
    - Full task description (agent must be able to start without questions)

@@ -144,19 +144,23 @@ export function createRunStartTool(maxSpawnDepth?: number) {
         `Instruction: ${run.instruction}`,
       ].join("\n");
 
+      // Coordinator benefits from extended thinking for orchestration decisions.
+      const suggestedThinking = "medium";
+
       const summary = [
         `Run ${run.id} ready for job "${job.title}" (${job.id}).`,
         "",
         "Next step: call sessions_spawn with:",
         `  agentId: "${job.team.coordinator.agentId}"`,
         `  task: <the suggestedTask value below>`,
+        `  thinking: "${suggestedThinking}"`,
         `  label: "${job.title}"`,
       ].join("\n");
 
       return {
         content: [
           { type: "text", text: summary },
-          { type: "text", text: JSON.stringify({ coordinatorAgentId: job.team.coordinator.agentId, runId: run.id, coordinationSessionKey: sessionKey, mode: "run", suggestedTask }) },
+          { type: "text", text: JSON.stringify({ coordinatorAgentId: job.team.coordinator.agentId, runId: run.id, coordinationSessionKey: sessionKey, mode: "run", suggestedTask, suggestedThinking }) },
         ],
       };
     },
