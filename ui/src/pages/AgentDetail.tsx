@@ -930,6 +930,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
   const [dragOver, setDragOver] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [urlInput, setUrlInput] = useState("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleUrlImport = useCallback((url: string) => {
     if (!onStartImportChat) return;
@@ -1011,6 +1012,45 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
 
     onStartImportChat({ key: sessionKey, message });
   }, [agentId, workspaceId, gw, onStartImportChat, handleUrlImport]);
+
+  const handleFileSelect = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files?.length || !onStartImportChat || !workspaceId) return;
+
+    const collected = Array.from(files).map((file) => ({
+      path: (file as any).webkitRelativePath || file.name,
+      file,
+    }));
+
+    setUploading(true);
+    const tmpDir = `tmp/skill-import-${Date.now()}`;
+    try {
+      for (const { path, file } of collected) {
+        const content = await file.arrayBuffer();
+        const base64 = btoa(String.fromCharCode(...new Uint8Array(content)));
+        await gw.request("workspace.files.upload", {
+          workspaceId,
+          path: `${tmpDir}/${path}`,
+          contentBase64: base64,
+          overwrite: true,
+        });
+      }
+    } catch (err) {
+      toast.error(`Upload failed: ${err instanceof Error ? err.message : String(err)}`);
+      setUploading(false);
+      return;
+    }
+    setUploading(false);
+
+    const fileList = collected.map((f) => f.path).join(", ");
+    const sessionKey = `agent:${agentId}:aa:${crypto.randomUUID()}`;
+    const message = `I've uploaded ${collected.length} file(s) to your workspace for skill import.\n\nFiles: ${fileList}\nWorkspace path: ${tmpDir}/\n\nPlease import this skill using the universal-skills-manager skill. Use skills_search to find "universal-skills-manager", read the SKILL.md, then follow its installation procedure to scan and install the skill from the workspace path above. If the skill's frontmatter doesn't include an emoji in metadata.openclaw.emoji, add an appropriate one. After installing, call skills_refresh to rebuild the skills index.`;
+
+    onStartImportChat({ key: sessionKey, message });
+
+    // Reset input so the same file can be re-selected
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }, [agentId, workspaceId, gw, onStartImportChat]);
 
   return (
     <div>
@@ -1190,16 +1230,24 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
 
           {onStartImportChat && workspaceId ? (
             <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={handleFileSelect}
+              />
               <div
                 onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
                 onDragLeave={() => setDragOver(false)}
                 onDrop={handleDrop}
-                className={`border-2 border-dashed rounded-xl p-12 text-center transition-colors ${
+                onClick={() => !uploading && fileInputRef.current?.click()}
+                className={`border-2 border-dashed rounded-xl p-12 text-center transition-colors cursor-pointer ${
                   uploading
-                    ? "border-muted-foreground/40 bg-muted/10 text-muted-foreground"
+                    ? "border-muted-foreground/40 bg-muted/10 text-muted-foreground cursor-wait"
                     : dragOver
                       ? "border-primary bg-primary/5 text-primary"
-                      : "border-muted-foreground/20 text-muted-foreground"
+                      : "border-muted-foreground/20 text-muted-foreground hover:border-muted-foreground/40"
                 }`}
               >
                 {uploading ? (
@@ -1214,6 +1262,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
                     <p className="text-xs mt-1.5 max-w-sm mx-auto">
                       Files are uploaded to the agent's workspace. URLs are fetched by the agent. Both are reviewed before install.
                     </p>
+                    <p className="text-xs mt-2 text-primary font-medium">Click to browse files</p>
                   </>
                 )}
               </div>

@@ -65,6 +65,9 @@ export function createTaskClaimTool(agentId?: string, ctxSessionKey?: string) {
       task.claimedAt = new Date().toISOString();
       if (ctxSessionKey) task.sessionKey = ctxSessionKey;
 
+      // Always bump job.updatedAt when a task is claimed
+      job.updatedAt = new Date().toISOString();
+
       // Auto-register the agent as a team member if not already present
       if (
         resolvedAgentId !== "unknown" &&
@@ -77,8 +80,8 @@ export function createTaskClaimTool(agentId?: string, ctxSessionKey?: string) {
           role: "worker",
           capabilities: profile?.capabilities,
         });
-        await saveJob(job);
       }
+      await saveJob(job);
 
       await saveTasks(jobId, tasks);
       await appendActivity(jobId, buildActivity(jobId, taskId, "claimed", resolvedAgentId, task.title, ctxSessionKey));

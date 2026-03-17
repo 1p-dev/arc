@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { TaskFailInput } from "../tool-schemas.js";
-import { appendActivity, buildActivity, getJob, listMessages, listTasks, saveMessages, saveTasks } from "../registry.js";
+import { appendActivity, buildActivity, getJob, listMessages, listTasks, saveJob, saveMessages, saveTasks } from "../registry.js";
 import type { MailboxMessage } from "../types.js";
 
 export function createTaskFailTool(agentId?: string) {
@@ -33,6 +33,8 @@ export function createTaskFailTool(agentId?: string) {
 
       const job = await getJob(jobId);
       if (job) {
+        job.updatedAt = new Date().toISOString();
+        await saveJob(job);
         const messages = await listMessages(jobId);
         const msg: MailboxMessage = {
           id: randomUUID(),

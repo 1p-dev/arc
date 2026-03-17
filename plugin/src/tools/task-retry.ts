@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { TaskRetryInput } from "../tool-schemas.js";
-import { appendActivity, buildActivity, getJob, listMessages, listTasks, saveMessages, saveTasks } from "../registry.js";
+import { appendActivity, buildActivity, getJob, listMessages, listTasks, saveJob, saveMessages, saveTasks } from "../registry.js";
 import type { MailboxMessage } from "../types.js";
 
 export function createTaskRetryTool(agentId?: string) {
@@ -50,6 +50,8 @@ export function createTaskRetryTool(agentId?: string) {
 
       const job = await getJob(jobId);
       if (job) {
+        job.updatedAt = new Date().toISOString();
+        await saveJob(job);
         const msg: MailboxMessage = {
           id: randomUUID(),
           jobId,
