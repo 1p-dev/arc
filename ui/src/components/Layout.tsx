@@ -508,40 +508,40 @@ export default function Layout() {
             )}
             <div className="flex items-center gap-2 min-w-0">
               {isChatRoute && chatTitle && !renamingChat ? (
-                <div className="flex items-center gap-2 min-w-0">
-                  <div className="min-w-0">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
                     <button
                       onClick={startRenameChat}
-                      className="text-sm font-semibold text-foreground truncate max-w-[200px] block hover:text-primary transition-colors leading-tight"
+                      className="text-sm font-semibold text-foreground truncate max-w-[200px] hover:text-primary transition-colors leading-tight"
                       title="Click to rename"
                     >
                       {chatTitle}
                     </button>
-                    {chatDate && (
-                      <p className="text-[11px] text-muted-foreground leading-tight">
-                        {formatAge(Date.now() - new Date(chatDate).getTime())}
-                      </p>
+                    {activeSession && (
+                      <button
+                        disabled={pinBusy}
+                        onClick={() => {
+                          const key = activeSession.key;
+                          setPinBusy(true);
+                          const op = pinnedKeys.has(key) ? unpin(key) : pin(key, chatTitle);
+                          op.finally(() => setPinBusy(false));
+                        }}
+                        className={`flex items-center justify-center w-5 h-5 rounded hover:bg-accent transition-colors shrink-0 ${
+                          pinBusy ? "opacity-60" : pinnedKeys.has(activeSession.key) ? "text-primary" : "text-muted-foreground hover:text-foreground"
+                        }`}
+                        title={pinnedKeys.has(activeSession.key) ? "Unpin" : "Pin"}
+                      >
+                        {pinBusy
+                          ? <Loader2 className="w-3 h-3 animate-spin" />
+                          : <Pin className={`w-3 h-3 ${pinnedKeys.has(activeSession.key) ? "fill-current" : ""}`} />
+                        }
+                      </button>
                     )}
                   </div>
-                  {activeSession && (
-                    <button
-                      disabled={pinBusy}
-                      onClick={() => {
-                        const key = activeSession.key;
-                        setPinBusy(true);
-                        const op = pinnedKeys.has(key) ? unpin(key) : pin(key, chatTitle);
-                        op.finally(() => setPinBusy(false));
-                      }}
-                      className={`flex items-center justify-center w-6 h-6 rounded hover:bg-accent transition-colors ${
-                        pinBusy ? "opacity-60" : pinnedKeys.has(activeSession.key) ? "text-primary" : "text-muted-foreground hover:text-foreground"
-                      }`}
-                      title={pinnedKeys.has(activeSession.key) ? "Unpin" : "Pin"}
-                    >
-                      {pinBusy
-                        ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        : <Pin className={`w-3.5 h-3.5 ${pinnedKeys.has(activeSession.key) ? "fill-current" : ""}`} />
-                      }
-                    </button>
+                  {chatDate && (
+                    <p className="text-[11px] text-muted-foreground leading-tight">
+                      {formatAge(Date.now() - new Date(chatDate).getTime())}
+                    </p>
                   )}
                 </div>
               ) : isChatRoute && renamingChat ? (
@@ -574,7 +574,7 @@ export default function Layout() {
               ) : isOnSearch ? (
                 /* Mobile: inline search input replaces title; Desktop: title hidden, centred input used */
                 <>
-                  <div className="md:hidden flex-1 min-w-0">
+                  <div className="lg:hidden flex-1 min-w-0">
                     <div className="relative rounded-xl">
                       <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                       <input
@@ -590,7 +590,7 @@ export default function Layout() {
                       />
                     </div>
                   </div>
-                  <span className="hidden md:inline text-sm font-semibold text-foreground">{info.title}</span>
+                  <span className="hidden lg:inline text-sm font-semibold text-foreground">{info.title}</span>
                 </>
               ) : (
                 <div>
@@ -603,8 +603,8 @@ export default function Layout() {
           {/* Centred search -- absolutely positioned so left/right items can't push it */}
           <div className="absolute left-1/2 -translate-x-1/2 w-full max-w-sm pointer-events-none">
             <div className="pointer-events-auto mx-auto">
-              {/* Full input on md+, icon-only on mobile */}
-              <div className={`hidden md:block relative rounded-xl ${isOnSearch ? "search-border-glow" : ""}`}>
+              {/* Full input on lg+, hidden below */}
+              <div className={`hidden lg:block relative rounded-xl ${isOnSearch ? "search-border-glow" : ""}`}>
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground z-[2]" />
                 <input
                   type="text"
@@ -628,7 +628,7 @@ export default function Layout() {
           <div className="flex-1" />
           <button
             onClick={() => navigate("/search")}
-            className={`md:hidden flex items-center justify-center w-8 h-8 rounded-lg hover:bg-accent transition-colors text-muted-foreground hover:text-foreground ${isOnSearch ? "hidden" : ""}`}
+            className={`lg:hidden flex items-center justify-center w-8 h-8 rounded-lg hover:bg-accent transition-colors text-muted-foreground hover:text-foreground ${isOnSearch ? "hidden" : ""}`}
           >
             <Search className="w-4 h-4" />
           </button>
