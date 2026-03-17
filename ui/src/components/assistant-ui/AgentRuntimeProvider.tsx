@@ -88,6 +88,7 @@ export function AgentRuntimeProvider({
   agentName,
   sessionKey,
   initialMessages,
+  autoSendMessage,
   transformUserMessage,
   transformAssistantText,
   stripAssistantText,
@@ -100,6 +101,8 @@ export function AgentRuntimeProvider({
   sessionKey?: string;
   /** Pre-loaded messages (from session preview) to seed the thread. */
   initialMessages?: SessionMessage[];
+  /** If set, automatically sends this message once after mount. */
+  autoSendMessage?: string;
   /** Optional user message transform before sending to gateway. */
   transformUserMessage?: TransformUserMessage;
   /** Optional streaming text transform (e.g. strip artifact blocks before rendering). May have side effects -- only called from event handlers. */
@@ -143,6 +146,16 @@ export function AgentRuntimeProvider({
     onToolComplete,
     onRunComplete,
   });
+
+  // Auto-send a message once after mount (used by skill import drag-drop)
+  const autoSendConsumedRef = useRef(false);
+  useEffect(() => {
+    if (!autoSendMessage || autoSendConsumedRef.current) return;
+    autoSendConsumedRef.current = true;
+    // Small delay to let the chat UI render first
+    const timer = setTimeout(() => { void sendMessage(autoSendMessage); }, 150);
+    return () => clearTimeout(timer);
+  }, [autoSendMessage, sendMessage]);
 
   // Wire model selector send function so it can send /model commands directly
   const chatModelSendRef = useChatModelSendRef();

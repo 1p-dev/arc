@@ -48,6 +48,7 @@ interface ChatArtifactWorkspaceProps {
   agentName: string;
   sessionKey?: string;
   initialMessages?: SessionMessage[];
+  autoSendMessage?: string;
   welcomeMessage?: ReactNode;
   composerExtra?: ReactNode;
   placeholder?: string;
@@ -211,6 +212,7 @@ function ChatArtifactWorkspaceView({
   agentName,
   sessionKey,
   hydration,
+  autoSendMessage,
   artifacts,
   dispatch,
   orderedArtifacts,
@@ -232,6 +234,7 @@ function ChatArtifactWorkspaceView({
   agentName: string;
   sessionKey?: string;
   hydration: InitialHydration;
+  autoSendMessage?: string;
   artifacts: typeof initialArtifactState;
   dispatch: Dispatch<any>;
   orderedArtifacts: ArtifactRecord[];
@@ -461,6 +464,7 @@ function ChatArtifactWorkspaceView({
       agentName={agentName}
       sessionKey={sessionKey}
       initialMessages={hydration.messages}
+      autoSendMessage={autoSendMessage}
       transformUserMessage={transformUserMessage}
       transformAssistantText={transformAssistantText}
       stripAssistantText={stripAssistantText}
@@ -574,6 +578,7 @@ export default function ChatArtifactWorkspace({
   agentName,
   sessionKey,
   initialMessages,
+  autoSendMessage,
   welcomeMessage,
   composerExtra,
   placeholder,
@@ -657,6 +662,7 @@ export default function ChatArtifactWorkspace({
         agentName={agentName}
         sessionKey={effectiveSessionKey}
         hydration={hydration}
+        autoSendMessage={autoSendMessage}
         artifacts={artifacts}
         dispatch={dispatch}
         orderedArtifacts={orderedArtifacts}

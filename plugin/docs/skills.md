@@ -1,0 +1,113 @@
+# Skills System
+
+How skills work in the Agency Agent platform, from discovery through to agent prompts.
+
+## Skill tiers
+
+Every skill has a **tier** that determines when and how it reaches the agent:
+
+| Tier | In prompt? | Token cost | Discovery |
+|------|-----------|------------|-----------|
+| **Core** | Always, every turn | ~50-100 tokens each | Listed in the agent's system prompt XML |
+| **Deferred** | Never, until explicitly read | 0 until used | Found via `skills_search` tool or preloaded at session start |
+
+Tier is set in `SKILL.md` frontmatter:
+
+```yaml
+---
+name: frontend-design
+description: "Create production-grade frontend interfaces"
+tier: deferred
+tags: [design, ui, css, react, frontend]
+metadata:
+  {"openclaw": {"emoji": "🎨"}}
+---
+```
+
+Core skills use `metadata.openclaw.always: true` rather than a `tier` field (OpenClaw convention).
+
+## Skill sources (precedence order)
+
+OpenClaw loads skills from six directories, highest precedence first:
+
+1. **Workspace** -- `<agent-workspace>/skills/` (per-agent, operator-managed)
+2. **Project agents** -- project-level agent skill directories
+3. **Personal agents** -- `~/.agents/skills/`
+4. **Managed** -- `~/.openclaw/skills/managed/` (installed via package managers)
+5. **Bundled** -- shipped with OpenClaw itself
+6. **Extra/plugin** -- `~/.openclaw/skills/` (synced by this plugin)
+
+A skill in a higher-precedence directory overrides one with the same name below it. Our plugin syncs skills to source 6 (extra/plugin).
+
+## Skill discovery at runtime
+
+Agents find skills through the `skills_search` tool:
+
+```
+Agent calls: skills_search({ query: "design a landing page" })
+Returns: [{ name: "frontend-design", description: "...", path: "...", emoji: "🎨", tags: [...] }]
+Agent then reads the SKILL.md at the returned path.
+```
+
+The search index is built at startup from all plugin-managed skills. It uses word overlap scoring on name + description + tags (no embeddings needed -- skill names are distinctive short strings).
+
+The `skill-catalogue` core skill tells agents to use `skills_search` when they need a capability not covered by their loaded skills.
+
+## Preloaded skills
+
+Each agent profile can list `preloadSkills: string[]`. These skills are auto-read at the start of every session for that agent. The agent receives a directive to read them before starting work.
+
+Preloaded skills are configured per-agent via the UI (Agent Detail > Skills tab) or the `agent.profile.update` RPC.
+
+## Skill import flow
+
+Operators can import external skills by dropping a `SKILL.md` file onto the Skills tab drop zone. This triggers an LLM-assisted review:
+
+1. The file content is sent as a chat message to the agent
+2. The agent runs `scan_skill.py` (security scanner from universal-skills-manager)
+3. The agent reviews for prompt injection, credential exfiltration, invisible unicode
+4. If clean, the agent installs it to the workspace skills directory
+5. The skills list refreshes automatically
+
+The operator watches the review in a live chat session and can intervene.
+
+## Child skills
+
+Some skills have sub-skills that live in `plugin/skill-data/` (not `plugin/skills/`). This avoids OpenClaw's recursive directory scanner picking them up as standalone skills. The parent skill routes to child skills internally.
+
+Example: a research skill might have child skills for different research methodologies, each in `plugin/skill-data/research-methods/`.
+
+Child skills are excluded from the search index. Only parent skills appear in search results.
+
+## RPC endpoints
+
+| Endpoint | Purpose |
+|----------|---------|
+| `skills.search` | Search the skill index by query string. Returns matching skills with metadata. |
+| `skills.status` | Full skill list with requirements, missing deps, install specs. Used by the UI. |
+| `skills.update` | Enable/disable a skill. |
+| `skills.installDep` | Install a missing dependency for a skill. |
+
+## Agent tool
+
+| Tool | Purpose |
+|------|---------|
+| `skills_search` | Agent-facing wrapper around `skills.search` RPC. Agents call this to find skills matching their current task. |
+
+## File layout
+
+```
+plugin/
+  skills/              # Skill directories synced to ~/.openclaw/skills/
+    skill-catalogue/   # Core skill pointing agents to skills_search
+    frontend-design/   # Example deferred skill
+    universal-skills-manager/  # External skill registry management
+    ...
+  skill-data/          # Child skills (not scanned by OpenClaw)
+    ...
+  src/
+    skills-sync.ts     # Discovery, sync, search index
+    tools/
+      skills-search.ts # Agent tool implementation
+  docs/                # You are here
+```
