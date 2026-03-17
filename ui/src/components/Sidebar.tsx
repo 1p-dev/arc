@@ -133,7 +133,8 @@ function StickyDateHeader({
     }
   }
 
-  if (activeIdx < 0) return null;
+  // Don't show until the user has scrolled enough to hide the in-flow separator
+  if (activeIdx < 0 || scrollTop < 1) return null;
 
   const activeItem = flatItems[activeIdx];
   if (activeItem.type !== "separator") return null;
@@ -203,8 +204,8 @@ function SidebarRecentChats() {
   if (flatItems.length === 0) return <div className="flex-1 min-h-0" />;
 
   return (
-    <div className="flex-1 min-h-0 relative">
-      {/* Sticky date header overlay */}
+    <div className="flex-1 min-h-0 relative overflow-hidden">
+      {/* Sticky date header overlay -- clipped by overflow-hidden parent */}
       <StickyDateHeader
         flatItems={flatItems}
         separatorIndices={separatorIndices}
@@ -212,7 +213,7 @@ function SidebarRecentChats() {
         scrollRef={scrollRef}
         onSearch={() => navigate("/search?scope=sessions")}
       />
-      <div ref={scrollRef} className="h-full overflow-y-auto">
+      <div ref={scrollRef} className="h-full overflow-y-auto" style={{ paddingTop: HEADER_HEIGHT }}>
         <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
           {virtualizer.getVirtualItems().map((vItem) => {
             const item = flatItems[vItem.index];
