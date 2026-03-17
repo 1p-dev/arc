@@ -65,16 +65,34 @@ export default function ActivityTimeline({ activities, showTaskId = false, scrol
 
   const scrollPhaseRef = useRef<"idle" | "pending" | "settling">("idle");
   const settleTotalRef = useRef(0);
+  const settleAttemptsRef = useRef(0);
   const totalSize = virtualizer.getTotalSize();
+
+  // Abort settling phase if the user scrolls during it
+  useEffect(() => {
+    if (!scrollElement) return;
+    const onScroll = () => {
+      if (scrollPhaseRef.current !== "idle") {
+        // Check if the user scrolled away from the bottom
+        const distFromBottom = scrollElement.scrollHeight - scrollElement.scrollTop - scrollElement.clientHeight;
+        if (distFromBottom > 150) {
+          scrollPhaseRef.current = "idle";
+        }
+      }
+    };
+    scrollElement.addEventListener("scroll", onScroll, { passive: true });
+    return () => scrollElement.removeEventListener("scroll", onScroll);
+  }, [scrollElement]);
 
   // Trigger initial scroll-to-bottom when activities first arrive
   useEffect(() => {
     if (activities.length === 0 || !scrollElement || scrollPhaseRef.current !== "idle") return;
     scrollPhaseRef.current = "pending";
+    settleAttemptsRef.current = 0;
     prevCountRef.current = activities.length;
   }, [activities.length, scrollElement]);
 
-  // Keep scrolling to bottom until virtualizer measurements stabilise.
+  // Keep scrolling to bottom until virtualizer measurements stabilise (max 10 rounds).
   useEffect(() => {
     if (!scrollElement) return;
     if (scrollPhaseRef.current === "idle") return;
@@ -84,10 +102,14 @@ export default function ActivityTimeline({ activities, showTaskId = false, scrol
     if (scrollPhaseRef.current === "pending") {
       scrollPhaseRef.current = "settling";
       settleTotalRef.current = totalSize;
+      settleAttemptsRef.current = 1;
       return;
     }
 
-    if (totalSize !== settleTotalRef.current) {
+    settleAttemptsRef.current += 1;
+    if (settleAttemptsRef.current > 10) {
+      scrollPhaseRef.current = "idle";
+    } else if (totalSize !== settleTotalRef.current) {
       settleTotalRef.current = totalSize;
     } else {
       scrollPhaseRef.current = "idle";

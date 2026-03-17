@@ -1,7 +1,8 @@
-import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot } from "lucide-react";
+import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot, Loader2 } from "lucide-react";
 import { useMemo, useState, useEffect, useRef, useCallback, useContext } from "react";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAgentList, useSkillList, usePinnedSessions, renameSession } from "@/monitors/hooks";
+import { formatAge } from "@/components/SessionRow";
 import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot } from "@/gateway/jobsApi";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
@@ -288,7 +289,30 @@ export default function Layout() {
   const { pins, pin, unpin } = usePinnedSessions();
   const pinnedKeys = useMemo(() => new Set(pins.map((p) => p.sessionKey)), [pins]);
 
+  // Fetch title + metadata from session_index whenever the active session changes.
+  const [chatDate, setChatDate] = useState<string | null>(null);
+  useEffect(() => {
+    if (!activeSession?.key) { setChatDate(null); return; }
+    let cancelled = false;
+    gw.request("session_index.get", { sessionKey: activeSession.key }).then((res) => {
+      if (cancelled) return;
+      if (res.ok && res.payload) {
+        const row = (res.payload as { session?: { title?: string; pinLabel?: string; updatedAt?: string; lastTextAt?: string; createdAt?: string } }).session;
+        if (row) {
+          const title = row.pinLabel || row.title;
+          if (title) setChatTitle(title);
+          // Prefer lastTextAt (actual message time) over updatedAt (bumped by any metadata write)
+          setChatDate(row.lastTextAt || row.createdAt || null);
+        }
+      }
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [activeSession?.key, gw, setChatTitle]);
+
   const isChatRoute = location.pathname === "/" || location.pathname.startsWith("/chat/");
+
+  // Pin spinner state
+  const [pinBusy, setPinBusy] = useState(false);
 
   // Inline rename state for chat header
   const [renamingChat, setRenamingChat] = useState(false);
@@ -475,33 +499,42 @@ export default function Layout() {
             )}
             <div className="flex items-center gap-2 min-w-0">
               {isChatRoute && chatTitle && !renamingChat ? (
-                <>
-                  <button
-                    onClick={startRenameChat}
-                    className="text-sm font-semibold text-foreground truncate max-w-[200px] hover:text-primary transition-colors"
-                    title="Click to rename"
-                  >
-                    {chatTitle}
-                  </button>
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="min-w-0">
+                    <button
+                      onClick={startRenameChat}
+                      className="text-sm font-semibold text-foreground truncate max-w-[200px] block hover:text-primary transition-colors leading-tight"
+                      title="Click to rename"
+                    >
+                      {chatTitle}
+                    </button>
+                    {chatDate && (
+                      <p className="text-[11px] text-muted-foreground leading-tight">
+                        {formatAge(Date.now() - new Date(chatDate).getTime())}
+                      </p>
+                    )}
+                  </div>
                   {activeSession && (
                     <button
+                      disabled={pinBusy}
                       onClick={() => {
                         const key = activeSession.key;
-                        if (pinnedKeys.has(key)) {
-                          void unpin(key);
-                        } else {
-                          void pin(key, chatTitle);
-                        }
+                        setPinBusy(true);
+                        const op = pinnedKeys.has(key) ? unpin(key) : pin(key, chatTitle);
+                        op.finally(() => setPinBusy(false));
                       }}
                       className={`flex items-center justify-center w-6 h-6 rounded hover:bg-accent transition-colors ${
-                        pinnedKeys.has(activeSession.key) ? "text-primary" : "text-muted-foreground hover:text-foreground"
+                        pinBusy ? "opacity-60" : pinnedKeys.has(activeSession.key) ? "text-primary" : "text-muted-foreground hover:text-foreground"
                       }`}
                       title={pinnedKeys.has(activeSession.key) ? "Unpin" : "Pin"}
                     >
-                      <Pin className={`w-3.5 h-3.5 ${pinnedKeys.has(activeSession.key) ? "fill-current" : ""}`} />
+                      {pinBusy
+                        ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        : <Pin className={`w-3.5 h-3.5 ${pinnedKeys.has(activeSession.key) ? "fill-current" : ""}`} />
+                      }
                     </button>
                   )}
-                </>
+                </div>
               ) : isChatRoute && renamingChat ? (
                 <div className="flex items-center gap-1">
                   <input

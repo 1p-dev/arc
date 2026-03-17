@@ -323,6 +323,7 @@ export default function Dashboard() {
     void continueSession(sessionKeyFromPath);
   }, [sessionKeyFromPath, agents, continueSession]);
 
+
   // Helper: open a session and update the URL
   const openSession = useCallback((key: string, title?: string) => {
     void continueSession(key);

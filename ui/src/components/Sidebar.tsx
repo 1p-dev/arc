@@ -7,6 +7,7 @@ import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { useAgentList } from "@/monitors/hooks";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import { GatewayContext } from "@/gateway/store";
+import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { sessionTitle } from "@/components/SessionRow";
 
 type NavItem = { to: string; label: string; icon: typeof MessageSquare };
@@ -114,6 +115,11 @@ function useSidebarSessions(agents: { id: string }[]) {
     const timer = setInterval(doFetch, SIDEBAR_POLL_INTERVAL);
     return () => clearInterval(timer);
   }, [doFetch]);
+
+  // Refetch immediately when session_index changes (pin/unpin, title rename, etc.)
+  useOrchestrationEvents(useCallback((event) => {
+    if (event.type === "session_index.updated") doFetch();
+  }, [doFetch]));
 
   return { sessions, loading, refetch: doFetch };
 }
@@ -275,15 +281,13 @@ function SidebarRecentChats() {
                     {gi === 0 ? `${group.label} (${agentName})` : group.label}
                   </button>
                   <div className="h-px flex-1 bg-sidebar-border" />
-                  {gi === 0 && (
-                    <button
-                      onClick={togglePinned}
-                      className={`transition-colors shrink-0 ${effectivePinnedKeys.size > 0 ? "text-muted-foreground hover:text-foreground" : "text-muted-foreground/40"}`}
-                      title={effectivePinnedKeys.size > 0 ? "Show pinned chats" : "No pinned chats"}
-                    >
-                      <Pin className="w-3 h-3" />
-                    </button>
-                  )}
+                  <button
+                    onClick={togglePinned}
+                    className={`transition-colors shrink-0 ${effectivePinnedKeys.size > 0 ? "text-muted-foreground hover:text-foreground" : "text-muted-foreground/40"}`}
+                    title={effectivePinnedKeys.size > 0 ? "Show pinned chats" : "No pinned chats"}
+                  >
+                    <Pin className="w-3 h-3" />
+                  </button>
                 </div>
                 {/* Session items */}
                 <div className="space-y-0.5">
@@ -411,17 +415,26 @@ export default function Sidebar() {
 
   const sidebarContent = (
     <>
-      <div className="flex items-center gap-2 px-4 h-14 border-b border-sidebar-border">
-        <div className="w-7 h-7 rounded-lg bg-primary flex items-center justify-center">
+      <div className={`flex items-center h-14 border-b border-sidebar-border ${collapsed ? "justify-center px-2" : "gap-2 px-4"}`}>
+        <button
+          onClick={() => setCollapsed(!collapsed)}
+          className="w-7 h-7 rounded-lg bg-primary flex items-center justify-center shrink-0 cursor-pointer hidden md:flex"
+          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        >
+          <span className="text-primary-foreground font-bold text-sm">{siteSettings.siteName.charAt(0).toUpperCase() || "A"}</span>
+        </button>
+        <div className="w-7 h-7 rounded-lg bg-primary flex items-center justify-center shrink-0 md:hidden">
           <span className="text-primary-foreground font-bold text-sm">{siteSettings.siteName.charAt(0).toUpperCase() || "A"}</span>
         </div>
         {!collapsed && <span className="font-semibold text-sidebar-foreground text-sm tracking-tight">{siteSettings.siteName}</span>}
-        <button
-          onClick={() => setCollapsed(!collapsed)}
-          className="ml-auto text-muted-foreground hover:text-foreground transition-colors hidden md:block"
-        >
-          <ChevronLeft className={`w-4 h-4 transition-transform ${collapsed ? "rotate-180" : ""}`} />
-        </button>
+        {!collapsed && (
+          <button
+            onClick={() => setCollapsed(true)}
+            className="ml-auto text-muted-foreground hover:text-foreground transition-colors hidden md:block"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+        )}
         <button
           onClick={() => setMobileOpen(false)}
           className="ml-auto text-muted-foreground hover:text-foreground transition-colors md:hidden"
@@ -465,7 +478,7 @@ export default function Sidebar() {
                 </NavLink>
                 {item.children && (!collapsed || mobileOpen) && (
                   <span
-                    className="absolute right-0 top-0 w-[40%] h-full cursor-pointer"
+                    className="absolute right-0 top-0 w-1/4 h-full cursor-pointer"
                     onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleNavGroup(item.to); }}
                   />
                 )}
@@ -556,7 +569,7 @@ export default function Sidebar() {
       {(!collapsed || mobileOpen) && <SidebarRecentChats />}
 
       <div className="border-t border-sidebar-border p-2">
-        <div className="flex items-center gap-3 px-3 py-2">
+        <div className={`flex items-center gap-3 px-3 py-2 ${collapsed && !mobileOpen ? "justify-center" : ""}`}>
           <div className="w-7 h-7 rounded-full bg-muted flex items-center justify-center shrink-0">
             <span className="text-xs font-medium text-muted-foreground">{initials}</span>
           </div>
@@ -581,6 +594,20 @@ export default function Sidebar() {
             </>
           )}
         </div>
+        {collapsed && !mobileOpen && (
+          <div className="flex justify-center py-1">
+            <NavLink
+              to="/settings"
+              className={({ isActive }) =>
+                `p-1.5 rounded-md transition-colors ${
+                  isActive ? "text-primary bg-sidebar-accent" : "text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent"
+                }`
+              }
+            >
+              <Settings className="w-4 h-4" />
+            </NavLink>
+          </div>
+        )}
       </div>
     </>
   );
@@ -605,7 +632,7 @@ export default function Sidebar() {
       </aside>
 
       <aside
-        className={`hidden md:flex flex-col bg-sidebar border-r border-sidebar-border h-screen sticky top-0 transition-all duration-200 ${
+        className={`hidden md:flex flex-col bg-sidebar border-r border-sidebar-border h-screen sticky top-0 transition-all duration-200 overflow-hidden ${
           collapsed ? "w-16" : "w-56"
         }`}
       >

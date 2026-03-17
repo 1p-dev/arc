@@ -626,7 +626,7 @@ export function useInfiniteSessions(opts: InfiniteSessionsOpts = {}): {
 }
 
 // ---------------------------------------------------------------------------
-// Session rename (via gateway sessions.patch)
+// Session rename (via session_index.setTitle)
 // ---------------------------------------------------------------------------
 
 export async function renameSession(
@@ -634,11 +634,7 @@ export async function renameSession(
   sessionKey: string,
   label: string,
 ): Promise<boolean> {
-  const res = await gw.request("sessions.patch", { key: sessionKey, label: label || null });
-  if (res.ok) {
-    // Sync title to session index (fire-and-forget)
-    gw.request("session_index.setTitle", { sessionKey, title: label || null }).catch(() => {});
-  }
+  const res = await gw.request("session_index.setTitle", { sessionKey, title: label || null });
   return !!res.ok;
 }
 
