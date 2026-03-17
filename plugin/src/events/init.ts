@@ -1,12 +1,17 @@
+import * as fs from "node:fs";
+import * as nodePath from "node:path";
+import { fileURLToPath } from "node:url";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { initializeDomainEventBus, registerDomainEventSink } from "./bus.js";
 import { startWorkspaceWatcher, type WorkspaceWatcherStats } from "./workspace-watcher.js";
 import { createSearchIndexerSink } from "./search-indexer.js";
 import { createDomainEventStoreSink } from "./store.js";
 import { createWorkspaceSyncSink } from "./workspace-sync.js";
+import { emitAgentsUpdated, emitSkillsUpdated } from "./publishers.js";
 
 let initialized = false;
 let watcherInstance: { stop: () => void; stats: () => WorkspaceWatcherStats } | null = null;
+let skillWatchers: fs.FSWatcher[] = [];
 
 export function initializePluginEvents(api: OpenClawPluginApi): void {
   if (initialized) return;
@@ -22,8 +27,109 @@ export function initializePluginEvents(api: OpenClawPluginApi): void {
   }
 
   watcherInstance = startWorkspaceWatcher(api.logger);
+
+  // Emit startup events so the search indexer picks up any changes
+  // that happened while the gateway was down. Delayed to let the
+  // search indexer service finish starting.
+  setTimeout(() => {
+    api.logger.info("[events] emitting startup agents.updated + skills.updated");
+    emitAgentsUpdated({ action: "startup" });
+    emitSkillsUpdated({ action: "startup" });
+  }, 15_000);
+
+  // Watch skill directories for changes
+  startSkillWatchers(api.logger);
+
+  // Watch agent config for changes
+  startAgentConfigWatcher(api.logger);
 }
 
 export function getReindexSchedulerStats(): WorkspaceWatcherStats | null {
   return watcherInstance?.stats() ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// Skill directory watcher
+// ---------------------------------------------------------------------------
+
+const SKILL_DEBOUNCE_MS = 10_000;
+let skillDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resolveSkillRoots(): string[] {
+  const roots = new Set<string>();
+  const homeDir = process.env.HOME || process.env.USERPROFILE || "";
+
+  // Global skills directory
+  if (homeDir) {
+    roots.add(nodePath.join(homeDir, ".openclaw", "skills"));
+    roots.add(nodePath.join(homeDir, ".agents", "skills"));
+  }
+
+  // Extension skills (plugin's own skills directory)
+  const thisDir = nodePath.dirname(fileURLToPath(import.meta.url));
+  const extensionDir = nodePath.resolve(thisDir, "..", "..", "skills");
+  if (fs.existsSync(extensionDir)) {
+    roots.add(extensionDir);
+  }
+
+  return [...roots].filter((root) => fs.existsSync(root));
+}
+
+function startSkillWatchers(logger?: OpenClawPluginApi["logger"]): void {
+  const roots = resolveSkillRoots();
+  for (const root of roots) {
+    try {
+      const watcher = fs.watch(root, { recursive: true }, (eventType, filename) => {
+        if (!filename) return;
+        // Only care about SKILL.md changes
+        if (!filename.endsWith("SKILL.md")) return;
+
+        if (skillDebounceTimer) clearTimeout(skillDebounceTimer);
+        skillDebounceTimer = setTimeout(() => {
+          skillDebounceTimer = null;
+          logger?.info?.(`[events] skill file changed: ${filename} in ${root}`);
+          emitSkillsUpdated({ action: "file_change", root, filename });
+        }, SKILL_DEBOUNCE_MS);
+      });
+      watcher.on("error", (err) => {
+        logger?.warn?.(`[events] skill watcher error root=${root}: ${err.message}`);
+      });
+      skillWatchers.push(watcher);
+      logger?.info?.(`[events] watching skills root=${root}`);
+    } catch (err) {
+      logger?.warn?.(`[events] failed to watch skills root=${root}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Agent config watcher
+// ---------------------------------------------------------------------------
+
+const AGENT_CONFIG_DEBOUNCE_MS = 10_000;
+let agentConfigDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+let agentConfigWatcher: fs.FSWatcher | null = null;
+
+function startAgentConfigWatcher(logger?: OpenClawPluginApi["logger"]): void {
+  const homeDir = process.env.HOME || process.env.USERPROFILE || "";
+  const configPath = nodePath.join(homeDir, ".openclaw", "openclaw.json");
+  if (!fs.existsSync(configPath)) return;
+
+  try {
+    agentConfigWatcher = fs.watch(configPath, (eventType) => {
+      if (eventType !== "change") return;
+      if (agentConfigDebounceTimer) clearTimeout(agentConfigDebounceTimer);
+      agentConfigDebounceTimer = setTimeout(() => {
+        agentConfigDebounceTimer = null;
+        logger?.info?.("[events] openclaw.json changed, emitting agents.updated");
+        emitAgentsUpdated({ action: "config_change" });
+      }, AGENT_CONFIG_DEBOUNCE_MS);
+    });
+    agentConfigWatcher.on("error", (err) => {
+      logger?.warn?.(`[events] agent config watcher error: ${err.message}`);
+    });
+    logger?.info?.(`[events] watching agent config: ${configPath}`);
+  } catch (err) {
+    logger?.warn?.(`[events] failed to watch agent config: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }

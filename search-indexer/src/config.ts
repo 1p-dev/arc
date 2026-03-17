@@ -1,6 +1,8 @@
 import path from "node:path";
 import { z } from "zod";
 
+const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
+
 const ConfigSchema = z.object({
   port: z.coerce.number().int().positive().default(4318),
   meiliUrl: z.string().min(1),
@@ -14,6 +16,7 @@ const ConfigSchema = z.object({
   workspaceBasePath: z.string().min(1),
   homeDir: z.string().min(1).optional(),
   logLevel: z.enum(["debug", "info", "warn", "error"]).default("info"),
+  reindexIntervalMs: z.coerce.number().int().nonnegative().default(TWELVE_HOURS_MS),
 });
 
 export type SearchIndexerConfig = z.infer<typeof ConfigSchema>;
@@ -32,5 +35,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): SearchIndexerC
     workspaceBasePath: path.resolve(env.SEARCH_INDEXER_WORKSPACE_BASE_PATH ?? ""),
     homeDir: env.SEARCH_INDEXER_HOME_DIR ? path.resolve(env.SEARCH_INDEXER_HOME_DIR) : undefined,
     logLevel: env.SEARCH_INDEXER_LOG_LEVEL,
+    reindexIntervalMs: env.SEARCH_INDEXER_REINDEX_INTERVAL_MS,
   });
 }

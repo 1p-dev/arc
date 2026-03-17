@@ -3,7 +3,13 @@ import crypto from "node:crypto";
 import type mysql from "mysql2/promise";
 import type { MeiliSearch } from "meilisearch";
 import { readPluginDocuments } from "./sources/plugin-db.js";
-import { readOpenClawDocuments } from "./sources/openclaw.js";
+import {
+  readOpenClawDocuments,
+  readOpenClawAgentDocuments,
+  readOpenClawSkillDocuments,
+  readOpenClawSingleSessionDocuments,
+  readOpenClawSessionDocuments,
+} from "./sources/openclaw.js";
 import { deleteDocuments, deleteDocumentsByFilter, upsertDocuments } from "./meili.js";
 import type { SearchIndexerConfig } from "./config.js";
 import {
@@ -16,14 +22,40 @@ import {
   resolveStalenessKey,
   upsertDocumentRows,
 } from "./tracking.js";
-import type { SearchDocument, SearchRunStats } from "./types.js";
+import type { SearchDocument } from "./types.js";
 
 export function createServer(params: {
   config: SearchIndexerConfig;
   pool: mysql.Pool;
   meili: MeiliSearch;
-}) {
-  return http.createServer(async (req: http.IncomingMessage, res: http.ServerResponse) => {
+}): http.Server & { runFullReindex: () => Promise<{ ok: boolean; indexed: number; deleted: number; skipped?: boolean }> } {
+  async function runFullReindex(): Promise<{ ok: boolean; indexed: number; deleted: number; skipped?: boolean }> {
+    const documents = normalizeDocuments(collectAllDocuments(params.config));
+    const existingStates = await loadExistingDocumentStates(params.pool);
+    const documentsToUpsert = documents.filter((doc) => {
+      const existing = existingStates.get(doc.id);
+      if (!existing) return true;
+      const nextStalenessKey = resolveStalenessKey(doc);
+      if (existing.stalenessKey) return existing.stalenessKey !== nextStalenessKey;
+      return existing.contentHash !== hashDocument(doc);
+    });
+    const activeIds = new Set(documents.map((doc) => doc.id));
+    const staleIds = await deleteStaleDocumentRows({ pool: params.pool, activeIds });
+
+    if (documentsToUpsert.length === 0 && staleIds.length === 0) {
+      return { ok: true, indexed: 0, deleted: 0, skipped: true };
+    }
+
+    const runId = createRunId();
+    await beginRun({ pool: params.pool, runId, runType: "full", source: "all" });
+    await upsertDocuments({ client: params.meili, indexName: params.config.meiliIndex, documents: documentsToUpsert });
+    await upsertDocumentRows({ pool: params.pool, documents: documentsToUpsert });
+    await deleteDocuments({ client: params.meili, indexName: params.config.meiliIndex, ids: staleIds });
+    await completeRun({ pool: params.pool, runId, status: "done", stats: { processed: documents.length, upserted: documentsToUpsert.length, deleted: staleIds.length, errors: 0 } });
+    return { ok: true, indexed: documentsToUpsert.length, deleted: staleIds.length };
+  }
+
+  const server = http.createServer(async (req: http.IncomingMessage, res: http.ServerResponse) => {
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
 
     if (req.method === "GET" && url.pathname === "/admin/status") {
@@ -39,76 +71,11 @@ export function createServer(params: {
         res.end(JSON.stringify({ ok: false, error: "unauthorized" }));
         return;
       }
-      const stats: SearchRunStats = { processed: 0, upserted: 0, deleted: 0, errors: 0 };
-      let runId: string | null = null;
       try {
-        const documents = normalizeDocuments(collectAllDocuments(params.config));
-        stats.processed = documents.length;
-        const existingStates = await loadExistingDocumentStates(params.pool);
-        const documentsToUpsert = documents.filter((doc) => {
-          const existing = existingStates.get(doc.id);
-          if (!existing) return true;
-          const nextStalenessKey = resolveStalenessKey(doc);
-          if (existing.stalenessKey) {
-            return existing.stalenessKey !== nextStalenessKey;
-          }
-          return existing.contentHash !== hashDocument(doc);
-        });
-        const activeIds = new Set(documents.map((doc) => doc.id));
-        const staleIds = await deleteStaleDocumentRows({
-          pool: params.pool,
-          activeIds,
-        });
-
-        // Skip audit entry if nothing changed
-        if (documentsToUpsert.length === 0 && staleIds.length === 0) {
-          res.writeHead(200, { "content-type": "application/json" });
-          res.end(JSON.stringify({ ok: true, runId: null, indexed: 0, deleted: 0, skipped: true }));
-          return;
-        }
-
-        runId = createRunId();
-        await beginRun({
-          pool: params.pool,
-          runId,
-          runType: "full",
-          source: "all",
-        });
-        await upsertDocuments({
-          client: params.meili,
-          indexName: params.config.meiliIndex,
-          documents: documentsToUpsert,
-        });
-        await upsertDocumentRows({
-          pool: params.pool,
-          documents: documentsToUpsert,
-        });
-        await deleteDocuments({
-          client: params.meili,
-          indexName: params.config.meiliIndex,
-          ids: staleIds,
-        });
-        stats.upserted = documentsToUpsert.length;
-        stats.deleted = staleIds.length;
-        await completeRun({
-          pool: params.pool,
-          runId,
-          status: "done",
-          stats,
-        });
+        const result = await runFullReindex();
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ ok: true, runId, indexed: documentsToUpsert.length, deleted: staleIds.length }));
+        res.end(JSON.stringify(result));
       } catch (error) {
-        stats.errors += 1;
-        if (runId) {
-          await completeRun({
-            pool: params.pool,
-            runId,
-            status: "failed",
-            stats,
-            errorText: error instanceof Error ? error.message : String(error),
-          }).catch(() => undefined);
-        }
         res.writeHead(500, { "content-type": "application/json" });
         res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
       }
@@ -164,6 +131,138 @@ export function createServer(params: {
       return;
     }
 
+    if (req.method === "POST" && url.pathname === "/ingest/reindex-scope") {
+      if (!isAuthorized(req, params.config)) {
+        res.writeHead(401, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "unauthorized" }));
+        return;
+      }
+      try {
+        const body = await readJsonBody(req) as {
+          scope?: string;
+          sessionKey?: string;
+          agentId?: string;
+        };
+        const scope = typeof body.scope === "string" ? body.scope.trim() : "";
+        if (!scope) {
+          res.writeHead(400, { "content-type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: "scope required (session, agents, skills, sessions)" }));
+          return;
+        }
+
+        let documents: SearchDocument[] = [];
+        let scopeKey = "";
+
+        switch (scope) {
+          case "session": {
+            const sessionKey = typeof body.sessionKey === "string" ? body.sessionKey.trim() : "";
+            if (!sessionKey) {
+              res.writeHead(400, { "content-type": "application/json" });
+              res.end(JSON.stringify({ ok: false, error: "sessionKey required for scope=session" }));
+              return;
+            }
+            scopeKey = `session:${sessionKey}`;
+            documents = readOpenClawSingleSessionDocuments({
+              configPath: params.config.openclawConfigPath,
+              stateDir: params.config.openclawStateDir,
+              sessionKey,
+              agentId: typeof body.agentId === "string" ? body.agentId.trim() : undefined,
+            });
+            break;
+          }
+          case "sessions": {
+            // Re-read all sessions. Uses scope_key prefix filtering for replacement.
+            documents = readOpenClawSessionDocuments({
+              configPath: params.config.openclawConfigPath,
+              stateDir: params.config.openclawStateDir,
+            });
+            // For all sessions, replace by type filter rather than single scope_key
+            documents = normalizeDocuments(documents);
+            await deleteDocumentsByFilter({
+              client: params.meili,
+              indexName: params.config.meiliIndex,
+              filter: `type = "session" OR type = "session_message"`,
+            });
+            if (documents.length > 0) {
+              await upsertDocuments({ client: params.meili, indexName: params.config.meiliIndex, documents });
+              await upsertDocumentRows({ pool: params.pool, documents });
+            }
+            res.writeHead(200, { "content-type": "application/json" });
+            res.end(JSON.stringify({ ok: true, scope, indexed: documents.length }));
+            return;
+          }
+          case "agents": {
+            scopeKey = "agents:all";
+            documents = readOpenClawAgentDocuments({
+              configPath: params.config.openclawConfigPath,
+              stateDir: params.config.openclawStateDir,
+            });
+            // Agents use per-agent scope_keys; replace by type filter
+            documents = normalizeDocuments(documents);
+            await deleteDocumentsByFilter({
+              client: params.meili,
+              indexName: params.config.meiliIndex,
+              filter: `type = "agent"`,
+            });
+            if (documents.length > 0) {
+              await upsertDocuments({ client: params.meili, indexName: params.config.meiliIndex, documents });
+              await upsertDocumentRows({ pool: params.pool, documents });
+            }
+            res.writeHead(200, { "content-type": "application/json" });
+            res.end(JSON.stringify({ ok: true, scope, indexed: documents.length }));
+            return;
+          }
+          case "skills": {
+            scopeKey = "skills:all";
+            documents = readOpenClawSkillDocuments({
+              configPath: params.config.openclawConfigPath,
+              stateDir: params.config.openclawStateDir,
+              homeDir: params.config.homeDir,
+            });
+            documents = normalizeDocuments(documents);
+            await deleteDocumentsByFilter({
+              client: params.meili,
+              indexName: params.config.meiliIndex,
+              filter: `type = "skill"`,
+            });
+            if (documents.length > 0) {
+              await upsertDocuments({ client: params.meili, indexName: params.config.meiliIndex, documents });
+              await upsertDocumentRows({ pool: params.pool, documents });
+            }
+            res.writeHead(200, { "content-type": "application/json" });
+            res.end(JSON.stringify({ ok: true, scope, indexed: documents.length }));
+            return;
+          }
+          default:
+            res.writeHead(400, { "content-type": "application/json" });
+            res.end(JSON.stringify({ ok: false, error: `unknown scope: ${scope}` }));
+            return;
+        }
+
+        // Single-scope replace (used by session)
+        documents = normalizeDocuments(documents);
+        for (const doc of documents) {
+          doc.scope_key = scopeKey;
+        }
+        await deleteDocumentsByFilter({
+          client: params.meili,
+          indexName: params.config.meiliIndex,
+          filter: `scope_key = "${scopeKey.replaceAll('"', '\\"')}"`,
+        });
+        await deleteScopeRows({ pool: params.pool, scopeKey });
+        if (documents.length > 0) {
+          await upsertDocuments({ client: params.meili, indexName: params.config.meiliIndex, documents });
+          await upsertDocumentRows({ pool: params.pool, documents });
+        }
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: true, scope, scopeKey, indexed: documents.length }));
+      } catch (error) {
+        res.writeHead(500, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
+      }
+      return;
+    }
+
     if (req.method === "GET" && url.pathname === "/search") {
       const query = url.searchParams.get("q") ?? "";
       const type = url.searchParams.get("type") ?? undefined;
@@ -197,6 +296,8 @@ export function createServer(params: {
     res.writeHead(404, { "content-type": "application/json" });
     res.end(JSON.stringify({ ok: false, error: "not_found" }));
   });
+
+  return Object.assign(server, { runFullReindex });
 }
 
 async function getAdminStatus(

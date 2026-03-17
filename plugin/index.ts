@@ -1159,7 +1159,7 @@ const teamOrchestration = {
       if (!sessionKey) return;
       try {
         sessionIndexOnStart({ sessionKey, sessionId, agentId: ctx.agentId });
-        emitSessionIndexUpdated(sessionKey, { action: "session_start" });
+        emitSessionIndexUpdated(sessionKey, { action: "session_start", agentId: ctx.agentId });
       } catch (err) {
         api.logger.warn(`session-index: session_start failed: ${err}`);
       }
@@ -1174,7 +1174,7 @@ const teamOrchestration = {
           messageCount: typeof _event.messageCount === "number" ? _event.messageCount : undefined,
           durationMs: typeof _event.durationMs === "number" ? _event.durationMs : undefined,
         });
-        emitSessionIndexUpdated(sessionKey, { action: "session_end" });
+        emitSessionIndexUpdated(sessionKey, { action: "session_end", agentId: ctx.agentId });
       } catch (err) {
         api.logger.warn(`session-index: session_end failed: ${err}`);
       }
@@ -1199,7 +1199,7 @@ const teamOrchestration = {
       if (!text.trim()) return;
       try {
         sessionIndexOnMessage({ sessionKey, text, role, agentId: ctx.agentId });
-        emitSessionIndexUpdated(sessionKey, { action: "message" });
+        emitSessionIndexUpdated(sessionKey, { action: "message", agentId: ctx.agentId });
       } catch (err) {
         api.logger.warn(`session-index: before_message_write failed: ${err}`);
       }

@@ -45,6 +45,68 @@ export function readOpenClawDocuments(params: {
   return docs;
 }
 
+/** Re-read agent documents only. */
+export function readOpenClawAgentDocuments(params: {
+  configPath: string;
+  stateDir: string;
+}): SearchDocument[] {
+  const config = loadOpenClawConfig(params.configPath);
+  const configUpdatedAt = safeFileMtimeIso(params.configPath);
+  return readAgentDocuments({ config, stateDir: params.stateDir, configUpdatedAt });
+}
+
+/** Re-read skill documents only. */
+export function readOpenClawSkillDocuments(params: {
+  configPath: string;
+  stateDir: string;
+  homeDir?: string;
+}): SearchDocument[] {
+  const config = loadOpenClawConfig(params.configPath);
+  return readSkillDocuments({ config, stateDir: params.stateDir, homeDir: params.homeDir });
+}
+
+/** Re-read documents for a single session by key. */
+export function readOpenClawSingleSessionDocuments(params: {
+  configPath: string;
+  stateDir: string;
+  sessionKey: string;
+  agentId?: string;
+}): SearchDocument[] {
+  const config = loadOpenClawConfig(params.configPath);
+  const agentId = params.agentId || deriveAgentIdFromSessionKey(params.sessionKey) || "main";
+
+  const sharedStorePath = config.session?.store && !config.session.store.includes("{agentId}")
+    ? path.resolve(config.session.store)
+    : null;
+
+  const storePath = sharedStorePath ?? resolveSessionStorePath({
+    config,
+    stateDir: params.stateDir,
+    agentId,
+  });
+
+  const store = loadSessionStore(storePath);
+  const entry = store[params.sessionKey];
+  if (!entry?.sessionId) return [];
+
+  const sessionsDir = path.dirname(storePath);
+  return sessionEntryToDocs({
+    sessionKey: params.sessionKey,
+    entry,
+    sessionsDir,
+    agentId,
+  });
+}
+
+/** Re-read all session documents. */
+export function readOpenClawSessionDocuments(params: {
+  configPath: string;
+  stateDir: string;
+}): SearchDocument[] {
+  const config = loadOpenClawConfig(params.configPath);
+  return readSessionDocuments({ config, stateDir: params.stateDir });
+}
+
 function readAgentDocuments(params: {
   config: OpenClawConfigLite;
   stateDir: string;
@@ -283,49 +345,62 @@ function sessionStoreToDocs(params: {
 
   for (const [sessionKey, entry] of Object.entries(params.store)) {
     if (!entry?.sessionId) continue;
-    const transcriptPath = resolveTranscriptPath({
-      sessionsDir,
-      sessionId: entry.sessionId,
-      sessionFile: entry.sessionFile,
-    });
-    const transcriptUpdatedAt = safeFileMtimeIso(transcriptPath);
-    const messages = readTranscriptMessages(transcriptPath);
-    const messageDocs = buildSessionMessageDocuments({
-      sessionKey,
-      messages,
-      scopeKey: `session:${sessionKey}`,
-      agentId: deriveAgentIdFromSessionKey(sessionKey) || params.agentId,
-      fallbackUpdatedAt: transcriptUpdatedAt,
-    });
-    const body = messageDocs
-      .map((message) => `${message.message_role ?? "unknown"}: ${message.body}`)
-      .join("\n");
-    const title =
-      entry.displayName?.trim() ||
-      entry.subject?.trim() ||
-      firstUserText(messages) ||
-      sessionKey;
+    docs.push(...sessionEntryToDocs({ sessionKey, entry, sessionsDir, agentId: params.agentId }));
+  }
+
+  return docs;
+}
+
+function sessionEntryToDocs(params: {
+  sessionKey: string;
+  entry: SessionEntry;
+  sessionsDir: string;
+  agentId: string;
+}): SearchDocument[] {
+  const { sessionKey, entry, sessionsDir, agentId } = params;
+  const docs: SearchDocument[] = [];
+  const transcriptPath = resolveTranscriptPath({
+    sessionsDir,
+    sessionId: entry.sessionId ?? "",
+    sessionFile: entry.sessionFile,
+  });
+  const transcriptUpdatedAt = safeFileMtimeIso(transcriptPath);
+  const messages = readTranscriptMessages(transcriptPath);
+  const messageDocs = buildSessionMessageDocuments({
+    sessionKey,
+    messages,
+    scopeKey: `session:${sessionKey}`,
+    agentId: deriveAgentIdFromSessionKey(sessionKey) || agentId,
+    fallbackUpdatedAt: transcriptUpdatedAt,
+  });
+  const body = messageDocs
+    .map((message) => `${message.message_role ?? "unknown"}: ${message.body}`)
+    .join("\n");
+  const title =
+    entry.displayName?.trim() ||
+    entry.subject?.trim() ||
+    firstUserText(messages) ||
+    sessionKey;
+  docs.push({
+    id: `session:${sessionKey}`,
+    type: "session",
+    source_id: sessionKey,
+    title,
+    body: [entry.displayName?.trim(), entry.subject?.trim(), body].filter(Boolean).join("\n"),
+    scope_key: `session:${sessionKey}`,
+    updated_at:
+      typeof entry.updatedAt === "number"
+        ? new Date(entry.updatedAt).toISOString()
+        : transcriptUpdatedAt,
+    session_key: sessionKey,
+    agent_id: deriveAgentIdFromSessionKey(sessionKey) || agentId,
+    tags: ["session"],
+  });
+  for (const doc of messageDocs) {
     docs.push({
-      id: `session:${sessionKey}`,
-      type: "session",
-      source_id: sessionKey,
-      title,
-      body: [entry.displayName?.trim(), entry.subject?.trim(), body].filter(Boolean).join("\n"),
-      scope_key: `session:${sessionKey}`,
-      updated_at:
-        typeof entry.updatedAt === "number"
-          ? new Date(entry.updatedAt).toISOString()
-          : transcriptUpdatedAt,
-      session_key: sessionKey,
-      agent_id: deriveAgentIdFromSessionKey(sessionKey) || params.agentId,
-      tags: ["session"],
+      ...doc,
+      session_title: title,
     });
-    for (const doc of messageDocs) {
-      docs.push({
-        ...doc,
-        session_title: title,
-      });
-    }
   }
 
   return docs;

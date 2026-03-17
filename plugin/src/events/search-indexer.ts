@@ -88,6 +88,39 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
     return null;
   }
 
+  // Debounce session reindexing: collect session keys and flush after 30s idle
+  const SESSION_DEBOUNCE_MS = 30_000;
+  const pendingSessions = new Map<string, { agentId?: string; timer: ReturnType<typeof setTimeout> }>();
+
+  function scheduleSessionReindex(sessionKey: string, agentId?: string): void {
+    const existing = pendingSessions.get(sessionKey);
+    if (existing) clearTimeout(existing.timer);
+    pendingSessions.set(sessionKey, {
+      agentId,
+      timer: setTimeout(() => {
+        pendingSessions.delete(sessionKey);
+        reindexScope(config, { scope: "session", sessionKey, agentId }).catch((err) => {
+          logger?.warn?.(`[events] search indexer session reindex failed for ${sessionKey}: ${err instanceof Error ? err.message : String(err)}`);
+        });
+      }, SESSION_DEBOUNCE_MS),
+    });
+  }
+
+  // Debounce skills/agents reindexing (60s debounce)
+  const SCOPE_DEBOUNCE_MS = 60_000;
+  const pendingScopes = new Map<string, ReturnType<typeof setTimeout>>();
+
+  function scheduleScopeReindex(scope: "agents" | "skills"): void {
+    const existing = pendingScopes.get(scope);
+    if (existing) clearTimeout(existing);
+    pendingScopes.set(scope, setTimeout(() => {
+      pendingScopes.delete(scope);
+      reindexScope(config, { scope }).catch((err) => {
+        logger?.warn?.(`[events] search indexer ${scope} reindex failed: ${err instanceof Error ? err.message : String(err)}`);
+      });
+    }, SCOPE_DEBOUNCE_MS));
+  }
+
   return {
     name: "search-indexer",
     mode: "background",
@@ -110,6 +143,20 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
         case "workspace.deleted":
           await replaceScope(config, `workspace_files:${event.entityId}`, []);
           return;
+        case "session_index.updated": {
+          const sessionKey = event.entityId;
+          const agentId = typeof event.payload?.agentId === "string" ? event.payload.agentId : undefined;
+          if (sessionKey && sessionKey !== "*") {
+            scheduleSessionReindex(sessionKey, agentId);
+          }
+          return;
+        }
+        case "skills.updated":
+          scheduleScopeReindex("skills");
+          return;
+        case "agents.updated":
+          scheduleScopeReindex("agents");
+          return;
         default:
           return;
       }
@@ -122,6 +169,12 @@ function resolveConfig(): SearchIndexerConfig {
     url: process.env.SEARCH_INDEXER_URL?.trim() || undefined,
     apiKey: process.env.SEARCH_INDEXER_API_KEY?.trim() || undefined,
   };
+}
+
+async function reindexScope(config: SearchIndexerConfig, body: { scope: string; sessionKey?: string; agentId?: string }): Promise<void> {
+  if (!config.url) return;
+  const endpoint = new URL("/ingest/reindex-scope", config.url);
+  await requestJson(endpoint, body, config.apiKey);
 }
 
 async function replaceScope(config: SearchIndexerConfig, scopeKey: string, documents: unknown[]): Promise<void> {
