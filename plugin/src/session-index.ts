@@ -6,8 +6,8 @@ import { getDb, sqlParams } from "./db.js";
 
 export type SessionIndexRow = {
   sessionKey: string;
-  sessionId: string | null;
-  agentId: string | null;
+  sessionId: string;
+  agentId: string;
   title: string | null;
   isPinned: boolean;
   pinLabel: string | null;
@@ -45,6 +45,36 @@ function now(): string {
   return new Date().toISOString();
 }
 
+/** Returns true if a title is missing, a raw key, or placeholder junk. */
+function isBadTitle(title: string | null | undefined): boolean {
+  if (!title) return true;
+  const t = title.trim();
+  if (!t || t === "..." || t === "\u2026") return true;
+  // Raw session keys like "telegram:123", "agent:foo:bar", "direct:abc"
+  if (/^[a-z_-]+:[a-zA-Z0-9_:-]+$/.test(t)) return true;
+  return false;
+}
+
+/** Derive a short display title from raw text (first meaningful line, capped). */
+function deriveTitleFromText(text: string): string | null {
+  const line = text
+    .split("\n")
+    .map((l) => l.trim())
+    .find((l) => l.length > 0);
+  if (!line) return null;
+  // Strip leading markdown noise (e.g. "## ", "- ", "> ")
+  const cleaned = line.replace(/^(?:[#>*\-]+\s*)+/, "").trim();
+  if (!cleaned || isBadTitle(cleaned)) return null;
+  return cleaned.slice(0, 200);
+}
+
+/** Derive agentId from a session key. Keys follow "agent:<agentId>:<name>" format. */
+function deriveAgentId(sessionKey: string): string {
+  const parts = sessionKey.split(":");
+  if (parts.length >= 2 && parts[0] === "agent") return parts[1];
+  return "main";
+}
+
 /** Keep only the first N non-empty lines from text. */
 function takeLines(text: string, n: number): string {
   return text
@@ -57,8 +87,8 @@ function takeLines(text: string, n: number): string {
 function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
   return {
     sessionKey: String(row.sessionKey ?? ""),
-    sessionId: row.sessionId != null ? String(row.sessionId) : null,
-    agentId: row.agentId != null ? String(row.agentId) : null,
+    sessionId: row.sessionId != null ? String(row.sessionId) : "",
+    agentId: row.agentId != null ? String(row.agentId) : "main",
     title: row.title != null ? String(row.title) : null,
     isPinned: row.isPinned === 1 || row.isPinned === true,
     pinLabel: row.pinLabel != null ? String(row.pinLabel) : null,
@@ -91,17 +121,18 @@ export function sessionIndexOnStart(params: {
 }): void {
   const db = getDb();
   const ts = now();
+  const agentId = params.agentId || deriveAgentId(params.sessionKey);
   db.prepare(
     `INSERT INTO session_index (sessionKey, sessionId, agentId, createdAt, updatedAt)
      VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
        sessionId = excluded.sessionId,
-       agentId   = COALESCE(excluded.agentId, session_index.agentId),
+       agentId   = excluded.agentId,
        updatedAt = excluded.updatedAt`,
   ).run(...sqlParams(
     params.sessionKey,
     params.sessionId,
-    params.agentId ?? null,
+    agentId,
     ts,
     ts,
   ));
@@ -121,12 +152,15 @@ export function sessionIndexOnMessage(params: {
   const ts = now();
   const snippet = takeLines(text, 4);
 
+  const agentId = params.agentId || deriveAgentId(sessionKey);
+
   // Ensure the row exists (message might arrive before session_start in edge cases)
   db.prepare(
-    `INSERT INTO session_index (sessionKey, createdAt, updatedAt)
-     VALUES (?, ?, ?)
-     ON CONFLICT(sessionKey) DO NOTHING`,
-  ).run(...sqlParams(sessionKey, ts, ts));
+    `INSERT INTO session_index (sessionKey, agentId, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(sessionKey) DO UPDATE SET
+       agentId = COALESCE(session_index.agentId, excluded.agentId)`,
+  ).run(...sqlParams(sessionKey, agentId, ts, ts));
 
   // If this is the first user message, use it as the title
   const existing = db.prepare(
@@ -135,9 +169,11 @@ export function sessionIndexOnMessage(params: {
 
   const isFirst = !existing?.firstText;
 
+  // Derive a title candidate from user messages
+  const titleCandidate = params.role === "user" ? deriveTitleFromText(text) : null;
+
   if (isFirst) {
     // First message: set firstText, firstTextAt, and title (from first user message)
-    const title = params.role === "user" ? text.split("\n")[0].slice(0, 200) : null;
     db.prepare(
       `UPDATE session_index SET
          firstText   = ?,
@@ -145,16 +181,14 @@ export function sessionIndexOnMessage(params: {
          lastText    = ?,
          lastTextAt  = ?,
          title       = COALESCE(?, session_index.title),
-         agentId     = COALESCE(?, session_index.agentId),
+         agentId     = ?,
          messageCount = messageCount + 1,
          updatedAt   = ?
        WHERE sessionKey = ?`,
-    ).run(...sqlParams(snippet, ts, snippet, ts, title, params.agentId ?? null, ts, sessionKey));
+    ).run(...sqlParams(snippet, ts, snippet, ts, titleCandidate, agentId, ts, sessionKey));
   } else {
-    // Subsequent messages: update lastText only, and title if still null and this is a user message
-    const titleUpdate = !existing?.title && params.role === "user"
-      ? text.split("\n")[0].slice(0, 200)
-      : null;
+    // Subsequent messages: update lastText; fix title if current one is bad
+    const titleUpdate = isBadTitle(existing?.title) ? titleCandidate : null;
     db.prepare(
       `UPDATE session_index SET
          lastText     = ?,
@@ -198,12 +232,15 @@ export function sessionIndexSetPinned(
 ): void {
   const db = getDb();
   const ts = now();
-  // Ensure row exists
+  const agentId = deriveAgentId(sessionKey);
+
+  // Ensure row exists with agentId so it appears in filtered lists
   db.prepare(
-    `INSERT INTO session_index (sessionKey, createdAt, updatedAt)
-     VALUES (?, ?, ?)
-     ON CONFLICT(sessionKey) DO NOTHING`,
-  ).run(...sqlParams(sessionKey, ts, ts));
+    `INSERT INTO session_index (sessionKey, agentId, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(sessionKey) DO UPDATE SET
+       agentId = COALESCE(session_index.agentId, excluded.agentId)`,
+  ).run(...sqlParams(sessionKey, agentId, ts, ts));
 
   db.prepare(
     `UPDATE session_index SET isPinned = ?, pinLabel = ?, updatedAt = ? WHERE sessionKey = ?`,
@@ -231,12 +268,14 @@ export function sessionIndexSetModel(sessionKey: string, model: string): void {
 export function sessionIndexSetTitle(sessionKey: string, title: string | null): void {
   const db = getDb();
   const ts = now();
+  const agentId = deriveAgentId(sessionKey);
   // Ensure row exists
   db.prepare(
-    `INSERT INTO session_index (sessionKey, createdAt, updatedAt)
-     VALUES (?, ?, ?)
-     ON CONFLICT(sessionKey) DO NOTHING`,
-  ).run(...sqlParams(sessionKey, ts, ts));
+    `INSERT INTO session_index (sessionKey, agentId, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(sessionKey) DO UPDATE SET
+       agentId = COALESCE(session_index.agentId, excluded.agentId)`,
+  ).run(...sqlParams(sessionKey, agentId, ts, ts));
 
   db.prepare(
     "UPDATE session_index SET title = ?, updatedAt = ? WHERE sessionKey = ?",
@@ -256,12 +295,14 @@ export function sessionIndexAddTokens(sessionKey: string, input: number, output:
   if (!sessionKey) return;
   const db = getDb();
   const ts = now();
+  const agentId = deriveAgentId(sessionKey);
   // Ensure row exists
   db.prepare(
-    `INSERT INTO session_index (sessionKey, createdAt, updatedAt)
-     VALUES (?, ?, ?)
-     ON CONFLICT(sessionKey) DO NOTHING`,
-  ).run(...sqlParams(sessionKey, ts, ts));
+    `INSERT INTO session_index (sessionKey, agentId, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(sessionKey) DO UPDATE SET
+       agentId = COALESCE(session_index.agentId, excluded.agentId)`,
+  ).run(...sqlParams(sessionKey, agentId, ts, ts));
 
   db.prepare(
     `UPDATE session_index SET
@@ -405,7 +446,7 @@ export function sessionIndexStats(): SessionIndexStats {
 
 export type SessionIndexBulkEntry = {
   sessionKey: string;
-  sessionId?: string;
+  sessionId: string;
   agentId?: string;
   title?: string;
   kind?: string;
@@ -432,18 +473,36 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): number
   );
 
   for (const entry of entries) {
+    // Skip bad titles so they don't overwrite good ones
+    const title = isBadTitle(entry.title) ? null : entry.title;
     const createdAt = entry.updatedAt ?? ts;
     stmt.run(...sqlParams(
       entry.sessionKey,
-      entry.sessionId ?? null,
-      entry.agentId ?? null,
-      entry.title ?? null,
+      entry.sessionId,
+      entry.agentId || deriveAgentId(entry.sessionKey),
+      title,
       entry.kind ?? null,
       entry.model ?? null,
       createdAt,
       entry.updatedAt ?? ts,
     ));
     imported++;
+  }
+
+  // Fix any rows that still have bad titles but have firstText we can derive from
+  const badRows = db.prepare(
+    `SELECT sessionKey, title, firstText FROM session_index
+     WHERE firstText IS NOT NULL AND firstText != ''
+       AND (title IS NULL OR title LIKE '%:%' OR title = '...' OR title = '\u2026')`,
+  ).all() as Array<{ sessionKey: string; title: string | null; firstText: string }>;
+
+  for (const row of badRows) {
+    if (!isBadTitle(row.title)) continue;
+    const derived = deriveTitleFromText(row.firstText);
+    if (derived) {
+      db.prepare("UPDATE session_index SET title = ? WHERE sessionKey = ?")
+        .run(...sqlParams(derived, row.sessionKey));
+    }
   }
 
   return imported;

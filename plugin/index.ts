@@ -4340,21 +4340,18 @@ const teamOrchestration = {
 
         const entries: SessionIndexBulkEntry[] = sessions.map((s: any) => {
           const key = String(s.key ?? "");
-          // Extract agentId from session key format "agent:<agentId>:<name>"
-          const parts = key.split(":");
-          const agentId = parts.length >= 2 && parts[0] === "agent" ? parts[1] : undefined;
+          const sessionId = s.sessionId ? String(s.sessionId) : "";
           // Derive title from label, displayName, or derivedTitle (priority order)
           const title = s.label || s.displayName || s.derivedTitle || undefined;
           return {
             sessionKey: key,
-            sessionId: s.sessionId ? String(s.sessionId) : undefined,
-            agentId,
+            sessionId,
             title: title ? String(title) : undefined,
             kind: s.kind ? String(s.kind) : undefined,
             model: s.model ? String(s.model) : undefined,
             updatedAt: s.updatedAt ? new Date(typeof s.updatedAt === "number" ? s.updatedAt : s.updatedAt).toISOString() : undefined,
           };
-        }).filter((e: SessionIndexBulkEntry) => e.sessionKey);
+        }).filter((e) => e.sessionKey && e.sessionId);
 
         const imported = sessionIndexBulkUpsert(entries);
         const stats = sessionIndexStats();

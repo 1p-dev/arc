@@ -564,8 +564,8 @@ export type SearchIndexerReindexResult = {
 
 export type SessionIndexRow = {
   sessionKey: string;
-  sessionId: string | null;
-  agentId: string | null;
+  sessionId: string;
+  agentId: string;
   title: string | null;
   isPinned: boolean;
   pinLabel: string | null;

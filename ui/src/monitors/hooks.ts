@@ -271,6 +271,8 @@ export interface SessionRow {
   totalTokens?: number;
   inputTokens?: number;
   outputTokens?: number;
+  isPinned?: boolean;
+  pinLabel?: string | null;
 }
 
 export type TaggedSessionRow = SessionRow & { agentId?: string };
@@ -281,8 +283,8 @@ export type TaggedSessionRow = SessionRow & { agentId?: string };
 
 interface SessionIndexRow {
   sessionKey: string;
-  sessionId: string | null;
-  agentId: string | null;
+  sessionId: string;
+  agentId: string;
   title: string | null;
   isPinned: boolean;
   pinLabel: string | null;
@@ -316,6 +318,8 @@ function indexRowToTagged(row: SessionIndexRow): TaggedSessionRow {
     outputTokens: row.outputTokens || undefined,
     totalTokens: row.totalTokens || undefined,
     agentId: row.agentId ?? undefined,
+    isPinned: !!row.isPinned,
+    pinLabel: row.pinLabel ?? null,
   };
 }
 
