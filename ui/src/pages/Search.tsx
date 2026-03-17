@@ -1,17 +1,20 @@
-import { useMemo, useCallback, useState } from "react";
+import { useMemo, useCallback, useState, useRef, useEffect } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
-import { Bot, Briefcase, MessageSquare, Zap, Clock, Users, FileText, Search, Loader2, Sparkles, CalendarDays, X, ChevronRight } from "lucide-react";
-import { format } from "date-fns";
+import { Bot, Briefcase, MessageSquare, Zap, Clock, Users, FileText, Search, Loader2, Sparkles, CalendarDays, X, ChevronRight, Pin } from "lucide-react";
+import { format, isToday, isYesterday, isThisWeek } from "date-fns";
 import type { DateRange } from "react-day-picker";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import PageShell from "@/components/PageShell";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { useAgentList, useRecentSessions } from "@/monitors/hooks";
+import { useAgentList, useRecentSessions, useInfiniteSessions } from "@/monitors/hooks";
+import type { TaggedSessionRow } from "@/monitors/hooks";
 import { useJobList, useOperatorInbox, useSearch } from "@/gateway/jobsApi";
 import type { SearchHit } from "@/gateway/jobsApi";
 import { useSession, parseAgentIdFromKey } from "@/contexts/SessionContext";
 import { sessionTitle, formatAge } from "@/components/SessionRow";
+import { sanitizeAssistantText } from "@/lib/sanitize-text";
 
 const AGENT_COLOURS = [
   { bg: "bg-sky-100 dark:bg-sky-900/40", text: "text-sky-700 dark:text-sky-300", border: "border-t-sky-400" },
@@ -256,14 +259,13 @@ function DateRangePicker({
 // Search page
 // ---------------------------------------------------------------------------
 
-type Scope = "all" | "jobs" | "agents" | "messages" | "sessions" | "files";
+type Scope = "all" | "jobs" | "agents" | "sessions" | "files";
 
 const scopeMeta: Record<Scope, { label: string; color: string; meiliType?: string }> = {
   all: { label: "All", color: "bg-foreground text-background" },
   agents: { label: "Agents", color: "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400", meiliType: "agent" },
   jobs: { label: "Jobs", color: "bg-info/15 text-info", meiliType: "job" },
   sessions: { label: "Chats", color: "bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-400", meiliType: "session" },
-  messages: { label: "Messages", color: "bg-warning/15 text-warning", meiliType: "session_message" },
   files: { label: "Files", color: "bg-rose-100 text-rose-600 dark:bg-rose-900/30 dark:text-rose-400", meiliType: "workspace_file" },
 };
 
@@ -300,13 +302,26 @@ export default function SearchPage() {
   const { jobs } = useJobList({ limit: 50 });
   const { messages } = useOperatorInbox({ limit: 20, includeRead: true, onlyInputNeeded: false, toOperatorOnly: false, poll: false });
 
+  // Default agent to the default (main) agent when no ?agent= param
+  const defaultAgent = agents.find((a) => a.isDefault);
+  const effectiveAgentFilter = agentFilter || (isChatScope ? defaultAgent?.id ?? "" : "");
+
+  // Pinned filter for chat scope (local state)
+  const [pinnedOnly, setPinnedOnly] = useState(false);
+
+  // Infinite sessions for chat scope placeholder
+  const infiniteSessions = useInfiniteSessions({
+    agentId: effectiveAgentFilter || undefined,
+    isPinned: pinnedOnly ? true : undefined,
+  });
+
   // For chat scope: fetch both session + session_message types to enable SERP grouping
   const chatSerpMode = isChatScope && isSearching;
   const meiliType = chatSerpMode
     ? undefined // fetch all types, we'll filter client-side
     : scope !== "all" ? scopeMeta[scope]?.meiliType : undefined;
   const dateFilter = buildDateFilter(dateRange);
-  const agentFilterStr = agentFilter && (isChatScope || scope === "messages") ? `agent_id = "${agentFilter}"` : undefined;
+  const agentFilterStr = effectiveAgentFilter && isChatScope ? `agent_id = "${effectiveAgentFilter}"` : undefined;
   // Combine filters
   const chatTypeFilter = chatSerpMode ? `type = "session" OR type = "session_message"` : undefined;
   const combinedFilters = [chatTypeFilter, agentFilterStr, dateFilter].filter(Boolean);
@@ -341,8 +356,8 @@ export default function SearchPage() {
   // Placeholder scope visibility
   const showAgents = scope === "all" || scope === "agents";
   const showJobs = scope === "all" || scope === "jobs";
-  const showMessages = scope === "all" || scope === "messages";
-  const showSessions = scope === "all" || isChatScope;
+  const showMessages = scope === "all";
+  const showSessions = scope === "all";
 
   // Recent sessions via gateway RPC (with titles)
   const { sessions: allSessions, loading: sessionsLoading } = useRecentSessions(agents, agents[0]?.id ?? "", true);
@@ -350,15 +365,12 @@ export default function SearchPage() {
   // Placeholder slices
   const recentAgents = useMemo(() => showAgents ? agents.slice(0, 4) : [], [agents, showAgents]);
   const recentJobs = useMemo(() => showJobs ? jobs.slice(0, 5) : [], [jobs, showJobs]);
-  const messagesLimit = scope === "messages" ? 10 : 5;
-  const recentMessages = useMemo(() => showMessages ? messages.slice(0, messagesLimit) : [], [messages, showMessages, messagesLimit]);
-  const sessionsLimit = isChatScope ? 10 : 5;
-  const filteredSessions = useMemo(() => {
+  const recentMessages = useMemo(() => showMessages ? messages.slice(0, 5) : [], [messages, showMessages]);
+  const recentSessions = useMemo(() => {
     if (!showSessions) return [];
     const filtered = agentFilter ? allSessions.filter((s) => s.agentId === agentFilter) : allSessions;
-    return filtered.slice(0, sessionsLimit);
-  }, [allSessions, showSessions, sessionsLimit, agentFilter]);
-  const recentSessions = filteredSessions;
+    return filtered.slice(0, 5);
+  }, [allSessions, showSessions, agentFilter]);
 
   // Stats
   const activeJobs = jobs.filter((j) => j.status === "active").length;
@@ -635,6 +647,32 @@ export default function SearchPage() {
   }
 
   // -------------------------------------------------------------------------
+  // Render: chat scope placeholder -- virtualized chat history
+  // -------------------------------------------------------------------------
+
+  if (isChatScope) {
+    return (
+      <ChatHistoryList
+        agents={agents}
+        selectedAgentId={effectiveAgentFilter}
+        onAgentChange={(id) => {
+          const next = new URLSearchParams(searchParams);
+          if (id) next.set("agent", id);
+          else next.delete("agent");
+          setSearchParams(next, { replace: true });
+        }}
+        pinnedOnly={pinnedOnly}
+        onPinnedChange={setPinnedOnly}
+        infiniteSessions={infiniteSessions}
+        onOpenSession={(key) => {
+          void continueSession(key);
+          navigate(`/chat/${key.replaceAll(":", "/")}`);
+        }}
+      />
+    );
+  }
+
+  // -------------------------------------------------------------------------
   // Render: placeholder (no search query)
   // -------------------------------------------------------------------------
 
@@ -749,84 +787,45 @@ export default function SearchPage() {
 
           {/* Recent Messages */}
           {recentMessages.length > 0 && (
-            <section className={scope === "messages" ? "md:col-span-2" : ""}>
+            <section>
               <div className="flex items-center gap-2 mb-3">
                 <div className="w-5 h-5 rounded bg-warning/10 flex items-center justify-center">
                   <MessageSquare className="w-3 h-3 text-warning" />
                 </div>
                 <h2 className="text-sm font-semibold text-foreground">Recent Messages</h2>
               </div>
-              {scope === "messages" ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {[0, 1].map((col) => (
-                    <div key={col} className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
-                      {recentMessages.slice(col * 5, col * 5 + 5).map((msg) => {
-                        const agentName = msg.fromAgentId.split(":").at(-1) ?? "?";
-                        const avatarColor = MSG_COLOURS[hashStr(msg.fromAgentId) % MSG_COLOURS.length];
-                        const isUnread = !msg.readBy.includes("operator");
-                        return (
-                          <button
-                            key={msg.id}
-                            onClick={() => navigate(`/jobs/${msg.jobId}`)}
-                            className={`w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-accent transition-colors ${isUnread ? "bg-accent/40" : ""}`}
-                          >
-                            <div className={`w-7 h-7 rounded-full ${avatarColor} flex items-center justify-center text-[11px] font-bold shrink-0`}>
-                              {agentName[0]?.toUpperCase()}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="text-sm text-card-foreground truncate">{msg.subject ?? msg.body.slice(0, 80)}</span>
-                                {isUnread && <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />}
-                              </div>
-                              <div className="text-xs text-muted-foreground">
-                                {agentName} &middot; {timeAgo(msg.sentAt)}
-                              </div>
-                            </div>
-                            {msg.inputNeeded && isUnread && (
-                              <span className="text-[11px] px-2 py-0.5 rounded-full font-medium bg-warning/15 text-warning shrink-0">
-                                needs input
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
-                  {recentMessages.map((msg) => {
-                    const agentName = msg.fromAgentId.split(":").at(-1) ?? "?";
-                    const avatarColor = MSG_COLOURS[hashStr(msg.fromAgentId) % MSG_COLOURS.length];
-                    const isUnread = !msg.readBy.includes("operator");
-                    return (
-                      <button
-                        key={msg.id}
-                        onClick={() => navigate(`/jobs/${msg.jobId}`)}
-                        className={`w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-accent transition-colors ${isUnread ? "bg-accent/40" : ""}`}
-                      >
-                        <div className={`w-7 h-7 rounded-full ${avatarColor} flex items-center justify-center text-[11px] font-bold shrink-0`}>
-                          {agentName[0]?.toUpperCase()}
+              <div className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
+                {recentMessages.map((msg) => {
+                  const agentName = msg.fromAgentId.split(":").at(-1) ?? "?";
+                  const avatarColor = MSG_COLOURS[hashStr(msg.fromAgentId) % MSG_COLOURS.length];
+                  const isUnread = !msg.readBy.includes("operator");
+                  return (
+                    <button
+                      key={msg.id}
+                      onClick={() => navigate(`/jobs/${msg.jobId}`)}
+                      className={`w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-accent transition-colors ${isUnread ? "bg-accent/40" : ""}`}
+                    >
+                      <div className={`w-7 h-7 rounded-full ${avatarColor} flex items-center justify-center text-[11px] font-bold shrink-0`}>
+                        {agentName[0]?.toUpperCase()}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm text-card-foreground truncate">{msg.subject ?? msg.body.slice(0, 80)}</span>
+                          {isUnread && <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />}
                         </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm text-card-foreground truncate">{msg.subject ?? msg.body.slice(0, 80)}</span>
-                            {isUnread && <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />}
-                          </div>
-                          <div className="text-xs text-muted-foreground">
-                            {agentName} &middot; {timeAgo(msg.sentAt)}
-                          </div>
+                        <div className="text-xs text-muted-foreground">
+                          {agentName} &middot; {timeAgo(msg.sentAt)}
                         </div>
-                        {msg.inputNeeded && isUnread && (
-                          <span className="text-[11px] px-2 py-0.5 rounded-full font-medium bg-warning/15 text-warning shrink-0">
-                            needs input
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+                      </div>
+                      {msg.inputNeeded && isUnread && (
+                        <span className="text-[11px] px-2 py-0.5 rounded-full font-medium bg-warning/15 text-warning shrink-0">
+                          needs input
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </section>
           )}
         </div>
@@ -842,66 +841,15 @@ export default function SearchPage() {
               <h2 className="text-sm font-semibold text-foreground">Recent Chats</h2>
             </div>
             {sessionsLoading ? (
-              scope === "sessions" ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {[0, 1].map((col) => (
-                    <div key={col} className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
-                      {Array.from({ length: 5 }).map((_, i) => (
-                        <div key={i} className="flex items-center gap-3 px-4 py-3">
-                          <Skeleton className="w-7 h-7 rounded-lg shrink-0" />
-                          <div className="flex-1 min-w-0 space-y-1.5">
-                            <Skeleton className="h-3.5 w-3/4" />
-                            <Skeleton className="h-3 w-1/3" />
-                          </div>
-                          <Skeleton className="h-3 w-10 shrink-0" />
-                        </div>
-                      ))}
+              <div className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <div key={i} className="flex items-center gap-3 px-4 py-3">
+                    <Skeleton className="w-7 h-7 rounded-lg shrink-0" />
+                    <div className="flex-1 min-w-0 space-y-1.5">
+                      <Skeleton className="h-3.5 w-3/4" />
+                      <Skeleton className="h-3 w-1/3" />
                     </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
-                  {Array.from({ length: 5 }).map((_, i) => (
-                    <div key={i} className="flex items-center gap-3 px-4 py-3">
-                      <Skeleton className="w-7 h-7 rounded-lg shrink-0" />
-                      <div className="flex-1 min-w-0 space-y-1.5">
-                        <Skeleton className="h-3.5 w-3/4" />
-                        <Skeleton className="h-3 w-1/3" />
-                      </div>
-                      <Skeleton className="h-3 w-10 shrink-0" />
-                    </div>
-                  ))}
-                </div>
-              )
-            ) : scope === "sessions" ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {[0, 1].map((col) => (
-                  <div key={col} className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
-                    {recentSessions.slice(col * 5, col * 5 + 5).map((s) => {
-                      const title = sessionTitle(s) || s.key;
-                      const age = s.updatedAt ? formatAge(Date.now() - s.updatedAt) : "";
-                      const sessionKey = s.key;
-                      return (
-                        <button
-                          key={sessionKey}
-                          onClick={() => { void continueSession(sessionKey); navigate(`/chat/${sessionKey.replaceAll(":", "/")}`); }}
-                          className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-accent transition-colors"
-                        >
-                          <div className="w-7 h-7 rounded-lg bg-sky-100 dark:bg-sky-900/30 flex items-center justify-center shrink-0">
-                            <MessageSquare className="w-3.5 h-3.5 text-sky-500" />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="text-sm font-medium text-card-foreground truncate">{title}</div>
-                            {s.agentId && (
-                              <div className="text-xs text-muted-foreground">{s.agentId.split(":").at(-1)}</div>
-                            )}
-                          </div>
-                          {age && (
-                            <span className="text-[11px] text-muted-foreground shrink-0">{age}</span>
-                          )}
-                        </button>
-                      );
-                    })}
+                    <Skeleton className="h-3 w-10 shrink-0" />
                   </div>
                 ))}
               </div>
@@ -938,5 +886,256 @@ export default function SearchPage() {
         )}
       </div>
     </PageShell>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Date grouping helpers
+// ---------------------------------------------------------------------------
+
+type FlatItem =
+  | { type: "header"; label: string }
+  | { type: "session"; session: TaggedSessionRow };
+
+function dateGroupLabel(ts: number): string {
+  const d = new Date(ts);
+  if (isToday(d)) return "Today";
+  if (isYesterday(d)) return "Yesterday";
+  if (isThisWeek(d, { weekStartsOn: 1 })) return format(d, "EEEE");
+  const now = new Date();
+  if (d.getFullYear() === now.getFullYear()) return format(d, "d MMM");
+  return format(d, "d MMM yyyy");
+}
+
+function buildFlatList(sessions: TaggedSessionRow[]): FlatItem[] {
+  const items: FlatItem[] = [];
+  let lastGroup = "";
+  for (const s of sessions) {
+    const group = s.updatedAt ? dateGroupLabel(s.updatedAt) : "Unknown";
+    if (group !== lastGroup) {
+      items.push({ type: "header", label: group });
+      lastGroup = group;
+    }
+    items.push({ type: "session", session: s });
+  }
+  return items;
+}
+
+// ---------------------------------------------------------------------------
+// Virtualized chat history list (sessions scope only)
+// ---------------------------------------------------------------------------
+
+function ChatHistoryList({
+  agents,
+  selectedAgentId,
+  onAgentChange,
+  pinnedOnly,
+  onPinnedChange,
+  infiniteSessions,
+  onOpenSession,
+}: {
+  agents: { id: string; name?: string; isDefault: boolean }[];
+  selectedAgentId: string;
+  onAgentChange: (id: string) => void;
+  pinnedOnly: boolean;
+  onPinnedChange: (v: boolean) => void;
+  infiniteSessions: ReturnType<typeof useInfiniteSessions>;
+  onOpenSession: (key: string) => void;
+}) {
+  const { sessions, totalCount, loading, loadingMore, hasMore, loadMore } = infiniteSessions;
+
+  const flatItems = useMemo(() => buildFlatList(sessions), [sessions]);
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const virtualizer = useVirtualizer({
+    count: flatItems.length + (hasMore ? 1 : 0),
+    getScrollElement: () => scrollRef.current,
+    estimateSize: (index) => {
+      if (index >= flatItems.length) return 48;
+      const item = flatItems[index];
+      return item.type === "header" ? 36 : 56;
+    },
+    overscan: 10,
+  });
+
+  // Load more when sentinel approaches
+  const lastItem = virtualizer.getVirtualItems().at(-1);
+  useEffect(() => {
+    if (!lastItem || !hasMore || loadingMore) return;
+    if (lastItem.index >= flatItems.length - 5) {
+      loadMore();
+    }
+  }, [lastItem?.index, flatItems.length, hasMore, loadingMore, loadMore]);
+
+  if (loading) {
+    return (
+      <PageShell padding="p-0">
+        <div className="max-w-3xl mx-auto px-6 pt-4 pb-2">
+          <div className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Chats</div>
+        </div>
+        <div className="max-w-3xl mx-auto divide-y divide-border">
+          {Array.from({ length: 12 }).map((_, i) => (
+            <div key={i} className="flex items-center gap-3 px-6 py-3">
+              <div className="flex-1 min-w-0 space-y-1.5">
+                <Skeleton className="h-3.5 w-3/5" />
+                <Skeleton className="h-3 w-4/5" />
+              </div>
+              <Skeleton className="h-3 w-10 shrink-0" />
+            </div>
+          ))}
+        </div>
+      </PageShell>
+    );
+  }
+
+  if (sessions.length === 0 && !pinnedOnly) {
+    return (
+      <PageShell>
+        <div className="text-center py-16">
+          <MessageSquare className="w-10 h-10 text-muted-foreground/20 mx-auto mb-3" />
+          <p className="text-sm text-muted-foreground">No chats yet</p>
+        </div>
+      </PageShell>
+    );
+  }
+
+  return (
+    <div
+      ref={scrollRef}
+      className="h-full overflow-auto"
+      style={{ scrollbarGutter: "stable" }}
+    >
+      <div className="max-w-3xl mx-auto">
+        {/* Header: count + pinned toggle */}
+        <div className="px-6 pt-4 pb-1 flex items-center gap-3">
+          <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Chats</span>
+          <span className="text-[11px] text-muted-foreground/50">{totalCount}</span>
+          <div className="ml-auto flex items-center gap-2">
+            <button
+              onClick={() => onPinnedChange(!pinnedOnly)}
+              className={`flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-full transition-colors ${
+                pinnedOnly
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Pin className={`w-3 h-3 ${pinnedOnly ? "fill-current" : ""}`} />
+              Pinned
+            </button>
+          </div>
+        </div>
+
+        {/* Empty state for pinned filter */}
+        {sessions.length === 0 && pinnedOnly && (
+          <div className="text-center py-16">
+            <Pin className="w-8 h-8 text-muted-foreground/20 mx-auto mb-3" />
+            <p className="text-sm text-muted-foreground">No pinned chats</p>
+          </div>
+        )}
+
+        {/* Virtualised list */}
+        {sessions.length > 0 && (
+          <div
+            style={{ height: virtualizer.getTotalSize(), position: "relative" }}
+          >
+            {virtualizer.getVirtualItems().map((vItem) => {
+              if (vItem.index >= flatItems.length) {
+                return (
+                  <div
+                    key="sentinel"
+                    ref={virtualizer.measureElement}
+                    data-index={vItem.index}
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      left: 0,
+                      width: "100%",
+                      transform: `translateY(${vItem.start}px)`,
+                    }}
+                    className="flex items-center justify-center py-3"
+                  >
+                    {loadingMore && (
+                      <Loader2 className="w-4 h-4 text-muted-foreground animate-spin" />
+                    )}
+                  </div>
+                );
+              }
+
+              const item = flatItems[vItem.index];
+
+              if (item.type === "header") {
+                return (
+                  <div
+                    key={`h-${item.label}`}
+                    ref={virtualizer.measureElement}
+                    data-index={vItem.index}
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      left: 0,
+                      width: "100%",
+                      transform: `translateY(${vItem.start}px)`,
+                    }}
+                    className="px-6 pt-4 pb-1"
+                  >
+                    <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                      {item.label}
+                    </span>
+                  </div>
+                );
+              }
+
+              const s = item.session;
+              const title = sessionTitle(s) || s.key;
+              const preview = s.lastMessagePreview
+                ? sanitizeAssistantText(s.lastMessagePreview)
+                : undefined;
+              const flatPreview = preview
+                ?.replace(/\n+/g, " ")
+                .replace(/#{1,6}\s+/g, "")
+                .replace(/^\s*[-*+]\s+/gm, "")
+                .replace(/\s{2,}/g, " ")
+                .trim();
+              const age = s.updatedAt ? formatAge(Date.now() - s.updatedAt) : "";
+              const agentName = s.agentId?.split(":").at(-1);
+
+              return (
+                <button
+                  key={s.key}
+                  ref={virtualizer.measureElement}
+                  data-index={vItem.index}
+                  type="button"
+                  onClick={() => onOpenSession(s.key)}
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    width: "100%",
+                    transform: `translateY(${vItem.start}px)`,
+                  }}
+                  className="w-full flex items-start gap-3 px-6 py-2.5 text-left hover:bg-accent/50 transition-colors border-b border-border/40"
+                >
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-sm text-foreground truncate">{title}</span>
+                      {agentName && (
+                        <span className="text-[11px] text-muted-foreground/50 shrink-0">{agentName}</span>
+                      )}
+                    </div>
+                    {flatPreview && (
+                      <div className="text-[12px] text-muted-foreground/70 truncate mt-0.5">
+                        {flatPreview}
+                      </div>
+                    )}
+                  </div>
+                  <span className="text-[11px] text-muted-foreground/50 tabular-nums shrink-0 pt-0.5">{age}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

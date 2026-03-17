@@ -527,6 +527,105 @@ export function useRecentSessions(
 }
 
 // ---------------------------------------------------------------------------
+// Infinite sessions -- cursor-paginated for virtualized chat history
+// ---------------------------------------------------------------------------
+
+const INFINITE_PAGE_SIZE = 40;
+
+export interface InfiniteSessionsOpts {
+  agentId?: string;
+  isPinned?: boolean;
+}
+
+export function useInfiniteSessions(opts: InfiniteSessionsOpts = {}): {
+  sessions: TaggedSessionRow[];
+  totalCount: number;
+  loading: boolean;
+  loadingMore: boolean;
+  hasMore: boolean;
+  loadMore: () => void;
+  refetch: () => void;
+} {
+  const { agentId, isPinned } = opts;
+  const gw = useContext(GatewayContext);
+  const [sessions, setSessions] = useState<TaggedSessionRow[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
+  const fetchRef = useRef(0);
+
+  const doFetch = useCallback((offset: number, append: boolean) => {
+    if (gw.status !== "connected") {
+      setSessions([]);
+      setLoading(false);
+      return;
+    }
+
+    const id = ++fetchRef.current;
+    if (append) setLoadingMore(true);
+    else setLoading(true);
+
+    gw.request("session_index.list", {
+      ...(agentId ? { agentId } : {}),
+      ...(isPinned != null ? { isPinned } : {}),
+      limit: INFINITE_PAGE_SIZE,
+      offset,
+      orderBy: "updatedAt",
+      order: "desc",
+    }).then(
+      (res) => {
+        if (id !== fetchRef.current) return;
+        if (!res.ok || !res.payload) {
+          if (!append) setSessions([]);
+          setLoading(false);
+          setLoadingMore(false);
+          return;
+        }
+        const payload = res.payload as SessionIndexListResult;
+        const rows = (payload.sessions ?? []).map(indexRowToTagged);
+        setTotalCount(payload.total ?? 0);
+        setHasMore(rows.length === INFINITE_PAGE_SIZE);
+        if (append) {
+          setSessions((prev) => [...prev, ...rows]);
+        } else {
+          setSessions(rows);
+        }
+        setLoading(false);
+        setLoadingMore(false);
+      },
+      () => {
+        if (id !== fetchRef.current) return;
+        setLoading(false);
+        setLoadingMore(false);
+      },
+    );
+  }, [gw, agentId, isPinned]);
+
+  // Initial fetch
+  useEffect(() => {
+    setSessions([]);
+    setHasMore(true);
+    doFetch(0, false);
+    const unsub = gw.onStatus((status) => {
+      if (status === "connected") {
+        setSessions([]);
+        setHasMore(true);
+        doFetch(0, false);
+      }
+    });
+    return unsub;
+  }, [gw, doFetch]);
+
+  const loadMore = useCallback(() => {
+    if (loadingMore || !hasMore) return;
+    doFetch(sessions.length, true);
+  }, [doFetch, sessions.length, loadingMore, hasMore]);
+
+  return { sessions, totalCount, loading, loadingMore, hasMore, loadMore, refetch: () => doFetch(0, false) };
+}
+
+// ---------------------------------------------------------------------------
 // Session rename (via gateway sessions.patch)
 // ---------------------------------------------------------------------------
 

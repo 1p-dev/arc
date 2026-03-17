@@ -319,7 +319,6 @@ export default function Layout() {
     jobs: "Search Jobs",
     tasks: "Search Tasks",
     sessions: "Search Chats",
-    messages: "Search Messages",
     files: "Search Files",
   };
   const searchScope = new URLSearchParams(location.search).get("scope") ?? "";
@@ -609,7 +608,6 @@ export default function Layout() {
                   { key: "agents", label: "Agents" },
                   { key: "jobs", label: "Jobs" },
                   { key: "sessions", label: "Chats" },
-                  { key: "messages", label: "Messages" },
                   { key: "files", label: "Files" },
                 ] as const
               ).map((s) => {
@@ -633,7 +631,7 @@ export default function Layout() {
                 );
               })}
             </div>
-            {(searchScope === "sessions" || searchScope === "messages") && agents.length > 0 && (
+            {searchScope === "sessions" && agents.length > 0 && (
               <div className="ml-3 flex items-center gap-1.5 rounded-full bg-foreground px-1 py-0.5">
                 <Bot className="w-3 h-3 text-background ml-1.5" />
                 <select
