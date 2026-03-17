@@ -243,8 +243,8 @@ export function sessionIndexSetPinned(
   ).run(...sqlParams(sessionKey, agentId, ts, ts));
 
   db.prepare(
-    `UPDATE session_index SET isPinned = ?, pinLabel = ?, updatedAt = ? WHERE sessionKey = ?`,
-  ).run(...sqlParams(isPinned ? 1 : 0, label ?? null, ts, sessionKey));
+    `UPDATE session_index SET isPinned = ?, pinLabel = ? WHERE sessionKey = ?`,
+  ).run(...sqlParams(isPinned ? 1 : 0, label ?? null, sessionKey));
 }
 
 /** Soft-delete a session. */

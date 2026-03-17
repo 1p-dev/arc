@@ -152,33 +152,61 @@ function SidebarRecentChats() {
   // Track in-flight pin/unpin for spinner feedback
   const [busyKeys, setBusyKeys] = useState<Set<string>>(new Set());
 
-  // Optimistic pin state so the UI updates instantly
+  // Optimistic pin/unpin state so the UI updates instantly
   const [optimisticPins, setOptimisticPins] = useState<Set<string>>(new Set());
+  const [optimisticUnpins, setOptimisticUnpins] = useState<Set<string>>(new Set());
   const effectivePinnedKeys = useMemo(() => {
     const merged = new Set(pinnedKeys);
     optimisticPins.forEach((k) => merged.add(k));
+    optimisticUnpins.forEach((k) => merged.delete(k));
     return merged;
-  }, [pinnedKeys, optimisticPins]);
+  }, [pinnedKeys, optimisticPins, optimisticUnpins]);
 
-  // Pinned sessions for the pinned view (includes optimistic pins)
+  // Pinned sessions for the pinned view (includes optimistic pins, excludes optimistic unpins)
   const pinnedSessions = useMemo(() => {
-    const fromServer = serverPinnedSessions;
-    // Add any optimistically pinned sessions not yet in server state
+    const fromServer = serverPinnedSessions.filter((s) => !optimisticUnpins.has(s.key));
     const extra = sessions.filter((s) => optimisticPins.has(s.key) && !pinnedKeys.has(s.key));
     return [...fromServer, ...extra];
-  }, [serverPinnedSessions, sessions, optimisticPins, pinnedKeys]);
+  }, [serverPinnedSessions, sessions, optimisticPins, optimisticUnpins, pinnedKeys]);
 
   // Clear optimistic state once server catches up
   useEffect(() => {
-    if (optimisticPins.size === 0) return;
+    if (optimisticPins.size === 0 && optimisticUnpins.size === 0) return;
     setOptimisticPins((prev) => {
       const next = new Set<string>();
       prev.forEach((k) => { if (!pinnedKeys.has(k)) next.add(k); });
       return next.size === prev.size ? prev : next;
     });
-  }, [pinnedKeys, optimisticPins]);
+    setOptimisticUnpins((prev) => {
+      const next = new Set<string>();
+      prev.forEach((k) => { if (pinnedKeys.has(k)) next.add(k); });
+      return next.size === prev.size ? prev : next;
+    });
+  }, [pinnedKeys, optimisticPins, optimisticUnpins]);
 
   const groups = useMemo(() => groupByDay(sessions), [sessions]);
+
+  // Track which day header is currently "stuck" at the top so we only show the pin icon there
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const headerRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const [stickyIndex, setStickyIndex] = useState(0);
+
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (!container || groups.length <= 1) { setStickyIndex(0); return; }
+    const onScroll = () => {
+      const top = container.getBoundingClientRect().top;
+      let closest = 0;
+      let closestDist = Infinity;
+      headerRefs.current.forEach((el, idx) => {
+        const dist = Math.abs(el.getBoundingClientRect().top - top);
+        if (dist < closestDist) { closestDist = dist; closest = idx; }
+      });
+      setStickyIndex(closest);
+    };
+    container.addEventListener("scroll", onScroll, { passive: true });
+    return () => container.removeEventListener("scroll", onScroll);
+  }, [groups.length]);
 
   const togglePinned = () => {
     const next = !showPinned;
@@ -201,6 +229,7 @@ function SidebarRecentChats() {
 
   const handleUnpin = (key: string) => {
     setBusyKeys((prev) => new Set(prev).add(key));
+    setOptimisticUnpins((prev) => new Set(prev).add(key));
     void gw.request("session_index.unpin", { sessionKey: key }).then(() => refetch()).finally(() => {
       setBusyKeys((prev) => { const next = new Set(prev); next.delete(key); return next; });
     });
@@ -211,7 +240,7 @@ function SidebarRecentChats() {
   }
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin pl-2 mt-4">
+    <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto scrollbar-thin pl-2 mt-4">
       {showPinned ? (
         <>
           {/* Pinned header */}
@@ -273,7 +302,10 @@ function SidebarRecentChats() {
             groups.map((group, gi) => (
               <div key={group.label}>
                 {/* Sticky day header */}
-                <div className="sticky top-0 z-10 flex items-center gap-2 px-2 pt-3 pb-1 bg-sidebar">
+                <div
+                  ref={(el) => { if (el) headerRefs.current.set(gi, el); else headerRefs.current.delete(gi); }}
+                  className="sticky top-0 z-10 flex items-center gap-2 px-2 pt-3 pb-1 bg-sidebar"
+                >
                   <button
                     onClick={() => navigate("/search?scope=sessions")}
                     className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap hover:text-foreground transition-colors"
@@ -281,13 +313,15 @@ function SidebarRecentChats() {
                     {gi === 0 ? `${group.label} (${agentName})` : group.label}
                   </button>
                   <div className="h-px flex-1 bg-sidebar-border" />
-                  <button
-                    onClick={togglePinned}
-                    className={`transition-colors shrink-0 ${effectivePinnedKeys.size > 0 ? "text-muted-foreground hover:text-foreground" : "text-muted-foreground/40"}`}
-                    title={effectivePinnedKeys.size > 0 ? "Show pinned chats" : "No pinned chats"}
-                  >
-                    <Pin className="w-3 h-3" />
-                  </button>
+                  {stickyIndex === gi && (
+                    <button
+                      onClick={togglePinned}
+                      className={`transition-colors shrink-0 ${effectivePinnedKeys.size > 0 ? "text-muted-foreground hover:text-foreground" : "text-muted-foreground/40"}`}
+                      title={effectivePinnedKeys.size > 0 ? "Show pinned chats" : "No pinned chats"}
+                    >
+                      <Pin className="w-3 h-3" />
+                    </button>
+                  )}
                 </div>
                 {/* Session items */}
                 <div className="space-y-0.5">
