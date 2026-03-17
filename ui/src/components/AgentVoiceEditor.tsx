@@ -348,7 +348,7 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
           </div>
 
           {/* Voice list */}
-          <div className="border border-border rounded-lg max-h-[360px] overflow-y-auto">
+          <div className="border border-border rounded-lg">
             {filteredVoices.length === 0 ? (
               <div className="px-4 py-6 text-center text-sm text-muted-foreground">
                 No voices matching your filters
