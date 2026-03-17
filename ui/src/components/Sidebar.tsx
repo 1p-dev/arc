@@ -400,10 +400,48 @@ const devNavItems: NavItem[] = [
 const NAV_GROUP_KEY = "aa:navGroupOpen";
 const MANAGE_MENU_KEY = "aa:manageMenuOpen";
 const DEV_MENU_KEY = "aa:devMenuOpen";
+const SIDEBAR_WIDTH_KEY = "aa:sidebarWidth";
+const SIDEBAR_DEFAULT_WIDTH = 256;
+const SIDEBAR_MIN_WIDTH = Math.round(SIDEBAR_DEFAULT_WIDTH * 0.8); // -20%
+const SIDEBAR_MAX_WIDTH = Math.round(SIDEBAR_DEFAULT_WIDTH * 1.2); // +20%
 
 export default function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    const saved = localStorage.getItem(SIDEBAR_WIDTH_KEY);
+    if (saved) { const n = parseInt(saved, 10); if (n >= SIDEBAR_MIN_WIDTH && n <= SIDEBAR_MAX_WIDTH) return n; }
+    return SIDEBAR_DEFAULT_WIDTH;
+  });
+  const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
+
+  const latestWidthRef = useRef(sidebarWidth);
+  latestWidthRef.current = sidebarWidth;
+
+  const onDragStart = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    dragRef.current = { startX: e.clientX, startWidth: latestWidthRef.current };
+    const onMove = (ev: MouseEvent) => {
+      if (!dragRef.current) return;
+      const delta = ev.clientX - dragRef.current.startX;
+      const newWidth = Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, dragRef.current.startWidth + delta));
+      setSidebarWidth(newWidth);
+      latestWidthRef.current = newWidth;
+    };
+    const onUp = () => {
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup", onUp);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      localStorage.setItem(SIDEBAR_WIDTH_KEY, String(latestWidthRef.current));
+      dragRef.current = null;
+    };
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", onUp);
+  }, []);
+
   const [navGroupOpen, setNavGroupOpen] = useState<Record<string, boolean>>(() => {
     try { return JSON.parse(localStorage.getItem(NAV_GROUP_KEY) || "{}"); } catch { return {}; }
   });
@@ -666,11 +704,18 @@ export default function Sidebar() {
       </aside>
 
       <aside
-        className={`hidden md:flex flex-col bg-sidebar border-r border-sidebar-border h-screen sticky top-0 transition-all duration-200 overflow-hidden ${
-          collapsed ? "w-16" : "w-56"
+        className={`hidden md:flex flex-col bg-sidebar border-r border-sidebar-border h-screen sticky top-0 overflow-hidden relative ${
+          collapsed ? "w-16" : ""
         }`}
+        style={collapsed ? undefined : { width: sidebarWidth }}
       >
         {sidebarContent}
+        {!collapsed && (
+          <div
+            onMouseDown={onDragStart}
+            className="absolute right-0 top-0 bottom-0 w-1 cursor-col-resize hover:bg-primary/20 transition-colors z-20"
+          />
+        )}
       </aside>
     </>
   );
