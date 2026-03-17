@@ -269,6 +269,7 @@ export function createServer(params: {
       const filterParam = url.searchParams.get("filter") ?? undefined;
       const limitParam = url.searchParams.get("limit");
       const offsetParam = url.searchParams.get("offset");
+      const sortParam = url.searchParams.get("sort") ?? undefined;
 
       // Build filter: combine type shorthand with explicit filter
       const filters: string[] = [];
@@ -278,12 +279,14 @@ export function createServer(params: {
 
       const limit = limitParam ? Math.min(Math.max(parseInt(limitParam, 10) || 25, 1), 100) : 25;
       const offset = offsetParam ? Math.max(parseInt(offsetParam, 10) || 0, 0) : 0;
+      const sort = sortParam ? sortParam.split(",").map((s: string) => s.trim()).filter(Boolean) : undefined;
 
       const index = params.meili.index(params.config.meiliIndex);
       const result = await index.search(query, {
         filter,
         limit,
         offset,
+        sort,
         attributesToHighlight: ["title", "body", "session_title"],
         highlightPreTag: "<mark>",
         highlightPostTag: "</mark>",
@@ -446,10 +449,18 @@ function collectAllDocuments(config: SearchIndexerConfig): SearchDocument[] {
   ];
 }
 
+function isoToEpoch(iso: string | undefined): number | undefined {
+  if (!iso) return undefined;
+  const ms = new Date(iso).getTime();
+  return Number.isFinite(ms) ? Math.floor(ms / 1000) : undefined;
+}
+
 function normalizeDocuments(documents: SearchDocument[]): SearchDocument[] {
   return documents.map((doc) => ({
     ...doc,
     id: normalizeDocumentId(doc.id),
+    created_at_ts: doc.created_at_ts ?? isoToEpoch(doc.created_at),
+    updated_at_ts: doc.updated_at_ts ?? isoToEpoch(doc.updated_at ?? doc.message_created_at),
   }));
 }
 

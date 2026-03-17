@@ -1,8 +1,12 @@
-import { useMemo, useCallback } from "react";
+import { useMemo, useCallback, useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
-import { Bot, Briefcase, MessageSquare, Zap, Clock, Users, FileText, Search, Loader2, Sparkles } from "lucide-react";
+import { Bot, Briefcase, MessageSquare, Zap, Clock, Users, FileText, Search, Loader2, Sparkles, CalendarDays, X, ChevronRight } from "lucide-react";
+import { format } from "date-fns";
+import type { DateRange } from "react-day-picker";
 import PageShell from "@/components/PageShell";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Calendar } from "@/components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useAgentList, useRecentSessions } from "@/monitors/hooks";
 import { useJobList, useOperatorInbox, useSearch } from "@/gateway/jobsApi";
 import type { SearchHit } from "@/gateway/jobsApi";
@@ -63,17 +67,11 @@ function stripHtml(html: string): string {
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** Make a session key human-readable when no title is available. */
 function cleanSessionTitle(hit: SearchHit): string {
-  // Prefer session_title from the index
   const st = hit._formatted?.session_title ?? hit.session_title;
   if (st?.trim()) return st;
-
-  // Fall back to title if it doesn't look like a raw key
   const title = hit._formatted?.title ?? hit.title;
   if (title && !title.startsWith("agent:")) return title;
-
-  // Parse the session key into something readable
   const key = hit.session_key ?? hit.source_id ?? hit.title;
   const parts = key.split(":");
   if (parts.length >= 3 && parts[0] === "agent") {
@@ -84,11 +82,9 @@ function cleanSessionTitle(hit: SearchHit): string {
   return key;
 }
 
-/** Extract a short agent name from a session-type hit. */
 function hitAgentName(hit: SearchHit): string | undefined {
   const agentId = hit.agent_id ?? parseAgentIdFromKey(hit.session_key ?? hit.source_id ?? "");
   if (!agentId) return undefined;
-  // Take the last segment if the id contains colons
   return agentId.split(":").at(-1) ?? agentId;
 }
 
@@ -112,7 +108,6 @@ function hitRoute(hit: SearchHit): string {
   }
 }
 
-/** Resolve the display title for a search hit. */
 function hitTitle(hit: SearchHit): string {
   if (hit.type === "session" || hit.type === "session_message") {
     return cleanSessionTitle(hit);
@@ -120,12 +115,141 @@ function hitTitle(hit: SearchHit): string {
   return hit._formatted?.title ?? hit.title;
 }
 
-/** Resolve the body snippet for a search hit. */
 function hitBody(hit: SearchHit): string {
   const raw = hit._formatted?.body
     ? stripHtml(hit._formatted.body)
     : (hit.body ?? "");
   return raw.slice(0, 240);
+}
+
+/** Build a date-range MeiliSearch filter using numeric epoch timestamps. */
+function buildDateFilter(range: DateRange | undefined): string | undefined {
+  if (!range?.from) return undefined;
+  const parts: string[] = [];
+  const fromTs = Math.floor(range.from.getTime() / 1000);
+  parts.push(`updated_at_ts >= ${fromTs}`);
+  if (range.to) {
+    // End of the selected day
+    const toTs = Math.floor(range.to.getTime() / 1000) + 86399;
+    parts.push(`updated_at_ts <= ${toTs}`);
+  }
+  return parts.join(" AND ");
+}
+
+// ---------------------------------------------------------------------------
+// SERP grouping: group session_message hits under their parent session
+// ---------------------------------------------------------------------------
+
+type ChatSerpResult = {
+  /** The session hit (if one matched), or a synthetic header from message hits. */
+  session: SearchHit | null;
+  sessionKey: string;
+  /** Matching message hits for this session, sorted by message_index. */
+  messages: SearchHit[];
+};
+
+function buildChatSerp(hits: SearchHit[]): ChatSerpResult[] {
+  const sessionHits = new Map<string, SearchHit>();
+  const messagesByKey = new Map<string, SearchHit[]>();
+
+  for (const hit of hits) {
+    const key = hit.session_key ?? hit.source_id ?? "";
+    if (hit.type === "session") {
+      sessionHits.set(key, hit);
+    } else if (hit.type === "session_message") {
+      const arr = messagesByKey.get(key) ?? [];
+      arr.push(hit);
+      messagesByKey.set(key, arr);
+    }
+  }
+
+  // Collect all unique session keys in the order they appear
+  const seen = new Set<string>();
+  const ordered: string[] = [];
+  for (const hit of hits) {
+    const key = hit.session_key ?? hit.source_id ?? "";
+    if (!seen.has(key)) {
+      seen.add(key);
+      ordered.push(key);
+    }
+  }
+
+  return ordered.map((key) => ({
+    sessionKey: key,
+    session: sessionHits.get(key) ?? null,
+    messages: (messagesByKey.get(key) ?? []).sort(
+      (a, b) => (a.message_index ?? 0) - (b.message_index ?? 0),
+    ),
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// Date Range Picker
+// ---------------------------------------------------------------------------
+
+function DateRangePicker({
+  value,
+  onChange,
+}: {
+  value: DateRange | undefined;
+  onChange: (range: DateRange | undefined) => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  const label = value?.from
+    ? value.to
+      ? `${format(value.from, "d MMM")} – ${format(value.to, "d MMM")}`
+      : format(value.from, "d MMM yyyy")
+    : null;
+
+  return (
+    <div className="flex items-center gap-1.5">
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-full transition-colors ${
+              value?.from
+                ? "bg-primary text-primary-foreground"
+                : "bg-muted text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <CalendarDays className="w-3 h-3" />
+            {label ?? "Date"}
+          </button>
+        </PopoverTrigger>
+        <PopoverContent className="w-auto p-0" align="start">
+          <Calendar
+            mode="range"
+            selected={value}
+            onSelect={(range) => {
+              onChange(range);
+              if (range?.to) setOpen(false);
+            }}
+            numberOfMonths={2}
+            disabled={{ after: new Date() }}
+          />
+          {value?.from && (
+            <div className="border-t border-border px-3 py-2 flex justify-end">
+              <button
+                onClick={() => { onChange(undefined); setOpen(false); }}
+                className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+              >
+                Clear dates
+              </button>
+            </div>
+          )}
+        </PopoverContent>
+      </Popover>
+      {value?.from && (
+        <button
+          onClick={() => onChange(undefined)}
+          className="p-0.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+        >
+          <X className="w-3 h-3" />
+        </button>
+      )}
+    </div>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -153,28 +277,19 @@ export default function SearchPage() {
   const agentFilter = searchParams.get("agent") ?? "";
   const isSearching = q.length > 0;
 
-  const handleScopeChange = (s: Scope) => {
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      if (s === "all") next.delete("scope"); else next.set("scope", s);
-      return next;
-    }, { replace: true });
-  };
+  // Date range state (kept in component state, not URL, to avoid URL clutter)
+  const [dateRange, setDateRange] = useState<DateRange | undefined>();
 
-  const handleAgentFilterChange = (id: string) => {
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      if (id) next.set("agent", id); else next.delete("agent");
-      return next;
-    }, { replace: true });
-  };
+  const isChatScope = scope === "sessions";
 
-  /** Navigate to a search hit -- sessions use continueSession for proper chat loading. */
   const handleHitClick = useCallback((hit: SearchHit) => {
     if (hit.type === "session" || hit.type === "session_message") {
       const sessionKey = hit.session_key ?? hit.source_id;
       void continueSession(sessionKey);
-      navigate(`/chat/${sessionKey.replaceAll(":", "/")}`);
+      const msgParam = hit.type === "session_message" && typeof hit.message_index === "number"
+        ? `?msg=${hit.message_index}`
+        : "";
+      navigate(`/chat/${sessionKey.replaceAll(":", "/")}${msgParam}`);
     } else {
       navigate(hitRoute(hit));
     }
@@ -185,12 +300,35 @@ export default function SearchPage() {
   const { jobs } = useJobList({ limit: 50 });
   const { messages } = useOperatorInbox({ limit: 20, includeRead: true, onlyInputNeeded: false, toOperatorOnly: false, poll: false });
 
-  // Live Meili search -- pass type filter from scope, agent filter for chats
-  const meiliType = scope !== "all" ? scopeMeta[scope]?.meiliType : undefined;
-  const meiliFilter = agentFilter && (scope === "sessions" || scope === "messages") ? `agent_id = "${agentFilter}"` : undefined;
-  const { results: searchResults, loading: searchLoading } = useSearch({ query: q, type: meiliType, filter: meiliFilter, limit: 40 });
+  // For chat scope: fetch both session + session_message types to enable SERP grouping
+  const chatSerpMode = isChatScope && isSearching;
+  const meiliType = chatSerpMode
+    ? undefined // fetch all types, we'll filter client-side
+    : scope !== "all" ? scopeMeta[scope]?.meiliType : undefined;
+  const dateFilter = buildDateFilter(dateRange);
+  const agentFilterStr = agentFilter && (isChatScope || scope === "messages") ? `agent_id = "${agentFilter}"` : undefined;
+  // Combine filters
+  const chatTypeFilter = chatSerpMode ? `type = "session" OR type = "session_message"` : undefined;
+  const combinedFilters = [chatTypeFilter, agentFilterStr, dateFilter].filter(Boolean);
+  const meiliFilter = combinedFilters.length > 0
+    ? combinedFilters.map((f) => `(${f})`).join(" AND ")
+    : undefined;
 
-  // Split search hits by type
+  const { results: searchResults, loading: searchLoading } = useSearch({
+    query: q,
+    type: meiliType,
+    filter: meiliFilter,
+    sort: dateRange?.from ? ["updated_at_ts:desc"] : undefined,
+    limit: chatSerpMode ? 80 : 40,
+  });
+
+  // SERP grouping for chat scope
+  const chatSerp = useMemo(() => {
+    if (!chatSerpMode || !searchResults) return [];
+    return buildChatSerp(searchResults.hits);
+  }, [chatSerpMode, searchResults]);
+
+  // Split search hits by type (non-chat scopes)
   const agentHits = useMemo(() =>
     searchResults?.hits.filter((h) => h.type === "agent") ?? [],
     [searchResults],
@@ -204,7 +342,7 @@ export default function SearchPage() {
   const showAgents = scope === "all" || scope === "agents";
   const showJobs = scope === "all" || scope === "jobs";
   const showMessages = scope === "all" || scope === "messages";
-  const showSessions = scope === "all" || scope === "sessions";
+  const showSessions = scope === "all" || isChatScope;
 
   // Recent sessions via gateway RPC (with titles)
   const { sessions: allSessions, loading: sessionsLoading } = useRecentSessions(agents, agents[0]?.id ?? "", true);
@@ -214,7 +352,7 @@ export default function SearchPage() {
   const recentJobs = useMemo(() => showJobs ? jobs.slice(0, 5) : [], [jobs, showJobs]);
   const messagesLimit = scope === "messages" ? 10 : 5;
   const recentMessages = useMemo(() => showMessages ? messages.slice(0, messagesLimit) : [], [messages, showMessages, messagesLimit]);
-  const sessionsLimit = scope === "sessions" ? 10 : 5;
+  const sessionsLimit = isChatScope ? 10 : 5;
   const filteredSessions = useMemo(() => {
     if (!showSessions) return [];
     const filtered = agentFilter ? allSessions.filter((s) => s.agentId === agentFilter) : allSessions;
@@ -227,21 +365,155 @@ export default function SearchPage() {
   const unreadMessages = messages.filter((m) => !m.readBy.includes("operator")).length;
 
   // -------------------------------------------------------------------------
-  // Render: active search results
+  // Render: active search -- SERP style for chat scope
+  // -------------------------------------------------------------------------
+
+  if (isSearching && chatSerpMode) {
+    return (
+      <PageShell>
+        <div className="space-y-4">
+          {/* Date range picker */}
+          <div className="flex items-center gap-3">
+            <DateRangePicker value={dateRange} onChange={setDateRange} />
+            {searchLoading && (
+              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                Searching...
+              </div>
+            )}
+            {searchResults && !searchLoading && (
+              <span className="text-[11px] text-muted-foreground/50 ml-auto">{searchResults.processingTimeMs}ms</span>
+            )}
+          </div>
+
+          {/* No results */}
+          {!searchLoading && searchResults && chatSerp.length === 0 && (
+            <div className="text-center py-12">
+              <Search className="w-10 h-10 text-muted-foreground/30 mx-auto mb-3" />
+              <p className="text-sm text-muted-foreground">No chats found for &ldquo;{queryRaw}&rdquo;</p>
+              <p className="text-xs text-muted-foreground/60 mt-1">Try a different search term or adjust the date range.</p>
+            </div>
+          )}
+
+          {/* SERP results -- single container */}
+          {chatSerp.length > 0 && (
+            <div className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
+              {chatSerp.map((result) => {
+                const sessionHit = result.session;
+                const firstHit = sessionHit ?? result.messages[0];
+                if (!firstHit) return null;
+
+                const title = sessionHit
+                  ? hitTitle(sessionHit)
+                  : cleanSessionTitle(firstHit);
+                const agentName = hitAgentName(firstHit);
+                const ts = firstHit.updated_at ?? firstHit.created_at ?? firstHit.message_created_at;
+                const sessionBody = sessionHit ? hitBody(sessionHit) : "";
+
+                return (
+                  <div key={result.sessionKey} className="px-5 py-4">
+                    {/* Main chat link -- Google SERP style */}
+                    <button
+                      onClick={() => handleHitClick(firstHit)}
+                      className="w-full text-left hover:opacity-80 transition-opacity"
+                    >
+                      {/* URL breadcrumb line */}
+                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-0.5">
+                        <MessageSquare className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                        {agentName && <span>{agentName}</span>}
+                        {agentName && ts && <span>&middot;</span>}
+                        {ts && <span>{timeAgo(ts)}</span>}
+                      </div>
+                      {/* Title */}
+                      <div
+                        className="text-base font-medium text-sky-600 dark:text-sky-400 hover:underline line-clamp-1 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-sm [&_mark]:px-0.5"
+                        dangerouslySetInnerHTML={{ __html: title }}
+                      />
+                      {/* Body snippet */}
+                      {sessionBody && (
+                        <div
+                          className="text-sm text-muted-foreground line-clamp-2 mt-0.5 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-sm [&_mark]:px-0.5"
+                          dangerouslySetInnerHTML={{ __html: sessionBody }}
+                        />
+                      )}
+                    </button>
+
+                    {/* Sub-results: matching messages (max 3) */}
+                    {result.messages.length > 0 && (
+                      <div className="mt-2 ml-1 pl-3.5 border-l-2 border-border/60 space-y-1.5">
+                        {result.messages.slice(0, 3).map((msg) => {
+                          const rawBody = msg._formatted?.body ?? msg.body ?? "";
+                          const msgBody = rawBody.slice(0, 280);
+                          const msgTs = msg.message_created_at ?? msg.updated_at;
+                          return (
+                            <button
+                              key={msg.id}
+                              onClick={() => handleHitClick(msg)}
+                              className="w-full text-left py-1 flex items-start gap-2 hover:bg-accent/30 transition-colors rounded px-1.5 -mx-1.5"
+                            >
+                              <ChevronRight className="w-3.5 h-3.5 text-muted-foreground/40 mt-0.5 shrink-0" />
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  {msg.message_role && (
+                                    <span className="text-[11px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-medium shrink-0">
+                                      {msg.message_role}
+                                    </span>
+                                  )}
+                                  {typeof msg.message_index === "number" && (
+                                    <span className="text-[11px] text-muted-foreground/40">#{msg.message_index + 1}</span>
+                                  )}
+                                  {msgTs && (
+                                    <span className="text-[11px] text-muted-foreground/50">{timeAgo(msgTs)}</span>
+                                  )}
+                                </div>
+                                {msgBody && (
+                                  <div
+                                    className="text-[13px] text-muted-foreground line-clamp-2 mt-0.5 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-sm [&_mark]:px-0.5"
+                                    dangerouslySetInnerHTML={{ __html: msgBody }}
+                                  />
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                        {result.messages.length > 3 && (
+                          <button
+                            onClick={() => handleHitClick(firstHit)}
+                            className="text-xs text-sky-600 dark:text-sky-400 hover:underline py-1 pl-5"
+                          >
+                            +{result.messages.length - 3} more messages
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </PageShell>
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Render: active search results (non-chat scopes)
   // -------------------------------------------------------------------------
 
   if (isSearching) {
     return (
       <PageShell>
         <div className="space-y-6">
-
-          {/* Loading indicator */}
-          {searchLoading && (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              Searching...
-            </div>
-          )}
+          {/* Date filter for non-chat scopes */}
+          <div className="flex items-center gap-3">
+            <DateRangePicker value={dateRange} onChange={setDateRange} />
+            {searchLoading && (
+              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                Searching...
+              </div>
+            )}
+          </div>
 
           {/* Agent hits -- horizontal cards */}
           {agentHits.length > 0 && (

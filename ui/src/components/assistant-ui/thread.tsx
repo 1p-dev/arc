@@ -1076,6 +1076,8 @@ interface ThreadProps {
   agentName?: string;
   /** Called when the voice session is created with the backend session key. */
   onVoiceSessionCreated?: (sessionKey: string) => void;
+  /** When set, scroll to the message at this index after messages render and briefly highlight it. */
+  scrollToMessageIndex?: number | null;
 }
 
 const Thread = ({
@@ -1094,6 +1096,7 @@ const Thread = ({
   voiceSessionKey,
   agentName,
   onVoiceSessionCreated,
+  scrollToMessageIndex,
 }: ThreadProps) => {
   // Memoise callbacks object so the context value is stable across renders.
   // The individual callbacks may change, but the context ref only updates
@@ -1102,6 +1105,31 @@ const Thread = ({
     () => ({ onArtifactOpen, onWorkspaceOpen }),
     [onArtifactOpen, onWorkspaceOpen],
   );
+
+  // Scroll-to-message: after messages render, find the Nth message and scroll + highlight it.
+  const scrollAttempted = useRef<number | null>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (scrollToMessageIndex == null || scrollToMessageIndex === scrollAttempted.current) return;
+    let attempts = 0;
+    const tryScroll = () => {
+      const viewport = viewportRef.current;
+      if (!viewport) { if (attempts < 20) { attempts++; setTimeout(tryScroll, 300); } return; }
+      // assistant-ui adds data-message-id to each MessagePrimitive.Root
+      const msgs = viewport.querySelectorAll<HTMLElement>("[data-message-id]");
+      if (scrollToMessageIndex < msgs.length) {
+        scrollAttempted.current = scrollToMessageIndex;
+        const target = msgs[scrollToMessageIndex];
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+        target.classList.add("search-highlight-msg");
+        setTimeout(() => target.classList.remove("search-highlight-msg"), 3000);
+      } else if (attempts < 20) {
+        attempts++;
+        setTimeout(tryScroll, 300);
+      }
+    };
+    tryScroll();
+  }, [scrollToMessageIndex]);
 
   return (
     <ArtifactStreamingContext.Provider value={!!artifactStreaming}>
@@ -1113,7 +1141,7 @@ const Thread = ({
           <div className="flex justify-end">{topRight}</div>
         </div>
       )}
-      <ThreadPrimitive.Viewport className="flex-1 scrollbar-overlay p-4 flex flex-col min-h-0">
+      <ThreadPrimitive.Viewport ref={viewportRef} className="flex-1 scrollbar-overlay p-4 flex flex-col min-h-0">
         <ThreadPrimitive.Empty>
           {welcomeMessage ?? (
             <div className="flex items-center justify-center h-full">

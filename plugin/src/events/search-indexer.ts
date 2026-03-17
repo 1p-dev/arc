@@ -253,6 +253,7 @@ export async function querySearchIndex(params: SearchQueryParams): Promise<Searc
   if (params.filter) endpoint.searchParams.set("filter", params.filter);
   if (typeof params.limit === "number") endpoint.searchParams.set("limit", String(params.limit));
   if (typeof params.offset === "number") endpoint.searchParams.set("offset", String(params.offset));
+  if (params.sort?.length) endpoint.searchParams.set("sort", params.sort.join(","));
 
   const payload = await requestJson<SearchQueryResult>(endpoint, undefined, config.apiKey, "GET");
   return {

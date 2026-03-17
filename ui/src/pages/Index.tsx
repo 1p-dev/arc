@@ -3,7 +3,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useState, useRef, useEffect, useMemo, useCallback, useContext } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { ThreadPrimitive } from "@assistant-ui/react";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
@@ -695,6 +695,9 @@ export default function Dashboard() {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const navigate = useNavigate();
   const { "*": chatPath } = useParams();
+  const [searchParams] = useSearchParams();
+  const scrollToMsg = searchParams.get("msg");
+  const scrollToMessageIndex = scrollToMsg != null ? parseInt(scrollToMsg, 10) : null;
   const { activeSession, chatNonce, continueSession, clearSession, resetChat, setChatTitle, newSession } = useSession();
   const gw = useContext(GatewayContext);
   const { pins, loading: pinsLoading, pin, unpin } = usePinnedSessions();
@@ -800,6 +803,7 @@ export default function Dashboard() {
           agentName={effectiveAgentId}
           sessionKey={activeSession?.key}
           initialMessages={activeSession?.messages}
+          scrollToMessageIndex={scrollToMessageIndex}
           onNewChat={handleResetChat}
           onVoiceSessionCreated={(key) => {
             // Defer continueSession until voice ends -- calling it now would

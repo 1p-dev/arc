@@ -650,6 +650,8 @@ export type SearchHit = {
   message_role?: string;
   message_created_at?: string;
   tags?: string[];
+  created_at_ts?: number;
+  updated_at_ts?: number;
   _formatted?: Record<string, string>;
 };
 
@@ -2049,11 +2051,12 @@ export function useSearch(params: {
   query: string;
   type?: string;
   filter?: string;
+  sort?: string[];
   limit?: number;
   debounceMs?: number;
 }) {
   const api = useJobsApi();
-  const { query, type, filter, limit = 25, debounceMs = 200 } = params;
+  const { query, type, filter, sort, limit = 25, debounceMs = 200 } = params;
   const [results, setResults] = useState<SearchQueryResult | null>(null);
   const [loading, setLoading] = useState(false);
   const seqRef = useRef(0);
@@ -2070,7 +2073,7 @@ export function useSearch(params: {
     const seq = ++seqRef.current;
     const timer = setTimeout(() => {
       api
-        .searchQuery({ q: trimmed, type, filter, limit })
+        .searchQuery({ q: trimmed, type, filter, sort, limit })
         .then((r) => {
           if (seqRef.current === seq) {
             setResults(r);
@@ -2083,7 +2086,7 @@ export function useSearch(params: {
     }, debounceMs);
 
     return () => clearTimeout(timer);
-  }, [api, query, type, filter, limit, debounceMs]);
+  }, [api, query, type, filter, sort, limit, debounceMs]);
 
   return { results, loading };
 }

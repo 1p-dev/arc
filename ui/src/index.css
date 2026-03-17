@@ -374,3 +374,14 @@
   background: hsl(var(--muted));
   font-weight: 600;
 }
+
+/* Search-to-message highlight pulse */
+@keyframes search-highlight-pulse {
+  0% { background-color: hsl(var(--primary) / 0.15); }
+  50% { background-color: hsl(var(--primary) / 0.08); }
+  100% { background-color: transparent; }
+}
+.search-highlight-msg {
+  animation: search-highlight-pulse 3s ease-out;
+  border-radius: 0.5rem;
+}

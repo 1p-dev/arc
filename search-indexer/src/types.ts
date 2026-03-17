@@ -30,6 +30,9 @@ export type SearchDocument = {
   message_role?: string;
   message_created_at?: string;
   tags?: string[];
+  /** Unix epoch seconds -- enables MeiliSearch numeric date range filtering. */
+  created_at_ts?: number;
+  updated_at_ts?: number;
 };
 
 export type SearchRunSource =

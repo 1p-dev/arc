@@ -60,6 +60,8 @@ interface ChatArtifactWorkspaceProps {
   onVoiceSessionCreated?: (sessionKey: string) => void;
   jobId?: string;
   workspaces?: WorkspaceRef[];
+  /** When set, scroll to the message at this index after load and briefly highlight it. */
+  scrollToMessageIndex?: number | null;
 }
 
 interface InitialHydration {
@@ -230,6 +232,7 @@ function ChatArtifactWorkspaceView({
   workspaces,
   workspaceTarget,
   setWorkspaceTarget,
+  scrollToMessageIndex,
 }: {
   agentName: string;
   sessionKey?: string;
@@ -252,6 +255,7 @@ function ChatArtifactWorkspaceView({
   workspaces?: WorkspaceRef[];
   workspaceTarget: WorkspaceTarget | null;
   setWorkspaceTarget: (target: WorkspaceTarget | null) => void;
+  scrollToMessageIndex?: number | null;
 }) {
   const isMobile = useIsMobile();
   const { state, openTool, openLauncher, close } = useRightPanel();
@@ -507,6 +511,7 @@ function ChatArtifactWorkspaceView({
                     artifactStreaming={artifactStreaming}
                     agentName={agentName}
                     onVoiceSessionCreated={onVoiceSessionCreated}
+                    scrollToMessageIndex={scrollToMessageIndex}
                   />
                 </TabsContent>
                 <TabsContent value="canvas" className="mt-0 flex-1 min-h-0">
@@ -533,6 +538,7 @@ function ChatArtifactWorkspaceView({
                       artifactStreaming={artifactStreaming}
                       agentName={agentName}
                       onVoiceSessionCreated={onVoiceSessionCreated}
+                      scrollToMessageIndex={scrollToMessageIndex}
                     />
                   </div>
                 </ResizablePanel>
@@ -590,6 +596,7 @@ export default function ChatArtifactWorkspace({
   onVoiceSessionCreated,
   jobId,
   workspaces,
+  scrollToMessageIndex,
 }: ChatArtifactWorkspaceProps) {
   // Voice mode -- global singleton ensures only one voice session site-wide.
   const voiceOwnerId = useId();
@@ -680,6 +687,7 @@ export default function ChatArtifactWorkspace({
         workspaces={workspaces}
         workspaceTarget={workspaceTarget}
         setWorkspaceTarget={setWorkspaceTarget}
+        scrollToMessageIndex={scrollToMessageIndex}
       />
     </RightPanelProvider>
     </ChatModelProvider>
