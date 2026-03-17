@@ -295,6 +295,48 @@ export function ProvidersSection() {
     setModalProviderId(undefined);
   }, []);
 
+  const [refreshing, setRefreshing] = useState<string | null>(null);
+  const [refreshMsg, setRefreshMsg] = useState<Record<string, { text: string; ok: boolean }>>({});
+
+  const handleRefresh = useCallback(async (p: ProviderInfo) => {
+    // Only OAuth credentials can be refreshed; others go straight to re-auth.
+    if (p.type !== "oauth") {
+      openModal(PROVIDER_TO_SETUP_ID[p.provider]);
+      return;
+    }
+
+    setRefreshing(p.id);
+    setRefreshMsg((prev) => { const next = { ...prev }; delete next[p.id]; return next; });
+    try {
+      const res = await gw.request("onboard.oauth.refresh", { provider: p.provider });
+      if (res.ok) {
+        const payload = res.payload as { expiresAt?: string };
+        let timeStr = "8h";
+        if (payload.expiresAt) {
+          const ms = new Date(payload.expiresAt).getTime() - Date.now();
+          const h = Math.floor(ms / 3_600_000);
+          const m = Math.round((ms % 3_600_000) / 60_000);
+          timeStr = h > 0 ? `${h}h ${m}m` : `${m}m`;
+        }
+        setRefreshMsg((prev) => ({ ...prev, [p.id]: { text: `Refreshed -- valid for ${timeStr}`, ok: true } }));
+        setTimeout(() => setRefreshMsg((prev) => { const next = { ...prev }; delete next[p.id]; return next; }), 8000);
+        await loadProviders();
+        return;
+      }
+    } catch {
+      // Network or RPC error -- fall through to re-auth.
+    } finally {
+      setRefreshing(null);
+    }
+
+    // Refresh failed -- show brief message then open re-auth modal.
+    setRefreshMsg((prev) => ({ ...prev, [p.id]: { text: "Refresh failed -- re-authenticating...", ok: false } }));
+    setTimeout(() => {
+      setRefreshMsg((prev) => { const next = { ...prev }; delete next[p.id]; return next; });
+      openModal(PROVIDER_TO_SETUP_ID[p.provider]);
+    }, 1500);
+  }, [gw, openModal, loadProviders]);
+
   const handleAddSuccess = useCallback(() => {
     closeModal();
     modelsRef.current = null;
@@ -385,13 +427,18 @@ export function ProvidersSection() {
                         )}
                       </button>
 
-                      {/* Re-auth button -- opens modal pre-selecting this provider */}
+                      {/* Refresh / Re-auth button -- tries token refresh first, falls back to re-auth modal */}
                       <button
-                        onClick={() => openModal(PROVIDER_TO_SETUP_ID[p.provider])}
-                        className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
-                        title="Re-authenticate"
+                        onClick={() => void handleRefresh(p)}
+                        disabled={refreshing === p.id}
+                        className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors disabled:opacity-50"
+                        title="Refresh token (re-authenticates if refresh fails)"
                       >
-                        <RefreshCw className="w-4 h-4" />
+                        {refreshing === p.id ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <RefreshCw className="w-4 h-4" />
+                        )}
                       </button>
 
                       {/* Remove button (two-step) */}
@@ -415,6 +462,20 @@ export function ProvidersSection() {
                       </button>
                     </div>
                   </div>
+
+                  {/* Refresh message row -- animates into view */}
+                  {refreshMsg[p.id] && (
+                    <div className="flex items-center gap-1.5 px-3 py-1.5 border-t border-border">
+                      {refreshMsg[p.id].ok ? (
+                        <Check className="w-3 h-3 text-green-500 shrink-0" />
+                      ) : (
+                        <X className="w-3 h-3 text-destructive shrink-0" />
+                      )}
+                      <span className={`text-[11px] truncate ${refreshMsg[p.id].ok ? "text-green-600" : "text-destructive"}`}>
+                        {refreshMsg[p.id].text}
+                      </span>
+                    </div>
+                  )}
 
                   {/* Test result row -- animates into view */}
                   <div

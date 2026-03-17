@@ -190,7 +190,7 @@ import {
 import { ensureOrchestrationSkills } from "./src/skills-sync.js";
 import { ensureCoreAgents } from "./src/agent-provision.js";
 import { initUpdates, consumeUpdatesForAgent, hasPendingUpdates } from "./src/updates.js";
-import { handleOnboardAuthToken, checkOnboardStatus, handleOnboardOAuthStart, handleOnboardOAuthCallback, handleOnboardAuthRemove } from "./src/onboard-auth.js";
+import { handleOnboardAuthToken, checkOnboardStatus, handleOnboardOAuthStart, handleOnboardOAuthCallback, handleOnboardAuthRemove, handleOnboardOAuthRefresh } from "./src/onboard-auth.js";
 import { initializePluginEvents, getReindexSchedulerStats } from "./src/events/init.js";
 import { emitJobDeleted, emitJobUpdated, emitWorkspaceFilesUpdated } from "./src/events/publishers.js";
 import { findOwningWorkspaceIdForLocalPath } from "./src/events/search-documents.js";
@@ -1670,6 +1670,27 @@ const teamOrchestration = {
       } catch (error) {
         respond(false, undefined, {
           code: "onboard_auth_remove_error",
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    });
+
+    api.registerGatewayMethod("onboard.oauth.refresh", async ({ params, respond }: any) => {
+      try {
+        const result = await handleOnboardOAuthRefresh({
+          provider: params?.provider,
+          profileName: params?.profileName,
+          stateDir,
+          log: api.logger,
+        });
+        if (result.ok) {
+          respond(true, { ok: true, profileId: result.profileId, expiresAt: result.expiresAt });
+        } else {
+          respond(false, undefined, { code: "oauth_refresh_failed", message: result.error });
+        }
+      } catch (error) {
+        respond(false, undefined, {
+          code: "oauth_refresh_error",
           message: error instanceof Error ? error.message : String(error),
         });
       }
