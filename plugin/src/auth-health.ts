@@ -33,8 +33,9 @@ type Logger = { info(msg: string): void; warn(msg: string): void; error(msg: str
 // ---------------------------------------------------------------------------
 
 function resolveDebugLogPath(): string {
-  // Docker: /data is a persistent volume
-  if (fs.existsSync("/data")) return "/data/oauth-debug.log";
+  // Docker: /data/state is the persistent volume (not just /data, which may
+  // exist on bare-metal hosts without write permission).
+  if (fs.existsSync("/data/state")) return "/data/oauth-debug.log";
   return path.join(os.homedir(), ".openclaw", "oauth-debug.log");
 }
 
