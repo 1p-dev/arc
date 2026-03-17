@@ -562,6 +562,58 @@ export type SearchIndexerReindexResult = {
   error?: string;
 };
 
+export type SessionIndexRow = {
+  sessionKey: string;
+  sessionId: string | null;
+  agentId: string | null;
+  title: string | null;
+  isPinned: boolean;
+  pinLabel: string | null;
+  kind: string | null;
+  model: string | null;
+  messageCount: number;
+  durationMs: number | null;
+  firstText: string | null;
+  lastText: string | null;
+  firstTextAt: string | null;
+  lastTextAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+};
+
+export type SessionIndexListParams = {
+  agentId?: string;
+  isPinned?: boolean;
+  includeDeleted?: boolean;
+  limit?: number;
+  offset?: number;
+  orderBy?: "updatedAt" | "createdAt";
+  order?: "asc" | "desc";
+};
+
+export type SessionIndexListResult = {
+  sessions: SessionIndexRow[];
+  total: number;
+};
+
+export type SessionIndexStats = {
+  total: number;
+  active: number;
+  deleted: number;
+  pinned: number;
+  byAgent: Record<string, number>;
+  oldestAt: string | null;
+  newestAt: string | null;
+};
+
+export type SessionIndexReindexResult = {
+  ok: boolean;
+  imported?: number;
+  stats?: SessionIndexStats;
+  error?: string;
+};
+
 export type SearchQueryParams = {
   q: string;
   type?: string;
@@ -1302,6 +1354,52 @@ export function useJobsApi() {
         return { hits: [], query: params.q, processingTimeMs: 0 };
       }
       return res.payload as SearchQueryResult;
+    },
+
+    listSessionIndex: async (params?: SessionIndexListParams): Promise<SessionIndexListResult> => {
+      const res = await gw.request("session_index.list", params ?? {});
+      if (!res.ok || !res.payload) return { sessions: [], total: 0 };
+      return res.payload as SessionIndexListResult;
+    },
+
+    getSessionIndexEntry: async (sessionKey: string): Promise<SessionIndexRow | null> => {
+      const res = await gw.request("session_index.get", { sessionKey });
+      if (!res.ok || !res.payload) return null;
+      return (res.payload as any).session as SessionIndexRow | null;
+    },
+
+    searchSessionIndex: async (query: string, params?: Omit<SessionIndexListParams, "isPinned">): Promise<SessionIndexRow[]> => {
+      const res = await gw.request("session_index.search", { query, ...params });
+      if (!res.ok || !res.payload) return [];
+      return (res.payload as any).sessions as SessionIndexRow[];
+    },
+
+    setSessionIndexTitle: async (sessionKey: string, title: string | null): Promise<boolean> => {
+      const res = await gw.request("session_index.setTitle", { sessionKey, title });
+      return res.ok === true;
+    },
+
+    deleteSessionIndex: async (sessionKey: string): Promise<boolean> => {
+      const res = await gw.request("session_index.delete", { sessionKey });
+      return res.ok === true;
+    },
+
+    getSessionIndexStats: async (): Promise<SessionIndexStats | null> => {
+      const res = await gw.request("session_index.stats");
+      if (!res.ok || !res.payload) return null;
+      return res.payload as SessionIndexStats;
+    },
+
+    reindexSessions: async (): Promise<SessionIndexReindexResult> => {
+      // Step 1: fetch all sessions from the gateway
+      const listRes = await gw.request("sessions.list");
+      const sessions = (listRes.payload as any)?.sessions ?? [];
+      // Step 2: pass them to the session index for bulk upsert
+      const res = await gw.request("session_index.reindex", { sessions });
+      if (!res.ok || !res.payload) {
+        return { ok: false, error: (res.error as any)?.message ?? "Failed to reindex sessions" };
+      }
+      return res.payload as SessionIndexReindexResult;
     },
   }), [gw]);
 }

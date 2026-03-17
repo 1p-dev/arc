@@ -1,0 +1,437 @@
+import { getDb, sqlParams } from "./db.js";
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+export type SessionIndexRow = {
+  sessionKey: string;
+  sessionId: string | null;
+  agentId: string | null;
+  title: string | null;
+  isPinned: boolean;
+  pinLabel: string | null;
+  kind: string | null;
+  model: string | null;
+  messageCount: number;
+  durationMs: number | null;
+  firstText: string | null;
+  lastText: string | null;
+  firstTextAt: string | null;
+  lastTextAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+};
+
+export type SessionIndexListOptions = {
+  agentId?: string;
+  isPinned?: boolean;
+  includeDeleted?: boolean;
+  limit?: number;
+  offset?: number;
+  orderBy?: "updatedAt" | "createdAt";
+  order?: "asc" | "desc";
+};
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function now(): string {
+  return new Date().toISOString();
+}
+
+/** Keep only the first N non-empty lines from text. */
+function takeLines(text: string, n: number): string {
+  return text
+    .split("\n")
+    .filter((l) => l.trim().length > 0)
+    .slice(0, n)
+    .join("\n");
+}
+
+function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
+  return {
+    sessionKey: String(row.sessionKey ?? ""),
+    sessionId: row.sessionId != null ? String(row.sessionId) : null,
+    agentId: row.agentId != null ? String(row.agentId) : null,
+    title: row.title != null ? String(row.title) : null,
+    isPinned: row.isPinned === 1 || row.isPinned === true,
+    pinLabel: row.pinLabel != null ? String(row.pinLabel) : null,
+    kind: row.kind != null ? String(row.kind) : null,
+    model: row.model != null ? String(row.model) : null,
+    messageCount: Number(row.messageCount ?? 0),
+    durationMs: row.durationMs != null ? Number(row.durationMs) : null,
+    firstText: row.firstText != null ? String(row.firstText) : null,
+    lastText: row.lastText != null ? String(row.lastText) : null,
+    firstTextAt: row.firstTextAt != null ? String(row.firstTextAt) : null,
+    lastTextAt: row.lastTextAt != null ? String(row.lastTextAt) : null,
+    createdAt: String(row.createdAt ?? ""),
+    updatedAt: String(row.updatedAt ?? ""),
+    deletedAt: row.deletedAt != null ? String(row.deletedAt) : null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Writes
+// ---------------------------------------------------------------------------
+
+/** Called on session_start -- upserts the session row. */
+export function sessionIndexOnStart(params: {
+  sessionKey: string;
+  sessionId: string;
+  agentId?: string;
+}): void {
+  const db = getDb();
+  const ts = now();
+  db.prepare(
+    `INSERT INTO session_index (sessionKey, sessionId, agentId, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(sessionKey) DO UPDATE SET
+       sessionId = excluded.sessionId,
+       agentId   = COALESCE(excluded.agentId, session_index.agentId),
+       updatedAt = excluded.updatedAt`,
+  ).run(...sqlParams(
+    params.sessionKey,
+    params.sessionId,
+    params.agentId ?? null,
+    ts,
+    ts,
+  ));
+}
+
+/** Called on before_message_write -- updates first/last text and timestamps. */
+export function sessionIndexOnMessage(params: {
+  sessionKey: string;
+  text: string;
+  role?: string;
+  agentId?: string;
+}): void {
+  const { sessionKey, text } = params;
+  if (!sessionKey || !text.trim()) return;
+
+  const db = getDb();
+  const ts = now();
+  const snippet = takeLines(text, 4);
+
+  // Ensure the row exists (message might arrive before session_start in edge cases)
+  db.prepare(
+    `INSERT INTO session_index (sessionKey, createdAt, updatedAt)
+     VALUES (?, ?, ?)
+     ON CONFLICT(sessionKey) DO NOTHING`,
+  ).run(...sqlParams(sessionKey, ts, ts));
+
+  // If this is the first user message, use it as the title
+  const existing = db.prepare(
+    "SELECT firstText, title FROM session_index WHERE sessionKey = ?",
+  ).get(...sqlParams(sessionKey)) as { firstText: string | null; title: string | null } | undefined;
+
+  const isFirst = !existing?.firstText;
+
+  if (isFirst) {
+    // First message: set firstText, firstTextAt, and title (from first user message)
+    const title = params.role === "user" ? text.split("\n")[0].slice(0, 200) : null;
+    db.prepare(
+      `UPDATE session_index SET
+         firstText   = ?,
+         firstTextAt = ?,
+         lastText    = ?,
+         lastTextAt  = ?,
+         title       = COALESCE(?, session_index.title),
+         agentId     = COALESCE(?, session_index.agentId),
+         messageCount = messageCount + 1,
+         updatedAt   = ?
+       WHERE sessionKey = ?`,
+    ).run(...sqlParams(snippet, ts, snippet, ts, title, params.agentId ?? null, ts, sessionKey));
+  } else {
+    // Subsequent messages: update lastText only, and title if still null and this is a user message
+    const titleUpdate = !existing?.title && params.role === "user"
+      ? text.split("\n")[0].slice(0, 200)
+      : null;
+    db.prepare(
+      `UPDATE session_index SET
+         lastText     = ?,
+         lastTextAt   = ?,
+         title        = COALESCE(?, session_index.title),
+         messageCount = messageCount + 1,
+         updatedAt    = ?
+       WHERE sessionKey = ?`,
+    ).run(...sqlParams(snippet, ts, titleUpdate, ts, sessionKey));
+  }
+}
+
+/** Called on session_end -- updates duration and final message count. */
+export function sessionIndexOnEnd(params: {
+  sessionKey: string;
+  messageCount?: number;
+  durationMs?: number;
+}): void {
+  if (!params.sessionKey) return;
+  const db = getDb();
+  const ts = now();
+  db.prepare(
+    `UPDATE session_index SET
+       messageCount = COALESCE(?, session_index.messageCount),
+       durationMs   = COALESCE(?, session_index.durationMs),
+       updatedAt    = ?
+     WHERE sessionKey = ?`,
+  ).run(...sqlParams(
+    params.messageCount ?? null,
+    params.durationMs ?? null,
+    ts,
+    params.sessionKey,
+  ));
+}
+
+/** Sync pin state into the index. */
+export function sessionIndexSetPinned(
+  sessionKey: string,
+  isPinned: boolean,
+  label?: string,
+): void {
+  const db = getDb();
+  const ts = now();
+  // Ensure row exists
+  db.prepare(
+    `INSERT INTO session_index (sessionKey, createdAt, updatedAt)
+     VALUES (?, ?, ?)
+     ON CONFLICT(sessionKey) DO NOTHING`,
+  ).run(...sqlParams(sessionKey, ts, ts));
+
+  db.prepare(
+    `UPDATE session_index SET isPinned = ?, pinLabel = ?, updatedAt = ? WHERE sessionKey = ?`,
+  ).run(...sqlParams(isPinned ? 1 : 0, label ?? null, ts, sessionKey));
+}
+
+/** Soft-delete a session. */
+export function sessionIndexDelete(sessionKey: string): void {
+  const db = getDb();
+  const ts = now();
+  db.prepare(
+    "UPDATE session_index SET deletedAt = ?, updatedAt = ? WHERE sessionKey = ?",
+  ).run(...sqlParams(ts, ts, sessionKey));
+}
+
+/** Update model on a session. */
+export function sessionIndexSetModel(sessionKey: string, model: string): void {
+  const db = getDb();
+  db.prepare(
+    "UPDATE session_index SET model = ?, updatedAt = ? WHERE sessionKey = ?",
+  ).run(...sqlParams(model, now(), sessionKey));
+}
+
+/** Update title on a session (called when UI or auto-title sets a label). */
+export function sessionIndexSetTitle(sessionKey: string, title: string | null): void {
+  const db = getDb();
+  const ts = now();
+  // Ensure row exists
+  db.prepare(
+    `INSERT INTO session_index (sessionKey, createdAt, updatedAt)
+     VALUES (?, ?, ?)
+     ON CONFLICT(sessionKey) DO NOTHING`,
+  ).run(...sqlParams(sessionKey, ts, ts));
+
+  db.prepare(
+    "UPDATE session_index SET title = ?, updatedAt = ? WHERE sessionKey = ?",
+  ).run(...sqlParams(title, ts, sessionKey));
+}
+
+/** Update kind on a session. */
+export function sessionIndexSetKind(sessionKey: string, kind: string): void {
+  const db = getDb();
+  db.prepare(
+    "UPDATE session_index SET kind = ?, updatedAt = ? WHERE sessionKey = ?",
+  ).run(...sqlParams(kind, now(), sessionKey));
+}
+
+// ---------------------------------------------------------------------------
+// Reads
+// ---------------------------------------------------------------------------
+
+/** List sessions from the index with optional filtering. */
+export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRow[] {
+  const db = getDb();
+  const conditions: string[] = [];
+  const bindings: unknown[] = [];
+
+  if (!opts?.includeDeleted) {
+    conditions.push("deletedAt IS NULL");
+  }
+  if (opts?.agentId) {
+    conditions.push("agentId = ?");
+    bindings.push(opts.agentId);
+  }
+  if (opts?.isPinned !== undefined) {
+    conditions.push("isPinned = ?");
+    bindings.push(opts.isPinned ? 1 : 0);
+  }
+
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const orderCol = opts?.orderBy === "createdAt" ? "createdAt" : "updatedAt";
+  const orderDir = opts?.order === "asc" ? "ASC" : "DESC";
+  const limit = Math.min(Math.max(1, opts?.limit ?? 100), 500);
+  const offset = Math.max(0, opts?.offset ?? 0);
+
+  const rows = db.prepare(
+    `SELECT * FROM session_index ${where} ORDER BY ${orderCol} ${orderDir} LIMIT ? OFFSET ?`,
+  ).all(...sqlParams(...bindings, limit, offset)) as Record<string, unknown>[];
+
+  return rows.map(rowToSessionIndex);
+}
+
+/** Get a single session by key. */
+export function sessionIndexGet(sessionKey: string): SessionIndexRow | null {
+  const db = getDb();
+  const row = db.prepare(
+    "SELECT * FROM session_index WHERE sessionKey = ?",
+  ).get(...sqlParams(sessionKey)) as Record<string, unknown> | undefined;
+  return row ? rowToSessionIndex(row) : null;
+}
+
+/** Count sessions matching filter. */
+export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId" | "isPinned" | "includeDeleted">): number {
+  const db = getDb();
+  const conditions: string[] = [];
+  const bindings: unknown[] = [];
+
+  if (!opts?.includeDeleted) {
+    conditions.push("deletedAt IS NULL");
+  }
+  if (opts?.agentId) {
+    conditions.push("agentId = ?");
+    bindings.push(opts.agentId);
+  }
+  if (opts?.isPinned !== undefined) {
+    conditions.push("isPinned = ?");
+    bindings.push(opts.isPinned ? 1 : 0);
+  }
+
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const row = db.prepare(
+    `SELECT COUNT(*) as cnt FROM session_index ${where}`,
+  ).get(...sqlParams(...bindings)) as { cnt: number } | undefined;
+  return Number(row?.cnt ?? 0);
+}
+
+// ---------------------------------------------------------------------------
+// Stats
+// ---------------------------------------------------------------------------
+
+export type SessionIndexStats = {
+  total: number;
+  active: number;
+  deleted: number;
+  pinned: number;
+  byAgent: Record<string, number>;
+  oldestAt: string | null;
+  newestAt: string | null;
+};
+
+export function sessionIndexStats(): SessionIndexStats {
+  const db = getDb();
+  const total = Number(
+    (db.prepare("SELECT COUNT(*) as cnt FROM session_index").get() as any)?.cnt ?? 0,
+  );
+  const active = Number(
+    (db.prepare("SELECT COUNT(*) as cnt FROM session_index WHERE deletedAt IS NULL").get() as any)?.cnt ?? 0,
+  );
+  const deleted = total - active;
+  const pinned = Number(
+    (db.prepare("SELECT COUNT(*) as cnt FROM session_index WHERE isPinned = 1 AND deletedAt IS NULL").get() as any)?.cnt ?? 0,
+  );
+  const oldest = db.prepare(
+    "SELECT MIN(createdAt) as v FROM session_index WHERE deletedAt IS NULL",
+  ).get() as { v: string | null } | undefined;
+  const newest = db.prepare(
+    "SELECT MAX(updatedAt) as v FROM session_index WHERE deletedAt IS NULL",
+  ).get() as { v: string | null } | undefined;
+
+  const agentRows = db.prepare(
+    "SELECT agentId, COUNT(*) as cnt FROM session_index WHERE deletedAt IS NULL AND agentId IS NOT NULL GROUP BY agentId ORDER BY cnt DESC",
+  ).all() as Array<{ agentId: string; cnt: number }>;
+  const byAgent: Record<string, number> = {};
+  for (const row of agentRows) {
+    byAgent[row.agentId] = Number(row.cnt);
+  }
+
+  return { total, active, deleted, pinned, byAgent, oldestAt: oldest?.v ?? null, newestAt: newest?.v ?? null };
+}
+
+// ---------------------------------------------------------------------------
+// Bulk import (for re-index from sessions.list)
+// ---------------------------------------------------------------------------
+
+export type SessionIndexBulkEntry = {
+  sessionKey: string;
+  sessionId?: string;
+  agentId?: string;
+  kind?: string;
+  model?: string;
+  updatedAt?: string;
+};
+
+/** Upsert sessions from a bulk import (e.g. from sessions.list). Only inserts missing rows or updates metadata on existing ones. */
+export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): number {
+  const db = getDb();
+  const ts = now();
+  let imported = 0;
+
+  const stmt = db.prepare(
+    `INSERT INTO session_index (sessionKey, sessionId, agentId, kind, model, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(sessionKey) DO UPDATE SET
+       sessionId = COALESCE(excluded.sessionId, session_index.sessionId),
+       agentId   = COALESCE(excluded.agentId, session_index.agentId),
+       kind      = COALESCE(excluded.kind, session_index.kind),
+       model     = COALESCE(excluded.model, session_index.model),
+       updatedAt = CASE WHEN excluded.updatedAt > session_index.updatedAt THEN excluded.updatedAt ELSE session_index.updatedAt END`,
+  );
+
+  for (const entry of entries) {
+    const createdAt = entry.updatedAt ?? ts;
+    stmt.run(...sqlParams(
+      entry.sessionKey,
+      entry.sessionId ?? null,
+      entry.agentId ?? null,
+      entry.kind ?? null,
+      entry.model ?? null,
+      createdAt,
+      entry.updatedAt ?? ts,
+    ));
+    imported++;
+  }
+
+  return imported;
+}
+
+/** Simple text search across title, firstText, lastText. */
+export function sessionIndexSearch(query: string, opts?: SessionIndexListOptions): SessionIndexRow[] {
+  const db = getDb();
+  const conditions: string[] = [];
+  const bindings: unknown[] = [];
+
+  const pattern = `%${query.replace(/%/g, "\\%").replace(/_/g, "\\_")}%`;
+  conditions.push("(title LIKE ? ESCAPE '\\' OR firstText LIKE ? ESCAPE '\\' OR lastText LIKE ? ESCAPE '\\')");
+  bindings.push(pattern, pattern, pattern);
+
+  if (!opts?.includeDeleted) {
+    conditions.push("deletedAt IS NULL");
+  }
+  if (opts?.agentId) {
+    conditions.push("agentId = ?");
+    bindings.push(opts.agentId);
+  }
+
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const orderCol = opts?.orderBy === "createdAt" ? "createdAt" : "updatedAt";
+  const orderDir = opts?.order === "asc" ? "ASC" : "DESC";
+  const limit = Math.min(Math.max(1, opts?.limit ?? 50), 200);
+  const offset = Math.max(0, opts?.offset ?? 0);
+
+  const rows = db.prepare(
+    `SELECT * FROM session_index ${where} ORDER BY ${orderCol} ${orderDir} LIMIT ? OFFSET ?`,
+  ).all(...sqlParams(...bindings, limit, offset)) as Record<string, unknown>[];
+
+  return rows.map(rowToSessionIndex);
+}

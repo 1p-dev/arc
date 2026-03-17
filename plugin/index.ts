@@ -35,6 +35,21 @@ import { isCoordinatorAgent, isOrchestrationAgent } from "./src/tool-schemas.js"
 import { getPreloadSkills, loadPreloadSkillsFromConfig, setPreloadSkills, registerAgent } from "./src/agent-registry.js";
 import { getDb, sqlParams } from "./src/db.js";
 import {
+  sessionIndexOnStart,
+  sessionIndexOnMessage,
+  sessionIndexOnEnd,
+  sessionIndexSetPinned,
+  sessionIndexSetTitle,
+  sessionIndexDelete,
+  sessionIndexList,
+  sessionIndexGet,
+  sessionIndexCount,
+  sessionIndexSearch,
+  sessionIndexStats,
+  sessionIndexBulkUpsert,
+  type SessionIndexBulkEntry,
+} from "./src/session-index.js";
+import {
   type PromptConfig,
   type AgentRoleHint,
   STANDARD_BOOTSTRAP_FILES,
@@ -1130,6 +1145,59 @@ const teamOrchestration = {
         });
       } catch (err) {
         api.logger.warn(`passthrough: failed to delete session ${sessionKey}: ${err}`);
+      }
+    });
+
+    // -----------------------------------------------------------------------
+    // Session index hooks
+    // -----------------------------------------------------------------------
+
+    api.on("session_start", (_event: any, ctx: any) => {
+      const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
+      const sessionId = typeof _event.sessionId === "string" ? _event.sessionId : "";
+      if (!sessionKey) return;
+      try {
+        sessionIndexOnStart({ sessionKey, sessionId, agentId: ctx.agentId });
+      } catch (err) {
+        api.logger.warn(`session-index: session_start failed: ${err}`);
+      }
+    });
+
+    api.on("session_end", (_event: any, ctx: any) => {
+      const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
+      if (!sessionKey) return;
+      try {
+        sessionIndexOnEnd({
+          sessionKey,
+          messageCount: typeof _event.messageCount === "number" ? _event.messageCount : undefined,
+          durationMs: typeof _event.durationMs === "number" ? _event.durationMs : undefined,
+        });
+      } catch (err) {
+        api.logger.warn(`session-index: session_end failed: ${err}`);
+      }
+    });
+
+    api.on("before_message_write", (_event: any, ctx: any) => {
+      const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
+      if (!sessionKey) return;
+      const msg = _event.message;
+      if (!msg) return;
+      // Extract text content from the message
+      const role = typeof msg.role === "string" ? msg.role : undefined;
+      let text = "";
+      if (typeof msg.content === "string") {
+        text = msg.content;
+      } else if (Array.isArray(msg.content)) {
+        text = msg.content
+          .filter((p: any) => p.type === "text" && typeof p.text === "string")
+          .map((p: any) => p.text)
+          .join("\n");
+      }
+      if (!text.trim()) return;
+      try {
+        sessionIndexOnMessage({ sessionKey, text, role, agentId: ctx.agentId });
+      } catch (err) {
+        api.logger.warn(`session-index: before_message_write failed: ${err}`);
       }
     });
 
@@ -4145,6 +4213,7 @@ const teamOrchestration = {
       if (!sessionKey) { respond(false, { error: "missing sessionKey" }); return; }
       try {
         const pin = pinSession(sessionKey, label);
+        sessionIndexSetPinned(sessionKey, true, label);
         respond(true, pin);
       } catch (err: any) {
         respond(false, { message: err?.message ?? "Failed to pin session" });
@@ -4156,6 +4225,7 @@ const teamOrchestration = {
       if (!sessionKey) { respond(false, { error: "missing sessionKey" }); return; }
       try {
         const deleted = unpinSession(sessionKey);
+        sessionIndexSetPinned(sessionKey, false);
         respond(true, { ok: deleted });
       } catch (err: any) {
         respond(false, { message: err?.message ?? "Failed to unpin session" });
@@ -4167,9 +4237,131 @@ const teamOrchestration = {
       if (!sessionKey || !label) { respond(false, { error: "missing sessionKey or label" }); return; }
       try {
         const updated = updatePinnedSessionLabel(sessionKey, label);
+        sessionIndexSetPinned(sessionKey, true, label);
         respond(true, { ok: updated });
       } catch (err: any) {
         respond(false, { message: err?.message ?? "Failed to update pinned session label" });
+      }
+    });
+
+    // --- Session index: delete (soft-delete) ---
+
+    api.registerGatewayMethod("session_index.delete", async ({ params, respond }: any) => {
+      const { sessionKey } = (params ?? {}) as { sessionKey?: string };
+      if (!sessionKey) { respond(false, { error: "missing sessionKey" }); return; }
+      try {
+        sessionIndexDelete(sessionKey);
+        respond(true, { ok: true });
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to delete session from index" });
+      }
+    });
+
+    // --- Session index: set title ---
+
+    api.registerGatewayMethod("session_index.setTitle", async ({ params, respond }: any) => {
+      const { sessionKey, title } = (params ?? {}) as { sessionKey?: string; title?: string | null };
+      if (!sessionKey) { respond(false, { error: "missing sessionKey" }); return; }
+      try {
+        sessionIndexSetTitle(sessionKey, title ?? null);
+        respond(true, { ok: true });
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to set session title" });
+      }
+    });
+
+    // --- Session index: query methods ---
+
+    api.registerGatewayMethod("session_index.list", async ({ params, respond }: any) => {
+      const p = (params ?? {}) as Record<string, unknown>;
+      try {
+        const rows = sessionIndexList({
+          agentId: typeof p.agentId === "string" ? p.agentId : undefined,
+          isPinned: typeof p.isPinned === "boolean" ? p.isPinned : undefined,
+          includeDeleted: p.includeDeleted === true,
+          limit: typeof p.limit === "number" ? p.limit : undefined,
+          offset: typeof p.offset === "number" ? p.offset : undefined,
+          orderBy: p.orderBy === "createdAt" ? "createdAt" : "updatedAt",
+          order: p.order === "asc" ? "asc" : "desc",
+        });
+        const total = sessionIndexCount({
+          agentId: typeof p.agentId === "string" ? p.agentId : undefined,
+          isPinned: typeof p.isPinned === "boolean" ? p.isPinned : undefined,
+          includeDeleted: p.includeDeleted === true,
+        });
+        respond(true, { sessions: rows, total });
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to list session index" });
+      }
+    });
+
+    api.registerGatewayMethod("session_index.get", async ({ params, respond }: any) => {
+      const { sessionKey } = (params ?? {}) as { sessionKey?: string };
+      if (!sessionKey) { respond(false, { error: "missing sessionKey" }); return; }
+      try {
+        const row = sessionIndexGet(sessionKey);
+        respond(true, { session: row });
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to get session from index" });
+      }
+    });
+
+    api.registerGatewayMethod("session_index.search", async ({ params, respond }: any) => {
+      const p = (params ?? {}) as Record<string, unknown>;
+      const query = typeof p.query === "string" ? p.query.trim() : "";
+      if (!query) { respond(false, { error: "missing query" }); return; }
+      try {
+        const rows = sessionIndexSearch(query, {
+          agentId: typeof p.agentId === "string" ? p.agentId : undefined,
+          includeDeleted: p.includeDeleted === true,
+          limit: typeof p.limit === "number" ? p.limit : undefined,
+          offset: typeof p.offset === "number" ? p.offset : undefined,
+          orderBy: p.orderBy === "createdAt" ? "createdAt" : "updatedAt",
+          order: p.order === "asc" ? "asc" : "desc",
+        });
+        respond(true, { sessions: rows });
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to search session index" });
+      }
+    });
+
+    api.registerGatewayMethod("session_index.stats", async ({ respond }: any) => {
+      try {
+        const stats = sessionIndexStats();
+        respond(true, stats);
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to get session index stats" });
+      }
+    });
+
+    api.registerGatewayMethod("session_index.reindex", async ({ params, respond }: any) => {
+      try {
+        const sessions: any[] = Array.isArray((params as any)?.sessions) ? (params as any).sessions : [];
+        if (sessions.length === 0) {
+          respond(false, { error: "No sessions provided. The UI should pass sessions from sessions.list." });
+          return;
+        }
+
+        const entries: SessionIndexBulkEntry[] = sessions.map((s: any) => {
+          const key = String(s.key ?? "");
+          // Extract agentId from session key format "agent:<agentId>:<name>"
+          const parts = key.split(":");
+          const agentId = parts.length >= 2 && parts[0] === "agent" ? parts[1] : undefined;
+          return {
+            sessionKey: key,
+            sessionId: s.sessionId ? String(s.sessionId) : undefined,
+            agentId,
+            kind: s.kind ? String(s.kind) : undefined,
+            model: s.model ? String(s.model) : undefined,
+            updatedAt: s.updatedAt ? new Date(typeof s.updatedAt === "number" ? s.updatedAt : s.updatedAt).toISOString() : undefined,
+          };
+        }).filter((e: SessionIndexBulkEntry) => e.sessionKey);
+
+        const imported = sessionIndexBulkUpsert(entries);
+        const stats = sessionIndexStats();
+        respond(true, { ok: true, imported, stats });
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to reindex sessions" });
       }
     });
   },

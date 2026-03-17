@@ -508,6 +508,10 @@ export async function renameSession(
   label: string,
 ): Promise<boolean> {
   const res = await gw.request("sessions.patch", { key: sessionKey, label: label || null });
+  if (res.ok) {
+    // Sync title to session index (fire-and-forget)
+    gw.request("session_index.setTitle", { sessionKey, title: label || null }).catch(() => {});
+  }
   return !!res.ok;
 }
 

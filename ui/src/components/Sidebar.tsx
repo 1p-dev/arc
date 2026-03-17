@@ -1,10 +1,10 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, BarChart3, Bot, Bug, CheckSquare, ChevronLeft, HardDrive, LogOut, Menu, MessageSquare, Search, Settings, Sparkles, X, Phone } from "lucide-react";
+import { Activity, BarChart3, Bot, Bug, CheckSquare, ChevronLeft, ChevronRight, HardDrive, List, Loader2, LogOut, Menu, MessageSquare, Pin, Settings, Sparkles, Trash2, X, Phone } from "lucide-react";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
-import { useAgentList } from "@/monitors/hooks";
+import { useAgentList, usePinnedSessions } from "@/monitors/hooks";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import { GatewayContext } from "@/gateway/store";
 import { sessionTitle } from "@/components/SessionRow";
@@ -48,6 +48,8 @@ function groupByDay(sessions: TaggedSessionRow[]): DayGroup[] {
 
 const SIDEBAR_SESSIONS_LIMIT = 15;
 
+const SIDEBAR_POLL_INTERVAL = 120_000; // refresh every 2 mins
+
 function useSidebarSessions(agents: { id: string }[]) {
   const gw = useContext(GatewayContext);
   const [sessions, setSessions] = useState<TaggedSessionRow[]>([]);
@@ -79,69 +81,215 @@ function useSidebarSessions(agents: { id: string }[]) {
     });
   }, [gw, agentIds]);
 
-  useEffect(() => { doFetch(); }, [doFetch]);
+  // Initial fetch + refetch on gateway reconnect
+  useEffect(() => {
+    doFetch();
+    const unsub = gw.onStatus((status) => {
+      if (status === "connected") doFetch();
+    });
+    return unsub;
+  }, [gw, doFetch]);
 
-  return { sessions, loading };
+  // Light polling so new chats appear without manual refresh
+  useEffect(() => {
+    const timer = setInterval(doFetch, SIDEBAR_POLL_INTERVAL);
+    return () => clearInterval(timer);
+  }, [doFetch]);
+
+  return { sessions, loading, refetch: doFetch };
 }
 
 // ---------------------------------------------------------------------------
-// Sidebar recent chats -- native scroll with sticky day headers
+// Sidebar recent chats -- native scroll with sticky day headers + pin toggle
 // ---------------------------------------------------------------------------
+
+const SIDEBAR_PINNED_KEY = "aa:sidebarPinned";
+
+function displayTitle(raw: string): string {
+  return raw === "..." || raw === "\u2026" ? "Unknown chat" : raw;
+}
 
 function SidebarRecentChats() {
   const agents = useAgentList();
   const navigate = useNavigate();
   const { continueSession } = useSession();
 
-  const { sessions, loading } = useSidebarSessions(agents);
+  const [showPinned, setShowPinned] = useState(() => localStorage.getItem(SIDEBAR_PINNED_KEY) === "1");
+  const { sessions, loading: recentsLoading, refetch: refetchSessions } = useSidebarSessions(agents);
+  const { pins, loading: pinsLoading, pin, unpin } = usePinnedSessions();
+
+  // Track in-flight pin/unpin for spinner feedback
+  const [busyKeys, setBusyKeys] = useState<Set<string>>(new Set());
+
+  // Optimistic pin state so the UI updates instantly
+  const [optimisticPins, setOptimisticPins] = useState<Set<string>>(new Set());
+  const serverPinnedKeys = useMemo(() => new Set(pins.map((p) => p.sessionKey)), [pins]);
+  const pinnedKeys = useMemo(() => {
+    const merged = new Set(serverPinnedKeys);
+    optimisticPins.forEach((k) => merged.add(k));
+    return merged;
+  }, [serverPinnedKeys, optimisticPins]);
+
+  // Clear optimistic state once server catches up
+  useEffect(() => {
+    if (optimisticPins.size === 0) return;
+    setOptimisticPins((prev) => {
+      const next = new Set<string>();
+      prev.forEach((k) => { if (!serverPinnedKeys.has(k)) next.add(k); });
+      return next.size === prev.size ? prev : next;
+    });
+  }, [serverPinnedKeys, optimisticPins]);
+
   const groups = useMemo(() => groupByDay(sessions), [sessions]);
+
+  const togglePinned = () => {
+    const next = !showPinned;
+    setShowPinned(next);
+    localStorage.setItem(SIDEBAR_PINNED_KEY, next ? "1" : "0");
+  };
 
   const openSession = (key: string) => {
     void continueSession(key);
     navigate(`/chat/${key.split(":").join("/")}`, { replace: true });
   };
 
-  if (loading && sessions.length === 0) {
+  const handlePin = (key: string, title: string) => {
+    setBusyKeys((prev) => new Set(prev).add(key));
+    setOptimisticPins((prev) => new Set(prev).add(key));
+    void pin(key, title).then(refetchSessions).finally(() => {
+      setBusyKeys((prev) => { const next = new Set(prev); next.delete(key); return next; });
+    });
+  };
+
+  const handleUnpin = (key: string) => {
+    setBusyKeys((prev) => new Set(prev).add(key));
+    void unpin(key).then(refetchSessions).finally(() => {
+      setBusyKeys((prev) => { const next = new Set(prev); next.delete(key); return next; });
+    });
+  };
+
+  const loading = showPinned ? pinsLoading : recentsLoading;
+  if (loading && (showPinned ? pins.length === 0 : sessions.length === 0)) {
     return <div className="flex-1 min-h-0" />;
   }
 
-  if (groups.length === 0) return <div className="flex-1 min-h-0" />;
-
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto">
-      {groups.map((group) => (
-        <div key={group.label}>
-          {/* Sticky day header */}
+    <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin">
+      {showPinned ? (
+        <>
+          {/* Pinned header */}
           <div className="sticky top-0 z-10 flex items-center gap-2 px-4 pt-3 pb-1 bg-sidebar">
-            <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap">
-              {group.label}
-            </span>
-            <div className="h-px flex-1 bg-sidebar-border" />
             <button
               onClick={() => navigate("/search?scope=sessions")}
-              className="text-muted-foreground hover:text-foreground transition-colors shrink-0"
-              title="Search chats"
+              className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap hover:text-foreground transition-colors"
             >
-              <Search className="w-3 h-3" />
+              Pinned
+            </button>
+            <div className="h-px flex-1 bg-sidebar-border" />
+            <button
+              onClick={togglePinned}
+              className="text-muted-foreground hover:text-foreground transition-colors shrink-0"
+              title="Show recent chats"
+            >
+              <List className="w-3 h-3" />
             </button>
           </div>
-          {/* Session items */}
-          {group.sessions.map((s) => {
-            const raw = sessionTitle(s);
-            const title = raw === "..." || raw === "\u2026" ? "Unknown chat" : raw;
-            return (
-              <button
-                key={s.key}
-                onClick={() => openSession(s.key)}
-                className="w-full text-left px-5 py-1.5 text-[13px] text-sidebar-foreground truncate hover:bg-sidebar-accent transition-colors"
-                title={title}
-              >
-                {title}
-              </button>
-            );
-          })}
-        </div>
-      ))}
+          {pins.length === 0 ? (
+            <div className="px-5 py-4 text-[13px] text-muted-foreground">No pinned chats</div>
+          ) : (
+            pins.map((p) => {
+              const title = displayTitle(p.label || p.sessionKey);
+              return (
+                <div key={p.sessionKey} className="group relative">
+                  <button
+                    onClick={() => openSession(p.sessionKey)}
+                    className="w-full text-left pl-5 pr-2 py-1.5 text-[13px] text-sidebar-foreground truncate hover:bg-sidebar-accent transition-colors"
+                    title={title}
+                  >
+                    {title}
+                  </button>
+                  {busyKeys.has(p.sessionKey) ? (
+                    <span className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    </span>
+                  ) : (
+                  <button
+                    onClick={() => handleUnpin(p.sessionKey)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-destructive hover:bg-sidebar-accent transition-opacity"
+                    title="Remove"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </>
+      ) : (
+        <>
+          {groups.length === 0 ? (
+            <div className="px-5 py-4 text-[13px] text-muted-foreground">No chats yet</div>
+          ) : (
+            groups.map((group, gi) => (
+              <div key={group.label}>
+                {/* Sticky day header */}
+                <div className="sticky top-0 z-10 flex items-center gap-2 px-4 pt-3 pb-1 bg-sidebar">
+                  <button
+                    onClick={() => navigate("/search?scope=sessions")}
+                    className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap hover:text-foreground transition-colors"
+                  >
+                    {group.label}
+                  </button>
+                  <div className="h-px flex-1 bg-sidebar-border" />
+                  {gi === 0 && (
+                    <button
+                      onClick={togglePinned}
+                      className={`transition-colors shrink-0 ${pinnedKeys.size > 0 ? "text-muted-foreground hover:text-foreground" : "text-muted-foreground/40"}`}
+                      title={pinnedKeys.size > 0 ? "Show pinned chats" : "No pinned chats"}
+                    >
+                      <Pin className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+                {/* Session items */}
+                {group.sessions.map((s) => {
+                  const raw = sessionTitle(s);
+                  const title = displayTitle(raw);
+                  const isPinned = pinnedKeys.has(s.key);
+                  return (
+                    <div key={s.key} className="group relative">
+                      <button
+                        onClick={() => openSession(s.key)}
+                        className="w-full text-left pl-5 pr-2 py-1.5 text-[13px] text-sidebar-foreground truncate hover:bg-sidebar-accent transition-colors flex items-center gap-1.5"
+                        title={title}
+                      >
+                        {isPinned && <ChevronRight className="w-3 h-3 text-muted-foreground shrink-0" />}
+                        <span className="truncate">{title}</span>
+                      </button>
+                      {!isPinned && (
+                        busyKeys.has(s.key) ? (
+                          <span className="absolute right-1 top-1/2 -translate-y-1/2 p-1 text-muted-foreground">
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          </span>
+                        ) : (
+                          <button
+                            onClick={() => handlePin(s.key, title)}
+                            className="absolute right-1 top-1/2 -translate-y-1/2 p-1 pl-3 rounded-sm opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-foreground bg-gradient-to-l from-sidebar from-60% to-transparent"
+                            title="Pin"
+                          >
+                            <Pin className="w-3 h-3" />
+                          </button>
+                        )
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ))
+          )}
+        </>
+      )}
     </div>
   );
 }

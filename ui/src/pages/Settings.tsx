@@ -6,7 +6,7 @@ import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import PageShell from "@/components/PageShell";
 import { loadConfig, saveConfig, defaultConfig } from "@/gateway/settings";
 import { useGateway, useGatewayStatus, useServerInfo } from "@/gateway/hooks";
-import { useJobsApi, type SearchIndexerStatus, type SearchIndexerReindexResult, type FoldStatus, type FoldProject, type FoldProjectStats, type NamedWorkspace } from "@/gateway/jobsApi";
+import { useJobsApi, type SearchIndexerStatus, type SearchIndexerReindexResult, type FoldStatus, type FoldProject, type FoldProjectStats, type NamedWorkspace, type SessionIndexStats, type SessionIndexReindexResult } from "@/gateway/jobsApi";
 import { useAgentList } from "@/monitors/hooks";
 import { ConnectionStatus } from "@/components/setup/ConnectionStatus";
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
@@ -36,6 +36,10 @@ export default function Settings() {
   const [foldLoading, setFoldLoading] = useState(false);
   const [foldStats, setFoldStats] = useState<Record<string, FoldProjectStats>>({});
   const [pluginBuild, setPluginBuild] = useState<{ commit: string; builtAt: string } | null>(null);
+  const [sessionIndexStats, setSessionIndexStats] = useState<SessionIndexStats | null>(null);
+  const [sessionIndexLoading, setSessionIndexLoading] = useState(false);
+  const [sessionReindexing, setSessionReindexing] = useState(false);
+  const [sessionReindexResult, setSessionReindexResult] = useState<SessionIndexReindexResult | null>(null);
 
   // Persist on every change
   useEffect(() => {
@@ -82,6 +86,29 @@ export default function Settings() {
   const isConnecting =
     status === "connecting" || status === "challenge" || status === "authenticating";
 
+  const loadSessionIndexStats = useCallback(async () => {
+    setSessionIndexLoading(true);
+    try {
+      const stats = await jobsApi.getSessionIndexStats();
+      setSessionIndexStats(stats);
+    } finally {
+      setSessionIndexLoading(false);
+    }
+  }, [jobsApi]);
+
+  async function handleSessionReindex() {
+    setSessionReindexing(true);
+    setSessionReindexResult(null);
+    try {
+      const result = await jobsApi.reindexSessions();
+      setSessionReindexResult(result);
+      if (result.stats) setSessionIndexStats(result.stats);
+      else await loadSessionIndexStats();
+    } finally {
+      setSessionReindexing(false);
+    }
+  }
+
   const loadFoldStatus = useCallback(async () => {
     setFoldLoading(true);
     try {
@@ -115,8 +142,9 @@ export default function Settings() {
   useEffect(() => {
     void loadSearchStatus();
     void loadFoldStatus();
+    void loadSessionIndexStats();
     void jobsApi.ping().then((r) => setPluginBuild(r?.build ?? null));
-  }, [loadSearchStatus, loadFoldStatus, jobsApi]);
+  }, [loadSearchStatus, loadFoldStatus, loadSessionIndexStats, jobsApi]);
 
   const inputCls = "w-full bg-input border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring";
   const latestRun = searchStatus?.runs?.latest;
@@ -295,6 +323,77 @@ export default function Settings() {
         ) : null}
 
         {activeTab === "Search" ? (
+          <div className="space-y-6">
+
+            {/* Session Index */}
+            <div className="bg-card border border-border rounded-xl p-6 space-y-5">
+              <div>
+                <h2 className="text-base font-semibold text-foreground mb-0.5">Session Index</h2>
+                <p className="text-xs text-muted-foreground">
+                  Local index of all chat sessions. Populated automatically via hooks; use re-index to backfill existing sessions.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <RunMetric label="Total" value={sessionIndexStats?.total ?? 0} />
+                <RunMetric label="Active" value={sessionIndexStats?.active ?? 0} />
+                <RunMetric label="Pinned" value={sessionIndexStats?.pinned ?? 0} />
+                <RunMetric label="Deleted" value={sessionIndexStats?.deleted ?? 0} />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                <div className="space-y-1">
+                  <div className="text-xs font-medium text-muted-foreground">Oldest Session</div>
+                  <div className="text-foreground">{formatDateTime(sessionIndexStats?.oldestAt ?? undefined)}</div>
+                </div>
+                <div className="space-y-1">
+                  <div className="text-xs font-medium text-muted-foreground">Latest Activity</div>
+                  <div className="text-foreground">{formatDateTime(sessionIndexStats?.newestAt ?? undefined)}</div>
+                </div>
+              </div>
+
+              {sessionIndexStats && Object.keys(sessionIndexStats.byAgent).length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-xs font-medium text-muted-foreground">Sessions By Agent</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {Object.entries(sessionIndexStats.byAgent).map(([agent, count]) => (
+                      <span key={agent} className="rounded-full border border-border px-2 py-0.5 text-xs text-foreground">
+                        {agent}: {count}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center gap-3 pt-1">
+                <button
+                  onClick={() => void loadSessionIndexStats()}
+                  disabled={sessionIndexLoading}
+                  className="px-4 py-2 rounded-lg border border-border text-sm font-medium hover:bg-accent transition-colors disabled:opacity-50 flex items-center gap-2"
+                >
+                  {sessionIndexLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  Refresh
+                </button>
+                <button
+                  onClick={() => void handleSessionReindex()}
+                  disabled={sessionReindexing}
+                  className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center gap-2"
+                >
+                  {sessionReindexing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  Re-index All Sessions
+                </button>
+              </div>
+
+              {sessionReindexResult && (
+                <div className={`rounded-lg border px-3 py-2 text-sm ${sessionReindexResult.ok ? "border-border text-foreground" : "border-destructive/40 text-destructive"}`}>
+                  {sessionReindexResult.ok
+                    ? `Imported ${sessionReindexResult.imported ?? 0} sessions into the index.`
+                    : `Re-index failed: ${sessionReindexResult.error ?? "unknown error"}`}
+                </div>
+              )}
+            </div>
+
+            {/* Search Indexer */}
             <div className="bg-card border border-border rounded-xl p-6 space-y-5">
               <div>
                 <h2 className="text-base font-semibold text-foreground mb-0.5">Search Index</h2>
@@ -465,6 +564,7 @@ export default function Settings() {
                 </div>
               ) : null}
             </div>
+          </div>
         ) : null}
 
         {activeTab === "Fold" ? (
