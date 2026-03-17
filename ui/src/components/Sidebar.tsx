@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, BarChart3, Bot, Bug, CheckSquare, ChevronLeft, ChevronRight, HardDrive, List, Loader2, LogOut, Menu, MessageSquare, Pin, Search, Settings, Sparkles, Trash2, X, Phone } from "lucide-react";
+import { Activity, BarChart3, Bot, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, HardDrive, List, Loader2, LogOut, Menu, MessageSquare, Pin, Search, Settings, Sparkles, Trash2, Wrench, X, Phone } from "lucide-react";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
@@ -9,7 +9,7 @@ import type { TaggedSessionRow } from "@/monitors/hooks";
 import { GatewayContext } from "@/gateway/store";
 import { sessionTitle } from "@/components/SessionRow";
 
-type NavItem = { to: string; label: string; icon: typeof MessageSquare; devOnly?: boolean };
+type NavItem = { to: string; label: string; icon: typeof MessageSquare };
 
 // ---------------------------------------------------------------------------
 // Day label -- same logic as Activity page
@@ -136,10 +136,12 @@ function SidebarRecentChats() {
 
   const [showPinned, setShowPinned] = useState(() => localStorage.getItem(SIDEBAR_PINNED_KEY) === "1");
   const { sessions, loading, refetch } = useSidebarSessions(agents);
+  const mainAgent = useMemo(() => agents.find((a) => a.id === "main"), [agents]);
+  const agentName = mainAgent?.name || mainAgent?.identity?.name || "Main";
 
   // Derive pinned items from the same index data
-  const pinnedSessions = useMemo(() => sessions.filter((s) => s.isPinned), [sessions]);
-  const pinnedKeys = useMemo(() => new Set(pinnedSessions.map((s) => s.key)), [pinnedSessions]);
+  const serverPinnedSessions = useMemo(() => sessions.filter((s) => s.isPinned), [sessions]);
+  const pinnedKeys = useMemo(() => new Set(serverPinnedSessions.map((s) => s.key)), [serverPinnedSessions]);
 
   // Track in-flight pin/unpin for spinner feedback
   const [busyKeys, setBusyKeys] = useState<Set<string>>(new Set());
@@ -151,6 +153,14 @@ function SidebarRecentChats() {
     optimisticPins.forEach((k) => merged.add(k));
     return merged;
   }, [pinnedKeys, optimisticPins]);
+
+  // Pinned sessions for the pinned view (includes optimistic pins)
+  const pinnedSessions = useMemo(() => {
+    const fromServer = serverPinnedSessions;
+    // Add any optimistically pinned sessions not yet in server state
+    const extra = sessions.filter((s) => optimisticPins.has(s.key) && !pinnedKeys.has(s.key));
+    return [...fromServer, ...extra];
+  }, [serverPinnedSessions, sessions, optimisticPins, pinnedKeys]);
 
   // Clear optimistic state once server catches up
   useEffect(() => {
@@ -195,11 +205,11 @@ function SidebarRecentChats() {
   }
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin">
+    <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin pl-2 mt-4">
       {showPinned ? (
         <>
           {/* Pinned header */}
-          <div className="sticky top-0 z-10 flex items-center gap-2 px-4 pt-3 pb-1 bg-sidebar">
+          <div className="sticky top-0 z-10 flex items-center gap-2 px-2 pt-3 pb-1 bg-sidebar">
             <button
               onClick={() => navigate("/search?scope=sessions")}
               className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap hover:text-foreground transition-colors"
@@ -209,58 +219,60 @@ function SidebarRecentChats() {
             <div className="h-px flex-1 bg-sidebar-border" />
             <button
               onClick={togglePinned}
-              className="text-muted-foreground hover:text-foreground transition-colors shrink-0"
+              className="text-muted-foreground hover:text-foreground transition-colors shrink-0 mr-1"
               title="Show recent chats"
             >
               <List className="w-3 h-3" />
             </button>
           </div>
           {pinnedSessions.length === 0 ? (
-            <div className="px-5 py-4 text-[13px] text-muted-foreground">No pinned chats</div>
+            <div className="px-3 py-4 text-[13px] text-muted-foreground">No pinned chats</div>
           ) : (
-            pinnedSessions.map((s) => {
-              const title = displayTitle(s.pinLabel || s.label || s.key);
-              return (
-                <div key={s.key} className="group relative">
-                  <button
-                    onClick={() => openSession(s.key)}
-                    className="w-full text-left pl-5 pr-2 py-1.5 text-[13px] text-sidebar-foreground truncate hover:bg-sidebar-accent transition-colors"
-                    title={title}
-                  >
-                    {title}
-                  </button>
-                  {busyKeys.has(s.key) ? (
-                    <span className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground">
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    </span>
-                  ) : (
-                  <button
-                    onClick={() => handleUnpin(s.key)}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-destructive hover:bg-sidebar-accent transition-opacity"
-                    title="Remove"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
-                  )}
-                </div>
-              );
-            })
+            <div className="space-y-0.5">
+              {pinnedSessions.map((s) => {
+                const title = displayTitle(s.pinLabel || s.label || s.key);
+                return (
+                  <div key={s.key} className="group relative">
+                    <button
+                      onClick={() => openSession(s.key)}
+                      className="w-full text-left px-3 py-2 rounded-lg text-[13px] text-sidebar-foreground truncate hover:bg-sidebar-accent transition-colors"
+                      title={title}
+                    >
+                      {title}
+                    </button>
+                    {busyKeys.has(s.key) ? (
+                      <span className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground">
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      </span>
+                    ) : (
+                      <button
+                        onClick={(e) => { e.stopPropagation(); handleUnpin(s.key); }}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-destructive hover:bg-sidebar-accent transition-opacity"
+                        title="Remove"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           )}
         </>
       ) : (
         <>
           {groups.length === 0 ? (
-            <div className="px-5 py-4 text-[13px] text-muted-foreground">No chats yet</div>
+            <div className="px-3 py-4 text-[13px] text-muted-foreground">No chats yet</div>
           ) : (
             groups.map((group, gi) => (
               <div key={group.label}>
                 {/* Sticky day header */}
-                <div className="sticky top-0 z-10 flex items-center gap-2 px-4 pt-3 pb-1 bg-sidebar">
+                <div className="sticky top-0 z-10 flex items-center gap-2 px-2 pt-3 pb-1 bg-sidebar">
                   <button
                     onClick={() => navigate("/search?scope=sessions")}
                     className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap hover:text-foreground transition-colors"
                   >
-                    {group.label}
+                    {gi === 0 ? `${group.label} (${agentName})` : group.label}
                   </button>
                   <div className="h-px flex-1 bg-sidebar-border" />
                   {gi === 0 && (
@@ -274,38 +286,40 @@ function SidebarRecentChats() {
                   )}
                 </div>
                 {/* Session items */}
-                {group.sessions.map((s) => {
-                  const raw = sessionTitle(s);
-                  const title = displayTitle(raw);
-                  const isPinned = effectivePinnedKeys.has(s.key);
-                  return (
-                    <div key={s.key} className="group relative">
-                      <button
-                        onClick={() => openSession(s.key)}
-                        className="w-full text-left pl-5 pr-2 py-1.5 text-[13px] text-sidebar-foreground truncate hover:bg-sidebar-accent transition-colors flex items-center gap-1.5"
-                        title={title}
-                      >
-                        {isPinned && <ChevronRight className="w-3 h-3 text-muted-foreground shrink-0" />}
-                        <span className="truncate">{title}</span>
-                      </button>
-                      {!isPinned && (
-                        busyKeys.has(s.key) ? (
-                          <span className="absolute right-1 top-1/2 -translate-y-1/2 p-1 text-muted-foreground">
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                          </span>
-                        ) : (
-                          <button
-                            onClick={() => handlePin(s.key, title)}
-                            className="absolute right-1 top-1/2 -translate-y-1/2 p-1 pl-3 rounded-sm opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-foreground bg-gradient-to-l from-sidebar from-60% to-transparent"
-                            title="Pin"
-                          >
-                            <Pin className="w-3 h-3" />
-                          </button>
-                        )
-                      )}
-                    </div>
-                  );
-                })}
+                <div className="space-y-0.5">
+                  {group.sessions.map((s) => {
+                    const raw = sessionTitle(s);
+                    const title = displayTitle(raw);
+                    const isPinned = effectivePinnedKeys.has(s.key);
+                    return (
+                      <div key={s.key} className="group relative">
+                        <button
+                          onClick={() => openSession(s.key)}
+                          className="w-full text-left px-3 py-2 rounded-lg text-[13px] text-sidebar-foreground truncate hover:bg-sidebar-accent transition-colors flex items-center gap-1.5"
+                          title={title}
+                        >
+                          {isPinned && <ChevronRight className="w-3 h-3 text-muted-foreground shrink-0" />}
+                          <span className="truncate">{title}</span>
+                        </button>
+                        {!isPinned && (
+                          busyKeys.has(s.key) ? (
+                            <span className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground">
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            </span>
+                          ) : (
+                            <button
+                              onClick={() => handlePin(s.key, title)}
+                              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 pl-3 rounded-sm opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-foreground bg-gradient-to-l from-sidebar from-60% to-transparent"
+                              title="Pin"
+                            >
+                              <Pin className="w-3 h-3" />
+                            </button>
+                          )
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             ))
           )}
@@ -314,39 +328,82 @@ function SidebarRecentChats() {
       {/* Search all chats link */}
       <button
         onClick={() => navigate("/search?scope=sessions")}
-        className="flex items-center gap-2 px-5 py-2.5 text-[12px] text-muted-foreground hover:text-foreground transition-colors w-full"
+        className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-[12px] text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-colors w-full"
       >
-        <Search className="w-3 h-3" />
+        <Search className="w-3.5 h-3.5 shrink-0" />
         <span>Search all chats</span>
       </button>
     </div>
   );
 }
 
-const navItems: NavItem[] = [
+type NavGroup = NavItem & { children?: NavItem[] };
+
+const navItems: NavGroup[] = [
   { to: "/", label: "Chat", icon: MessageSquare },
-  { to: "/jobs", label: "Jobs", icon: CheckSquare },
-  { to: "/workspaces", label: "Workspaces", icon: HardDrive },
-  { to: "/agents", label: "Agents", icon: Bot },
-  { to: "/activity", label: "Messages", icon: Activity },
-  { to: "/skills", label: "Skills", icon: Sparkles },
-  { to: "/usage", label: "Usage", icon: BarChart3 },
-  { to: "/voice", label: "Voice", icon: Phone, devOnly: true },
-  { to: "/debug/sessions", label: "Sessions", icon: Bug, devOnly: true },
+  { to: "/jobs", label: "Jobs", icon: CheckSquare, children: [
+    { to: "/activity", label: "Messages", icon: Activity },
+  ]},
+  { to: "/agents", label: "Agents", icon: Bot, children: [
+    { to: "/skills", label: "Skills", icon: Sparkles },
+  ]},
 ];
+
+const manageNavItems: NavItem[] = [
+  { to: "/workspaces", label: "Workspaces", icon: HardDrive },
+  { to: "/usage", label: "Usage", icon: BarChart3 },
+];
+
+const devNavItems: NavItem[] = [
+  { to: "/debug/sessions", label: "Sessions", icon: List },
+  { to: "/voice", label: "Voice", icon: Phone },
+];
+
+const NAV_GROUP_KEY = "aa:navGroupOpen";
+const MANAGE_MENU_KEY = "aa:manageMenuOpen";
+const DEV_MENU_KEY = "aa:devMenuOpen";
 
 export default function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [navGroupOpen, setNavGroupOpen] = useState<Record<string, boolean>>(() => {
+    try { return JSON.parse(localStorage.getItem(NAV_GROUP_KEY) || "{}"); } catch { return {}; }
+  });
+  const [manageMenuOpen, setManageMenuOpen] = useState(() => localStorage.getItem(MANAGE_MENU_KEY) !== "0");
+  const [devMenuOpen, setDevMenuOpen] = useState(() => localStorage.getItem(DEV_MENU_KEY) === "1");
   const location = useLocation();
   const navigate = useNavigate();
   const { devMode } = useDevMode();
   const { resetChat } = useSession();
   const { settings: siteSettings, initials } = useSiteSettings();
-  const visibleNavItems = useMemo(
-    () => navItems.filter((item) => !item.devOnly || devMode),
-    [devMode],
-  );
+  const visibleNavItems = navItems;
+
+  const toggleNavGroup = useCallback((key: string) => {
+    setNavGroupOpen((prev) => {
+      const next = { ...prev, [key]: !(prev[key] ?? true) };
+      localStorage.setItem(NAV_GROUP_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const toggleManageMenu = useCallback(() => {
+    setManageMenuOpen((prev) => {
+      const next = !prev;
+      localStorage.setItem(MANAGE_MENU_KEY, next ? "1" : "0");
+      return next;
+    });
+  }, []);
+
+  const toggleDevMenu = useCallback(() => {
+    setDevMenuOpen((prev) => {
+      const next = !prev;
+      localStorage.setItem(DEV_MENU_KEY, next ? "1" : "0");
+      return next;
+    });
+  }, []);
+
+  const isManageItemActive = manageNavItems.some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
+  const isDevItemActive = devNavItems.some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
 
   useEffect(() => {
     setMobileOpen(false);
@@ -379,25 +436,120 @@ export default function Sidebar() {
             ? location.pathname === "/" || location.pathname.startsWith("/chat/")
             : location.pathname === item.to;
           return (
+            <div key={item.to}>
+              <div className="relative">
+                <NavLink
+                  to={item.to}
+                  onClick={(e) => {
+                    if (item.to === "/") {
+                      e.preventDefault();
+                      resetChat();
+                      navigate("/");
+                    }
+                  }}
+                  className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                    isActive ? "bg-sidebar-accent text-primary" : "text-sidebar-foreground hover:bg-sidebar-accent"
+                  }`}
+                >
+                  <item.icon className="w-[18px] h-[18px] shrink-0" />
+                  {(!collapsed || mobileOpen) && (
+                    <>
+                      <span className="flex-1">{item.label}</span>
+                      {item.children && (
+                        <ChevronDown
+                          className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${(navGroupOpen[item.to] ?? true) ? "" : "-rotate-90"}`}
+                        />
+                      )}
+                    </>
+                  )}
+                </NavLink>
+                {item.children && (!collapsed || mobileOpen) && (
+                  <span
+                    className="absolute right-0 top-0 w-[40%] h-full cursor-pointer"
+                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleNavGroup(item.to); }}
+                  />
+                )}
+              </div>
+              {item.children && (navGroupOpen[item.to] ?? true) && (!collapsed || mobileOpen) && item.children.map((child) => {
+                const childActive = location.pathname === child.to || location.pathname.startsWith(child.to + "/");
+                return (
+                  <NavLink
+                    key={child.to}
+                    to={child.to}
+                    className={`flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                      childActive ? "bg-sidebar-accent text-primary" : "text-sidebar-foreground hover:bg-sidebar-accent"
+                    }`}
+                  >
+                    <child.icon className="w-4 h-4 shrink-0" />
+                    <span>{child.label}</span>
+                  </NavLink>
+                );
+              })}
+            </div>
+          );
+        })}
+        <button
+          onClick={toggleManageMenu}
+          className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors w-full ${
+            isManageItemActive && !manageMenuOpen ? "bg-sidebar-accent text-primary" : "text-sidebar-foreground hover:bg-sidebar-accent"
+          }`}
+        >
+          <Wrench className="w-[18px] h-[18px] shrink-0" />
+          {(!collapsed || mobileOpen) && (
+            <>
+              <span className="flex-1 text-left">Manage</span>
+              <ChevronDown className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${manageMenuOpen ? "" : "-rotate-90"}`} />
+            </>
+          )}
+        </button>
+        {manageMenuOpen && (!collapsed || mobileOpen) && manageNavItems.map((item) => {
+          const isActive = location.pathname === item.to || location.pathname.startsWith(item.to + "/");
+          return (
             <NavLink
               key={item.to}
               to={item.to}
-              onClick={(e) => {
-                if (item.to === "/") {
-                  e.preventDefault();
-                  resetChat();
-                  navigate("/");
-                }
-              }}
-              className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+              className={`flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
                 isActive ? "bg-sidebar-accent text-primary" : "text-sidebar-foreground hover:bg-sidebar-accent"
               }`}
             >
-              <item.icon className="w-[18px] h-[18px] shrink-0" />
-              {(!collapsed || mobileOpen) && <span>{item.label}</span>}
+              <item.icon className="w-4 h-4 shrink-0" />
+              <span>{item.label}</span>
             </NavLink>
           );
         })}
+        {devMode && (
+          <>
+            <button
+              onClick={toggleDevMenu}
+              className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors w-full ${
+                isDevItemActive && !devMenuOpen ? "bg-sidebar-accent text-primary" : "text-sidebar-foreground hover:bg-sidebar-accent"
+              }`}
+            >
+              <Bug className="w-[18px] h-[18px] shrink-0" />
+              {(!collapsed || mobileOpen) && (
+                <>
+                  <span className="flex-1 text-left">Developers</span>
+                  <ChevronDown className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${devMenuOpen ? "" : "-rotate-90"}`} />
+                </>
+              )}
+            </button>
+            {devMenuOpen && (!collapsed || mobileOpen) && devNavItems.map((item) => {
+              const isActive = location.pathname === item.to || location.pathname.startsWith(item.to + "/");
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  className={`flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                    isActive ? "bg-sidebar-accent text-primary" : "text-sidebar-foreground hover:bg-sidebar-accent"
+                  }`}
+                >
+                  <item.icon className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
+                </NavLink>
+              );
+            })}
+          </>
+        )}
       </nav>
 
       {/* Recent chats -- virtual scrolled, fills remaining space */}
