@@ -59,16 +59,26 @@ const DropdownMenuContent = React.forwardRef<
   <DropdownMenuPrimitive.Portal>
     <DropdownMenuPrimitive.Content
       ref={ref}
-      sideOffset={arrow ? 8 : sideOffset}
+      sideOffset={arrow ? 0 : sideOffset}
+      arrowPadding={arrow ? 40 : undefined}
       className={cn(
-        "z-50 min-w-[8rem] overflow-visible rounded-md border bg-popover p-1 text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
+        arrow
+          ? "z-50 min-w-[8rem] overflow-visible rounded-md border bg-popover p-1 text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+          : "z-50 min-w-[8rem] overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
         className,
       )}
       {...props}
     >
       {children}
       {arrow && (
-        <DropdownMenuPrimitive.Arrow className="fill-popover [&>polygon]:stroke-border" width={10} height={5} />
+        <DropdownMenuPrimitive.Arrow asChild width={20} height={10}>
+          <svg viewBox="0 -2 20 12" className="relative z-10 block !-my-px">
+            {/* filled triangle — extends 2px past base to cover content border */}
+            <polygon points="0,-2 10,10 20,-2" fill="hsl(var(--popover))" />
+            {/* only the two angled sides get a border stroke */}
+            <polyline points="0,0 10,10 20,0" fill="none" stroke="hsl(var(--border))" strokeWidth="1" strokeLinejoin="round" />
+          </svg>
+        </DropdownMenuPrimitive.Arrow>
       )}
     </DropdownMenuPrimitive.Content>
   </DropdownMenuPrimitive.Portal>
@@ -84,7 +94,7 @@ const DropdownMenuItem = React.forwardRef<
   <DropdownMenuPrimitive.Item
     ref={ref}
     className={cn(
-      "relative flex cursor-default select-none items-center rounded-sm px-2 py-1.5 text-sm outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 focus:bg-accent focus:text-accent-foreground",
+      "relative flex cursor-pointer select-none items-center rounded-sm px-2 py-1.5 text-sm outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 focus:bg-accent focus:text-accent-foreground",
       inset && "pl-8",
       className,
     )}

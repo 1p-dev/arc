@@ -143,9 +143,9 @@ function displayTitle(raw: string): string {
 
 type SessionMenuAction = "pin" | "unpin" | "rename" | "delete";
 
-function SessionActions({ isPinned, onAction }: { isPinned: boolean; onAction: (a: SessionMenuAction) => void }) {
+function SessionActions({ isPinned, onAction, side = "right" }: { isPinned: boolean; onAction: (a: SessionMenuAction) => void; side?: "top" | "bottom" | "left" | "right" }) {
   return (
-    <DropdownMenuContent align="end" className="min-w-[140px]" arrow>
+    <DropdownMenuContent align="end" side={side} className="min-w-[140px]" arrow>
       <DropdownMenuItem onClick={() => onAction(isPinned ? "unpin" : "pin")}>
         <Pin className="w-3.5 h-3.5 mr-2" />
         {isPinned ? "Unpin" : "Pin"}
@@ -359,7 +359,7 @@ function SidebarRecentChats() {
                         <DropdownMenuTrigger asChild>
                           <button
                             onClick={(e) => e.stopPropagation()}
-                            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-muted-foreground opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 data-[state=open]:bg-sidebar-accent data-[state=open]:text-foreground hover:text-foreground hover:bg-sidebar-accent transition-opacity"
+                            className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 ml-2 rounded-full bg-sidebar opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 data-[state=open]:bg-sidebar-accent data-[state=open]:text-foreground text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-opacity"
                           >
                             <MoreHorizontal className="w-3.5 h-3.5" />
                           </button>
@@ -441,7 +441,7 @@ function SidebarRecentChats() {
                             <DropdownMenuTrigger asChild>
                               <button
                                 onClick={(e) => e.stopPropagation()}
-                                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-muted-foreground opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 data-[state=open]:bg-sidebar-accent data-[state=open]:text-foreground hover:text-foreground hover:bg-sidebar-accent transition-opacity"
+                                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 ml-2 rounded-full bg-sidebar opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 data-[state=open]:bg-sidebar-accent data-[state=open]:text-foreground text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-opacity"
                               >
                                 <MoreHorizontal className="w-3.5 h-3.5" />
                               </button>
