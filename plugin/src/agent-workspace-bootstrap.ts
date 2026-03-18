@@ -66,7 +66,7 @@ function interpolate(template: string, vars: Record<string, string>): string {
 // ---------------------------------------------------------------------------
 
 const WORKSPACE_FILES = [
-  "AGENTS.md", "SOUL.md", "TOOLS.md", "IDENTITY.md", "USER.md", "HEARTBEAT.md", "ENGRAM.md",
+  "AGENTS.md", "SOUL.md", "IDENTITY.md", "USER.md", "HEARTBEAT.md", "ENGRAM.md",
 ] as const;
 
 /** Files shared across all roles, loaded from main/ templates (no interpolation). */
@@ -146,6 +146,10 @@ Job coordination knowledge. Load at session start. Scan before every response.
 <!-- Links to guide files in engram/guides/. One per work type. -->
 <!-- Example: [Letter writing](guides/letter-writing.md) -- tone, format, preferences -->
 
+## Tools
+<!-- Environment-specific notes: SSH hosts, API endpoints, CLI quirks, credentials locations. -->
+<!-- Quick-reference stuff you want visible every session without searching. -->
+
 ## Fold projects
 
 | Project | Instance | Slug | Local path | Use for |
@@ -210,6 +214,10 @@ SQLite database at \`engram/structured.db\`. For tabular data -- lists, trackers
 
 | Table | Purpose | Key columns |
 |-------|---------|-------------|
+
+## Tools
+<!-- Environment-specific notes: SSH hosts, API endpoints, CLI quirks, device names, voice preferences. -->
+<!-- Quick-reference stuff you want visible every session without searching. -->
 
 ## Fold projects
 
@@ -324,7 +332,7 @@ export async function seedMainAgentWorkspace(workspace: string): Promise<string[
 
 /** Bootstrap filenames that should not exist in a passthrough workspace. */
 const BOOTSTRAP_FILES = [
-  "AGENTS.md", "SOUL.md", "TOOLS.md", "IDENTITY.md", "USER.md",
+  "AGENTS.md", "SOUL.md", "IDENTITY.md", "USER.md",
   "HEARTBEAT.md", "BOOTSTRAP.md", "MEMORY.md", "ENGRAM.md",
 ];
 

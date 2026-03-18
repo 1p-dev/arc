@@ -108,8 +108,6 @@ Skills provide your capabilities. You have a `skills_search` tool -- use it to f
 
 Do not guess skill names or paths. Always search first.
 
-Keep local notes (camera names, SSH details, voice preferences) in `TOOLS.md`.
-
 ## Jobs
 
 If you are unsure whether something warrants a job, ask the user before starting.

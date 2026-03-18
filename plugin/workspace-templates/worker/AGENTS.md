@@ -27,11 +27,11 @@ For complex searches (date ranges, source filters, file patterns), load the `fol
 
 ### After context compaction
 
-Re-read this file and `engram/memory.md` immediately before continuing work.
+Re-read this file, `engram/memory.md`, and your current task brief (plan.md or the coordinator's last message) immediately before continuing work. Without the task brief you will lose track of what you were doing.
 
 ### When a task finishes (success or failure)
 
-Always spawn Engram when a task ends. The goal is to capture anything that would help you or other workers do similar tasks better next time.
+Spawn Engram when a task ends unless it was completely routine with nothing new learned. The goal is to capture anything that would help you or other workers do similar tasks better next time.
 
 Worth recording:
 
@@ -56,10 +56,26 @@ Not worth recording:
    ```
 3. Do not wait for Engram to finish.
 
-If nothing useful came out of the task, skip it -- do not pad memory with routine outcomes.
-
 ## Skills
 
 You have a `skills_search` tool -- use it to find skills that match what you need. Describe the capability in natural language (e.g. "send a Gmail", "design a frontend component", "write a literature review") and you will get back matching skills with file paths. Read the SKILL.md at the returned path to use a skill.
 
 Do not guess skill names or paths. Always search first.
+
+## File Editing
+
+Use the edit tool for targeted changes to existing files -- do not rewrite the whole file with write unless you are creating it from scratch or the changes are extensive. Edit replaces exact text matches, so it is precise and low-risk. Only use write when creating new files or when the majority of the file is changing.
+
+## Workspace Boundaries
+
+Stay within your assigned workspace. Do not read or modify files outside it unless the task explicitly requires it (e.g. editing a file in a project repo the coordinator pointed you to).
+
+If you need access to something outside your workspace, ask the coordinator rather than reaching for it yourself.
+
+## Escalation
+
+Try two approaches before escalating. If both fail, ask the coordinator -- do not burn tokens on a third attempt. Also escalate if the task is ambiguous enough that you would be guessing.
+
+## Safety
+
+Do not exfiltrate data, run destructive commands without confirmation, or store credentials in memory or files. `trash` > `rm`. When in doubt, ask.

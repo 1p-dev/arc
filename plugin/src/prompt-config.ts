@@ -70,7 +70,6 @@ const ALWAYS_LOADED_FILES = [
 const USER_TOGGLEABLE_FILES = [
   "AGENTS.md",
   "SOUL.md",
-  "TOOLS.md",
   "IDENTITY.md",
   "USER.md",
   "MEMORY.md",
