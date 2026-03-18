@@ -63,6 +63,7 @@ import {
   shouldSuppressBasePrompt,
   getCustomBasePrompt,
   clearPromptConfigCache,
+  FORCE_DISABLED_FILES,
 } from "./src/prompt-config.js";
 import { loadSourceInstructions } from "./src/prompt-source.js";
 import {
@@ -949,23 +950,41 @@ const teamOrchestration = {
         const ctx = event.context;
         if (!ctx?.workspaceDir || !ctx?.agentId) return;
 
-        const config = await getPromptConfigCached(ctx.workspaceDir);
+        const config = await getPromptConfigCached(ctx.workspaceDir, resolveRoleHint(ctx.agentId));
 
         // Filter bootstrap files: remove missing files and apply config toggles
         ctx.bootstrapFiles = (ctx.bootstrapFiles ?? []).filter((f: any) => {
           // Never include files that don't exist on disk
           if (f.missing) return false;
           const name = typeof f.name === "string" ? f.name : "";
+          // Force-disabled files are always stripped, regardless of config
+          if ((FORCE_DISABLED_FILES as readonly string[]).includes(name)) return false;
           if ((STANDARD_BOOTSTRAP_FILES as readonly string[]).includes(name)) {
             return isBootstrapFileEnabled(config, name);
           }
           return true; // Non-standard files pass through
         });
 
-        // Inject enabled custom files from workspace
-        for (const customPath of getEnabledCustomFiles(config)) {
+        // Inject enabled custom files from workspace.
+        // Deduplicate by absolute path -- OpenClaw evaluates the plugin twice
+        // (hooks context + gateway context), so this hook can fire twice per
+        // bootstrap call.  Without dedup the same custom file gets appended
+        // on each invocation.
+        const existingPaths = new Set(
+          (ctx.bootstrapFiles as any[]).map((f: any) => typeof f.path === "string" ? f.path : ""),
+        );
+
+        // ROLE.md is not a standard OpenClaw bootstrap file, so we inject it
+        // as a custom file when the config has it enabled.
+        const customPaths = getEnabledCustomFiles(config);
+        if (isBootstrapFileEnabled(config, "ROLE.md")) {
+          customPaths.unshift("ROLE.md");
+        }
+
+        for (const customPath of customPaths) {
           try {
             const absPath = nodePath.join(ctx.workspaceDir, customPath);
+            if (existingPaths.has(absPath)) continue; // Already present
             const content = await fs.readFile(absPath, "utf-8");
             ctx.bootstrapFiles.push({
               name: nodePath.basename(customPath),
@@ -973,6 +992,7 @@ const teamOrchestration = {
               content,
               missing: false,
             });
+            existingPaths.add(absPath);
           } catch {
             // Skip missing custom files silently
           }
@@ -1214,7 +1234,7 @@ const teamOrchestration = {
       // Resolve agent workspace for prompt config lookup
       const agentEntry = (ctx.config?.agents?.list ?? []).find((a: any) => a.id === agentId || (a.default && agentId === "main"));
       const workspaceDir = agentEntry?.workspace ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
-      const promptConfig = await getPromptConfigCached(workspaceDir);
+      const promptConfig = await getPromptConfigCached(workspaceDir, resolveRoleHint(agentId));
 
       // Channel-specific instructions (WEBCHAT.md, VOICE.md, etc.)
       const sourceInstructions = await loadSourceInstructions(workspaceDir, sessionKey);
@@ -2370,6 +2390,14 @@ const teamOrchestration = {
     // Prompt config RPC methods
     // -----------------------------------------------------------------------
 
+    /** Map agentId to a role hint for default config selection. */
+    const resolveRoleHint = (agentId: string): AgentRoleHint => {
+      if (agentId === "passthrough") return "passthrough";
+      if (agentId === "coordinator") return "coordinator";
+      if (agentId === "main") return "main";
+      return "worker";
+    };
+
     /** Resolve an agent's workspace directory from config. */
     const resolveAgentWorkspaceDir = async (agentId: string): Promise<string> => {
       const configPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
@@ -2386,7 +2414,7 @@ const teamOrchestration = {
       if (!agentId) return respond(false, { error: "missing_agent_id" });
       const workspaceDir = await resolveAgentWorkspaceDir(agentId);
       const config = await readPromptConfig(workspaceDir);
-      const role = agentId === "passthrough" ? "passthrough" : agentId === "coordinator" ? "coordinator" : "worker";
+      const role = resolveRoleHint(agentId);
 
       // Check which toggleable bootstrap files actually exist on disk
       const availableFiles: string[] = [];
@@ -2425,7 +2453,7 @@ const teamOrchestration = {
       const agentId = params?.agentId;
       if (!agentId) return respond(false, { error: "missing_agent_id" });
       const workspaceDir = await resolveAgentWorkspaceDir(agentId);
-      const config = await readPromptConfig(workspaceDir) ?? getDefaultConfig("worker");
+      const config = await readPromptConfig(workspaceDir) ?? getDefaultConfig(resolveRoleHint(agentId));
 
       const sections: Array<{ name: string; chars: number; enabled: boolean }> = [];
 
@@ -2493,7 +2521,7 @@ const teamOrchestration = {
       const agentId = params?.agentId;
       if (!agentId) return respond(false, { error: "missing_agent_id" });
       const workspaceDir = await resolveAgentWorkspaceDir(agentId);
-      const config = await readPromptConfig(workspaceDir) ?? getDefaultConfig("worker");
+      const config = await readPromptConfig(workspaceDir) ?? getDefaultConfig(resolveRoleHint(agentId));
 
       type InspectSection = { name: string; kind: string; chars: number; tokens: number; enabled: boolean; content: string | null };
       const sections: InspectSection[] = [];

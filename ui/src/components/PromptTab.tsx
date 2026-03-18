@@ -297,6 +297,11 @@ function ToggleableFileSection({
                 disabled
               </span>
             )}
+            {(section.name === "SOUL.md" || section.name === "IDENTITY.md" || section.name === "TOOLS.md") && (
+              <span className="ml-1.5 text-[10px] text-muted-foreground italic">
+                we use ROLE.md instead
+              </span>
+            )}
           </span>
           {section.chars > 0 ? (
             <span className="text-xs font-mono text-muted-foreground tabular-nums">

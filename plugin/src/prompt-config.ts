@@ -70,10 +70,23 @@ const ALWAYS_LOADED_FILES = [
 const USER_TOGGLEABLE_FILES = [
   "AGENTS.md",
   "ROLE.md",
+  "SOUL.md",
+  "IDENTITY.md",
+  "TOOLS.md",
   "USER.md",
   "MEMORY.md",
   "memory.md",
 ] as const;
+
+/** Files that are OFF by default (OpenClaw core injects these but we strip them). */
+const DEFAULT_OFF_FILES: readonly string[] = ["SOUL.md", "IDENTITY.md", "TOOLS.md"];
+
+/**
+ * Files that are ALWAYS stripped from bootstrap, regardless of config.
+ * These are permanently disabled -- the bootstrap hook force-removes them
+ * even if the user's prompt-config.json explicitly enables them.
+ */
+export const FORCE_DISABLED_FILES: readonly string[] = ["SOUL.md", "IDENTITY.md", "TOOLS.md"];
 
 /** All standard bootstrap file names (for hook filtering). */
 export const STANDARD_BOOTSTRAP_FILES = [
@@ -90,13 +103,14 @@ const CONFIG_FILENAME = "prompt-config.json";
 // Role defaults
 // ---------------------------------------------------------------------------
 
-function defaultFullConfig(): PromptConfig {
+function defaultActiveConfig(mode: "full" | "minimal"): PromptConfig {
   return {
     version: 1,
-    basePrompt: { mode: "full" },
+    basePrompt: { mode },
     bootstrap: {
       // Only toggleable files appear in config. Always-loaded files are excluded (always on).
-      standard: Object.fromEntries(USER_TOGGLEABLE_FILES.map((f) => [f, true])),
+      // SOUL.md, IDENTITY.md, and TOOLS.md are off by default (force-disabled in bootstrap hook).
+      standard: Object.fromEntries(USER_TOGGLEABLE_FILES.map((f) => [f, !DEFAULT_OFF_FILES.includes(f)])),
       custom: [{ path: "engram/memory.md", enabled: true }],
     },
     plugin: {
@@ -126,8 +140,9 @@ export type AgentRoleHint = "main" | "coordinator" | "worker" | "passthrough";
 /** Get the default PromptConfig for a given role. */
 export function getDefaultConfig(role: AgentRoleHint): PromptConfig {
   if (role === "passthrough") return defaultPassthroughConfig();
-  // main, coordinator, and worker all start with full config
-  return defaultFullConfig();
+  // Workers get minimal base prompt (saves ~22k tokens); main and coordinator get full.
+  if (role === "worker") return defaultActiveConfig("minimal");
+  return defaultActiveConfig("full");
 }
 
 /** Map of all role defaults (for the UI "reset to defaults" feature). */
@@ -261,8 +276,9 @@ export function clearPromptConfigCache(): void {
 export function isBootstrapFileEnabled(config: PromptConfig, filename: string): boolean {
   // Always-loaded files cannot be disabled
   if ((ALWAYS_LOADED_FILES as readonly string[]).includes(filename)) return true;
-  // If the file is listed in standard, use that value. Otherwise default to true.
   const val = config.bootstrap.standard[filename];
+  // Files in DEFAULT_OFF_FILES are off unless explicitly enabled
+  if (val === undefined && DEFAULT_OFF_FILES.includes(filename)) return false;
   return val !== false;
 }
 
