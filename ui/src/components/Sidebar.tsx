@@ -637,7 +637,7 @@ export default function Sidebar() {
                       <span className="flex-1">{item.label}</span>
                       {item.children && (
                         <ChevronDown
-                          className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${(navGroupOpen[item.to] ?? true) ? "" : "-rotate-90"}`}
+                          className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${(navGroupOpen[item.to] ?? false) ? "" : "-rotate-90"}`}
                         />
                       )}
                     </>
@@ -650,7 +650,7 @@ export default function Sidebar() {
                   />
                 )}
               </div>
-              {item.children && (navGroupOpen[item.to] ?? true) && (!collapsed || mobileOpen) && item.children.map((child) => {
+              {item.children && (navGroupOpen[item.to] ?? false) && (!collapsed || mobileOpen) && item.children.map((child) => {
                 const childActive = location.pathname === child.to || location.pathname.startsWith(child.to + "/");
                 return (
                   <NavLink
