@@ -2079,15 +2079,15 @@ const teamOrchestration = {
           skills,
         });
 
-        // If creation succeeded and we have a body, overwrite AGENTS.md
+        // If creation succeeded and we have a body, overwrite ROLE.md
         const resultText = (result as any).content?.[0]?.text;
         let parsed: any;
         try { parsed = JSON.parse(resultText ?? "{}"); } catch { parsed = {}; }
 
         if (parsed.created && templateBody) {
-          const agentsMdPath = nodePath.join(parsed.workspace, "AGENTS.md");
+          const roleMdPath = nodePath.join(parsed.workspace, "ROLE.md");
           try {
-            await fs.writeFile(agentsMdPath, templateBody + "\n", "utf-8");
+            await fs.writeFile(roleMdPath, templateBody + "\n", "utf-8");
           } catch {
             // Non-fatal
           }

@@ -78,6 +78,7 @@ const DOMAIN_EMOJIS: Record<string, string> = {
   creative: "🎨",
 };
 
+
 /**
  * Load ROLE.md for an agent. Checks plugin/workspace-templates/roles/<name>.md
  * first (per-agent role file), then falls back to roles/_default.md.
