@@ -72,6 +72,14 @@ const WORKSPACE_FILES = [
 /** Files shared across all roles, loaded from main/ templates (no interpolation). */
 const SHARED_FILES = ["WEBCHAT.md", "VOICE.md", "VOICE-SETUP.md"] as const;
 
+/**
+ * Deprecated OpenClaw core files. Core's ensureAgentWorkspace seeds these via
+ * writeFileIfMissing, so we pre-create them as empty placeholders to prevent
+ * core from writing its default templates.
+ */
+const DEPRECATED_PLACEHOLDER = "<!-- Deprecated: use ROLE.md for identity/personality, AGENTS.md for tool guidance -->\n";
+const DEPRECATED_CORE_FILES = ["SOUL.md", "IDENTITY.md", "TOOLS.md"] as const;
+
 const DOMAIN_EMOJIS: Record<string, string> = {
   code: "💻",
   research: "🔍",
@@ -126,6 +134,10 @@ async function buildFilesForRole(
       result.push([filename, content]);
     } catch { /* skip if template missing */ }
   }
+  // Deprecated core files: placeholders to prevent OpenClaw from seeding defaults
+  for (const filename of DEPRECATED_CORE_FILES) {
+    result.push([filename, DEPRECATED_PLACEHOLDER]);
+  }
   return result;
 }
 
@@ -143,6 +155,10 @@ async function buildMainAgentFiles(): Promise<Array<[string, string]>> {
   // ROLE.md: per-agent file from roles/main.md, fallback to roles/_default.md
   const roleContent = await loadRoleFile("main");
   result.push(["ROLE.md", roleContent]);
+  // Deprecated core files: placeholders to prevent OpenClaw from seeding defaults
+  for (const filename of DEPRECATED_CORE_FILES) {
+    result.push([filename, DEPRECATED_PLACEHOLDER]);
+  }
   return result;
 }
 
@@ -355,6 +371,7 @@ export async function seedMainAgentWorkspace(workspace: string): Promise<string[
 const BOOTSTRAP_FILES = [
   "AGENTS.md", "ROLE.md", "USER.md",
   "HEARTBEAT.md", "BOOTSTRAP.md", "MEMORY.md", "ENGRAM.md",
+  ...DEPRECATED_CORE_FILES,
 ];
 
 /**

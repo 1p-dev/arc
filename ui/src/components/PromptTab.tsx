@@ -625,28 +625,39 @@ export function PromptTab({ agentId, profile, globalToolsConfig, agents }: Promp
   const handleCapture = async () => {
     setCapturing(true);
     try {
-      // Fire-and-forget: send a lightweight message to trigger the llm_input hook.
-      // Don't await -- the agent turn can take 30+ seconds but the hook fires immediately.
-      gw.request("agent", {
+      // Record the time before sending so we can detect a *new* capture
+      const captureStartedAt = Date.now();
+
+      // Send a lightweight message to trigger the llm_input hook.
+      // Track the promise so we can surface errors instead of swallowing them.
+      let agentError: string | null = null;
+      const agentPromise = gw.request("agent", {
         message: "REPLY_OK",
         agentId,
         idempotencyKey: crypto.randomUUID(),
-      }).catch(() => {}); // ignore agent errors
+      }).catch((err: any) => { agentError = err?.message ?? String(err); });
 
-      // Poll for the cached system prompt (hook fires within ~2-5s of the LLM call starting)
-      for (let i = 0; i < 6; i++) {
-        await new Promise((r) => setTimeout(r, 2000));
+      // Poll for a fresh capture (hook fires within ~2-5s of the LLM call starting)
+      for (let i = 0; i < 8; i++) {
+        await new Promise((r) => setTimeout(r, 2500));
         const res = await gw.request("prompt-config.system-prompt", { agentId }) as any;
-        if (res.ok && res.payload?.systemPrompt) {
+        if (res.ok && res.payload?.systemPrompt && res.payload.capturedAt >= captureStartedAt) {
           refetchInspect();
           showToast("Prompt captured");
           setCapturing(false);
           return;
         }
       }
-      // Fallback: refetch anyway in case it arrived
-      refetchInspect();
-      showToast("Capture sent -- check back shortly");
+
+      // Poll exhausted -- check if the agent request itself failed
+      await agentPromise;
+      if (agentError) {
+        showToast(`Capture failed: agent error: ${agentError}`);
+      } else {
+        // Agent accepted but hook never fired -- possibly auth failure, session
+        // lock, or the LLM call errored before the hook ran.
+        showToast("Capture timed out -- the agent may have errored before reaching the LLM call. Check gateway logs.");
+      }
     } catch (err: any) {
       showToast(`Capture failed: ${err.message}`);
     } finally {

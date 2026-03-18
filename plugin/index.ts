@@ -999,7 +999,14 @@ const teamOrchestration = {
       capturedAt: number;
     }
 
-    const llmInputCache = new Map<string, CapturedLlmInput>();
+    // Use globalThis to share the cache across plugin evaluations -- OpenClaw
+    // evaluates the plugin function separately for hooks (agent runner) and
+    // gateway methods (server context), creating separate closures.  Without a
+    // shared reference the llm_input hook writes to one Map while the RPC
+    // handler reads from another.
+    const _g = globalThis as any;
+    if (!_g.__llmInputCache) _g.__llmInputCache = new Map<string, CapturedLlmInput>();
+    const llmInputCache: Map<string, CapturedLlmInput> = _g.__llmInputCache;
 
     /** Read persisted capture from disk into the in-memory cache. */
     async function loadCaptureFromDisk(agentId: string): Promise<CapturedLlmInput | null> {
