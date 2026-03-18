@@ -413,8 +413,11 @@ function resolveTranscriptPath(params: {
 }): string {
   if (params.sessionFile?.trim()) {
     const candidate = params.sessionFile.trim();
-    if (path.isAbsolute(candidate)) return candidate;
-    return path.join(params.sessionsDir, candidate);
+    // sessionFile may be an absolute path from the gateway container (e.g.
+    // /data/state/agents/…) which doesn't exist in the search-indexer
+    // container.  Use just the filename and resolve relative to sessionsDir.
+    const filename = path.isAbsolute(candidate) ? path.basename(candidate) : candidate;
+    return path.join(params.sessionsDir, filename);
   }
   return path.join(params.sessionsDir, `${params.sessionId}.jsonl`);
 }
