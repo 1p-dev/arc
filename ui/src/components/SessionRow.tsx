@@ -24,7 +24,7 @@ export function cleanTitle(raw: string): string {
 /** Derive a display title from the session, cleaned of bracket noise.
  *  User-set label takes priority over auto-derived title. */
 export function sessionTitle(s: SessionRowData): string {
-  const raw = s.label || s.derivedTitle || s.displayName || s.key;
+  const raw = s.pinLabel || s.label || s.derivedTitle || s.displayName || s.key;
   return cleanTitle(raw) || s.key;
 }
 

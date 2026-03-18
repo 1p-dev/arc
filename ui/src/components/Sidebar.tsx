@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, BarChart3, Bot, Bug, CheckSquare, ChevronDown, ChevronLeft, HardDrive, List, Loader2, LogOut, Menu, MessageSquare, Pin, Search, Settings, Sparkles, Trash2, Wrench, X, Phone } from "lucide-react";
+import { Activity, BarChart3, Bot, Bug, CheckSquare, ChevronDown, ChevronLeft, HardDrive, List, Loader2, LogOut, Menu, MessageSquare, MoreHorizontal, Pencil, Pin, Search, Settings, Sparkles, Trash2, Wrench, X, Phone } from "lucide-react";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
@@ -9,6 +9,13 @@ import type { TaggedSessionRow } from "@/monitors/hooks";
 import { GatewayContext } from "@/gateway/store";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { sessionTitle } from "@/components/SessionRow";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 type NavItem = { to: string; label: string; icon: typeof MessageSquare };
 
@@ -68,7 +75,7 @@ function useSidebarSessions(agents: { id: string }[]) {
     gw.request("session_index.list", {
       agentId: "main",
       limit: SIDEBAR_SESSIONS_LIMIT,
-      orderBy: "updatedAt",
+      orderBy: "lastTextAt",
       order: "desc",
     }).then(
       (res) => {
@@ -78,14 +85,14 @@ function useSidebarSessions(agents: { id: string }[]) {
           sessionKey: string; agentId: string | null; title: string | null;
           isPinned: boolean; pinLabel: string | null;
           kind: string | null; model: string | null; lastText: string | null;
-          updatedAt: string; createdAt: string;
+          lastTextAt: string | null; updatedAt: string; createdAt: string;
         }>;
         setSessions(rows.map((r) => ({
           key: r.sessionKey,
           kind: r.kind ?? "direct",
           label: r.title ?? undefined,
           lastMessagePreview: r.lastText ?? undefined,
-          updatedAt: r.updatedAt ? new Date(r.updatedAt).getTime() : null,
+          updatedAt: r.lastTextAt ? new Date(r.lastTextAt).getTime() : r.updatedAt ? new Date(r.updatedAt).getTime() : null,
           model: r.model ?? undefined,
           agentId: r.agentId ?? undefined,
           isPinned: !!r.isPinned,
@@ -132,6 +139,28 @@ const SIDEBAR_PINNED_KEY = "aa:sidebarPinned";
 
 function displayTitle(raw: string): string {
   return raw === "..." || raw === "\u2026" ? "Unknown chat" : raw;
+}
+
+type SessionMenuAction = "pin" | "unpin" | "rename" | "delete";
+
+function SessionActions({ isPinned, onAction }: { isPinned: boolean; onAction: (a: SessionMenuAction) => void }) {
+  return (
+    <DropdownMenuContent align="end" className="min-w-[140px]" arrow>
+      <DropdownMenuItem onClick={() => onAction(isPinned ? "unpin" : "pin")}>
+        <Pin className="w-3.5 h-3.5 mr-2" />
+        {isPinned ? "Unpin" : "Pin"}
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={() => onAction("rename")}>
+        <Pencil className="w-3.5 h-3.5 mr-2" />
+        Rename
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={() => onAction("delete")} className="text-destructive focus:text-destructive">
+        <Trash2 className="w-3.5 h-3.5 mr-2" />
+        Delete
+      </DropdownMenuItem>
+    </DropdownMenuContent>
+  );
 }
 
 function SidebarRecentChats() {
@@ -235,6 +264,38 @@ function SidebarRecentChats() {
     });
   };
 
+  const handleDelete = (key: string) => {
+    void gw.request("session_index.delete", { sessionKey: key }).then(() => refetch());
+  };
+
+  // Inline rename state
+  const [renamingKey, setRenamingKey] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const renameInputRef = useRef<HTMLInputElement>(null);
+
+  const startRename = (key: string, currentTitle: string) => {
+    setRenamingKey(key);
+    setRenameValue(currentTitle);
+    setTimeout(() => renameInputRef.current?.select(), 50);
+  };
+
+  const confirmRename = () => {
+    const trimmed = renameValue.trim();
+    if (trimmed && renamingKey) {
+      void gw.request("session_index.setTitle", { sessionKey: renamingKey, title: trimmed }).then(() => refetch());
+    }
+    setRenamingKey(null);
+  };
+
+  const onMenuAction = (action: SessionMenuAction, key: string, isPinned: boolean, title: string) => {
+    switch (action) {
+      case "pin": handlePin(key, title); break;
+      case "unpin": handleUnpin(key); break;
+      case "rename": startRename(key, title); break;
+      case "delete": handleDelete(key); break;
+    }
+  };
+
   if (loading && sessions.length === 0) {
     return <div className="flex-1 min-h-0" />;
   }
@@ -266,6 +327,20 @@ function SidebarRecentChats() {
             <div className="space-y-0.5">
               {pinnedSessions.map((s) => {
                 const title = displayTitle(s.pinLabel || s.label || s.key);
+                if (renamingKey === s.key) {
+                  return (
+                    <div key={s.key} className="px-3 py-1.5">
+                      <input
+                        ref={renameInputRef}
+                        value={renameValue}
+                        onChange={(e) => setRenameValue(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === "Enter") confirmRename(); if (e.key === "Escape") setRenamingKey(null); }}
+                        onBlur={confirmRename}
+                        className="w-full text-[13px] bg-sidebar-accent rounded px-2 py-1 outline-none ring-1 ring-primary"
+                      />
+                    </div>
+                  );
+                }
                 return (
                   <div key={s.key} className="group relative">
                     <button
@@ -280,13 +355,17 @@ function SidebarRecentChats() {
                         <Loader2 className="w-3 h-3 animate-spin" />
                       </span>
                     ) : (
-                      <button
-                        onClick={(e) => { e.stopPropagation(); handleUnpin(s.key); }}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-destructive hover:bg-sidebar-accent transition-opacity"
-                        title="Remove"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            onClick={(e) => e.stopPropagation()}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-muted-foreground opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 data-[state=open]:bg-sidebar-accent data-[state=open]:text-foreground hover:text-foreground hover:bg-sidebar-accent transition-opacity"
+                          >
+                            <MoreHorizontal className="w-3.5 h-3.5" />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <SessionActions isPinned onAction={(a) => onMenuAction(a, s.key, true, title)} />
+                      </DropdownMenu>
                     )}
                   </div>
                 );
@@ -329,6 +408,20 @@ function SidebarRecentChats() {
                     const raw = s.pinLabel || sessionTitle(s);
                     const title = displayTitle(raw);
                     const isPinned = effectivePinnedKeys.has(s.key);
+                    if (renamingKey === s.key) {
+                      return (
+                        <div key={s.key} className="px-3 py-1.5">
+                          <input
+                            ref={renameInputRef}
+                            value={renameValue}
+                            onChange={(e) => setRenameValue(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === "Enter") confirmRename(); if (e.key === "Escape") setRenamingKey(null); }}
+                            onBlur={confirmRename}
+                            className="w-full text-[13px] bg-sidebar-accent rounded px-2 py-1 outline-none ring-1 ring-primary"
+                          />
+                        </div>
+                      );
+                    }
                     return (
                       <div key={s.key} className="group relative">
                         <button
@@ -339,20 +432,22 @@ function SidebarRecentChats() {
                           {isPinned && <Pin className="w-3 h-3 text-muted-foreground shrink-0" />}
                           <span className="truncate">{title}</span>
                         </button>
-                        {!isPinned && (
-                          busyKeys.has(s.key) ? (
-                            <span className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground">
-                              <Loader2 className="w-3 h-3 animate-spin" />
-                            </span>
-                          ) : (
-                            <button
-                              onClick={() => handlePin(s.key, title)}
-                              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 pl-3 rounded-sm opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-foreground bg-gradient-to-l from-sidebar from-60% to-transparent"
-                              title="Pin"
-                            >
-                              <Pin className="w-3 h-3" />
-                            </button>
-                          )
+                        {busyKeys.has(s.key) ? (
+                          <span className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground">
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          </span>
+                        ) : (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <button
+                                onClick={(e) => e.stopPropagation()}
+                                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-muted-foreground opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 data-[state=open]:bg-sidebar-accent data-[state=open]:text-foreground hover:text-foreground hover:bg-sidebar-accent transition-opacity"
+                              >
+                                <MoreHorizontal className="w-3.5 h-3.5" />
+                              </button>
+                            </DropdownMenuTrigger>
+                            <SessionActions isPinned={isPinned} onAction={(a) => onMenuAction(a, s.key, isPinned, title)} />
+                          </DropdownMenu>
                         )}
                       </div>
                     );

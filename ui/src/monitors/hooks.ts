@@ -371,7 +371,7 @@ export function useAgentSessions(agentId: string | undefined): {
       agentId,
       limit: SESSIONS_PAGE_SIZE,
       offset: page * SESSIONS_PAGE_SIZE,
-      orderBy: "updatedAt",
+      orderBy: "lastTextAt",
       order: "desc",
     }).then(
       (res) => {
@@ -435,7 +435,7 @@ export function useAllSessions(agents: { id: string }[]): {
 
     gw.request("session_index.list", {
       limit: 200,
-      orderBy: "updatedAt",
+      orderBy: "lastTextAt",
       order: "desc",
     }).then(
       (res) => {
@@ -502,7 +502,7 @@ export function useRecentSessions(
     gw.request("session_index.list", {
       ...(targetAgent ? { agentId: targetAgent } : {}),
       limit: RECENT_SESSIONS_LIMIT,
-      orderBy: "updatedAt",
+      orderBy: "lastTextAt",
       order: "desc",
     }).then(
       (res) => {
@@ -576,7 +576,7 @@ export function useInfiniteSessions(opts: InfiniteSessionsOpts = {}): {
       ...(isPinned != null ? { isPinned } : {}),
       limit: INFINITE_PAGE_SIZE,
       offset,
-      orderBy: "updatedAt",
+      orderBy: "lastTextAt",
       order: "desc",
     }).then(
       (res) => {

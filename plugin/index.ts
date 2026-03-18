@@ -4277,7 +4277,7 @@ const teamOrchestration = {
           includeDeleted: p.includeDeleted === true,
           limit: typeof p.limit === "number" ? p.limit : undefined,
           offset: typeof p.offset === "number" ? p.offset : undefined,
-          orderBy: p.orderBy === "createdAt" ? "createdAt" : "updatedAt",
+          orderBy: p.orderBy === "createdAt" ? "createdAt" : p.orderBy === "lastTextAt" ? "lastTextAt" : "updatedAt",
           order: p.order === "asc" ? "asc" : "desc",
         });
         const total = sessionIndexCount({
@@ -4312,7 +4312,7 @@ const teamOrchestration = {
           includeDeleted: p.includeDeleted === true,
           limit: typeof p.limit === "number" ? p.limit : undefined,
           offset: typeof p.offset === "number" ? p.offset : undefined,
-          orderBy: p.orderBy === "createdAt" ? "createdAt" : "updatedAt",
+          orderBy: p.orderBy === "createdAt" ? "createdAt" : p.orderBy === "lastTextAt" ? "lastTextAt" : "updatedAt",
           order: p.order === "asc" ? "asc" : "desc",
         });
         respond(true, { sessions: rows });

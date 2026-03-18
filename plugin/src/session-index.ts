@@ -33,7 +33,7 @@ export type SessionIndexListOptions = {
   includeDeleted?: boolean;
   limit?: number;
   offset?: number;
-  orderBy?: "updatedAt" | "createdAt";
+  orderBy?: "updatedAt" | "createdAt" | "lastTextAt";
   order?: "asc" | "desc";
 };
 
@@ -340,7 +340,7 @@ export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRo
   }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-  const orderCol = opts?.orderBy === "createdAt" ? "createdAt" : "updatedAt";
+  const orderCol = opts?.orderBy === "createdAt" ? "createdAt" : opts?.orderBy === "lastTextAt" ? "lastTextAt" : "updatedAt";
   const orderDir = opts?.order === "asc" ? "ASC" : "DESC";
   const limit = Math.min(Math.max(1, opts?.limit ?? 100), 500);
   const offset = Math.max(0, opts?.offset ?? 0);
@@ -543,7 +543,7 @@ export function sessionIndexSearch(query: string, opts?: SessionIndexListOptions
   }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-  const orderCol = opts?.orderBy === "createdAt" ? "createdAt" : "updatedAt";
+  const orderCol = opts?.orderBy === "createdAt" ? "createdAt" : opts?.orderBy === "lastTextAt" ? "lastTextAt" : "updatedAt";
   const orderDir = opts?.order === "asc" ? "ASC" : "DESC";
   const limit = Math.min(Math.max(1, opts?.limit ?? 50), 200);
   const offset = Math.max(0, opts?.offset ?? 0);
