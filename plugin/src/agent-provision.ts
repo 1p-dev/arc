@@ -42,7 +42,6 @@ const TOOLS_WORKSPACE_MANAGE = [
 ];
 
 const TOOLS_SEARCH = [
-  "fold_search", "fold_memories",
   "search_query",
 ];
 
@@ -60,7 +59,6 @@ const TOOLS_ORCHESTRATION = [
 ];
 
 const TOOLS_MANAGEMENT = [
-  "fold_status", "fold_stats", "fold_attach", "fold_detach", "fold_reindex",
   "search_index_status", "search_reindex",
 ];
 

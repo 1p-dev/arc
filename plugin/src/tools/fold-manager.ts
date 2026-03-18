@@ -7,7 +7,7 @@
 
 import * as path from "path";
 import { getDb } from "../db.js";
-import { getFoldClient, isFoldConfigured, type FoldProject, type FoldProjectStats, type FoldSearchResult, type FoldReindexResponse, type FoldNotifyChangesResponse, type FoldMemory, type FoldHealthResponse, type FoldLlmProvider, type FoldEmbeddingProvider } from "./fold-client.js";
+import { getFoldClient, isFoldConfigured, type FoldProject, type FoldProjectStats, type FoldSearchResult, type FoldReindexResponse, type FoldNotifyChangesResponse, type FoldMemory, type FoldHealthResponse } from "./fold-client.js";
 import { resolveWorkspaceBase } from "../workspace.js";
 
 // ---------------------------------------------------------------------------
