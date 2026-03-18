@@ -176,7 +176,7 @@ Job coordination knowledge. Load at session start. Scan before every response.
 | Project | Instance | Slug | Local path | Use for |
 |---------|----------|------|------------|---------|
 
-> **First run:** call \`project_list\` on each connected Fold instance to discover projects, then populate this table.
+> **First run:** use the fold-search skill or curl the Fold API to discover projects, then populate this table.
 `;
 }
 
@@ -197,7 +197,7 @@ Your layered memory system. Scan conscious before every response. Check subconsc
 ### Before every response
 1. Scan Conscious for relevant entries
 2. Check Subconscious if the topic feels familiar
-3. Search Fold (\`memory_search\`) before grepping or reading source files
+3. Search Fold (use the fold-search skill or curl) before grepping or reading source files
 4. Read the files returned by steps 1--3
 
 Do not grep, glob, or spawn research subagents until these steps return nothing relevant.
@@ -245,7 +245,7 @@ SQLite database at \`engram/structured.db\`. For tabular data -- lists, trackers
 | Project | Instance | Slug | Local path | Use for |
 |---------|----------|------|------------|---------|
 
-> **First run:** call \`project_list\` on each connected Fold instance to discover projects, then populate this table.
+> **First run:** use the fold-search skill or curl the Fold API to discover projects, then populate this table.
 `;
 }
 

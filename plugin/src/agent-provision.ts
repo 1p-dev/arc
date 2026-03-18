@@ -43,6 +43,7 @@ const TOOLS_WORKSPACE_MANAGE = [
 
 const TOOLS_SEARCH = [
   "search_query",
+  "skills_search",
 ];
 
 const TOOLS_WORKER_TASK = [
