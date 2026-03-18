@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ListChecks, RefreshCw, Sparkles } from "lucide-react";
+import { ListChecks } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import PageShell from "@/components/PageShell";
 import ReactMarkdown from "react-markdown";
@@ -49,7 +49,6 @@ export default function Jobs() {
   const [activeTab, setActiveTab] = useState<Tab>("Tasks");
   const [reviewTask, setReviewTask] = useState<Task | null>(null);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
-  const [planningBusy, setPlanningBusy] = useState(false);
   const [selectedCoordinatorSourceKey, setSelectedCoordinatorSourceKey] = useState<string | null>(null);
   const [resolvedCoordinatorSessionKey, setResolvedCoordinatorSessionKey] = useState<string | null>(null);
   const [coordinatorMessages, setCoordinatorMessages] = useState<RichChatMessage[]>([]);
@@ -354,20 +353,6 @@ export default function Jobs() {
     };
   }, [activeTab, api, coordinatorSessionKeyList, selectedCoordinatorSourceKey]);
 
-  const startPlanning = async () => {
-    if (!job) return;
-    setPlanningBusy(true);
-    try {
-      const res = await api.startPlanning(job.id);
-      if (!res.ok) return;
-      const payload = res.payload as { sessionKey: string };
-      const resolvedSessionKey = (await api.resolveSessionKey(payload.sessionKey)) ?? payload.sessionKey;
-      navigate(`/?session=${encodeURIComponent(resolvedSessionKey)}`);
-    } finally {
-      setPlanningBusy(false);
-    }
-  };
-
   const startRun = async (runId: string) => {
     if (!job) return;
     setStartingRunId(runId);
@@ -446,9 +431,6 @@ export default function Jobs() {
           );
         })}
         <div className="flex items-center gap-2 ml-auto shrink-0 pb-px">
-          {job.team.coordinator.mode === "delegate" && (
-            <span className="text-[11px] px-1.5 py-0.5 rounded bg-info/20 text-info font-medium">delegate</span>
-          )}
           {job.status === "completed" && (
             <span className="text-[11px] px-1.5 py-0.5 rounded bg-success/15 text-success font-medium">completed</span>
           )}
@@ -486,24 +468,6 @@ export default function Jobs() {
               )}
             </div>
           )}
-          {(job.team.config.requirePlanning || !job.planUpdatedAt) && (
-            <button
-              onClick={startPlanning}
-              disabled={planningBusy}
-              className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-border bg-card hover:bg-accent text-xs text-muted-foreground transition-colors disabled:opacity-60"
-              title="Start planning with coordinator"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>{planningBusy ? "Starting..." : "Plan"}</span>
-            </button>
-          )}
-          <button
-            onClick={refresh}
-            className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-border bg-card hover:bg-accent text-muted-foreground transition-colors"
-            title="Refresh"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-          </button>
           <JobDotsMenu
             job={job}
             onDelete={async () => {
