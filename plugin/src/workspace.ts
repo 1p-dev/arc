@@ -587,9 +587,7 @@ export async function mkdirWorkspace(
 /** Paths protected including all children (recursive). */
 const AGENT_PROTECTED_PATHS = [
   "AGENTS.md",
-  "SOUL.md",
-  "TOOLS.md",
-  "IDENTITY.md",
+  "ROLE.md",
   "USER.md",
   "HEARTBEAT.md",
   "MEMORY.md",

@@ -3,8 +3,8 @@
  *
  * Call `ensureCoreAgents(logger)` from plugin register().
  * This creates agent entries in openclaw.json and bootstraps their workspaces
- * with all standard files (AGENTS.md, SOUL.md, TOOLS.md, IDENTITY.md,
- * USER.md, HEARTBEAT.md) plus Engram directory structure.
+ * with all standard files (AGENTS.md, ROLE.md, USER.md, HEARTBEAT.md)
+ * plus Engram directory structure.
  *
  * Idempotent: skips agents that already exist in config. Existing workspace
  * files are never overwritten.

@@ -1,3 +1,5 @@
+> Do not modify this file unless you know what you are doing. Personality, professional role, and job instructions belong in `ROLE.md`.
+
 ## Memory
 
 Load `engram/memory.md` at the start of every session. Session memory does not survive restarts -- you must actively save important knowledge.

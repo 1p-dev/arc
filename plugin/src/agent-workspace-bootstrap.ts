@@ -1,8 +1,8 @@
 /**
  * Shared workspace bootstrap for provisioned agents.
  *
- * Loads workspace files (AGENTS.md, SOUL.md, TOOLS.md, IDENTITY.md, USER.md,
- * HEARTBEAT.md) from plugin/workspace-templates/{main,worker,coordinator}/
+ * Loads workspace files (AGENTS.md, ROLE.md, USER.md, HEARTBEAT.md)
+ * from plugin/workspace-templates/{main,worker,coordinator}/
  * and writes them into agent workspaces. Worker templates support {{variable}}
  * interpolation for name, domain, description, and emoji.
  *
@@ -66,7 +66,7 @@ function interpolate(template: string, vars: Record<string, string>): string {
 // ---------------------------------------------------------------------------
 
 const WORKSPACE_FILES = [
-  "AGENTS.md", "SOUL.md", "IDENTITY.md", "USER.md", "HEARTBEAT.md", "ENGRAM.md",
+  "AGENTS.md", "USER.md", "HEARTBEAT.md", "ENGRAM.md",
 ] as const;
 
 /** Files shared across all roles, loaded from main/ templates (no interpolation). */
@@ -77,6 +77,20 @@ const DOMAIN_EMOJIS: Record<string, string> = {
   research: "🔍",
   creative: "🎨",
 };
+
+/**
+ * Load ROLE.md for an agent. Checks plugin/workspace-templates/roles/<name>.md
+ * first (per-agent role file), then falls back to roles/_default.md.
+ */
+async function loadRoleFile(name: string): Promise<string> {
+  const rolesDir = path.join(workspaceTemplatesDir(), "roles");
+  const agentRolePath = path.join(rolesDir, `${name}.md`);
+  try {
+    return await fs.readFile(agentRolePath, "utf-8");
+  } catch {
+    return fs.readFile(path.join(rolesDir, "_default.md"), "utf-8");
+  }
+}
 
 async function buildFilesForRole(
   role: AgentRole,
@@ -101,6 +115,9 @@ async function buildFilesForRole(
     const template = await loadWorkspaceTemplate(templateRole, filename);
     result.push([filename, interpolate(template, vars)]);
   }
+  // ROLE.md: per-agent file from roles/<name>.md, fallback to roles/_default.md
+  const roleContent = await loadRoleFile(role === "coordinator" ? "coordinator" : name);
+  result.push(["ROLE.md", roleContent]);
   // Shared files are loaded from main/ templates (no interpolation).
   for (const filename of SHARED_FILES) {
     try {
@@ -122,6 +139,9 @@ async function buildMainAgentFiles(): Promise<Array<[string, string]>> {
     const content = await loadWorkspaceTemplate("main", filename);
     result.push([filename, content]);
   }
+  // ROLE.md: per-agent file from roles/main.md, fallback to roles/_default.md
+  const roleContent = await loadRoleFile("main");
+  result.push(["ROLE.md", roleContent]);
   return result;
 }
 
@@ -332,7 +352,7 @@ export async function seedMainAgentWorkspace(workspace: string): Promise<string[
 
 /** Bootstrap filenames that should not exist in a passthrough workspace. */
 const BOOTSTRAP_FILES = [
-  "AGENTS.md", "SOUL.md", "IDENTITY.md", "USER.md",
+  "AGENTS.md", "ROLE.md", "USER.md",
   "HEARTBEAT.md", "BOOTSTRAP.md", "MEMORY.md", "ENGRAM.md",
 ];
 

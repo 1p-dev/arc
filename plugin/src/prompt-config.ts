@@ -3,7 +3,7 @@
  *
  * Controls what gets injected into each agent's LLM prompt:
  * - Base system prompt mode (full / minimal / none / custom)
- * - Bootstrap file toggles (AGENTS.md, SOUL.md, etc.)
+ * - Bootstrap file toggles (AGENTS.md, ROLE.md, etc.)
  * - Custom file injection (e.g. engram/memory.md)
  * - Plugin context toggles (job context, updates, skill preloading)
  * - Custom prepend/append text
@@ -69,8 +69,7 @@ const ALWAYS_LOADED_FILES = [
 
 const USER_TOGGLEABLE_FILES = [
   "AGENTS.md",
-  "SOUL.md",
-  "IDENTITY.md",
+  "ROLE.md",
   "USER.md",
   "MEMORY.md",
   "memory.md",

@@ -1,5 +1,7 @@
 # AGENTS.md - Your Workspace
 
+> Do not modify this file unless you know what you are doing. Personality, professional role, and job instructions belong in `ROLE.md`.
+
 This folder is home. Treat it that way.
 
 ## Memory
