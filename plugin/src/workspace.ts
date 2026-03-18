@@ -594,6 +594,10 @@ const AGENT_PROTECTED_PATHS = [
   "CREDENTIALS.md",
   "ENGRAM.md",
   "engram",
+  "WEBCHAT.md",
+  "VOICE.md",
+  "VOICE-SETUP.md",
+  "AUDIO.md",
 ];
 
 /** Paths protected as exact entries only -- children are NOT protected. */

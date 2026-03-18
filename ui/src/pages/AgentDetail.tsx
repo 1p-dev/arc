@@ -10,7 +10,7 @@ import { FullscreenMdEditor } from "@/components/FullscreenMdEditor";
 import { AvatarUpload } from "@/components/AvatarUpload";
 import { AvatarCropDialog } from "@/components/AvatarCropDialog";
 import { ModelRoutingEditor, toModelList, fromModelList, parseModelConfig, modelListsEqual, type ModelConfig } from "@/components/ModelRoutingEditor";
-import { useAgentsMonitor, useAgentFiles, saveAgentFile, useConnectedModels, updateAgent, useAgentSessions, useSkillList, useSecurityGroups, useAgentSecurityGroup, setAgentSecurityGroup, createSecurityGroup, deleteAgent } from "@/monitors/hooks";
+import { useAgentsMonitor, useAgentFiles, useConnectedModels, updateAgent, useAgentSessions, useSkillList, useSecurityGroups, useAgentSecurityGroup, setAgentSecurityGroup, createSecurityGroup, deleteAgent } from "@/monitors/hooks";
 import type { SkillEntry } from "@/monitors/skills";
 import { agentsMonitor, skillsMonitor } from "@/monitors/instances";
 import type { AgentProfile } from "@/monitors/agents";
@@ -32,10 +32,9 @@ import { fuzzyMatch } from "@/lib/fuzzy-match";
 // -- File tabs we show in the Info view ----------------------------------------
 
 const FILE_TABS = [
-  { key: "SOUL.md", label: "Soul" },
-  { key: "IDENTITY.md", label: "Identity" },
-  { key: "USER.md", label: "User" },
-  { key: "AGENTS.md", label: "Agents", conditional: true },
+  { key: "ROLE.md", label: "Role", safeEdit: true },
+  { key: "USER.md", label: "User", safeEdit: true },
+  { key: "AGENTS.md", label: "Agents", safeEdit: false },
 ] as const;
 
 // -- Top-level tabs ------------------------------------------------------------
@@ -86,7 +85,8 @@ export default function AgentDetail() {
   const agents = agentsState?.agents ?? [];
   const agentIndex = agents.findIndex((a) => a.id === agentId);
   const agent = agentIndex >= 0 ? agents[agentIndex] : null;
-  const { files, loading, error, refetch } = useAgentFiles(agentId);
+  // useAgentFiles still needed for page-level loading state
+  const { files, loading } = useAgentFiles(agentId);
   const { models: connectedModels, providers: connectedProviders } = useConnectedModels();
   const sessionsState = useAgentSessions(agentId);
   const allSkills = useSkillList();
@@ -123,7 +123,6 @@ export default function AgentDetail() {
 
   const [topTab, setTopTab] = useState<AgentTab>("Info");
   const [advancedSubTab, setAdvancedSubTab] = useState<AdvancedSubTab>("models");
-  const [activeFileTab, setActiveFileTab] = useState<string>(FILE_TABS[0].key);
   const [modelSaving, setModelSaving] = useState(false);
   const [modelListLoading, setModelListLoading] = useState(true);
   const serverModelList = useRef<string[]>([]);
@@ -131,10 +130,6 @@ export default function AgentDetail() {
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [nameSaving, setNameSaving] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
 
   // Security groups
   const { groups: securityGroups, refetch: refetchGroups } = useSecurityGroups();
@@ -227,42 +222,6 @@ export default function AgentDetail() {
       setDeleting(false);
       setDeleteStep(0);
     }
-  };
-
-  const activeFile = files.find((f) => f.name === activeFileTab);
-
-  const handleEdit = () => {
-    setDraft(activeFile?.content ?? "");
-    setEditing(true);
-    setSaveError(null);
-  };
-
-  const handleCancel = useCallback(() => {
-    setEditing(false);
-    setDraft("");
-    setSaveError(null);
-  }, []);
-
-  const handleSave = async () => {
-    if (!agentId) return;
-    setSaving(true);
-    setSaveError(null);
-    try {
-      await saveAgentFile(gw, agentId, activeFileTab, draft);
-      setEditing(false);
-      refetch();
-    } catch (err) {
-      setSaveError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleFileTabChange = (tab: string) => {
-    setEditing(false);
-    setDraft("");
-    setSaveError(null);
-    setActiveFileTab(tab);
   };
 
   const name = agent ? displayName(agent) : agentId ?? "Unknown";
@@ -518,13 +477,7 @@ export default function AgentDetail() {
 
       {topTab === "Info" && (
         <InfoTab
-          files={files}
-          loading={loading}
-          error={error}
-          activeFileTab={activeFileTab}
-          onFileTabChange={handleFileTabChange}
-          onEdit={handleEdit}
-          activeFile={activeFile}
+          workspaceId={agentWorkspace?.workspace.id}
         />
       )}
 
@@ -738,17 +691,6 @@ export default function AgentDetail() {
       )}
 
       {/* Full-viewport editor modal */}
-      {editing && (
-        <FullscreenMdEditor
-          fileName={activeFileTab}
-          value={draft}
-          onChange={setDraft}
-          onSave={handleSave}
-          onCancel={handleCancel}
-          saving={saving}
-          saveError={saveError}
-        />
-      )}
       </div>
     </PageShell>
   );
@@ -1794,70 +1736,170 @@ function ChatsTab({
 }
 
 // ---------------------------------------------------------------------------
-// Info tab (file tabs + editor)
+// Info tab (file tabs + editor) -- uses workspace.files.* directly
 // ---------------------------------------------------------------------------
 
-function InfoTab({
-  files,
-  loading,
-  error,
-  activeFileTab,
-  onFileTabChange,
-  onEdit,
-  activeFile,
-}: {
-  files: { name: string; missing: boolean; content?: string }[];
-  loading: boolean;
-  error: string | null;
-  activeFileTab: string;
-  onFileTabChange: (tab: string) => void;
-  onEdit: () => void;
-  activeFile: { name: string; missing: boolean; content?: string } | undefined;
-}) {
-  // Hide conditional tabs (e.g. AGENTS.md) when their file is missing
-  const visibleTabs = FILE_TABS.filter((tab) => {
-    if (!("conditional" in tab) || !tab.conditional) return true;
-    const f = files.find((f) => f.name === tab.key);
-    return f && !f.missing;
-  });
+function InfoTab({ workspaceId }: { workspaceId: string | undefined }) {
+  const api = useJobsApi();
+  const [activeTab, setActiveTab] = useState<string>(FILE_TABS[0].key);
+  const [fileContents, setFileContents] = useState<Record<string, string | null>>({});
+  const [loadingFiles, setLoadingFiles] = useState(true);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [editWarning, setEditWarning] = useState(false);
+
+  // Load all tab files via workspace.files.download
+  useEffect(() => {
+    if (!workspaceId) { setLoadingFiles(false); return; }
+    let cancelled = false;
+    setLoadingFiles(true);
+
+    Promise.all(
+      FILE_TABS.map(async (tab) => {
+        try {
+          const result = await api.downloadNamedWorkspaceFile(workspaceId, tab.key);
+          const bytes = Uint8Array.from(atob(result.contentBase64), (c) => c.charCodeAt(0));
+          const text = new TextDecoder().decode(bytes);
+          return [tab.key, text] as const;
+        } catch {
+          return [tab.key, null] as const;
+        }
+      }),
+    ).then((entries) => {
+      if (cancelled) return;
+      setFileContents(Object.fromEntries(entries));
+      setLoadingFiles(false);
+    });
+
+    return () => { cancelled = true; };
+  }, [workspaceId, api]);
+
+  const activeContent = fileContents[activeTab];
+  const fileMissing = activeContent === null || activeContent === undefined;
+
+  const activeTabDef = FILE_TABS.find((t) => t.key === activeTab);
+
+  const handleEdit = () => {
+    if (activeTabDef && !activeTabDef.safeEdit) {
+      setEditWarning(true);
+      return;
+    }
+    startEditing();
+  };
+
+  const startEditing = () => {
+    setEditWarning(false);
+    setDraft(activeContent ?? "");
+    setEditing(true);
+    setSaveError(null);
+  };
+
+  const handleCancel = useCallback(() => {
+    setEditing(false);
+    setDraft("");
+    setSaveError(null);
+  }, []);
+
+  const handleSave = async () => {
+    if (!workspaceId) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const contentBase64 = btoa(unescape(encodeURIComponent(draft)));
+      await api.uploadNamedWorkspaceFile(workspaceId, activeTab, contentBase64, true);
+      setFileContents((prev) => ({ ...prev, [activeTab]: draft }));
+      setEditing(false);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleTabChange = (tab: string) => {
+    setEditing(false);
+    setDraft("");
+    setSaveError(null);
+    setActiveTab(tab);
+  };
 
   return (
-    <div className="space-y-4">
-      {/* Error banner */}
-      {error && (
-        <div className="text-sm text-destructive bg-destructive/10 rounded-lg px-4 py-2">
-          {error}
-        </div>
-      )}
-
-      <Tabs value={activeFileTab} onValueChange={onFileTabChange}>
-        <div className="flex items-center justify-between">
-          <TabsList>
-            {visibleTabs.map((tab) => (
-              <TabsTrigger key={tab.key} value={tab.key}>
-                {tab.label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-
+    <div>
+      {/* Sticky sub-tab bar (matches Skills/Advanced style) */}
+      <div className="sticky top-0 z-10 flex items-center gap-5 border-b border-border bg-background pt-1 -mt-1 pb-0 mb-6">
+        {FILE_TABS.map((tab) => (
           <button
-            onClick={onEdit}
-            disabled={!activeFile || activeFile.missing}
-            className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+            key={tab.key}
+            onClick={() => handleTabChange(tab.key)}
+            className={`pb-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+              activeTab === tab.key
+                ? "border-primary text-primary"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+
+        <div className="ml-auto">
+          <button
+            onClick={handleEdit}
+            disabled={loadingFiles || fileMissing}
+            className="flex items-center gap-1.5 pb-2.5 text-sm text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
           >
             <Pencil className="w-4 h-4" /> Edit
           </button>
         </div>
+      </div>
 
-        {visibleTabs.map((tab) => (
-          <TabsContent key={tab.key} value={tab.key}>
-            <FilePane
-              file={files.find((f) => f.name === tab.key)}
-              loading={loading}
-            />
-          </TabsContent>
-        ))}
-      </Tabs>
+      <FilePane
+        file={fileContents[activeTab] !== undefined
+          ? { name: activeTab, missing: fileContents[activeTab] === null, content: fileContents[activeTab] ?? undefined }
+          : undefined}
+        loading={loadingFiles}
+      />
+
+      {editWarning && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={() => setEditWarning(false)}>
+          <div className="bg-card border border-border rounded-xl p-6 max-w-md mx-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2 mb-3">
+              <AlertTriangle className="w-5 h-5 text-amber-500" />
+              <h3 className="text-sm font-semibold">Edit with care</h3>
+            </div>
+            <p className="text-sm text-muted-foreground mb-4">
+              This file controls how the agent operates. Incorrect changes may break its behaviour. Only edit if you know what you are doing.
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                onClick={() => setEditWarning(false)}
+                className="px-3 py-1.5 text-sm rounded-lg text-muted-foreground hover:text-foreground transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={startEditing}
+                className="px-3 py-1.5 text-sm rounded-lg bg-amber-500/10 text-amber-500 hover:bg-amber-500/20 transition-colors"
+              >
+                Edit anyway
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {editing && (
+        <FullscreenMdEditor
+          fileName={activeTab}
+          value={draft}
+          onChange={setDraft}
+          onSave={handleSave}
+          onCancel={handleCancel}
+          saving={saving}
+          saveError={saveError}
+        />
+      )}
     </div>
   );
 }

@@ -833,7 +833,9 @@ async function fetchAgentFiles(
   // Build a map of files with content, then return the full list
   // preserving order and including missing files
   const contentMap = new Map(withContent.map((f) => [f.name, f]));
-  return files.map((f) => contentMap.get(f.name) ?? f);
+  const result = files.map((f) => contentMap.get(f.name) ?? f);
+
+  return result;
 }
 
 /**
