@@ -2061,6 +2061,9 @@ export function useSearch(params: {
   const [loading, setLoading] = useState(false);
   const seqRef = useRef(0);
 
+  // Stabilise sort array -- compare by value, not reference
+  const sortKey = sort ? sort.join(",") : "";
+
   useEffect(() => {
     const trimmed = query.trim();
     if (!trimmed) {
@@ -2069,11 +2072,13 @@ export function useSearch(params: {
       return;
     }
 
+    const sortArr = sortKey ? sortKey.split(",") : undefined;
+
     setLoading(true);
     const seq = ++seqRef.current;
     const timer = setTimeout(() => {
       api
-        .searchQuery({ q: trimmed, type, filter, sort, limit })
+        .searchQuery({ q: trimmed, type, filter, sort: sortArr, limit })
         .then((r) => {
           if (seqRef.current === seq) {
             setResults(r);
@@ -2086,7 +2091,7 @@ export function useSearch(params: {
     }, debounceMs);
 
     return () => clearTimeout(timer);
-  }, [api, query, type, filter, sort, limit, debounceMs]);
+  }, [api, query, type, filter, sortKey, limit, debounceMs]);
 
   return { results, loading };
 }

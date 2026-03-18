@@ -1,4 +1,4 @@
-import { useMemo, useCallback, useState, useRef, useEffect } from "react";
+import { useMemo, useCallback, useState, useRef, useEffect, useContext } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { Bot, Briefcase, MessageSquare, Zap, Clock, Users, FileText, Search, Loader2, Sparkles, CalendarDays, X, ChevronRight, Pin } from "lucide-react";
 import { format, isToday, isYesterday, isThisWeek } from "date-fns";
@@ -12,6 +12,7 @@ import { useAgentList, useRecentSessions, useInfiniteSessions } from "@/monitors
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import { useJobList, useOperatorInbox, useSearch } from "@/gateway/jobsApi";
 import type { SearchHit } from "@/gateway/jobsApi";
+import { GatewayContext } from "@/gateway/store";
 import { useSession, parseAgentIdFromKey } from "@/contexts/SessionContext";
 import { sessionTitle, formatAge } from "@/components/SessionRow";
 import { sanitizeAssistantText } from "@/lib/sanitize-text";
@@ -128,15 +129,11 @@ function hitBody(hit: SearchHit): string {
 /** Build a date-range MeiliSearch filter using numeric epoch timestamps. */
 function buildDateFilter(range: DateRange | undefined): string | undefined {
   if (!range?.from) return undefined;
-  const parts: string[] = [];
   const fromTs = Math.floor(range.from.getTime() / 1000);
-  parts.push(`updated_at_ts >= ${fromTs}`);
-  if (range.to) {
-    // End of the selected day
-    const toTs = Math.floor(range.to.getTime() / 1000) + 86399;
-    parts.push(`updated_at_ts <= ${toTs}`);
-  }
-  return parts.join(" AND ");
+  // When only 'from' is set (single click), treat as single-day filter
+  const toDate = range.to ?? range.from;
+  const toTs = Math.floor(toDate.getTime() / 1000) + 86399;
+  return `updated_at_ts >= ${fromTs} AND updated_at_ts <= ${toTs}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -256,6 +253,50 @@ function DateRangePicker({
 }
 
 // ---------------------------------------------------------------------------
+// Session title lookup -- enrich search results with real titles
+// ---------------------------------------------------------------------------
+
+function useSessionTitles(sessionKeys: string[]): Map<string, string> {
+  const gw = useContext(GatewayContext);
+  const [titles, setTitles] = useState<Map<string, string>>(new Map());
+  const keysStr = sessionKeys.join(",");
+
+  useEffect(() => {
+    if (!keysStr || gw.status !== "connected") {
+      setTitles(new Map());
+      return;
+    }
+
+    let cancelled = false;
+    const keys = keysStr.split(",");
+    Promise.all(
+      keys.map((key) =>
+        gw
+          .request("session_index.get", { sessionKey: key })
+          .then((res) => {
+            if (!res.ok || !res.payload) return null;
+            const row = (res.payload as { session?: { title?: string; pinLabel?: string } }).session;
+            const title = row?.pinLabel || row?.title;
+            return title ? ([key, title] as const) : null;
+          })
+          .catch(() => null),
+      ),
+    ).then((results) => {
+      if (cancelled) return;
+      const map = new Map<string, string>();
+      for (const r of results) {
+        if (r) map.set(r[0], r[1]);
+      }
+      setTitles(map);
+    });
+
+    return () => { cancelled = true; };
+  }, [gw, keysStr]);
+
+  return titles;
+}
+
+// ---------------------------------------------------------------------------
 // Search page
 // ---------------------------------------------------------------------------
 
@@ -329,11 +370,17 @@ export default function SearchPage() {
     ? combinedFilters.map((f) => `(${f})`).join(" AND ")
     : undefined;
 
+  // Stable sort reference -- avoid recreating array every render (breaks useEffect deps)
+  const searchSort = useMemo(
+    () => (dateRange?.from ? ["updated_at_ts:desc"] : undefined),
+    [dateRange?.from],
+  );
+
   const { results: searchResults, loading: searchLoading } = useSearch({
     query: q,
     type: meiliType,
     filter: meiliFilter,
-    sort: dateRange?.from ? ["updated_at_ts:desc"] : undefined,
+    sort: searchSort,
     limit: chatSerpMode ? 80 : 40,
   });
 
@@ -342,6 +389,13 @@ export default function SearchPage() {
     if (!chatSerpMode || !searchResults) return [];
     return buildChatSerp(searchResults.hits);
   }, [chatSerpMode, searchResults]);
+
+  // Enrich chat SERP results with real titles from session_index
+  const sessionKeys = useMemo(
+    () => chatSerp.map((r) => r.sessionKey),
+    [chatSerp],
+  );
+  const titleMap = useSessionTitles(sessionKeys);
 
   // Split search hits by type (non-chat scopes)
   const agentHits = useMemo(() =>
@@ -415,9 +469,9 @@ export default function SearchPage() {
                 const firstHit = sessionHit ?? result.messages[0];
                 if (!firstHit) return null;
 
-                const title = sessionHit
-                  ? hitTitle(sessionHit)
-                  : cleanSessionTitle(firstHit);
+                const indexTitle = titleMap.get(result.sessionKey);
+                const title = indexTitle
+                  ?? (sessionHit ? hitTitle(sessionHit) : cleanSessionTitle(firstHit));
                 const agentName = hitAgentName(firstHit);
                 const ts = firstHit.updated_at ?? firstHit.created_at ?? firstHit.message_created_at;
                 const sessionBody = sessionHit ? hitBody(sessionHit) : "";
