@@ -2,24 +2,19 @@ import { useState, useMemo, useEffect, useContext, useCallback, useRef } from "r
 import {
   ChevronDown,
   ChevronRight,
-  FileText,
-  Sparkles,
-  Wrench,
   Loader2,
   ToggleLeft,
   ToggleRight,
-  RefreshCw,
   Plus,
   Trash2,
   RotateCcw,
   Copy,
   Save,
   Zap,
-  X,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { AgentProfile, ToolsConfig } from "@/monitors/agents";
+import type { AgentProfile } from "@/monitors/agents";
 import { GatewayContext } from "@/gateway/store";
 import {
   type PromptConfig,
@@ -171,67 +166,6 @@ function useSkillsContent(names: string[]): { data: Map<string, SkillContent>; l
 }
 
 // ---------------------------------------------------------------------------
-// Tool profile estimates
-// ---------------------------------------------------------------------------
-
-const PROFILE_BUILTIN_TOOLS: Record<string, string[]> = {
-  full:      [],
-  coding:    ["read", "write", "edit", "apply_patch", "exec", "process", "memory_search", "memory_get", "sessions_list", "sessions_history", "sessions_send", "sessions_spawn", "subagents", "session_status", "cron", "image"],
-  messaging: ["sessions_list", "sessions_history", "sessions_send", "session_status", "message"],
-  minimal:   ["session_status"],
-};
-
-const PLUGIN_TOOL_CATEGORIES: Record<string, string[]> = {
-  "Orchestration":  ["job_create", "job_list", "job_status", "job_workspace_repair", "job_run", "run_create", "run_start", "run_complete", "task_approve_plan", "task_reject_plan"],
-  "Task work":      ["task_add", "task_claim", "task_complete", "task_fail", "task_submit_plan", "task_log", "task_attach", "task_link_session", "task_retry", "session_digest"],
-  "Communication":  ["teammate_message", "teammate_broadcast", "teammate_inbox"],
-  "Workspace":      ["workspace_list_files", "workspace_read_file", "workspace_write_file", "workspace_search", "workspace_show"],
-  "Workspace mgmt": ["workspace_create", "workspace_delete", "workspace_get", "workspace_list", "workspace_update"],
-  "Search":         ["fold_search", "fold_memories", "search_query"],
-  "Management":     ["fold_status", "fold_stats", "fold_attach", "fold_detach", "fold_reindex", "search_index_status", "search_reindex"],
-  "Provisioning":   ["agent_create", "avatar_set", "site_admin"],
-  "Debug":          ["debug_session_list", "debug_session_read", "debug_job_trace"],
-};
-
-const TOKENS_PER_TOOL = 400;
-
-function estimateToolTokens(
-  agentToolsConfig: ToolsConfig | null | undefined,
-  globalToolsConfig: ToolsConfig | undefined,
-) {
-  const denyAll = agentToolsConfig?.deny?.includes("*");
-  if (denyAll) {
-    return { profile: "none", builtinTools: [] as string[], pluginTools: [] as string[], toolCount: 0, tokenEstimate: 0, categories: [] as { name: string; tools: string[] }[] };
-  }
-
-  const profile = agentToolsConfig?.profile ?? globalToolsConfig?.profile ?? "full";
-  const builtinTools = PROFILE_BUILTIN_TOOLS[profile] ?? [];
-  const builtinExtras = ["web_search", "web_fetch", "browser", "message", "agents_list"];
-  const alsoAllow = agentToolsConfig?.alsoAllow ?? [];
-  const pluginTools = alsoAllow.filter(t => !builtinExtras.includes(t));
-  const extraBuiltins = alsoAllow.filter(t => builtinExtras.includes(t));
-  const allBuiltins = profile === "full" ? [] : [...builtinTools, ...extraBuiltins];
-  const toolCount = profile === "full" ? 60 + pluginTools.length : allBuiltins.length + pluginTools.length;
-
-  const pluginSet = new Set(pluginTools);
-  const categories: { name: string; tools: string[] }[] = [];
-  const categorised = new Set<string>();
-  for (const [cat, tools] of Object.entries(PLUGIN_TOOL_CATEGORIES)) {
-    const matched = tools.filter(t => pluginSet.has(t));
-    if (matched.length > 0) {
-      categories.push({ name: cat, tools: matched });
-      matched.forEach(t => categorised.add(t));
-    }
-  }
-  const uncategorised = pluginTools.filter(t => !categorised.has(t));
-  if (uncategorised.length > 0) {
-    categories.push({ name: "Other", tools: uncategorised });
-  }
-
-  return { profile, builtinTools: allBuiltins, pluginTools, toolCount, tokenEstimate: toolCount * TOKENS_PER_TOOL, categories };
-}
-
-// ---------------------------------------------------------------------------
 // Collapsible file section with toggle switch
 // ---------------------------------------------------------------------------
 
@@ -347,94 +281,7 @@ function ToggleableFileSection({
 }
 
 // ---------------------------------------------------------------------------
-// Tool schema section
-// ---------------------------------------------------------------------------
-
-function ToolSchemaSection({ toolEstimate, globalToolsConfig }: {
-  toolEstimate: ReturnType<typeof estimateToolTokens>;
-  globalToolsConfig?: ToolsConfig;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const isDenyAll = toolEstimate.profile === "none" && toolEstimate.toolCount === 0;
-
-  return (
-    <div className="border border-border rounded-xl overflow-hidden">
-      <button
-        onClick={() => setExpanded(!expanded)}
-        className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-accent/50 transition-colors"
-      >
-        {expanded ? (
-          <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
-        ) : (
-          <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
-        )}
-        <Wrench className="w-4 h-4 text-muted-foreground shrink-0" />
-        <span className="text-sm font-medium text-foreground flex-1">
-          {isDenyAll ? "No tools" : `${toolEstimate.profile} profile`}
-          <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400">
-            injected every turn
-          </span>
-        </span>
-        <span className="text-xs font-mono text-muted-foreground tabular-nums">
-          {toolEstimate.toolCount} tools
-          <span className="mx-1.5 text-border">|</span>
-          ~{formatCount(toolEstimate.tokenEstimate)} tok
-        </span>
-      </button>
-      {expanded && (
-        <div className="border-t border-border">
-          {isDenyAll ? (
-            <div className="px-4 py-3 text-sm text-muted-foreground italic">
-              All tools denied. This agent cannot use any tools.
-            </div>
-          ) : (
-            <div className="px-4 py-3 space-y-3">
-              {toolEstimate.builtinTools.length > 0 && (
-                <div>
-                  <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground mb-1.5">
-                    Built-in ({toolEstimate.profile})
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {toolEstimate.builtinTools.map(t => (
-                      <span key={t} className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground">{t}</span>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {toolEstimate.categories.length > 0 && (
-                <div>
-                  <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground mb-1.5">
-                    Plugin tools
-                  </div>
-                  <div className="space-y-2">
-                    {toolEstimate.categories.map(cat => (
-                      <div key={cat.name}>
-                        <div className="text-[11px] text-muted-foreground mb-1">{cat.name}</div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {cat.tools.map(t => (
-                            <span key={t} className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-primary/5 text-foreground/70">{t}</span>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {globalToolsConfig?.deny && globalToolsConfig.deny.length > 0 && (
-                <div className="text-[11px] font-mono text-muted-foreground pt-1 border-t border-border">
-                  global deny: {globalToolsConfig.deny.join(", ")}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Base prompt mode selector (compact)
+// Base prompt mode selector
 // ---------------------------------------------------------------------------
 
 const BASE_PROMPT_MODES = [
@@ -453,27 +300,32 @@ function Section({
   children,
   defaultOpen = true,
   badge,
+  action,
 }: {
   title: string;
   children: React.ReactNode;
   defaultOpen?: boolean;
   badge?: React.ReactNode;
+  action?: React.ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
     <div>
-      <button
-        onClick={() => setOpen(!open)}
-        className="w-full flex items-center gap-2 py-2 text-left"
-      >
-        {open ? (
-          <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
-        ) : (
-          <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
-        )}
-        <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{title}</span>
-        {badge}
-      </button>
+      <div className="flex items-center">
+        <button
+          onClick={() => setOpen(!open)}
+          className="flex-1 flex items-center gap-2 py-2 text-left"
+        >
+          {open ? (
+            <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
+          ) : (
+            <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
+          )}
+          <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{title}</span>
+          {badge}
+        </button>
+        {action}
+      </div>
       {open && <div className="space-y-2">{children}</div>}
     </div>
   );
@@ -486,18 +338,17 @@ function Section({
 interface PromptTabProps {
   agentId: string;
   profile?: AgentProfile;
-  globalToolsConfig?: ToolsConfig;
   agents: Array<{ id: string; name?: string }>;
 }
 
-export function PromptTab({ agentId, profile, globalToolsConfig, agents }: PromptTabProps) {
+export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
   const gw = useContext(GatewayContext);
 
   // Config state (for editing)
-  const { config: loadedConfig, isDefault, availableFiles, loading: configLoading, refetch: refetchConfig } = usePromptConfig(agentId);
+  const { config: loadedConfig, isDefault, loading: configLoading, refetch: refetchConfig } = usePromptConfig(agentId);
 
   // Inspect state (for display)
-  const { sections: inspectSections, basePromptMode, capturedInput, loading: inspectLoading, refetch: refetchInspect } = usePromptInspect(agentId);
+  const { sections: inspectSections, capturedInput, loading: inspectLoading, refetch: refetchInspect } = usePromptInspect(agentId);
 
   // Skills
   const { provisionSkillNames, preloadSkillNames, allSkillNames } = useMemo(() => {
@@ -532,7 +383,6 @@ export function PromptTab({ agentId, profile, globalToolsConfig, agents }: Promp
     setTimeout(() => setToast(null), 3000);
   }, []);
 
-  // Separate sections by type
   // Merge inspect sections with draft state so toggles reflect local changes immediately
   const bootstrapSections = useMemo(() => {
     const raw = inspectSections.filter(s => s.kind === "bootstrap" || s.kind === "custom");
@@ -550,15 +400,10 @@ export function PromptTab({ agentId, profile, globalToolsConfig, agents }: Promp
         return s;
       });
   }, [inspectSections, draft]);
-  // Token totals
+
   const bootstrapTokens = useMemo(
     () => bootstrapSections.filter(s => s.enabled && s.chars > 0).reduce((sum, s) => sum + s.tokens, 0),
     [bootstrapSections],
-  );
-
-  const toolEstimate = useMemo(
-    () => estimateToolTokens(profile?.toolsConfig, globalToolsConfig),
-    [profile?.toolsConfig, globalToolsConfig],
   );
 
   const skillTokens = useMemo(() => {
@@ -569,9 +414,6 @@ export function PromptTab({ agentId, profile, globalToolsConfig, agents }: Promp
     }
     return total;
   }, [allSkillNames, skillContentMap]);
-
-  const totalTokens = bootstrapTokens + toolEstimate.tokenEstimate + skillTokens;
-  const enabledFileCount = bootstrapSections.filter(s => s.enabled && s.chars > 0).length;
 
   // Config helpers
   const hasChanges = draft && JSON.stringify(draft) !== JSON.stringify(loadedConfig);
@@ -630,11 +472,7 @@ export function PromptTab({ agentId, profile, globalToolsConfig, agents }: Promp
   const handleCapture = async () => {
     setCapturing(true);
     try {
-      // Record the time before sending so we can detect a *new* capture
       const captureStartedAt = Date.now();
-
-      // Send a lightweight message to trigger the llm_input hook.
-      // Track the promise so we can surface errors instead of swallowing them.
       let agentError: string | null = null;
       const agentPromise = gw.request("agent", {
         message: "REPLY_OK",
@@ -642,7 +480,6 @@ export function PromptTab({ agentId, profile, globalToolsConfig, agents }: Promp
         idempotencyKey: crypto.randomUUID(),
       }).catch((err: any) => { agentError = err?.message ?? String(err); });
 
-      // Poll for a fresh capture (hook fires within ~2-5s of the LLM call starting)
       for (let i = 0; i < 8; i++) {
         await new Promise((r) => setTimeout(r, 2500));
         const res = await gw.request("prompt-config.system-prompt", { agentId }) as any;
@@ -654,14 +491,11 @@ export function PromptTab({ agentId, profile, globalToolsConfig, agents }: Promp
         }
       }
 
-      // Poll exhausted -- check if the agent request itself failed
       await agentPromise;
       if (agentError) {
         showToast(`Capture failed: agent error: ${agentError}`);
       } else {
-        // Agent accepted but hook never fired -- possibly auth failure, session
-        // lock, or the LLM call errored before the hook ran.
-        showToast("Capture timed out -- the agent may have errored before reaching the LLM call. Check gateway logs.");
+        showToast("Capture timed out -- check gateway logs.");
       }
     } catch (err: any) {
       showToast(`Capture failed: ${err.message}`);
@@ -672,7 +506,6 @@ export function PromptTab({ agentId, profile, globalToolsConfig, agents }: Promp
 
   const toggleBootstrapFile = (name: string, enabled: boolean) => {
     updateDraft((d) => {
-      // Check if it's a custom file first
       const customIdx = d.bootstrap.custom.findIndex(c => c.path === name);
       if (customIdx >= 0) {
         d.bootstrap.custom[customIdx].enabled = enabled;
@@ -698,7 +531,6 @@ export function PromptTab({ agentId, profile, globalToolsConfig, agents }: Promp
     setCustomFilePath("");
   };
 
-
   const isLoading = configLoading || inspectLoading;
 
   if (isLoading && inspectSections.length === 0 && !draft) {
@@ -719,76 +551,75 @@ export function PromptTab({ agentId, profile, globalToolsConfig, agents }: Promp
         </div>
       )}
 
-      {/* Header row: status + actions */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span>Base prompt: <span className="font-medium text-foreground">{basePromptMode}</span></span>
-          {isDefault && (
-            <span className="px-2 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400">
-              defaults
-            </span>
-          )}
-          {hasChanges && (
-            <span className="px-2 py-0.5 rounded bg-primary/10 text-primary">
-              unsaved
-            </span>
+      {/* Base prompt mode */}
+      {draft && (
+        <div>
+          <div className="flex items-center gap-2 mb-2">
+            <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Base prompt</span>
+            {isDefault && (
+              <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                defaults
+              </span>
+            )}
+            {hasChanges && (
+              <span className="text-[10px] px-2 py-0.5 rounded bg-primary/10 text-primary">
+                unsaved
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-4 gap-2">
+            {BASE_PROMPT_MODES.map((mode) => (
+              <button
+                key={mode.value}
+                onClick={() => updateDraft((d) => { d.basePrompt.mode = mode.value; })}
+                className={`px-3 py-2 rounded-lg text-left text-sm border transition-colors ${
+                  draft.basePrompt.mode === mode.value
+                    ? "border-primary bg-primary/5 text-foreground"
+                    : "border-border text-muted-foreground hover:bg-accent/50"
+                }`}
+              >
+                <div className="font-medium text-xs">{mode.label}</div>
+                <div className="text-[10px]">{mode.desc}</div>
+              </button>
+            ))}
+          </div>
+          {draft.basePrompt.mode === "custom" && (
+            <textarea
+              value={draft.basePrompt.customText ?? ""}
+              onChange={(e) => updateDraft((d) => { d.basePrompt.customText = e.target.value; })}
+              placeholder="Enter custom system prompt..."
+              className="w-full h-32 px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground resize-y font-mono mt-2"
+            />
           )}
         </div>
-        <div className="flex items-center gap-2">
+      )}
+
+      {/* Captured LLM input */}
+      <Section
+        title="Captured LLM input"
+        defaultOpen={false}
+        badge={
+          capturedInput ? (
+            <span className="text-[10px] font-mono text-muted-foreground ml-2">
+              {capturedInput.model && <>{capturedInput.provider}/{capturedInput.model} &middot; </>}
+              {formatCount(capturedInput.content.length)} chars &middot; ~{formatCount(estimateTokens(capturedInput.content.length))} tok &middot; {formatTimeAgo(capturedInput.capturedAt)}
+            </span>
+          ) : (
+            <span className="text-[10px] text-muted-foreground italic ml-2">not captured</span>
+          )
+        }
+        action={
           <button
             onClick={handleCapture}
             disabled={capturing}
-            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50 py-2 px-1"
             title="Send a probe message to capture the full system prompt"
           >
             {capturing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
             Capture
           </button>
-          <button
-            onClick={() => { refetchConfig(); refetchInspect(); }}
-            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            Refresh
-          </button>
-        </div>
-      </div>
-
-      {/* Summary stats */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-border bg-card px-4 py-3">
-          <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Bootstrap files</div>
-          <div className="text-lg font-semibold text-foreground tabular-nums">~{bootstrapTokens.toLocaleString()} tok</div>
-          <div className="text-[10px] text-muted-foreground mt-0.5">{enabledFileCount} files enabled</div>
-        </div>
-        <div className="rounded-xl border border-border bg-card px-4 py-3">
-          <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Tool schemas</div>
-          <div className="text-lg font-semibold text-foreground tabular-nums">~{toolEstimate.tokenEstimate.toLocaleString()} tok</div>
-          <div className="text-[10px] text-muted-foreground mt-0.5">~{toolEstimate.toolCount} tools ({toolEstimate.profile})</div>
-        </div>
-        <div className="rounded-xl border border-border bg-card px-4 py-3">
-          <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Skills</div>
-          <div className="text-lg font-semibold text-foreground tabular-nums">~{skillTokens.toLocaleString()} tok</div>
-          <div className="text-[10px] text-muted-foreground mt-0.5">{allSkillNames.length} skills</div>
-        </div>
-        <div className="rounded-xl border border-border bg-card px-4 py-3">
-          <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Total</div>
-          <div className="text-lg font-semibold text-foreground tabular-nums">~{totalTokens.toLocaleString()} tok</div>
-          <div className="text-[10px] text-muted-foreground mt-0.5">bootstrap + tools + skills</div>
-        </div>
-      </div>
-
-      {/* Captured LLM input */}
-      <Section title="Captured LLM input" defaultOpen={false} badge={
-        capturedInput ? (
-          <span className="text-[10px] font-mono text-muted-foreground ml-2">
-            {capturedInput.model && `${capturedInput.provider}/${capturedInput.model} | `}
-            {formatCount(capturedInput.content.length)} chars | ~{formatCount(estimateTokens(capturedInput.content.length))} tok | {formatTimeAgo(capturedInput.capturedAt)}
-          </span>
-        ) : (
-          <span className="text-[10px] text-muted-foreground italic ml-2">not captured</span>
-        )
-      }>
+        }
+      >
         {capturedInput ? (
           <div className="space-y-2">
             {/* Metadata bar */}
@@ -829,57 +660,15 @@ export function PromptTab({ agentId, profile, globalToolsConfig, agents }: Promp
               </div>
             </div>
 
-            {/* User prompt */}
-            {capturedInput.userPrompt && (
-              <div className="border border-border rounded-xl overflow-hidden">
-                <div className="px-3 py-1.5 bg-muted/50 border-b border-border text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                  User message
-                </div>
-                <div className="px-4 py-3 text-sm prose prose-sm dark:prose-invert max-w-none max-h-[300px] overflow-y-auto">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{capturedInput.userPrompt}</ReactMarkdown>
-                </div>
-              </div>
-            )}
           </div>
         ) : (
           <div className="border border-border rounded-xl px-4 py-3 text-sm text-muted-foreground">
-            Click <strong>Capture</strong> above to send a probe message and record the full LLM input.
-            This sends "REPLY_OK" to the agent and captures the exact system prompt and user message the LLM receives.
+            Click <strong>Capture</strong> to send a probe message and record the full LLM input.
           </div>
         )}
       </Section>
 
-      {/* Base prompt mode */}
-      {draft && (
-        <Section title="Base prompt mode">
-          <div className="grid grid-cols-4 gap-2">
-            {BASE_PROMPT_MODES.map((mode) => (
-              <button
-                key={mode.value}
-                onClick={() => updateDraft((d) => { d.basePrompt.mode = mode.value; })}
-                className={`px-3 py-2 rounded-lg text-left text-sm border transition-colors ${
-                  draft.basePrompt.mode === mode.value
-                    ? "border-primary bg-primary/5 text-foreground"
-                    : "border-border text-muted-foreground hover:bg-accent/50"
-                }`}
-              >
-                <div className="font-medium text-xs">{mode.label}</div>
-                <div className="text-[10px]">{mode.desc}</div>
-              </button>
-            ))}
-          </div>
-          {draft.basePrompt.mode === "custom" && (
-            <textarea
-              value={draft.basePrompt.customText ?? ""}
-              onChange={(e) => updateDraft((d) => { d.basePrompt.customText = e.target.value; })}
-              placeholder="Enter custom system prompt..."
-              className="w-full h-32 px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground resize-y font-mono mt-2"
-            />
-          )}
-        </Section>
-      )}
-
-      {/* Bootstrap files (with toggles + content preview) */}
+      {/* Bootstrap files */}
       {bootstrapSections.length > 0 && (
         <Section title="Bootstrap files" badge={
           <span className="text-[10px] font-mono text-muted-foreground ml-2">
@@ -946,11 +735,6 @@ export function PromptTab({ agentId, profile, globalToolsConfig, agents }: Promp
           </div>
         </Section>
       )}
-
-      {/* Tool schemas */}
-      <Section title="Tool schemas">
-        <ToolSchemaSection toolEstimate={toolEstimate} globalToolsConfig={globalToolsConfig} />
-      </Section>
 
       {/* Skills */}
       {allSkillNames.length > 0 && (

@@ -559,7 +559,6 @@ export default function AgentDetail() {
             <PromptTab
               agentId={agentId}
               profile={agent?.profile}
-              globalToolsConfig={agentsState?.globalToolsConfig}
               agents={(agentsState?.agents ?? []).map((a) => ({ id: a.id, name: a.name }))}
             />
           )}
