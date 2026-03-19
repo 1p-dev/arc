@@ -860,8 +860,14 @@ function describeRun(run: {
   runType?: string;
   source?: string;
 }): string {
-  const runType = run.runType === "full" ? "Full resync" : run.runType ?? "Run";
-  const source = run.source && run.source !== "all" ? `, ${run.source}` : "";
+  const typeLabels: Record<string, string> = {
+    full: "Full resync",
+    scope: "Scope reindex",
+    replace: "Replace",
+    incremental: "Incremental",
+  };
+  const runType = typeLabels[run.runType ?? ""] ?? run.runType ?? "Run";
+  const source = run.source && run.source !== "all" ? ` \u2022 ${run.source}` : "";
   return `${runType}${source}`;
 }
 

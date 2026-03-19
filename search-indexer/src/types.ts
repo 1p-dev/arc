@@ -42,7 +42,9 @@ export type SearchRunSource =
   | "workspaces"
   | "agents"
   | "skills"
-  | "sessions";
+  | "sessions"
+  | "session"
+  | "replace";
 
 export type SearchRunStats = {
   processed: number;

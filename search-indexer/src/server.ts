@@ -103,6 +103,9 @@ export function createServer(params: {
           return;
         }
 
+        const runId = createRunId();
+        await beginRun({ pool: params.pool, runId, runType: "replace", source: "replace" });
+
         for (const doc of documents) {
           doc.scope_key = scopeKey;
         }
@@ -127,6 +130,7 @@ export function createServer(params: {
           documents,
         });
 
+        await completeRun({ pool: params.pool, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted: 0, errors: 0 } });
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ ok: true, scopeKey, indexed: documents.length }));
       } catch (error) {
@@ -155,8 +159,11 @@ export function createServer(params: {
           return;
         }
 
+        const runId = createRunId();
+        const runSource = (scope === "session" ? "session" : scope) as import("./types.js").SearchRunSource;
         let documents: SearchDocument[] = [];
         let scopeKey = "";
+        let deleted = 0;
 
         switch (scope) {
           case "session": {
@@ -176,12 +183,11 @@ export function createServer(params: {
             break;
           }
           case "sessions": {
-            // Re-read all sessions. Uses scope_key prefix filtering for replacement.
+            await beginRun({ pool: params.pool, runId, runType: "scope", source: "sessions" });
             documents = readOpenClawSessionDocuments({
               configPath: params.config.openclawConfigPath,
               stateDir: params.config.openclawStateDir,
             });
-            // For all sessions, replace by type filter rather than single scope_key
             documents = normalizeDocuments(documents);
             await deleteDocumentsByFilter({
               client: params.meili,
@@ -192,17 +198,18 @@ export function createServer(params: {
               await upsertDocuments({ client: params.meili, indexName: params.config.meiliIndex, documents });
               await upsertDocumentRows({ pool: params.pool, documents });
             }
+            await completeRun({ pool: params.pool, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted: 0, errors: 0 } });
             res.writeHead(200, { "content-type": "application/json" });
             res.end(JSON.stringify({ ok: true, scope, indexed: documents.length }));
             return;
           }
           case "agents": {
+            await beginRun({ pool: params.pool, runId, runType: "scope", source: "agents" });
             scopeKey = "agents:all";
             documents = readOpenClawAgentDocuments({
               configPath: params.config.openclawConfigPath,
               stateDir: params.config.openclawStateDir,
             });
-            // Agents use per-agent scope_keys; replace by type filter
             documents = normalizeDocuments(documents);
             await deleteDocumentsByFilter({
               client: params.meili,
@@ -213,11 +220,13 @@ export function createServer(params: {
               await upsertDocuments({ client: params.meili, indexName: params.config.meiliIndex, documents });
               await upsertDocumentRows({ pool: params.pool, documents });
             }
+            await completeRun({ pool: params.pool, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted: 0, errors: 0 } });
             res.writeHead(200, { "content-type": "application/json" });
             res.end(JSON.stringify({ ok: true, scope, indexed: documents.length }));
             return;
           }
           case "skills": {
+            await beginRun({ pool: params.pool, runId, runType: "scope", source: "skills" });
             scopeKey = "skills:all";
             documents = readOpenClawSkillDocuments({
               configPath: params.config.openclawConfigPath,
@@ -234,6 +243,7 @@ export function createServer(params: {
               await upsertDocuments({ client: params.meili, indexName: params.config.meiliIndex, documents });
               await upsertDocumentRows({ pool: params.pool, documents });
             }
+            await completeRun({ pool: params.pool, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted: 0, errors: 0 } });
             res.writeHead(200, { "content-type": "application/json" });
             res.end(JSON.stringify({ ok: true, scope, indexed: documents.length }));
             return;
@@ -245,6 +255,7 @@ export function createServer(params: {
         }
 
         // Single-scope replace (used by session)
+        await beginRun({ pool: params.pool, runId, runType: "scope", source: runSource });
         documents = normalizeDocuments(documents);
         for (const doc of documents) {
           doc.scope_key = scopeKey;
@@ -259,6 +270,7 @@ export function createServer(params: {
           await upsertDocuments({ client: params.meili, indexName: params.config.meiliIndex, documents });
           await upsertDocumentRows({ pool: params.pool, documents });
         }
+        await completeRun({ pool: params.pool, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted, errors: 0 } });
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ ok: true, scope, scopeKey, indexed: documents.length }));
       } catch (error) {

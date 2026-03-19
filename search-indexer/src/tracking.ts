@@ -9,7 +9,7 @@ export function createRunId(): string {
 export async function beginRun(params: {
   pool: mysql.Pool;
   runId: string;
-  runType: "full" | "incremental";
+  runType: "full" | "incremental" | "scope" | "replace";
   source: SearchRunSource;
 }): Promise<void> {
   await params.pool.query(
@@ -48,7 +48,7 @@ export async function completeRun(params: {
     ],
   );
 
-  await pruneOldRuns(params.pool, 20);
+  await pruneOldRuns(params.pool, 50);
 }
 
 export async function loadExistingDocumentIds(pool: mysql.Pool): Promise<Set<string>> {
