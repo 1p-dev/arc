@@ -380,7 +380,7 @@ function sessionEntryToDocs(params: {
     entry.displayName?.trim() ||
     entry.subject?.trim() ||
     firstUserText(messages) ||
-    sessionKey;
+    humaniseSessionKey(sessionKey);
   docs.push({
     id: `session:${sessionKey}`,
     type: "session",
@@ -489,8 +489,51 @@ function safeFileMtimeIso(filePath: string): string | undefined {
   }
 }
 
+/** Known channel prefixes → display labels. */
+const CHANNEL_LABELS: Record<string, string> = {
+  telegram: "Telegram Chat",
+  whatsapp: "WhatsApp",
+  discord: "Discord",
+  slack: "Slack",
+  signal: "Signal",
+  imessage: "iMessage",
+  matrix: "Matrix",
+  sms: "SMS",
+  msteams: "MS Teams",
+  mattermost: "Mattermost",
+  direct: "Direct",
+};
+
+/**
+ * Turn a raw session key into a human-readable title.
+ * e.g. "telegram:555000123" → "Telegram Chat: 555000123"
+ *      "whatsapp:g-book-club-chat" → "WhatsApp: Book Club Chat"
+ */
+function humaniseSessionKey(sessionKey: string): string {
+  if (/^\d+$/.test(sessionKey)) return `Chat: ${sessionKey}`;
+
+  const colonIdx = sessionKey.indexOf(":");
+  if (colonIdx < 0) return sessionKey;
+
+  const prefix = sessionKey.slice(0, colonIdx).toLowerCase();
+  const rest = sessionKey.slice(colonIdx + 1);
+
+  if (prefix === "agent" || prefix === "aa") return sessionKey;
+
+  const label = CHANNEL_LABELS[prefix];
+  if (!label) return sessionKey;
+
+  const humanised = rest
+    .replace(/[-_]+/g, " ")
+    .replace(/\b[a-z]/g, (c) => c.toUpperCase())
+    .trim();
+
+  return `${label}: ${humanised}`;
+}
+
 function buildSessionMessageTitle(sessionKey: string, index: number, role?: string): string {
-  return `${role ?? "message"} #${index + 1} (${sessionKey})`;
+  const displayKey = humaniseSessionKey(sessionKey);
+  return `${role ?? "message"} #${index + 1} (${displayKey})`;
 }
 
 function coerceTimestamp(message: TranscriptMessage): string | undefined {

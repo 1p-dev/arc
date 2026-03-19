@@ -12,6 +12,7 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { getStateDir } from "./tools/debug-utils.js";
+import { sessionIndexDelete, sessionIndexReconcile } from "./session-index.js";
 
 const PASSTHROUGH_AGENT_ID = "passthrough";
 const RETENTION_MS = 12 * 60 * 60 * 1000; // 12 hours
@@ -63,6 +64,9 @@ async function reap(log: Logger): Promise<void> {
       expiredSessionIds.add(entry.sessionId);
     }
     delete store[key];
+
+    // Soft-delete from session_index so ghost rows don't accumulate.
+    try { sessionIndexDelete(key); } catch { /* index row may not exist */ }
   }
 
   if (expiredKeys.length > 0) {
@@ -101,10 +105,21 @@ async function reap(log: Logger): Promise<void> {
     }
   }
 
-  if (expiredKeys.length > 0 || deletedTranscripts > 0) {
+  // ---- 3. Reconcile session_index against live keys ----
+  // Soft-delete any index rows for the passthrough agent that no longer
+  // have a matching entry in sessions.json.
+  const liveKeys = new Set(Object.keys(store));
+  let reconciled = 0;
+  try {
+    reconciled = sessionIndexReconcile(PASSTHROUGH_AGENT_ID, liveKeys);
+  } catch (err) {
+    log.warn(`[passthrough-reaper] reconcile failed: ${err}`);
+  }
+
+  if (expiredKeys.length > 0 || deletedTranscripts > 0 || reconciled > 0) {
     log.info(
       `[passthrough-reaper] removed ${expiredKeys.length} expired entries, ` +
-        `${deletedTranscripts} orphan transcripts`,
+        `${deletedTranscripts} orphan transcripts, ${reconciled} orphan index rows`,
     );
   }
 }

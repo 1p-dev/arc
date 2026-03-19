@@ -52,7 +52,56 @@ function isBadTitle(title: string | null | undefined): boolean {
   if (!t || t === "..." || t === "\u2026") return true;
   // Raw session keys like "telegram:123", "agent:foo:bar", "direct:abc"
   if (/^[a-z_-]+:[a-zA-Z0-9_:-]+$/.test(t)) return true;
+  // Bare numeric IDs (e.g. Telegram chat IDs used as keys)
+  if (/^\d+$/.test(t)) return true;
   return false;
+}
+
+/** Known channel prefixes → display labels. */
+const CHANNEL_LABELS: Record<string, string> = {
+  telegram: "Telegram Chat",
+  whatsapp: "WhatsApp",
+  discord: "Discord",
+  slack: "Slack",
+  signal: "Signal",
+  imessage: "iMessage",
+  matrix: "Matrix",
+  sms: "SMS",
+  msteams: "MS Teams",
+  mattermost: "Mattermost",
+  direct: "Direct",
+};
+
+/**
+ * Turn a raw session key into a human-readable title.
+ * e.g. "telegram:555000123" → "Telegram Chat: 555000123"
+ *      "whatsapp:g-book-club-chat" → "WhatsApp: Book Club Chat"
+ *      "555000123" → "Chat: 555000123"
+ *      "agent:mai:some-key" → left unchanged (agent keys handled elsewhere)
+ */
+function humaniseSessionKey(sessionKey: string): string {
+  // Bare numeric ID
+  if (/^\d+$/.test(sessionKey)) return `Chat: ${sessionKey}`;
+
+  const colonIdx = sessionKey.indexOf(":");
+  if (colonIdx < 0) return sessionKey;
+
+  const prefix = sessionKey.slice(0, colonIdx).toLowerCase();
+  const rest = sessionKey.slice(colonIdx + 1);
+
+  // Agent keys are handled by deriveAgentId; don't humanise
+  if (prefix === "agent" || prefix === "aa") return sessionKey;
+
+  const label = CHANNEL_LABELS[prefix];
+  if (!label) return sessionKey;
+
+  // Humanise the remainder: replace hyphens/underscores with spaces, title-case
+  const humanised = rest
+    .replace(/[-_]+/g, " ")
+    .replace(/\b[a-z]/g, (c) => c.toUpperCase())
+    .trim();
+
+  return `${label}: ${humanised}`;
 }
 
 /** Derive a short display title from raw text (first meaningful line, capped). */
@@ -122,17 +171,25 @@ export function sessionIndexOnStart(params: {
   const db = getDb();
   const ts = now();
   const agentId = params.agentId || deriveAgentId(params.sessionKey);
+
+  // Set a humanised title for channel sessions (e.g. "Telegram Chat: 555000123")
+  // so they're readable even before the first user message arrives.
+  const humanised = humaniseSessionKey(params.sessionKey);
+  const initialTitle = humanised !== params.sessionKey ? humanised : null;
+
   db.prepare(
-    `INSERT INTO session_index (sessionKey, sessionId, agentId, createdAt, updatedAt)
-     VALUES (?, ?, ?, ?, ?)
+    `INSERT INTO session_index (sessionKey, sessionId, agentId, title, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
        sessionId = excluded.sessionId,
        agentId   = excluded.agentId,
+       title     = COALESCE(session_index.title, excluded.title),
        updatedAt = excluded.updatedAt`,
   ).run(...sqlParams(
     params.sessionKey,
     params.sessionId,
     agentId,
+    initialTitle,
     ts,
     ts,
   ));
@@ -522,6 +579,38 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): number
   }
 
   return imported;
+}
+
+// ---------------------------------------------------------------------------
+// Reconciliation -- soft-delete index rows whose sessions no longer exist
+// ---------------------------------------------------------------------------
+
+/**
+ * Soft-delete session_index rows for a specific agent where the sessionKey
+ * is not present in the provided set of live keys. Returns the number of
+ * rows marked as deleted.
+ */
+export function sessionIndexReconcile(agentId: string, liveKeys: Set<string>): number {
+  const db = getDb();
+  const ts = now();
+
+  // Fetch all active (non-deleted) rows for this agent.
+  const rows = db.prepare(
+    "SELECT sessionKey FROM session_index WHERE agentId = ? AND deletedAt IS NULL",
+  ).all(...sqlParams(agentId)) as Array<{ sessionKey: string }>;
+
+  const stmt = db.prepare(
+    "UPDATE session_index SET deletedAt = ?, updatedAt = ? WHERE sessionKey = ?",
+  );
+
+  let deleted = 0;
+  for (const row of rows) {
+    if (!liveKeys.has(row.sessionKey)) {
+      stmt.run(...sqlParams(ts, ts, row.sessionKey));
+      deleted++;
+    }
+  }
+  return deleted;
 }
 
 /** Simple text search across title, firstText, lastText. */

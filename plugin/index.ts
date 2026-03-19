@@ -44,6 +44,7 @@ import {
   sessionIndexSearch,
   sessionIndexStats,
   sessionIndexBulkUpsert,
+  sessionIndexReconcile,
   type SessionIndexBulkEntry,
 } from "./src/session-index.js";
 import {
@@ -4369,6 +4370,23 @@ const teamOrchestration = {
         respond(true, { ok: true, imported, stats });
       } catch (err: any) {
         respond(false, { message: err?.message ?? "Failed to reindex sessions" });
+      }
+    });
+
+    api.registerGatewayMethod("session_index.reconcile", async ({ params, respond }: any) => {
+      const p = (params ?? {}) as Record<string, unknown>;
+      const agentId = typeof p.agentId === "string" ? p.agentId : undefined;
+      const liveKeys = Array.isArray(p.liveKeys) ? new Set(p.liveKeys.map(String)) : undefined;
+      if (!agentId || !liveKeys) {
+        respond(false, { error: "agentId and liveKeys[] are required" });
+        return;
+      }
+      try {
+        const deleted = sessionIndexReconcile(agentId, liveKeys);
+        if (deleted > 0) emitSessionIndexUpdated("*", { action: "reconcile", agentId, deleted });
+        respond(true, { ok: true, deleted });
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to reconcile session index" });
       }
     });
   },
