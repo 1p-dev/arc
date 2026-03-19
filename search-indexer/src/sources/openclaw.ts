@@ -491,7 +491,7 @@ function safeFileMtimeIso(filePath: string): string | undefined {
 
 /** Known channel prefixes → display labels. */
 const CHANNEL_LABELS: Record<string, string> = {
-  telegram: "Telegram Chat",
+  telegram: "Telegram",
   whatsapp: "WhatsApp",
   discord: "Discord",
   slack: "Slack",
@@ -506,7 +506,7 @@ const CHANNEL_LABELS: Record<string, string> = {
 
 /**
  * Turn a raw session key into a human-readable title.
- * e.g. "telegram:555000123" → "Telegram Chat: 555000123"
+ * e.g. "telegram:555000123" → "Telegram: 555000123"
  *      "whatsapp:g-book-club-chat" → "WhatsApp: Book Club Chat"
  */
 function humaniseSessionKey(sessionKey: string): string {
