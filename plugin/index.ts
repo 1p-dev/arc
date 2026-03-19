@@ -128,6 +128,7 @@ import {
   findDeletedTranscriptById,
 } from "./src/tools/debug-utils.js";
 import { startAuthHealthCheck } from "./src/auth-health.js";
+import { startPassthroughReaper } from "./src/passthrough-reaper.js";
 import { ensureAuthProfileSymlinks } from "./src/auth-profiles-link.js";
 import { createJobWorkspaceRepairTool } from "./src/tools/job-workspace-repair.js";
 import { workspaceOAuthStart } from "./src/tools/workspace-oauth-start.js";
@@ -809,6 +810,9 @@ const teamOrchestration = {
     // Proactive OAuth token health monitor.
     startAuthHealthCheck(api.logger);
 
+    // Clean up stale passthrough sessions (12h retention, hourly sweep).
+    startPassthroughReaper(api.logger);
+
     api.registerService(createOrchestrationService());
 
     // --- Agent tools ---
@@ -1136,23 +1140,9 @@ const teamOrchestration = {
       return getVoiceModelOverride(sessionKey);
     });
 
-    // Passthrough sessions are stateless single-turn relays -- delete them
-    // immediately after the run completes to avoid accumulating thousands
-    // of dead session entries (Fold alone generates hundreds per indexing batch).
-    api.on("agent_end", async (_event: any, ctx: any) => {
-      if (ctx.agentId !== PASSTHROUGH_AGENT_ID) return;
-      const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
-      if (!sessionKey.startsWith(`agent:${PASSTHROUGH_AGENT_ID}:`)) return;
-
-      try {
-        await api.runtime.subagent.deleteSession({
-          sessionKey,
-          deleteTranscript: true,
-        });
-      } catch (err) {
-        api.logger.warn(`passthrough: failed to delete session ${sessionKey}: ${err}`);
-      }
-    });
+    // Passthrough session cleanup is handled by the periodic reaper
+    // (startPassthroughReaper) -- 12h retention, hourly sweep. The previous
+    // agent_end hook was unreliable and left thousands of orphan transcripts.
 
     // -----------------------------------------------------------------------
     // Session index hooks
