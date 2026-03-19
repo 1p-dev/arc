@@ -351,6 +351,25 @@ function valueToString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
+/**
+ * Read session keys that have been soft-deleted in the plugin's session_index table.
+ * Returns a Set of sessionKey values where deletedAt IS NOT NULL.
+ */
+export function readDeletedSessionKeys(pluginDbPath: string): Set<string> {
+  if (!fs.existsSync(pluginDbPath)) return new Set();
+  const { DatabaseSync } = requireSqlite();
+  const db = new DatabaseSync(pluginDbPath);
+  try {
+    if (!hasTable(db, "session_index")) return new Set();
+    const rows = db
+      .prepare("SELECT sessionKey FROM session_index WHERE deletedAt IS NOT NULL")
+      .all() as Array<{ sessionKey: string }>;
+    return new Set(rows.map((row) => row.sessionKey));
+  } finally {
+    db.close();
+  }
+}
+
 function crawlWorkspaceFiles(root: string): Array<{
   relativePath: string;
   name: string;

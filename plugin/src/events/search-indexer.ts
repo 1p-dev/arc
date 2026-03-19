@@ -148,8 +148,14 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
         case "session_index.updated": {
           const sessionKey = event.entityId;
           const agentId = typeof event.payload?.agentId === "string" ? event.payload.agentId : undefined;
+          const action = typeof event.payload?.action === "string" ? event.payload.action : undefined;
           if (sessionKey && sessionKey !== "*") {
-            scheduleSessionReindex(sessionKey, agentId);
+            if (action === "delete") {
+              // Replace with empty docs to remove from index
+              await replaceScope(config, `session:${sessionKey}`, []);
+            } else {
+              scheduleSessionReindex(sessionKey, agentId);
+            }
           }
           return;
         }

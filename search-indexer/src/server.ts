@@ -2,7 +2,7 @@ import http from "node:http";
 import crypto from "node:crypto";
 import type mysql from "mysql2/promise";
 import type { MeiliSearch } from "meilisearch";
-import { readPluginDocuments } from "./sources/plugin-db.js";
+import { readPluginDocuments, readDeletedSessionKeys } from "./sources/plugin-db.js";
 import {
   readOpenClawDocuments,
   readOpenClawAgentDocuments,
@@ -456,7 +456,8 @@ function stringValue(value: unknown): string | undefined {
 }
 
 function collectAllDocuments(config: SearchIndexerConfig): SearchDocument[] {
-  return [
+  const deletedSessionKeys = readDeletedSessionKeys(config.pluginDbPath);
+  const docs = [
     ...readPluginDocuments(config.pluginDbPath, config.workspaceBasePath),
     ...readOpenClawDocuments({
       configPath: config.openclawConfigPath,
@@ -464,6 +465,11 @@ function collectAllDocuments(config: SearchIndexerConfig): SearchDocument[] {
       homeDir: config.homeDir,
     }),
   ];
+  if (deletedSessionKeys.size === 0) return docs;
+  return docs.filter((doc) => {
+    if (doc.type !== "session" && doc.type !== "session_message") return true;
+    return !doc.session_key || !deletedSessionKeys.has(doc.session_key);
+  });
 }
 
 function isoToEpoch(iso: string | undefined): number | undefined {
