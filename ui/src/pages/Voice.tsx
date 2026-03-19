@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, KeyRound, Loader2, Mic, MicOff, Phone, PhoneOff, RefreshCw } from "lucide-react";
-import { LiveKitVoiceClient } from "@/components/voice/livekitClient";
+import { WebSocketVoiceClient } from "@/components/voice/wsClient";
 import { Link } from "react-router-dom";
 import { VoiceConfigurationForm } from "@/components/voice/VoiceConfigurationForm";
 import { Badge } from "@/components/ui/badge";
@@ -160,12 +160,9 @@ function appendUserTranscript(
   return [...entries, { source: "user", text, final }];
 }
 
-function getLivekitPublicUrl(serverUrl?: string): string {
-  if (serverUrl && !serverUrl.startsWith("ws://livekit")) {
-    return serverUrl;
-  }
+function buildWsUrl(wsPath: string): string {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${proto}//${window.location.host}/livekit`;
+  return `${proto}//${window.location.host}${wsPath}`;
 }
 
 function validateVoiceRequest(request: VoiceStartRequest): string | null {
@@ -315,7 +312,7 @@ export default function VoicePage() {
     connected: false,
   });
 
-  const clientRef = useRef<LiveKitVoiceClient | null>(null);
+  const clientRef = useRef<WebSocketVoiceClient | null>(null);
   const callRef = useRef<VoiceStartResponse | null>(null);
 
   useEffect(() => {
@@ -327,7 +324,7 @@ export default function VoicePage() {
   const ensureClient = useCallback(() => {
     if (clientRef.current) return clientRef.current;
 
-    const client = new LiveKitVoiceClient({
+    const client = new WebSocketVoiceClient({
       onConnected: () => {
         setError(null);
         setTransportState("connected");
@@ -500,8 +497,9 @@ export default function VoicePage() {
       callRef.current = startResponse;
 
       setTransportState("connecting");
-      const livekitUrl = getLivekitPublicUrl(startResponse.livekitUrl);
-      await client.connect(livekitUrl, startResponse.livekitToken!);
+      const wsUrl = startResponse.wsUrl;
+      if (!wsUrl) throw new Error("No WebSocket URL in start response");
+      await client.connect(buildWsUrl(wsUrl));
       await refreshStatus();
     } catch (startError) {
       setError(startError instanceof Error ? startError.message : String(startError));
@@ -568,7 +566,7 @@ export default function VoicePage() {
             <CardHeader>
               <CardTitle>Call Setup</CardTitle>
               <CardDescription>
-                This page uses gateway voice session APIs and the LiveKit WebRTC client.
+                This page uses gateway voice session APIs and the WebSocket voice client.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-5">
@@ -696,7 +694,7 @@ export default function VoicePage() {
             <Card>
             <CardHeader>
               <CardTitle>Audio Output</CardTitle>
-              <CardDescription>Remote audio activity from LiveKit.</CardDescription>
+              <CardDescription>Remote audio activity from the voice server.</CardDescription>
             </CardHeader>
             <CardContent>
               <div className="space-y-3 rounded-xl border border-border/70 bg-background p-4">
@@ -713,7 +711,7 @@ export default function VoicePage() {
                   </div>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  LiveKit handles audio output via the default system speaker.
+                  Audio output plays via the default system speaker.
                 </p>
               </div>
             </CardContent>

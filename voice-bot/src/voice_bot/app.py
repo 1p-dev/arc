@@ -9,8 +9,9 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import JSONResponse, Response
+from starlette.websockets import WebSocketDisconnect
 
 from voice_bot.bot import run_voice_session
 from voice_bot.config import AppConfig, build_config_summary, load_config
@@ -81,10 +82,6 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
-try:
-    from livekit.api import AccessToken, VideoGrants
-except ImportError as exc:  # pragma: no cover - surfaced via app boot.
-    raise RuntimeError("LiveKit Python SDK is not installed correctly") from exc
 active_sessions: dict[str, dict[str, Any]] = {}
 _running_tasks: set[asyncio.Task] = set()
 # Maps agent_id → (session_id, asyncio.Task) so we can cancel stale pipelines.
@@ -165,24 +162,6 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Agency Agent Voice Bot", lifespan=lifespan)
 
 
-def _create_livekit_token(room_name: str, identity: str) -> str:
-    """Generate a LiveKit room token for a participant."""
-    token = (
-        AccessToken(
-            api_key=config.livekit.api_key,
-            api_secret=config.livekit.api_secret,
-        )
-        .with_identity(identity)
-        .with_grants(VideoGrants(
-            room_join=True,
-            room=room_name,
-            can_publish=True,
-            can_subscribe=True,
-        ))
-    )
-    return token.to_jwt()
-
-
 @app.get("/health")
 async def health() -> dict[str, object]:
     return {
@@ -197,7 +176,7 @@ async def root() -> Response:
 
 
 @app.post("/start")
-async def start_session(request: Request, background_tasks: BackgroundTasks) -> dict[str, object]:
+async def start_session(request: Request) -> dict[str, object]:
     if config.runtime.boot_mode != "live":
         raise HTTPException(status_code=503, detail="VOICE_BOOT_MODE is not live")
 
@@ -232,12 +211,7 @@ async def start_session(request: Request, background_tasks: BackgroundTasks) -> 
         status="created",
     )
 
-    # Generate LiveKit room name and tokens.
-    room_name = f"voice-{session_id}"
-    bot_token = _create_livekit_token(room_name, f"bot-{session.agent_id}")
-    participant_token = _create_livekit_token(room_name, f"user-{session_id[:8]}")
-
-    # Cancel any existing pipeline for this agent to avoid leaked ElevenLabs streams.
+    # Cancel any existing pipeline for this agent to avoid leaked streams.
     prev = _agent_tasks.pop(session.agent_id, None)
     if prev:
         prev_sid, prev_task = prev
@@ -249,7 +223,28 @@ async def start_session(request: Request, background_tasks: BackgroundTasks) -> 
             prev_task.cancel()
         active_sessions.pop(prev_sid, None)
 
-    # Spawn the voice pipeline as the bot participant.
+    public_session = session.public_dict()
+
+    return {
+        "sessionId": session_id,
+        "session": public_session,
+        "sessionKey": session.session_key,
+        "callId": session.call_id,
+        "wsUrl": f"/voice-ws/ws/{session_id}",
+    }
+
+
+@app.websocket("/ws/{session_id}")
+async def websocket_endpoint(ws: WebSocket, session_id: str):
+    active_session = active_sessions.get(session_id)
+    if not active_session:
+        await ws.close(code=4004, reason="unknown session")
+        return
+
+    await ws.accept()
+
+    session = SessionDescriptor.from_payload(active_session, config)
+
     def report_phase(
         phase: str,
         *,
@@ -259,31 +254,30 @@ async def start_session(request: Request, background_tasks: BackgroundTasks) -> 
     ) -> None:
         _record_session_event(session_id, phase, message=message, data=data, status=status)
 
-    t = asyncio.create_task(
-        run_voice_session(
-            livekit_url=config.livekit.url,
-            livekit_token=bot_token,
-            room_name=room_name,
+    # Track the handler task so stale pipelines can be cancelled from /start.
+    handler_task = asyncio.current_task()
+    if handler_task:
+        _running_tasks.add(handler_task)
+        _agent_tasks[session.agent_id] = (session_id, handler_task)
+
+    try:
+        await run_voice_session(
+            websocket=ws,
             session=session,
             config=config,
             reporter=report_phase,
         )
-    )
-    _running_tasks.add(t)
-    t.add_done_callback(_running_tasks.discard)
-    _agent_tasks[session.agent_id] = (session_id, t)
-
-    public_session = session.public_dict()
-
-    return {
-        "sessionId": session_id,
-        "session": public_session,
-        "sessionKey": session.session_key,
-        "callId": session.call_id,
-        "livekitUrl": config.livekit.public_url,
-        "livekitToken": participant_token,
-        "roomName": room_name,
-    }
+    except WebSocketDisconnect:
+        logger.info("WebSocket disconnected for session %s", session_id)
+    except asyncio.CancelledError:
+        logger.info("WebSocket handler cancelled for session %s", session_id)
+    finally:
+        if handler_task:
+            _running_tasks.discard(handler_task)
+        prev = _agent_tasks.get(session.agent_id)
+        if prev and prev[0] == session_id:
+            _agent_tasks.pop(session.agent_id, None)
+        active_sessions.pop(session_id, None)
 
 
 @app.post("/end")

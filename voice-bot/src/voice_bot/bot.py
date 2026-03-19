@@ -38,7 +38,11 @@ from pipecat.processors.aggregators.llm_response_universal import (
     LLMUserAggregatorParams,
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
-from pipecat.transports.livekit.transport import LiveKitTransport, LiveKitParams
+from pipecat.serializers.protobuf import ProtobufFrameSerializer
+from pipecat.transports.websocket.fastapi import (
+    FastAPIWebsocketTransport,
+    FastAPIWebsocketParams,
+)
 
 from voice_bot.chat.openclaw import build_llm_service
 from voice_bot.config import AppConfig
@@ -165,7 +169,7 @@ def _build_voice_system_message(session: SessionDescriptor) -> str:
     return (
         f"[Voice call active | Agent: {session.agent_id}]\n"
         f"[STT: {stt} | TTS: {tts} | Speed: {speed:.1f}x]\n"
-        f"[Transport: pipecat → livekit → browser]\n"
+        f"[Transport: pipecat → websocket → browser]\n"
         "\n"
         "You are on a live voice call. Your responses are converted to speech "
         "via text-to-speech and played to the user in real time.\n"
@@ -737,9 +741,7 @@ class SpeedCommandProcessor(FrameProcessor):
 
 async def run_voice_session(
     *,
-    livekit_url: str,
-    livekit_token: str,
-    room_name: str,
+    websocket,
     session: SessionDescriptor,
     config: AppConfig,
     reporter: Callable[..., None] | None = None,
@@ -755,23 +757,23 @@ async def run_voice_session(
             reporter(phase, message=message, data=data, status=status)
 
     logger.info(
-        "starting voice session agent=%s session_key=%s room=%s stt=%s/%s tts=%s/%s",
+        "starting voice session agent=%s session_key=%s stt=%s/%s tts=%s/%s",
         session.agent_id,
         session.session_key,
-        room_name,
         session.stt_provider,
         session.stt_model,
         session.tts_provider,
         session.tts_model,
     )
 
-    transport = LiveKitTransport(
-        url=livekit_url,
-        token=livekit_token,
-        room_name=room_name,
-        params=LiveKitParams(
+    transport = FastAPIWebsocketTransport(
+        websocket=websocket,
+        params=FastAPIWebsocketParams(
             audio_in_enabled=True,
             audio_out_enabled=True,
+            add_wav_header=False,
+            serializer=ProtobufFrameSerializer(),
+            session_timeout=3600,
         ),
     )
 
@@ -858,14 +860,14 @@ async def run_voice_session(
             break
     logger.info("RTVIObserver no-queue patch applied: %s", _patched)
 
-    # Handle interrupted-text messages from the client.  The browser tracks
-    # bot-tts-text words in real time and sends the last N words when the
-    # user interrupts.  We store them so MessageBufferProcessor can prepend
-    # them to the next user message.
-    @transport.event_handler("on_data_received")
-    async def _on_data_received(_transport, data: bytes, _participant_id: str):
+    # Handle interrupted-text messages from the client.  With WebSocket
+    # transport, RTVI messages arrive as TransportMessageFrame instances in
+    # the pipeline.  Register a handler on the transport to intercept them
+    # before they reach the pipeline processors.
+    @transport.event_handler("on_message_received")
+    async def _on_message_received(_transport, message, sender):
         try:
-            msg = __import__("json").loads(data)
+            msg = __import__("json").loads(message) if isinstance(message, str) else message
             if msg.get("type") == "client-message":
                 inner = msg.get("data", {})
                 if inner.get("t") == "interrupted-text":
@@ -876,21 +878,21 @@ async def run_voice_session(
             pass
 
     # Event handlers registered after task creation so greeting can be queued.
-    @transport.event_handler("on_first_participant_joined")
-    async def _on_first_participant_joined(_transport, participant_id):
+    @transport.event_handler("on_client_connected")
+    async def _on_client_connected(_transport, client):
         report(
             "peer_connected",
-            message=f"Browser participant joined: {participant_id}",
+            message="Browser client connected",
             status="connected",
         )
         logger.info("queuing audio-path test greeting: %r", GREETING_TEXT)
         await task.queue_frame(TTSSpeakFrame(text=GREETING_TEXT))
 
-    @transport.event_handler("on_participant_disconnected")
-    async def _on_participant_disconnected(_transport, participant_id):
+    @transport.event_handler("on_client_disconnected")
+    async def _on_client_disconnected(_transport, client):
         report(
             "peer_disconnected",
-            message=f"Participant disconnected: {participant_id}",
+            message="Client disconnected",
             status="disconnected",
         )
         logger.info("client disconnected, ending pipeline")

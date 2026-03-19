@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Mic, MicOff } from "lucide-react";
-import { LiveKitVoiceClient } from "./livekitClient";
+import { WebSocketVoiceClient } from "./wsClient";
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { useVoiceSendRef } from "@/contexts/VoiceSendContext";
 import { useGateway } from "@/gateway/hooks";
@@ -282,14 +282,10 @@ function normaliseForm(form: {
   };
 }
 
-// LiveKit public URL: browser connects to this WebSocket endpoint.
-// Falls back to same-origin /livekit path (Traefik-proxied).
-function getLivekitPublicUrl(serverUrl?: string): string {
-  if (serverUrl && !serverUrl.startsWith("ws://livekit")) {
-    return serverUrl;
-  }
+// Build an absolute WebSocket URL from the relative path returned by /start.
+function buildWsUrl(wsPath: string): string {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${proto}//${window.location.host}/livekit`;
+  return `${proto}//${window.location.host}${wsPath}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -409,7 +405,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   }, []);
   fadeOutWordsRef.current = fadeOutWords;
 
-  const clientRef = useRef<LiveKitVoiceClient | null>(null);
+  const clientRef = useRef<WebSocketVoiceClient | null>(null);
   const callRef = useRef<VoiceStartResponse | null>(null);
   const userStopTimerRef = useRef<ReturnType<typeof setTimeout>>(0 as any);
 
@@ -456,7 +452,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const ensureClient = useCallback(() => {
     if (clientRef.current) return clientRef.current;
 
-    const client = new LiveKitVoiceClient({
+    const client = new WebSocketVoiceClient({
       onConnected: () => { setPhase("connected"); setError(null); },
       onDisconnected: () => setPhase("idle"),
       onError: (msg) => {
@@ -641,13 +637,12 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         onSessionCreated?.(preparedSession.sessionKey);
       }
 
-      const livekitUrl = getLivekitPublicUrl(startResponse.livekitUrl);
-      const livekitToken = startResponse.livekitToken;
-      if (!livekitToken) {
-        throw new Error("No LiveKit token in start response");
+      const wsUrl = startResponse.wsUrl;
+      if (!wsUrl) {
+        throw new Error("No WebSocket URL in start response");
       }
 
-      await client.connect(livekitUrl, livekitToken);
+      await client.connect(buildWsUrl(wsUrl));
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : String(err);
       setError(errorMsg);

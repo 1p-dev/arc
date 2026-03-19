@@ -42,14 +42,6 @@ def _parse_csv(value: str | None) -> tuple[str, ...]:
 
 
 @dataclass(frozen=True)
-class LiveKitConfig:
-    url: str
-    public_url: str
-    api_key: str
-    api_secret: str
-
-
-@dataclass(frozen=True)
 class RuntimeConfig:
     host: str
     port: int
@@ -93,7 +85,6 @@ class ProviderConfig:
 @dataclass(frozen=True)
 class AppConfig:
     runtime: RuntimeConfig
-    livekit: LiveKitConfig
     chat: ChatConfig
     defaults: VoiceDefaults
     providers: ProviderConfig
@@ -110,14 +101,6 @@ def load_config() -> AppConfig:
         log_level=os.getenv("VOICE_BOT_LOG_LEVEL", "info"),
         log_path=(os.getenv("VOICE_BOT_LOG_PATH") or "").strip() or None,
         boot_mode=os.getenv("VOICE_BOOT_MODE", "live").strip().lower(),
-    )
-
-    livekit_url = os.getenv("LIVEKIT_URL", "ws://livekit:7880")
-    livekit = LiveKitConfig(
-        url=livekit_url,
-        public_url=os.getenv("LIVEKIT_PUBLIC_URL", livekit_url),
-        api_key=os.getenv("LIVEKIT_API_KEY", "devkey"),
-        api_secret=os.getenv("LIVEKIT_API_SECRET", "devsecret"),
     )
 
     chat = ChatConfig(
@@ -151,7 +134,6 @@ def load_config() -> AppConfig:
 
     return AppConfig(
         runtime=runtime,
-        livekit=livekit,
         chat=chat,
         defaults=defaults,
         providers=providers,

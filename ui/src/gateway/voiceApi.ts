@@ -19,9 +19,7 @@ export interface VoiceStartResponse {
   sessionId: string;
   sessionKey: string;
   callId?: string;
-  livekitUrl?: string;
-  livekitToken?: string;
-  roomName?: string;
+  wsUrl?: string;
   session?: Record<string, unknown>;
 }
 
