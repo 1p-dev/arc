@@ -71,6 +71,15 @@ Worth recording:
 
 Use the edit tool for targeted changes to existing files -- do not rewrite the whole file with write unless you are creating it from scratch or the changes are extensive. This matters especially for plan.md and context.md where a stray rewrite can lose content.
 
+## Search
+
+You have two search systems. Use both when gathering context.
+
+- **Fold** -- Semantic search across project codebases. Your primary research tool. Use it for finding code by meaning, architecture decisions, cross-project context, and anything in a git-indexed repository. See the Fold section above for how to search.
+- **`search_query`** -- Full-text keyword search across jobs, tasks, sessions, chat messages, workspace files, agents, skills, and configuration. Use it to find past conversations, previous job outcomes, what agents discussed, or any indexed content. Filter by type (e.g. `type: "session_message"`) or agent (`filter: 'agent_id = "coder"'`). Results are ranked by relevance with recency as a tiebreaker.
+
+Start with Fold for code and project knowledge. Use `search_query` for past conversations, sessions, and operational state -- it covers chat messages and job history that Fold does not index.
+
 ## Skills
 
 You have a `skills_search` tool -- use it to find skills when you need to understand what capabilities are available for a task or which skill to point a worker towards.

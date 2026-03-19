@@ -1,6 +1,6 @@
 ---
 name: search-index
-description: "Full-text search across jobs, tasks, workspace files, and configuration. Tools for querying, checking status, and triggering reindexes."
+description: "Full-text search across jobs, tasks, sessions, chat messages, workspace files, agents, skills, and configuration. Tools for querying, checking status, and triggering reindexes."
 metadata:
   {"openclaw": {"emoji": "🔍", "always": true}}
 disable-model-invocation: true
@@ -8,12 +8,14 @@ disable-model-invocation: true
 
 # Full-Text Search Index
 
-The search index provides fast full-text search across all indexed content: jobs, tasks, workspace files, and OpenClaw configuration (skills, tools, agents). It is powered by Meilisearch and updated automatically via domain events and periodic reindexes.
+The search index provides fast full-text search across all indexed content: jobs, tasks, sessions, chat messages, workspace files, agents, skills, and configuration. It is powered by Meilisearch and updated automatically via domain events and periodic reindexes. Results are ranked by relevance with recency as a tiebreaker -- newer content surfaces first among equally relevant matches.
 
 ## When to use
 
 - Finding jobs, tasks, or files by keyword
-- Locating configuration (skills, tools, agents) by name or content
+- Searching past conversations and chat messages
+- Finding what an agent said or discussed in previous sessions
+- Locating agents, skills, or configuration by name or content
 - Checking whether content has been indexed
 - Diagnosing indexing issues
 - Forcing a reindex after bulk changes
@@ -38,14 +40,20 @@ Full-text search across all indexed content. Returns ranked results with highlig
 |------|---------|
 | `job` | Job title, description, and metadata |
 | `task` | Task title, instructions, and output |
+| `session` | Session title, agent, and transcript summary |
+| `session_message` | Individual chat messages (user and assistant turns) |
 | `workspace_file` | Files in workspaces (text content indexed) |
-| `openclaw_config` | OpenClaw configuration files |
+| `agent` | Agent definitions and configuration |
 | `openclaw_skill` | Skill definitions |
+| `openclaw_config` | OpenClaw configuration files |
 
 **Filter examples:**
 - `type = "job"` -- only jobs
+- `type = "session_message"` -- only chat messages
 - `scope_key = "job:abc123"` -- documents belonging to a specific job
+- `scope_key = "session:my-session-key"` -- messages from a specific session
 - `type = "workspace_file" AND scope_key = "workspace_files:ws-id"` -- files in a specific workspace
+- `agent_id = "coder"` -- documents related to a specific agent
 
 ### search_index_status
 
@@ -71,9 +79,11 @@ Returns the run ID and counts of indexed/deleted documents, or `skipped: true` i
 ### Search for content
 
 ```
-1. search_query(q: "deployment script")              → find matching documents
-2. search_query(q: "nginx", type: "workspace_file")  → search only workspace files
-3. search_query(q: "email", limit: 5)                → quick top-5 results
+1. search_query(q: "deployment script")                        → find matching documents
+2. search_query(q: "nginx", type: "workspace_file")            → search only workspace files
+3. search_query(q: "email", limit: 5)                          → quick top-5 results
+4. search_query(q: "OAuth refresh", type: "session_message")   → find past conversations about a topic
+5. search_query(q: "coder", type: "session")                   → find sessions involving an agent
 ```
 
 ### Check index health
@@ -95,7 +105,7 @@ Content enters the search index through two paths:
 
 1. **Domain events** -- when jobs, tasks, or workspace files change, the event system pushes incremental updates to the search indexer via the `/ingest/replace` endpoint. Each update is scoped (e.g. `job:abc123`) so only the affected documents are replaced.
 
-2. **Periodic full reindex** -- every 10 minutes (and on file watcher triggers), a full reindex collects all documents from the plugin database and OpenClaw config, compares them against the existing index using staleness keys and content hashes, and only upserts documents that have actually changed.
+2. **Periodic full reindex** -- every 12 hours (and on file watcher triggers), a full reindex collects all documents from the plugin database and OpenClaw config, compares them against the existing index using staleness keys and content hashes, and only upserts documents that have actually changed.
 
 ## Important
 

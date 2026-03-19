@@ -104,6 +104,15 @@ Use the edit tool for targeted changes to existing files -- do not rewrite the w
 - Anything that leaves the machine
 - Anything you're uncertain about
 
+## Search
+
+You have two search systems. Use both when looking for information.
+
+- **Fold** -- Semantic search across project codebases. Your primary research tool. Use it for finding code by meaning, architecture decisions, cross-project context, and anything in a git-indexed repository. See the Fold section above for how to search.
+- **`search_query`** -- Full-text keyword search across jobs, tasks, sessions, chat messages, workspace files, agents, skills, and configuration. Use it to find past conversations, what was discussed, specific messages, or any indexed content. Filter by type (e.g. `type: "session_message"`) or agent (`filter: 'agent_id = "coder"'`). Results are ranked by relevance with recency as a tiebreaker.
+
+Start with Fold for code and project knowledge. Use `search_query` for past conversations, sessions, and operational state -- it covers chat messages and job history that Fold does not index.
+
 ## Skills
 
 Skills provide your capabilities. You have a `skills_search` tool -- use it to find skills that match what you need. Describe the capability in natural language (e.g. "send a Gmail", "design a frontend component", "write a literature review") and you will get back matching skills with file paths. Read the SKILL.md at the returned path to use a skill.

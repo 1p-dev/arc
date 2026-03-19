@@ -19,7 +19,7 @@ function err(code: string, message: string) {
 }
 
 // ---------------------------------------------------------------------------
-// search_query — full-text search across jobs, tasks, and workspace files
+// search_query — full-text search across all indexed content
 // ---------------------------------------------------------------------------
 
 export function createSearchQueryTool() {
@@ -27,7 +27,7 @@ export function createSearchQueryTool() {
     name: "search_query",
     label: "Search",
     description:
-      "Full-text search across jobs, tasks, workspace files, and configuration.",
+      "Full-text search across jobs, tasks, sessions, chat messages, workspace files, agents, skills, and configuration.",
     parameters: {
       type: "object",
       required: ["q"],
@@ -36,7 +36,7 @@ export function createSearchQueryTool() {
         type: {
           type: "string",
           description:
-            'Filter by document type: "job", "task", "workspace_file", "openclaw_config", "openclaw_skill"',
+            'Filter by document type: "job", "task", "session", "session_message", "workspace_file", "agent", "openclaw_skill", "openclaw_config"',
         },
         filter: {
           type: "string",
