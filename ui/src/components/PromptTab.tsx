@@ -453,8 +453,8 @@ function PromptSummaryCard({
             </button>
           </div>
 
-          {/* System prompt content */}
-          <div className="text-sm prose prose-sm dark:prose-invert max-w-none prose-headings:text-sm prose-headings:font-semibold prose-p:text-sm prose-li:text-sm">
+          {/* System prompt content -- isolate prose to prevent style bleed */}
+          <div className="isolate text-sm prose prose-sm dark:prose-invert max-w-none prose-headings:text-sm prose-headings:font-semibold prose-p:text-sm prose-li:text-sm [&>*:last-child]:mb-0">
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{capturedInput.content}</ReactMarkdown>
           </div>
         </div>
