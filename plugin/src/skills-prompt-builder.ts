@@ -12,9 +12,11 @@ import type { ResolvedSkillVisibility } from "./skills-visibility.js";
  * Strip YAML frontmatter from a SKILL.md file, returning only the body.
  */
 function stripFrontmatter(content: string): string {
-  const match = content.match(/^---\n[\s\S]*?\n---\n*/);
-  if (match) return content.slice(match[0].length).trim();
-  return content.trim();
+  // Normalise CRLF → LF (files scp'd from Windows may have \r\n)
+  const norm = content.replace(/\r\n/g, "\n");
+  const match = norm.match(/^---\n[\s\S]*?\n---\n*/);
+  if (match) return norm.slice(match[0].length).trim();
+  return norm.trim();
 }
 
 /**

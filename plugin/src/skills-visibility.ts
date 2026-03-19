@@ -103,9 +103,10 @@ export async function resolveSkillVisibility(
   for (const name of hintedNames) {
     const entry = allSkills.find((s) => s.name === name);
     if (entry) {
+      if (!entry.description) console.log(`[skills-visibility] WARN: skill "${name}" in index but no description`);
       hinted.push({ name: entry.name, description: entry.description, path: entry.path, emoji: entry.emoji });
     } else {
-      // Not in search index -- still include with minimal info
+      console.log(`[skills-visibility] WARN: skill "${name}" not in search index (${allSkills.length} indexed)`);
       hinted.push({ name, description: "", path: path.join(skillsDir, name, "SKILL.md") });
     }
   }
