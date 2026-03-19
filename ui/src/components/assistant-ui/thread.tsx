@@ -1106,6 +1106,12 @@ const Thread = ({
   // Message window (progressive loading for large threads)
   const { hasOlder, loadOlder, adjustedScrollIndex } = useMessageWindow();
 
+  // When scrolling to a specific message, suppress the viewport's default
+  // scroll-to-bottom behaviour so they don't fight each other.
+  const hasScrollTarget = adjustedScrollIndex != null;
+  const [scrollTargetDone, setScrollTargetDone] = useState(false);
+  const suppressAutoScroll = hasScrollTarget && !scrollTargetDone;
+
   // Scroll-to-message: after messages render, find the Nth message and scroll + highlight it.
   const scrollAttempted = useRef<number | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -1122,6 +1128,8 @@ const Thread = ({
         target.scrollIntoView({ behavior: "smooth", block: "center" });
         target.classList.add("search-highlight-msg");
         setTimeout(() => target.classList.remove("search-highlight-msg"), 3000);
+        // Re-enable auto-scroll after the smooth scroll completes
+        setTimeout(() => setScrollTargetDone(true), 600);
       } else if (attempts < 20) {
         attempts++;
         setTimeout(tryScroll, 300);
@@ -1140,7 +1148,12 @@ const Thread = ({
           <div className="flex justify-end">{topRight}</div>
         </div>
       )}
-      <ThreadPrimitive.Viewport ref={viewportRef} className="flex-1 scrollbar-overlay p-4 flex flex-col min-h-0">
+      <ThreadPrimitive.Viewport
+        ref={viewportRef}
+        className="flex-1 scrollbar-overlay p-4 flex flex-col min-h-0"
+        autoScroll={!suppressAutoScroll}
+        scrollToBottomOnInitialize={!suppressAutoScroll}
+      >
         <ThreadPrimitive.Empty>
           {welcomeMessage ?? (
             <div className="flex items-center justify-center h-full">

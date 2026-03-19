@@ -462,6 +462,16 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       onError: (msg) => {
         setError(msg);
         setPhase((p) => (p === "connecting" ? "idle" : p));
+        // Send error into the chat so the agent can help diagnose it.
+        voiceSendRef.current?.(
+          "Voice call error",
+          "The voice call hit an error: " + JSON.stringify(msg) + ". " +
+            "Use the voice_setup tool to diagnose. Start with voice_setup(action: \"get_config\") to check " +
+            "credentials and voice configuration. Do NOT run shell commands or guess at infrastructure — " +
+            "use the tool. Read VOICE-SETUP.md if you need the full setup flow. " +
+            "Give the user a short, clear explanation of what went wrong and what to do next.",
+          "Voice error: " + msg,
+        );
       },
       onRemoteAudioLevel: (level) => setAudioLevel(level),
       onLocalAudioLevel: (level) => setLocalAudioLevel(level),
@@ -639,7 +649,19 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
 
       await client.connect(livekitUrl, livekitToken);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const errorMsg = err instanceof Error ? err.message : String(err);
+      setError(errorMsg);
+
+      // Send error into the chat so the agent can help diagnose it.
+      voiceSendRef.current?.(
+        "Voice call failed to start",
+        "The voice call failed to start with error: " + JSON.stringify(errorMsg) + ". " +
+          "Use the voice_setup tool to diagnose. Start with voice_setup(action: \"get_config\") to check " +
+          "credentials and voice configuration. Do NOT run shell commands or guess at infrastructure — " +
+          "use the tool. Read VOICE-SETUP.md if you need the full setup flow. " +
+          "Give the user a short, clear explanation of what went wrong and what to do next.",
+        "Voice error: " + errorMsg,
+      );
 
       if (callRef.current) {
         try {
@@ -716,10 +738,24 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   }, []);
 
   const cursor = phase === "disconnecting" ? "wait" : "pointer";
-  const orbStyles = getOrbStyles(phase, combinedAudio);
+  const orbStyles = error
+    ? {
+        background: "radial-gradient(circle at 35% 30%, #5a3838 0%, #3c2828 40%, #261a1a 75%, #1a1414 100%)",
+        boxShadow: `
+          inset 0 2px 3px rgba(255,120,120,0.1),
+          inset 0 -3px 8px rgba(0,0,0,0.25),
+          0 0 30px rgba(200,80,80,0.15),
+          0 0 1px rgba(255,120,120,0.1),
+          0 4px 16px rgba(0,0,0,0.4)
+        `,
+        transform: "scale(1)",
+        border: "1px solid rgba(255,120,120,0.15)",
+      }
+    : getOrbStyles(phase, combinedAudio);
 
   const statusText = useMemo(() => {
-    if (error) return error;
+    // Errors are shown inside the orb, not in the status label.
+    if (error) return "";
     switch (phase) {
       case "idle": return statusRight ? "" : "Tap to speak";
       case "connecting": return "Connecting";
@@ -820,177 +856,206 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
           />
         </div>
 
-        {/* Mic icon -- centred when idle/connecting, slides to bottom as mute squircle when connected */}
-        {(() => {
-          const isActive = phase === "connected";
-          const isVisible = phase === "idle" || phase === "connecting" || phase === "connected";
-          const iconSize = isActive ? size * 0.18 : size * 0.38;
-          const btnSize = size * 0.24;
-          const squircleRadius = btnSize * 0.32; // Apple-style superellipse feel
-          const yShift = isActive ? size * 0.28 : 0;
-
-          return (
-            <div
-              className="absolute inset-0 flex items-center justify-center pointer-events-none"
-              style={{
-                transform: isVisible
-                  ? `translateY(${yShift}px) scale(1)`
-                  : "translateY(30px) scale(0.5)",
-                opacity: isVisible ? 1 : 0,
-                transition: "all 0.45s cubic-bezier(0.4, 0, 0.2, 1)",
-                zIndex: 20,
-              }}
-            >
-              {/* Squircle mute button -- only this element is clickable */}
-              <div
-                className="flex items-center justify-center"
-                onClick={isActive ? toggleMute : undefined}
-                role={isActive ? "button" : undefined}
-                aria-label={isActive ? (muted ? "Unmute microphone" : "Mute microphone") : undefined}
-                style={{
-                  width: isActive ? btnSize : "auto",
-                  height: isActive ? btnSize : "auto",
-                  borderRadius: squircleRadius,
-                  background: isActive
-                    ? muted ? "rgba(200, 60, 60, 0.2)" : "rgba(255, 255, 255, 0.06)"
-                    : "transparent",
-                  border: isActive
-                    ? muted ? "1px solid rgba(220, 80, 80, 0.35)" : "1px solid rgba(255, 255, 255, 0.1)"
-                    : "1px solid transparent",
-                  backdropFilter: isActive ? "blur(8px)" : "none",
-                  WebkitBackdropFilter: isActive ? "blur(8px)" : "none",
-                  boxShadow: isActive
-                    ? muted
-                      ? "0 0 12px rgba(200, 60, 60, 0.15), inset 0 1px 1px rgba(255,255,255,0.04)"
-                      : "0 2px 8px rgba(0,0,0,0.3), inset 0 1px 1px rgba(255,255,255,0.06)"
-                    : "none",
-                  transition: "all 0.35s cubic-bezier(0.4, 0, 0.2, 1) 0.1s",
-                  pointerEvents: isActive ? "auto" : "none",
-                  cursor: isActive ? "pointer" : "default",
-                  position: "relative",
-                }}
-              >
-                {/* Mic / MicOff icon */}
-                {muted && isActive ? (
-                  <MicOff
-                    strokeWidth={1.5}
-                    style={{
-                      width: iconSize,
-                      height: iconSize,
-                      color: "rgba(220, 100, 100, 0.85)",
-                      filter: "drop-shadow(0 2px 6px rgba(0,0,0,0.5))",
-                      transition: "all 0.3s ease",
-                    }}
-                  />
-                ) : (
-                  <Mic
-                    strokeWidth={1.5}
-                    style={{
-                      width: iconSize,
-                      height: iconSize,
-                      color: isActive ? "rgba(255,255,255,0.55)" : "rgba(255,255,255,0.45)",
-                      filter: "drop-shadow(0 2px 6px rgba(0,0,0,0.5))",
-                      transition: "all 0.3s ease",
-                    }}
-                  />
-                )}
-              </div>
-            </div>
-          );
-        })()}
-
-        {/* Waiting indicator -- horizontal wave bars emanating sideways */}
-        {(() => {
-          const show = phase === "connected" && waiting && words.length === 0;
-          const barCount = 7;
-          const barHeight = size * 0.025;
-          const gap = size * 0.018;
-          const centre = (barCount - 1) / 2;
-
-          return (
-            <div
-              className="absolute inset-0 flex items-center justify-center pointer-events-none"
-              style={{
-                opacity: show ? 1 : 0,
-                transition: "opacity 0.4s ease",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap,
-                }}
-              >
-                {Array.from({ length: barCount }).map((_, i) => {
-                  const distFromCentre = Math.abs(i - centre);
-                  const t = distFromCentre / centre; // 0 at centre, 1 at edge
-                  const barWidth = size * (0.11 - t * 0.06); // centre widest, edges smallest
-                  const delay = distFromCentre * 0.12;
-
-                  return (
-                    <div
-                      key={i}
-                      style={{
-                        width: barWidth,
-                        height: barHeight,
-                        borderRadius: barHeight / 2,
-                        background: `rgba(140,170,255,${0.8 - t * 0.4})`,
-                        boxShadow: `0 0 ${4 - t * 2}px rgba(120,150,255,${0.3 - t * 0.15})`,
-                        animation: show ? `orb-wave-bar 1.4s ease-in-out ${delay}s infinite` : "none",
-                        transformOrigin: "center center",
-                        opacity: show ? undefined : 0,
-                      }}
-                    />
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })()}
-
-        {/* User speech transcript -- stays visible during the hold period after user stops */}
-        {phase === "connected" && userText && words.length === 0 && (
+        {/* Error overlay -- replaces all orb content when error is set */}
+        {error ? (
           <div
-            className="absolute inset-x-0 top-0 flex items-center justify-center pointer-events-none select-none"
-            style={{
-              bottom: "30%",
-              opacity: userText ? 0.7 : 0,
-              transition: "opacity 0.3s ease",
-              maskImage: "radial-gradient(ellipse 70% 60% at center, black 30%, transparent 85%)",
-              WebkitMaskImage: "radial-gradient(ellipse 70% 60% at center, black 30%, transparent 85%)",
-            }}
+            className="absolute inset-0 flex items-center justify-center pointer-events-none select-none"
+            style={{ zIndex: 20, padding: size * 0.15 }}
           >
             <p
               style={{
-                fontSize: Math.max(12, Math.round(size * 0.09)),
+                fontSize: Math.max(11, Math.round(size * 0.07)),
                 fontWeight: 600,
-                color: "rgba(255, 255, 255, 0.6)",
-                textShadow: "0 1px 4px rgba(0,0,0,0.6)",
-                letterSpacing: "-0.02em",
-                maxWidth: size * 0.85,
+                color: "rgba(255, 120, 120, 0.9)",
+                textShadow: "0 1px 6px rgba(0,0,0,0.7)",
                 textAlign: "center",
-                lineHeight: 1.3,
+                lineHeight: 1.35,
+                maxWidth: size * 0.72,
                 overflow: "hidden",
                 display: "-webkit-box",
-                WebkitLineClamp: 4,
+                WebkitLineClamp: 5,
                 WebkitBoxOrient: "vertical",
+                letterSpacing: "-0.01em",
               } as React.CSSProperties}
             >
-              {userText}
+              {error}
             </p>
           </div>
-        )}
+        ) : (
+          <>
+            {/* Mic icon -- centred when idle/connecting, slides to bottom as mute squircle when connected */}
+            {(() => {
+              const isActive = phase === "connected";
+              const isVisible = phase === "idle" || phase === "connecting" || phase === "connected";
+              const iconSize = isActive ? size * 0.18 : size * 0.38;
+              const btnSize = size * 0.24;
+              const squircleRadius = btnSize * 0.32; // Apple-style superellipse feel
+              const yShift = isActive ? size * 0.28 : 0;
 
-        {/* Words overlay */}
-        {words.length > 0 && (
-          <WordTicker words={words} orbSize={size} fading={wordsFading} />
+              return (
+                <div
+                  className="absolute inset-0 flex items-center justify-center pointer-events-none"
+                  style={{
+                    transform: isVisible
+                      ? `translateY(${yShift}px) scale(1)`
+                      : "translateY(30px) scale(0.5)",
+                    opacity: isVisible ? 1 : 0,
+                    transition: "all 0.45s cubic-bezier(0.4, 0, 0.2, 1)",
+                    zIndex: 20,
+                  }}
+                >
+                  {/* Squircle mute button -- only this element is clickable */}
+                  <div
+                    className="flex items-center justify-center"
+                    onClick={isActive ? toggleMute : undefined}
+                    role={isActive ? "button" : undefined}
+                    aria-label={isActive ? (muted ? "Unmute microphone" : "Mute microphone") : undefined}
+                    style={{
+                      width: isActive ? btnSize : "auto",
+                      height: isActive ? btnSize : "auto",
+                      borderRadius: squircleRadius,
+                      background: isActive
+                        ? muted ? "rgba(200, 60, 60, 0.2)" : "rgba(255, 255, 255, 0.06)"
+                        : "transparent",
+                      border: isActive
+                        ? muted ? "1px solid rgba(220, 80, 80, 0.35)" : "1px solid rgba(255, 255, 255, 0.1)"
+                        : "1px solid transparent",
+                      backdropFilter: isActive ? "blur(8px)" : "none",
+                      WebkitBackdropFilter: isActive ? "blur(8px)" : "none",
+                      boxShadow: isActive
+                        ? muted
+                          ? "0 0 12px rgba(200, 60, 60, 0.15), inset 0 1px 1px rgba(255,255,255,0.04)"
+                          : "0 2px 8px rgba(0,0,0,0.3), inset 0 1px 1px rgba(255,255,255,0.06)"
+                        : "none",
+                      transition: "all 0.35s cubic-bezier(0.4, 0, 0.2, 1) 0.1s",
+                      pointerEvents: isActive ? "auto" : "none",
+                      cursor: isActive ? "pointer" : "default",
+                      position: "relative",
+                    }}
+                  >
+                    {/* Mic / MicOff icon */}
+                    {muted && isActive ? (
+                      <MicOff
+                        strokeWidth={1.5}
+                        style={{
+                          width: iconSize,
+                          height: iconSize,
+                          color: "rgba(220, 100, 100, 0.85)",
+                          filter: "drop-shadow(0 2px 6px rgba(0,0,0,0.5))",
+                          transition: "all 0.3s ease",
+                        }}
+                      />
+                    ) : (
+                      <Mic
+                        strokeWidth={1.5}
+                        style={{
+                          width: iconSize,
+                          height: iconSize,
+                          color: isActive ? "rgba(255,255,255,0.55)" : "rgba(255,255,255,0.45)",
+                          filter: "drop-shadow(0 2px 6px rgba(0,0,0,0.5))",
+                          transition: "all 0.3s ease",
+                        }}
+                      />
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Waiting indicator -- horizontal wave bars emanating sideways */}
+            {(() => {
+              const show = phase === "connected" && waiting && words.length === 0;
+              const barCount = 7;
+              const barHeight = size * 0.025;
+              const gap = size * 0.018;
+              const centre = (barCount - 1) / 2;
+
+              return (
+                <div
+                  className="absolute inset-0 flex items-center justify-center pointer-events-none"
+                  style={{
+                    opacity: show ? 1 : 0,
+                    transition: "opacity 0.4s ease",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap,
+                    }}
+                  >
+                    {Array.from({ length: barCount }).map((_, i) => {
+                      const distFromCentre = Math.abs(i - centre);
+                      const t = distFromCentre / centre; // 0 at centre, 1 at edge
+                      const barWidth = size * (0.11 - t * 0.06); // centre widest, edges smallest
+                      const delay = distFromCentre * 0.12;
+
+                      return (
+                        <div
+                          key={i}
+                          style={{
+                            width: barWidth,
+                            height: barHeight,
+                            borderRadius: barHeight / 2,
+                            background: `rgba(140,170,255,${0.8 - t * 0.4})`,
+                            boxShadow: `0 0 ${4 - t * 2}px rgba(120,150,255,${0.3 - t * 0.15})`,
+                            animation: show ? `orb-wave-bar 1.4s ease-in-out ${delay}s infinite` : "none",
+                            transformOrigin: "center center",
+                            opacity: show ? undefined : 0,
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* User speech transcript -- stays visible during the hold period after user stops */}
+            {phase === "connected" && userText && words.length === 0 && (
+              <div
+                className="absolute inset-x-0 top-0 flex items-center justify-center pointer-events-none select-none"
+                style={{
+                  bottom: "30%",
+                  opacity: userText ? 0.7 : 0,
+                  transition: "opacity 0.3s ease",
+                  maskImage: "radial-gradient(ellipse 70% 60% at center, black 30%, transparent 85%)",
+                  WebkitMaskImage: "radial-gradient(ellipse 70% 60% at center, black 30%, transparent 85%)",
+                }}
+              >
+                <p
+                  style={{
+                    fontSize: Math.max(12, Math.round(size * 0.09)),
+                    fontWeight: 600,
+                    color: "rgba(255, 255, 255, 0.6)",
+                    textShadow: "0 1px 4px rgba(0,0,0,0.6)",
+                    letterSpacing: "-0.02em",
+                    maxWidth: size * 0.85,
+                    textAlign: "center",
+                    lineHeight: 1.3,
+                    overflow: "hidden",
+                    display: "-webkit-box",
+                    WebkitLineClamp: 4,
+                    WebkitBoxOrient: "vertical",
+                  } as React.CSSProperties}
+                >
+                  {userText}
+                </p>
+              </div>
+            )}
+
+            {/* Words overlay */}
+            {words.length > 0 && (
+              <WordTicker words={words} orbSize={size} fading={wordsFading} />
+            )}
+          </>
         )}
       </div>
 
-      {/* Status label */}
+      {/* Status label -- errors are shown inside the orb, not here */}
       <p
-        className={`${error ? "text-red-400/70" : "text-white/25"} whitespace-nowrap`}
+        className="text-white/25 whitespace-nowrap"
         style={{
           fontSize: Math.max(10, Math.round(size * 0.055)),
           fontWeight: 500,

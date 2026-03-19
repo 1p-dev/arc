@@ -9,30 +9,60 @@ function normaliseUrl(url: string): string {
   return url.replace(/\/+$/, "");
 }
 
-async function request<T>(baseUrl: string, path: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${normaliseUrl(baseUrl)}${path}`, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...(options.headers ?? {}),
-    },
-  });
+/** Classify HTTP and network errors into human-readable messages. */
+function classifyVoiceError(status: number, statusText: string, detail?: string): string {
+  // If the server gave a meaningful detail, use it directly.
+  if (detail) return detail;
 
-  if (response.status === 404) {
-    throw new Error("Not found");
+  switch (status) {
+    case 500:
+      return "The voice bot service encountered an internal error. It may not be running or may have crashed — check that the voice bot process is up.";
+    case 502:
+      return "The voice bot is unreachable (bad gateway). The voice bot process is likely not running.";
+    case 503:
+      return "The voice bot service is unavailable. It may be starting up or overloaded — try again in a moment.";
+    case 504:
+      return "The voice bot did not respond in time (gateway timeout). It may be stuck or not running.";
+    case 401:
+    case 403:
+      return "Voice bot authentication failed. Check that API keys and credentials are configured correctly.";
+    case 404:
+      return "Voice bot endpoint not found. The voice bot service may not be deployed or the URL is misconfigured.";
+    case 422:
+      return `Voice bot rejected the request: ${statusText}. Check that voice settings (STT/TTS provider, model, voice ID) are valid.`;
+    default:
+      return `Voice bot error (${status} ${statusText}). The voice bot service may not be running correctly.`;
+  }
+}
+
+async function request<T>(baseUrl: string, path: string, options: RequestInit = {}): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${normaliseUrl(baseUrl)}${path}`, {
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...(options.headers ?? {}),
+      },
+    });
+  } catch (err) {
+    // Network-level failure: fetch itself threw (DNS, connection refused, offline, etc.)
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/fetch|network|failed to fetch|load failed/i.test(msg)) {
+      throw new Error("Cannot reach the voice bot service. It may not be running, or there is a network issue.");
+    }
+    throw new Error(`Voice bot connection failed: ${msg}`);
   }
 
   if (!response.ok) {
-    let message = `Voice bot error: ${response.status} ${response.statusText}`;
+    let detail: string | undefined;
     try {
-      const payload = await response.json() as { detail?: string; error?: string };
-      if (payload.detail || payload.error) {
-        message = payload.detail || payload.error || message;
-      }
+      const payload = await response.json() as { detail?: string; error?: string; message?: string };
+      detail = payload.detail || payload.error || payload.message || undefined;
     } catch {
-      // Ignore non-JSON failures.
+      // Non-JSON body — that's fine, we'll use the status code.
     }
-    throw new Error(message);
+    throw new Error(classifyVoiceError(response.status, response.statusText, detail));
   }
 
   return await response.json() as T;
