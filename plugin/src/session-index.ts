@@ -167,15 +167,19 @@ export function sessionIndexOnStart(params: {
   sessionKey: string;
   sessionId: string;
   agentId?: string;
+  /** Human-readable title from channel metadata (e.g. group subject / conversation label). */
+  title?: string;
 }): void {
   const db = getDb();
   const ts = now();
   const agentId = params.agentId || deriveAgentId(params.sessionKey);
 
-  // Set a humanised title for channel sessions (e.g. "Telegram: 555000123")
-  // so they are readable even before the first user message arrives.
+  // Prefer a title derived from channel metadata (e.g. "Arrrrrr idREDACTED"
+  // from group subject), falling back to humanising the session key
+  // (e.g. "Telegram: 555000123").
+  const metaTitle = params.title && !isBadTitle(params.title) ? params.title : null;
   const humanised = humaniseSessionKey(params.sessionKey);
-  const initialTitle = humanised !== params.sessionKey ? humanised : null;
+  const initialTitle = metaTitle || (humanised !== params.sessionKey ? humanised : null);
 
   db.prepare(
     `INSERT INTO session_index (sessionKey, sessionId, agentId, title, createdAt, updatedAt)

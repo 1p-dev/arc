@@ -1159,8 +1159,9 @@ const teamOrchestration = {
       const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
       const sessionId = typeof _event.sessionId === "string" ? _event.sessionId : "";
       if (!sessionKey) return;
+      const title = typeof _event.title === "string" ? _event.title : undefined;
       try {
-        sessionIndexOnStart({ sessionKey, sessionId, agentId: ctx.agentId });
+        sessionIndexOnStart({ sessionKey, sessionId, agentId: ctx.agentId, title });
         emitSessionIndexUpdated(sessionKey, { action: "session_start", agentId: ctx.agentId });
       } catch (err) {
         api.logger.warn(`session-index: session_start failed: ${err}`);
