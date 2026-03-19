@@ -127,7 +127,6 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
     name: "search-indexer",
     mode: "background",
     handle: async (event) => {
-      logger?.info?.(`[events] search-indexer sink handling: ${event.type} entity=${event.entityId}`);
       switch (event.type) {
         case "job.updated":
           await replaceScope(config, `job:${event.entityId}`, await buildJobSearchDocuments(event.entityId));
