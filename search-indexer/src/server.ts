@@ -58,6 +58,11 @@ export function createServer(params: {
   const server = http.createServer(async (req: http.IncomingMessage, res: http.ServerResponse) => {
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
 
+    // Log all non-status requests for debugging
+    if (url.pathname !== "/admin/status") {
+      console.log(`[http] ${req.method} ${url.pathname}${url.search}`);
+    }
+
     if (req.method === "GET" && url.pathname === "/admin/status") {
       const status = await getAdminStatus(params.pool, params.meili, params.config.meiliIndex);
       res.writeHead(200, { "content-type": "application/json" });

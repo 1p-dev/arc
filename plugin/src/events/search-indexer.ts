@@ -99,6 +99,7 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
       agentId,
       timer: setTimeout(() => {
         pendingSessions.delete(sessionKey);
+        logger?.info?.(`[events] search-indexer: flushing session reindex for ${sessionKey}`);
         reindexScope(config, { scope: "session", sessionKey, agentId }).catch((err) => {
           logger?.warn?.(`[events] search indexer session reindex failed for ${sessionKey}: ${err instanceof Error ? err.message : String(err)}`);
         });
@@ -115,6 +116,7 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
     if (existing) clearTimeout(existing);
     pendingScopes.set(scope, setTimeout(() => {
       pendingScopes.delete(scope);
+      logger?.info?.(`[events] search-indexer: flushing scope reindex for ${scope}`);
       reindexScope(config, { scope }).catch((err) => {
         logger?.warn?.(`[events] search indexer ${scope} reindex failed: ${err instanceof Error ? err.message : String(err)}`);
       });
@@ -125,6 +127,7 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
     name: "search-indexer",
     mode: "background",
     handle: async (event) => {
+      logger?.info?.(`[events] search-indexer sink handling: ${event.type} entity=${event.entityId}`);
       switch (event.type) {
         case "job.updated":
           await replaceScope(config, `job:${event.entityId}`, await buildJobSearchDocuments(event.entityId));
