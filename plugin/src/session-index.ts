@@ -104,6 +104,29 @@ function humaniseSessionKey(sessionKey: string): string {
   return `${label}: ${humanised}`;
 }
 
+/**
+ * Try to extract a human-readable title from the inbound metadata JSON block
+ * that openclaw prepends to channel messages (e.g. group_subject, conversation_label).
+ */
+function extractTitleFromMetadata(text: string): string | null {
+  // The metadata block looks like:
+  //   Conversation info (untrusted metadata):
+  //   ```json
+  //   { "conversation_label": "Arrrrrr idREDACTED", "group_subject": "Arrrrrr", ... }
+  //   ```
+  const jsonMatch = text.match(/```json\s*\n([\s\S]*?)```/);
+  if (!jsonMatch) return null;
+  try {
+    const meta = JSON.parse(jsonMatch[1]);
+    const candidate =
+      meta.group_subject?.trim() || meta.conversation_label?.trim() || null;
+    if (candidate && !isBadTitle(candidate)) return candidate.slice(0, 200);
+  } catch {
+    // Not valid JSON; ignore.
+  }
+  return null;
+}
+
 /** Derive a short display title from raw text (first meaningful line, capped). */
 function deriveTitleFromText(text: string): string | null {
   const line = text
@@ -167,19 +190,15 @@ export function sessionIndexOnStart(params: {
   sessionKey: string;
   sessionId: string;
   agentId?: string;
-  /** Human-readable title from channel metadata (e.g. group subject / conversation label). */
-  title?: string;
 }): void {
   const db = getDb();
   const ts = now();
   const agentId = params.agentId || deriveAgentId(params.sessionKey);
 
-  // Prefer a title derived from channel metadata (e.g. "Arrrrrr idREDACTED"
-  // from group subject), falling back to humanising the session key
-  // (e.g. "Telegram: 555000123").
-  const metaTitle = params.title && !isBadTitle(params.title) ? params.title : null;
+  // Set a humanised title for channel sessions (e.g. "Telegram: 555000123")
+  // so they are readable even before the first user message arrives.
   const humanised = humaniseSessionKey(params.sessionKey);
-  const initialTitle = metaTitle || (humanised !== params.sessionKey ? humanised : null);
+  const initialTitle = humanised !== params.sessionKey ? humanised : null;
 
   db.prepare(
     `INSERT INTO session_index (sessionKey, sessionId, agentId, title, createdAt, updatedAt)
@@ -230,9 +249,10 @@ export function sessionIndexOnMessage(params: {
 
   const isFirst = !existing?.firstText;
 
-  // Only derive a title from the message if the current title is bad (null, empty, or a raw key)
+  // Only derive a title from the message if the current title is bad (null, empty, or a raw key).
+  // Prefer metadata (group_subject / conversation_label) over first-line text.
   const titleCandidate = params.role === "user" && isBadTitle(existing?.title)
-    ? deriveTitleFromText(text)
+    ? (extractTitleFromMetadata(text) || deriveTitleFromText(text))
     : null;
 
   if (isFirst) {
