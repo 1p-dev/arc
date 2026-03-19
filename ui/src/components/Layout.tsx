@@ -680,7 +680,7 @@ export default function Layout() {
                   value={new URLSearchParams(location.search).get("agent") ?? ""}
                   onChange={(e) => {
                     const next = new URLSearchParams(location.search);
-                    if (e.target.value) next.set("agent", e.target.value); else next.delete("agent");
+                    next.set("agent", e.target.value);
                     navigate(`/search?${next.toString()}`, { replace: true });
                   }}
                   className="px-1 py-0.5 text-xs font-medium rounded-full bg-transparent text-background border-none outline-none cursor-pointer"

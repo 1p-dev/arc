@@ -318,6 +318,7 @@ export default function SearchPage() {
   const q = queryRaw.trim();
   const scope = (searchParams.get("scope") || "all") as Scope;
   const agentFilter = searchParams.get("agent") ?? "";
+  const hasAgentParam = searchParams.has("agent");
   const isSearching = q.length > 0;
 
   // Date range state (kept in component state, not URL, to avoid URL clutter)
@@ -343,9 +344,10 @@ export default function SearchPage() {
   const { jobs } = useJobList({ limit: 50 });
   const { messages } = useOperatorInbox({ limit: 20, includeRead: true, onlyInputNeeded: false, toOperatorOnly: false, poll: false });
 
-  // Default agent to the default (main) agent when no ?agent= param
+  // Default agent to the default (main) agent when no ?agent= param.
+  // If the user explicitly selected "All agents" (param present but empty), don't override.
   const defaultAgent = agents.find((a) => a.isDefault);
-  const effectiveAgentFilter = agentFilter || (isChatScope ? defaultAgent?.id ?? "" : "");
+  const effectiveAgentFilter = agentFilter || (!hasAgentParam && isChatScope ? defaultAgent?.id ?? "" : "");
 
   // Pinned filter for chat scope (local state)
   const [pinnedOnly, setPinnedOnly] = useState(false);
@@ -711,8 +713,7 @@ export default function SearchPage() {
         selectedAgentId={effectiveAgentFilter}
         onAgentChange={(id) => {
           const next = new URLSearchParams(searchParams);
-          if (id) next.set("agent", id);
-          else next.delete("agent");
+          next.set("agent", id);
           setSearchParams(next, { replace: true });
         }}
         pinnedOnly={pinnedOnly}
