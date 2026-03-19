@@ -43,11 +43,12 @@ async function reap(log: Logger): Promise<void> {
   const expiredKeys: string[] = [];
 
   for (const [key, entry] of Object.entries(store)) {
+    const raw = entry?.updatedAt ?? entry?.createdAt;
     const updatedAt =
-      typeof entry?.updatedAt === "string"
-        ? new Date(entry.updatedAt).getTime()
-        : typeof entry?.createdAt === "string"
-          ? new Date(entry.createdAt).getTime()
+      typeof raw === "number"
+        ? raw
+        : typeof raw === "string"
+          ? new Date(raw).getTime()
           : 0;
     if (updatedAt > 0 && now - updatedAt > RETENTION_MS) {
       expiredKeys.push(key);
