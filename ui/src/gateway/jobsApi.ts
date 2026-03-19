@@ -615,7 +615,9 @@ export type SessionIndexStats = {
 
 export type SessionIndexReindexResult = {
   ok: boolean;
-  imported?: number;
+  processed?: number;
+  created?: number;
+  updated?: number;
   stats?: SessionIndexStats;
   error?: string;
 };

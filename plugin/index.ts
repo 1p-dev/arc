@@ -4364,10 +4364,10 @@ const teamOrchestration = {
           };
         }).filter((e) => e.sessionKey && e.sessionId);
 
-        const imported = sessionIndexBulkUpsert(entries);
+        const result = sessionIndexBulkUpsert(entries);
         const stats = sessionIndexStats();
-        emitSessionIndexUpdated("*", { action: "reindex", imported });
-        respond(true, { ok: true, imported, stats });
+        emitSessionIndexUpdated("*", { action: "reindex", ...result });
+        respond(true, { ok: true, ...result, stats });
       } catch (err: any) {
         respond(false, { message: err?.message ?? "Failed to reindex sessions" });
       }

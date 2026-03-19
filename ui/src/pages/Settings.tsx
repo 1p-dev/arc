@@ -395,7 +395,7 @@ export default function Settings() {
               {sessionReindexResult && (
                 <div className={`rounded-lg border px-3 py-2 text-sm ${sessionReindexResult.ok ? "border-border text-foreground" : "border-destructive/40 text-destructive"}`}>
                   {sessionReindexResult.ok
-                    ? `Imported ${sessionReindexResult.imported ?? 0} sessions into the index.`
+                    ? `Processed ${sessionReindexResult.processed ?? 0} sessions (${sessionReindexResult.created ?? 0} new, ${sessionReindexResult.updated ?? 0} updated).`
                     : `Re-index failed: ${sessionReindexResult.error ?? "unknown error"}`}
                 </div>
               )}

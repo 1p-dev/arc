@@ -59,7 +59,7 @@ function isBadTitle(title: string | null | undefined): boolean {
 
 /** Known channel prefixes → display labels. */
 const CHANNEL_LABELS: Record<string, string> = {
-  telegram: "Telegram Chat",
+  telegram: "Telegram",
   whatsapp: "WhatsApp",
   discord: "Discord",
   slack: "Slack",
@@ -74,7 +74,7 @@ const CHANNEL_LABELS: Record<string, string> = {
 
 /**
  * Turn a raw session key into a human-readable title.
- * e.g. "telegram:555000123" → "Telegram Chat: 555000123"
+ * e.g. "telegram:555000123" → "Telegram: 555000123"
  *      "whatsapp:g-book-club-chat" → "WhatsApp: Book Club Chat"
  *      "555000123" → "Chat: 555000123"
  *      "agent:mai:some-key" → left unchanged (agent keys handled elsewhere)
@@ -172,8 +172,8 @@ export function sessionIndexOnStart(params: {
   const ts = now();
   const agentId = params.agentId || deriveAgentId(params.sessionKey);
 
-  // Set a humanised title for channel sessions (e.g. "Telegram Chat: 555000123")
-  // so they're readable even before the first user message arrives.
+  // Set a humanised title for channel sessions (e.g. "Telegram: 555000123")
+  // so they are readable even before the first user message arrives.
   const humanised = humaniseSessionKey(params.sessionKey);
   const initialTitle = humanised !== params.sessionKey ? humanised : null;
 
@@ -517,11 +517,27 @@ export type SessionIndexBulkEntry = {
   messageCount?: number;
 };
 
+export type BulkUpsertResult = { processed: number; created: number; updated: number };
+
 /** Upsert sessions from a bulk import (e.g. from sessions.list). Only inserts missing rows or updates metadata on existing ones. */
-export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): number {
+export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUpsertResult {
   const db = getDb();
   const ts = now();
-  let imported = 0;
+  let created = 0;
+  let updated = 0;
+
+  // Collect existing keys in one query so we can distinguish insert vs update.
+  const existingKeys = new Set<string>();
+  const allKeys = entries.map((e) => e.sessionKey).filter(Boolean);
+  // Query in batches of 500 to avoid SQLite variable limits.
+  for (let i = 0; i < allKeys.length; i += 500) {
+    const batch = allKeys.slice(i, i + 500);
+    const placeholders = batch.map(() => "?").join(",");
+    const rows = db.prepare(
+      `SELECT sessionKey FROM session_index WHERE sessionKey IN (${placeholders})`,
+    ).all(...sqlParams(...batch)) as Array<{ sessionKey: string }>;
+    for (const row of rows) existingKeys.add(row.sessionKey);
+  }
 
   const stmt = db.prepare(
     `INSERT INTO session_index (sessionKey, sessionId, agentId, title, kind, model, firstText, firstTextAt, lastText, lastTextAt, messageCount, createdAt, updatedAt)
@@ -559,7 +575,7 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): number
       createdAt,
       entry.updatedAt ?? ts,
     ));
-    imported++;
+    if (existingKeys.has(entry.sessionKey)) { updated++; } else { created++; }
   }
 
   // Fix any rows that still have bad titles but have firstText we can derive from
@@ -578,7 +594,7 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): number
     }
   }
 
-  return imported;
+  return { processed: created + updated, created, updated };
 }
 
 // ---------------------------------------------------------------------------
