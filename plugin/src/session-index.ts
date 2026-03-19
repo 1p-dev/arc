@@ -207,7 +207,8 @@ export function sessionIndexOnStart(params: {
        sessionId = excluded.sessionId,
        agentId   = excluded.agentId,
        title     = COALESCE(session_index.title, excluded.title),
-       updatedAt = excluded.updatedAt`,
+       updatedAt = excluded.updatedAt,
+       deletedAt = NULL`,
   ).run(...sqlParams(
     params.sessionKey,
     params.sessionId,
@@ -239,7 +240,8 @@ export function sessionIndexOnMessage(params: {
     `INSERT INTO session_index (sessionKey, agentId, createdAt, updatedAt)
      VALUES (?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
-       agentId = COALESCE(session_index.agentId, excluded.agentId)`,
+       agentId   = COALESCE(session_index.agentId, excluded.agentId),
+       deletedAt = NULL`,
   ).run(...sqlParams(sessionKey, agentId, ts, ts));
 
   // If this is the first user message, use it as the title
@@ -323,7 +325,8 @@ export function sessionIndexSetPinned(
     `INSERT INTO session_index (sessionKey, agentId, createdAt, updatedAt)
      VALUES (?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
-       agentId = COALESCE(session_index.agentId, excluded.agentId)`,
+       agentId   = COALESCE(session_index.agentId, excluded.agentId),
+       deletedAt = NULL`,
   ).run(...sqlParams(sessionKey, agentId, ts, ts));
 
   db.prepare(
@@ -358,7 +361,8 @@ export function sessionIndexSetTitle(sessionKey: string, title: string | null): 
     `INSERT INTO session_index (sessionKey, agentId, createdAt, updatedAt)
      VALUES (?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
-       agentId = COALESCE(session_index.agentId, excluded.agentId)`,
+       agentId   = COALESCE(session_index.agentId, excluded.agentId),
+       deletedAt = NULL`,
   ).run(...sqlParams(sessionKey, agentId, ts, ts));
 
   db.prepare(
@@ -385,7 +389,8 @@ export function sessionIndexAddTokens(sessionKey: string, input: number, output:
     `INSERT INTO session_index (sessionKey, agentId, createdAt, updatedAt)
      VALUES (?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
-       agentId = COALESCE(session_index.agentId, excluded.agentId)`,
+       agentId   = COALESCE(session_index.agentId, excluded.agentId),
+       deletedAt = NULL`,
   ).run(...sqlParams(sessionKey, agentId, ts, ts));
 
   db.prepare(
