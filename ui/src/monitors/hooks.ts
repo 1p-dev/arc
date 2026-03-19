@@ -1043,8 +1043,13 @@ export async function createSecurityGroup(
 // Prompt config hooks
 // ---------------------------------------------------------------------------
 
+export type SkillsConfig = {
+  forceLoaded: string[];
+  hinted: string[];
+};
+
 export type PromptConfig = {
-  version: 1;
+  version: 1 | 2;
   basePrompt: {
     mode: "full" | "minimal" | "none" | "custom";
     customText?: string;
@@ -1059,6 +1064,7 @@ export type PromptConfig = {
     prependText?: string;
     appendText?: string;
   };
+  skills?: SkillsConfig;
 };
 
 export type PromptPreviewSection = {
@@ -1200,4 +1206,25 @@ export async function getPromptConfigDefaults(
     throw new Error((res.error as any)?.message ?? "prompt-config.defaults failed");
   }
   return (res.payload as { defaults: Record<string, PromptConfig> }).defaults;
+}
+
+export async function getSkillDefaults(
+  gw: GatewayClient,
+  agentId: string,
+): Promise<SkillsConfig> {
+  const res = await gw.request("prompt-config.skill-defaults", { agentId });
+  if (!res.ok || !res.payload) {
+    return { forceLoaded: [], hinted: [] };
+  }
+  const payload = res.payload as { forceLoaded: string[]; hinted: string[] };
+  return { forceLoaded: payload.forceLoaded, hinted: payload.hinted };
+}
+
+export async function saveSkillsConfig(
+  gw: GatewayClient,
+  agentId: string,
+  skills: SkillsConfig,
+): Promise<boolean> {
+  const res = await gw.request("prompt-config.update-skills", { agentId, skills });
+  return res.ok === true;
 }

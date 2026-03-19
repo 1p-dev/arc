@@ -1,6 +1,7 @@
 ---
 name: job-debugger
 description: "Session inspection and token analysis. Trace job execution across agent sessions, read full LLM transcripts, analyse token usage, and identify waste or miscoordination."
+disable-model-invocation: true
 ---
 
 # Job Debugger

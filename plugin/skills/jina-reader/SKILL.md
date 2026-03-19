@@ -4,6 +4,7 @@ description: "Web content extraction via Jina AI Reader API. Three modes: read (
 homepage: https://jina.ai/reader
 metadata: {"clawdbot":{"emoji":"📖","requires":{"bins":["curl","jq"]},"primaryEnv":"JINA_API_KEY"}}
 tier: deferred
+disable-model-invocation: true
 ---
 
 # Jina Reader

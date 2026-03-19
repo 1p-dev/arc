@@ -6,6 +6,7 @@ metadata:
   openclaw:
     emoji: 🔬
 tier: deferred
+disable-model-invocation: true
 ---
 
 # Academic Deep Research 🔬

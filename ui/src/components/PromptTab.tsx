@@ -10,7 +10,6 @@ import {
   RotateCcw,
   Copy,
   Save,
-  Zap,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -19,9 +18,11 @@ import { GatewayContext } from "@/gateway/store";
 import {
   type PromptConfig,
   usePromptConfig,
+  useSkillList,
   savePromptConfig,
   copyPromptConfig,
   getPromptConfigDefaults,
+  getSkillDefaults,
 } from "@/monitors/hooks";
 
 // ---------------------------------------------------------------------------
@@ -332,6 +333,137 @@ function Section({
 }
 
 // ---------------------------------------------------------------------------
+// Prompt summary card (top of page)
+// ---------------------------------------------------------------------------
+
+import { Zap } from "lucide-react";
+
+function PromptSummaryCard({
+  capturedInput,
+  capturedChars,
+  capturedTokens,
+  estimatedChars,
+  estimatedTokensTotal,
+  capturing,
+  onCapture,
+  onCopy,
+}: {
+  capturedInput: CapturedLlmInput | null;
+  capturedChars: number;
+  capturedTokens: number;
+  estimatedChars: number;
+  estimatedTokensTotal: number;
+  capturing: boolean;
+  onCapture: () => void;
+  onCopy: (text: string) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <div className="border border-border rounded-xl overflow-hidden bg-muted/30">
+      {/* Summary row -- clickable to expand/collapse */}
+      <div
+        onClick={() => capturedInput && setExpanded(!expanded)}
+        className={`flex items-center gap-4 p-4 ${capturedInput ? "cursor-pointer hover:bg-accent/30 transition-colors" : ""}`}
+      >
+        {/* Chevron */}
+        <div className={`shrink-0 ${!capturedInput ? "opacity-30" : ""}`}>
+          {expanded ? (
+            <ChevronDown className="w-5 h-5 text-muted-foreground" />
+          ) : (
+            <ChevronRight className="w-5 h-5 text-muted-foreground" />
+          )}
+        </div>
+
+        {/* Size stats */}
+        <div className="flex-1 flex items-center gap-6">
+          {capturedInput ? (
+            <>
+              <div>
+                <div className="text-2xl font-semibold tabular-nums">{formatCount(capturedChars)}</div>
+                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">chars</div>
+              </div>
+              <div>
+                <div className="text-2xl font-semibold tabular-nums">~{formatCount(capturedTokens)}</div>
+                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">tokens</div>
+              </div>
+              {capturedInput.model && (
+                <div className="text-xs font-mono text-muted-foreground px-2 py-1 rounded bg-muted">
+                  {capturedInput.provider}/{capturedInput.model}
+                </div>
+              )}
+              <div className="text-[10px] text-muted-foreground">
+                captured {formatTimeAgo(capturedInput.capturedAt)}
+              </div>
+            </>
+          ) : (
+            <>
+              <div>
+                <div className="text-2xl font-semibold tabular-nums text-muted-foreground">~{formatCount(estimatedChars)}</div>
+                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">chars (est.)</div>
+              </div>
+              <div>
+                <div className="text-2xl font-semibold tabular-nums text-muted-foreground">~{formatCount(estimatedTokensTotal)}</div>
+                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">tokens (est.)</div>
+              </div>
+              <div className="text-[10px] text-muted-foreground italic">
+                no capture yet -- estimates from config
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Capture button */}
+        <button
+          onClick={(e) => { e.stopPropagation(); onCapture(); }}
+          disabled={capturing}
+          className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium border border-border text-foreground hover:bg-accent/50 transition-colors disabled:opacity-50"
+          title="Send a probe message to capture the full system prompt"
+        >
+          {capturing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
+          {capturing ? "Capturing..." : "Capture"}
+        </button>
+      </div>
+
+      {/* Expanded: captured LLM input */}
+      {expanded && capturedInput && (
+        <div className="border-t border-border p-4 space-y-2">
+          {/* Header row: label, metadata pills, copy */}
+          <div className="flex items-center gap-2 pb-3 mb-3 border-b border-border text-xs text-muted-foreground">
+            <span className="text-[11px] font-medium uppercase tracking-wide">System prompt</span>
+            {capturedInput.provider && capturedInput.model && (
+              <span className="px-2 py-0.5 rounded bg-muted font-mono">{capturedInput.provider}/{capturedInput.model}</span>
+            )}
+            <span className="px-2 py-0.5 rounded bg-muted">{capturedInput.historyCount} history</span>
+            {capturedInput.imagesCount > 0 && (
+              <span className="px-2 py-0.5 rounded bg-muted">{capturedInput.imagesCount} images</span>
+            )}
+            <span className="px-2 py-0.5 rounded bg-muted">system: {formatCount(capturedInput.content.length)}</span>
+            {capturedInput.userPrompt && (
+              <span className="px-2 py-0.5 rounded bg-muted">user: {formatCount(capturedInput.userPrompt.length)}</span>
+            )}
+            <div className="flex-1" />
+            <button
+              onClick={() => onCopy(capturedInput.content)}
+              className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors"
+              title="Copy system prompt"
+            >
+              <Copy className="w-3 h-3" />
+              Copy
+            </button>
+          </div>
+
+          {/* System prompt content */}
+          <div className="text-sm prose prose-sm dark:prose-invert max-w-none prose-headings:text-sm prose-headings:font-semibold prose-p:text-sm prose-li:text-sm">
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{capturedInput.content}</ReactMarkdown>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Main component
 // ---------------------------------------------------------------------------
 
@@ -350,23 +482,31 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
   // Inspect state (for display)
   const { sections: inspectSections, capturedInput, loading: inspectLoading, refetch: refetchInspect } = usePromptInspect(agentId);
 
-  // Skills
-  const { provisionSkillNames, preloadSkillNames, allSkillNames } = useMemo(() => {
-    const provision = profile?.provisionSkills ?? [];
-    const preload = profile?.preloadSkills ?? [];
-    const provisionSet = new Set(provision);
-    const dedupedPreload = preload.filter((s: string) => !provisionSet.has(s));
-    return {
-      provisionSkillNames: provision,
-      preloadSkillNames: dedupedPreload,
-      allSkillNames: [...provision, ...dedupedPreload],
-    };
-  }, [profile?.provisionSkills, profile?.preloadSkills]);
-
-  const { data: skillContentMap, loading: skillsLoading } = useSkillsContent(allSkillNames);
+  // Skills -- tiered visibility
+  const allSkills = useSkillList();
+  const allSkillNames = useMemo(() => allSkills.map((s) => s.name), [allSkills]);
 
   // Draft config state
   const [draft, setDraft] = useState<PromptConfig | null>(null);
+
+  // Effective skills -- resolve role defaults when draft has empty arrays
+  const [effectiveForceLoaded, setEffectiveForceLoaded] = useState<string[]>([]);
+  const [effectiveHinted, setEffectiveHinted] = useState<string[]>([]);
+
+  useEffect(() => {
+    const raw = draft?.skills;
+    if (raw && (raw.forceLoaded.length > 0 || raw.hinted.length > 0)) {
+      setEffectiveForceLoaded(raw.forceLoaded);
+      setEffectiveHinted(raw.hinted);
+    } else {
+      getSkillDefaults(gw, agentId).then((defaults) => {
+        setEffectiveForceLoaded(defaults.forceLoaded);
+        setEffectiveHinted(defaults.hinted);
+      });
+    }
+  }, [draft?.skills, gw, agentId]);
+
+  const { data: skillContentMap } = useSkillsContent(effectiveForceLoaded);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [customFilePath, setCustomFilePath] = useState("");
@@ -408,12 +548,15 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
 
   const skillTokens = useMemo(() => {
     let total = 0;
-    for (const name of allSkillNames) {
+    // Force-loaded: full content tokens
+    for (const name of effectiveForceLoaded) {
       const sc = skillContentMap.get(name);
       total += sc ? estimateTokens(sc.charCount) : 0;
     }
+    // Hinted: ~25 tokens per skill (name + description line)
+    total += effectiveHinted.length * 25;
     return total;
-  }, [allSkillNames, skillContentMap]);
+  }, [effectiveForceLoaded, effectiveHinted, skillContentMap]);
 
   // Config helpers
   const hasChanges = draft && JSON.stringify(draft) !== JSON.stringify(loadedConfig);
@@ -542,6 +685,12 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
     );
   }
 
+  // Compute totals for the summary card
+  const capturedChars = capturedInput?.content.length ?? 0;
+  const capturedTokens = capturedInput ? estimateTokens(capturedChars) : 0;
+  const estimatedChars = bootstrapSections.filter(s => s.enabled && s.chars > 0).reduce((sum, s) => sum + s.chars, 0);
+  const estimatedTokensTotal = bootstrapTokens + skillTokens;
+
   return (
     <div className="space-y-5">
       {/* Toast */}
@@ -550,6 +699,18 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
           {toast}
         </div>
       )}
+
+      {/* Prompt size summary card with expandable captured input */}
+      <PromptSummaryCard
+        capturedInput={capturedInput}
+        capturedChars={capturedChars}
+        capturedTokens={capturedTokens}
+        estimatedChars={estimatedChars}
+        estimatedTokensTotal={estimatedTokensTotal}
+        capturing={capturing}
+        onCapture={handleCapture}
+        onCopy={(text) => { navigator.clipboard.writeText(text); showToast("Copied to clipboard"); }}
+      />
 
       {/* Base prompt mode */}
       {draft && (
@@ -593,80 +754,6 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
           )}
         </div>
       )}
-
-      {/* Captured LLM input */}
-      <Section
-        title="Captured LLM input"
-        defaultOpen={false}
-        badge={
-          capturedInput ? (
-            <span className="text-[10px] font-mono text-muted-foreground ml-2">
-              {capturedInput.model && <>{capturedInput.provider}/{capturedInput.model} &middot; </>}
-              {formatCount(capturedInput.content.length)} chars &middot; ~{formatCount(estimateTokens(capturedInput.content.length))} tok &middot; {formatTimeAgo(capturedInput.capturedAt)}
-            </span>
-          ) : (
-            <span className="text-[10px] text-muted-foreground italic ml-2">not captured</span>
-          )
-        }
-        action={
-          <button
-            onClick={handleCapture}
-            disabled={capturing}
-            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50 py-2 px-1"
-            title="Send a probe message to capture the full system prompt"
-          >
-            {capturing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
-            Capture
-          </button>
-        }
-      >
-        {capturedInput ? (
-          <div className="space-y-2">
-            {/* Metadata bar */}
-            <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-              {capturedInput.provider && capturedInput.model && (
-                <span className="px-2 py-0.5 rounded bg-muted font-mono">{capturedInput.provider}/{capturedInput.model}</span>
-              )}
-              <span className="px-2 py-0.5 rounded bg-muted">{capturedInput.historyCount} history messages</span>
-              {capturedInput.imagesCount > 0 && (
-                <span className="px-2 py-0.5 rounded bg-muted">{capturedInput.imagesCount} images</span>
-              )}
-              <span className="px-2 py-0.5 rounded bg-muted">system: {formatCount(capturedInput.content.length)} chars</span>
-              {capturedInput.userPrompt && (
-                <span className="px-2 py-0.5 rounded bg-muted">user: {formatCount(capturedInput.userPrompt.length)} chars</span>
-              )}
-            </div>
-
-            {/* System prompt */}
-            <div className="border border-border rounded-xl overflow-hidden">
-              <div className="px-3 py-1.5 bg-muted/50 border-b border-border flex items-center justify-between">
-                <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                  System prompt
-                </span>
-                <button
-                  onClick={() => {
-                    navigator.clipboard.writeText(capturedInput.content);
-                    showToast("Copied to clipboard");
-                  }}
-                  className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors"
-                  title="Copy system prompt"
-                >
-                  <Copy className="w-3 h-3" />
-                  Copy
-                </button>
-              </div>
-              <div className="px-4 py-3 text-sm prose prose-sm dark:prose-invert max-w-none prose-headings:text-sm prose-headings:font-semibold prose-p:text-sm prose-li:text-sm max-h-[600px] overflow-y-auto">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>{capturedInput.content}</ReactMarkdown>
-              </div>
-            </div>
-
-          </div>
-        ) : (
-          <div className="border border-border rounded-xl px-4 py-3 text-sm text-muted-foreground">
-            Click <strong>Capture</strong> to send a probe message and record the full LLM input.
-          </div>
-        )}
-      </Section>
 
       {/* Bootstrap files -- hidden when base prompt is none/custom (nothing to inject into) */}
       {draft && (draft.basePrompt.mode === "full" || draft.basePrompt.mode === "minimal") && bootstrapSections.length > 0 && (
@@ -714,7 +801,7 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
           <div className="space-y-1 border border-border rounded-xl p-3">
             {([
               { key: "jobContext" as const, label: "Job Context", desc: "Inject job/task context" },
-              { key: "skillPreload" as const, label: "Skill Preloading", desc: "Inject skill read directives" },
+              { key: "skillPreload" as const, label: "Skills in Prompt", desc: "Inject force-loaded and hinted skills" },
             ]).map(({ key, label, desc }) => (
               <button
                 key={key}
@@ -736,45 +823,17 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
         </Section>
       )}
 
-      {/* Skills -- hidden when base prompt is none/custom */}
-      {draft && (draft.basePrompt.mode === "full" || draft.basePrompt.mode === "minimal") && allSkillNames.length > 0 && (
+      {/* Skills summary (read-only -- manage via Skills tab) */}
+      {draft && (draft.basePrompt.mode === "full" || draft.basePrompt.mode === "minimal") && (
         <Section title="Skills" badge={
           <span className="text-[10px] font-mono text-muted-foreground ml-2">
             ~{formatCount(skillTokens)} tok
           </span>
         }>
-          {provisionSkillNames.map((name: string) => {
-            const sc = skillContentMap.get(name);
-            return (
-              <ToggleableFileSection key={`prov-${name}`} section={{
-                name,
-                kind: "bootstrap",
-                chars: sc?.charCount ?? 0,
-                tokens: sc ? estimateTokens(sc.charCount) : 0,
-                enabled: true,
-                content: sc?.content ?? null,
-              }} />
-            );
-          })}
-          {preloadSkillNames.map((name: string) => {
-            const sc = skillContentMap.get(name);
-            return (
-              <ToggleableFileSection key={`pre-${name}`} section={{
-                name,
-                kind: "custom",
-                chars: sc?.charCount ?? 0,
-                tokens: sc ? estimateTokens(sc.charCount) : 0,
-                enabled: true,
-                content: sc?.content ?? null,
-              }} />
-            );
-          })}
-          {skillsLoading && (
-            <div className="flex items-center gap-2 text-xs text-muted-foreground justify-center py-2">
-              <Loader2 className="w-3 h-3 animate-spin" />
-              Loading skill content...
-            </div>
-          )}
+          <div className="text-xs text-muted-foreground space-y-1">
+            <p>{effectiveForceLoaded.length} force-loaded, {effectiveHinted.length} hinted, {allSkillNames.length - effectiveForceLoaded.length - effectiveHinted.length} discoverable</p>
+            <p>Manage skills in the <span className="font-medium text-foreground">Skills</span> tab.</p>
+          </div>
         </Section>
       )}
 

@@ -1,0 +1,133 @@
+/**
+ * Tiered skill visibility resolution.
+ *
+ * Given a PromptConfig and an agent's identity, resolves which skills
+ * should be force-loaded (full content), hinted (name + description),
+ * or discoverable (search-only).
+ *
+ * Used by the before_prompt_build hook to inject skill content into the prompt.
+ */
+
+import * as fs from "fs/promises";
+import * as path from "path";
+import * as os from "os";
+import type { PromptConfig } from "./prompt-config.js";
+import { getEffectiveSkillsConfig } from "./prompt-config.js";
+import { getSearchIndex, type SearchableSkill } from "./skills-sync.js";
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+export interface ResolvedSkillVisibility {
+  /** Skills with full SKILL.md content to inject into the prompt. */
+  forceLoaded: Array<{ name: string; content: string; path: string }>;
+  /** Skills to show as name + description hints. */
+  hinted: Array<{ name: string; description: string; path: string; emoji?: string }>;
+  /** Skills not in the prompt, discoverable via skills_search. */
+  discoverable: Array<{ name: string; description: string }>;
+}
+
+// ---------------------------------------------------------------------------
+// Runtime promotion map (agent self-promotion mid-session)
+// ---------------------------------------------------------------------------
+
+interface PromotionStore {
+  /** Map<sessionKey, Map<skillName, skillContent>> */
+  map: Map<string, Map<string, string>>;
+}
+
+const promotionStore: PromotionStore = ((globalThis as any).__skillPromotions ??= { map: new Map() });
+
+/** Promote a skill to force-loaded for the current session. */
+export function promoteSkill(sessionKey: string, skillName: string, content: string): void {
+  if (!promotionStore.map.has(sessionKey)) {
+    promotionStore.map.set(sessionKey, new Map());
+  }
+  promotionStore.map.get(sessionKey)!.set(skillName, content);
+}
+
+/** Get all promoted skills for a session. */
+export function getPromotedSkills(sessionKey: string): Map<string, string> {
+  return promotionStore.map.get(sessionKey) ?? new Map();
+}
+
+// ---------------------------------------------------------------------------
+// Resolution
+// ---------------------------------------------------------------------------
+
+/**
+ * Resolve which skills go into each tier for a given agent and config.
+ *
+ * @param config - The agent's prompt config
+ * @param agentId - The agent's identifier (used for role defaults)
+ * @param sessionKey - The current session key (for runtime promotions)
+ */
+export async function resolveSkillVisibility(
+  config: PromptConfig,
+  agentId: string,
+  sessionKey: string,
+): Promise<ResolvedSkillVisibility> {
+  const effective = getEffectiveSkillsConfig(config, agentId);
+  const allSkills = getSearchIndex();
+  const skillsDir = path.join(os.homedir(), ".openclaw", "skills");
+
+  // Collect runtime promotions
+  const promoted = getPromotedSkills(sessionKey);
+
+  // Build force-loaded set (config + promotions)
+  const forceLoadedNames = new Set([...effective.forceLoaded, ...promoted.keys()]);
+  const hintedNames = new Set(effective.hinted.filter((n) => !forceLoadedNames.has(n)));
+
+  // Resolve force-loaded: read SKILL.md content
+  const forceLoaded: ResolvedSkillVisibility["forceLoaded"] = [];
+  for (const name of forceLoadedNames) {
+    // Check promotion map first (already has content)
+    const promotedContent = promoted.get(name);
+    if (promotedContent) {
+      forceLoaded.push({ name, content: promotedContent, path: path.join(skillsDir, name, "SKILL.md") });
+      continue;
+    }
+    // Read from disk
+    const skillPath = path.join(skillsDir, name, "SKILL.md");
+    try {
+      const content = await fs.readFile(skillPath, "utf-8");
+      forceLoaded.push({ name, content, path: skillPath });
+    } catch {
+      // Skill not found on disk -- skip silently
+    }
+  }
+
+  // Resolve hinted: get metadata from search index
+  const hinted: ResolvedSkillVisibility["hinted"] = [];
+  for (const name of hintedNames) {
+    const entry = allSkills.find((s) => s.name === name);
+    if (entry) {
+      hinted.push({ name: entry.name, description: entry.description, path: entry.path, emoji: entry.emoji });
+    } else {
+      // Not in search index -- still include with minimal info
+      hinted.push({ name, description: "", path: path.join(skillsDir, name, "SKILL.md") });
+    }
+  }
+
+  // Everything else is discoverable
+  const usedNames = new Set([...forceLoadedNames, ...hintedNames]);
+  const discoverable = allSkills
+    .filter((s) => !usedNames.has(s.name))
+    .map((s) => ({ name: s.name, description: s.description }));
+
+  return { forceLoaded, hinted, discoverable };
+}
+
+/**
+ * Read a single skill's SKILL.md content from disk.
+ * Used by the skills_promote tool.
+ */
+export async function readSkillContent(skillName: string): Promise<string | null> {
+  const skillPath = path.join(os.homedir(), ".openclaw", "skills", skillName, "SKILL.md");
+  try {
+    return await fs.readFile(skillPath, "utf-8");
+  } catch {
+    return null;
+  }
+}

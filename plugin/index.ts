@@ -65,7 +65,11 @@ import {
   getCustomBasePrompt,
   clearPromptConfigCache,
   FORCE_DISABLED_FILES,
+  getDefaultHintedSkills,
+  getDefaultForceLoadedSkills,
 } from "./src/prompt-config.js";
+import { resolveSkillVisibility, promoteSkill, readSkillContent } from "./src/skills-visibility.js";
+import { buildForceLoadedSection, buildHintedSection } from "./src/skills-prompt-builder.js";
 import { loadSourceInstructions } from "./src/prompt-source.js";
 import {
   buildVoiceSessionContext,
@@ -114,6 +118,7 @@ import { createDebugSessionReadTool } from "./src/tools/debug-session-read.js";
 import { createSessionDigestTool } from "./src/tools/session-digest.js";
 import { createSkillsSearchTool } from "./src/tools/skills-search.js";
 import { createSkillsRefreshTool } from "./src/tools/skills-refresh.js";
+import { createSkillsPromoteTool } from "./src/tools/skills-promote.js";
 import { createDebugJobTraceTool } from "./src/tools/debug-job-trace.js";
 import {
   setStateDir,
@@ -876,6 +881,7 @@ const teamOrchestration = {
 
     // --- Skills search & refresh ---
     api.registerTool((_ctx: any) => createSkillsSearchTool());
+    api.registerTool((ctx: any) => createSkillsPromoteTool());
     api.registerTool((_ctx: any) => createSkillsRefreshTool(api.logger));
 
     // --- /trace hidden command ---
@@ -1245,11 +1251,24 @@ const teamOrchestration = {
       // --- Updates injection: disabled permanently.
       const updatesDirective = "";
 
-      // --- Skill preloading: on first turn, inject a directive for the
-      // agent to read its domain-specific skills before starting work.
-      // Gated by promptConfig.plugin.skillPreload.
+      // --- Tiered skills injection: force-loaded (full content) + hinted (name+desc).
+      // Gated by the skillPreload toggle in prompt config.
+      // Our hook injects skills sections directly; OpenClaw's native <available_skills>
+      // is empty (all skills have DMI).
+      let skillsPrompt = "";
+      if (promptConfig.plugin.skillPreload) {
+        const skillsVisibility = await resolveSkillVisibility(promptConfig, agentId, sessionKey);
+        console.log(`[skills-visibility] agent=${agentId} force=${skillsVisibility.forceLoaded.map(s => s.name).join(",")} hinted=${skillsVisibility.hinted.map(s => s.name).join(",")} discoverable=${skillsVisibility.discoverable.length}`);
+        skillsPrompt = [
+          buildForceLoadedSection(skillsVisibility.forceLoaded),
+          buildHintedSection(skillsVisibility.hinted),
+        ].filter(Boolean).join("\n\n");
+      }
+
+      // Legacy preload directive -- kept as fallback if the new system has zero force-loaded skills
+      // AND the old preloadSkills config exists. Will be removed once all agents migrate.
       const skillsDir = nodePath.join(os.homedir(), ".openclaw", "skills");
-      const preloadSkillNames = (promptConfig.plugin.skillPreload && isFirstTurn) ? getPreloadSkills(agentId) : [];
+      const preloadSkillNames = (!skillsPrompt && promptConfig.plugin.skillPreload && isFirstTurn) ? getPreloadSkills(agentId) : [];
       const preloadDirective = preloadSkillNames.length > 0
         ? [
             "## Preloaded Skills (MANDATORY)",
@@ -1265,9 +1284,9 @@ const teamOrchestration = {
       const customPrepend = promptConfig.plugin.prependText?.trim() || "";
       const customAppend = promptConfig.plugin.appendText?.trim() || "";
 
-      // Non-orchestration agents only get skill preloading + updates + custom text (no job context).
+      // Non-orchestration agents only get skills + custom text (no job context).
       if (!isOrchestrationAgent(agentId)) {
-        const combined = [customPrepend, sourceInstructions, voiceContext, updatesDirective, preloadDirective, customAppend].filter(Boolean).join("\n\n");
+        const combined = [customPrepend, sourceInstructions, voiceContext, updatesDirective, skillsPrompt, preloadDirective, customAppend].filter(Boolean).join("\n\n");
         return combined ? { appendSystemContext: combined } : undefined;
       }
 
@@ -1401,8 +1420,8 @@ const teamOrchestration = {
       // Job context is gated by promptConfig.plugin.jobContext
       const jobContext = promptConfig.plugin.jobContext ? await buildJobContext() : undefined;
 
-      // Merge updates + skill preloading + job context + channel instructions + custom text for orchestration agents.
-      const parts = [customPrepend, sourceInstructions, voiceContext, updatesDirective, preloadDirective, jobContext?.appendSystemContext, customAppend].filter(Boolean);
+      // Merge skills + job context + channel instructions + custom text for orchestration agents.
+      const parts = [customPrepend, sourceInstructions, voiceContext, updatesDirective, skillsPrompt, preloadDirective, jobContext?.appendSystemContext, customAppend].filter(Boolean);
       if (parts.length > 0) {
         return { appendSystemContext: parts.join("\n\n") };
       }
@@ -2426,7 +2445,7 @@ const teamOrchestration = {
     api.registerGatewayMethod("prompt-config.set", async ({ params, respond }: any) => {
       const { agentId, config } = (params ?? {}) as { agentId?: string; config?: PromptConfig };
       if (!agentId) return respond(false, { error: "missing_agent_id" });
-      if (!config || config.version !== 1) return respond(false, { error: "invalid_config" });
+      if (!config || (config.version !== 1 && config.version !== 2)) return respond(false, { error: "invalid_config" });
       const workspaceDir = await resolveAgentWorkspaceDir(agentId);
       try {
         await writePromptConfig(workspaceDir, config);
@@ -2438,6 +2457,32 @@ const teamOrchestration = {
 
     api.registerGatewayMethod("prompt-config.defaults", async ({ respond }: any) => {
       respond(true, { defaults: DEFAULT_CONFIGS });
+    });
+
+    /** Get the default skill lists for an agent (for UI "reset to defaults"). */
+    api.registerGatewayMethod("prompt-config.skill-defaults", async ({ params, respond }: any) => {
+      const agentId = params?.agentId;
+      if (!agentId) return respond(false, { error: "missing_agent_id" });
+      respond(true, {
+        forceLoaded: getDefaultForceLoadedSkills(agentId),
+        hinted: getDefaultHintedSkills(agentId),
+      });
+    });
+
+    /** Update only the skills config within an agent's prompt-config.json. */
+    api.registerGatewayMethod("prompt-config.update-skills", async ({ params, respond }: any) => {
+      const { agentId, skills } = (params ?? {}) as { agentId?: string; skills?: { forceLoaded: string[]; hinted: string[] } };
+      if (!agentId) return respond(false, { error: "missing_agent_id" });
+      if (!skills) return respond(false, { error: "missing_skills" });
+      const workspaceDir = await resolveAgentWorkspaceDir(agentId);
+      const config = await readPromptConfig(workspaceDir) ?? getDefaultConfig(resolveRoleHint(agentId));
+      config.skills = { forceLoaded: skills.forceLoaded ?? [], hinted: skills.hinted ?? [] };
+      try {
+        await writePromptConfig(workspaceDir, config);
+        respond(true, { agentId, saved: true });
+      } catch (err) {
+        respond(false, { error: "write_failed", message: err instanceof Error ? err.message : String(err) });
+      }
     });
 
     api.registerGatewayMethod("prompt-config.preview", async ({ params, respond }: any) => {

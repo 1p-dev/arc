@@ -6,6 +6,8 @@ metadata:
   openclaw:
     emoji: "📚"
 tier: deferred
+disable-model-invocation: true
+---
 
 
 # Literature Review

@@ -3,6 +3,7 @@ name: google-workspace
 description: "Google Workspace operations: Gmail, Calendar, Drive, Docs, Sheets, Chat, Meet, Tasks. Read this skill first for any Google Workspace request, then follow the pointer to the specific service skill."
 metadata:
   {"openclaw": {"emoji": "🏢", "always": true}}
+disable-model-invocation: true
 ---
 
 # Google Workspace Skills

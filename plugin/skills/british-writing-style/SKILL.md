@@ -5,7 +5,8 @@ metadata:
   openclaw:
     emoji: "🇬🇧"
 tier: deferred
-
+disable-model-invocation: true
+---
 
 # Writing Style
 

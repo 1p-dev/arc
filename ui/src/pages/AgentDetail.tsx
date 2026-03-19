@@ -10,7 +10,8 @@ import { FullscreenMdEditor } from "@/components/FullscreenMdEditor";
 import { AvatarUpload } from "@/components/AvatarUpload";
 import { AvatarCropDialog } from "@/components/AvatarCropDialog";
 import { ModelRoutingEditor, toModelList, fromModelList, parseModelConfig, modelListsEqual, type ModelConfig } from "@/components/ModelRoutingEditor";
-import { useAgentsMonitor, useAgentFiles, useConnectedModels, updateAgent, useAgentSessions, useSkillList, useSecurityGroups, useAgentSecurityGroup, setAgentSecurityGroup, createSecurityGroup, deleteAgent } from "@/monitors/hooks";
+import { useAgentsMonitor, useAgentFiles, useConnectedModels, updateAgent, useAgentSessions, useSkillList, useSecurityGroups, useAgentSecurityGroup, setAgentSecurityGroup, createSecurityGroup, deleteAgent, getSkillDefaults, saveSkillsConfig } from "@/monitors/hooks";
+import type { SkillsConfig } from "@/monitors/hooks";
 import type { SkillEntry } from "@/monitors/skills";
 import { agentsMonitor, skillsMonitor } from "@/monitors/instances";
 import type { AgentProfile } from "@/monitors/agents";
@@ -703,43 +704,26 @@ export default function AgentDetail() {
 // Skills tab -- shows which skills this agent sees (core vs catalogue)
 // ---------------------------------------------------------------------------
 
-/**
- * Core skills -- these stay in the system prompt. Everything else is deferred
- * and discoverable via skills_search. Matches skills with `tier: core` (or no tier)
- * in frontmatter. See plugin/skills/README.md.
- */
-const CORE_SKILL_NAMES = new Set([
-  "fold-search",
-  "job-triage",
-  "search-index",
-  "workspace-guide",
-  "skill-catalogue",
-]);
-
-function isCore(skill: SkillEntry): boolean {
-  return CORE_SKILL_NAMES.has(skill.name);
-}
-
-type SkillTier = "preloaded" | "core" | "available";
+type SkillTier = "force-loaded" | "hinted" | "discoverable";
 type SkillFilter = "all" | SkillTier;
 
 const FILTER_LABELS: Record<SkillFilter, string> = {
   all: "All",
-  preloaded: "Preloaded",
-  core: "Core",
-  available: "Available",
+  "force-loaded": "Force-loaded",
+  hinted: "Hinted",
+  discoverable: "Discoverable",
 };
 
-const TIER_ORDER: Record<SkillTier, number> = { preloaded: 0, core: 1, available: 2 };
+const TIER_ORDER: Record<SkillTier, number> = { "force-loaded": 0, hinted: 1, discoverable: 2 };
 const TIER_HEADING: Record<SkillTier, string> = {
-  preloaded: "Preloaded",
-  core: "Core",
-  available: "Available",
+  "force-loaded": "Force-loaded",
+  hinted: "Hinted",
+  discoverable: "Discoverable",
 };
 const TIER_SUBTEXT: Record<SkillTier, string> = {
-  preloaded: "Auto-read at session start",
-  core: "Always in prompt",
-  available: "On-demand, discoverable via search",
+  "force-loaded": "Full content injected into prompt",
+  hinted: "Name + description linked in prompt",
+  discoverable: "Found via skills_search tool",
 };
 
 interface PendingSession { key: string; message: string }
@@ -799,36 +783,56 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
     }
   }, [gw, agentId, strengths]);
 
-  // Preloaded skills state
-  const [preloaded, setPreloaded] = useState<string[]>(agentProfile?.preloadSkills ?? []);
+  // Skills config state (force-loaded / hinted)
+  const [skillsConfig, setSkillsConfig] = useState<SkillsConfig>({ forceLoaded: [], hinted: [] });
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => { setPreloaded(agentProfile?.preloadSkills ?? []); }, [agentProfile?.preloadSkills]);
+  // Load defaults on mount
+  useEffect(() => {
+    getSkillDefaults(gw, agentId).then(setSkillsConfig);
+  }, [gw, agentId]);
 
-  const preloadSet = useMemo(() => new Set(preloaded), [preloaded]);
+  const forceLoadedSet = useMemo(() => new Set(skillsConfig.forceLoaded), [skillsConfig.forceLoaded]);
+  const hintedSet = useMemo(() => new Set(skillsConfig.hinted), [skillsConfig.hinted]);
 
-  const persist = useCallback(async (next: string[]) => {
-    setPreloaded(next);
+  const persistSkills = useCallback(async (next: SkillsConfig) => {
+    const prev = skillsConfig;
+    setSkillsConfig(next);
     setSaving(true);
     try {
-      const res = await gw.request("agent.profile.update", { agentId, preloadSkills: next });
-      if (!res.ok) { toast.error("Failed to update preloaded skills"); setPreloaded(preloaded); }
-      else agentsMonitor.refresh();
+      const ok = await saveSkillsConfig(gw, agentId, next);
+      if (!ok) { toast.error("Failed to update skills"); setSkillsConfig(prev); }
     } catch {
-      toast.error("Failed to update preloaded skills");
-      setPreloaded(preloaded);
+      toast.error("Failed to update skills");
+      setSkillsConfig(prev);
     } finally {
       setSaving(false);
     }
-  }, [gw, agentId, preloaded]);
+  }, [gw, agentId, skillsConfig]);
 
-  const addPreload = useCallback((name: string) => {
-    if (!preloadSet.has(name)) persist([...preloaded, name]);
-  }, [persist, preloaded, preloadSet]);
+  const addForceLoaded = useCallback((name: string) => {
+    if (!forceLoadedSet.has(name)) {
+      const next = { ...skillsConfig, forceLoaded: [...skillsConfig.forceLoaded, name], hinted: skillsConfig.hinted.filter((s) => s !== name) };
+      persistSkills(next);
+    }
+  }, [persistSkills, skillsConfig, forceLoadedSet]);
 
-  const removePreload = useCallback((name: string) => {
-    persist(preloaded.filter((s) => s !== name));
-  }, [persist, preloaded]);
+  const addHinted = useCallback((name: string) => {
+    if (!hintedSet.has(name)) {
+      const next = { ...skillsConfig, hinted: [...skillsConfig.hinted, name], forceLoaded: skillsConfig.forceLoaded.filter((s) => s !== name) };
+      persistSkills(next);
+    }
+  }, [persistSkills, skillsConfig, hintedSet]);
+
+  const removeSkill = useCallback((name: string) => {
+    const next = { forceLoaded: skillsConfig.forceLoaded.filter((s) => s !== name), hinted: skillsConfig.hinted.filter((s) => s !== name) };
+    persistSkills(next);
+  }, [persistSkills, skillsConfig]);
+
+  const resetToDefaults = useCallback(async () => {
+    const defaults = await getSkillDefaults(gw, agentId);
+    persistSkills(defaults);
+  }, [gw, agentId, persistSkills]);
 
   // Search + filter
   const [search, setSearch] = useState("");
@@ -841,9 +845,9 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
       .filter((s) => !s.name.startsWith("skill-catalogue-"))
       .map((s) => ({
         ...s,
-        tier: (isCore(s) ? "core" : preloadSet.has(s.name) ? "preloaded" : "available") as SkillTier,
+        tier: (forceLoadedSet.has(s.name) ? "force-loaded" : hintedSet.has(s.name) ? "hinted" : "discoverable") as SkillTier,
       }));
-  }, [skills, preloadSet]);
+  }, [skills, forceLoadedSet, hintedSet]);
 
   const filtered = useMemo(() => {
     return categorised
@@ -862,7 +866,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
   }, [filtered]);
 
   const tierCounts = useMemo(() => {
-    const c: Record<SkillTier, number> = { preloaded: 0, core: 0, available: 0 };
+    const c: Record<SkillTier, number> = { "force-loaded": 0, hinted: 0, discoverable: 0 };
     for (const s of categorised) c[s.tier]++;
     return c;
   }, [categorised]);
@@ -1034,7 +1038,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
               )}
             </div>
             <div className="flex items-center rounded-lg border border-border bg-muted/30 p-0.5">
-              {(["all", "preloaded", "core", "available"] as SkillFilter[]).map((f) => (
+              {(["all", "force-loaded", "hinted", "discoverable"] as SkillFilter[]).map((f) => (
                 <button
                   key={f}
                   onClick={() => setFilter(f)}
@@ -1050,6 +1054,13 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
               ))}
             </div>
             {saving && <Loader2 className="w-4 h-4 text-muted-foreground animate-spin" />}
+            <button
+              onClick={() => { if (window.confirm("Reset skills to role defaults?")) resetToDefaults(); }}
+              disabled={saving}
+              className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors disabled:opacity-50"
+            >
+              Reset
+            </button>
           </div>
 
           {/* Unified skills list */}
@@ -1059,7 +1070,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
             </div>
           ) : (
             <div className="space-y-4">
-              {(["preloaded", "core", "available"] as SkillTier[]).map((tier) => {
+              {(["force-loaded", "hinted", "discoverable"] as SkillTier[]).map((tier) => {
                 const items = groups[tier];
                 if (!items?.length) return null;
                 return (
@@ -1085,29 +1096,65 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
                               <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">{s.description}</p>
                             )}
                           </div>
-                          {tier === "preloaded" && (
-                            <button
-                              onClick={() => removePreload(s.name)}
-                              disabled={saving}
-                              className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-all"
-                              title="Remove from preloaded"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
+                          {tier === "force-loaded" && (
+                            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-all">
+                              <button
+                                onClick={() => addHinted(s.name)}
+                                disabled={saving}
+                                className="px-2 py-1 text-xs rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                                title="Demote to hinted"
+                              >
+                                Hint
+                              </button>
+                              <button
+                                onClick={() => removeSkill(s.name)}
+                                disabled={saving}
+                                className="p-1 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                                title="Remove"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           )}
-                          {tier === "core" && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-primary/10 text-primary flex-shrink-0">always</span>
+                          {tier === "hinted" && (
+                            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-all">
+                              <button
+                                onClick={() => addForceLoaded(s.name)}
+                                disabled={saving}
+                                className="px-2 py-1 text-xs rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10"
+                                title="Promote to force-loaded"
+                              >
+                                Force
+                              </button>
+                              <button
+                                onClick={() => removeSkill(s.name)}
+                                disabled={saving}
+                                className="p-1 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                                title="Remove"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           )}
-                          {tier === "available" && (
-                            <button
-                              onClick={() => addPreload(s.name)}
-                              disabled={saving}
-                              className="opacity-0 group-hover:opacity-100 inline-flex items-center gap-1 px-2 py-1 text-xs rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10 transition-all"
-                              title="Preload for this agent"
-                            >
-                              <Plus className="w-3 h-3" />
-                              Preload
-                            </button>
+                          {tier === "discoverable" && (
+                            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-all">
+                              <button
+                                onClick={() => addForceLoaded(s.name)}
+                                disabled={saving}
+                                className="px-2 py-1 text-xs rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10"
+                                title="Force-load"
+                              >
+                                Force
+                              </button>
+                              <button
+                                onClick={() => addHinted(s.name)}
+                                disabled={saving}
+                                className="px-2 py-1 text-xs rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                                title="Add as hint"
+                              >
+                                Hint
+                              </button>
+                            </div>
                           )}
                         </div>
                       ))}

@@ -19,8 +19,15 @@ import * as path from "path";
 // Types
 // ---------------------------------------------------------------------------
 
+export interface SkillsConfig {
+  /** Skills with full SKILL.md content injected into the system prompt. */
+  forceLoaded: string[];
+  /** Skills shown as name + description hints in the prompt. Empty = role defaults. */
+  hinted: string[];
+}
+
 export interface PromptConfig {
-  version: 1;
+  version: 1 | 2;
   basePrompt: {
     /** "full" = standard OpenClaw system prompt, "minimal" = bare minimum,
      *  "none" = no system prompt (passthrough), "custom" = user-provided text */
@@ -46,6 +53,8 @@ export interface PromptConfig {
     /** Optional text appended to the system prompt. */
     appendText?: string;
   };
+  /** Tiered skill visibility config. Added in version 2. */
+  skills?: SkillsConfig;
 }
 
 // ---------------------------------------------------------------------------
@@ -100,12 +109,78 @@ export const TOGGLEABLE_BOOTSTRAP_FILES = USER_TOGGLEABLE_FILES;
 const CONFIG_FILENAME = "prompt-config.json";
 
 // ---------------------------------------------------------------------------
+// Tiered skills defaults (role-based, max 10 hinted per agent)
+// ---------------------------------------------------------------------------
+
+const COMMON_HINTS = [
+  "workspace-guide",
+  "fold-search",
+  "search-index",
+  "keiro",
+  "toolbox",
+];
+
+/** Default hinted skills per agent role/id. Capped at 10. */
+export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
+  main: [...COMMON_HINTS, "job-triage", "google-workspace", "sidecar", "web-tools", "synthesize"],
+  coordinator: [...COMMON_HINTS, "job-triage", "job-debugger", "plan-update", "synthesize"],
+  general: [...COMMON_HINTS, "job-triage", "google-workspace", "playwright", "web-tools", "sidecar"],
+  coder: [...COMMON_HINTS, "git-workspace", "frontend-design", "playwright"],
+  writer: [...COMMON_HINTS, "british-writing-style", "literature-review", "fact-checker", "synthesize"],
+  designer: [...COMMON_HINTS, "frontend-design", "laws-of-ux", "playwright"],
+  researcher: [...COMMON_HINTS, "academic-deep-research", "literature-review", "fact-checker", "jina-reader", "synthesize"],
+  sysadmin: [...COMMON_HINTS, "git-workspace", "playwright", "web-tools"],
+  debugger: [...COMMON_HINTS, "job-debugger"],
+};
+
+const DEFAULT_HINTS = [...COMMON_HINTS, "job-triage", "google-workspace", "web-tools"];
+
+/** Default force-loaded skills per agent role/id. */
+export const ROLE_FORCE_DEFAULTS: Record<string, string[]> = {
+  main: ["job-triage"],
+  coordinator: ["job-triage"],
+  coder: ["job-worker-code"],
+  writer: ["job-worker-writing"],
+  designer: ["job-worker-creative"],
+  researcher: ["job-worker-research"],
+  sysadmin: ["job-worker-sysadmin"],
+  debugger: ["job-debugger"],
+};
+
+/** Get the default hinted skills for an agent (by id or role). */
+export function getDefaultHintedSkills(agentId: string): string[] {
+  return (ROLE_HINT_DEFAULTS[agentId] ?? DEFAULT_HINTS).slice(0, 10);
+}
+
+/** Get the default force-loaded skills for an agent (by id or role). */
+export function getDefaultForceLoadedSkills(agentId: string): string[] {
+  return ROLE_FORCE_DEFAULTS[agentId] ?? [];
+}
+
+/** Get the effective skills config, falling back to role defaults for empty arrays. */
+export function getEffectiveSkillsConfig(config: PromptConfig, agentId: string): SkillsConfig {
+  const skills = config.skills ?? { forceLoaded: [], hinted: [] };
+  return {
+    forceLoaded: skills.forceLoaded.length > 0 ? skills.forceLoaded : getDefaultForceLoadedSkills(agentId),
+    hinted: skills.hinted.length > 0 ? skills.hinted : getDefaultHintedSkills(agentId),
+  };
+}
+
+/** Migrate a v1 config to v2 by adding the skills section. */
+function migrateConfig(config: any): PromptConfig {
+  if (config && config.version === 1 && !config.skills) {
+    return { ...config, version: 2, skills: { forceLoaded: [], hinted: [] } };
+  }
+  return config;
+}
+
+// ---------------------------------------------------------------------------
 // Role defaults
 // ---------------------------------------------------------------------------
 
 function defaultActiveConfig(mode: "full" | "minimal"): PromptConfig {
   return {
-    version: 1,
+    version: 2,
     basePrompt: { mode },
     bootstrap: {
       // Only toggleable files appear in config. Always-loaded files are excluded (always on).
@@ -117,12 +192,13 @@ function defaultActiveConfig(mode: "full" | "minimal"): PromptConfig {
       jobContext: true,
       skillPreload: true,
     },
+    skills: { forceLoaded: [], hinted: [] },
   };
 }
 
 function defaultPassthroughConfig(): PromptConfig {
   return {
-    version: 1,
+    version: 2,
     basePrompt: { mode: "none" },
     bootstrap: {
       standard: Object.fromEntries(USER_TOGGLEABLE_FILES.map((f) => [f, false])),
@@ -132,6 +208,7 @@ function defaultPassthroughConfig(): PromptConfig {
       jobContext: false,
       skillPreload: false,
     },
+    skills: { forceLoaded: [], hinted: [] },
   };
 }
 
@@ -197,7 +274,9 @@ export async function readPromptConfig(workspaceDir: string): Promise<PromptConf
   try {
     const raw = await fs.readFile(path.join(workspaceDir, CONFIG_FILENAME), "utf-8");
     const parsed = JSON.parse(raw);
-    if (parsed && parsed.version === 1) return parsed as PromptConfig;
+    if (parsed && (parsed.version === 1 || parsed.version === 2)) {
+      return migrateConfig(parsed);
+    }
     return null;
   } catch {
     return null;
