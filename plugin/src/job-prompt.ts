@@ -8,6 +8,13 @@ import { buildAgentSelectionBlock } from "./agent-registry.js";
 // Prompt template loader
 // ---------------------------------------------------------------------------
 
+// When built with esbuild, __INLINE_PROMPTS__ is replaced with a JSON object
+// containing all prompt templates. This avoids shipping readable .md files.
+declare const __INLINE_PROMPTS__: Record<string, string> | undefined;
+
+const inlinePrompts: Record<string, string> | undefined =
+  typeof __INLINE_PROMPTS__ !== "undefined" ? __INLINE_PROMPTS__ : undefined;
+
 /** Resolve the prompts directory relative to this module. */
 function promptsDir(): string {
   const thisFile = new URL(import.meta.url).pathname;
@@ -22,6 +29,13 @@ const promptCache = new Map<string, string>();
 async function loadPrompt(name: string): Promise<string> {
   const cached = promptCache.get(name);
   if (cached !== undefined) return cached;
+
+  // Prefer inlined prompts (bundled build) over filesystem reads
+  if (inlinePrompts && name in inlinePrompts) {
+    promptCache.set(name, inlinePrompts[name]);
+    return inlinePrompts[name];
+  }
+
   const filePath = path.join(promptsDir(), `${name}.md`);
   const content = await fs.readFile(filePath, "utf-8");
   promptCache.set(name, content);

@@ -102,6 +102,13 @@ COPY --from=sidecar-builder --chown=node:node /build/publish /app/sidecar
 # Copy plugin (directory name must match manifest id)
 COPY --chown=node:node plugin /app/team-orchestration
 
+# Build minified plugin bundle and remove source files
+RUN cd /app/team-orchestration \
+    && npm ci --ignore-scripts \
+    && node scripts/build.mjs \
+    && rm -rf src/ index.ts prompts/ node_modules/ tsconfig.json \
+    && sed -i 's/"entry": "index.ts"/"entry": "dist\/index.js"/' openclaw.plugin.json
+
 # Stamp build info (resolved from .git in the git-info stage)
 COPY --from=git-info /tmp/build-info.json /app/team-orchestration/build-info.json
 
