@@ -186,6 +186,18 @@ async def start_session(request: Request) -> dict[str, object]:
     prepared_session = bool(payload.get("preparedSession")) if isinstance(payload, dict) else False
     session = SessionDescriptor.from_payload(body, config)
 
+    # Redact API keys but log everything else for debugging.
+    safe_body = {k: ("***" if "key" in k.lower() or "secret" in k.lower() or "token" in k.lower() else v) for k, v in body.items()} if body else {}
+    logger.info("start session: prepared=%s body=%s", prepared_session, safe_body)
+    logger.info(
+        "start session: ttsVoiceId=%r tts_voice_id=%r voiceId=%r → session.tts_voice_id=%r (default=%r)",
+        body.get("ttsVoiceId"),
+        body.get("tts_voice_id"),
+        body.get("voiceId"),
+        session.tts_voice_id,
+        config.defaults.tts_voice_id,
+    )
+
     if config.chat.target == "openclaw" and not prepared_session:
         try:
             session = await start_voice_session(session, config)
@@ -261,16 +273,20 @@ async def websocket_endpoint(ws: WebSocket, session_id: str):
         _agent_tasks[session.agent_id] = (session_id, handler_task)
 
     try:
+        logger.info("starting voice pipeline for session %s (voice_id=%s)", session_id, session.tts_voice_id)
         await run_voice_session(
             websocket=ws,
             session=session,
             config=config,
             reporter=report_phase,
         )
-    except WebSocketDisconnect:
-        logger.info("WebSocket disconnected for session %s", session_id)
+        logger.info("voice pipeline returned normally for session %s", session_id)
+    except WebSocketDisconnect as exc:
+        logger.info("WebSocket disconnected for session %s: code=%s reason=%s", session_id, getattr(exc, 'code', '?'), getattr(exc, 'reason', '?'))
     except asyncio.CancelledError:
         logger.info("WebSocket handler cancelled for session %s", session_id)
+    except Exception:
+        logger.exception("unexpected error in voice pipeline for session %s", session_id)
     finally:
         if handler_task:
             _running_tasks.discard(handler_task)

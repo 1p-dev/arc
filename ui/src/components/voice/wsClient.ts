@@ -164,19 +164,30 @@ async function deserializeFrame(data: Blob | ArrayBuffer): Promise<DeserializedF
     bytes = new Uint8Array(data);
   }
   const parsed = Frame.fromBinary(bytes);
-  if (parsed.frame.oneofKind === "audio") {
-    const raw = parsed.frame.audio.audio;
-    const int16 = new Int16Array(raw.buffer, raw.byteOffset, raw.byteLength / 2);
+  const f = parsed.frame as { oneofKind: string; audio?: AudioRawFrame; message?: MessageFrame };
+  if (f.oneofKind === "audio" && f.audio) {
+    const raw = f.audio.audio;
+    // The protobuf Uint8Array may have an odd byteOffset which prevents
+    // creating an Int16Array view directly (Int16Array requires 2-byte
+    // alignment).  Copy into an aligned buffer to avoid RangeError.
+    let int16: Int16Array;
+    if (raw.byteOffset % 2 === 0) {
+      int16 = new Int16Array(raw.buffer, raw.byteOffset, raw.byteLength / 2);
+    } else {
+      const aligned = new Uint8Array(raw.byteLength);
+      aligned.set(raw);
+      int16 = new Int16Array(aligned.buffer, 0, raw.byteLength / 2);
+    }
     return {
       type: "audio",
       audio: int16,
-      sampleRate: parsed.frame.audio.sampleRate,
-      numChannels: parsed.frame.audio.numChannels,
+      sampleRate: f.audio.sampleRate,
+      numChannels: f.audio.numChannels,
     };
   }
-  if (parsed.frame.oneofKind === "message") {
+  if (f.oneofKind === "message" && f.message) {
     try {
-      const msg = JSON.parse(parsed.frame.message.data) as RTVIMessage;
+      const msg = JSON.parse(f.message.data) as RTVIMessage;
       return { type: "message", message: msg };
     } catch {
       return null;
@@ -238,22 +249,63 @@ export class WebSocketVoiceClient {
     };
 
     this.ws.onclose = (ev) => {
-      console.log("[WS] closed:", ev.code, ev.reason);
+      console.log("[WS] closed: code=%d reason=%s wasClean=%s", ev.code, ev.reason, ev.wasClean);
+      console.log("[WS] stats at close: audioFrames=%d textFrames=%d binaryFrames=%d", audioFrameCount, textFrameCount, binaryFrameCount);
       this.cleanup();
       this.callbacks.onDisconnected?.();
     };
 
-    this.ws.onerror = () => {
+    this.ws.onerror = (ev) => {
+      console.error("[WS] error event:", ev);
       this.callbacks.onError?.("WebSocket connection error");
     };
 
+    let audioFrameCount = 0;
+    let textFrameCount = 0;
+    let binaryFrameCount = 0;
+    let lastAudioLog = 0;
+
     this.ws.onmessage = async (ev) => {
       try {
+        // Pipecat sends RTVI messages as raw JSON text frames and
+        // audio as protobuf binary frames.
+        if (typeof ev.data === "string") {
+          textFrameCount++;
+          console.log("[WS] text frame #%d (%d chars): %s", textFrameCount, ev.data.length, ev.data.slice(0, 200));
+          try {
+            const msg = JSON.parse(ev.data) as RTVIMessage;
+            console.log("[WS] parsed RTVI text message:", msg.type, JSON.stringify(msg.data ?? {}).slice(0, 100));
+            this.dispatchRTVIMessage(msg);
+          } catch { /* ignore non-JSON text */ }
+          return;
+        }
+        binaryFrameCount++;
+        const rawSize = ev.data instanceof ArrayBuffer ? ev.data.byteLength : (ev.data as Blob).size;
+        // Log ALL small binary frames (likely RTVI messages, not audio)
+        if (rawSize < 500) {
+          const peek = ev.data instanceof ArrayBuffer
+            ? Array.from(new Uint8Array(ev.data).slice(0, 20)).map(b => b.toString(16).padStart(2, "0")).join(" ")
+            : `(blob ${rawSize}b)`;
+          console.log("[WS] small binary #%d (%d bytes) peek: %s", binaryFrameCount, rawSize, peek);
+        }
         const frame = await deserializeFrame(ev.data);
-        if (!frame) return;
+        if (!frame) {
+          console.warn("[WS] binary frame #%d: could not deserialize (%d bytes)", binaryFrameCount, rawSize);
+          return;
+        }
         if (frame.type === "audio") {
+          audioFrameCount++;
+          const now = Date.now();
+          // Log every 50th audio frame or every 2 seconds
+          if (audioFrameCount <= 3 || audioFrameCount % 50 === 0 || now - lastAudioLog > 2000) {
+            console.log("[WS] audio frame #%d: %d samples @ %dHz, playCtx=%s, worklet=%s",
+              audioFrameCount, frame.audio.length, frame.sampleRate,
+              this.playCtx?.state ?? "null", this.playWorklet ? "yes" : "no");
+            lastAudioLog = now;
+          }
           this.handleAudioFrame(frame.audio, frame.sampleRate);
         } else if (frame.type === "message") {
+          console.log("[WS] >>> RTVI MESSAGE:", frame.message.type, JSON.stringify(frame.message.data ?? {}).slice(0, 200));
           this.dispatchRTVIMessage(frame.message);
         }
       } catch (err) {
@@ -261,11 +313,11 @@ export class WebSocketVoiceClient {
       }
     };
 
-    // 2. Start mic capture
-    await this.startMic();
-
-    // 3. Start playback context
+    // 2. Start playback context FIRST so early audio frames are not dropped
     await this.startPlayback();
+
+    // 3. Start mic capture
+    await this.startMic();
   }
 
   async disconnect(): Promise<void> {
@@ -331,9 +383,24 @@ export class WebSocketVoiceClient {
     try {
       // Start at 24kHz (ElevenLabs default); will be updated on first frame
       this.playCtx = new AudioContext({ sampleRate: this._serverSampleRate });
+      console.log("[WS] playback AudioContext created: state=%s sampleRate=%d", this.playCtx.state, this.playCtx.sampleRate);
+      // Ensure the context is running (browsers may suspend until user gesture)
+      if (this.playCtx.state === "suspended") {
+        console.log("[WS] resuming suspended playback AudioContext");
+        await this.playCtx.resume();
+      }
+      console.log("[WS] playback AudioContext state after resume: %s", this.playCtx.state);
+
+      // Monitor state changes
+      this.playCtx.onstatechange = () => {
+        console.log("[WS] playback AudioContext state changed to: %s", this.playCtx?.state);
+      };
+
       await this.playCtx.audioWorklet.addModule(workletUrl(PLAY_PROCESSOR_SRC));
+      console.log("[WS] playback worklet module loaded");
 
       this.playWorklet = new AudioWorkletNode(this.playCtx, "play-processor");
+      console.log("[WS] playback worklet node created");
 
       // Remote audio level metering via AnalyserNode
       this.playAnalyser = this.playCtx.createAnalyser();
@@ -342,6 +409,7 @@ export class WebSocketVoiceClient {
       this.playAnalyser.connect(this.playCtx.destination);
 
       this.startRemoteLevelMetering();
+      console.log("[WS] playback pipeline ready");
     } catch (err) {
       console.error("[WS] playback setup failed:", err);
     }
@@ -355,10 +423,17 @@ export class WebSocketVoiceClient {
       console.log("[WS] server sample rate:", sampleRate);
     }
 
-    // Send Int16Array to the playback worklet
-    this.playWorklet?.port.postMessage(
-      { event: "write", buffer: audio },
-      [audio.buffer],
+    if (!this.playWorklet) {
+      console.warn("[WS] audio frame received but playWorklet is null!");
+      return;
+    }
+
+    // Copy the audio data before transferring to avoid detached buffer issues
+    const copy = new Int16Array(audio.length);
+    copy.set(audio);
+    this.playWorklet.port.postMessage(
+      { event: "write", buffer: copy },
+      [copy.buffer],
     );
   }
 
@@ -425,6 +500,7 @@ export class WebSocketVoiceClient {
   }
 
   private dispatchRTVIMessage(msg: RTVIMessage): void {
+    console.log("[WS] dispatchRTVIMessage:", msg.type, msg.data ? JSON.stringify(msg.data).slice(0, 150) : "(no data)");
     switch (msg.type) {
       case "bot-output": {
         const text = (msg.data?.text as string) ?? "";

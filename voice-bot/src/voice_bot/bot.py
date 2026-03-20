@@ -10,7 +10,10 @@ from typing import Any, Callable
 
 from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
+    BotStoppedSpeakingFrame,
     ErrorFrame,
+    InputTransportMessageFrame,
+    InterimTranscriptionFrame,
     InterruptionFrame,
     LLMContextFrame,
     LLMFullResponseEndFrame,
@@ -32,6 +35,7 @@ from pipecat.pipeline.runner import PipelineRunner
 from pipecat.pipeline.task import PipelineTask
 from pipecat.processors.frameworks.rtvi.observer import RTVIObserver
 from pipecat.audio.vad.silero import SileroVADAnalyzer
+from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import (
     LLMContextAggregatorPair,
@@ -68,6 +72,76 @@ class NoQueueRTVIObserver(RTVIObserver):
 
     async def _handle_aggregated_llm_text(self, frame: AggregatedTextFrame):
         await self._send_aggregated_llm_text(frame)
+
+import re
+
+# ElevenLabs Scribe emits parenthetical non-speech sounds like (grunting),
+# (coughing), (sighing), (music), etc.  These should not be treated as user
+# speech -- they pollute the LLM context and can trigger false interruptions.
+_NON_SPEECH_RE = re.compile(r"^\s*\([^)]+\)\s*$")
+
+# Words that STT engines produce for non-speech sounds.  If every word in a
+# transcription belongs to this set, we treat the whole utterance as noise.
+# Covers ElevenLabs Scribe patterns like "Cough, cough, cough." as well as
+# filler sounds like "Um, uh, hmm".
+_NOISE_WORDS = frozenset({
+    "cough", "coughing", "sneeze", "sneezing", "sigh", "sighing",
+    "grunt", "grunting", "groan", "groaning", "hmm", "hm", "uh", "um",
+    "ah", "ahem", "oh", "er", "clearing", "throat", "clears",
+    "laughing", "laugh", "chuckle", "chuckling", "giggle", "giggling",
+    "sniff", "sniffing", "yawn", "yawning", "hiccup", "hiccupping",
+    "wheeze", "wheezing", "gasp", "gasping",
+})
+
+
+def _is_non_speech(text: str) -> bool:
+    """Return True if the transcription is non-speech noise."""
+    # Parenthetical: (grunting), (music), etc.
+    if _NON_SPEECH_RE.match(text):
+        return True
+    # All-noise-words check: "Cough, cough, cough." → ["cough", "cough", "cough"]
+    words = re.findall(r"[a-zA-Z]+", text.lower())
+    return bool(words) and all(w in _NOISE_WORDS for w in words)
+
+class NonSpeechFilter(FrameProcessor):
+    """Drops non-speech transcriptions and extracts interrupted-text messages.
+
+    Sits between STT and the context aggregator.  Catches both finalized and
+    interim transcription frames and swallows anything that looks like a
+    cough, sneeze, or other noise rather than real speech.
+
+    Also intercepts RTVI ``client-message`` frames carrying interrupted-text
+    payloads from the browser (the ``on_message_received`` transport event
+    does not fire for protobuf-serialized messages, so we catch them here).
+    """
+
+    def __init__(self, interrupted_tracker: "_InterruptedTextTracker", **kwargs):
+        super().__init__(**kwargs)
+        self._interrupted_tracker = interrupted_tracker
+
+    async def process_frame(self, frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+
+        if isinstance(frame, (TranscriptionFrame, InterimTranscriptionFrame)):
+            if _is_non_speech(frame.text):
+                logger.debug("dropping non-speech transcription: %r", frame.text)
+                return  # swallow
+
+        # Extract interrupted-text from RTVI client-message transport frames.
+        if isinstance(frame, InputTransportMessageFrame):
+            try:
+                msg = frame.message if isinstance(frame.message, dict) else __import__("json").loads(frame.message)
+                if msg.get("type") == "client-message":
+                    inner = msg.get("data", {})
+                    if inner.get("t") == "interrupted-text":
+                        text = (inner.get("d") or {}).get("text", "")
+                        if text:
+                            self._interrupted_tracker.set(text)
+            except Exception:
+                pass
+
+        await self.push_frame(frame, direction)
+
 
 GREETING_TEXT = "Connected."
 
@@ -205,7 +279,7 @@ def _build_context_aggregator(session: SessionDescriptor):
     return LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(
-            vad_analyzer=SileroVADAnalyzer(),
+            vad_analyzer=SileroVADAnalyzer(params=VADParams(start_secs=0.5)),
             user_turn_stop_timeout=0.5,
         ),
     )
@@ -772,7 +846,9 @@ async def run_voice_session(
             audio_in_enabled=True,
             audio_out_enabled=True,
             add_wav_header=False,
-            serializer=ProtobufFrameSerializer(),
+            serializer=ProtobufFrameSerializer(
+                params=ProtobufFrameSerializer.InputParams(ignore_rtvi_messages=False),
+            ),
             session_timeout=3600,
         ),
     )
@@ -791,7 +867,10 @@ async def run_voice_session(
     llm = build_llm_service(session, config)
     tts = build_tts_service(session, config)
 
+    interrupted_tracker = _InterruptedTextTracker()
+    noise_filter = NonSpeechFilter(interrupted_tracker)
     context_aggregator = _build_context_aggregator(session)
+
     # OpenClaw owns conversation history via the session key.  Reset the
     # local LLMContext after each turn so only the current user message is
     # sent to /v1/chat/completions on the next request.
@@ -801,7 +880,6 @@ async def run_voice_session(
     # the shared LLMContext so stale turns don't accumulate.
     first_token_gate = _FirstTokenGate()
     user_message_buffer = _UserMessageBuffer()
-    interrupted_tracker = _InterruptedTextTracker()
     message_buffer_processor = MessageBufferProcessor(
         user_message_buffer, first_token_gate, interrupted_tracker,
     )
@@ -823,10 +901,22 @@ async def run_voice_session(
         on_speed_changed=_persist_speed,
     )
 
+    # Debug: log non-audio frames reaching the output transport.
+    class _DebugFrameLogger(FrameProcessor):
+        async def process_frame(self, frame, direction: FrameDirection):
+            await super().process_frame(frame, direction)
+            fname = type(frame).__name__
+            if "Audio" not in fname and "Raw" not in fname:
+                logger.info("PRE-OUTPUT: %s dir=%s", fname, direction)
+            await self.push_frame(frame, direction)
+
+    _debug_logger = _DebugFrameLogger()
+
     pipeline = Pipeline(
         [
             transport.input(),
             stt,
+            noise_filter,
             phase_processor,
             context_aggregator.user(),
             message_buffer_processor,
@@ -835,6 +925,7 @@ async def run_voice_session(
             first_token_tracker,
             error_speaker,
             tts,
+            _debug_logger,
             transport.output(),
             context_aggregator.assistant(),
             context_reset,
@@ -860,23 +951,6 @@ async def run_voice_session(
             break
     logger.info("RTVIObserver no-queue patch applied: %s", _patched)
 
-    # Handle interrupted-text messages from the client.  With WebSocket
-    # transport, RTVI messages arrive as TransportMessageFrame instances in
-    # the pipeline.  Register a handler on the transport to intercept them
-    # before they reach the pipeline processors.
-    @transport.event_handler("on_message_received")
-    async def _on_message_received(_transport, message, sender):
-        try:
-            msg = __import__("json").loads(message) if isinstance(message, str) else message
-            if msg.get("type") == "client-message":
-                inner = msg.get("data", {})
-                if inner.get("t") == "interrupted-text":
-                    text = (inner.get("d") or {}).get("text", "")
-                    if text:
-                        interrupted_tracker.set(text)
-        except Exception:
-            pass
-
     # Event handlers registered after task creation so greeting can be queued.
     @transport.event_handler("on_client_connected")
     async def _on_client_connected(_transport, client):
@@ -897,6 +971,10 @@ async def run_voice_session(
         )
         logger.info("client disconnected, ending pipeline")
         await task.cancel()
+
+    @transport.event_handler("on_connection_error")
+    async def _on_connection_error(_transport, error):
+        logger.error("transport connection error: %s", error)
 
     runner = PipelineRunner(
         name=f"voice-session:{session.agent_id}",

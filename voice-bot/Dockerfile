@@ -13,7 +13,6 @@ RUN apt-get update \
         ffmpeg \
         libgl1 \
         libglib2.0-0 \
-        libsrtp2-1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
