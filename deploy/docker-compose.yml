@@ -38,7 +38,7 @@ services:
       - agency
     labels:
       - "traefik.enable=true"
-      # Static UI assets (default catch-all, non-WebSocket only)
+      # UI catch-all (serves index.html for SPA routes + static assets)
       - "traefik.http.routers.ui.rule=PathPrefix(`/`)"
       - "traefik.http.routers.ui.entrypoints=web"
       - "traefik.http.routers.ui.service=ui"
@@ -67,16 +67,18 @@ services:
       - "traefik.http.routers.health.entrypoints=web"
       - "traefik.http.routers.health.service=sidecar"
       - "traefik.http.routers.health.priority=10"
-      # Gateway HTTP (v1 API, chat completions, etc.)
+      # Gateway WebSocket (/ws -> strip prefix -> gateway)
+      - "traefik.http.routers.gateway-ws.rule=PathPrefix(`/ws`)"
+      - "traefik.http.routers.gateway-ws.entrypoints=web"
+      - "traefik.http.routers.gateway-ws.service=gateway"
+      - "traefik.http.routers.gateway-ws.priority=10"
+      - "traefik.http.routers.gateway-ws.middlewares=gateway-ws-strip"
+      - "traefik.http.middlewares.gateway-ws-strip.stripprefix.prefixes=/ws"
+      # Gateway HTTP (/v1 API, chat completions)
       - "traefik.http.routers.gateway-http.rule=PathPrefix(`/v1`)"
       - "traefik.http.routers.gateway-http.entrypoints=web"
       - "traefik.http.routers.gateway-http.service=gateway"
       - "traefik.http.routers.gateway-http.priority=10"
-      # Gateway WebSocket (upgrade requests on any path -> gateway)
-      - "traefik.http.routers.gateway-ws.rule=HeadersRegexp(`Connection`, `(?i)upgrade`)"
-      - "traefik.http.routers.gateway-ws.entrypoints=web"
-      - "traefik.http.routers.gateway-ws.service=gateway"
-      - "traefik.http.routers.gateway-ws.priority=5"
       # Services
       - "traefik.http.services.gateway.loadbalancer.server.port=18789"
       - "traefik.http.services.sidecar.loadbalancer.server.port=8080"
