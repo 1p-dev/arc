@@ -74,8 +74,6 @@ class VoiceDefaults:
 
 @dataclass(frozen=True)
 class ProviderConfig:
-    elevenlabs_api_key: str | None
-    openai_api_key: str | None
     stt_api_key: str | None
     stt_base_url: str | None
     tts_api_key: str | None
@@ -92,8 +90,6 @@ class AppConfig:
 
 def load_config() -> AppConfig:
     openclaw_gateway_token = os.getenv("OPENCLAW_GATEWAY_TOKEN")
-    openai_api_key = os.getenv("OPENAI_API_KEY")
-    elevenlabs_api_key = os.getenv("ELEVENLABS_API_KEY")
 
     runtime = RuntimeConfig(
         host=os.getenv("VOICE_BOT_HOST", "0.0.0.0"),
@@ -124,8 +120,6 @@ def load_config() -> AppConfig:
     )
 
     providers = ProviderConfig(
-        elevenlabs_api_key=elevenlabs_api_key,
-        openai_api_key=openai_api_key,
         stt_api_key=(os.getenv("VOICE_STT_API_KEY") or "").strip() or None,
         stt_base_url=(os.getenv("VOICE_STT_BASE_URL") or "").strip() or None,
         tts_api_key=(os.getenv("VOICE_TTS_API_KEY") or "").strip() or None,
@@ -151,8 +145,6 @@ def build_config_summary(config: AppConfig) -> dict[str, object]:
         },
         "defaults": asdict(config.defaults),
         "providers": {
-            "has_elevenlabs_api_key": bool(config.providers.elevenlabs_api_key),
-            "has_openai_api_key": bool(config.providers.openai_api_key),
             "has_stt_api_key": bool(config.providers.stt_api_key),
             "has_tts_api_key": bool(config.providers.tts_api_key),
             "stt_base_url": config.providers.stt_base_url,

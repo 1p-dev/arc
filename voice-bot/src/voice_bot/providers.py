@@ -23,28 +23,20 @@ def _resolve_language(code: str) -> Language:
     return getattr(Language, normalised, Language.EN)
 
 
-def _resolve_stt_api_key(provider: str, session: SessionDescriptor, config: AppConfig) -> str:
+def _resolve_stt_api_key(session: SessionDescriptor, config: AppConfig) -> str:
     if session.stt_api_key:
         return session.stt_api_key
     if config.providers.stt_api_key:
         return config.providers.stt_api_key
-    if provider == "elevenlabs" and config.providers.elevenlabs_api_key:
-        return config.providers.elevenlabs_api_key
-    if provider == "openai" and config.providers.openai_api_key:
-        return config.providers.openai_api_key
-    raise ValueError(f"Missing API key for STT provider '{provider}'")
+    raise ValueError("Missing STT API key: session payload had no key and VOICE_STT_API_KEY is not set")
 
 
-def _resolve_tts_api_key(provider: str, session: SessionDescriptor, config: AppConfig) -> str:
+def _resolve_tts_api_key(session: SessionDescriptor, config: AppConfig) -> str:
     if session.tts_api_key:
         return session.tts_api_key
     if config.providers.tts_api_key:
         return config.providers.tts_api_key
-    if provider == "elevenlabs" and config.providers.elevenlabs_api_key:
-        return config.providers.elevenlabs_api_key
-    if provider == "openai" and config.providers.openai_api_key:
-        return config.providers.openai_api_key
-    raise ValueError(f"Missing API key for TTS provider '{provider}'")
+    raise ValueError("Missing TTS API key: session payload had no key and VOICE_TTS_API_KEY is not set")
 
 
 def build_stt_service(session: SessionDescriptor, config: AppConfig):
@@ -70,7 +62,7 @@ def build_stt_service(session: SessionDescriptor, config: AppConfig):
             stt_settings.min_silence_duration_ms,
         )
         return ElevenLabsRealtimeSTTService(
-            api_key=_resolve_stt_api_key(provider, session, config),
+            api_key=_resolve_stt_api_key(session, config),
             base_url=(session.stt_base_url or config.providers.stt_base_url or "api.elevenlabs.io"),
             commit_strategy=CommitStrategy.VAD,
             settings=stt_settings,
@@ -78,7 +70,7 @@ def build_stt_service(session: SessionDescriptor, config: AppConfig):
 
     if provider == "openai":
         return OpenAIRealtimeSTTService(
-            api_key=_resolve_stt_api_key(provider, session, config),
+            api_key=_resolve_stt_api_key(session, config),
             base_url=(session.stt_base_url or config.providers.stt_base_url or "wss://api.openai.com/v1/realtime"),
             model=session.stt_model,
             language=language,
@@ -95,7 +87,7 @@ def build_tts_service(session: SessionDescriptor, config: AppConfig):
         if not session.tts_voice_id:
             raise ValueError("ElevenLabs TTS requires a voice_id but none was provided")
         return ElevenLabsTTSService(
-            api_key=_resolve_tts_api_key(provider, session, config),
+            api_key=_resolve_tts_api_key(session, config),
             url=(session.tts_base_url or config.providers.tts_base_url or "wss://api.elevenlabs.io"),
             auto_mode=True,
             settings=ElevenLabsTTSSettings(
@@ -107,7 +99,7 @@ def build_tts_service(session: SessionDescriptor, config: AppConfig):
 
     if provider == "openai":
         return OpenAITTSService(
-            api_key=_resolve_tts_api_key(provider, session, config),
+            api_key=_resolve_tts_api_key(session, config),
             base_url=session.tts_base_url or config.providers.tts_base_url,
             voice=session.tts_voice_id or "alloy",
             model=session.tts_model,
