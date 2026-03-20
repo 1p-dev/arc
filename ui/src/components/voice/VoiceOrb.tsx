@@ -472,12 +472,10 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       onRemoteAudioLevel: (level) => setAudioLevel(level),
       onLocalAudioLevel: (level) => setLocalAudioLevel(level),
       onUserTranscript: (data) => {
-        console.log("[VoiceOrb] onUserTranscript:", data.text);
         const text = (data.text ?? "").trim();
         if (text) setUserText(text.split(/\s+/).slice(-16).join(" "));
       },
       onBotOutput: (data) => {
-        console.log("[VoiceOrb] onBotOutput:", data.text, "aggregated_by:", data.aggregated_by);
         const text = (data.text ?? "").trim();
         if (!text) return;
         if (data.aggregated_by === "word") {
@@ -505,7 +503,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
           setWaiting(true);
         }, 3500);
       },
-      onBotStartedSpeaking: () => { console.log("[VoiceOrb] onBotStartedSpeaking"); setWaiting(false); setUserText(""); clearTimeout(userStopTimerRef.current); clearTimeout(wordIdleTimerRef.current); },
+      onBotStartedSpeaking: () => { setWaiting(false); setUserText(""); clearTimeout(userStopTimerRef.current); clearTimeout(wordIdleTimerRef.current); },
       onBotStoppedSpeaking: () => {},
     });
 
@@ -622,19 +620,15 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     setWords([]);
 
     try {
-      console.log("[VoiceOrb] requestData:", JSON.stringify(requestData, null, 2));
       const preparedSession = await prepareVoiceSession(gateway, requestData);
-      console.log("[VoiceOrb] preparedSession:", JSON.stringify(preparedSession, null, 2));
       const preparedPayload = {
         ...(preparedSession.session ?? {}),
         ...(preparedSession.runtime ?? {}),
       };
-      console.log("[VoiceOrb] preparedPayload (sent to /start):", JSON.stringify(preparedPayload, null, 2));
       const startResponse = await startPreparedVoiceBotSession({
         preparedSession: true,
         body: preparedPayload,
       });
-      console.log("[VoiceOrb] startResponse:", JSON.stringify(startResponse, null, 2));
 
       callRef.current = startResponse;
 

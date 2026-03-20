@@ -901,17 +901,6 @@ async def run_voice_session(
         on_speed_changed=_persist_speed,
     )
 
-    # Debug: log non-audio frames reaching the output transport.
-    class _DebugFrameLogger(FrameProcessor):
-        async def process_frame(self, frame, direction: FrameDirection):
-            await super().process_frame(frame, direction)
-            fname = type(frame).__name__
-            if "Audio" not in fname and "Raw" not in fname:
-                logger.info("PRE-OUTPUT: %s dir=%s", fname, direction)
-            await self.push_frame(frame, direction)
-
-    _debug_logger = _DebugFrameLogger()
-
     pipeline = Pipeline(
         [
             transport.input(),
@@ -925,7 +914,6 @@ async def run_voice_session(
             first_token_tracker,
             error_speaker,
             tts,
-            _debug_logger,
             transport.output(),
             context_aggregator.assistant(),
             context_reset,
