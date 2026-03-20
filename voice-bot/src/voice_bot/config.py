@@ -105,7 +105,7 @@ def load_config() -> AppConfig:
 
     chat = ChatConfig(
         target=os.getenv("VOICE_CHAT_TARGET", "openclaw").strip().lower(),
-        api_base_url=os.getenv("VOICE_CHAT_API_BASE_URL", "http://agency-agent:18789/v1").rstrip("/"),
+        api_base_url=os.getenv("VOICE_CHAT_API_BASE_URL", "http://gateway:18789/v1").rstrip("/"),
         api_key=(os.getenv("VOICE_CHAT_API_KEY") or openclaw_gateway_token or "").strip() or None,
         default_model=os.getenv("VOICE_CHAT_DEFAULT_MODEL", "gpt-4o-mini"),
     )

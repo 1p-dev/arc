@@ -1,8 +1,9 @@
-# Agency Agent - Full Stack Image
-# OpenClaw + Sidecar + UI in one container
+# Agency Agent - Gateway Image
+# OpenClaw + Sidecar + Plugin in one container
+# UI is served separately (see Dockerfile.ui)
 #
 # Build:
-#   docker build -t agency-agent:latest .
+#   docker build -t agency-agent-gateway:latest .
 
 # ============================================
 # Stage 0: Resolve git commit hash
@@ -22,29 +23,7 @@ RUN REF=$(sed 's|ref: ||' /tmp/git/HEAD); \
       "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > /tmp/build-info.json
 
 # ============================================
-# Stage 1: Build UI
-# ============================================
-FROM node:22-bookworm-slim AS ui-builder
-
-RUN corepack enable && corepack prepare pnpm@10.23.0 --activate
-
-WORKDIR /build/ui
-
-COPY ui/package.json ui/package-lock.json ./
-RUN --mount=type=cache,target=/root/.npm \
-    npm ci --legacy-peer-deps
-
-COPY ui/ ./
-ARG VITE_API_URL=""
-ARG VITE_AUTH_MODE=""
-ARG VITE_SITE_URL=""
-ENV VITE_API_URL=$VITE_API_URL
-ENV VITE_AUTH_MODE=$VITE_AUTH_MODE
-ENV VITE_SITE_URL=$VITE_SITE_URL
-RUN npm run build
-
-# ============================================
-# Stage 2: Build Sidecar
+# Stage 1: Build Sidecar
 # ============================================
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS sidecar-builder
 
@@ -57,7 +36,7 @@ COPY sidecar/Sidecar.Api/ ./
 RUN dotnet publish -c Release -o /build/publish
 
 # ============================================
-# Stage 3: Final Runtime
+# Stage 2: Final Runtime
 # ============================================
 # openclaw 2026.3.13-1
 FROM ghcr.io/openclaw/openclaw@sha256:a5a4c83b773aca85a8ba99cf155f09afa33946c0aa5cc6a9ccb6162738b5da02
@@ -116,9 +95,6 @@ RUN npm install -g playwright-core \
 
 # Install Claude Code CLI (for setup-token auth flow)
 RUN npm install -g @anthropic-ai/claude-code && npm cache clean --force
-
-# Copy built UI
-COPY --from=ui-builder --chown=node:node /build/ui/dist /app/ui-dist
 
 # Copy built Sidecar
 COPY --from=sidecar-builder --chown=node:node /build/publish /app/sidecar

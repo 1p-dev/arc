@@ -25,23 +25,38 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
 
-  agency-agent:
+  # ── UI (static SPA) ────────────────────────────────
+  ui:
     build:
       context: ..
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.ui
       args:
         VITE_SITE_URL: ${VITE_SITE_URL:-}
-    image: agency-agent:latest
+    image: agency-agent-ui:latest
     restart: unless-stopped
     networks:
       - agency
     labels:
       - "traefik.enable=true"
-      # UI routes (default) -> Gateway
+      # Static UI assets (default catch-all, non-WebSocket only)
       - "traefik.http.routers.ui.rule=PathPrefix(`/`)"
       - "traefik.http.routers.ui.entrypoints=web"
-      - "traefik.http.routers.ui.service=gateway"
+      - "traefik.http.routers.ui.service=ui"
       - "traefik.http.routers.ui.priority=1"
+      # Service
+      - "traefik.http.services.ui.loadbalancer.server.port=80"
+
+  # ── Gateway (OpenClaw + Sidecar + Plugin) ──────────
+  gateway:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: agency-agent-gateway:latest
+    restart: unless-stopped
+    networks:
+      - agency
+    labels:
+      - "traefik.enable=true"
       # API routes -> Sidecar
       - "traefik.http.routers.api.rule=PathPrefix(`/api`)"
       - "traefik.http.routers.api.entrypoints=web"
@@ -52,13 +67,23 @@ services:
       - "traefik.http.routers.health.entrypoints=web"
       - "traefik.http.routers.health.service=sidecar"
       - "traefik.http.routers.health.priority=10"
+      # Gateway HTTP (v1 API, chat completions, etc.)
+      - "traefik.http.routers.gateway-http.rule=PathPrefix(`/v1`)"
+      - "traefik.http.routers.gateway-http.entrypoints=web"
+      - "traefik.http.routers.gateway-http.service=gateway"
+      - "traefik.http.routers.gateway-http.priority=10"
+      # Gateway WebSocket (upgrade requests on any path -> gateway)
+      - "traefik.http.routers.gateway-ws.rule=HeadersRegexp(`Connection`, `(?i)upgrade`)"
+      - "traefik.http.routers.gateway-ws.entrypoints=web"
+      - "traefik.http.routers.gateway-ws.service=gateway"
+      - "traefik.http.routers.gateway-ws.priority=5"
       # Services
       - "traefik.http.services.gateway.loadbalancer.server.port=18789"
       - "traefik.http.services.sidecar.loadbalancer.server.port=8080"
     environment:
       # Gateway auth
       OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN:?Gateway token required}
-      
+
       # Sidecar config
       Sidecar__JwtSecret: ${SIDECAR_JWT_SECRET:?JWT secret required}
       Sidecar__InternalSecret: ${SIDECAR_INTERNAL_SECRET:?Internal secret required}
@@ -68,7 +93,7 @@ services:
       Sidecar__GatewayUrl: ${SIDECAR_GATEWAY_URL}
       Sidecar__VoiceBotInternalUrl: ${SIDECAR_VOICE_BOT_INTERNAL_URL:-http://voice-bot:7860}
       Sidecar__VoiceBotPublicUrl: ${SIDECAR_VOICE_BOT_PUBLIC_URL:-http://localhost:8080/voice-bot}
-      
+
       # Model providers
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
@@ -78,7 +103,7 @@ services:
       DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
       SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
       SLACK_APP_TOKEN: ${SLACK_APP_TOKEN:-}
-      
+
       # Relay (workspace sync)
       RELAY_SECRET: ${RELAY_SECRET:-}
       RELAY_CALLBACK_URL: ${RELAY_CALLBACK_URL:-}
@@ -205,7 +230,7 @@ services:
       ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
       VOICE_BOOT_MODE: ${VOICE_BOOT_MODE:-live}
       VOICE_CHAT_TARGET: ${VOICE_CHAT_TARGET:-openclaw}
-      VOICE_CHAT_API_BASE_URL: ${VOICE_CHAT_API_BASE_URL:-http://agency-agent:18789/v1}
+      VOICE_CHAT_API_BASE_URL: ${VOICE_CHAT_API_BASE_URL:-http://gateway:18789/v1}
       VOICE_CHAT_API_KEY: ${VOICE_CHAT_API_KEY:-}
       VOICE_CHAT_DEFAULT_MODEL: ${VOICE_CHAT_DEFAULT_MODEL:-gpt-4o-mini}
       VOICE_DEFAULT_AGENT_ID: ${VOICE_DEFAULT_AGENT_ID:-main}
@@ -223,7 +248,7 @@ services:
       VOICE_TTS_API_KEY: ${VOICE_TTS_API_KEY:-}
       VOICE_TTS_BASE_URL: ${VOICE_TTS_BASE_URL:-}
     depends_on:
-      agency-agent:
+      gateway:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://127.0.0.1:7860/health"]
@@ -250,7 +275,7 @@ services:
       OPENROUTER_LLM_ENABLED: "false"
       # Use OpenClaw gateway passthrough agent as LLM provider
       LLM_PROVIDER_OPENCLAW_TYPE: openai_compat
-      LLM_PROVIDER_OPENCLAW_BASE_URL: http://agency-agent:18789/v1
+      LLM_PROVIDER_OPENCLAW_BASE_URL: http://gateway:18789/v1
       LLM_PROVIDER_OPENCLAW_MODEL: agent:passthrough
       LLM_PROVIDER_OPENCLAW_API_KEY: ${OPENCLAW_GATEWAY_TOKEN}
       LLM_PROVIDER_OPENCLAW_PRIORITY: "1"
@@ -279,4 +304,3 @@ services:
 
 networks:
   agency:
-

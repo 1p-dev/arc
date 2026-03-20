@@ -8,7 +8,7 @@
       }
     },
     "controlUi": {
-      "root": "/app/ui-dist",
+      "enabled": false,
       "allowedOrigins": ["*"],
       "dangerouslyAllowHostHeaderOriginFallback": true,
       "dangerouslyDisableDeviceAuth": true,
