@@ -414,6 +414,9 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const voiceSendRef = useVoiceSendRef();
   const { credentials, refresh: refreshCredentials, ready } = useVoiceCredentials();
 
+  // Debounce voice error messages sent to chat (one per 30s max).
+  const lastVoiceErrorSentRef = useRef(0);
+
   // Track setup prompts so we only block once per missing item.
   const promptedCredentialsRef = useRef(false);
 
@@ -459,15 +462,21 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         setError(msg);
         setPhase((p) => (p === "connecting" ? "idle" : p));
         // Send error into the chat so the agent can help diagnose it.
-        voiceSendRef.current?.(
-          "Voice call error",
-          "The voice call hit an error: " + JSON.stringify(msg) + ". " +
-            "Use the voice_setup tool to diagnose. Start with voice_setup(action: \"get_config\") to check " +
-            "credentials and voice configuration. Do NOT run shell commands or guess at infrastructure — " +
-            "use the tool. Read VOICE-SETUP.md if you need the full setup flow. " +
-            "Give the user a short, clear explanation of what went wrong and what to do next.",
-          "Voice error: " + msg,
-        );
+        // Debounce: only send once per 30 seconds to avoid spamming the
+        // LLM with repeated errors when the user keeps retrying.
+        const now = Date.now();
+        if (now - lastVoiceErrorSentRef.current > 30_000) {
+          lastVoiceErrorSentRef.current = now;
+          voiceSendRef.current?.(
+            "Voice call error",
+            "The voice call hit an error: " + JSON.stringify(msg) + ". " +
+              "Use the voice_setup tool to diagnose. Start with voice_setup(action: \"get_config\") to check " +
+              "credentials and voice configuration. Do NOT run shell commands or guess at infrastructure — " +
+              "use the tool. Read VOICE-SETUP.md if you need the full setup flow. " +
+              "Give the user a short, clear explanation of what went wrong and what to do next.",
+            "Voice error: " + msg,
+          );
+        }
       },
       onRemoteAudioLevel: (level) => setAudioLevel(level),
       onLocalAudioLevel: (level) => setLocalAudioLevel(level),
@@ -648,15 +657,20 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       setError(errorMsg);
 
       // Send error into the chat so the agent can help diagnose it.
-      voiceSendRef.current?.(
-        "Voice call failed to start",
-        "The voice call failed to start with error: " + JSON.stringify(errorMsg) + ". " +
-          "Use the voice_setup tool to diagnose. Start with voice_setup(action: \"get_config\") to check " +
-          "credentials and voice configuration. Do NOT run shell commands or guess at infrastructure — " +
-          "use the tool. Read VOICE-SETUP.md if you need the full setup flow. " +
-          "Give the user a short, clear explanation of what went wrong and what to do next.",
-        "Voice error: " + errorMsg,
-      );
+      // Debounce: only send once per 30 seconds to avoid spam on retries.
+      const now = Date.now();
+      if (now - lastVoiceErrorSentRef.current > 30_000) {
+        lastVoiceErrorSentRef.current = now;
+        voiceSendRef.current?.(
+          "Voice call failed to start",
+          "The voice call failed to start with error: " + JSON.stringify(errorMsg) + ". " +
+            "Use the voice_setup tool to diagnose. Start with voice_setup(action: \"get_config\") to check " +
+            "credentials and voice configuration. Do NOT run shell commands or guess at infrastructure — " +
+            "use the tool. Read VOICE-SETUP.md if you need the full setup flow. " +
+            "Give the user a short, clear explanation of what went wrong and what to do next.",
+          "Voice error: " + errorMsg,
+        );
+      }
 
       if (callRef.current) {
         try {

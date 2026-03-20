@@ -579,17 +579,17 @@ export async function ensureCoreAgents(
     log.warn(`agent-provision: failed to seed main agent workspace: ${err}`);
   }
 
-  // Seed main agent voice config (Isla)
+  // Seed main agent voice config
   {
     const mainId = mainAgent?.id ?? "main";
     const existing = getAgentVoiceConfig(mainId);
     if (!existing) {
       try {
         setAgentVoiceConfig(mainId, {
-          ttsVoiceId: "pgQOHa0cakrESXpJ5ZlF",
-          ttsVoiceName: "Heather",
+          ttsVoiceId: "h8eW5xfRUGVJrZhAFxqK",
+          ttsVoiceName: "Isla",
         });
-        log.info("agent-provision: seeded voice config for main agent (Heather)");
+        log.info("agent-provision: seeded voice config for main agent (Isla)");
       } catch (err) {
         log.warn(`agent-provision: failed to seed main voice config: ${err}`);
       }
