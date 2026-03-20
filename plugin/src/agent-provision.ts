@@ -579,22 +579,11 @@ export async function ensureCoreAgents(
     log.warn(`agent-provision: failed to seed main agent workspace: ${err}`);
   }
 
-  // Seed main agent voice config
-  {
-    const mainId = mainAgent?.id ?? "main";
-    const existing = getAgentVoiceConfig(mainId);
-    if (!existing) {
-      try {
-        setAgentVoiceConfig(mainId, {
-          ttsVoiceId: "h8eW5xfRUGVJrZhAFxqK",
-          ttsVoiceName: "Isla",
-        });
-        log.info("agent-provision: seeded voice config for main agent (Isla)");
-      } catch (err) {
-        log.warn(`agent-provision: failed to seed main voice config: ${err}`);
-      }
-    }
-  }
+  // Main agent voice config is NOT seeded here -- ElevenLabs voice IDs are
+  // ephemeral and break when voices are deleted/recreated.  The operator sets
+  // the voice via the Voice settings UI or the voice_setup tool on first use.
+  // If no voice is configured, the voice bot will fail at TTS init and tell
+  // the user to configure one.
 
   // Ensure the default security group exists and assign all non-passthrough
   // agents that are not yet in any group.

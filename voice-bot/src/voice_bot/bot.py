@@ -694,16 +694,26 @@ class FirstTokenTrackerProcessor(FrameProcessor):
 
 
 class ErrorSpeakProcessor(FrameProcessor):
-    """Catches ErrorFrames and speaks a status message to the user.
+    """Catches ErrorFrames, speaks a status message, and ends the session on
+    fatal or repeated errors.
 
     Also logs key pipeline frames passing between LLM and TTS for diagnostics.
     """
+
+    # After this many errors in the window, treat as terminal.
+    _MAX_ERRORS = 3
+    _ERROR_WINDOW_SECS = 60.0
 
     def __init__(self, reporter: Callable[..., None], **kwargs):
         super().__init__(**kwargs)
         self._reporter = reporter
         self._last_error_time: float = 0
         self._cooldown_secs: float = 5.0
+        self._error_timestamps: list[float] = []
+        self._pipeline_task: PipelineTask | None = None
+
+    def set_pipeline_task(self, task: PipelineTask) -> None:
+        self._pipeline_task = task
 
     def _pick_phrase(self, error: ErrorFrame) -> str:
         error_text = (error.error or "").lower()
@@ -716,6 +726,31 @@ class ErrorSpeakProcessor(FrameProcessor):
 
         return random.choice(ERROR_PHRASES_TRANSIENT)
 
+    def _is_terminal(self, error: ErrorFrame) -> bool:
+        """Decide whether this error should end the session."""
+        if error.fatal:
+            return True
+        # Too many errors in a short window → terminal.
+        now = time.monotonic()
+        self._error_timestamps = [
+            t for t in self._error_timestamps
+            if now - t < self._ERROR_WINDOW_SECS
+        ]
+        self._error_timestamps.append(now)
+        return len(self._error_timestamps) >= self._MAX_ERRORS
+
+    async def _send_error_to_client(self, phrase: str, cause: str) -> None:
+        """Push an RTVI error message so the client UI shows it."""
+        import json as _json
+        error_msg = TransportMessageUrgentFrame(
+            message=_json.dumps({
+                "label": "rtvi-ai",
+                "type": "error",
+                "data": {"message": phrase, "error": cause},
+            })
+        )
+        await self.push_frame(error_msg, FrameDirection.DOWNSTREAM)
+
     async def process_frame(self, frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
 
@@ -724,39 +759,39 @@ class ErrorSpeakProcessor(FrameProcessor):
             logger.info("LLM→TTS: response started")
         elif isinstance(frame, LLMFullResponseEndFrame):
             logger.info("LLM→TTS: response ended")
-        elif isinstance(frame, TTSStartedFrame):
-            logger.info("LLM→TTS: TTS started producing audio")
-        elif isinstance(frame, TTSStoppedFrame):
-            logger.info("LLM→TTS: TTS stopped producing audio")
-        elif isinstance(frame, TTSAudioRawFrame):
-            logger.debug("LLM→TTS: TTS audio chunk (%d bytes)", len(frame.audio) if frame.audio else 0)
 
         if isinstance(frame, ErrorFrame):
             logger.warning("pipeline ErrorFrame: %s (fatal=%s)", frame.error, frame.fatal)
-            if not frame.fatal:
-                now = time.monotonic()
-                if now - self._last_error_time >= self._cooldown_secs:
-                    self._last_error_time = now
-                    phrase = self._pick_phrase(frame)
-                    logger.warning("speaking error to user: %s", phrase)
-                    self._reporter(
-                        "pipeline_error",
-                        message=f"Error spoken to user: {phrase}",
-                        data={"cause": frame.error},
-                        status="error",
-                    )
-                    await self.push_frame(TTSSpeakFrame(text=phrase), FrameDirection.DOWNSTREAM)
-                    # Also send over RTVI data channel so the client can show the error
-                    # even if TTS itself is down.
-                    import json as _json
-                    error_msg = TransportMessageUrgentFrame(
-                        message=_json.dumps({
-                            "label": "rtvi-ai",
-                            "type": "error",
-                            "data": {"message": phrase, "error": frame.error},
-                        })
-                    )
-                    await self.push_frame(error_msg, FrameDirection.DOWNSTREAM)
+            terminal = self._is_terminal(frame)
+
+            now = time.monotonic()
+            if now - self._last_error_time >= self._cooldown_secs:
+                self._last_error_time = now
+                phrase = (
+                    random.choice(ERROR_PHRASES_FATAL)
+                    if terminal
+                    else self._pick_phrase(frame)
+                )
+                logger.warning(
+                    "speaking error to user (terminal=%s): %s", terminal, phrase,
+                )
+                self._reporter(
+                    "pipeline_error",
+                    message=f"Error spoken to user: {phrase}",
+                    data={"cause": frame.error, "terminal": terminal},
+                    status="error",
+                )
+                await self.push_frame(
+                    TTSSpeakFrame(text=phrase), FrameDirection.DOWNSTREAM,
+                )
+                await self._send_error_to_client(phrase, frame.error or "")
+
+            if terminal and self._pipeline_task:
+                logger.error(
+                    "terminal error — cancelling pipeline: %s", frame.error,
+                )
+                await self._pipeline_task.cancel()
+                return  # don't push the frame further
 
         await self.push_frame(frame, direction)
 
@@ -925,6 +960,10 @@ async def run_voice_session(
         enable_tracing=False,
         idle_timeout_secs=300,
     )
+
+    # Give the error handler a reference to the task so it can cancel on
+    # fatal/repeated errors instead of letting the pipeline loop forever.
+    error_speaker.set_pipeline_task(task)
 
     # Patch the auto-created RTVIObserver so it never queues word events.
     # The default queues AggregatedTextFrame when _bot_is_speaking is False,
