@@ -1,0 +1,221 @@
+#!/usr/bin/env node
+/**
+ * docker-setup.mjs -- Pre-flight setup for the Agency Agent container.
+ *
+ * Runs BEFORE the gateway starts (called from deploy/start.sh).
+ * Handles config seeding/migration, auth centralisation, workspace
+ * template seeding, and config sanitisation -- everything that used
+ * to be inline shell + node -e hacks in start.sh.
+ *
+ * Expects to run as the `node` user (chown is handled by start.sh
+ * before this script is invoked).
+ */
+
+import * as fs from "fs";
+import * as path from "path";
+
+const HOME = process.env.HOME || "/home/node";
+const CONFIG_DIR = path.join(HOME, ".openclaw");
+const CONFIG_FILE = path.join(CONFIG_DIR, "openclaw.json");
+const SEED_CONFIG = "/app/deploy/openclaw.json";
+const TEMPLATES_DIR = "/app/deploy/templates";
+const WORKSPACE_DIR = path.join(HOME, ".openclaw/workspaces/main");
+const STATE_DIR = process.env.OPENCLAW_STATE_DIR || "/data/state";
+
+// ── Config seeding ─────────────────────────────────────────────────
+
+function seedConfig() {
+  if (fs.existsSync(CONFIG_FILE)) return;
+  console.log("Seeding initial config with default agent...");
+  fs.mkdirSync(CONFIG_DIR, { recursive: true });
+  fs.copyFileSync(SEED_CONFIG, CONFIG_FILE);
+}
+
+// ── Config migration (single pass) ────────────────────────────────
+
+function migrateConfig() {
+  if (!fs.existsSync(CONFIG_FILE)) return;
+
+  const raw = fs.readFileSync(CONFIG_FILE, "utf-8");
+  const config = JSON.parse(raw);
+  let changed = false;
+
+  // Fix workspace paths: ~ is not expanded inside containers
+  const rawCheck = JSON.stringify(config);
+  if (rawCheck.includes('"~/')) {
+    const fixed = JSON.parse(rawCheck.replaceAll('"~/', `"${HOME}/`));
+    Object.assign(config, fixed);
+    changed = true;
+    console.log("Fixed workspace paths (~ not expanded in container)");
+  }
+
+  // Ensure chatCompletions endpoint is enabled (needed for Fold LLM passthrough)
+  if (!config.gateway?.http?.endpoints?.chatCompletions) {
+    if (!config.gateway) config.gateway = {};
+    if (!config.gateway.http) config.gateway.http = {};
+    if (!config.gateway.http.endpoints) config.gateway.http.endpoints = {};
+    config.gateway.http.endpoints.chatCompletions = { enabled: true };
+    changed = true;
+    console.log("Enabled chatCompletions endpoint");
+  }
+
+  // Ensure maxSpawnDepth is set (required for coordinator sub-agent spawning)
+  if (!config.agents?.defaults?.subagents?.maxSpawnDepth) {
+    if (!config.agents) config.agents = {};
+    if (!config.agents.defaults) config.agents.defaults = {};
+    if (!config.agents.defaults.subagents) config.agents.defaults.subagents = {};
+    config.agents.defaults.subagents.maxSpawnDepth = 2;
+    changed = true;
+    console.log("Set agents.defaults.subagents.maxSpawnDepth=2");
+  }
+
+  // Sanitise: remove keys that OpenClaw rejects (prevents crash loop).
+  // The plugin used to write pluginData/_pluginRestart; agents may add preloadSkills.
+  for (const key of ["pluginData", "_pluginRestart", "name"]) {
+    if (key in config) {
+      delete config[key];
+      changed = true;
+    }
+  }
+  for (const agent of config.agents?.list ?? []) {
+    if ("preloadSkills" in agent) {
+      delete agent.preloadSkills;
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
+    console.log("Config migrated and sanitised");
+  }
+}
+
+// ── Auth profile centralisation ────────────────────────────────────
+//
+// ONE canonical file for the entire system. The gateway config uses
+// agentDir under ~/.openclaw/agents/<name> while /data/state/agents/
+// <name>/agent is legacy workspace state. Both trees must resolve to
+// the same file to prevent cross-file credential divergence (Anthropic
+// rotates refresh tokens, so separate copies revoke each other).
+
+function centraliseAuth() {
+  const canonicalDir = path.join(HOME, ".openclaw/agents/default/agent");
+  const canonical = path.join(canonicalDir, "auth-profiles.json");
+  fs.mkdirSync(canonicalDir, { recursive: true });
+
+  // Seed canonical file if missing (merge from /data/state/main if it exists)
+  if (!fs.existsSync(canonical) || isSymlink(canonical)) {
+    const dataMain = path.join(STATE_DIR, "agents/main/agent/auth-profiles.json");
+    if (fs.existsSync(dataMain) && !isSymlink(dataMain)) {
+      console.log("Seeding canonical auth from /data/state/main");
+      fs.copyFileSync(dataMain, canonical);
+    } else {
+      fs.writeFileSync(canonical, '{"version":1,"profiles":{}}');
+    }
+  }
+
+  const canonicalReal = fs.realpathSync(canonical);
+
+  // Link /data/state/agents/*/agent/auth-profiles.json
+  const stateAgentsDir = path.join(STATE_DIR, "agents");
+  if (fs.existsSync(stateAgentsDir)) {
+    for (const entry of fs.readdirSync(stateAgentsDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const target = path.join(stateAgentsDir, entry.name, "agent/auth-profiles.json");
+      linkAuth(target, canonical, canonicalReal);
+    }
+  }
+
+  // Link ~/.openclaw/agents/*/auth-profiles.json and ~/.openclaw/agents/*/agent/auth-profiles.json
+  const openclawAgentsDir = path.join(HOME, ".openclaw/agents");
+  if (fs.existsSync(openclawAgentsDir)) {
+    for (const entry of fs.readdirSync(openclawAgentsDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const agentPath = path.join(openclawAgentsDir, entry.name);
+
+      // Top-level auth-profiles.json
+      linkAuth(path.join(agentPath, "auth-profiles.json"), canonical, canonicalReal);
+
+      // agent/ subdir (skip the canonical file itself)
+      const sub = path.join(agentPath, "agent/auth-profiles.json");
+      if (fs.existsSync(path.join(agentPath, "agent"))) {
+        try {
+          const subReal = fs.realpathSync(sub);
+          if (subReal === canonicalReal) continue;
+        } catch { /* file doesn't exist yet */ }
+        linkAuth(sub, canonical, canonicalReal);
+      }
+    }
+  }
+
+  console.log(`Auth centralised: all agents -> ${canonical}`);
+}
+
+function isSymlink(p) {
+  try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; }
+}
+
+function linkAuth(target, canonical, canonicalReal) {
+  // Already a correct symlink?
+  if (isSymlink(target)) {
+    try {
+      if (fs.realpathSync(target) === canonicalReal) return;
+    } catch { /* broken symlink */ }
+    fs.unlinkSync(target);
+  } else if (fs.existsSync(target)) {
+    fs.unlinkSync(target);
+  }
+
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.symlinkSync(canonical, target);
+}
+
+// ── Workspace template seeding ─────────────────────────────────────
+//
+// Seeds custom templates before the gateway creates defaults.
+// writeFileIfMissing in OpenClaw means our files take precedence if
+// placed first. Skip BOOTSTRAP.md if onboarding is already complete.
+
+function seedTemplates() {
+  fs.mkdirSync(WORKSPACE_DIR, { recursive: true });
+
+  const stateFile = path.join(WORKSPACE_DIR, ".openclaw/workspace-state.json");
+  let onboardingDone = false;
+  try {
+    const state = fs.readFileSync(stateFile, "utf-8");
+    onboardingDone = state.includes('"onboardingCompletedAt"');
+  } catch { /* no state file yet */ }
+
+  if (!fs.existsSync(TEMPLATES_DIR)) return;
+
+  for (const name of fs.readdirSync(TEMPLATES_DIR)) {
+    const src = path.join(TEMPLATES_DIR, name);
+    if (!fs.statSync(src).isFile()) continue;
+
+    if (onboardingDone && name === "BOOTSTRAP.md") {
+      console.log("Skipping BOOTSTRAP.md (onboarding complete)");
+      continue;
+    }
+
+    const dest = path.join(WORKSPACE_DIR, name);
+    if (!fs.existsSync(dest)) {
+      console.log(`Seeding workspace template: ${name}`);
+      fs.copyFileSync(src, dest);
+    }
+  }
+}
+
+// ── Main ───────────────────────────────────────────────────────────
+
+console.log("Running pre-flight setup...");
+
+seedConfig();
+migrateConfig();
+
+// Ensure agent state directory exists
+fs.mkdirSync(path.join(STATE_DIR, "agents/main/agent"), { recursive: true });
+
+centraliseAuth();
+seedTemplates();
+
+console.log("Pre-flight setup complete.");
