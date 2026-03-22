@@ -41,6 +41,20 @@ export function normaliseUrl(raw: string): string {
   return `wss://${trimmed}`;
 }
 
+/**
+ * Resolve gateway WebSocket URL with fallback to current host.
+ * If gatewayUrl is empty, falls back to wss://{host}/ws.
+ * If gatewayUrl is provided, uses it as-is (after normalisation).
+ */
+export function resolveGatewayUrl(gatewayUrl: string | undefined | null): string {
+  if (!gatewayUrl || !gatewayUrl.trim()) {
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return `${protocol}//${window.location.host}/ws`;
+  }
+
+  return normaliseUrl(gatewayUrl);
+}
+
 export function saveConfig(config: GatewayConfig): void {
   const normalised = { ...config, url: normaliseUrl(config.url) };
   localStorage.setItem(CONFIG_KEY, JSON.stringify(normalised));

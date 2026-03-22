@@ -1,7 +1,7 @@
 import { createContext, useEffect, useState, type ReactNode } from "react";
 import { createElement } from "react";
 import { GatewayClient } from "./client";
-import { loadConfig, saveConfig, isConfigured, getApiUrl, normaliseUrl, isDirectMode } from "./settings";
+import { loadConfig, saveConfig, isConfigured, getApiUrl, resolveGatewayUrl, isDirectMode } from "./settings";
 import { createSidecarApi } from "./sidecarApi";
 import { agentsMonitor, skillsMonitor } from "../monitors/instances";
 import { primeProviderUsage } from "./providerUsage";
@@ -27,10 +27,11 @@ async function tryInitialConnect(): Promise<void> {
     
     if (response) {
       // Update config with fresh tokens from sidecar
+      // Use resolveGatewayUrl to handle empty/missing gatewayUrl with /ws fallback
       const newConfig = {
         ...savedConfig,
         token: response.gatewayToken,
-        url: normaliseUrl(response.gatewayUrl),
+        url: resolveGatewayUrl(response.gatewayUrl),
         sidecarToken: response.token,
       };
       saveConfig(newConfig);
