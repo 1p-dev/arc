@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Loader2, Eye, EyeOff, Radio, ChevronDown, ChevronUp } from "lucide-react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
-import { saveConfig, defaultConfig, normaliseUrl, loadConfig, getApiUrl, isDirectMode } from "@/gateway/settings";
+import { saveConfig, defaultConfig, normaliseUrl, resolveGatewayUrl, loadConfig, getApiUrl, isDirectMode } from "@/gateway/settings";
 import { createSidecarApi } from "@/gateway/sidecarApi";
 import type { GatewayConfig } from "@/gateway/types";
 import { ConnectionStatus } from "./ConnectionStatus";
@@ -55,7 +55,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
 
         const config: GatewayConfig = {
           ...form,
-          url: normaliseUrl(loginResponse.gatewayUrl),
+          url: resolveGatewayUrl(loginResponse.gatewayUrl),
           token: loginResponse.gatewayToken,
           sidecarToken: loginResponse.token,
         };
