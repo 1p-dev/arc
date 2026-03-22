@@ -43,31 +43,16 @@ export function normaliseUrl(raw: string): string {
 
 /**
  * Resolve gateway WebSocket URL with fallback to current host.
- * If gatewayUrl is empty or missing /ws path, use sensible defaults.
+ * If gatewayUrl is empty, falls back to wss://{host}/ws.
+ * If gatewayUrl is provided, uses it as-is (after normalisation).
  */
 export function resolveGatewayUrl(gatewayUrl: string | undefined | null): string {
-  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  const defaultUrl = `${protocol}//${window.location.host}/ws`;
-
   if (!gatewayUrl || !gatewayUrl.trim()) {
-    return defaultUrl;
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return `${protocol}//${window.location.host}/ws`;
   }
 
-  const normalised = normaliseUrl(gatewayUrl);
-  
-  // If URL doesn't end with /ws, add it (handles case where sidecar returns URL without path)
-  try {
-    const url = new URL(normalised);
-    if (!url.pathname || url.pathname === "/") {
-      url.pathname = "/ws";
-      return url.toString();
-    }
-  } catch {
-    // Invalid URL, return default
-    return defaultUrl;
-  }
-
-  return normalised;
+  return normaliseUrl(gatewayUrl);
 }
 
 export function saveConfig(config: GatewayConfig): void {
