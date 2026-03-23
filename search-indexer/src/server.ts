@@ -108,7 +108,7 @@ function formatHit(row: Record<string, unknown>): Record<string, unknown> {
     type: row.type,
     source_id: row.source_id,
     title: row.title,
-    body: row.body,
+    body: truncate(row.body, 300),
     scope_key: row.scope_key ?? undefined,
     created_at: row.created_at ?? undefined,
     updated_at: row.updated_at ?? undefined,
@@ -517,6 +517,12 @@ function numberValue(value: unknown): number {
     return Number.isFinite(parsed) ? parsed : 0;
   }
   return 0;
+}
+
+function truncate(value: unknown, maxLen: number): string {
+  if (typeof value !== "string") return "";
+  if (value.length <= maxLen) return value;
+  return value.slice(0, maxLen);
 }
 
 function stringValue(value: unknown): string | undefined {
