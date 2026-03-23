@@ -171,6 +171,7 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
   {
     provider: /^xai$/,
     rules: [
+      [/multi-agent/, false],
       [/grok-4/, true],
       [/grok-/, false],
     ],
