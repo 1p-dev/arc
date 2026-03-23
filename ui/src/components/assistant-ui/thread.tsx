@@ -1053,6 +1053,15 @@ const ToolCallPart: ToolCallContentPartComponent = ({ toolName, args, result, st
 
 // ---------------------------------------------------------------------------
 
+/** Reports mount/unmount so the parent can track whether the thread is empty. */
+function EmptyStateTracker({ onChange }: { onChange: (empty: boolean) => void }) {
+  useEffect(() => {
+    onChange(true);
+    return () => onChange(false);
+  }, [onChange]);
+  return null;
+}
+
 interface ThreadProps {
   welcomeMessage?: ReactNode;
   composerExtra?: ReactNode;
@@ -1064,6 +1073,10 @@ interface ThreadProps {
   onNewChat?: () => void;
   /** True when the assistant is streaming an artifact block (content stripped from chat). */
   artifactStreaming?: boolean;
+  /** When true, vertically centre the composer when the thread has no messages. */
+  centerOnEmpty?: boolean;
+  /** Content rendered below the composer when centered (e.g. a chat-history link). */
+  centerFooter?: ReactNode;
   /** Called when the user clicks the voice call button in the composer. */
   onVoiceCall?: () => void;
   /** When true, the composer is replaced by the voice orb. */
@@ -1088,6 +1101,8 @@ const Thread = ({
   onWorkspaceOpen,
   onNewChat,
   artifactStreaming,
+  centerOnEmpty,
+  centerFooter,
   onVoiceCall,
   voiceMode,
   onVoiceEnd,
@@ -1102,6 +1117,11 @@ const Thread = ({
     () => ({ onArtifactOpen, onWorkspaceOpen }),
     [onArtifactOpen, onWorkspaceOpen],
   );
+
+  // Track whether the thread is empty (no messages) for centered layout
+  const [threadEmpty, setThreadEmpty] = useState(true);
+  const handleEmptyChange = useCallback((empty: boolean) => setThreadEmpty(empty), []);
+  const centered = !!(centerOnEmpty && threadEmpty);
 
   // Message window (progressive loading for large threads)
   const { hasOlder, loadOlder, adjustedScrollIndex } = useMessageWindow();
@@ -1142,7 +1162,7 @@ const Thread = ({
     <ArtifactStreamingContext.Provider value={!!artifactStreaming}>
     <MessageCallbacksContext.Provider value={callbacks}>
     <ThreadPrimitive.Root className="flex flex-col h-full">
-    <ComposerPrimitive.AttachmentDropzone className="flex flex-col flex-1 min-h-0 relative data-[dragging]:ring-2 data-[dragging]:ring-primary/40 data-[dragging]:ring-inset transition-shadow">
+    <ComposerPrimitive.AttachmentDropzone className="flex flex-col flex-1 min-h-0 relative justify-center data-[dragging]:ring-2 data-[dragging]:ring-primary/40 data-[dragging]:ring-inset transition-shadow">
       {topRight && (
         <div className={`w-full ${compact ? "px-3 pt-2" : "max-w-[720px] mx-auto pt-2"}`}>
           <div className="flex justify-end">{topRight}</div>
@@ -1150,11 +1170,13 @@ const Thread = ({
       )}
       <ThreadPrimitive.Viewport
         ref={viewportRef}
-        className="flex-1 scrollbar-overlay p-4 flex flex-col min-h-0"
+        className={cn("scrollbar-overlay flex flex-col min-h-0 transition-all duration-300 ease-out", centered ? "p-0" : "p-4")}
+        style={{ flexGrow: centered ? 0 : 1 }}
         autoScroll={!suppressAutoScroll}
         scrollToBottomOnInitialize={!suppressAutoScroll}
       >
         <ThreadPrimitive.Empty>
+          <EmptyStateTracker onChange={handleEmptyChange} />
           {welcomeMessage ?? (
             <div className="flex items-center justify-center h-full">
               <div className="text-center space-y-2">
@@ -1164,7 +1186,7 @@ const Thread = ({
             </div>
           )}
         </ThreadPrimitive.Empty>
-        <div className={`space-y-4 w-full ${compact ? "" : "max-w-[720px] mx-auto"}`}>
+        <div className={cn("space-y-4 w-full", compact ? "" : "max-w-[720px] mx-auto", centered && "hidden")}>
 
         {hasOlder && (
           <button
@@ -1185,7 +1207,8 @@ const Thread = ({
         </div>
       </ThreadPrimitive.Viewport>
 
-      <Composer extra={composerExtra} placeholder={placeholder} compact={compact} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} />
+      <Composer extra={composerExtra} placeholder={placeholder} compact={compact} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} />
+      {centered && centerFooter}
 
       {/* Voice orb -- absolute overlay, animates up from below */}
       {voiceMode && (
@@ -1331,7 +1354,7 @@ const VoiceCallButton = ({ onClick }: { onClick?: () => void }) => {
   );
 };
 
-const Composer = ({ extra, placeholder, compact, onVoiceCall, voiceMode, onVoiceEnd }: { extra?: ReactNode; placeholder?: string; compact?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void }) => {
+const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voiceMode, onVoiceEnd }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void }) => {
   const composerRef = useRef<HTMLFormElement>(null);
   const [recorderState, recorderControls] = useAudioRecorder();
   const audioCtx = useAudioRecording();
@@ -1369,7 +1392,7 @@ const Composer = ({ extra, placeholder, compact, onVoiceCall, voiceMode, onVoice
   // Sending: audio sent, waiting for transcription / upload
   if (recorderState.phase === "sending") {
     return (
-      <div className={`p-3 pt-0 ${compact ? "w-full" : "w-full max-w-[795px] mx-auto"}`}>
+      <div className={cn("px-3", compact ? "pb-3 w-full" : "pb-8 w-full max-w-[795px] mx-auto")}>
         <div className="border border-border rounded-2xl bg-card">
           <div className="flex items-center justify-center gap-2 px-4 py-4 text-muted-foreground">
             <Loader2 className="w-4 h-4 animate-spin" />
@@ -1383,7 +1406,7 @@ const Composer = ({ extra, placeholder, compact, onVoiceCall, voiceMode, onVoice
   // Recording: full waveform UI
   if (recorderState.phase === "recording") {
     return (
-      <div className={`p-3 pt-0 ${compact ? "w-full" : "w-full max-w-[795px] mx-auto"}`}>
+      <div className={cn("px-3", compact ? "pb-3 w-full" : "pb-8 w-full max-w-[795px] mx-auto")}>
         <div className="border border-border rounded-2xl bg-card">
           <AudioRecorder
             state={recorderState}
@@ -1397,7 +1420,7 @@ const Composer = ({ extra, placeholder, compact, onVoiceCall, voiceMode, onVoice
   }
 
   return (
-    <div className={`p-3 pt-0 ${compact ? "w-full" : "w-full max-w-[795px] mx-auto"}`}>
+    <div className={cn("px-3", compact ? "pb-3 w-full" : "pb-8 w-full max-w-[795px] mx-auto")}>
       {/* Composer -- fades out but holds space when voiceMode is on */}
       <div
         style={{
@@ -1446,7 +1469,7 @@ const Composer = ({ extra, placeholder, compact, onVoiceCall, voiceMode, onVoice
               "resize-none bg-transparent px-4 pb-2 text-base text-foreground placeholder:text-muted-foreground outline-none rounded-t-2xl",
               uploadProgress.active ? "pt-1" : "pt-3",
             )}
-            minRows={1}
+            minRows={minRows}
             maxRows={16}
             autoFocus
           />

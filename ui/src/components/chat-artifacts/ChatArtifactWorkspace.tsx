@@ -52,6 +52,8 @@ interface ChatArtifactWorkspaceProps {
   welcomeMessage?: ReactNode;
   composerExtra?: ReactNode;
   placeholder?: string;
+  centerOnEmpty?: boolean;
+  centerFooter?: ReactNode;
   className?: string;
   onNewChat?: () => void;
   onVoiceCall?: () => void;
@@ -222,6 +224,8 @@ function ChatArtifactWorkspaceView({
   welcomeMessage,
   composerExtra,
   placeholder,
+  centerOnEmpty,
+  centerFooter,
   className,
   onNewChat,
   onVoiceCall,
@@ -245,6 +249,8 @@ function ChatArtifactWorkspaceView({
   welcomeMessage?: ReactNode;
   composerExtra?: ReactNode;
   placeholder?: string;
+  centerOnEmpty?: boolean;
+  centerFooter?: ReactNode;
   className?: string;
   onNewChat?: () => void;
   onVoiceCall?: () => void;
@@ -507,6 +513,8 @@ function ChatArtifactWorkspaceView({
                     welcomeMessage={welcomeMessage}
                     composerExtra={composerExtra}
                     placeholder={placeholder}
+                    centerOnEmpty={centerOnEmpty}
+                    centerFooter={centerFooter}
                     onArtifactOpen={openArtifact}
                     onWorkspaceOpen={handleWorkspaceOpen}
                     onNewChat={onNewChat}
@@ -533,6 +541,7 @@ function ChatArtifactWorkspaceView({
                       welcomeMessage={welcomeMessage}
                       composerExtra={composerExtra}
                       placeholder={placeholder}
+                      centerOnEmpty={centerOnEmpty}
                       onArtifactOpen={openArtifact}
                       onWorkspaceOpen={handleWorkspaceOpen}
                       onNewChat={onNewChat}
@@ -592,6 +601,8 @@ export default function ChatArtifactWorkspace({
   welcomeMessage,
   composerExtra,
   placeholder,
+  centerOnEmpty,
+  centerFooter,
   className,
   onNewChat,
   onVoiceCall: externalOnVoiceCall,
@@ -681,6 +692,8 @@ export default function ChatArtifactWorkspace({
         welcomeMessage={welcomeMessage}
         composerExtra={composerExtra}
         placeholder={placeholder}
+        centerOnEmpty={centerOnEmpty}
+        centerFooter={centerFooter}
         className={className}
         onNewChat={onNewChat}
         onVoiceCall={onVoiceCall}

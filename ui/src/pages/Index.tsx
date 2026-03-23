@@ -1,18 +1,15 @@
-import { Search, ChevronDown, Pin } from "lucide-react";
+import { Search, ChevronDown } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useState, useRef, useEffect, useMemo, useCallback, useContext } from "react";
 
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
-import { ThreadPrimitive } from "@assistant-ui/react";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
-import { useAgentList, useAgentsMonitor, useAgentSessions } from "@/monitors/hooks";
+import { useAgentsMonitor } from "@/monitors/hooks";
 import { useSession, parseAgentIdFromKey } from "@/contexts/SessionContext";
 import { GatewayContext } from "@/gateway/store";
 import type { AgentEntry } from "@/monitors/agents";
-import { SessionRow, sessionTitle } from "@/components/SessionRow";
 
-import VoiceOrb from "@/components/voice/VoiceOrb";
 
 const ONBOARDED_KEY = "aa:onboarded";
 
@@ -65,85 +62,6 @@ function agentSubtitle(agent: AgentEntry): string {
   if (agent.heartbeat?.model) return agent.heartbeat.model;
   return agent.id;
 }
-
-const suggestions = [
-  { title: "Intake Processing", description: "Run the daily email intake" },
-  { title: "Budget Review", description: "Check this month's expenses" },
-  { title: "Calendar Review", description: "Show me what's up and coming in my calendar" },
-];
-
-
-
-
-// ---------------------------------------------------------------------------
-// Recent chats (middle column)
-// ---------------------------------------------------------------------------
-
-function RecentChats({
-  agentId,
-  agentName,
-  onOpenSession,
-}: {
-  agentId: string;
-  agentName: string;
-  onOpenSession: (key: string, title?: string) => void;
-}) {
-  const gw = useContext(GatewayContext);
-  const { sessions, loading, refetch } = useAgentSessions(agentId);
-  const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
-  const recent = sessions.slice(0, isMobile ? 2 : 4);
-
-  const togglePin = useCallback((key: string, title: string, isPinned: boolean) => {
-    const method = isPinned ? "session_index.unpin" : "session_index.pin";
-    const params = isPinned ? { sessionKey: key } : { sessionKey: key, label: title };
-    void gw.request(method, params).then(() => refetch());
-  }, [gw, refetch]);
-
-  if (!loading && recent.length === 0) return null;
-
-  return (
-    <div className="w-full mt-3">
-      <div className="text-xs font-medium text-muted-foreground mb-2">Recent chats with {agentName}</div>
-      {loading ? (
-        <div className="bg-card rounded-xl border border-border divide-y divide-border">
-          {Array.from({ length: isMobile ? 2 : 4 }).map((_, i) => (
-            <div key={i} className="px-4 py-3 space-y-1.5">
-              <Skeleton className="h-3.5 w-3/4" />
-              <Skeleton className="h-3 w-full" />
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="bg-card rounded-xl border border-border divide-y divide-border">
-          {recent.map((s) => {
-            const title = sessionTitle(s);
-            return (
-              <div key={s.key} className="group relative">
-                <SessionRow
-                  session={s}
-                  onClick={() => onOpenSession(s.key, title)}
-                  compact
-                />
-                <span
-                  role="button"
-                  tabIndex={0}
-                  onClick={(e) => { e.stopPropagation(); togglePin(s.key, title, !!s.isPinned); }}
-                  className={`absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-accent transition-opacity ${
-                    s.isPinned ? "opacity-100 text-primary" : "opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-foreground"
-                  }`}
-                  title={s.isPinned ? "Unpin" : "Pin"}
-                >
-                  <Pin className={`w-3 h-3 ${s.isPinned ? "fill-current" : ""}`} />
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
 
 
 
@@ -280,8 +198,7 @@ export default function Dashboard() {
   const [searchParams] = useSearchParams();
   const scrollToMsg = searchParams.get("msg");
   const scrollToMessageIndex = scrollToMsg != null ? parseInt(scrollToMsg, 10) : null;
-  const { activeSession, chatNonce, continueSession, clearSession, resetChat, setChatTitle, newSession } = useSession();
-  const gw = useContext(GatewayContext);
+  const { activeSession, chatNonce, continueSession, clearSession, resetChat } = useSession();
   const { onboarded, markOnboarded } = useOnboarded();
 
   // Deferred voice session loading -- we store the key here and load it
@@ -322,13 +239,6 @@ export default function Dashboard() {
     void continueSession(sessionKeyFromPath);
   }, [sessionKeyFromPath, agents, continueSession]);
 
-
-  // Helper: open a session and update the URL
-  const openSession = useCallback((key: string, title?: string) => {
-    void continueSession(key);
-    setChatTitle(title ?? null);
-    navigate(`/chat/${key.replaceAll(":", "/")}`, { replace: true });
-  }, [continueSession, navigate, setChatTitle]);
 
   // Helper: reset chat and clear session from URL
   const handleResetChat = useCallback(() => {
@@ -385,50 +295,21 @@ export default function Dashboard() {
             pendingVoiceSessionRef.current = null;
             if (key && !activeSession) void continueSession(key);
           }}
+          centerOnEmpty={!chatPath}
           welcomeMessage={
-            onboarded === false ? (
-              <div className="flex flex-col items-center justify-center w-full max-w-md mx-auto min-h-full">
-                <ThreadPrimitive.Suggestion
-                  prompt="hello!"
-                  send
-                  className="bg-card border border-border rounded-2xl px-8 py-6 hover:bg-accent transition-colors cursor-pointer text-center"
+            <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
+              <h2 className="text-xl font-medium text-foreground">What can I help you with?</h2>
+            </div>
+          }
+          centerFooter={
+            selected ? (
+              <div className="w-full max-w-[795px] mx-auto px-3 flex justify-end">
+                <button
+                  onClick={() => navigate(`/search?scope=sessions&agent=${encodeURIComponent(selected.id)}`)}
+                  className="text-xs text-muted-foreground hover:text-foreground transition-colors"
                 >
-                  <div className="text-lg font-semibold text-foreground">Say Hello!</div>
-                </ThreadPrimitive.Suggestion>
-              </div>
-            ) : onboarded === true ? (
-              <div className="flex flex-col h-full px-6 pb-4 pt-2 overflow-hidden">
-                <div className="flex flex-col items-stretch gap-3 w-full max-w-xl mx-auto mt-auto">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full">
-                    {suggestions.map((s) => (
-                      <ThreadPrimitive.Suggestion
-                        key={s.title}
-                        prompt={s.description}
-                        send
-                        className="text-left bg-card border border-border rounded-2xl px-5 py-3 hover:bg-accent transition-colors"
-                      >
-                        <div className="text-sm font-semibold text-foreground">{s.title}</div>
-                        <div className="text-xs text-muted-foreground mt-1">{s.description}</div>
-                      </ThreadPrimitive.Suggestion>
-                    ))}
-                  </div>
-
-                  {selected && (
-                    <>
-                      <RecentChats
-                        agentId={selected.id}
-                        agentName={name}
-                        onOpenSession={openSession}
-                      />
-                      <button
-                        onClick={() => navigate(`/search?scope=sessions&agent=${encodeURIComponent(selected.id)}`)}
-                        className="text-xs text-muted-foreground hover:text-foreground transition-colors mt-1"
-                      >
-                        All {name} chats &rarr;
-                      </button>
-                    </>
-                  )}
-                </div>
+                  Chat history &rarr;
+                </button>
               </div>
             ) : null
           }
