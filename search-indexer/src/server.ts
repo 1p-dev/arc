@@ -1,7 +1,6 @@
 import http from "node:http";
 import crypto from "node:crypto";
 import type { Database } from "./db.js";
-import type { MeiliSearch } from "meilisearch";
 import { readPluginDocuments, readDeletedSessionKeys } from "./sources/plugin-db.js";
 import {
   readOpenClawDocuments,
@@ -10,13 +9,13 @@ import {
   readOpenClawSingleSessionDocuments,
   readOpenClawSessionDocuments,
 } from "./sources/openclaw.js";
-import { deleteDocuments, deleteDocumentsByFilter, upsertDocuments } from "./meili.js";
 import type { SearchIndexerConfig } from "./config.js";
 import {
   beginRun,
   completeRun,
   createRunId,
   deleteScopeRows,
+  deleteDocumentsByType,
   deleteStaleDocumentRows,
   loadExistingDocumentStates,
   resolveStalenessKey,
@@ -24,12 +23,128 @@ import {
 } from "./tracking.js";
 import type { SearchDocument } from "./types.js";
 
+// ---------------------------------------------------------------------------
+// FTS5 search helpers
+// ---------------------------------------------------------------------------
+
+/** Convert user input to FTS5 MATCH syntax. Quotes each token, adds prefix wildcard to the last. */
+function toFtsQuery(raw: string): string {
+  const tokens = raw.trim().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return "";
+
+  return tokens.map((t, i) => {
+    const clean = t.replace(/["'*(){}[\]^~:]/g, "");
+    if (!clean) return null;
+    // Prefix match on the last token (like Meilisearch behaviour)
+    return i === tokens.length - 1 ? `"${clean}"*` : `"${clean}"`;
+  }).filter(Boolean).join(" ");
+}
+
+type ParsedFilter = { sql: string; params: unknown[] };
+
+/**
+ * Parse Meilisearch-style filter strings into parameterised SQL WHERE clauses.
+ * Supports: field = "value", field >= number, field <= number, AND, OR.
+ */
+function parseMeiliFilter(filter: string | string[] | undefined): ParsedFilter {
+  if (!filter) return { sql: "", params: [] };
+
+  const parts = Array.isArray(filter) ? filter : [filter];
+  const clauses: string[] = [];
+  const params: unknown[] = [];
+
+  for (const part of parts) {
+    const { sql, params: p } = parseSingleFilter(part.trim());
+    if (sql) {
+      clauses.push(`(${sql})`);
+      params.push(...p);
+    }
+  }
+
+  if (clauses.length === 0) return { sql: "", params: [] };
+  return { sql: clauses.join(" AND "), params };
+}
+
+function parseSingleFilter(filter: string): ParsedFilter {
+  if (!filter) return { sql: "", params: [] };
+
+  const params: unknown[] = [];
+
+  // Split on top-level AND/OR while preserving them as operators
+  // Handle: type = "session" OR type = "session_message"
+  // Handle: updated_at_ts >= 123 AND updated_at_ts <= 456
+  let sql = filter.replace(
+    /(\w+)\s*(=|>=|<=|!=|>|<)\s*("([^"]*)"|\d+(?:\.\d+)?)/g,
+    (_match, field: string, op: string, value: string, quoted?: string) => {
+      const col = `d.${field}`;
+      if (quoted !== undefined) {
+        params.push(quoted);
+      } else {
+        params.push(Number(value));
+      }
+      return `${col} ${op} ?`;
+    },
+  );
+
+  // Clean up any remaining quoted operators
+  sql = sql.replace(/\bAND\b/gi, "AND").replace(/\bOR\b/gi, "OR");
+
+  return { sql, params };
+}
+
+/** Parse Meilisearch-style sort strings (e.g. "updated_at_ts:desc") into SQL ORDER BY. */
+function parseSortClauses(sort: string[]): string {
+  return sort.map((s) => {
+    const [field, dir] = s.split(":");
+    const direction = dir?.toLowerCase() === "asc" ? "ASC" : "DESC";
+    return `d.${field} ${direction}`;
+  }).join(", ");
+}
+
+/** Build a search hit from a DB row, matching Meilisearch response shape. */
+function formatHit(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    id: row.doc_id,
+    type: row.type,
+    source_id: row.source_id,
+    title: row.title,
+    body: row.body,
+    scope_key: row.scope_key ?? undefined,
+    created_at: row.created_at ?? undefined,
+    updated_at: row.updated_at ?? undefined,
+    created_at_ts: row.created_at_ts ?? undefined,
+    updated_at_ts: row.updated_at_ts ?? undefined,
+    job_id: row.job_id ?? undefined,
+    run_id: row.run_id ?? undefined,
+    task_id: row.task_id ?? undefined,
+    agent_id: row.agent_id ?? undefined,
+    workspace_id: row.workspace_id ?? undefined,
+    workspace_path: row.workspace_path ?? undefined,
+    skill_key: row.skill_key ?? undefined,
+    session_key: row.session_key ?? undefined,
+    session_title: row.session_title ?? undefined,
+    message_index: row.message_index ?? undefined,
+    message_role: row.message_role ?? undefined,
+    message_created_at: row.message_created_at ?? undefined,
+    tags: row.tags ? JSON.parse(String(row.tags)) : undefined,
+    _formatted: {
+      title: row.hl_title ?? row.title,
+      body: row.hl_body ?? row.body,
+      session_title: row.hl_session_title ?? row.session_title,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// HTTP server
+// ---------------------------------------------------------------------------
+
 export function createServer(params: {
   config: SearchIndexerConfig;
   db: Database;
-  meili: MeiliSearch;
 }): http.Server & { runFullReindex: () => Promise<{ ok: boolean; indexed: number; deleted: number; skipped?: boolean }> } {
-  async function runFullReindex(): Promise<{ ok: boolean; indexed: number; deleted: number; skipped?: boolean }> {
+
+  function runFullReindex(): Promise<{ ok: boolean; indexed: number; deleted: number; skipped?: boolean }> {
     const documents = normalizeDocuments(collectAllDocuments(params.config));
     const existingStates = loadExistingDocumentStates(params.db);
     const documentsToUpsert = documents.filter((doc) => {
@@ -43,28 +158,25 @@ export function createServer(params: {
     const staleIds = deleteStaleDocumentRows({ db: params.db, activeIds });
 
     if (documentsToUpsert.length === 0 && staleIds.length === 0) {
-      return { ok: true, indexed: 0, deleted: 0, skipped: true };
+      return Promise.resolve({ ok: true, indexed: 0, deleted: 0, skipped: true });
     }
 
     const runId = createRunId();
     beginRun({ db: params.db, runId, runType: "full", source: "all" });
-    await upsertDocuments({ client: params.meili, indexName: params.config.meiliIndex, documents: documentsToUpsert });
     upsertDocumentRows({ db: params.db, documents: documentsToUpsert });
-    await deleteDocuments({ client: params.meili, indexName: params.config.meiliIndex, ids: staleIds });
     completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documentsToUpsert.length, deleted: staleIds.length, errors: 0 } });
-    return { ok: true, indexed: documentsToUpsert.length, deleted: staleIds.length };
+    return Promise.resolve({ ok: true, indexed: documentsToUpsert.length, deleted: staleIds.length });
   }
 
   const server = http.createServer(async (req: http.IncomingMessage, res: http.ServerResponse) => {
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
 
-    // Log all non-status requests for debugging
     if (url.pathname !== "/admin/status") {
       console.log(`[http] ${req.method} ${url.pathname}${url.search}`);
     }
 
     if (req.method === "GET" && url.pathname === "/admin/status") {
-      const status = await getAdminStatus(params.db, params.meili, params.config.meiliIndex);
+      const status = getAdminStatus(params.db);
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify(status));
       return;
@@ -110,25 +222,8 @@ export function createServer(params: {
           doc.scope_key = scopeKey;
         }
 
-        await deleteDocumentsByFilter({
-          client: params.meili,
-          indexName: params.config.meiliIndex,
-          filter: `scope_key = "${scopeKey.replaceAll('"', '\\"')}"`,
-        });
-        deleteScopeRows({
-          db: params.db,
-          scopeKey,
-        });
-
-        await upsertDocuments({
-          client: params.meili,
-          indexName: params.config.meiliIndex,
-          documents,
-        });
-        upsertDocumentRows({
-          db: params.db,
-          documents,
-        });
+        deleteScopeRows({ db: params.db, scopeKey });
+        upsertDocumentRows({ db: params.db, documents });
 
         completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted: 0, errors: 0 } });
         res.writeHead(200, { "content-type": "application/json" });
@@ -189,13 +284,8 @@ export function createServer(params: {
               stateDir: params.config.openclawStateDir,
             });
             documents = normalizeDocuments(documents);
-            await deleteDocumentsByFilter({
-              client: params.meili,
-              indexName: params.config.meiliIndex,
-              filter: `type = "session" OR type = "session_message"`,
-            });
+            deleteDocumentsByType({ db: params.db, types: ["session", "session_message"] });
             if (documents.length > 0) {
-              await upsertDocuments({ client: params.meili, indexName: params.config.meiliIndex, documents });
               upsertDocumentRows({ db: params.db, documents });
             }
             completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted: 0, errors: 0 } });
@@ -211,13 +301,8 @@ export function createServer(params: {
               stateDir: params.config.openclawStateDir,
             });
             documents = normalizeDocuments(documents);
-            await deleteDocumentsByFilter({
-              client: params.meili,
-              indexName: params.config.meiliIndex,
-              filter: `type = "agent"`,
-            });
+            deleteDocumentsByType({ db: params.db, types: ["agent"] });
             if (documents.length > 0) {
-              await upsertDocuments({ client: params.meili, indexName: params.config.meiliIndex, documents });
               upsertDocumentRows({ db: params.db, documents });
             }
             completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted: 0, errors: 0 } });
@@ -234,13 +319,8 @@ export function createServer(params: {
               homeDir: params.config.homeDir,
             });
             documents = normalizeDocuments(documents);
-            await deleteDocumentsByFilter({
-              client: params.meili,
-              indexName: params.config.meiliIndex,
-              filter: `type = "skill"`,
-            });
+            deleteDocumentsByType({ db: params.db, types: ["skill"] });
             if (documents.length > 0) {
-              await upsertDocuments({ client: params.meili, indexName: params.config.meiliIndex, documents });
               upsertDocumentRows({ db: params.db, documents });
             }
             completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted: 0, errors: 0 } });
@@ -260,14 +340,8 @@ export function createServer(params: {
         for (const doc of documents) {
           doc.scope_key = scopeKey;
         }
-        await deleteDocumentsByFilter({
-          client: params.meili,
-          indexName: params.config.meiliIndex,
-          filter: `scope_key = "${scopeKey.replaceAll('"', '\\"')}"`,
-        });
         deleteScopeRows({ db: params.db, scopeKey });
         if (documents.length > 0) {
-          await upsertDocuments({ client: params.meili, indexName: params.config.meiliIndex, documents });
           upsertDocumentRows({ db: params.db, documents });
         }
         completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted, errors: 0 } });
@@ -288,26 +362,74 @@ export function createServer(params: {
       const offsetParam = url.searchParams.get("offset");
       const sortParam = url.searchParams.get("sort") ?? undefined;
 
-      // Build filter: combine type shorthand with explicit filter
       const filters: string[] = [];
       if (type) filters.push(`type = "${type}"`);
       if (filterParam) filters.push(filterParam);
-      const filter = filters.length > 0 ? filters : undefined;
 
       const limit = limitParam ? Math.min(Math.max(parseInt(limitParam, 10) || 25, 1), 100) : 25;
       const offset = offsetParam ? Math.max(parseInt(offsetParam, 10) || 0, 0) : 0;
       const sort = sortParam ? sortParam.split(",").map((s: string) => s.trim()).filter(Boolean) : undefined;
 
-      const index = params.meili.index(params.config.meiliIndex);
-      const result = await index.search(query, {
-        filter,
-        limit,
+      const start = performance.now();
+      const hasQuery = query.trim().length > 0;
+      const ftsQuery = hasQuery ? toFtsQuery(query) : "";
+      const parsed = parseMeiliFilter(filters.length > 0 ? filters : undefined);
+
+      const sqlParams: unknown[] = [];
+      const countParams: unknown[] = [];
+      let sql: string;
+      let countSql: string;
+
+      if (hasQuery && ftsQuery) {
+        sql = `SELECT d.*,
+          highlight(search_fts, 0, '<mark>', '</mark>') AS hl_title,
+          highlight(search_fts, 1, '<mark>', '</mark>') AS hl_body,
+          highlight(search_fts, 2, '<mark>', '</mark>') AS hl_session_title
+        FROM search_fts
+        JOIN search_documents d ON d.rowid = search_fts.rowid
+        WHERE search_fts MATCH ?`;
+        countSql = `SELECT COUNT(*) AS total
+        FROM search_fts
+        JOIN search_documents d ON d.rowid = search_fts.rowid
+        WHERE search_fts MATCH ?`;
+        sqlParams.push(ftsQuery);
+        countParams.push(ftsQuery);
+      } else {
+        sql = "SELECT d.*, NULL AS hl_title, NULL AS hl_body, NULL AS hl_session_title FROM search_documents d WHERE 1=1";
+        countSql = "SELECT COUNT(*) AS total FROM search_documents d WHERE 1=1";
+      }
+
+      if (parsed.sql) {
+        sql += ` AND ${parsed.sql}`;
+        countSql += ` AND ${parsed.sql}`;
+        sqlParams.push(...parsed.params);
+        countParams.push(...parsed.params);
+      }
+
+      if (sort?.length) {
+        sql += ` ORDER BY ${parseSortClauses(sort)}`;
+      } else if (hasQuery && ftsQuery) {
+        sql += " ORDER BY search_fts.rank, d.updated_at_ts DESC";
+      } else {
+        sql += " ORDER BY d.updated_at_ts DESC";
+      }
+
+      sql += " LIMIT ? OFFSET ?";
+      sqlParams.push(limit, offset);
+
+      const rows = params.db.prepare(sql).all(...sqlParams);
+      const countRow = params.db.prepare(countSql).get(...countParams);
+      const processingTimeMs = Math.round(performance.now() - start);
+
+      const result = {
+        hits: rows.map(formatHit),
+        query,
+        processingTimeMs,
+        estimatedTotalHits: numberValue(countRow?.total),
         offset,
-        sort,
-        attributesToHighlight: ["title", "body", "session_title"],
-        highlightPreTag: "<mark>",
-        highlightPostTag: "</mark>",
-      });
+        limit,
+      };
+
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify(result));
       return;
@@ -320,15 +442,13 @@ export function createServer(params: {
   return Object.assign(server, { runFullReindex });
 }
 
-async function getAdminStatus(
-  db: Database,
-  meili: MeiliSearch,
-  indexName: string,
-): Promise<Record<string, unknown>> {
+// ---------------------------------------------------------------------------
+// Admin status
+// ---------------------------------------------------------------------------
+
+function getAdminStatus(db: Database): Record<string, unknown> {
   const documentsRow = db.prepare(`
-    SELECT
-      COUNT(*) AS total_documents,
-      MAX(indexed_at) AS last_indexed_at
+    SELECT COUNT(*) AS total_documents, MAX(indexed_at) AS last_indexed_at
     FROM search_documents
   `).get();
 
@@ -342,50 +462,32 @@ async function getAdminStatus(
   `).get();
 
   const lastRunRow = db.prepare(`
-    SELECT
-      id, run_type, source, status, started_at, finished_at,
+    SELECT id, run_type, source, status, started_at, finished_at,
       processed_count, upserted_count, deleted_count, error_count, error_text
-    FROM search_sync_runs
-    ORDER BY started_at DESC
-    LIMIT 1
+    FROM search_sync_runs ORDER BY started_at DESC LIMIT 1
   `).get();
 
   const typeRows = db.prepare(`
-    SELECT type, COUNT(*) AS total
-    FROM search_documents
-    GROUP BY type
-    ORDER BY type ASC
+    SELECT type, COUNT(*) AS total FROM search_documents GROUP BY type ORDER BY type ASC
   `).all();
 
   const recentRunRows = db.prepare(`
-    SELECT
-      id, run_type, source, status, started_at, finished_at,
+    SELECT id, run_type, source, status, started_at, finished_at,
       processed_count, upserted_count, deleted_count, error_count, error_text
-    FROM search_sync_runs
-    ORDER BY started_at DESC
-    LIMIT 20
+    FROM search_sync_runs ORDER BY started_at DESC LIMIT 20
   `).all();
-
-  const index = meili.index(indexName);
-  const typedIndex = index as unknown as {
-    getStats?: () => Promise<Record<string, unknown>>;
-  };
-  const meiliStats = typedIndex.getStats ? await typedIndex.getStats() : undefined;
 
   const documentsByType = Object.fromEntries(
     typeRows.map((row) => [stringValue(row.type) ?? "unknown", numberValue(row.total)]),
   );
-  const recentRuns = recentRunRows.map((row) => mapRunRow(row));
 
   return {
     ok: true,
-    indexName,
+    indexName: "fts5",
     documents: {
       total: numberValue(documentsRow?.total_documents),
       lastIndexedAt: stringValue(documentsRow?.last_indexed_at),
-      meiliNumberOfDocuments: numberValue(meiliStats?.numberOfDocuments),
       byType: documentsByType,
-      meiliRaw: meiliStats ?? null,
     },
     runs: {
       total: numberValue(runsRow?.total_runs),
@@ -393,10 +495,14 @@ async function getAdminStatus(
       failed: numberValue(runsRow?.failed_runs),
       lastFinishedAt: stringValue(runsRow?.last_finished_at),
       latest: lastRunRow ? mapRunRow(lastRunRow) : null,
-      recent: recentRuns,
+      recent: recentRunRows.map(mapRunRow),
     },
   };
 }
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
 
 function mapRunRow(row: Record<string, unknown>) {
   return {
@@ -466,7 +572,6 @@ function normalizeDocumentId(value: string): string {
   if (/^[A-Za-z0-9_-]{1,511}$/.test(value)) {
     return value;
   }
-
   return `doc_${crypto.createHash("sha256").update(value).digest("hex")}`;
 }
 

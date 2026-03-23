@@ -33,12 +33,8 @@ const { DatabaseSync } = (() => {
   }
 })();
 
-const MEILI_CONTAINER = `agency-search-e2e-meili-${Date.now()}`;
-const MEILI_PORT = 37700;
 const INDEXER_PORT = 34318;
-const INDEX_NAME = "global_search_e2e";
 const API_KEY = "e2e-api-key";
-const MEILI_KEY = "e2e-meili-key";
 
 const INITIAL = {
   job: "job-alpha-proof",
@@ -65,11 +61,6 @@ async function main() {
 
   try {
     const fixture = await createFixture(tempRoot);
-
-    await startContainers();
-    cleanup.push(() => stopContainer(MEILI_CONTAINER));
-
-    await waitForMeili();
 
     indexerProcess = startIndexer(fixture);
     cleanup.push(async () => {
@@ -355,18 +346,6 @@ async function expectSearch(query, type) {
   return { query, type, estimatedTotalHits: result.estimatedTotalHits, hit };
 }
 
-async function startContainers() {
-  await stopContainer(MEILI_CONTAINER).catch(() => undefined);
-
-  await run("docker", [
-    "run", "--rm", "-d",
-    "--name", MEILI_CONTAINER,
-    "-e", `MEILI_MASTER_KEY=${MEILI_KEY}`,
-    "-p", `${MEILI_PORT}:7700`,
-    "getmeili/meilisearch:v1.12",
-  ]);
-}
-
 function startIndexer(fixture) {
   const child = spawn(
     process.execPath,
@@ -377,9 +356,6 @@ function startIndexer(fixture) {
         ...process.env,
         SEARCH_INDEXER_PORT: String(INDEXER_PORT),
         SEARCH_INDEXER_API_KEY: API_KEY,
-        SEARCH_INDEXER_MEILI_URL: `http://127.0.0.1:${MEILI_PORT}`,
-        SEARCH_INDEXER_MEILI_MASTER_KEY: MEILI_KEY,
-        SEARCH_INDEXER_MEILI_INDEX: INDEX_NAME,
         SEARCH_INDEXER_DB_PATH: path.join(fixture.tempRoot, "search-indexer.db"),
         SEARCH_INDEXER_OPENCLAW_CONFIG_PATH: fixture.configPath,
         SEARCH_INDEXER_OPENCLAW_STATE_DIR: fixture.stateDir,
@@ -400,13 +376,6 @@ async function waitForIndexer() {
     const res = await fetch(`http://127.0.0.1:${INDEXER_PORT}/admin/status`);
     if (!res.ok) throw new Error(`indexer status ${res.status}`);
   }, 30_000, 500);
-}
-
-async function waitForMeili() {
-  await retry(async () => {
-    const res = await fetch(`http://127.0.0.1:${MEILI_PORT}/health`);
-    if (!res.ok) throw new Error(`meili status ${res.status}`);
-  }, 60_000, 1_000);
 }
 
 async function getJson(url) {
@@ -432,27 +401,6 @@ async function postJson(url, payload, apiKey) {
     throw new Error(`${url} -> ${res.status}: ${JSON.stringify(body)}`);
   }
   return body;
-}
-
-async function stopContainer(name) {
-  await run("docker", ["rm", "-f", name], { allowFailure: true });
-}
-
-async function run(command, args, options = {}) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: "pipe" });
-    let stderr = "";
-    let stdout = "";
-    child.stdout.on("data", (chunk) => { stdout += chunk.toString(); });
-    child.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
-    child.on("close", (code) => {
-      if (code === 0 || options.allowFailure) {
-        resolve({ stdout, stderr, code });
-        return;
-      }
-      reject(new Error(`${command} ${args.join(" ")} failed (${code}): ${stderr || stdout}`));
-    });
-  });
 }
 
 async function retry(fn, timeoutMs, intervalMs) {

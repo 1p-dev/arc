@@ -79,32 +79,82 @@ export function upsertDocumentRows(params: {
   const now = new Date().toISOString();
   const stmt = params.db.prepare(
     `INSERT INTO search_documents
-      (doc_id, type, source_id, scope_key, staleness_key, content_hash, source_updated_at, indexed_at, status, last_error)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'indexed', NULL)
+      (doc_id, type, source_id, title, body, scope_key, staleness_key, content_hash,
+       created_at, updated_at, job_id, run_id, task_id, agent_id,
+       workspace_id, workspace_path, skill_key, session_key, session_title,
+       message_index, message_role, message_created_at,
+       tags, created_at_ts, updated_at_ts,
+       source_updated_at, indexed_at, status, last_error)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'indexed', NULL)
      ON CONFLICT(doc_id) DO UPDATE SET
        type = excluded.type,
        source_id = excluded.source_id,
+       title = excluded.title,
+       body = excluded.body,
        scope_key = excluded.scope_key,
        staleness_key = excluded.staleness_key,
        content_hash = excluded.content_hash,
+       created_at = excluded.created_at,
+       updated_at = excluded.updated_at,
+       job_id = excluded.job_id,
+       run_id = excluded.run_id,
+       task_id = excluded.task_id,
+       agent_id = excluded.agent_id,
+       workspace_id = excluded.workspace_id,
+       workspace_path = excluded.workspace_path,
+       skill_key = excluded.skill_key,
+       session_key = excluded.session_key,
+       session_title = excluded.session_title,
+       message_index = excluded.message_index,
+       message_role = excluded.message_role,
+       message_created_at = excluded.message_created_at,
+       tags = excluded.tags,
+       created_at_ts = excluded.created_at_ts,
+       updated_at_ts = excluded.updated_at_ts,
        source_updated_at = excluded.source_updated_at,
        indexed_at = excluded.indexed_at,
        status = 'indexed',
        last_error = NULL`,
   );
-  for (const doc of params.documents) {
-    const contentHash = hashDocument(doc);
-    const stalenessKey = resolveStalenessKey(doc, contentHash);
-    stmt.run(
-      doc.id,
-      doc.type,
-      doc.source_id,
-      doc.scope_key ?? null,
-      stalenessKey,
-      contentHash,
-      doc.updated_at ?? null,
-      now,
-    );
+  params.db.exec("BEGIN");
+  try {
+    for (const doc of params.documents) {
+      const contentHash = hashDocument(doc);
+      const stalenessKey = resolveStalenessKey(doc, contentHash);
+      stmt.run(
+        doc.id,
+        doc.type,
+        doc.source_id,
+        doc.title ?? "",
+        doc.body ?? "",
+        doc.scope_key ?? null,
+        stalenessKey,
+        contentHash,
+        doc.created_at ?? null,
+        doc.updated_at ?? null,
+        doc.job_id ?? null,
+        doc.run_id ?? null,
+        doc.task_id ?? null,
+        doc.agent_id ?? null,
+        doc.workspace_id ?? null,
+        doc.workspace_path ?? null,
+        doc.skill_key ?? null,
+        doc.session_key ?? null,
+        doc.session_title ?? null,
+        doc.message_index ?? null,
+        doc.message_role ?? null,
+        doc.message_created_at ?? null,
+        doc.tags ? JSON.stringify(doc.tags) : null,
+        doc.created_at_ts ?? null,
+        doc.updated_at_ts ?? null,
+        doc.updated_at ?? null,
+        now,
+      );
+    }
+    params.db.exec("COMMIT");
+  } catch (err) {
+    params.db.exec("ROLLBACK");
+    throw err;
   }
 }
 
@@ -116,8 +166,15 @@ export function deleteStaleDocumentRows(params: {
   const staleIds = [...existingIds].filter((id) => !params.activeIds.has(id));
   if (staleIds.length === 0) return [];
   const stmt = params.db.prepare("DELETE FROM search_documents WHERE doc_id = ?");
-  for (const id of staleIds) {
-    stmt.run(id);
+  params.db.exec("BEGIN");
+  try {
+    for (const id of staleIds) {
+      stmt.run(id);
+    }
+    params.db.exec("COMMIT");
+  } catch (err) {
+    params.db.exec("ROLLBACK");
+    throw err;
   }
   return staleIds;
 }
@@ -127,6 +184,15 @@ export function deleteScopeRows(params: {
   scopeKey: string;
 }): void {
   params.db.prepare("DELETE FROM search_documents WHERE scope_key = ?").run(params.scopeKey);
+}
+
+export function deleteDocumentsByType(params: {
+  db: Database;
+  types: string[];
+}): void {
+  if (params.types.length === 0) return;
+  const placeholders = params.types.map(() => "?").join(", ");
+  params.db.prepare(`DELETE FROM search_documents WHERE type IN (${placeholders})`).run(...params.types);
 }
 
 function hashDocument(doc: SearchDocument): string {

@@ -1,27 +1,13 @@
 import { loadConfig } from "./config.js";
-import { openDatabase, ensureTrackingTables } from "./db.js";
-import { createMeiliClient, ensureMeiliIndex } from "./meili.js";
+import { openDatabase, ensureSchema } from "./db.js";
 import { createServer } from "./server.js";
 
 async function main(): Promise<void> {
   const config = loadConfig();
   const db = openDatabase(config.dbPath);
-  ensureTrackingTables(db);
+  ensureSchema(db);
 
-  const meili = createMeiliClient({
-    url: config.meiliUrl,
-    apiKey: config.meiliMasterKey,
-  });
-  await ensureMeiliIndex({
-    client: meili,
-    indexName: config.meiliIndex,
-  });
-
-  const server = createServer({
-    config,
-    db,
-    meili,
-  });
+  const server = createServer({ config, db });
 
   server.listen(config.port, () => {
     console.log(`search-indexer listening on :${config.port}`);
@@ -37,6 +23,13 @@ async function main(): Promise<void> {
       runPeriodicReindex(server);
       setInterval(() => runPeriodicReindex(server), config.reindexIntervalMs);
     }, 60_000);
+  }
+
+  // If the FTS index is empty, trigger an immediate reindex (first start after migration)
+  const docCount = db.prepare("SELECT COUNT(*) AS n FROM search_documents WHERE title != ''").get() as { n: number } | undefined;
+  if (!docCount || docCount.n === 0) {
+    console.log("[startup] FTS index empty -- triggering immediate full reindex");
+    runPeriodicReindex(server);
   }
 
   function runPeriodicReindex(srv: ReturnType<typeof createServer>): void {

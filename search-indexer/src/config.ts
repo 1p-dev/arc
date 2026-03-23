@@ -5,9 +5,6 @@ const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
 
 const ConfigSchema = z.object({
   port: z.coerce.number().int().positive().default(4318),
-  meiliUrl: z.string().min(1),
-  meiliMasterKey: z.string().default(""),
-  meiliIndex: z.string().min(1).default("global_search"),
   apiKey: z.string().default(""),
   dbPath: z.string().min(1),
   openclawConfigPath: z.string().min(1),
@@ -24,9 +21,6 @@ export type SearchIndexerConfig = z.infer<typeof ConfigSchema>;
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): SearchIndexerConfig {
   return ConfigSchema.parse({
     port: env.SEARCH_INDEXER_PORT,
-    meiliUrl: env.SEARCH_INDEXER_MEILI_URL,
-    meiliMasterKey: env.SEARCH_INDEXER_MEILI_MASTER_KEY,
-    meiliIndex: env.SEARCH_INDEXER_MEILI_INDEX,
     apiKey: env.SEARCH_INDEXER_API_KEY,
     dbPath: path.resolve(env.SEARCH_INDEXER_DB_PATH ?? ""),
     openclawConfigPath: path.resolve(env.SEARCH_INDEXER_OPENCLAW_CONFIG_PATH ?? ""),
