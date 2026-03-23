@@ -383,16 +383,21 @@ export function createServer(params: {
       if (hasQuery && ftsQuery) {
         sql = `SELECT d.*,
           highlight(search_fts, 0, '<mark>', '</mark>') AS hl_title,
-          highlight(search_fts, 1, '<mark>', '</mark>') AS hl_body,
+          snippet(search_fts, 1, '<mark>', '</mark>', '...', 48) AS hl_body,
           highlight(search_fts, 2, '<mark>', '</mark>') AS hl_session_title
         FROM search_fts
         JOIN search_documents d ON d.rowid = search_fts.rowid
         WHERE search_fts MATCH ?`;
-        countSql = `SELECT COUNT(*) AS total
-        FROM search_fts
-        JOIN search_documents d ON d.rowid = search_fts.rowid
-        WHERE search_fts MATCH ?`;
         sqlParams.push(ftsQuery);
+        // Count: FTS-only (no JOIN) for speed, then refine if filters present
+        if (parsed.sql) {
+          countSql = `SELECT COUNT(*) AS total
+          FROM search_fts
+          JOIN search_documents d ON d.rowid = search_fts.rowid
+          WHERE search_fts MATCH ?`;
+        } else {
+          countSql = "SELECT COUNT(*) AS total FROM search_fts WHERE search_fts MATCH ?";
+        }
         countParams.push(ftsQuery);
       } else {
         sql = "SELECT d.*, NULL AS hl_title, NULL AS hl_body, NULL AS hl_session_title FROM search_documents d WHERE 1=1";
