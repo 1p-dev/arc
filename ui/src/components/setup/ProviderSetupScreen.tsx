@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Globe,
   Loader2,
   Sparkles,
   Terminal,
@@ -156,6 +157,7 @@ type Phase =
   | "oauth-flow"
   | "cli-instructions"
   | "more-providers"
+  | "custom-provider"
   | "saving"
   | "restarting"
   | "error";
@@ -177,6 +179,12 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
   const [oauthFlowType, setOauthFlowType] = useState<"redirect" | "code">("redirect");
   const [callbackUrl, setCallbackUrl] = useState("");
   const [showRedirectWarning, setShowRedirectWarning] = useState(false);
+
+  // Custom provider fields
+  const [cpName, setCpName] = useState("");
+  const [cpBaseUrl, setCpBaseUrl] = useState("");
+  const [cpApiKey, setCpApiKey] = useState("");
+  const [cpModelId, setCpModelId] = useState("");
 
   const isOther = selected?.id === "__other";
   const envVarName = isOther ? customEnvVar.trim() : selected?.envVar ?? "";
@@ -293,6 +301,45 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
   }, [gw, envVarName, apiKey, selected, canSaveKey]);
+
+  // Save custom provider (base URL + API key + model) via config.patch.
+  const canSaveCustom = cpName.trim().length > 0 && cpBaseUrl.trim().length > 0 && cpApiKey.trim().length > 0 && cpModelId.trim().length > 0;
+  const handleSaveCustomProvider = useCallback(async () => {
+    if (!canSaveCustom) return;
+    setPhase("saving");
+    setErrorMsg(null);
+
+    try {
+      const configRes = await gw.request("config.get", {});
+      if (!configRes.ok) throw new Error(configRes.error?.message ?? "Failed to read gateway config");
+      const baseHash = (configRes.payload as { hash?: string }).hash;
+
+      const providerId = cpName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+      const patch = {
+        models: {
+          providers: {
+            [providerId]: {
+              apiKey: cpApiKey.trim(),
+              baseUrl: cpBaseUrl.trim().replace(/\/+$/, ""),
+              models: [{ id: cpModelId.trim(), name: cpModelId.trim() }],
+            },
+          },
+        },
+      };
+
+      const raw = JSON.stringify(patch);
+      const patchParams: Record<string, unknown> = { raw };
+      if (baseHash) patchParams.baseHash = baseHash;
+
+      const patchRes = await gw.request("config.patch", patchParams);
+      if (!patchRes.ok) throw new Error(patchRes.error?.message ?? "Failed to update gateway config");
+
+      setPhase("restarting");
+    } catch (err) {
+      setPhase("error");
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
+  }, [gw, cpName, cpBaseUrl, cpApiKey, cpModelId, canSaveCustom]);
 
   // Save token via onboard.auth.token RPC (writes to auth-profiles.json).
   const handleSaveToken = useCallback(async () => {
@@ -424,6 +471,20 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
               {API_KEY_PROVIDERS.map((p) => (
                 <ProviderCard key={p.id} provider={p} onClick={() => handleSelect(p)} />
               ))}
+              <ProviderCard
+                provider={{
+                  id: "__custom",
+                  name: "Custom provider",
+                  description: "OpenAI-compatible API (base URL + key)",
+                  color: "bg-muted text-muted-foreground",
+                  auth: "api-key",
+                }}
+                icon={<Globe className="w-4 h-4" />}
+                onClick={() => {
+                  setCpName(""); setCpBaseUrl(""); setCpApiKey(""); setCpModelId("");
+                  setErrorMsg(null); setPhase("custom-provider");
+                }}
+              />
               <ProviderCard
                 provider={{
                   id: "__other",
@@ -695,6 +756,81 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
                 <button
                   onClick={() => void handleSaveKey()}
                   disabled={!canSaveKey}
+                  className="flex-1 h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 disabled:opacity-40 transition-opacity"
+                >
+                  Save and restart gateway
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Phase: custom provider (base URL + API key) */}
+          {phase === "custom-provider" && (
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-foreground">Provider name</label>
+                <input
+                  type="text"
+                  value={cpName}
+                  onChange={(e) => setCpName(e.target.value)}
+                  placeholder="e.g. My Provider"
+                  autoFocus
+                  className={inputCls}
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-foreground">Base URL</label>
+                <input
+                  type="text"
+                  value={cpBaseUrl}
+                  onChange={(e) => setCpBaseUrl(e.target.value)}
+                  placeholder="https://api.example.com/v1"
+                  className={inputCls + " font-mono text-xs"}
+                />
+                <p className="text-xs text-muted-foreground">
+                  OpenAI-compatible chat completions endpoint (without /chat/completions).
+                </p>
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-foreground">API key</label>
+                <div className="relative">
+                  <input
+                    type={showKey ? "text" : "password"}
+                    value={cpApiKey}
+                    onChange={(e) => setCpApiKey(e.target.value)}
+                    placeholder="sk-..."
+                    className={inputCls + " pr-10 font-mono"}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowKey((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    tabIndex={-1}
+                  >
+                    {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-foreground">Model ID</label>
+                <input
+                  type="text"
+                  value={cpModelId}
+                  onChange={(e) => setCpModelId(e.target.value)}
+                  placeholder="e.g. gpt-4o, llama-3-70b"
+                  className={inputCls + " font-mono"}
+                />
+              </div>
+              <div className="flex gap-3">
+                <button
+                  onClick={handleBackToMore}
+                  className="px-4 h-11 rounded-lg border border-border text-sm font-medium hover:bg-accent transition-colors"
+                >
+                  Back
+                </button>
+                <button
+                  onClick={() => void handleSaveCustomProvider()}
+                  disabled={!canSaveCustom}
                   className="flex-1 h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 disabled:opacity-40 transition-opacity"
                 >
                   Save and restart gateway
