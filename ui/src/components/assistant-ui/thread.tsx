@@ -5,7 +5,7 @@ import type {
   ToolCallContentPartComponent,
 } from "@assistant-ui/react";
 import { useAui, useAuiState } from "@assistant-ui/store";
-import { Activity, ArrowUp, AudioLines, Bell, Brain, Check, ChevronDown, ChevronRight, Copy, Download, FileText, Folder, Image, Loader2, Mic, Paperclip, Square, Terminal, Wrench, X } from "lucide-react";
+import { Activity, ArrowUp, AudioLines, Bell, Brain, Check, CheckCircle, ChevronDown, ChevronRight, Copy, Download, FileText, Folder, Image, Loader2, Mic, Paperclip, Square, Terminal, Wrench, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   Children,
@@ -1827,12 +1827,27 @@ const SystemEventCard = ({ content }: { content: string }) => (
   </div>
 );
 
+const JobCompletionCard = ({ title, summary }: { title: string; summary: string }) => (
+  <div className="my-2 rounded-lg border border-border overflow-hidden">
+    <div className="flex items-center gap-2 px-3 py-2 bg-muted/50 border-b border-border">
+      <CheckCircle className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+      <span className="text-xs font-medium text-foreground">Job complete</span>
+      <span className="ml-auto text-[11px] text-muted-foreground truncate max-w-[60%]">{title}</span>
+    </div>
+    {summary && (
+      <div className="px-3 py-2 text-xs text-muted-foreground whitespace-pre-wrap">{summary}</div>
+    )}
+  </div>
+);
+
 const HEARTBEAT_OK_RE = /^\s*HEARTBEAT_OK\s*$/;
 const HEARTBEAT_POLL_RE = /Read HEARTBEAT\.md if it exists/;
 const SCHEDULED_REMINDER_RE = /A scheduled reminder has been triggered/;
 const ASYNC_COMMAND_RE = /An async command you ran earlier has completed/;
 const REMINDER_CONTENT_RE = /The reminder content is:\s*\n*([\s\S]*?)(?:\n\n(?:Handle this reminder|Please relay this reminder))/;
 const SYSTEM_EVENT_RE = /^System:\s*\[.*?\]/;
+const JOB_COMPLETION_RE = /^\[job-completion\]/;
+const JOB_COMPLETION_TITLE_RE = /\*\*Job complete:\s*(.*?)\*\*/;
 
 function parseReminderContent(text: string): string {
   const m = text.match(REMINDER_CONTENT_RE);
@@ -1850,9 +1865,20 @@ function parseSystemEventContent(text: string): string {
   return m ? m[1].trim() : first.trim();
 }
 
-/** Detect system-injected heartbeat / cron / exec messages and render as cards. */
+function parseJobCompletion(text: string): { title: string; summary: string } | null {
+  if (!JOB_COMPLETION_RE.test(text)) return null;
+  const titleMatch = text.match(JOB_COMPLETION_TITLE_RE);
+  const title = titleMatch ? titleMatch[1].trim() : "Untitled";
+  // Summary is everything after the **Job complete: ...** line
+  const afterTitle = text.replace(JOB_COMPLETION_RE, "").replace(JOB_COMPLETION_TITLE_RE, "").trim();
+  return { title, summary: afterTitle };
+}
+
+/** Detect system-injected heartbeat / cron / exec / job-completion messages and render as cards. */
 function parseSystemEventCard(text: string): React.ReactNode | null {
   if (HEARTBEAT_OK_RE.test(text)) return <HeartbeatOkBadge />;
+  const job = parseJobCompletion(text);
+  if (job) return <JobCompletionCard title={job.title} summary={job.summary} />;
   if (SCHEDULED_REMINDER_RE.test(text)) return <ScheduledReminderCard content={parseReminderContent(text)} />;
   if (ASYNC_COMMAND_RE.test(text)) return <AsyncCommandCard />;
   if (HEARTBEAT_POLL_RE.test(text)) return <HeartbeatPollBadge />;

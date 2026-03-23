@@ -221,9 +221,10 @@ function SidebarRecentChats() {
   const [stickyIndex, setStickyIndex] = useState(0);
 
   useEffect(() => {
+    if (showPinned) return; // no sticky tracking needed in pinned view
     const container = scrollRef.current;
     if (!container || groups.length <= 1) { setStickyIndex(0); return; }
-    const onScroll = () => {
+    const updateSticky = () => {
       const top = container.getBoundingClientRect().top;
       let closest = 0;
       let closestDist = Infinity;
@@ -233,9 +234,11 @@ function SidebarRecentChats() {
       });
       setStickyIndex(closest);
     };
-    container.addEventListener("scroll", onScroll, { passive: true });
-    return () => container.removeEventListener("scroll", onScroll);
-  }, [groups.length]);
+    // Recalculate immediately so stickyIndex is correct after toggling back from pinned view
+    updateSticky();
+    container.addEventListener("scroll", updateSticky, { passive: true });
+    return () => container.removeEventListener("scroll", updateSticky);
+  }, [groups.length, showPinned]);
 
   const togglePinned = () => {
     const next = !showPinned;
