@@ -742,7 +742,8 @@ export default function Sidebar() {
     <>
       <button
         onClick={() => setMobileOpen(true)}
-        className="fixed top-0 left-0 z-50 h-14 px-4 flex items-center justify-center md:hidden"
+        className="fixed left-0 z-50 h-14 px-4 flex items-center justify-center md:hidden"
+        style={{ top: "env(safe-area-inset-top, 0px)" }}
       >
         <Menu className="w-6 h-6 text-muted-foreground" />
       </button>
@@ -750,10 +751,10 @@ export default function Sidebar() {
       {mobileOpen && <div className="fixed inset-0 bg-black/50 z-40 md:hidden" onClick={() => setMobileOpen(false)} />}
 
       <aside
-        className={`fixed top-0 bottom-0 left-0 z-50 flex flex-col border-r border-sidebar-border w-[95vw] max-w-72 transition-transform duration-200 md:hidden ${
+        className={`fixed top-0 bottom-0 left-0 z-50 flex flex-col border-r border-sidebar-border w-[95vw] transition-transform duration-200 md:hidden ${
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         }`}
-        style={{ backgroundColor: "hsl(var(--sidebar-background))" }}
+        style={{ backgroundColor: "hsl(var(--sidebar-background))", paddingTop: "env(safe-area-inset-top, 0px)" }}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
       >
