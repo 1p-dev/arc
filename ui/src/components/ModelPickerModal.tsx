@@ -171,8 +171,11 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
   {
     provider: /^xai$/,
     rules: [
-      [/multi-agent/, false],
-      [/grok-4/, true],
+      // Keep only latest: grok-4.20, grok-4.1, grok-code
+      [/grok-4[.\-]20/, true],
+      [/grok-4[.\-]1/, true],
+      [/grok-code/, true],
+      // Block old grok-4 base, grok-4-fast, grok-4-0709, etc.
       [/grok-/, false],
     ],
   },

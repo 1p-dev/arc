@@ -84,11 +84,9 @@ function providerColor(provider: string): string {
 }
 
 function credTypeBadge(info: ProviderInfo): string {
-  if (info.type === "api_key") return "API key";
+  if (info.type === "api_key" || info.source === "env") return "API key";
   if (info.type === "oauth") return "OAuth";
-  if (info.source === "env") return "Env var";
   if (info.type === "token") return "Token";
-  if (info.type === "api_key") return "API key";
   return "Profile";
 }
 
