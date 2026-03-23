@@ -205,6 +205,7 @@ function ConnectingScreen({ showError }: { showError?: string | null }) {
 
 export function SetupGate({ children }: { children: ReactNode }) {
   const { status, error } = useGatewayStatus();
+
   // Track whether the app has been fully mounted at least once.
   // After the first successful connection we keep children in the DOM during
   // reconnects (hidden behind an overlay) so that hooks, polling intervals,
@@ -212,33 +213,41 @@ export function SetupGate({ children }: { children: ReactNode }) {
   // prevents the request stampede that made the UI sluggish after reconnect.
   const [appMounted, setAppMounted] = useState(false);
 
+  // On reload with saved credentials, skip the full ConnectingScreen and
+  // render children optimistically behind a lightweight overlay.
+  const [hadCredentials] = useState(() => isConfigured());
+
+  // If the optimistic path hits a connection error, fall back to the
+  // ConnectingScreen which shows detailed error info and handles retries.
+  const [optimisticFailed, setOptimisticFailed] = useState(false);
+
   useEffect(() => {
-    if (status === "connected") setAppMounted(true);
+    if (status === "connected") {
+      setAppMounted(true);
+      setOptimisticFailed(false);
+    }
   }, [status]);
 
-  const isReconnecting =
-    appMounted &&
-    (status === "reconnecting" ||
-      status === "connecting" ||
-      status === "challenge" ||
-      status === "authenticating");
+  useEffect(() => {
+    if (hadCredentials && !appMounted && status === "error") {
+      setOptimisticFailed(true);
+    }
+  }, [hadCredentials, appMounted, status]);
+
+  const isHandshaking =
+    status === "reconnecting" ||
+    status === "connecting" ||
+    status === "challenge" ||
+    status === "authenticating";
+
+  // Show lightweight overlay when reconnecting after a previous connection,
+  // or on reload with saved credentials (skips the step-by-step screen).
+  const showOverlay =
+    (appMounted || (hadCredentials && !optimisticFailed)) && isHandshaking;
 
   // Connected -- render the app (no overlay)
   if (status === "connected") {
     return <>{children}</>;
-  }
-
-  // Reconnecting after a previous connection -- keep children mounted but
-  // cover them with the reconnecting overlay so the user sees progress.
-  if (isReconnecting) {
-    return (
-      <>
-        <div className="pointer-events-none opacity-40">{children}</div>
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80">
-          <ReconnectingBanner />
-        </div>
-      </>
-    );
   }
 
   // Pairing required -- show pairing prompt
@@ -246,17 +255,25 @@ export function SetupGate({ children }: { children: ReactNode }) {
     return <PairingPrompt />;
   }
 
-  // First-time connecting (never been connected yet) -- show loading
-  if (
-    status === "connecting" ||
-    status === "challenge" ||
-    status === "authenticating"
-  ) {
+  // Reconnecting or reload-connecting with saved credentials -- render
+  // children behind a lightweight overlay instead of the full ConnectingScreen.
+  if (showOverlay) {
+    return (
+      <>
+        <div className="pointer-events-none opacity-40">{children}</div>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80">
+          <ReconnectingBanner isInitial={!appMounted} />
+        </div>
+      </>
+    );
+  }
+
+  // First-time connecting (no saved credentials) -- show step-by-step screen
+  if (isHandshaking) {
     return <ConnectingScreen />;
   }
 
-  // Have saved credentials -- show connecting screen (handles disconnected + error)
-  // This covers both "auto-connect hasn't fired yet" and "connection failed, retrying".
+  // Have saved credentials but connection errored -- show error with auto-retry
   if (isConfigured()) {
     return <ConnectingScreen showError={status === "error" ? error : null} />;
   }
@@ -266,7 +283,7 @@ export function SetupGate({ children }: { children: ReactNode }) {
 }
 
 /** Lightweight overlay shown over the (still-mounted) app during reconnect. */
-function ReconnectingBanner() {
+function ReconnectingBanner({ isInitial }: { isInitial?: boolean }) {
   return (
     <div className="w-full max-w-xs text-center">
       <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-lg">
@@ -274,9 +291,13 @@ function ReconnectingBanner() {
           <Loader2 className="w-6 h-6 animate-spin text-primary" />
         </div>
         <div>
-          <h2 className="text-sm font-semibold text-foreground">Gateway Restarting</h2>
+          <h2 className="text-sm font-semibold text-foreground">
+            {isInitial ? "Connecting" : "Gateway Restarting"}
+          </h2>
           <p className="text-xs text-muted-foreground mt-1">
-            Reconnecting automatically&hellip;
+            {isInitial
+              ? "Establishing connection\u2026"
+              : "Reconnecting automatically\u2026"}
           </p>
         </div>
       </div>

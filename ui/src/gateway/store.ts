@@ -9,13 +9,7 @@ import { primeProviderUsage } from "./providerUsage";
 // One client for the entire app lifetime
 export const gatewayClient = new GatewayClient();
 
-// Flag to track if initial connect has been attempted
-let initialConnectAttempted = false;
-
 async function tryInitialConnect(): Promise<void> {
-  if (initialConnectAttempted) return;
-  initialConnectAttempted = true;
-
   const savedConfig = loadConfig();
   if (!isConfigured(savedConfig)) return;
 
@@ -24,7 +18,7 @@ async function tryInitialConnect(): Promise<void> {
     const apiUrl = getApiUrl();
     const sidecarApi = createSidecarApi(apiUrl, () => savedConfig.sidecarToken);
     const response = await sidecarApi.refresh();
-    
+
     if (response) {
       // Update config with fresh tokens from sidecar
       // Use resolveGatewayUrl to handle empty/missing gatewayUrl with /ws fallback
@@ -48,6 +42,10 @@ async function tryInitialConnect(): Promise<void> {
   // No sidecar token — try with existing config (direct mode fallback)
   gatewayClient.connect(savedConfig);
 }
+
+// Start connecting at module load so the sidecar token refresh overlaps with
+// React initialisation instead of waiting for the first useEffect to fire.
+const initialConnectPromise = tryInitialConnect();
 
 // React context -- default value is the singleton
 export const GatewayContext = createContext<GatewayClient>(gatewayClient);
@@ -75,8 +73,8 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
     agentsMonitor.start(gatewayClient);
     skillsMonitor.start(gatewayClient);
 
-    // Try initial connect with token refresh
-    tryInitialConnect().finally(() => setReady(true));
+    // Wait for initial connect (started at module load) to finish.
+    initialConnectPromise.finally(() => setReady(true));
 
     return () => {
       unsubStatus();
