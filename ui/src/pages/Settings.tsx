@@ -719,9 +719,11 @@ export default function Settings() {
 
 function SiteSection() {
   const { settings, initials, update } = useSiteSettings();
+  const { devMode, setDevMode } = useDevMode();
   const inputCls = "w-full bg-input border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring";
 
   return (
+    <div className="space-y-6">
     <div className="bg-card border border-border rounded-xl p-6 space-y-5">
       <div>
         <h2 className="text-base font-semibold text-foreground mb-0.5">Site Identity</h2>
@@ -785,6 +787,26 @@ function SiteSection() {
         </div>
       </div>
     </div>
+
+    <div className="bg-card border border-border rounded-xl p-6 space-y-5">
+      <div>
+        <h2 className="text-base font-semibold text-foreground mb-0.5">Advanced</h2>
+        <p className="text-xs text-muted-foreground">Show advanced tabs and debugging tools in the sidebar.</p>
+      </div>
+
+      <button
+        onClick={() => setDevMode(!devMode)}
+        className={`flex items-center gap-2 px-4 py-2.5 rounded-lg border text-sm font-medium transition-colors ${
+          devMode
+            ? "border-primary bg-primary/10 text-primary"
+            : "border-border text-muted-foreground hover:text-foreground hover:bg-accent"
+        }`}
+      >
+        <Code className="w-4 h-4" />
+        {devMode ? "Enabled" : "Disabled"}
+      </button>
+    </div>
+    </div>
   );
 }
 
@@ -796,7 +818,6 @@ const themeOptions = [
 
 function AppearanceSection() {
   const { theme, setTheme } = useTheme();
-  const { devMode, setDevMode } = useDevMode();
 
   return (
     <div className="space-y-6">
@@ -825,25 +846,6 @@ function AppearanceSection() {
             );
           })}
         </div>
-      </div>
-
-      <div className="bg-card border border-border rounded-xl p-6 space-y-5">
-        <div>
-          <h2 className="text-base font-semibold text-foreground mb-0.5">Developer Mode</h2>
-          <p className="text-xs text-muted-foreground">Show developer-only tabs and debugging tools.</p>
-        </div>
-
-        <button
-          onClick={() => setDevMode(!devMode)}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-lg border text-sm font-medium transition-colors ${
-            devMode
-              ? "border-primary bg-primary/10 text-primary"
-              : "border-border text-muted-foreground hover:text-foreground hover:bg-accent"
-          }`}
-        >
-          <Code className="w-4 h-4" />
-          {devMode ? "Enabled" : "Disabled"}
-        </button>
       </div>
     </div>
   );

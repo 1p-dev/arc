@@ -710,7 +710,7 @@ export default function Sidebar() {
               <Bug className="w-[18px] h-[18px] shrink-0" />
               {(!collapsed || mobileOpen) && (
                 <>
-                  <span className="flex-1 text-left">Developers</span>
+                  <span className="flex-1 text-left">Advanced</span>
                   <ChevronDown className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${devMenuOpen ? "" : "-rotate-90"}`} />
                 </>
               )}
