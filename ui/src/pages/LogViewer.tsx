@@ -2,18 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowDownToLine,
   Download,
-  Filter,
   Pause,
   Play,
   RefreshCw,
   Search,
   X,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Toggle } from "@/components/ui/toggle";
-import PageShell from "@/components/PageShell";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useGateway } from "@/gateway/hooks";
 
@@ -167,11 +163,16 @@ export default function LogViewer() {
       if (!opts?.quiet) setLoading(true);
       setError(null);
       try {
-        const res = (await gw.request("logs.tail", {
+        const frame = await gw.request("logs.tail", {
           cursor: opts?.reset ? undefined : (cursorRef.current ?? undefined),
           limit: 500,
           maxBytes: 1_000_000,
-        })) as {
+        });
+        if (!frame.ok) {
+          setError(frame.error?.message ?? "Request failed");
+          return;
+        }
+        const res = (frame.payload ?? {}) as {
           file?: string;
           cursor?: number;
           lines?: unknown;
@@ -220,12 +221,21 @@ export default function LogViewer() {
     };
   }, [autoFollow, fetchLogs]);
 
-  // Auto-scroll
+  // Auto-scroll: scroll to bottom when new entries arrive and following
   useEffect(() => {
     if (autoFollow && streamRef.current) {
       streamRef.current.scrollTop = streamRef.current.scrollHeight;
     }
   }, [entries, autoFollow]);
+
+  // Pause auto-follow when user scrolls up, resume when they scroll to bottom
+  const handleStreamScroll = useCallback(() => {
+    const el = streamRef.current;
+    if (!el) return;
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    if (!atBottom && autoFollow) setAutoFollow(false);
+    if (atBottom && !autoFollow) setAutoFollow(true);
+  }, [autoFollow]);
 
   // ------ Filtering ------
 
@@ -271,126 +281,125 @@ export default function LogViewer() {
   // ------ Render ------
 
   return (
-    <PageShell padding="p-0">
-      <div className="flex flex-col h-full">
-        {/* Header */}
-        <div className="p-6 pb-0 space-y-4">
-          <div className="flex items-center justify-between gap-4 flex-wrap">
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight">System Logs</h1>
-              <p className="text-sm text-muted-foreground mt-0.5">
-                Gateway file logs (JSONL){logFile ? ` — ${logFile}` : ""}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setAutoFollow((f) => !f)}
-                className="gap-1.5"
+    <div className="flex flex-col h-full overflow-hidden">
+      {/* Toolbar */}
+      <div className="shrink-0 border-b border-border bg-card px-6 py-3">
+        <div className="flex items-center gap-3">
+          {/* Filter input */}
+          <div className="relative flex-1 max-w-sm">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <Input
+              value={filterText}
+              onChange={(e) => setFilterText(e.target.value)}
+              placeholder="Filter logs..."
+              className="pl-9 h-9"
+            />
+            {filterText && (
+              <button
+                onClick={() => setFilterText("")}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
               >
-                {autoFollow ? (
-                  <><Pause className="w-3.5 h-3.5" /> Following</>
-                ) : (
-                  <><Play className="w-3.5 h-3.5" /> Paused</>
-                )}
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => fetchLogs({ reset: true })}
-                disabled={loading}
-                className="gap-1.5"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-                Refresh
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleExport}
-                disabled={filtered.length === 0}
-                className="gap-1.5"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Export
-              </Button>
-            </div>
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
-          {/* Search + level chips */}
-          <div className="space-y-3">
-            <div className="relative max-w-sm">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-              <Input
-                value={filterText}
-                onChange={(e) => setFilterText(e.target.value)}
-                placeholder="Filter logs..."
-                className="pl-9 h-8"
-              />
-              {filterText && (
-                <button
-                  onClick={() => setFilterText("")}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {ALL_LEVELS.map((level) => (
-                <button
-                  key={level}
-                  onClick={() => toggleLevel(level)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium transition-all ${
-                    levelFilters[level]
-                      ? LEVEL_COLOURS[level]
-                      : "bg-muted text-muted-foreground opacity-50"
-                  }`}
-                >
-                  <span className="capitalize">{level}</span>
-                  {levelCounts[level] ? (
-                    <span className="text-[10px] opacity-70">{levelCounts[level]}</span>
-                  ) : null}
-                </button>
-              ))}
-            </div>
+          {/* Level chips -- inline with filter */}
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+            {ALL_LEVELS.map((level) => (
+              <button
+                key={level}
+                onClick={() => toggleLevel(level)}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold uppercase tracking-wide whitespace-nowrap transition-colors ${
+                  levelFilters[level]
+                    ? LEVEL_COLOURS[level]
+                    : "bg-muted text-muted-foreground/60"
+                }`}
+              >
+                {level}
+                {levelCounts[level] ? (
+                  <span className="font-normal opacity-70">{levelCounts[level]}</span>
+                ) : null}
+              </button>
+            ))}
           </div>
 
-          {/* Status messages */}
-          {truncated && (
-            <div className="text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded px-3 py-1.5">
-              Log output truncated; showing latest chunk.
-            </div>
-          )}
-          {error && (
-            <div className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 rounded px-3 py-1.5">
-              {error}
-            </div>
-          )}
+          {/* Actions */}
+          <div className="flex items-center gap-1.5 ml-auto shrink-0">
+            <span className="text-xs text-muted-foreground tabular-nums mr-1">
+              {filtered.length.toLocaleString()}{filtered.length !== entries.length ? ` / ${entries.length.toLocaleString()}` : ""}
+            </span>
+
+            <Button
+              variant={autoFollow ? "default" : "ghost"}
+              size="icon"
+              className="h-9 w-9"
+              onClick={() => setAutoFollow((f) => !f)}
+              title={autoFollow ? "Following — click to pause" : "Paused — click to follow"}
+            >
+              {autoFollow ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+            </Button>
+
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-9 w-9"
+              onClick={() => fetchLogs({ reset: true })}
+              disabled={loading}
+              title="Refresh"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+            </Button>
+
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-9 w-9"
+              onClick={handleExport}
+              disabled={filtered.length === 0}
+              title="Export logs"
+            >
+              <Download className="w-4 h-4" />
+            </Button>
+          </div>
         </div>
 
-        {/* Log stream */}
-        <div className="flex-1 min-h-0 px-6 pb-6 pt-3">
-          <div
-            ref={streamRef}
-            className="h-full overflow-auto rounded-lg border bg-zinc-950 text-zinc-100 font-mono text-xs"
-          >
-            {filtered.length === 0 ? (
-              <div className="flex items-center justify-center h-full text-zinc-500">
-                {loading ? "Loading logs..." : "No log entries"}
-              </div>
-            ) : (
-              <div className="divide-y divide-zinc-800/50">
+        {/* Status banners */}
+        {(truncated || error) && (
+          <div className="mt-2 space-y-1.5">
+            {truncated && (
+              <p className="text-xs text-muted-foreground">
+                Log output truncated — showing latest chunk.
+              </p>
+            )}
+            {error && (
+              <p className="text-xs text-destructive">{error}</p>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Log stream — fills all remaining viewport height */}
+      <div className="flex-1 min-h-0 relative">
+        <div
+          ref={streamRef}
+          onScroll={handleStreamScroll}
+          className="absolute inset-0 overflow-auto bg-zinc-950 dark:bg-zinc-950 font-mono text-xs leading-[1.65]"
+          style={{ scrollbarGutter: "stable" }}
+        >
+          {filtered.length === 0 ? (
+            <div className="flex items-center justify-center h-full text-zinc-500 text-sm">
+              {loading ? "Loading logs..." : "No log entries"}
+            </div>
+          ) : (
+            <table className="w-full border-collapse">
+              <tbody>
                 {filtered.map((entry, i) => (
-                  <div
-                    key={i}
-                    className="flex gap-3 px-3 py-1 hover:bg-zinc-900/60 items-start"
-                  >
-                    <span className="text-zinc-500 shrink-0 w-[70px] text-right tabular-nums">
+                  <tr key={i} className="hover:bg-white/[0.03] border-b border-white/[0.04]">
+                    <td className="text-zinc-500 w-[76px] text-right tabular-nums px-2.5 py-0.5 whitespace-nowrap align-top select-none">
                       {formatTime(entry.time)}
-                    </span>
-                    <span className="shrink-0 w-[48px]">
+                    </td>
+                    <td className="w-[54px] px-1 py-0.5 align-top">
                       {entry.level ? (
                         <span
                           className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase leading-none ${LEVEL_COLOURS[entry.level]}`}
@@ -398,37 +407,37 @@ export default function LogViewer() {
                           {entry.level}
                         </span>
                       ) : null}
-                    </span>
-                    {entry.subsystem && (
-                      <span className="text-blue-400 shrink-0 max-w-[160px] truncate">
-                        {entry.subsystem}
-                      </span>
-                    )}
-                    <span className="text-zinc-200 break-all whitespace-pre-wrap min-w-0">
+                    </td>
+                    <td className="text-sky-400/80 w-[150px] max-w-[150px] truncate px-1.5 py-0.5 align-top">
+                      {entry.subsystem ?? ""}
+                    </td>
+                    <td className="text-zinc-300 px-2.5 py-0.5 whitespace-pre-wrap break-all align-top">
                       {entry.message ?? entry.raw}
-                    </span>
-                  </div>
+                    </td>
+                  </tr>
                 ))}
-              </div>
-            )}
-
-            {/* Scroll-to-bottom button when not auto-following */}
-            {!autoFollow && filtered.length > 0 && (
-              <button
-                onClick={() => {
-                  if (streamRef.current) {
-                    streamRef.current.scrollTop = streamRef.current.scrollHeight;
-                  }
-                }}
-                className="sticky bottom-3 left-1/2 -translate-x-1/2 mx-auto block bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-full px-3 py-1.5 text-xs shadow-lg transition-colors"
-              >
-                <ArrowDownToLine className="w-3 h-3 inline mr-1" />
-                Scroll to bottom
-              </button>
-            )}
-          </div>
+              </tbody>
+            </table>
+          )}
         </div>
+
+        {/* Scroll-to-bottom FAB when not following */}
+        {!autoFollow && filtered.length > 0 && (
+          <Button
+            size="sm"
+            onClick={() => {
+              if (streamRef.current) {
+                streamRef.current.scrollTop = streamRef.current.scrollHeight;
+              }
+              setAutoFollow(true);
+            }}
+            className="absolute bottom-4 right-6 gap-1.5 shadow-lg z-10"
+          >
+            <ArrowDownToLine className="w-3.5 h-3.5" />
+            Follow
+          </Button>
+        )}
       </div>
-    </PageShell>
+    </div>
   );
 }
