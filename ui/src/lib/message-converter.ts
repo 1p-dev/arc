@@ -229,8 +229,11 @@ function convertContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
   for (const block of blocks) {
     switch (block.type) {
       case "text": {
-        const text = block.text ?? "";
-        if (text) parts.push({ type: "text", text });
+        const parsed = parseAssistantTaggedText(block.text ?? "");
+        for (const r of parsed.reasoning) {
+          parts.push({ type: "reasoning", text: r });
+        }
+        if (parsed.text) parts.push({ type: "text", text: parsed.text });
         break;
       }
 
