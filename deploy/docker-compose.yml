@@ -137,8 +137,6 @@ services:
     depends_on:
       meilisearch:
         condition: service_started
-      mysql:
-        condition: service_started
     healthcheck:
       test: ["CMD", "curl", "-f", "http://127.0.0.1:8080/health"]
       interval: 30s
@@ -158,7 +156,7 @@ services:
       SEARCH_INDEXER_MEILI_URL: http://meilisearch:7700
       SEARCH_INDEXER_MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-}
       SEARCH_INDEXER_MEILI_INDEX: global_search
-      SEARCH_INDEXER_MYSQL_URL: mysql://${MYSQL_USER:-agency}:${MYSQL_PASSWORD:-agency}@mysql:3306/${MYSQL_DATABASE:-agency}
+      SEARCH_INDEXER_DB_PATH: /data/search-indexer.db
       SEARCH_INDEXER_OPENCLAW_CONFIG_PATH: /openclaw/openclaw.json
       SEARCH_INDEXER_OPENCLAW_STATE_DIR: /state
       SEARCH_INDEXER_PLUGIN_DB_PATH: /openclaw/jobs/orchestration.db
@@ -168,8 +166,8 @@ services:
     volumes:
       - ../.docker-volumes/openclaw:/openclaw:ro
       - ../.docker-volumes/state:/state:ro
+      - ../.docker-volumes/search-indexer:/data
     depends_on:
-      - mysql
       - meilisearch
 
   meilisearch:
@@ -181,19 +179,6 @@ services:
       MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-}
     volumes:
       - ../.docker-volumes/meili:/meili_data
-
-  mysql:
-    image: mysql:8.4
-    restart: unless-stopped
-    networks:
-      - agency
-    environment:
-      MYSQL_DATABASE: ${MYSQL_DATABASE:-agency}
-      MYSQL_USER: ${MYSQL_USER:-agency}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-agency}
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpassword}
-    volumes:
-      - ../.docker-volumes/mysql:/var/lib/mysql
 
   # ── Voice stack (Pipecat over WebSocket) ─────────────
   voice-bot:
@@ -267,7 +252,6 @@ services:
       # Fold needs access to workspace files for local-provider indexing
       - ../.docker-volumes/openclaw/workspaces:/data/workspaces:ro
     depends_on:
-      - mysql
       - qdrant
     healthcheck:
       test: ["CMD", "curl", "-f", "http://127.0.0.1:3030/health"]

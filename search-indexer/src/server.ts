@@ -1,6 +1,6 @@
 import http from "node:http";
 import crypto from "node:crypto";
-import type mysql from "mysql2/promise";
+import type { Database } from "./db.js";
 import type { MeiliSearch } from "meilisearch";
 import { readPluginDocuments, readDeletedSessionKeys } from "./sources/plugin-db.js";
 import {
@@ -26,12 +26,12 @@ import type { SearchDocument } from "./types.js";
 
 export function createServer(params: {
   config: SearchIndexerConfig;
-  pool: mysql.Pool;
+  db: Database;
   meili: MeiliSearch;
 }): http.Server & { runFullReindex: () => Promise<{ ok: boolean; indexed: number; deleted: number; skipped?: boolean }> } {
   async function runFullReindex(): Promise<{ ok: boolean; indexed: number; deleted: number; skipped?: boolean }> {
     const documents = normalizeDocuments(collectAllDocuments(params.config));
-    const existingStates = await loadExistingDocumentStates(params.pool);
+    const existingStates = loadExistingDocumentStates(params.db);
     const documentsToUpsert = documents.filter((doc) => {
       const existing = existingStates.get(doc.id);
       if (!existing) return true;
@@ -40,18 +40,18 @@ export function createServer(params: {
       return existing.contentHash !== hashDocument(doc);
     });
     const activeIds = new Set(documents.map((doc) => doc.id));
-    const staleIds = await deleteStaleDocumentRows({ pool: params.pool, activeIds });
+    const staleIds = deleteStaleDocumentRows({ db: params.db, activeIds });
 
     if (documentsToUpsert.length === 0 && staleIds.length === 0) {
       return { ok: true, indexed: 0, deleted: 0, skipped: true };
     }
 
     const runId = createRunId();
-    await beginRun({ pool: params.pool, runId, runType: "full", source: "all" });
+    beginRun({ db: params.db, runId, runType: "full", source: "all" });
     await upsertDocuments({ client: params.meili, indexName: params.config.meiliIndex, documents: documentsToUpsert });
-    await upsertDocumentRows({ pool: params.pool, documents: documentsToUpsert });
+    upsertDocumentRows({ db: params.db, documents: documentsToUpsert });
     await deleteDocuments({ client: params.meili, indexName: params.config.meiliIndex, ids: staleIds });
-    await completeRun({ pool: params.pool, runId, status: "done", stats: { processed: documents.length, upserted: documentsToUpsert.length, deleted: staleIds.length, errors: 0 } });
+    completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documentsToUpsert.length, deleted: staleIds.length, errors: 0 } });
     return { ok: true, indexed: documentsToUpsert.length, deleted: staleIds.length };
   }
 
@@ -64,7 +64,7 @@ export function createServer(params: {
     }
 
     if (req.method === "GET" && url.pathname === "/admin/status") {
-      const status = await getAdminStatus(params.pool, params.meili, params.config.meiliIndex);
+      const status = await getAdminStatus(params.db, params.meili, params.config.meiliIndex);
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify(status));
       return;
@@ -104,7 +104,7 @@ export function createServer(params: {
         }
 
         const runId = createRunId();
-        await beginRun({ pool: params.pool, runId, runType: "replace", source: "replace" });
+        beginRun({ db: params.db, runId, runType: "replace", source: "replace" });
 
         for (const doc of documents) {
           doc.scope_key = scopeKey;
@@ -115,8 +115,8 @@ export function createServer(params: {
           indexName: params.config.meiliIndex,
           filter: `scope_key = "${scopeKey.replaceAll('"', '\\"')}"`,
         });
-        await deleteScopeRows({
-          pool: params.pool,
+        deleteScopeRows({
+          db: params.db,
           scopeKey,
         });
 
@@ -125,12 +125,12 @@ export function createServer(params: {
           indexName: params.config.meiliIndex,
           documents,
         });
-        await upsertDocumentRows({
-          pool: params.pool,
+        upsertDocumentRows({
+          db: params.db,
           documents,
         });
 
-        await completeRun({ pool: params.pool, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted: 0, errors: 0 } });
+        completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted: 0, errors: 0 } });
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ ok: true, scopeKey, indexed: documents.length }));
       } catch (error) {
@@ -183,7 +183,7 @@ export function createServer(params: {
             break;
           }
           case "sessions": {
-            await beginRun({ pool: params.pool, runId, runType: "scope", source: "sessions" });
+            beginRun({ db: params.db, runId, runType: "scope", source: "sessions" });
             documents = readOpenClawSessionDocuments({
               configPath: params.config.openclawConfigPath,
               stateDir: params.config.openclawStateDir,
@@ -196,15 +196,15 @@ export function createServer(params: {
             });
             if (documents.length > 0) {
               await upsertDocuments({ client: params.meili, indexName: params.config.meiliIndex, documents });
-              await upsertDocumentRows({ pool: params.pool, documents });
+              upsertDocumentRows({ db: params.db, documents });
             }
-            await completeRun({ pool: params.pool, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted: 0, errors: 0 } });
+            completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted: 0, errors: 0 } });
             res.writeHead(200, { "content-type": "application/json" });
             res.end(JSON.stringify({ ok: true, scope, indexed: documents.length }));
             return;
           }
           case "agents": {
-            await beginRun({ pool: params.pool, runId, runType: "scope", source: "agents" });
+            beginRun({ db: params.db, runId, runType: "scope", source: "agents" });
             scopeKey = "agents:all";
             documents = readOpenClawAgentDocuments({
               configPath: params.config.openclawConfigPath,
@@ -218,15 +218,15 @@ export function createServer(params: {
             });
             if (documents.length > 0) {
               await upsertDocuments({ client: params.meili, indexName: params.config.meiliIndex, documents });
-              await upsertDocumentRows({ pool: params.pool, documents });
+              upsertDocumentRows({ db: params.db, documents });
             }
-            await completeRun({ pool: params.pool, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted: 0, errors: 0 } });
+            completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted: 0, errors: 0 } });
             res.writeHead(200, { "content-type": "application/json" });
             res.end(JSON.stringify({ ok: true, scope, indexed: documents.length }));
             return;
           }
           case "skills": {
-            await beginRun({ pool: params.pool, runId, runType: "scope", source: "skills" });
+            beginRun({ db: params.db, runId, runType: "scope", source: "skills" });
             scopeKey = "skills:all";
             documents = readOpenClawSkillDocuments({
               configPath: params.config.openclawConfigPath,
@@ -241,9 +241,9 @@ export function createServer(params: {
             });
             if (documents.length > 0) {
               await upsertDocuments({ client: params.meili, indexName: params.config.meiliIndex, documents });
-              await upsertDocumentRows({ pool: params.pool, documents });
+              upsertDocumentRows({ db: params.db, documents });
             }
-            await completeRun({ pool: params.pool, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted: 0, errors: 0 } });
+            completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted: 0, errors: 0 } });
             res.writeHead(200, { "content-type": "application/json" });
             res.end(JSON.stringify({ ok: true, scope, indexed: documents.length }));
             return;
@@ -255,7 +255,7 @@ export function createServer(params: {
         }
 
         // Single-scope replace (used by session)
-        await beginRun({ pool: params.pool, runId, runType: "scope", source: runSource });
+        beginRun({ db: params.db, runId, runType: "scope", source: runSource });
         documents = normalizeDocuments(documents);
         for (const doc of documents) {
           doc.scope_key = scopeKey;
@@ -265,12 +265,12 @@ export function createServer(params: {
           indexName: params.config.meiliIndex,
           filter: `scope_key = "${scopeKey.replaceAll('"', '\\"')}"`,
         });
-        await deleteScopeRows({ pool: params.pool, scopeKey });
+        deleteScopeRows({ db: params.db, scopeKey });
         if (documents.length > 0) {
           await upsertDocuments({ client: params.meili, indexName: params.config.meiliIndex, documents });
-          await upsertDocumentRows({ pool: params.pool, documents });
+          upsertDocumentRows({ db: params.db, documents });
         }
-        await completeRun({ pool: params.pool, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted, errors: 0 } });
+        completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted, errors: 0 } });
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ ok: true, scope, scopeKey, indexed: documents.length }));
       } catch (error) {
@@ -321,68 +321,50 @@ export function createServer(params: {
 }
 
 async function getAdminStatus(
-  pool: mysql.Pool,
+  db: Database,
   meili: MeiliSearch,
   indexName: string,
 ): Promise<Record<string, unknown>> {
-  const [[documentsRow], [runsRow], [lastRunRows], [typeRows], [recentRunRows]] = await Promise.all([
-    pool.query(`
-      SELECT
-        COUNT(*) AS total_documents,
-        MAX(indexed_at) AS last_indexed_at
-      FROM search_documents
-    `),
-    pool.query(`
-      SELECT
-        COUNT(*) AS total_runs,
-        SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS successful_runs,
-        SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed_runs,
-        MAX(finished_at) AS last_finished_at
-      FROM search_sync_runs
-    `),
-    pool.query(`
-      SELECT
-        id,
-        run_type,
-        source,
-        status,
-        started_at,
-        finished_at,
-        processed_count,
-        upserted_count,
-        deleted_count,
-        error_count,
-        error_text
-      FROM search_sync_runs
-      ORDER BY started_at DESC
-      LIMIT 1
-    `),
-    pool.query(`
-      SELECT
-        type,
-        COUNT(*) AS total
-      FROM search_documents
-      GROUP BY type
-      ORDER BY type ASC
-    `),
-    pool.query(`
-      SELECT
-        id,
-        run_type,
-        source,
-        status,
-        started_at,
-        finished_at,
-        processed_count,
-        upserted_count,
-        deleted_count,
-        error_count,
-        error_text
-      FROM search_sync_runs
-      ORDER BY started_at DESC
-      LIMIT 20
-    `),
-  ]);
+  const documentsRow = db.prepare(`
+    SELECT
+      COUNT(*) AS total_documents,
+      MAX(indexed_at) AS last_indexed_at
+    FROM search_documents
+  `).get();
+
+  const runsRow = db.prepare(`
+    SELECT
+      COUNT(*) AS total_runs,
+      SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS successful_runs,
+      SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed_runs,
+      MAX(finished_at) AS last_finished_at
+    FROM search_sync_runs
+  `).get();
+
+  const lastRunRow = db.prepare(`
+    SELECT
+      id, run_type, source, status, started_at, finished_at,
+      processed_count, upserted_count, deleted_count, error_count, error_text
+    FROM search_sync_runs
+    ORDER BY started_at DESC
+    LIMIT 1
+  `).get();
+
+  const typeRows = db.prepare(`
+    SELECT type, COUNT(*) AS total
+    FROM search_documents
+    GROUP BY type
+    ORDER BY type ASC
+  `).all();
+
+  const recentRunRows = db.prepare(`
+    SELECT
+      id, run_type, source, status, started_at, finished_at,
+      processed_count, upserted_count, deleted_count, error_count, error_text
+    FROM search_sync_runs
+    ORDER BY started_at DESC
+    LIMIT 20
+  `).all();
 
   const index = meili.index(indexName);
   const typedIndex = index as unknown as {
@@ -390,34 +372,27 @@ async function getAdminStatus(
   };
   const meiliStats = typedIndex.getStats ? await typedIndex.getStats() : undefined;
 
-  const docs = Array.isArray(documentsRow) ? (documentsRow[0] as Record<string, unknown> | undefined) : undefined;
-  const runs = Array.isArray(runsRow) ? (runsRow[0] as Record<string, unknown> | undefined) : undefined;
-  const lastRun = Array.isArray(lastRunRows) && lastRunRows.length > 0 ? lastRunRows[0] as Record<string, unknown> : null;
-  const documentsByType = Array.isArray(typeRows)
-    ? Object.fromEntries(
-        typeRows.map((row) => [stringValue((row as Record<string, unknown>).type) ?? "unknown", numberValue((row as Record<string, unknown>).total)]),
-      )
-    : {};
-  const recentRuns = Array.isArray(recentRunRows)
-    ? recentRunRows.map((row) => mapRunRow(row as Record<string, unknown>))
-    : [];
+  const documentsByType = Object.fromEntries(
+    typeRows.map((row) => [stringValue(row.type) ?? "unknown", numberValue(row.total)]),
+  );
+  const recentRuns = recentRunRows.map((row) => mapRunRow(row));
 
   return {
     ok: true,
     indexName,
     documents: {
-      total: numberValue(docs?.total_documents),
-      lastIndexedAt: stringValue(docs?.last_indexed_at),
+      total: numberValue(documentsRow?.total_documents),
+      lastIndexedAt: stringValue(documentsRow?.last_indexed_at),
       meiliNumberOfDocuments: numberValue(meiliStats?.numberOfDocuments),
       byType: documentsByType,
       meiliRaw: meiliStats ?? null,
     },
     runs: {
-      total: numberValue(runs?.total_runs),
-      successful: numberValue(runs?.successful_runs),
-      failed: numberValue(runs?.failed_runs),
-      lastFinishedAt: stringValue(runs?.last_finished_at),
-      latest: lastRun ? mapRunRow(lastRun) : null,
+      total: numberValue(runsRow?.total_runs),
+      successful: numberValue(runsRow?.successful_runs),
+      failed: numberValue(runsRow?.failed_runs),
+      lastFinishedAt: stringValue(runsRow?.last_finished_at),
+      latest: lastRunRow ? mapRunRow(lastRunRow) : null,
       recent: recentRuns,
     },
   };

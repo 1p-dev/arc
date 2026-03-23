@@ -1,134 +1,132 @@
 import crypto from "node:crypto";
-import type mysql from "mysql2/promise";
+import type { Database } from "./db.js";
 import type { SearchDocument, SearchRunSource, SearchRunStats } from "./types.js";
 
 export function createRunId(): string {
   return crypto.randomUUID();
 }
 
-export async function beginRun(params: {
-  pool: mysql.Pool;
+export function beginRun(params: {
+  db: Database;
   runId: string;
   runType: "full" | "incremental" | "scope" | "replace";
   source: SearchRunSource;
-}): Promise<void> {
-  await params.pool.query(
+}): void {
+  params.db.prepare(
     `INSERT INTO search_sync_runs
       (id, run_type, source, status, started_at, processed_count, upserted_count, deleted_count, error_count)
-     VALUES (?, ?, ?, 'running', NOW(3), 0, 0, 0, 0)`,
-    [params.runId, params.runType, params.source],
-  );
+     VALUES (?, ?, ?, 'running', ?, 0, 0, 0, 0)`,
+  ).run(params.runId, params.runType, params.source, new Date().toISOString());
 }
 
-export async function completeRun(params: {
-  pool: mysql.Pool;
+export function completeRun(params: {
+  db: Database;
   runId: string;
   status: "done" | "failed";
   stats: SearchRunStats;
   errorText?: string;
-}): Promise<void> {
-  await params.pool.query(
+}): void {
+  params.db.prepare(
     `UPDATE search_sync_runs
         SET status = ?,
-            finished_at = NOW(3),
+            finished_at = ?,
             processed_count = ?,
             upserted_count = ?,
             deleted_count = ?,
             error_count = ?,
             error_text = ?
       WHERE id = ?`,
-    [
-      params.status,
-      params.stats.processed,
-      params.stats.upserted,
-      params.stats.deleted,
-      params.stats.errors,
-      params.errorText ?? null,
-      params.runId,
-    ],
+  ).run(
+    params.status,
+    new Date().toISOString(),
+    params.stats.processed,
+    params.stats.upserted,
+    params.stats.deleted,
+    params.stats.errors,
+    params.errorText ?? null,
+    params.runId,
   );
 
-  await pruneOldRuns(params.pool, 50);
+  pruneOldRuns(params.db, 50);
 }
 
-export async function loadExistingDocumentIds(pool: mysql.Pool): Promise<Set<string>> {
-  const [rows] = await pool.query("SELECT doc_id FROM search_documents");
-  return new Set((rows as Array<{ doc_id: string }>).map((row) => row.doc_id));
+export function loadExistingDocumentIds(db: Database): Set<string> {
+  const rows = db.prepare("SELECT doc_id FROM search_documents").all();
+  return new Set(rows.map((row) => String(row.doc_id)));
 }
 
-export async function loadExistingDocumentStates(pool: mysql.Pool): Promise<
-  Map<string, { stalenessKey?: string; contentHash?: string }>
-> {
-  const [rows] = await pool.query(
+export function loadExistingDocumentStates(db: Database): Map<string, { stalenessKey?: string; contentHash?: string }> {
+  const rows = db.prepare(
     "SELECT doc_id, staleness_key, content_hash FROM search_documents",
-  );
+  ).all();
 
   return new Map(
-    (rows as Array<{ doc_id: string; staleness_key?: string | null; content_hash?: string | null }>).map((row) => [
-      row.doc_id,
+    rows.map((row) => [
+      String(row.doc_id),
       {
-        stalenessKey: row.staleness_key ?? undefined,
-        contentHash: row.content_hash ?? undefined,
+        stalenessKey: row.staleness_key != null ? String(row.staleness_key) : undefined,
+        contentHash: row.content_hash != null ? String(row.content_hash) : undefined,
       },
     ]),
   );
 }
 
-export async function upsertDocumentRows(params: {
-  pool: mysql.Pool;
+export function upsertDocumentRows(params: {
+  db: Database;
   documents: SearchDocument[];
-}): Promise<void> {
+}): void {
   if (params.documents.length === 0) return;
-  const now = new Date();
+  const now = new Date().toISOString();
+  const stmt = params.db.prepare(
+    `INSERT INTO search_documents
+      (doc_id, type, source_id, scope_key, staleness_key, content_hash, source_updated_at, indexed_at, status, last_error)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'indexed', NULL)
+     ON CONFLICT(doc_id) DO UPDATE SET
+       type = excluded.type,
+       source_id = excluded.source_id,
+       scope_key = excluded.scope_key,
+       staleness_key = excluded.staleness_key,
+       content_hash = excluded.content_hash,
+       source_updated_at = excluded.source_updated_at,
+       indexed_at = excluded.indexed_at,
+       status = 'indexed',
+       last_error = NULL`,
+  );
   for (const doc of params.documents) {
     const contentHash = hashDocument(doc);
     const stalenessKey = resolveStalenessKey(doc, contentHash);
-    await params.pool.query(
-      `INSERT INTO search_documents
-        (doc_id, type, source_id, scope_key, staleness_key, content_hash, source_updated_at, indexed_at, status, last_error)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'indexed', NULL)
-       ON DUPLICATE KEY UPDATE
-         type = VALUES(type),
-         source_id = VALUES(source_id),
-         scope_key = VALUES(scope_key),
-         staleness_key = VALUES(staleness_key),
-         content_hash = VALUES(content_hash),
-         source_updated_at = VALUES(source_updated_at),
-         indexed_at = VALUES(indexed_at),
-         status = 'indexed',
-         last_error = NULL`,
-      [
-        doc.id,
-        doc.type,
-        doc.source_id,
-        doc.scope_key ?? null,
-        stalenessKey,
-        contentHash,
-        doc.updated_at ?? null,
-        now,
-      ],
+    stmt.run(
+      doc.id,
+      doc.type,
+      doc.source_id,
+      doc.scope_key ?? null,
+      stalenessKey,
+      contentHash,
+      doc.updated_at ?? null,
+      now,
     );
   }
 }
 
-export async function deleteStaleDocumentRows(params: {
-  pool: mysql.Pool;
+export function deleteStaleDocumentRows(params: {
+  db: Database;
   activeIds: Set<string>;
-}): Promise<string[]> {
-  const existingIds = await loadExistingDocumentIds(params.pool);
+}): string[] {
+  const existingIds = loadExistingDocumentIds(params.db);
   const staleIds = [...existingIds].filter((id) => !params.activeIds.has(id));
   if (staleIds.length === 0) return [];
+  const stmt = params.db.prepare("DELETE FROM search_documents WHERE doc_id = ?");
   for (const id of staleIds) {
-    await params.pool.query("DELETE FROM search_documents WHERE doc_id = ?", [id]);
+    stmt.run(id);
   }
   return staleIds;
 }
 
-export async function deleteScopeRows(params: {
-  pool: mysql.Pool;
+export function deleteScopeRows(params: {
+  db: Database;
   scopeKey: string;
-}): Promise<void> {
-  await params.pool.query("DELETE FROM search_documents WHERE scope_key = ?", [params.scopeKey]);
+}): void {
+  params.db.prepare("DELETE FROM search_documents WHERE scope_key = ?").run(params.scopeKey);
 }
 
 function hashDocument(doc: SearchDocument): string {
@@ -157,19 +155,13 @@ export function resolveStalenessKey(doc: SearchDocument, contentHash = hashDocum
   return `hash:${contentHash}`;
 }
 
-async function pruneOldRuns(pool: mysql.Pool, keepLatest: number): Promise<void> {
-  await pool.query(
-    `
-      DELETE FROM search_sync_runs
-      WHERE id IN (
-        SELECT id FROM (
-          SELECT id
-          FROM search_sync_runs
-          ORDER BY COALESCE(finished_at, started_at) DESC
-          LIMIT 18446744073709551615 OFFSET ?
-        ) AS stale_runs
-      )
-    `,
-    [keepLatest],
-  );
+function pruneOldRuns(db: Database, keepLatest: number): void {
+  db.prepare(
+    `DELETE FROM search_sync_runs
+     WHERE id NOT IN (
+       SELECT id FROM search_sync_runs
+       ORDER BY COALESCE(finished_at, started_at) DESC
+       LIMIT ?
+     )`,
+  ).run(keepLatest);
 }

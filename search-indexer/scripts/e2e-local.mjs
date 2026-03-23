@@ -4,7 +4,6 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
-import mysql from "mysql2/promise";
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = (() => {
@@ -34,16 +33,12 @@ const { DatabaseSync } = (() => {
   }
 })();
 
-const MYSQL_CONTAINER = `agency-search-e2e-mysql-${Date.now()}`;
 const MEILI_CONTAINER = `agency-search-e2e-meili-${Date.now()}`;
-const MYSQL_PORT = 33306;
 const MEILI_PORT = 37700;
 const INDEXER_PORT = 34318;
 const INDEX_NAME = "global_search_e2e";
 const API_KEY = "e2e-api-key";
 const MEILI_KEY = "e2e-meili-key";
-const MYSQL_ROOT_PASSWORD = "rootpass";
-const MYSQL_DB = "agency_search_e2e";
 
 const INITIAL = {
   job: "job-alpha-proof",
@@ -73,11 +68,8 @@ async function main() {
 
     await startContainers();
     cleanup.push(() => stopContainer(MEILI_CONTAINER));
-    cleanup.push(() => stopContainer(MYSQL_CONTAINER));
 
     await waitForMeili();
-    await waitForMySql();
-    await ensureDatabase();
 
     indexerProcess = startIndexer(fixture);
     cleanup.push(async () => {
@@ -364,16 +356,7 @@ async function expectSearch(query, type) {
 }
 
 async function startContainers() {
-  await stopContainer(MYSQL_CONTAINER).catch(() => undefined);
   await stopContainer(MEILI_CONTAINER).catch(() => undefined);
-
-  await run("docker", [
-    "run", "--rm", "-d",
-    "--name", MYSQL_CONTAINER,
-    "-e", `MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}`,
-    "-p", `${MYSQL_PORT}:3306`,
-    "mysql:8.4",
-  ]);
 
   await run("docker", [
     "run", "--rm", "-d",
@@ -397,7 +380,7 @@ function startIndexer(fixture) {
         SEARCH_INDEXER_MEILI_URL: `http://127.0.0.1:${MEILI_PORT}`,
         SEARCH_INDEXER_MEILI_MASTER_KEY: MEILI_KEY,
         SEARCH_INDEXER_MEILI_INDEX: INDEX_NAME,
-        SEARCH_INDEXER_MYSQL_URL: `mysql://root:${MYSQL_ROOT_PASSWORD}@127.0.0.1:${MYSQL_PORT}/${MYSQL_DB}`,
+        SEARCH_INDEXER_DB_PATH: path.join(fixture.tempRoot, "search-indexer.db"),
         SEARCH_INDEXER_OPENCLAW_CONFIG_PATH: fixture.configPath,
         SEARCH_INDEXER_OPENCLAW_STATE_DIR: fixture.stateDir,
         SEARCH_INDEXER_PLUGIN_DB_PATH: fixture.pluginDbPath,
@@ -424,29 +407,6 @@ async function waitForMeili() {
     const res = await fetch(`http://127.0.0.1:${MEILI_PORT}/health`);
     if (!res.ok) throw new Error(`meili status ${res.status}`);
   }, 60_000, 1_000);
-}
-
-async function waitForMySql() {
-  await retry(async () => {
-    const connection = await mysql.createConnection({
-      host: "127.0.0.1",
-      port: MYSQL_PORT,
-      user: "root",
-      password: MYSQL_ROOT_PASSWORD,
-    });
-    await connection.end();
-  }, 60_000, 1_000);
-}
-
-async function ensureDatabase() {
-  const connection = await mysql.createConnection({
-    host: "127.0.0.1",
-    port: MYSQL_PORT,
-    user: "root",
-    password: MYSQL_ROOT_PASSWORD,
-  });
-  await connection.query(`CREATE DATABASE IF NOT EXISTS \`${MYSQL_DB}\``);
-  await connection.end();
 }
 
 async function getJson(url) {

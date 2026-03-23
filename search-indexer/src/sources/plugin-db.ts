@@ -140,7 +140,7 @@ export function readPluginDocuments(pluginDbPath: string, workspaceBasePath: str
   }
 }
 
-/** Truncates to 191 chars (MySQL utf8mb4 indexed VARCHAR limit), appending a short hash to preserve uniqueness. */
+/** Truncates to 191 chars, appending a short hash to preserve uniqueness. */
 function truncateId(value: string, maxLen = 191): string {
   if (value.length <= maxLen) return value;
   const hash = crypto.createHash("sha256").update(value).digest("hex").slice(0, 12);

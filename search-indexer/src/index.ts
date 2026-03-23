@@ -1,12 +1,12 @@
 import { loadConfig } from "./config.js";
-import { createMySqlPool, ensureTrackingTables } from "./mysql.js";
+import { openDatabase, ensureTrackingTables } from "./db.js";
 import { createMeiliClient, ensureMeiliIndex } from "./meili.js";
 import { createServer } from "./server.js";
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  const pool = await createMySqlPool(config.mysqlUrl);
-  await ensureTrackingTables(pool);
+  const db = openDatabase(config.dbPath);
+  ensureTrackingTables(db);
 
   const meili = createMeiliClient({
     url: config.meiliUrl,
@@ -19,7 +19,7 @@ async function main(): Promise<void> {
 
   const server = createServer({
     config,
-    pool,
+    db,
     meili,
   });
 

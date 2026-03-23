@@ -9,7 +9,7 @@ services:
       SEARCH_INDEXER_MEILI_URL: "http://meilisearch:7700"
       SEARCH_INDEXER_MEILI_MASTER_KEY: ""
       SEARCH_INDEXER_MEILI_INDEX: "global_search"
-      SEARCH_INDEXER_MYSQL_URL: "mysql://user:password@mysql:3306/agency"
+      SEARCH_INDEXER_DB_PATH: "/data/search-indexer.db"
       SEARCH_INDEXER_OPENCLAW_CONFIG_PATH: "/config/openclaw.json"
       SEARCH_INDEXER_OPENCLAW_STATE_DIR: "/state"
       SEARCH_INDEXER_PLUGIN_DB_PATH: "/jobs/orchestration.db"
@@ -22,8 +22,8 @@ services:
       - /srv/openclaw/jobs:/jobs:ro
       - /srv/openclaw/workspaces:/workspaces:ro
       - /srv/openclaw/home:/home/openclaw:ro
+      - search-data:/data
     depends_on:
-      - mysql
       - meilisearch
 
   meilisearch:
@@ -35,18 +35,6 @@ services:
     volumes:
       - meili-data:/meili_data
 
-  mysql:
-    image: mysql:8.4
-    environment:
-      MYSQL_DATABASE: agency
-      MYSQL_USER: user
-      MYSQL_PASSWORD: password
-      MYSQL_ROOT_PASSWORD: rootpassword
-    ports:
-      - "3306:3306"
-    volumes:
-      - mysql-data:/var/lib/mysql
-
 volumes:
   meili-data:
-  mysql-data:
+  search-data:
