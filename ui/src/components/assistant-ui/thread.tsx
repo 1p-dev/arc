@@ -1286,7 +1286,15 @@ const SendOrCancel = () => {
     );
   }
   return (
-    <ComposerPrimitive.Send className="shrink-0 w-8 h-8 rounded-full bg-foreground text-background flex items-center justify-center hover:bg-foreground/80 transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
+    <ComposerPrimitive.Send
+      className="shrink-0 w-8 h-8 rounded-full bg-foreground text-background flex items-center justify-center hover:bg-foreground/80 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+      onClick={() => {
+        // Dismiss mobile keyboard after sending
+        if (document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+      }}
+    >
       <ArrowUp className="w-4 h-4" />
     </ComposerPrimitive.Send>
   );
@@ -1472,6 +1480,16 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
             minRows={minRows}
             maxRows={16}
             autoFocus
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                // Dismiss mobile keyboard after submitting
+                requestAnimationFrame(() => {
+                  if (document.activeElement instanceof HTMLElement) {
+                    document.activeElement.blur();
+                  }
+                });
+              }
+            }}
           />
           <div className="flex items-center justify-between px-3 pb-2.5">
             <div className="flex items-center gap-1">
