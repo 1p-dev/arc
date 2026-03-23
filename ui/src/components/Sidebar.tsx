@@ -549,10 +549,10 @@ export default function Sidebar() {
         >
           <span className="text-primary-foreground font-bold text-sm">{siteSettings.siteName.charAt(0).toUpperCase() || "A"}</span>
         </button>
-        <div className="w-7 h-7 rounded-lg bg-primary flex items-center justify-center shrink-0 md:hidden">
+        <button onClick={() => setMobileOpen(false)} className="w-7 h-7 rounded-lg bg-primary flex items-center justify-center shrink-0 md:hidden">
           <span className="text-primary-foreground font-bold text-sm">{siteSettings.siteName.charAt(0).toUpperCase() || "A"}</span>
-        </div>
-        {!collapsed && <span className="font-semibold text-sidebar-foreground text-sm tracking-tight">{siteSettings.siteName}</span>}
+        </button>
+        {!collapsed && <button onClick={() => setMobileOpen(false)} className="font-semibold text-sidebar-foreground text-sm tracking-tight md:pointer-events-none">{siteSettings.siteName}</button>}
         {!collapsed && (
           <button
             onClick={() => setCollapsed(true)}
