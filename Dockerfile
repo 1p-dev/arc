@@ -38,8 +38,9 @@ RUN dotnet publish -c Release -o /build/publish
 # ============================================
 # Stage 2: Final Runtime
 # ============================================
-# openclaw 2026.3.13-1
-FROM ghcr.io/openclaw/openclaw@sha256:a5a4c83b773aca85a8ba99cf155f09afa33946c0aa5cc6a9ccb6162738b5da02
+# G1 fork of openclaw -- patches baked into source, no runtime patching needed.
+# Built from: https://github.com/example-org/openclaw (g1 branch)
+FROM ghcr.io/example/image:g1
 
 USER root
 
@@ -116,11 +117,9 @@ COPY --from=git-info /tmp/build-info.json /app/team-orchestration/build-info.jso
 COPY --chown=node:node deploy /app/deploy
 RUN chmod +x /app/deploy/start.sh
 
-# Apply plugin patches to gateway dist (fail the build if any patch fails)
-RUN cd /app && \
-    for patch in team-orchestration/patches/gateway-*.mjs; do \
-      [ -f "$patch" ] && echo "Applying $patch..." && node "$patch"; \
-    done
+# Note: gateway patches are baked into the G1 fork's source.
+# The gateway-anthropic-oauth-urls.mjs patch runs as a postinstall hook in the fork.
+# Only the plugin dist patches (if any) need runtime application.
 
 # Create data directories (including persistent toolbox)
 RUN mkdir -p /data/state /data/tools/bin /data/tools/pip /data/tools/npm \
