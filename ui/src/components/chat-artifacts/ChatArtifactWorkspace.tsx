@@ -412,6 +412,11 @@ function ChatArtifactWorkspaceView({
       parts.push(ARTIFACT_CAPABILITY_NOTE);
       parts.push("You have the job-triage skill. Use it when deciding how to handle tasks and work requests.");
 
+      // Seed job context so the coordinator always knows which job this chat belongs to
+      if (jobId) {
+        parts.push(`You are chatting in the context of job ID: ${jobId}. Use job_status(jobId: "${jobId}") to check the current state.`);
+      }
+
       // Inject active artifact context when one is open
       if (activeArtifact) {
         const baseContext = [
@@ -432,7 +437,7 @@ function ChatArtifactWorkspaceView({
       if (parts.length === 0) return text;
       return { text, extraSystemPrompt: parts.join("\n\n") };
     };
-  }, [activeArtifact]);
+  }, [activeArtifact, jobId]);
 
   const artifactPane = (
     <ArtifactPane

@@ -1308,14 +1308,15 @@ const teamOrchestration = {
             return pattern.test(sessionKey);
           });
 
-          const job = matchedJob ?? coordinatorJobs[0];
+          // If no job matches this session key, don't inject any job context.
+          // Falling back to coordinatorJobs[0] caused cross-job context pollution
+          // when the coordinator chatted in a session for a different job.
+          if (!matchedJob) return undefined;
+
+          const job = matchedJob;
           await ensureJobWorkspace(job);
 
-          // Only persist the session key when we matched a specific job -- not
-          // when we fell back to coordinatorJobs[0].  Overwriting on fallback
-          // corrupts the job's coordinator key whenever the coordinator agent
-          // chats in a non-job session (main chat, planning, etc.).
-          if (matchedJob && sessionKey && job.team.coordinator.sessionKey !== sessionKey) {
+          if (sessionKey && job.team.coordinator.sessionKey !== sessionKey) {
             job.team.coordinator.sessionKey = sessionKey;
             job.updatedAt = new Date().toISOString();
             await saveJob(job);
