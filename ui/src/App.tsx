@@ -37,6 +37,7 @@ import WorkspaceSelector from "./pages/WorkspaceSelector";
 import WorkspaceFiles from "./pages/WorkspaceFiles";
 import DebugSessions from "./pages/DebugSessions";
 import CronJobs from "./pages/CronJobs";
+import LogViewer from "./pages/LogViewer";
 
 const queryClient = new QueryClient();
 
@@ -78,6 +79,7 @@ const App = () => (
                     <Route path="/workspaces/:workspaceId" element={<WorkspaceFiles />} />
                     <Route path="/cron" element={<CronJobs />} />
                     <Route path="/debug/sessions" element={<DebugSessions />} />
+                    <Route path="/debug/logs" element={<LogViewer />} />
                     <Route path="/settings" element={<Settings />} />
                   </Route>
                   <Route path="*" element={<NotFound />} />

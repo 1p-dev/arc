@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, BarChart3, Bot, Bug, CheckSquare, ChevronDown, ChevronLeft, Clock, HardDrive, List, Loader2, LogOut, Menu, MessageSquare, MoreHorizontal, Pencil, Pin, Search, Settings, Sparkles, Trash2, Wrench, X, Phone } from "lucide-react";
+import { Activity, BarChart3, Bot, Bug, CheckSquare, ChevronDown, ChevronLeft, Clock, FileText, HardDrive, List, Loader2, LogOut, Menu, MessageSquare, MoreHorizontal, Pencil, Pin, Search, Settings, Sparkles, Trash2, Wrench, X, Phone } from "lucide-react";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
@@ -490,6 +490,7 @@ const manageNavItems: NavItem[] = [
 
 const devNavItems: NavItem[] = [
   { to: "/debug/sessions", label: "Sessions", icon: List },
+  { to: "/debug/logs", label: "System Logs", icon: FileText },
   { to: "/voice", label: "Voice", icon: Phone },
 ];
 
