@@ -454,9 +454,7 @@ const devNavItems: NavItem[] = [
   { to: "/voice", label: "Voice", icon: Phone },
 ];
 
-const NAV_GROUP_KEY = "aa:navGroupOpen";
-const MANAGE_MENU_KEY = "aa:manageMenuOpen";
-const DEV_MENU_KEY = "aa:devMenuOpen";
+const OPEN_MENU_KEY = "aa:openMenu";
 const SIDEBAR_WIDTH_KEY = "aa:sidebarWidth";
 const SIDEBAR_DEFAULT_WIDTH = 256;
 const SIDEBAR_MIN_WIDTH = Math.round(SIDEBAR_DEFAULT_WIDTH * 0.8); // -20%
@@ -471,6 +469,18 @@ export default function Sidebar() {
     return SIDEBAR_DEFAULT_WIDTH;
   });
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
+  const touchStartX = useRef<number | null>(null);
+
+  const handleTouchStart = useCallback((e: React.TouchEvent) => {
+    touchStartX.current = e.touches[0].clientX;
+  }, []);
+
+  const handleTouchEnd = useCallback((e: React.TouchEvent) => {
+    if (touchStartX.current === null) return;
+    const deltaX = e.changedTouches[0].clientX - touchStartX.current;
+    if (deltaX < -50) setMobileOpen(false); // swipe left to close
+    touchStartX.current = null;
+  }, []);
 
   const latestWidthRef = useRef(sidebarWidth);
   latestWidthRef.current = sidebarWidth;
@@ -499,11 +509,11 @@ export default function Sidebar() {
     document.addEventListener("mouseup", onUp);
   }, []);
 
-  const [navGroupOpen, setNavGroupOpen] = useState<Record<string, boolean>>(() => {
-    try { return JSON.parse(localStorage.getItem(NAV_GROUP_KEY) || "{}"); } catch { return {}; }
+  // Accordion: only one menu section open at a time.
+  // Value is the menu key (e.g. "/jobs", "/agents", "manage", "dev") or null.
+  const [openMenu, setOpenMenu] = useState<string | null>(() => {
+    return localStorage.getItem(OPEN_MENU_KEY) || null;
   });
-  const [manageMenuOpen, setManageMenuOpen] = useState(() => localStorage.getItem(MANAGE_MENU_KEY) !== "0");
-  const [devMenuOpen, setDevMenuOpen] = useState(() => localStorage.getItem(DEV_MENU_KEY) === "1");
   const location = useLocation();
   const navigate = useNavigate();
   const { devMode } = useDevMode();
@@ -511,30 +521,17 @@ export default function Sidebar() {
   const { settings: siteSettings, initials } = useSiteSettings();
   const visibleNavItems = navItems;
 
-  const toggleNavGroup = useCallback((key: string) => {
-    setNavGroupOpen((prev) => {
-      const next = { ...prev, [key]: !(prev[key] ?? true) };
-      localStorage.setItem(NAV_GROUP_KEY, JSON.stringify(next));
+  const toggleMenu = useCallback((key: string) => {
+    setOpenMenu((prev) => {
+      const next = prev === key ? null : key;
+      if (next) localStorage.setItem(OPEN_MENU_KEY, next);
+      else localStorage.removeItem(OPEN_MENU_KEY);
       return next;
     });
   }, []);
 
-  const toggleManageMenu = useCallback(() => {
-    setManageMenuOpen((prev) => {
-      const next = !prev;
-      localStorage.setItem(MANAGE_MENU_KEY, next ? "1" : "0");
-      return next;
-    });
-  }, []);
-
-  const toggleDevMenu = useCallback(() => {
-    setDevMenuOpen((prev) => {
-      const next = !prev;
-      localStorage.setItem(DEV_MENU_KEY, next ? "1" : "0");
-      return next;
-    });
-  }, []);
-
+  const manageMenuOpen = openMenu === "manage";
+  const devMenuOpen = openMenu === "dev";
   const isManageItemActive = manageNavItems.some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
   const isDevItemActive = devNavItems.some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
 
@@ -599,7 +596,7 @@ export default function Sidebar() {
                       <span className="flex-1">{item.label}</span>
                       {item.children && (
                         <ChevronDown
-                          className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${(navGroupOpen[item.to] ?? false) ? "" : "-rotate-90"}`}
+                          className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${(openMenu === item.to) ? "" : "-rotate-90"}`}
                         />
                       )}
                     </>
@@ -608,11 +605,11 @@ export default function Sidebar() {
                 {item.children && (!collapsed || mobileOpen) && (
                   <span
                     className="absolute right-0 top-0 w-1/4 h-full cursor-pointer"
-                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleNavGroup(item.to); }}
+                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleMenu(item.to); }}
                   />
                 )}
               </div>
-              {item.children && (navGroupOpen[item.to] ?? false) && (!collapsed || mobileOpen) && item.children.map((child) => {
+              {item.children && (openMenu === item.to) && (!collapsed || mobileOpen) && item.children.map((child) => {
                 const childActive = location.pathname === child.to || location.pathname.startsWith(child.to + "/");
                 return (
                   <NavLink
@@ -631,7 +628,7 @@ export default function Sidebar() {
           );
         })}
         <button
-          onClick={toggleManageMenu}
+          onClick={() => toggleMenu("manage")}
           className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors w-full ${
             isManageItemActive && !manageMenuOpen ? "bg-sidebar-accent text-primary" : "text-sidebar-foreground hover:bg-sidebar-accent"
           }`}
@@ -662,7 +659,7 @@ export default function Sidebar() {
         {devMode && (
           <>
             <button
-              onClick={toggleDevMenu}
+              onClick={() => toggleMenu("dev")}
               className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors w-full ${
                 isDevItemActive && !devMenuOpen ? "bg-sidebar-accent text-primary" : "text-sidebar-foreground hover:bg-sidebar-accent"
               }`}
@@ -753,11 +750,16 @@ export default function Sidebar() {
       {mobileOpen && <div className="fixed inset-0 bg-black/50 z-40 md:hidden" onClick={() => setMobileOpen(false)} />}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex flex-col bg-sidebar border-r border-sidebar-border w-[80vw] max-w-72 transition-transform duration-200 md:hidden ${
+        className={`fixed top-0 bottom-0 left-0 z-50 flex flex-col border-r border-sidebar-border w-[95vw] max-w-72 transition-transform duration-200 md:hidden ${
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         }`}
+        style={{ backgroundColor: "hsl(var(--sidebar))" }}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
       >
-        {sidebarContent}
+        <div className="flex flex-col flex-1 min-h-0 bg-sidebar" style={{ paddingTop: "env(safe-area-inset-top)" }}>
+          {sidebarContent}
+        </div>
       </aside>
 
       <aside

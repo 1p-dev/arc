@@ -74,10 +74,20 @@ function flapChar(ref: string) {
   return FLAP[Math.floor(Math.random() * FLAP.length)];
 }
 
+function shuffle<T>(arr: T[]): T[] {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
 function RotatingPhrase() {
-  const [index, setIndex] = useState(() => Math.floor(Math.random() * PHRASES.length));
+  const [order] = useState(() => shuffle(PHRASES));
+  const [index, setIndex] = useState(0);
   const [display, setDisplay] = useState<string[]>([]);
-  const phrase = PHRASES[index];
+  const phrase = order[index];
 
   useEffect(() => {
     const target = phrase.split("");
@@ -114,7 +124,7 @@ function RotatingPhrase() {
 
     const revealMs = len * 25 + 200;
     const next = setTimeout(
-      () => setIndex((prev) => (prev + 1) % PHRASES.length),
+      () => setIndex((prev) => (prev + 1) % order.length),
       revealMs + 10000,
     );
 
@@ -440,7 +450,7 @@ export default function Dashboard() {
           }
           centerFooter={
             selected ? (
-              <div className="w-full max-w-[795px] mx-auto px-3 -mt-6 flex justify-end">
+              <div className="w-full max-w-[795px] mx-auto px-3 mt-1 flex justify-end">
                 <button
                   onClick={() => navigate(`/search?scope=sessions&agent=${encodeURIComponent(selected.id)}`)}
                   className="text-xs text-muted-foreground/60 hover:text-foreground transition-colors"
