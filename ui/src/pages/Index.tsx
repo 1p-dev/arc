@@ -11,6 +11,124 @@ import { GatewayContext } from "@/gateway/store";
 import type { AgentEntry } from "@/monitors/agents";
 
 
+const PHRASES = [
+  "All the LLMs you can swing a cat at",
+  "The easiest way to take over the world",
+  "OpenClaw, tamed and accessible",
+  "More power than a Ducati but with less noise",
+  "Your agents, actually doing what you asked",
+  "Like herding cats, except the cats are helpful",
+  "World domination, one polite request at a time",
+  "Finally, middle management for robots",
+  "Less clicking, more delegating",
+  "Skynet, but polite",
+  "Your to-do list's worst nightmare",
+  "AI that actually turns up to work",
+  "Cheaper than an army of consultants",
+  "The robots are here and they brought ui",
+  "Quietly replacing spreadsheets since 2026",
+  "More agents than MI5",
+  "Like Slack, but things actually get done",
+  "Delegation at the speed of thought",
+  "All the brains, none of the office politics",
+  "The inbox zero you actually wanted",
+  "Your personal Jarvis, minus the billionaire",
+  "Too many agents? No such thing",
+  "Automate the boring bits, keep the glory",
+  "The only meeting that actually does something",
+  "Runs best when you're not looking",
+  "A thousand monkeys, but they all have PhDs",
+  "Ask nicely and watch it happen",
+  "The back office nobody told you about",
+  "Surprisingly good at following instructions",
+  "Not quite sentient, but very keen",
+  "Intelligence sold separately. Just kidding",
+  "More intelligence per square pixel",
+  "Putting the smart in smart casual",
+  "Brains on tap, ego not included",
+  "Clever enough to help, wise enough to ask first",
+  "All the neurons, none of the tantrums",
+];
+
+const FLAP = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789#@*&!?/\\|";
+
+function flapChar(ref: string) {
+  if (!/[a-zA-Z0-9]/.test(ref)) return ref;
+  return FLAP[Math.floor(Math.random() * FLAP.length)];
+}
+
+function RotatingPhrase() {
+  const [index, setIndex] = useState(() => Math.floor(Math.random() * PHRASES.length));
+  const [display, setDisplay] = useState<string[]>([]);
+  const phrase = PHRASES[index];
+
+  useEffect(() => {
+    const target = phrase.split("");
+    const len = target.length;
+    const settled = new Array<boolean>(len).fill(false);
+    const current = target.map((c) => (/[a-zA-Z0-9]/.test(c) ? flapChar(c) : c));
+    setDisplay([...current]);
+
+    let tick = 0;
+    const interval = setInterval(() => {
+      tick++;
+      const settleUpTo = tick;
+      let done = true;
+
+      for (let i = 0; i < len; i++) {
+        if (settled[i]) continue;
+        if (!/[a-zA-Z0-9]/.test(target[i])) {
+          settled[i] = true;
+          current[i] = target[i];
+          continue;
+        }
+        if (i <= settleUpTo) {
+          settled[i] = true;
+          current[i] = target[i];
+        } else {
+          done = false;
+          current[i] = flapChar(target[i]);
+        }
+      }
+
+      setDisplay([...current]);
+      if (done) clearInterval(interval);
+    }, 25);
+
+    const revealMs = len * 25 + 200;
+    const next = setTimeout(
+      () => setIndex((prev) => (prev + 1) % PHRASES.length),
+      revealMs + 10000,
+    );
+
+    return () => { clearInterval(interval); clearTimeout(next); };
+  }, [index, phrase]);
+
+  const words = phrase.split(" ");
+  let offset = 0;
+
+  return (
+    <span className="inline-flex flex-wrap justify-center gap-x-[0.35em] font-mono tracking-wide" aria-label={phrase}>
+      {words.map((word, wi) => {
+        const start = offset;
+        offset += word.length + 1;
+        return (
+          <span key={wi} className="inline-flex">
+            {word.split("").map((targetChar, ci) => (
+              <span key={ci} className="inline-block relative">
+                <span className="invisible" aria-hidden="true">{targetChar}</span>
+                <span className="absolute inset-0 flex items-center justify-center">
+                  {display[start + ci] ?? "\u00A0"}
+                </span>
+              </span>
+            ))}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
 const ONBOARDED_KEY = "aa:onboarded";
 
 function useOnboarded() {
@@ -298,15 +416,17 @@ export default function Dashboard() {
           centerOnEmpty={!chatPath}
           welcomeMessage={
             <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
-              <h2 className="text-xl font-medium text-foreground">What can I help you with?</h2>
+              <h2 className="text-sm font-medium text-muted-foreground">
+                <RotatingPhrase />
+              </h2>
             </div>
           }
           centerFooter={
             selected ? (
-              <div className="w-full max-w-[795px] mx-auto px-3 flex justify-end">
+              <div className="w-full max-w-[795px] mx-auto px-3 -mt-6 flex justify-end">
                 <button
                   onClick={() => navigate(`/search?scope=sessions&agent=${encodeURIComponent(selected.id)}`)}
-                  className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+                  className="text-xs text-muted-foreground/60 hover:text-foreground transition-colors"
                 >
                   Chat history &rarr;
                 </button>

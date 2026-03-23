@@ -542,6 +542,7 @@ function ChatArtifactWorkspaceView({
                       composerExtra={composerExtra}
                       placeholder={placeholder}
                       centerOnEmpty={centerOnEmpty}
+                      centerFooter={centerFooter}
                       onArtifactOpen={openArtifact}
                       onWorkspaceOpen={handleWorkspaceOpen}
                       onNewChat={onNewChat}
