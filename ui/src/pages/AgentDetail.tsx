@@ -1,4 +1,4 @@
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { Pencil, X, Loader2, Check, ChevronLeft, ChevronRight, ChevronDown, Clock, FolderOpen, FolderPlus, Camera, Upload, Plus, Search, Shield, Save, Trash2, AlertTriangle, PanelLeft, PanelLeftClose, Link } from "lucide-react";
 import { useContext, useState, useCallback, useEffect, useMemo, useRef } from "react";
 import PageShell from "@/components/PageShell";
@@ -122,7 +122,24 @@ export default function AgentDetail() {
     return () => { cancelled = true; };
   }, [agentId, api]);
 
-  const [topTab, setTopTab] = useState<AgentTab>("Info");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [topTab, setTopTabState] = useState<AgentTab>(() => {
+    const tabParam = searchParams.get("tab");
+    if (tabParam) {
+      const match = agentTabs.find((t) => t.toLowerCase() === tabParam.toLowerCase());
+      if (match) return match;
+    }
+    return "Info";
+  });
+  const setTopTab = useCallback((tab: AgentTab) => {
+    setTopTabState(tab);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (tab === "Info") next.delete("tab");
+      else next.set("tab", tab.toLowerCase());
+      return next;
+    }, { replace: true });
+  }, [setSearchParams]);
   const [advancedSubTab, setAdvancedSubTab] = useState<AdvancedSubTab>("models");
   const [modelSaving, setModelSaving] = useState(false);
   const [modelListLoading, setModelListLoading] = useState(true);

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useTheme } from "next-themes";
 import { Loader2, Sun, Moon, Monitor, Code, RotateCw, Globe } from "lucide-react";
 import { useDevMode } from "@/contexts/DevModeContext";
@@ -25,7 +26,24 @@ export default function Settings() {
   const serverInfo = useServerInfo();
   const agents = useAgentList();
   const [form, setForm] = useState<GatewayConfig>(loadConfig);
-  const [activeTab, setActiveTab] = useState<SettingsTab>("Site");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [activeTab, setActiveTabState] = useState<SettingsTab>(() => {
+    const tabParam = searchParams.get("tab");
+    if (tabParam) {
+      const match = settingsTabs.find((t) => t.toLowerCase() === tabParam.toLowerCase());
+      if (match) return match;
+    }
+    return "Site";
+  });
+  const setActiveTab = useCallback((tab: SettingsTab) => {
+    setActiveTabState(tab);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (tab === "Site") next.delete("tab");
+      else next.set("tab", tab.toLowerCase());
+      return next;
+    }, { replace: true });
+  }, [setSearchParams]);
   const [searchStatus, setSearchStatus] = useState<SearchIndexerStatus | null>(null);
   const [searchStatusLoading, setSearchStatusLoading] = useState(false);
   const [reindexing, setReindexing] = useState(false);
