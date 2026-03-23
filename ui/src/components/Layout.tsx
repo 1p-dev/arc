@@ -8,7 +8,6 @@ import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useSession } from "@/contexts/SessionContext";
 import { GatewayContext } from "@/gateway/store";
-import FlowingRope from "./FlowingRope";
 import OperatorInbox from "./OperatorInbox";
 import { PluginBanner } from "./setup/PluginBanner";
 import Sidebar from "./Sidebar";
@@ -693,11 +692,6 @@ export default function Layout() {
                 </select>
               </div>
             )}
-          </div>
-        )}
-        {isChatRoute && (
-          <div className="absolute bottom-0 left-0 right-0 pointer-events-none z-0" style={{ height: "200px" }}>
-            <FlowingRope />
           </div>
         )}
         <main className="flex-1 min-h-0 relative z-10">

@@ -24,6 +24,7 @@ import {
 } from "react";
 import { ModelSelectorButton } from "@/components/chat/ModelSelectorButton";
 import VoiceOrb from "@/components/voice/VoiceOrb";
+import FlowingRope from "@/components/FlowingRope";
 import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
 import { AudioRecorder } from "@/components/chat/AudioRecorder";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
@@ -1118,8 +1119,10 @@ const Thread = ({
     [onArtifactOpen, onWorkspaceOpen],
   );
 
-  // Track whether the thread is empty (no messages) for centered layout
-  const [threadEmpty, setThreadEmpty] = useState(true);
+  // Track whether the thread is empty (no messages) for centered layout.
+  // Default to false when centerOnEmpty is off (active chat via URL) so the
+  // composer doesn't flash to centred on remount/resize.
+  const [threadEmpty, setThreadEmpty] = useState(!!centerOnEmpty);
   const handleEmptyChange = useCallback((empty: boolean) => setThreadEmpty(empty), []);
   const centered = !!(centerOnEmpty && threadEmpty);
 
@@ -1207,6 +1210,9 @@ const Thread = ({
         </div>
       </ThreadPrimitive.Viewport>
 
+      <div className="absolute bottom-0 left-0 right-0 pointer-events-none z-0" style={{ height: "200px" }}>
+        <FlowingRope />
+      </div>
       <Composer extra={composerExtra} placeholder={placeholder} compact={compact} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} />
       {centered && centerFooter}
 
@@ -1428,7 +1434,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
   }
 
   return (
-    <div className={cn("px-3", compact ? "pb-3 w-full" : "pb-8 w-full max-w-[795px] mx-auto")}>
+    <div className={cn("px-3 relative z-30", compact ? "pb-3 w-full" : "pb-8 w-full max-w-[795px] mx-auto")}>
       {/* Composer -- fades out but holds space when voiceMode is on */}
       <div
         style={{
