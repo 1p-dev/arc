@@ -36,6 +36,7 @@ import TestVoice from "./pages/TestVoice";
 import WorkspaceSelector from "./pages/WorkspaceSelector";
 import WorkspaceFiles from "./pages/WorkspaceFiles";
 import DebugSessions from "./pages/DebugSessions";
+import CronJobs from "./pages/CronJobs";
 
 const queryClient = new QueryClient();
 
@@ -75,6 +76,7 @@ const App = () => (
                     <Route path="/search" element={<SearchPage />} />
                     <Route path="/workspaces" element={<WorkspaceSelector />} />
                     <Route path="/workspaces/:workspaceId" element={<WorkspaceFiles />} />
+                    <Route path="/cron" element={<CronJobs />} />
                     <Route path="/debug/sessions" element={<DebugSessions />} />
                     <Route path="/settings" element={<Settings />} />
                   </Route>

@@ -1,0 +1,515 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  Sunrise, HeartPulse, BellRing, Moon, CalendarDays,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetFooter,
+} from "@/components/ui/sheet";
+import { Separator } from "@/components/ui/separator";
+import type { CronFormState, CronFieldErrors, CronPreset, CronJob } from "./cron-utils";
+import {
+  DEFAULT_FORM,
+  PRESETS,
+  validateForm,
+  hasErrors,
+  formToCreatePayload,
+  jobToFormState,
+} from "./cron-utils";
+
+const PRESET_ICONS: Record<string, typeof Sunrise> = {
+  sunrise: Sunrise,
+  heartPulse: HeartPulse,
+  bellRing: BellRing,
+  moon: Moon,
+  calendarDays: CalendarDays,
+};
+
+type Props = {
+  open: boolean;
+  onClose: () => void;
+  onSubmit: (payload: Record<string, unknown>) => Promise<void>;
+  editingJob?: CronJob | null;
+  agents: { id: string; name?: string }[];
+  busy?: boolean;
+};
+
+function FieldError({ error }: { error?: string }) {
+  if (!error) return null;
+  return <p className="text-xs text-destructive mt-1">{error}</p>;
+}
+
+export default function CronJobForm({ open, onClose, onSubmit, editingJob, agents, busy }: Props) {
+  const [form, setForm] = useState<CronFormState>({ ...DEFAULT_FORM });
+  const [errors, setErrors] = useState<CronFieldErrors>({});
+  const [showPresets, setShowPresets] = useState(true);
+
+  const isEdit = !!editingJob;
+
+  // Reset form when opening
+  useEffect(() => {
+    if (open) {
+      if (editingJob) {
+        setForm(jobToFormState(editingJob));
+        setShowPresets(false);
+      } else {
+        setForm({ ...DEFAULT_FORM });
+        setShowPresets(true);
+      }
+      setErrors({});
+    }
+  }, [open, editingJob]);
+
+  const patch = (p: Partial<CronFormState>) => setForm((f) => ({ ...f, ...p }));
+
+  // Auto-switch payload kind based on session target
+  useEffect(() => {
+    if (form.sessionTarget === "main" && form.payloadKind === "agentTurn") {
+      patch({ payloadKind: "systemEvent" });
+    }
+  }, [form.sessionTarget]);
+
+  const applyPreset = (preset: CronPreset) => {
+    setForm({ ...DEFAULT_FORM, ...preset.form });
+    setShowPresets(false);
+    setErrors({});
+  };
+
+  const handleSubmit = async () => {
+    const fieldErrors = validateForm(form);
+    setErrors(fieldErrors);
+    if (hasErrors(fieldErrors)) return;
+    const payload = formToCreatePayload(form);
+    await onSubmit(payload);
+  };
+
+  // Determine if the form has enough for the main session constraint
+  const canAnnounce = form.sessionTarget === "isolated" && form.payloadKind === "agentTurn";
+
+  return (
+    <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
+      <SheetContent className="sm:max-w-lg overflow-y-auto">
+        <SheetHeader>
+          <SheetTitle>{isEdit ? "Edit cron job" : "New cron job"}</SheetTitle>
+        </SheetHeader>
+
+        <div className="space-y-6 py-4">
+          {/* Presets (only for new jobs) */}
+          {!isEdit && showPresets && (
+            <div className="space-y-3">
+              <Label className="text-xs text-muted-foreground uppercase tracking-wider">Start from a template</Label>
+              <div className="grid grid-cols-1 gap-2">
+                {PRESETS.map((preset) => {
+                  const Icon = PRESET_ICONS[preset.icon] ?? CalendarDays;
+                  return (
+                    <button
+                      key={preset.id}
+                      onClick={() => applyPreset(preset)}
+                      className="flex items-start gap-3 p-3 rounded-lg border hover:bg-muted/50 transition-colors text-left"
+                    >
+                      <Icon className="w-5 h-5 mt-0.5 text-primary shrink-0" />
+                      <div>
+                        <div className="text-sm font-medium">{preset.label}</div>
+                        <div className="text-xs text-muted-foreground">{preset.description}</div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+              <Button variant="ghost" size="sm" className="w-full" onClick={() => setShowPresets(false)}>
+                Or start blank
+              </Button>
+            </div>
+          )}
+
+          {/* Main form */}
+          {(!showPresets || isEdit) && (
+            <>
+              {/* Name */}
+              <div className="space-y-2">
+                <Label htmlFor="cron-name">Name</Label>
+                <Input
+                  id="cron-name"
+                  value={form.name}
+                  onChange={(e) => patch({ name: e.target.value })}
+                  placeholder="e.g. Morning briefing"
+                />
+                <FieldError error={errors.name} />
+              </div>
+
+              {/* Description */}
+              <div className="space-y-2">
+                <Label htmlFor="cron-desc">Description (optional)</Label>
+                <Input
+                  id="cron-desc"
+                  value={form.description}
+                  onChange={(e) => patch({ description: e.target.value })}
+                  placeholder="What does this job do?"
+                />
+              </div>
+
+              <Separator />
+
+              {/* Schedule */}
+              <div className="space-y-3">
+                <Label className="text-xs text-muted-foreground uppercase tracking-wider">Schedule</Label>
+                <Tabs value={form.scheduleKind} onValueChange={(v) => patch({ scheduleKind: v as any })}>
+                  <TabsList className="w-full">
+                    <TabsTrigger value="cron" className="flex-1">Cron</TabsTrigger>
+                    <TabsTrigger value="every" className="flex-1">Interval</TabsTrigger>
+                    <TabsTrigger value="at" className="flex-1">One-shot</TabsTrigger>
+                  </TabsList>
+                </Tabs>
+
+                {form.scheduleKind === "cron" && (
+                  <div className="space-y-2">
+                    <div className="flex gap-2">
+                      <div className="flex-1">
+                        <Input
+                          value={form.cronExpr}
+                          onChange={(e) => patch({ cronExpr: e.target.value })}
+                          placeholder="0 7 * * *"
+                          className="font-mono text-sm"
+                        />
+                        <FieldError error={errors.cronExpr} />
+                      </div>
+                      <Input
+                        value={form.cronTz}
+                        onChange={(e) => patch({ cronTz: e.target.value })}
+                        placeholder="Timezone"
+                        className="w-[180px] text-sm"
+                      />
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Standard 5-field cron expression. Examples: <code className="text-[11px]">0 7 * * *</code> (daily 7am),{" "}
+                      <code className="text-[11px]">*/15 * * * *</code> (every 15m),{" "}
+                      <code className="text-[11px]">0 9 * * 1</code> (Mondays 9am)
+                    </p>
+                  </div>
+                )}
+
+                {form.scheduleKind === "every" && (
+                  <div className="flex gap-2">
+                    <Input
+                      type="number"
+                      min={1}
+                      value={form.everyAmount}
+                      onChange={(e) => patch({ everyAmount: e.target.value })}
+                      className="w-24"
+                    />
+                    <Select value={form.everyUnit} onValueChange={(v) => patch({ everyUnit: v as any })}>
+                      <SelectTrigger className="w-[130px]">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="seconds">Seconds</SelectItem>
+                        <SelectItem value="minutes">Minutes</SelectItem>
+                        <SelectItem value="hours">Hours</SelectItem>
+                        <SelectItem value="days">Days</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <FieldError error={errors.everyAmount} />
+                  </div>
+                )}
+
+                {form.scheduleKind === "at" && (
+                  <div className="space-y-2">
+                    <Input
+                      type="datetime-local"
+                      value={form.scheduleAt}
+                      onChange={(e) => patch({ scheduleAt: e.target.value })}
+                    />
+                    <FieldError error={errors.scheduleAt} />
+                    <div className="flex items-center gap-2">
+                      <Switch
+                        checked={form.deleteAfterRun}
+                        onCheckedChange={(v) => patch({ deleteAfterRun: v })}
+                        id="delete-after"
+                      />
+                      <Label htmlFor="delete-after" className="text-sm">Delete after run</Label>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <Separator />
+
+              {/* Execution */}
+              <div className="space-y-3">
+                <Label className="text-xs text-muted-foreground uppercase tracking-wider">Execution</Label>
+
+                {/* Session target */}
+                <div className="space-y-2">
+                  <Label>Session target</Label>
+                  <div className="flex gap-2">
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant={form.sessionTarget === "isolated" ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => patch({ sessionTarget: "isolated" })}
+                        >
+                          Isolated
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        <p className="max-w-[200px] text-xs">Runs a dedicated agent turn in its own session. Best for tasks that produce output (reports, checks).</p>
+                      </TooltipContent>
+                    </Tooltip>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant={form.sessionTarget === "main" ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => patch({ sessionTarget: "main" })}
+                        >
+                          Main session
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        <p className="max-w-[200px] text-xs">Injects a system event into the main session heartbeat. Good for nudges and internal state updates.</p>
+                      </TooltipContent>
+                    </Tooltip>
+                  </div>
+                </div>
+
+                {/* Agent */}
+                <div className="space-y-2">
+                  <Label>Agent (optional)</Label>
+                  <Select value={form.agentId || "__default__"} onValueChange={(v) => patch({ agentId: v === "__default__" ? "" : v })}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Default agent" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__default__">Default agent</SelectItem>
+                      {agents.map((a) => (
+                        <SelectItem key={a.id} value={a.id}>
+                          {a.name || a.id}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {/* Payload */}
+                <div className="space-y-2">
+                  <Label>Payload type</Label>
+                  {form.sessionTarget === "isolated" ? (
+                    <Tabs value={form.payloadKind} onValueChange={(v) => patch({ payloadKind: v as any })}>
+                      <TabsList>
+                        <TabsTrigger value="agentTurn">Agent message</TabsTrigger>
+                        <TabsTrigger value="systemEvent">System event</TabsTrigger>
+                      </TabsList>
+                    </Tabs>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">Main session jobs use system events.</p>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="payload-text">
+                    {form.payloadKind === "agentTurn" ? "Message to agent" : "System event text"}
+                  </Label>
+                  <Textarea
+                    id="payload-text"
+                    value={form.payloadText}
+                    onChange={(e) => patch({ payloadText: e.target.value })}
+                    placeholder={
+                      form.payloadKind === "agentTurn"
+                        ? "Give me a morning briefing..."
+                        : "Check workspace for new files"
+                    }
+                    rows={3}
+                  />
+                  <FieldError error={errors.payloadText} />
+                </div>
+
+                {/* Agent turn options */}
+                {form.payloadKind === "agentTurn" && (
+                  <div className="space-y-2 pl-3 border-l-2 border-muted">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <Label htmlFor="payload-model" className="text-xs">Model override</Label>
+                        <Input
+                          id="payload-model"
+                          value={form.payloadModel}
+                          onChange={(e) => patch({ payloadModel: e.target.value })}
+                          placeholder="e.g. claude-sonnet-4-5-20250514"
+                          className="text-sm"
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="payload-timeout" className="text-xs">Timeout (seconds)</Label>
+                        <Input
+                          id="payload-timeout"
+                          type="number"
+                          min={1}
+                          value={form.timeoutSeconds}
+                          onChange={(e) => patch({ timeoutSeconds: e.target.value })}
+                          placeholder="300"
+                          className="text-sm"
+                        />
+                        <FieldError error={errors.timeoutSeconds} />
+                      </div>
+                    </div>
+                    <div>
+                      <Label htmlFor="payload-thinking" className="text-xs">Thinking budget</Label>
+                      <Input
+                        id="payload-thinking"
+                        value={form.payloadThinking}
+                        onChange={(e) => patch({ payloadThinking: e.target.value })}
+                        placeholder="e.g. low, medium, high"
+                        className="text-sm"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Wake mode */}
+                {form.sessionTarget === "main" && (
+                  <div className="space-y-2">
+                    <Label>Wake mode</Label>
+                    <Select value={form.wakeMode} onValueChange={(v) => patch({ wakeMode: v as any })}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="now">Wake immediately</SelectItem>
+                        <SelectItem value="next-heartbeat">Next heartbeat</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+              </div>
+
+              <Separator />
+
+              {/* Delivery */}
+              <div className="space-y-3">
+                <Label className="text-xs text-muted-foreground uppercase tracking-wider">Delivery</Label>
+                <Select
+                  value={form.deliveryMode}
+                  onValueChange={(v) => patch({ deliveryMode: v as any })}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">No delivery</SelectItem>
+                    {canAnnounce && <SelectItem value="announce">Announce (channel message)</SelectItem>}
+                    <SelectItem value="webhook">Webhook (HTTP POST)</SelectItem>
+                  </SelectContent>
+                </Select>
+
+                {form.deliveryMode === "webhook" && (
+                  <div className="space-y-2">
+                    <Label htmlFor="delivery-to">Webhook URL</Label>
+                    <Input
+                      id="delivery-to"
+                      value={form.deliveryTo}
+                      onChange={(e) => patch({ deliveryTo: e.target.value })}
+                      placeholder="https://..."
+                    />
+                    <FieldError error={errors.deliveryTo} />
+                  </div>
+                )}
+
+                {form.deliveryMode === "announce" && (
+                  <div className="space-y-2">
+                    <Label htmlFor="delivery-channel">Channel (optional)</Label>
+                    <Input
+                      id="delivery-channel"
+                      value={form.deliveryChannel}
+                      onChange={(e) => patch({ deliveryChannel: e.target.value })}
+                      placeholder="e.g. slack, telegram"
+                    />
+                    <Label htmlFor="delivery-announce-to">To (optional)</Label>
+                    <Input
+                      id="delivery-announce-to"
+                      value={form.deliveryTo}
+                      onChange={(e) => patch({ deliveryTo: e.target.value })}
+                      placeholder="e.g. channel:C1234567890"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <Separator />
+
+              {/* Failure alerts */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs text-muted-foreground uppercase tracking-wider">Failure alerts</Label>
+                  <Switch
+                    checked={form.failureAlertEnabled}
+                    onCheckedChange={(v) => patch({ failureAlertEnabled: v })}
+                  />
+                </div>
+                {form.failureAlertEnabled && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <Label className="text-xs">After consecutive errors</Label>
+                      <Input
+                        type="number"
+                        min={1}
+                        value={form.failureAlertAfter}
+                        onChange={(e) => patch({ failureAlertAfter: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-xs">Cooldown (seconds)</Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        value={form.failureAlertCooldownSeconds}
+                        onChange={(e) => patch({ failureAlertCooldownSeconds: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Enabled */}
+              <div className="flex items-center gap-3">
+                <Switch
+                  checked={form.enabled}
+                  onCheckedChange={(v) => patch({ enabled: v })}
+                  id="cron-enabled"
+                />
+                <Label htmlFor="cron-enabled">Enabled</Label>
+              </div>
+
+              {!isEdit && (
+                <Button variant="link" size="sm" className="px-0" onClick={() => setShowPresets(true)}>
+                  Back to templates
+                </Button>
+              )}
+            </>
+          )}
+        </div>
+
+        <SheetFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          {(!showPresets || isEdit) && (
+            <Button onClick={handleSubmit} disabled={busy}>
+              {busy ? "Saving..." : isEdit ? "Update" : "Create"}
+            </Button>
+          )}
+        </SheetFooter>
+      </SheetContent>
+    </Sheet>
+  );
+}

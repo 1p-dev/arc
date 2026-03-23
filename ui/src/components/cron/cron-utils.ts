@@ -1,0 +1,500 @@
+// Cron job utilities: types, formatting, validation, and template presets.
+
+// ---------------------------------------------------------------------------
+// Types (mirroring OpenClaw gateway cron schema)
+// ---------------------------------------------------------------------------
+
+export type CronSchedule =
+  | { kind: "at"; at: string }
+  | { kind: "every"; everyMs: number; anchorMs?: number }
+  | { kind: "cron"; expr: string; tz?: string; staggerMs?: number };
+
+export type CronSessionTarget = "main" | "isolated";
+export type CronWakeMode = "next-heartbeat" | "now";
+export type CronRunStatus = "ok" | "error" | "skipped";
+export type CronDeliveryStatus = "delivered" | "not-delivered" | "unknown" | "not-requested";
+export type CronDeliveryMode = "none" | "announce" | "webhook";
+
+export type CronPayload =
+  | { kind: "systemEvent"; text: string }
+  | {
+      kind: "agentTurn";
+      message: string;
+      model?: string;
+      fallbacks?: string[];
+      thinking?: string;
+      timeoutSeconds?: number;
+      lightContext?: boolean;
+      deliver?: boolean;
+      channel?: string;
+      to?: string;
+      bestEffortDeliver?: boolean;
+    };
+
+export type CronDelivery = {
+  mode: CronDeliveryMode;
+  channel?: string;
+  to?: string;
+  accountId?: string;
+  bestEffort?: boolean;
+  failureDestination?: {
+    channel?: string;
+    to?: string;
+    accountId?: string;
+    mode?: "announce" | "webhook";
+  };
+};
+
+export type CronFailureAlert = {
+  after?: number;
+  channel?: string;
+  to?: string;
+  cooldownMs?: number;
+  mode?: "announce" | "webhook";
+  accountId?: string;
+};
+
+export type CronJobState = {
+  nextRunAtMs?: number;
+  runningAtMs?: number;
+  lastRunAtMs?: number;
+  lastRunStatus?: CronRunStatus;
+  lastStatus?: CronRunStatus;
+  lastError?: string;
+  lastDurationMs?: number;
+  consecutiveErrors?: number;
+  lastDeliveryStatus?: CronDeliveryStatus;
+  lastDeliveryError?: string;
+  lastDelivered?: boolean;
+};
+
+export type CronJob = {
+  id: string;
+  name: string;
+  description?: string;
+  agentId?: string;
+  sessionKey?: string;
+  enabled: boolean;
+  deleteAfterRun?: boolean;
+  createdAtMs: number;
+  updatedAtMs: number;
+  schedule: CronSchedule;
+  sessionTarget: CronSessionTarget;
+  wakeMode: CronWakeMode;
+  payload: CronPayload;
+  delivery?: CronDelivery;
+  failureAlert?: CronFailureAlert | false;
+  state: CronJobState;
+};
+
+export type CronRunLogEntry = {
+  ts: number;
+  jobId: string;
+  action: "finished";
+  status?: CronRunStatus;
+  error?: string;
+  summary?: string;
+  delivered?: boolean;
+  deliveryStatus?: CronDeliveryStatus;
+  deliveryError?: string;
+  sessionId?: string;
+  sessionKey?: string;
+  runAtMs?: number;
+  durationMs?: number;
+  nextRunAtMs?: number;
+  model?: string;
+  provider?: string;
+  usage?: {
+    input_tokens?: number;
+    output_tokens?: number;
+    total_tokens?: number;
+    cache_read_tokens?: number;
+    cache_write_tokens?: number;
+  };
+  jobName?: string;
+};
+
+export type CronStatus = {
+  running: boolean;
+  jobCount: number;
+  enabledCount: number;
+  nextRunAtMs?: number;
+};
+
+// ---------------------------------------------------------------------------
+// Form state
+// ---------------------------------------------------------------------------
+
+export type CronFormState = {
+  name: string;
+  description: string;
+  agentId: string;
+  enabled: boolean;
+  deleteAfterRun: boolean;
+  scheduleKind: "at" | "every" | "cron";
+  scheduleAt: string;
+  everyAmount: string;
+  everyUnit: "seconds" | "minutes" | "hours" | "days";
+  cronExpr: string;
+  cronTz: string;
+  sessionTarget: CronSessionTarget;
+  wakeMode: CronWakeMode;
+  payloadKind: "systemEvent" | "agentTurn";
+  payloadText: string;
+  payloadModel: string;
+  payloadThinking: string;
+  timeoutSeconds: string;
+  deliveryMode: CronDeliveryMode;
+  deliveryChannel: string;
+  deliveryTo: string;
+  deliveryBestEffort: boolean;
+  failureAlertEnabled: boolean;
+  failureAlertAfter: string;
+  failureAlertCooldownSeconds: string;
+};
+
+export const DEFAULT_FORM: CronFormState = {
+  name: "",
+  description: "",
+  agentId: "",
+  enabled: true,
+  deleteAfterRun: false,
+  scheduleKind: "cron",
+  scheduleAt: "",
+  everyAmount: "30",
+  everyUnit: "minutes",
+  cronExpr: "0 7 * * *",
+  cronTz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  sessionTarget: "isolated",
+  wakeMode: "now",
+  payloadKind: "agentTurn",
+  payloadText: "",
+  payloadModel: "",
+  payloadThinking: "",
+  timeoutSeconds: "",
+  deliveryMode: "none",
+  deliveryChannel: "",
+  deliveryTo: "",
+  deliveryBestEffort: false,
+  failureAlertEnabled: false,
+  failureAlertAfter: "3",
+  failureAlertCooldownSeconds: "3600",
+};
+
+// ---------------------------------------------------------------------------
+// Schedule formatting
+// ---------------------------------------------------------------------------
+
+const EVERY_UNITS: Record<string, number> = {
+  seconds: 1_000,
+  minutes: 60_000,
+  hours: 3_600_000,
+  days: 86_400_000,
+};
+
+export function formatSchedule(schedule: CronSchedule): string {
+  switch (schedule.kind) {
+    case "at": {
+      const d = new Date(schedule.at);
+      return isNaN(d.getTime()) ? `At ${schedule.at}` : `Once at ${d.toLocaleString()}`;
+    }
+    case "every": {
+      const ms = schedule.everyMs;
+      if (ms >= 86_400_000) return `Every ${Math.round(ms / 86_400_000)}d`;
+      if (ms >= 3_600_000) return `Every ${Math.round(ms / 3_600_000)}h`;
+      if (ms >= 60_000) return `Every ${Math.round(ms / 60_000)}m`;
+      return `Every ${Math.round(ms / 1_000)}s`;
+    }
+    case "cron":
+      return schedule.tz ? `${schedule.expr} (${schedule.tz})` : schedule.expr;
+  }
+}
+
+export function formatNextRun(ms?: number): string {
+  if (!ms) return "—";
+  const d = new Date(ms);
+  const now = Date.now();
+  const diffMs = ms - now;
+  if (diffMs <= 0) return "Overdue";
+  if (diffMs < 60_000) return "< 1m";
+  if (diffMs < 3_600_000) return `in ${Math.round(diffMs / 60_000)}m`;
+  if (diffMs < 86_400_000) return `in ${Math.round(diffMs / 3_600_000)}h`;
+  return d.toLocaleDateString();
+}
+
+export function formatDuration(ms?: number): string {
+  if (ms == null) return "—";
+  if (ms < 1_000) return `${ms}ms`;
+  if (ms < 60_000) return `${(ms / 1_000).toFixed(1)}s`;
+  return `${(ms / 60_000).toFixed(1)}m`;
+}
+
+export function formatTimestamp(ms: number): string {
+  const d = new Date(ms);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const dayMs = d.getTime() - today.getTime();
+  const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  if (dayMs >= 0 && dayMs < 86_400_000) return time;
+  if (dayMs >= -86_400_000 && dayMs < 0) return `Yesterday ${time}`;
+  return `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${time}`;
+}
+
+// ---------------------------------------------------------------------------
+// Validation
+// ---------------------------------------------------------------------------
+
+export type CronFieldErrors = Partial<Record<string, string>>;
+
+export function validateForm(form: CronFormState): CronFieldErrors {
+  const errors: CronFieldErrors = {};
+  if (!form.name.trim()) errors.name = "Name is required";
+  if (form.scheduleKind === "at") {
+    if (!form.scheduleAt || isNaN(Date.parse(form.scheduleAt))) {
+      errors.scheduleAt = "Valid date/time is required";
+    }
+  } else if (form.scheduleKind === "every") {
+    const amount = Number(form.everyAmount);
+    if (!amount || amount <= 0) errors.everyAmount = "Must be greater than 0";
+  } else {
+    if (!form.cronExpr.trim()) errors.cronExpr = "Cron expression is required";
+  }
+  if (!form.payloadText.trim()) {
+    errors.payloadText = form.payloadKind === "systemEvent"
+      ? "System event text is required"
+      : "Agent message is required";
+  }
+  if (form.deliveryMode === "webhook" && !form.deliveryTo.trim()) {
+    errors.deliveryTo = "Webhook URL is required";
+  }
+  if (form.timeoutSeconds.trim()) {
+    const t = Number(form.timeoutSeconds);
+    if (isNaN(t) || t <= 0) errors.timeoutSeconds = "Must be a positive number";
+  }
+  return errors;
+}
+
+export function hasErrors(errors: CronFieldErrors): boolean {
+  return Object.keys(errors).length > 0;
+}
+
+// ---------------------------------------------------------------------------
+// Form <-> API conversion
+// ---------------------------------------------------------------------------
+
+export function formToCreatePayload(form: CronFormState) {
+  let schedule: CronSchedule;
+  if (form.scheduleKind === "at") {
+    schedule = { kind: "at", at: new Date(form.scheduleAt).toISOString() };
+  } else if (form.scheduleKind === "every") {
+    const ms = Number(form.everyAmount) * (EVERY_UNITS[form.everyUnit] ?? 60_000);
+    schedule = { kind: "every", everyMs: ms };
+  } else {
+    schedule = { kind: "cron", expr: form.cronExpr.trim() };
+    if (form.cronTz) (schedule as any).tz = form.cronTz;
+  }
+
+  let payload: any;
+  if (form.payloadKind === "systemEvent") {
+    payload = { kind: "systemEvent", text: form.payloadText.trim() };
+  } else {
+    payload = { kind: "agentTurn", message: form.payloadText.trim() } as any;
+    if (form.payloadModel) payload.model = form.payloadModel;
+    if (form.payloadThinking) payload.thinking = form.payloadThinking;
+    if (form.timeoutSeconds) payload.timeoutSeconds = Number(form.timeoutSeconds);
+  }
+
+  const result: any = {
+    name: form.name.trim(),
+    schedule,
+    sessionTarget: form.sessionTarget,
+    wakeMode: form.wakeMode,
+    payload,
+    enabled: form.enabled,
+  };
+
+  if (form.description.trim()) result.description = form.description.trim();
+  if (form.agentId) result.agentId = form.agentId;
+  if (form.deleteAfterRun) result.deleteAfterRun = true;
+
+  if (form.deliveryMode !== "none") {
+    result.delivery = { mode: form.deliveryMode } as any;
+    if (form.deliveryTo) result.delivery.to = form.deliveryTo;
+    if (form.deliveryChannel) result.delivery.channel = form.deliveryChannel;
+    if (form.deliveryBestEffort) result.delivery.bestEffort = true;
+  }
+
+  if (form.failureAlertEnabled) {
+    result.failureAlert = {} as any;
+    if (form.failureAlertAfter) result.failureAlert.after = Number(form.failureAlertAfter);
+    if (form.failureAlertCooldownSeconds) {
+      result.failureAlert.cooldownMs = Number(form.failureAlertCooldownSeconds) * 1000;
+    }
+  }
+
+  return result;
+}
+
+export function jobToFormState(job: CronJob): CronFormState {
+  const form: CronFormState = { ...DEFAULT_FORM };
+  form.name = job.name;
+  form.description = job.description ?? "";
+  form.agentId = job.agentId ?? "";
+  form.enabled = job.enabled;
+  form.deleteAfterRun = job.deleteAfterRun ?? false;
+
+  // Schedule
+  if (job.schedule.kind === "at") {
+    form.scheduleKind = "at";
+    form.scheduleAt = job.schedule.at;
+  } else if (job.schedule.kind === "every") {
+    form.scheduleKind = "every";
+    const ms = job.schedule.everyMs;
+    if (ms >= 86_400_000 && ms % 86_400_000 === 0) {
+      form.everyAmount = String(ms / 86_400_000);
+      form.everyUnit = "days";
+    } else if (ms >= 3_600_000 && ms % 3_600_000 === 0) {
+      form.everyAmount = String(ms / 3_600_000);
+      form.everyUnit = "hours";
+    } else if (ms >= 60_000 && ms % 60_000 === 0) {
+      form.everyAmount = String(ms / 60_000);
+      form.everyUnit = "minutes";
+    } else {
+      form.everyAmount = String(ms / 1_000);
+      form.everyUnit = "seconds";
+    }
+  } else {
+    form.scheduleKind = "cron";
+    form.cronExpr = job.schedule.expr;
+    form.cronTz = job.schedule.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  }
+
+  form.sessionTarget = job.sessionTarget;
+  form.wakeMode = job.wakeMode;
+
+  // Payload
+  if (job.payload.kind === "systemEvent") {
+    form.payloadKind = "systemEvent";
+    form.payloadText = job.payload.text;
+  } else {
+    form.payloadKind = "agentTurn";
+    form.payloadText = job.payload.message;
+    form.payloadModel = job.payload.model ?? "";
+    form.payloadThinking = job.payload.thinking ?? "";
+    form.timeoutSeconds = job.payload.timeoutSeconds ? String(job.payload.timeoutSeconds) : "";
+  }
+
+  // Delivery
+  if (job.delivery) {
+    form.deliveryMode = job.delivery.mode;
+    form.deliveryChannel = (job.delivery.channel as string) ?? "";
+    form.deliveryTo = job.delivery.to ?? "";
+    form.deliveryBestEffort = job.delivery.bestEffort ?? false;
+  }
+
+  // Failure alert
+  if (job.failureAlert && job.failureAlert !== false) {
+    form.failureAlertEnabled = true;
+    form.failureAlertAfter = job.failureAlert.after ? String(job.failureAlert.after) : "3";
+    form.failureAlertCooldownSeconds = job.failureAlert.cooldownMs
+      ? String(job.failureAlert.cooldownMs / 1000)
+      : "3600";
+  }
+
+  return form;
+}
+
+// ---------------------------------------------------------------------------
+// Template presets
+// ---------------------------------------------------------------------------
+
+export type CronPreset = {
+  id: string;
+  label: string;
+  description: string;
+  icon: string;
+  form: Partial<CronFormState>;
+};
+
+export const PRESETS: CronPreset[] = [
+  {
+    id: "morning-briefing",
+    label: "Morning briefing",
+    description: "Daily summary from your agent at a set time",
+    icon: "sunrise",
+    form: {
+      name: "Morning briefing",
+      scheduleKind: "cron",
+      cronExpr: "0 7 * * *",
+      sessionTarget: "isolated",
+      wakeMode: "now",
+      payloadKind: "agentTurn",
+      payloadText: "Give me a morning briefing. Summarise any overnight activity, pending tasks, and what I should focus on today.",
+      deliveryMode: "announce",
+    },
+  },
+  {
+    id: "periodic-check",
+    label: "Periodic health check",
+    description: "Regular system or workspace check on an interval",
+    icon: "heartPulse",
+    form: {
+      name: "Health check",
+      scheduleKind: "every",
+      everyAmount: "30",
+      everyUnit: "minutes",
+      sessionTarget: "main",
+      wakeMode: "next-heartbeat",
+      payloadKind: "systemEvent",
+      payloadText: "Run your periodic health check. Report any anomalies.",
+    },
+  },
+  {
+    id: "one-shot-reminder",
+    label: "One-shot reminder",
+    description: "A single timed reminder that deletes itself after firing",
+    icon: "bellRing",
+    form: {
+      name: "Reminder",
+      scheduleKind: "at",
+      scheduleAt: "",
+      deleteAfterRun: true,
+      sessionTarget: "main",
+      wakeMode: "now",
+      payloadKind: "systemEvent",
+      payloadText: "",
+    },
+  },
+  {
+    id: "nightly-report",
+    label: "Nightly report",
+    description: "End-of-day report delivered to a channel",
+    icon: "moon",
+    form: {
+      name: "Nightly report",
+      scheduleKind: "cron",
+      cronExpr: "0 22 * * *",
+      sessionTarget: "isolated",
+      wakeMode: "now",
+      payloadKind: "agentTurn",
+      payloadText: "Generate an end-of-day report. Summarise what was accomplished today, any blockers, and priorities for tomorrow.",
+      deliveryMode: "announce",
+    },
+  },
+  {
+    id: "weekly-digest",
+    label: "Weekly digest",
+    description: "Weekly summary of activity and progress",
+    icon: "calendarDays",
+    form: {
+      name: "Weekly digest",
+      scheduleKind: "cron",
+      cronExpr: "0 9 * * 1",
+      sessionTarget: "isolated",
+      wakeMode: "now",
+      payloadKind: "agentTurn",
+      payloadText: "Generate a weekly digest. Cover key accomplishments, metrics, outstanding items, and the plan for the coming week.",
+      deliveryMode: "announce",
+    },
+  },
+];
