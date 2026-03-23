@@ -748,10 +748,10 @@ export default function Sidebar() {
         <Menu className="w-6 h-6 text-muted-foreground" />
       </button>
 
-      {mobileOpen && <div className="fixed inset-0 bg-black/50 z-40 md:hidden cursor-pointer" style={{ top: "env(safe-area-inset-top, 0px)" }} onClick={() => setMobileOpen(false)} onTouchEnd={() => setMobileOpen(false)} />}
+      {mobileOpen && <div className="fixed inset-0 z-40 md:hidden cursor-pointer" onClick={() => setMobileOpen(false)} onTouchEnd={() => setMobileOpen(false)} />}
 
       <aside
-        className={`fixed top-0 bottom-0 left-0 z-50 flex flex-col border-r border-sidebar-border w-[90vw] transition-transform duration-200 md:hidden ${
+        className={`fixed top-0 bottom-0 left-0 z-50 flex flex-col border-r border-sidebar-border w-[90vw] transition-transform duration-200 md:hidden shadow-[8px_0_24px_rgba(0,0,0,0.3)] ${
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         }`}
         style={{ backgroundColor: "hsl(var(--sidebar-background))", paddingTop: "env(safe-area-inset-top, 0px)" }}
