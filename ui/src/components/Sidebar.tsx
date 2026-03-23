@@ -753,7 +753,7 @@ export default function Sidebar() {
         className={`fixed top-0 bottom-0 left-0 z-50 flex flex-col border-r border-sidebar-border w-[95vw] max-w-72 transition-transform duration-200 md:hidden ${
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         }`}
-        style={{ backgroundColor: "hsl(var(--sidebar))" }}
+        style={{ backgroundColor: "hsl(var(--sidebar-background))" }}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
       >
