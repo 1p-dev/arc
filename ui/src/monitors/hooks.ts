@@ -204,8 +204,9 @@ export function useConnectedModels(): ConnectedModelsResult {
     Promise.all([
       gw.request("models.list", {}),
       gw.request("onboard.status", {}),
+      gw.request("config.get", { key: "models.providers" }),
     ]).then(
-      ([modelsRes, statusRes]) => {
+      ([modelsRes, statusRes, configRes]) => {
         if (id !== fetchRef.current) return;
 
         if (!modelsRes.ok || !modelsRes.payload) {
@@ -221,6 +222,25 @@ export function useConnectedModels(): ConnectedModelsResult {
 
         const allModels = (modelsRes.payload as ModelsListPayload).models ?? [];
         const providerInfos = (statusRes.payload as { providers?: ProviderMeta[] }).providers ?? [];
+
+        // WORKAROUND: Detect custom providers from models.providers config
+        // entries. These have an explicit apiKey/baseUrl so they're connected
+        // by definition, even if the onboarding system doesn't know about them.
+        // This is needed because the NAS gateway (v2026.3.13-mod) lacks the
+        // xAI extension that would register xAI in onboard.status natively.
+        // REMOVE when OpenClaw is updated to a release that includes the xAI
+        // extension (extensions/xai/) -- at that point onboard.status will
+        // report xAI directly and this config.get fallback is redundant.
+        const configProviders = configRes?.ok
+          ? (configRes.payload as { value?: Record<string, unknown> })?.value ?? {}
+          : {};
+        const onboardedIds = new Set(providerInfos.map((p) => p.provider));
+        for (const providerId of Object.keys(configProviders)) {
+          if (!onboardedIds.has(providerId)) {
+            providerInfos.push({ provider: providerId, source: "env", type: "api_key" });
+          }
+        }
+
         setProviders(providerInfos);
 
         // Build set of connected provider names (with aliases expanded)
