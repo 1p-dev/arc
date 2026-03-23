@@ -138,8 +138,6 @@ function useSidebarSessions(agents: { id: string }[]) {
 // Sidebar recent chats -- native scroll with sticky day headers + pin toggle
 // ---------------------------------------------------------------------------
 
-const SIDEBAR_PINNED_KEY = "aa:sidebarPinned";
-
 function displayTitle(raw: string): string {
   return raw === "..." || raw === "\u2026" ? "Unknown chat" : raw;
 }
@@ -166,13 +164,15 @@ function SessionActions({ isPinned, onAction, side = "right" }: { isPinned: bool
   );
 }
 
+const PINS_COLLAPSED = 5;
+const PINS_EXPANDED = 50;
+
 function SidebarRecentChats() {
   const agents = useAgentList();
   const navigate = useNavigate();
   const { continueSession } = useSession();
   const gw = useContext(GatewayContext);
 
-  const [showPinned, setShowPinned] = useState(() => localStorage.getItem(SIDEBAR_PINNED_KEY) === "1");
   const { sessions, loading, refetch } = useSidebarSessions(agents);
   const mainAgent = useMemo(() => agents.find((a) => a.id === "main"), [agents]);
   const agentName = mainAgent?.name || mainAgent?.identity?.name || "Main";
@@ -194,7 +194,7 @@ function SidebarRecentChats() {
     return merged;
   }, [pinnedKeys, optimisticPins, optimisticUnpins]);
 
-  // Pinned sessions for the pinned view (includes optimistic pins, excludes optimistic unpins)
+  // Pinned sessions (includes optimistic pins, excludes optimistic unpins)
   const pinnedSessions = useMemo(() => {
     const fromServer = serverPinnedSessions.filter((s) => !optimisticUnpins.has(s.key));
     const extra = sessions.filter((s) => optimisticPins.has(s.key) && !pinnedKeys.has(s.key));
@@ -218,36 +218,9 @@ function SidebarRecentChats() {
 
   const groups = useMemo(() => groupByDay(sessions), [sessions]);
 
-  // Track which day header is currently "stuck" at the top so we only show the pin icon there
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const headerRefs = useRef<Map<number, HTMLDivElement>>(new Map());
-  const [stickyIndex, setStickyIndex] = useState(0);
-
-  useEffect(() => {
-    if (showPinned) return; // no sticky tracking needed in pinned view
-    const container = scrollRef.current;
-    if (!container || groups.length <= 1) { setStickyIndex(0); return; }
-    const updateSticky = () => {
-      const top = container.getBoundingClientRect().top;
-      let closest = 0;
-      let closestDist = Infinity;
-      headerRefs.current.forEach((el, idx) => {
-        const dist = Math.abs(el.getBoundingClientRect().top - top);
-        if (dist < closestDist) { closestDist = dist; closest = idx; }
-      });
-      setStickyIndex(closest);
-    };
-    // Recalculate immediately so stickyIndex is correct after toggling back from pinned view
-    updateSticky();
-    container.addEventListener("scroll", updateSticky, { passive: true });
-    return () => container.removeEventListener("scroll", updateSticky);
-  }, [groups.length, showPinned]);
-
-  const togglePinned = () => {
-    const next = !showPinned;
-    setShowPinned(next);
-    localStorage.setItem(SIDEBAR_PINNED_KEY, next ? "1" : "0");
-  };
+  const [pinsExpanded, setPinsExpanded] = useState(false);
+  const visiblePins = pinnedSessions.slice(0, pinsExpanded ? PINS_EXPANDED : PINS_COLLAPSED);
+  const hasMorePins = pinnedSessions.length > PINS_COLLAPSED;
 
   const openSession = (key: string) => {
     void continueSession(key);
@@ -307,32 +280,96 @@ function SidebarRecentChats() {
   }
 
   return (
-    <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto scrollbar-thin pl-2 mt-4">
-      {showPinned ? (
+    <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin pl-2 mt-2">
+      {/* Pinned section */}
+      {pinnedSessions.length > 0 && (
         <>
-          {/* Pinned header */}
-          <div className="sticky top-0 z-10 flex items-center gap-2 px-2 pt-3 pb-1 bg-sidebar">
+          <div className="sticky top-0 z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar">
             <button
-              onClick={() => navigate("/search?scope=sessions")}
+              onClick={() => navigate("/search?scope=sessions&pinned=1")}
               className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap hover:text-foreground transition-colors"
             >
               Pinned
             </button>
             <div className="h-px flex-1 bg-sidebar-border" />
-            <button
-              onClick={togglePinned}
-              className="text-muted-foreground hover:text-foreground transition-colors shrink-0 mr-1"
-              title="Show recent chats"
-            >
-              <List className="w-3 h-3" />
-            </button>
           </div>
-          {pinnedSessions.length === 0 ? (
-            <div className="px-3 py-4 text-[13px] text-muted-foreground">No pinned chats</div>
-          ) : (
+          <div className="space-y-0.5">
+            {visiblePins.map((s) => {
+              const title = displayTitle(s.pinLabel || s.label || s.key);
+              if (renamingKey === s.key) {
+                return (
+                  <div key={s.key} className="px-3 py-1.5">
+                    <input
+                      ref={renameInputRef}
+                      value={renameValue}
+                      onChange={(e) => setRenameValue(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") confirmRename(); if (e.key === "Escape") setRenamingKey(null); }}
+                      onBlur={confirmRename}
+                      className="w-full text-[13px] bg-sidebar-accent rounded px-2 py-1 outline-none ring-1 ring-primary"
+                    />
+                  </div>
+                );
+              }
+              return (
+                <div key={s.key} className="group relative">
+                  <button
+                    onClick={() => openSession(s.key)}
+                    className="w-full text-left px-3 py-1.5 rounded-lg text-[13px] text-sidebar-foreground truncate hover:bg-sidebar-accent transition-colors"
+                    title={title}
+                  >
+                    {title}
+                  </button>
+                  {busyKeys.has(s.key) ? (
+                    <span className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    </span>
+                  ) : (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          onClick={(e) => e.stopPropagation()}
+                          className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 ml-2 rounded-full bg-sidebar opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 data-[state=open]:bg-sidebar-accent data-[state=open]:text-foreground text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-opacity"
+                        >
+                          <MoreHorizontal className="w-3.5 h-3.5" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <SessionActions isPinned onAction={(a) => onMenuAction(a, s.key, true, title)} />
+                    </DropdownMenu>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {hasMorePins && !pinsExpanded && (
+            <button
+              onClick={() => setPinsExpanded(true)}
+              className="w-full text-left px-3 py-1.5 rounded-lg text-[13px] text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-colors"
+            >
+              Show more ({pinnedSessions.length})
+            </button>
+          )}
+        </>
+      )}
+      {/* Recent chats grouped by day */}
+      {groups.length === 0 ? (
+        <div className="px-3 py-4 text-[13px] text-muted-foreground">No chats yet</div>
+      ) : (
+        groups.map((group, gi) => (
+          <div key={group.label}>
+            <div className="sticky top-0 z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar">
+              <button
+                onClick={() => navigate("/search?scope=sessions")}
+                className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap hover:text-foreground transition-colors"
+              >
+                {gi === 0 ? `${group.label} (${agentName})` : group.label}
+              </button>
+              <div className="h-px flex-1 bg-sidebar-border" />
+            </div>
             <div className="space-y-0.5">
-              {pinnedSessions.map((s) => {
-                const title = displayTitle(s.pinLabel || s.label || s.key);
+              {group.sessions.map((s) => {
+                const raw = s.pinLabel || sessionTitle(s);
+                const title = displayTitle(raw);
+                const isPinned = effectivePinnedKeys.has(s.key);
                 if (renamingKey === s.key) {
                   return (
                     <div key={s.key} className="px-3 py-1.5">
@@ -351,10 +388,11 @@ function SidebarRecentChats() {
                   <div key={s.key} className="group relative">
                     <button
                       onClick={() => openSession(s.key)}
-                      className="w-full text-left px-3 py-2 rounded-lg text-[13px] text-sidebar-foreground truncate hover:bg-sidebar-accent transition-colors"
+                      className="w-full text-left px-3 py-1.5 rounded-lg text-[13px] text-sidebar-foreground truncate hover:bg-sidebar-accent transition-colors flex items-center gap-1.5"
                       title={title}
                     >
-                      {title}
+                      {isPinned && <Pin className="w-3 h-3 text-muted-foreground shrink-0" />}
+                      <span className="truncate">{title}</span>
                     </button>
                     {busyKeys.has(s.key) ? (
                       <span className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground">
@@ -370,99 +408,15 @@ function SidebarRecentChats() {
                             <MoreHorizontal className="w-3.5 h-3.5" />
                           </button>
                         </DropdownMenuTrigger>
-                        <SessionActions isPinned onAction={(a) => onMenuAction(a, s.key, true, title)} />
+                        <SessionActions isPinned={isPinned} onAction={(a) => onMenuAction(a, s.key, isPinned, title)} />
                       </DropdownMenu>
                     )}
                   </div>
                 );
               })}
             </div>
-          )}
-        </>
-      ) : (
-        <>
-          {groups.length === 0 ? (
-            <div className="px-3 py-4 text-[13px] text-muted-foreground">No chats yet</div>
-          ) : (
-            groups.map((group, gi) => (
-              <div key={group.label}>
-                {/* Sticky day header */}
-                <div
-                  ref={(el) => { if (el) headerRefs.current.set(gi, el); else headerRefs.current.delete(gi); }}
-                  className="sticky top-0 z-10 flex items-center gap-2 px-2 pt-3 pb-1 bg-sidebar"
-                >
-                  <button
-                    onClick={() => navigate("/search?scope=sessions")}
-                    className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap hover:text-foreground transition-colors"
-                  >
-                    {gi === 0 ? `${group.label} (${agentName})` : group.label}
-                  </button>
-                  <div className="h-px flex-1 bg-sidebar-border" />
-                  {stickyIndex === gi && (
-                    <button
-                      onClick={togglePinned}
-                      className={`transition-colors shrink-0 ${effectivePinnedKeys.size > 0 ? "text-muted-foreground hover:text-foreground" : "text-muted-foreground/40"}`}
-                      title={effectivePinnedKeys.size > 0 ? "Show pinned chats" : "No pinned chats"}
-                    >
-                      <Pin className="w-3 h-3" />
-                    </button>
-                  )}
-                </div>
-                {/* Session items */}
-                <div className="space-y-0.5">
-                  {group.sessions.map((s) => {
-                    const raw = s.pinLabel || sessionTitle(s);
-                    const title = displayTitle(raw);
-                    const isPinned = effectivePinnedKeys.has(s.key);
-                    if (renamingKey === s.key) {
-                      return (
-                        <div key={s.key} className="px-3 py-1.5">
-                          <input
-                            ref={renameInputRef}
-                            value={renameValue}
-                            onChange={(e) => setRenameValue(e.target.value)}
-                            onKeyDown={(e) => { if (e.key === "Enter") confirmRename(); if (e.key === "Escape") setRenamingKey(null); }}
-                            onBlur={confirmRename}
-                            className="w-full text-[13px] bg-sidebar-accent rounded px-2 py-1 outline-none ring-1 ring-primary"
-                          />
-                        </div>
-                      );
-                    }
-                    return (
-                      <div key={s.key} className="group relative">
-                        <button
-                          onClick={() => openSession(s.key)}
-                          className="w-full text-left px-3 py-2 rounded-lg text-[13px] text-sidebar-foreground truncate hover:bg-sidebar-accent transition-colors flex items-center gap-1.5"
-                          title={title}
-                        >
-                          {isPinned && <Pin className="w-3 h-3 text-muted-foreground shrink-0" />}
-                          <span className="truncate">{title}</span>
-                        </button>
-                        {busyKeys.has(s.key) ? (
-                          <span className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground">
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                          </span>
-                        ) : (
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <button
-                                onClick={(e) => e.stopPropagation()}
-                                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 ml-2 rounded-full bg-sidebar opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 data-[state=open]:bg-sidebar-accent data-[state=open]:text-foreground text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-opacity"
-                              >
-                                <MoreHorizontal className="w-3.5 h-3.5" />
-                              </button>
-                            </DropdownMenuTrigger>
-                            <SessionActions isPinned={isPinned} onAction={(a) => onMenuAction(a, s.key, isPinned, title)} />
-                          </DropdownMenu>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            ))
-          )}
-        </>
+          </div>
+        ))
       )}
       {/* Search all chats link */}
       <button

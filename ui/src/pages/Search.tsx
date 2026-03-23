@@ -349,8 +349,15 @@ export default function SearchPage() {
   const defaultAgent = agents.find((a) => a.isDefault);
   const effectiveAgentFilter = agentFilter || (!hasAgentParam && isChatScope ? defaultAgent?.id ?? "" : "");
 
-  // Pinned filter for chat scope (local state)
-  const [pinnedOnly, setPinnedOnly] = useState(false);
+  // Pinned filter for chat scope (URL-driven so sidebar can link to it)
+  const pinnedOnly = searchParams.get("pinned") === "1";
+  const setPinnedOnly = (v: boolean) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (v) next.set("pinned", "1"); else next.delete("pinned");
+      return next;
+    }, { replace: true });
+  };
 
   // Infinite sessions for chat scope placeholder
   const infiniteSessions = useInfiniteSessions({
