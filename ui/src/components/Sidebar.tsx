@@ -751,8 +751,8 @@ export default function Sidebar() {
       {mobileOpen && <div className="fixed inset-0 z-40 md:hidden cursor-pointer" onClick={() => setMobileOpen(false)} onTouchEnd={() => setMobileOpen(false)} />}
 
       <aside
-        className={`fixed top-0 bottom-0 left-0 z-50 flex flex-col border-r border-sidebar-border w-[90vw] transition-transform duration-200 md:hidden shadow-[8px_0_24px_rgba(0,0,0,0.3)] ${
-          mobileOpen ? "translate-x-0" : "-translate-x-full"
+        className={`fixed top-0 bottom-0 left-0 z-50 flex flex-col border-r border-sidebar-border w-[90vw] transition-[transform,box-shadow] duration-200 md:hidden ${
+          mobileOpen ? "translate-x-0 shadow-[8px_0_24px_rgba(0,0,0,0.3)]" : "-translate-x-full shadow-none"
         }`}
         style={{ backgroundColor: "hsl(var(--sidebar-background))", paddingTop: "env(safe-area-inset-top, 0px)" }}
         onTouchStart={handleTouchStart}
