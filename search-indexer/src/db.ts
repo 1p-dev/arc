@@ -118,6 +118,9 @@ export function ensureSchema(db: Database): void {
       VALUES (new.rowid, new.title, new.body, new.session_title, new.workspace_path, new.message_role, new.tags);
     END
   `);
+
+  // Rebuild FTS index to sync with any data that existed before triggers were created (migration)
+  db.exec("INSERT INTO search_fts(search_fts) VALUES('rebuild')");
 }
 
 function createDocumentsTable(db: Database): void {
