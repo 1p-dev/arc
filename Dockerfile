@@ -108,7 +108,8 @@ RUN cd /app/team-orchestration \
     && NODE_ENV=development npm ci \
     && node scripts/build.mjs \
     && rm -rf src/ index.ts prompts/ node_modules/ tsconfig.json \
-    && sed -i 's/"entry": "index.ts"/"entry": "dist\/index.js"/' openclaw.plugin.json
+    && echo 'const plugin = require("./dist/index.js"); module.exports = plugin;' > index.js \
+    && sed -i 's/"entry": "index.ts"/"entry": "index.js"/' openclaw.plugin.json
 
 # Stamp build info (resolved from .git in the git-info stage)
 COPY --from=git-info /tmp/build-info.json /app/team-orchestration/build-info.json
