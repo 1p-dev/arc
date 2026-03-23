@@ -204,7 +204,7 @@ export function useConnectedModels(): ConnectedModelsResult {
     Promise.all([
       gw.request("models.list", {}),
       gw.request("onboard.status", {}),
-      gw.request("config.get", { key: "models.providers" }),
+      gw.request("config.get", {}),
     ]).then(
       ([modelsRes, statusRes, configRes]) => {
         if (id !== fetchRef.current) return;
@@ -232,7 +232,8 @@ export function useConnectedModels(): ConnectedModelsResult {
         // extension (extensions/xai/) -- at that point onboard.status will
         // report xAI directly and this config.get fallback is redundant.
         const configProviders = configRes?.ok
-          ? (configRes.payload as { value?: Record<string, unknown> })?.value ?? {}
+          ? (configRes.payload as { config?: { models?: { providers?: Record<string, unknown> } } })
+              ?.config?.models?.providers ?? {}
           : {};
         const onboardedIds = new Set(providerInfos.map((p) => p.provider));
         for (const providerId of Object.keys(configProviders)) {
