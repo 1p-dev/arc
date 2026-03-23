@@ -450,7 +450,7 @@ export default function Dashboard() {
           }
           centerFooter={
             selected ? (
-              <div className="w-full max-w-[795px] mx-auto px-3 mt-1 flex justify-end">
+              <div className="w-full max-w-[795px] mx-auto px-3 mt-1 md:-mt-6 flex justify-end">
                 <button
                   onClick={() => navigate(`/search?scope=sessions&agent=${encodeURIComponent(selected.id)}`)}
                   className="text-xs text-muted-foreground/60 hover:text-foreground transition-colors"

@@ -757,9 +757,7 @@ export default function Sidebar() {
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
       >
-        <div className="flex flex-col flex-1 min-h-0 bg-sidebar" style={{ paddingTop: "env(safe-area-inset-top)" }}>
-          {sidebarContent}
-        </div>
+        {sidebarContent}
       </aside>
 
       <aside
