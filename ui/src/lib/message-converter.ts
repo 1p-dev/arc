@@ -4,6 +4,8 @@
  * (reasoning, tool calls, tool results).
  */
 
+import { parseAssistantTaggedText } from "./sanitize-text";
+
 // ---------------------------------------------------------------------------
 // Gateway types (matches the shapes returned by `chat.history`)
 // ---------------------------------------------------------------------------
@@ -341,9 +343,19 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
 
   if (typeof msg.content === "string") {
     if (!msg.content) return null;
+    // Parse tag-based reasoning (Google/Gemini <think>/<final> format)
+    const parsed = parseAssistantTaggedText(msg.content);
+    const parts: ContentPart[] = [];
+    for (const r of parsed.reasoning) {
+      parts.push({ type: "reasoning", text: r });
+    }
+    if (parsed.text) {
+      parts.push({ type: "text", text: parsed.text });
+    }
+    if (parts.length === 0) return null;
     return {
       role: "assistant",
-      content: [{ type: "text", text: msg.content }],
+      content: parts,
       id,
       createdAt,
       metadata,

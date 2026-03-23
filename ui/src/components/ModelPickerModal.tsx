@@ -40,6 +40,30 @@ function credTypeBadge(meta: ProviderMeta): string {
 }
 
 // ---------------------------------------------------------------------------
+// GCP toggle -- persisted via cookie, off by default
+// ---------------------------------------------------------------------------
+
+const GCP_COOKIE = "agency-show-gcp";
+
+function readGcpCookie(): boolean {
+  try {
+    const match = document.cookie.match(new RegExp(`(?:^|; )${GCP_COOKIE}=([^;]*)`));
+    return match?.[1] === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeGcpCookie(enabled: boolean): void {
+  const maxAge = 365 * 24 * 60 * 60;
+  document.cookie = `${GCP_COOKIE}=${enabled ? "1" : "0"}; path=/; max-age=${maxAge}; SameSite=Lax`;
+}
+
+function isVertexProvider(provider: string): boolean {
+  return provider === "google-vertex";
+}
+
+// ---------------------------------------------------------------------------
 // Model sorting -- family + tier heuristic
 // ---------------------------------------------------------------------------
 
@@ -152,6 +176,21 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
     ],
   },
   {
+    provider: /^google(-vertex)?$/,
+    rules: [
+      // Gemini 3.x: keep all current-gen models
+      [/gemini-3/, true],
+      // Gemini 2.5 Pro GA: keep; block old dated previews
+      [/gemini-2[.\-]5-pro(?!-preview)/, true],
+      // Gemini 2.5 Flash Lite GA: keep; block old dated previews
+      [/gemini-2[.\-]5-flash-lite(?!-preview)/, true],
+      // Gemini 2.5 Flash GA: keep
+      [/gemini-2[.\-]5-flash(?!-)/, true],
+      // Everything else (1.5, 2.0, old 2.5 previews, live): hide
+      [/gemini/, false],
+    ],
+  },
+  {
     provider: /^openrouter$/,
     rules: [
       // -- Anthropic --
@@ -172,7 +211,7 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
       [/openai\/o3-mini/, false],
 
       // -- Google --
-      [/google\/gemini-3[.\-]1/, true],
+      [/google\/gemini-3/, true],
       [/google\/gemini-2[.\-]5-flash-image/, true],
       [/google\/gemini-2[.\-]5-flash-lite/, true],
       [/google\/gemini-2[.\-]5-flash(?!-)/, true],
@@ -351,7 +390,14 @@ export function ModelPickerModal({
 }) {
   const [search, setSearch] = useState("");
   const [providerFilter, setProviderFilter] = useState<string | null>(null);
+  const [showGcp, setShowGcp] = useState(readGcpCookie);
   const searchRef = useRef<HTMLInputElement>(null);
+
+  const toggleGcp = () => {
+    const next = !showGcp;
+    setShowGcp(next);
+    writeGcpCookie(next);
+  };
 
   // Build a map from provider name -> meta for quick lookup
   const providerMetaMap = useMemo(() => {
@@ -389,6 +435,7 @@ export function ModelPickerModal({
     const result: string[] = [];
     for (const m of models) {
       if (!isModelFresh(m)) continue;
+      if (!showGcp && isVertexProvider(m.provider)) continue;
       const display = providerDisplayName(m.provider);
       if (!seen.has(display)) {
         seen.add(display);
@@ -396,11 +443,14 @@ export function ModelPickerModal({
       }
     }
     return result.sort((a, b) => a.localeCompare(b));
-  }, [models]);
+  }, [models, showGcp]);
 
-  // Filtered models (freshness + provider + search)
+  // Filtered models (freshness + GCP toggle + provider + search)
   const filtered = useMemo(() => {
     let list = models.filter(isModelFresh);
+    if (!showGcp) {
+      list = list.filter((m) => !isVertexProvider(m.provider));
+    }
     if (providerFilter) {
       list = list.filter((m) => providerDisplayName(m.provider) === providerFilter);
     }
@@ -415,7 +465,7 @@ export function ModelPickerModal({
       );
     }
     return list;
-  }, [models, search, providerFilter]);
+  }, [models, search, providerFilter, showGcp]);
 
   // Group filtered models by display name, sorted within each group
   const grouped = useMemo(() => {
@@ -450,6 +500,15 @@ export function ModelPickerModal({
             />
           </div>
         </div>
+        <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none shrink-0 hover:text-foreground transition-colors">
+          <input
+            type="checkbox"
+            checked={showGcp}
+            onChange={toggleGcp}
+            className="w-3.5 h-3.5 rounded border-border accent-primary cursor-pointer"
+          />
+          GCP
+        </label>
         <button
           onClick={onClose}
           className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground rounded-md hover:bg-muted transition-colors shrink-0"
