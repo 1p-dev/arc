@@ -673,7 +673,7 @@ export default function SearchPage() {
                 </div>
                 <h2 className="text-sm font-semibold text-foreground">Results</h2>
                 <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground font-medium">
-                  {searchResults?.estimatedTotalHits ?? otherHits.length}
+                  {otherHits.length}
                 </span>
                 {searchResults && (
                   <span className="text-[11px] text-muted-foreground/50 ml-auto">{searchResults.processingTimeMs}ms</span>

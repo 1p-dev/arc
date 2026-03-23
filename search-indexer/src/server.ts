@@ -376,9 +376,7 @@ export function createServer(params: {
       const parsed = parseMeiliFilter(filters.length > 0 ? filters : undefined);
 
       const sqlParams: unknown[] = [];
-      const countParams: unknown[] = [];
       let sql: string;
-      let countSql: string;
 
       if (hasQuery && ftsQuery) {
         sql = `SELECT d.*,
@@ -389,26 +387,13 @@ export function createServer(params: {
         JOIN search_documents d ON d.rowid = search_fts.rowid
         WHERE search_fts MATCH ?`;
         sqlParams.push(ftsQuery);
-        // Count: FTS-only (no JOIN) for speed, then refine if filters present
-        if (parsed.sql) {
-          countSql = `SELECT COUNT(*) AS total
-          FROM search_fts
-          JOIN search_documents d ON d.rowid = search_fts.rowid
-          WHERE search_fts MATCH ?`;
-        } else {
-          countSql = "SELECT COUNT(*) AS total FROM search_fts WHERE search_fts MATCH ?";
-        }
-        countParams.push(ftsQuery);
       } else {
         sql = "SELECT d.*, NULL AS hl_title, NULL AS hl_body, NULL AS hl_session_title FROM search_documents d WHERE 1=1";
-        countSql = "SELECT COUNT(*) AS total FROM search_documents d WHERE 1=1";
       }
 
       if (parsed.sql) {
         sql += ` AND ${parsed.sql}`;
-        countSql += ` AND ${parsed.sql}`;
         sqlParams.push(...parsed.params);
-        countParams.push(...parsed.params);
       }
 
       if (sort?.length) {
@@ -423,14 +408,13 @@ export function createServer(params: {
       sqlParams.push(limit, offset);
 
       const rows = params.db.prepare(sql).all(...sqlParams);
-      const countRow = params.db.prepare(countSql).get(...countParams);
       const processingTimeMs = Math.round(performance.now() - start);
 
       const result = {
         hits: rows.map(formatHit),
         query,
         processingTimeMs,
-        estimatedTotalHits: numberValue(countRow?.total),
+        estimatedTotalHits: rows.length,
         offset,
         limit,
       };
