@@ -14,10 +14,46 @@ export interface GatewayReadiness {
   recheck: () => void;
 }
 
+// ---------------------------------------------------------------------------
+// localStorage cache for onboard.status -- avoids the "Verifying model
+// providers" blocking spinner on page reload when credentials haven't changed.
+// ---------------------------------------------------------------------------
+
+const READINESS_CACHE_KEY = "oc:readiness";
+
+interface ReadinessCache {
+  hasModels: boolean;
+  hasPlugin: boolean;
+  ts: number;
+}
+
+function loadReadinessCache(): ReadinessCache | null {
+  try {
+    const raw = localStorage.getItem(READINESS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ReadinessCache;
+    if (typeof parsed.hasModels === "boolean" && typeof parsed.ts === "number") {
+      return parsed;
+    }
+  } catch { /* ignore corrupt data */ }
+  return null;
+}
+
+function saveReadinessCache(hasModels: boolean, hasPlugin: boolean): void {
+  const entry: ReadinessCache = { hasModels, hasPlugin, ts: Date.now() };
+  try {
+    localStorage.setItem(READINESS_CACHE_KEY, JSON.stringify(entry));
+  } catch { /* best-effort */ }
+}
+
 /**
  * After the gateway connects, checks two things:
  * 1. Does `onboard.status` report credentials? (LLM provider configured)
  * 2. Does `features.methods` include `job.list`? (team-orchestration plugin)
+ *
+ * On reload, uses cached results from localStorage so the UI renders
+ * immediately instead of blocking behind a spinner. The live RPC result
+ * updates the cache in the background.
  *
  * Re-checks automatically on every reconnect.
  */
@@ -25,9 +61,11 @@ export function useGatewayReadiness(): GatewayReadiness {
   const gw = useGateway();
   const { status } = useGatewayStatus();
 
-  const [loading, setLoading] = useState(true);
-  const [hasModels, setHasModels] = useState<boolean | null>(null);
-  const [hasPlugin, setHasPlugin] = useState<boolean | null>(null);
+  // Seed from cache so the gate opens instantly on reload.
+  const cached = useRef(loadReadinessCache()).current;
+  const [loading, setLoading] = useState(cached ? false : true);
+  const [hasModels, setHasModels] = useState<boolean | null>(cached?.hasModels ?? null);
+  const [hasPlugin, setHasPlugin] = useState<boolean | null>(cached?.hasPlugin ?? null);
   const [error, setError] = useState<string | null>(null);
 
   // Track the check so we can skip stale responses after disconnect.
@@ -37,12 +75,14 @@ export function useGatewayReadiness(): GatewayReadiness {
     if (gw.status !== "connected") return;
 
     const id = ++checkIdRef.current;
-    setLoading(true);
+    // Only show loading spinner if we have no cached value to display.
+    if (hasModels === null) setLoading(true);
     setError(null);
 
     // Plugin detection: synchronous, from hello-ok features.
     const methods = gw.features?.methods ?? [];
-    setHasPlugin(methods.includes("job.list"));
+    const pluginDetected = methods.includes("job.list");
+    setHasPlugin(pluginDetected);
 
     // Credential detection: call the plugin's onboard.status RPC.
     try {
@@ -51,11 +91,14 @@ export function useGatewayReadiness(): GatewayReadiness {
 
       if (res.ok) {
         const payload = res.payload as { hasCredentials?: boolean };
-        setHasModels(payload?.hasCredentials === true);
+        const result = payload?.hasCredentials === true;
+        setHasModels(result);
+        saveReadinessCache(result, pluginDetected);
       } else {
         // onboard.status not available (plugin too old?) -- fall back to
         // optimistic: assume credentials exist so we don't block the user.
         setHasModels(true);
+        saveReadinessCache(true, pluginDetected);
       }
     } catch {
       if (id !== checkIdRef.current) return;
@@ -67,7 +110,7 @@ export function useGatewayReadiness(): GatewayReadiness {
         setLoading(false);
       }
     }
-  }, [gw]);
+  }, [gw, hasModels]);
 
   // Run check when status transitions to "connected".
   useEffect(() => {
@@ -75,12 +118,15 @@ export function useGatewayReadiness(): GatewayReadiness {
       void runCheck();
     } else if (status === "disconnected" || status === "error") {
       // Reset on disconnect so we re-check on next connect.
+      // Keep cached values visible -- only clear to null if no cache exists.
       checkIdRef.current++;
-      setHasModels(null);
-      setHasPlugin(null);
+      if (!cached) {
+        setHasModels(null);
+        setHasPlugin(null);
+      }
       setError(null);
     }
-  }, [status, runCheck]);
+  }, [status, runCheck, cached]);
 
   return { loading, hasModels, hasPlugin, error, recheck: runCheck };
 }

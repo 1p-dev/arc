@@ -5,7 +5,7 @@ import type {
   ToolCallContentPartComponent,
 } from "@assistant-ui/react";
 import { useAui, useAuiState } from "@assistant-ui/store";
-import { ArrowUp, AudioLines, Brain, Check, ChevronDown, ChevronRight, Copy, Download, FileText, Folder, Image, Loader2, Mic, Paperclip, Square, Wrench, X } from "lucide-react";
+import { Activity, ArrowUp, AudioLines, Bell, Brain, Check, ChevronDown, ChevronRight, Copy, Download, FileText, Folder, Image, Loader2, Mic, Paperclip, Square, Terminal, Wrench, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   Children,
@@ -1784,8 +1784,86 @@ const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => {
  * Reads callbacks from MessageCallbacksContext so it can be used as a stable
  * component reference in MessagePrimitive.Content (no wrapper arrow needed).
  */
+// ── System event badges / cards ──────────────────────────────────────
+
+const HeartbeatOkBadge = () => (
+  <div className="my-2 inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-3 py-1.5">
+    <Activity className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+    <span className="text-xs font-medium text-muted-foreground">Heartbeat OK</span>
+  </div>
+);
+
+const HeartbeatPollBadge = () => (
+  <div className="my-2 inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-3 py-1.5">
+    <Activity className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+    <span className="text-xs font-medium text-muted-foreground">Heartbeat poll</span>
+  </div>
+);
+
+const ScheduledReminderCard = ({ content }: { content: string }) => (
+  <div className="my-2 rounded-lg border border-border overflow-hidden">
+    <div className="flex items-center gap-2 px-3 py-2 bg-muted/50 border-b border-border">
+      <Bell className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+      <span className="text-xs font-medium text-foreground">Scheduled reminder</span>
+    </div>
+    <div className="px-3 py-2 text-xs text-muted-foreground whitespace-pre-wrap">{content}</div>
+  </div>
+);
+
+const AsyncCommandCard = () => (
+  <div className="my-2 inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-3 py-1.5">
+    <Terminal className="w-3.5 h-3.5 text-violet-500 shrink-0" />
+    <span className="text-xs font-medium text-muted-foreground">Async command completed</span>
+  </div>
+);
+
+const SystemEventCard = ({ content }: { content: string }) => (
+  <div className="my-2 rounded-lg border border-border overflow-hidden">
+    <div className="flex items-center gap-2 px-3 py-2 bg-muted/50 border-b border-border">
+      <Activity className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+      <span className="text-xs font-medium text-foreground">System event</span>
+    </div>
+    <div className="px-3 py-2 text-xs text-muted-foreground whitespace-pre-wrap">{content}</div>
+  </div>
+);
+
+const HEARTBEAT_OK_RE = /^\s*HEARTBEAT_OK\s*$/;
+const HEARTBEAT_POLL_RE = /Read HEARTBEAT\.md if it exists/;
+const SCHEDULED_REMINDER_RE = /A scheduled reminder has been triggered/;
+const ASYNC_COMMAND_RE = /An async command you ran earlier has completed/;
+const REMINDER_CONTENT_RE = /The reminder content is:\s*\n*([\s\S]*?)(?:\n\n(?:Handle this reminder|Please relay this reminder))/;
+const SYSTEM_EVENT_RE = /^System:\s*\[.*?\]/;
+
+function parseReminderContent(text: string): string {
+  const m = text.match(REMINDER_CONTENT_RE);
+  if (m) return m[1].trim();
+  // Fallback: extract content after "System: [timestamp]" prefix
+  const first = text.split("\n")[0];
+  const pfx = first.match(/^System:\s*\[.*?\]\s*(.*)/);
+  if (pfx) return pfx[1].trim();
+  return text.split("\n")[0].trim();
+}
+
+function parseSystemEventContent(text: string): string {
+  const first = text.split("\n")[0];
+  const m = first.match(/^System:\s*\[.*?\]\s*(.*)/);
+  return m ? m[1].trim() : first.trim();
+}
+
+/** Detect system-injected heartbeat / cron / exec messages and render as cards. */
+function parseSystemEventCard(text: string): React.ReactNode | null {
+  if (HEARTBEAT_OK_RE.test(text)) return <HeartbeatOkBadge />;
+  if (SCHEDULED_REMINDER_RE.test(text)) return <ScheduledReminderCard content={parseReminderContent(text)} />;
+  if (ASYNC_COMMAND_RE.test(text)) return <AsyncCommandCard />;
+  if (HEARTBEAT_POLL_RE.test(text)) return <HeartbeatPollBadge />;
+  if (SYSTEM_EVENT_RE.test(text)) return <SystemEventCard content={parseSystemEventContent(text)} />;
+  return null;
+}
+
 const SmartText = ({ text }: { text: string }) => {
   const { onArtifactOpen, onWorkspaceOpen } = useContext(MessageCallbacksContext);
+  const eventCard = parseSystemEventCard(text);
+  if (eventCard) return eventCard;
   const subagent = parseSubagentContext(text);
   if (subagent) {
     return <SubagentContextCard data={subagent} />;
@@ -1801,13 +1879,16 @@ function getUserContentParts(content: ReturnType<typeof useMessage>["content"]):
   return Array.isArray(content) ? (content as ReadonlyArray<UserContentPart>) : [];
 }
 
-/** Check if message content is a system-originated message (subagent/internal). */
+/** Check if message content is a system-originated message (subagent/internal/system-event). */
 function isSystemOriginatedMessage(content: ReturnType<typeof useMessage>["content"]): boolean {
   const parts = getUserContentParts(content);
   if (parts.length === 0) return false;
   for (const part of parts) {
     if (part.type === "text" && typeof part.text === "string") {
       if (part.text.includes(SUBAGENT_CONTEXT_MARKER) || part.text.includes(INTERNAL_EVENT_MARKER)) {
+        return true;
+      }
+      if (parseSystemEventCard(part.text) !== null) {
         return true;
       }
     }
