@@ -61,6 +61,13 @@ const PROVIDER_TO_SETUP_ID: Record<string, string> = {
   xai: "xai-api",
 };
 
+/** Preferred test model per provider -- used before auto-selection. */
+const PROVIDER_TEST_MODEL: Record<string, string> = {
+  google: "gemini-2.5-flash-lite",
+  gemini: "gemini-2.5-flash-lite",
+  "google-vertex": "gemini-2.5-flash-lite",
+};
+
 /** Fallback aliases: tried only when exact provider match finds zero models. */
 const PROVIDER_FALLBACKS: Record<string, string[]> = {
   google: ["gemini", "google-vertex"],
@@ -95,21 +102,28 @@ function pickSmallest(matching: ModelEntry[]): ModelEntry | undefined {
 }
 
 /** Find a model from the given provider, preferring smaller/cheaper ones.
+ *  Checks PROVIDER_TEST_MODEL first, then falls back to auto-selection.
  *  Filters through the freshness rules first so outdated models are excluded. */
 function pickTestModel(models: ModelEntry[], provider: string): ModelEntry | undefined {
-  const exact = models
-    .filter((m) => m.provider.toLowerCase() === provider.toLowerCase())
-    .filter(isModelFresh);
-  if (exact.length > 0) return pickSmallest(exact);
+  const preferred = PROVIDER_TEST_MODEL[provider];
+  const allProviders = [provider, ...(PROVIDER_FALLBACKS[provider] ?? [])];
 
-  const fallbacks = PROVIDER_FALLBACKS[provider];
-  if (fallbacks) {
-    for (const fb of fallbacks) {
-      const fbMatch = models
-        .filter((m) => m.provider.toLowerCase() === fb.toLowerCase())
-        .filter(isModelFresh);
-      if (fbMatch.length > 0) return pickSmallest(fbMatch);
+  // Try preferred model across the provider and its fallbacks
+  if (preferred) {
+    for (const p of allProviders) {
+      const match = models.find(
+        (m) => m.provider.toLowerCase() === p.toLowerCase() && m.id === preferred,
+      );
+      if (match) return match;
     }
+  }
+
+  // Auto-select: exact provider first, then fallbacks
+  for (const p of allProviders) {
+    const candidates = models
+      .filter((m) => m.provider.toLowerCase() === p.toLowerCase())
+      .filter(isModelFresh);
+    if (candidates.length > 0) return pickSmallest(candidates);
   }
 
   return undefined;
