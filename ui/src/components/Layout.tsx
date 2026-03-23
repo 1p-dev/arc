@@ -466,7 +466,7 @@ export default function Layout() {
   };
 
   return (
-    <div className="flex h-dvh bg-background overflow-hidden" style={{ paddingTop: "env(safe-area-inset-top, 0px)", paddingBottom: "env(safe-area-inset-bottom, 0px)" }}>
+    <div className="flex h-dvh bg-background overflow-hidden">
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0 relative">
         <header className="relative h-14 shrink-0 border-b border-border flex items-center px-6 pl-14 md:pl-6 gap-4 bg-card z-20">
