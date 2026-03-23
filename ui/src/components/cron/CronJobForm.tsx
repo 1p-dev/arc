@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useMemo, useState } from "react";
 import {
-  Sunrise, HeartPulse, BellRing, Moon, CalendarDays,
+  Sunrise, HeartPulse, BellRing, Moon, CalendarDays, ChevronDown, X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -18,6 +17,8 @@ import {
   SheetFooter,
 } from "@/components/ui/sheet";
 import { Separator } from "@/components/ui/separator";
+import { ModelPickerModal } from "@/components/ModelPickerModal";
+import { useConnectedModels } from "@/monitors/hooks";
 import type { CronFormState, CronFieldErrors, CronPreset, CronJob } from "./cron-utils";
 import {
   DEFAULT_FORM,
@@ -50,10 +51,73 @@ function FieldError({ error }: { error?: string }) {
   return <p className="text-xs text-destructive mt-1">{error}</p>;
 }
 
+/**
+ * Wrapper that forces pointer-events back on document.body while the
+ * ModelPickerModal is open. Radix Dialog (Sheet) sets pointer-events:none
+ * on body, which blocks the picker's portal. We override it here and
+ * restore the original value on unmount.
+ */
+function ModelPickerPortal({ models, providers, currentModel, onSelect, onClear, onClose }: {
+  models: Parameters<typeof ModelPickerModal>[0]["models"];
+  providers: Parameters<typeof ModelPickerModal>[0]["connectedProviders"];
+  currentModel?: string;
+  onSelect: (id: string) => void;
+  onClear?: () => void;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const prev = document.body.style.pointerEvents;
+    document.body.style.pointerEvents = "auto";
+    return () => { document.body.style.pointerEvents = prev; };
+  }, []);
+  return (
+    <ModelPickerModal
+      models={models}
+      connectedProviders={providers}
+      currentModel={currentModel}
+      onSelect={onSelect}
+      onClear={onClear}
+      onClose={onClose}
+    />
+  );
+}
+
+/** Textarea that auto-expands to fit content (no scrollbar). */
+function AutoTextarea({ value, onChange, placeholder, id, className }: {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  id?: string;
+  className?: string;
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const resize = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, []);
+  useEffect(resize, [value, resize]);
+  return (
+    <textarea
+      ref={ref}
+      id={id}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      onInput={resize}
+      placeholder={placeholder}
+      rows={2}
+      className={`flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 resize-none overflow-hidden ${className ?? ""}`}
+    />
+  );
+}
+
 export default function CronJobForm({ open, onClose, onSubmit, editingJob, agents, busy }: Props) {
   const [form, setForm] = useState<CronFormState>({ ...DEFAULT_FORM });
   const [errors, setErrors] = useState<CronFieldErrors>({});
   const [showPresets, setShowPresets] = useState(true);
+  const [showModelPicker, setShowModelPicker] = useState(false);
+  const { models, providers } = useConnectedModels();
 
   const isEdit = !!editingJob;
 
@@ -98,8 +162,13 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
   const canAnnounce = form.sessionTarget === "isolated" && form.payloadKind === "agentTurn";
 
   return (
+    <>
     <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
-      <SheetContent className="sm:max-w-lg overflow-y-auto">
+      <SheetContent
+        className="sm:max-w-lg overflow-y-auto"
+        onInteractOutside={(e) => { if (showModelPicker) e.preventDefault(); }}
+        onPointerDownOutside={(e) => { if (showModelPicker) e.preventDefault(); }}
+      >
         <SheetHeader>
           <SheetTitle>{isEdit ? "Edit cron job" : "New cron job"}</SheetTitle>
         </SheetHeader>
@@ -321,16 +390,15 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
                   <Label htmlFor="payload-text">
                     {form.payloadKind === "agentTurn" ? "Message to agent" : "System event text"}
                   </Label>
-                  <Textarea
+                  <AutoTextarea
                     id="payload-text"
                     value={form.payloadText}
-                    onChange={(e) => patch({ payloadText: e.target.value })}
+                    onChange={(v) => patch({ payloadText: v })}
                     placeholder={
                       form.payloadKind === "agentTurn"
                         ? "Give me a morning briefing..."
                         : "Check workspace for new files"
                     }
-                    rows={3}
                   />
                   <FieldError error={errors.payloadText} />
                 </div>
@@ -338,17 +406,43 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
                 {/* Agent turn options */}
                 {form.payloadKind === "agentTurn" && (
                   <div className="space-y-2 pl-3 border-l-2 border-muted">
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <Label htmlFor="payload-model" className="text-xs">Model override</Label>
-                        <Input
-                          id="payload-model"
-                          value={form.payloadModel}
-                          onChange={(e) => patch({ payloadModel: e.target.value })}
-                          placeholder="e.g. claude-sonnet-4-5-20250514"
-                          className="text-sm"
-                        />
+                    {/* Model override -- uses the full model picker */}
+                    <div>
+                      <Label className="text-xs">Model override</Label>
+                      <div className="mt-1">
+                        {form.payloadModel ? (
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setShowModelPicker(true)}
+                              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-sm hover:bg-muted/50 transition-colors truncate max-w-full"
+                            >
+                              <span className="truncate">{form.payloadModel.split("/").pop()}</span>
+                              <ChevronDown className="w-3 h-3 shrink-0 text-muted-foreground" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => patch({ payloadModel: "" })}
+                              className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
+                              title="Clear model override"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setShowModelPicker(true)}
+                            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-sm text-muted-foreground hover:bg-muted/50 transition-colors"
+                          >
+                            Select model
+                            <ChevronDown className="w-3 h-3" />
+                          </button>
+                        )}
                       </div>
+                      {/* ModelPickerModal rendered below, outside the Sheet */}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
                       <div>
                         <Label htmlFor="payload-timeout" className="text-xs">Timeout (seconds)</Label>
                         <Input
@@ -362,16 +456,16 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
                         />
                         <FieldError error={errors.timeoutSeconds} />
                       </div>
-                    </div>
-                    <div>
-                      <Label htmlFor="payload-thinking" className="text-xs">Thinking budget</Label>
-                      <Input
-                        id="payload-thinking"
-                        value={form.payloadThinking}
-                        onChange={(e) => patch({ payloadThinking: e.target.value })}
-                        placeholder="e.g. low, medium, high"
-                        className="text-sm"
-                      />
+                      <div>
+                        <Label htmlFor="payload-thinking" className="text-xs">Thinking budget</Label>
+                        <Input
+                          id="payload-thinking"
+                          value={form.payloadThinking}
+                          onChange={(e) => patch({ payloadThinking: e.target.value })}
+                          placeholder="e.g. low, medium, high"
+                          className="text-sm"
+                        />
+                      </div>
                     </div>
                   </div>
                 )}
@@ -511,5 +605,25 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
         </SheetFooter>
       </SheetContent>
     </Sheet>
+
+    {/* ModelPickerModal portals to document.body, but Radix Sheet
+        sets pointer-events:none on body. Override it while picker is open. */}
+    {showModelPicker && (
+      <ModelPickerPortal
+        models={models}
+        providers={providers}
+        currentModel={form.payloadModel || undefined}
+        onSelect={(modelId) => {
+          patch({ payloadModel: modelId });
+          setShowModelPicker(false);
+        }}
+        onClear={form.payloadModel ? () => {
+          patch({ payloadModel: "" });
+          setShowModelPicker(false);
+        } : undefined}
+        onClose={() => setShowModelPicker(false)}
+      />
+    )}
+    </>
   );
 }
