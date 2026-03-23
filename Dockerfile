@@ -104,7 +104,7 @@ COPY --chown=node:node plugin /app/team-orchestration
 
 # Build minified plugin bundle and remove source files
 RUN cd /app/team-orchestration \
-    && npm ci \
+    && NODE_ENV=development npm ci \
     && node scripts/build.mjs \
     && rm -rf src/ index.ts prompts/ node_modules/ tsconfig.json \
     && sed -i 's/"entry": "index.ts"/"entry": "dist\/index.js"/' openclaw.plugin.json
