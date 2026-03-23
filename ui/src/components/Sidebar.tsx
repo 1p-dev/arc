@@ -748,7 +748,7 @@ export default function Sidebar() {
         <Menu className="w-6 h-6 text-muted-foreground" />
       </button>
 
-      {mobileOpen && <div className="fixed inset-0 bg-black/50 z-40 md:hidden" onClick={() => setMobileOpen(false)} />}
+      {mobileOpen && <div className="fixed inset-0 bg-black/50 z-40 md:hidden cursor-pointer" onClick={() => setMobileOpen(false)} onTouchEnd={() => setMobileOpen(false)} />}
 
       <aside
         className={`fixed top-0 bottom-0 left-0 z-50 flex flex-col border-r border-sidebar-border w-[90vw] transition-transform duration-200 md:hidden ${
