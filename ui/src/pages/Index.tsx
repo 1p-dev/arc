@@ -6,7 +6,7 @@ import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { ThreadPrimitive } from "@assistant-ui/react";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
-import { useAgentList, useAgentSessions } from "@/monitors/hooks";
+import { useAgentList, useAgentsMonitor, useAgentSessions } from "@/monitors/hooks";
 import { useSession, parseAgentIdFromKey } from "@/contexts/SessionContext";
 import { GatewayContext } from "@/gateway/store";
 import type { AgentEntry } from "@/monitors/agents";
@@ -272,7 +272,8 @@ function AgentSelector({
 // ---------------------------------------------------------------------------
 
 export default function Dashboard() {
-  const agents = useAgentList();
+  const { data: agentsData, loading: agentsLoading } = useAgentsMonitor();
+  const agents = agentsData?.agents ?? [];
   const [selectedIndex, setSelectedIndex] = useState(0);
   const navigate = useNavigate();
   const { "*": chatPath } = useParams();
@@ -436,6 +437,11 @@ export default function Dashboard() {
           }
           placeholder={`Ask ${name} something...`}
         />
+      ) : agentsLoading ? (
+        <div className="flex flex-col items-center justify-center flex-1 gap-3">
+          <Skeleton className="h-8 w-48" />
+          <Skeleton className="h-4 w-32" />
+        </div>
       ) : (
         <div className="flex items-center justify-center flex-1 text-sm text-muted-foreground">
           No agents available

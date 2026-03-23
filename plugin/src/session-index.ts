@@ -35,7 +35,16 @@ export type SessionIndexListOptions = {
   offset?: number;
   orderBy?: "updatedAt" | "createdAt" | "lastTextAt";
   order?: "asc" | "desc";
+  /** Only return sessions with at least this many messages. */
+  minMessages?: number;
+  /** When true, return only the columns the sidebar needs (omits firstText, token counts, etc.). */
+  slim?: boolean;
 };
+
+const SLIM_COLUMNS = [
+  "sessionKey", "sessionId", "agentId", "title", "isPinned", "pinLabel",
+  "kind", "model", "lastText", "lastTextAt", "updatedAt", "createdAt",
+] as const;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -424,6 +433,10 @@ export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRo
     conditions.push("isPinned = ?");
     bindings.push(opts.isPinned ? 1 : 0);
   }
+  if (typeof opts?.minMessages === "number" && opts.minMessages > 0) {
+    conditions.push("messageCount >= ?");
+    bindings.push(opts.minMessages);
+  }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
   const orderCol = opts?.orderBy === "createdAt" ? "createdAt" : opts?.orderBy === "lastTextAt" ? "lastTextAt" : "updatedAt";
@@ -431,8 +444,9 @@ export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRo
   const limit = Math.min(Math.max(1, opts?.limit ?? 100), 500);
   const offset = Math.max(0, opts?.offset ?? 0);
 
+  const cols = opts?.slim ? SLIM_COLUMNS.join(", ") : "*";
   const rows = db.prepare(
-    `SELECT * FROM session_index ${where} ORDER BY ${orderCol} ${orderDir} LIMIT ? OFFSET ?`,
+    `SELECT ${cols} FROM session_index ${where} ORDER BY ${orderCol} ${orderDir} LIMIT ? OFFSET ?`,
   ).all(...sqlParams(...bindings, limit, offset)) as Record<string, unknown>[];
 
   return rows.map(rowToSessionIndex);

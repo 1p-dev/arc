@@ -4355,13 +4355,19 @@ const teamOrchestration = {
           offset: typeof p.offset === "number" ? p.offset : undefined,
           orderBy: p.orderBy === "createdAt" ? "createdAt" : p.orderBy === "lastTextAt" ? "lastTextAt" : "updatedAt",
           order: p.order === "asc" ? "asc" : "desc",
+          minMessages: typeof p.minMessages === "number" ? p.minMessages : undefined,
+          slim: p.slim === true,
         });
-        const total = sessionIndexCount({
-          agentId: typeof p.agentId === "string" ? p.agentId : undefined,
-          isPinned: typeof p.isPinned === "boolean" ? p.isPinned : undefined,
-          includeDeleted: p.includeDeleted === true,
-        });
-        respond(true, { sessions: rows, total });
+        // Only run the COUNT query when the caller actually needs it
+        const result: Record<string, unknown> = { sessions: rows };
+        if (p.includeTotal !== false) {
+          result.total = sessionIndexCount({
+            agentId: typeof p.agentId === "string" ? p.agentId : undefined,
+            isPinned: typeof p.isPinned === "boolean" ? p.isPinned : undefined,
+            includeDeleted: p.includeDeleted === true,
+          });
+        }
+        respond(true, result);
       } catch (err: any) {
         respond(false, { message: err?.message ?? "Failed to list session index" });
       }

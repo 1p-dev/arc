@@ -77,6 +77,9 @@ function useSidebarSessions(agents: { id: string }[]) {
       limit: SIDEBAR_SESSIONS_LIMIT,
       orderBy: "lastTextAt",
       order: "desc",
+      slim: true,
+      minMessages: 1,
+      includeTotal: false,
     }).then(
       (res) => {
         if (fetchRef.current !== id) return;
