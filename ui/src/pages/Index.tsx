@@ -31,7 +31,7 @@ const PHRASES = [
   "Like Slack, but things actually get done",
   "Delegation at the speed of thought",
   "All the brains, none of the office politics",
-  "The inbox zero you actually wanted",
+  "The inbox dictatorship you never knew you needed",
   "Your personal Jarvis, minus the billionaire",
   "Too many agents? No such thing",
   "Automate the boring bits, keep the glory",
