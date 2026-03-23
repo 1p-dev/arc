@@ -53,7 +53,7 @@ const TOOLS_WORKER_TASK = [
 ];
 
 const TOOLS_ORCHESTRATION = [
-  "job_create", "job_list", "job_status", "job_workspace_repair", "job_run",
+  "job_close", "job_create", "job_list", "job_status", "job_workspace_repair", "job_run",
   "run_create", "run_start", "run_complete",
   "task_approve_plan", "task_reject_plan",
   "debug_session_list", "debug_session_read", "debug_job_trace",

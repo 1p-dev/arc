@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { Loader2, MoreVertical, Trash2, Archive } from "lucide-react";
+import { CheckCircle2, Loader2, MoreVertical, Trash2, Archive } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import type { Job } from "@/gateway/jobsApi";
 
 interface Props {
   job: Job;
+  onClose?: () => void;
   onArchive?: () => void;
   onDelete?: () => void;
 }
@@ -32,8 +33,9 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-export default function JobDotsMenu({ job, onArchive, onDelete }: Props) {
+export default function JobDotsMenu({ job, onClose, onArchive, onDelete }: Props) {
   const [open, setOpen] = useState(false);
+  const [closing, setClosing] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -42,6 +44,17 @@ export default function JobDotsMenu({ job, onArchive, onDelete }: Props) {
   const coord = job.team.coordinator;
   const memberCount = job.team.members.length;
   const config = job.team.config;
+
+  const handleClose = async () => {
+    if (!onClose) return;
+    setClosing(true);
+    try {
+      onClose();
+    } finally {
+      setClosing(false);
+      setOpen(false);
+    }
+  };
 
   const handleArchive = async () => {
     if (!onArchive) return;
@@ -112,8 +125,19 @@ export default function JobDotsMenu({ job, onArchive, onDelete }: Props) {
           <span className="font-mono text-[12px] text-muted-foreground">{job.id}</span>
         </Row>
 
-        {(onArchive || onDelete) && (
+        {(onClose || onArchive || onDelete) && (
           <div className="flex gap-2 pt-2 mt-1 border-t border-border">
+            {onClose && job.status === "active" && (
+              <button
+                type="button"
+                onClick={() => void handleClose()}
+                disabled={closing}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-success/30 text-xs font-medium text-success hover:bg-success/10 transition-colors disabled:opacity-50"
+              >
+                {closing ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3 h-3" />}
+                Close Job
+              </button>
+            )}
             {onArchive && job.status !== "archived" && (
               <button
                 type="button"

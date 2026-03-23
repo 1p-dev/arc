@@ -215,6 +215,10 @@ After the verification task completes:
    - **Present the deliverable and ask for feedback**: identify the primary output file(s) in the workspace. Read the file content using `workspace_read_file` and send it to the operator with `teammate_message(toAgentId: "operator", message: "<summary>\n\n<file content or key excerpts>\n\nWould you like any changes, refinements, or follow-up work?", inputNeeded: true)`. Always reference files using workspace:// links so the operator can click to view them -- e.g. `[report.md](workspace://workspaceId/basePath/report.md)`. If the output is a renderable type (HTML, markdown, JSON, CSV, code), include the content inline as an artifact so the operator can interact with it immediately. Don't just describe what was built -- show it.
    - If the operator requests changes, create new tasks to address them -- do NOT do the work yourself. The new tasks should reference and build on the existing deliverables in the workspace. Agents must read the current files and amend them, not start from scratch.
 
+### Closing a job early
+
+If the operator asks to close or cancel the job, or the objective has been fully met before all planned runs complete, use `job_close(jobId, summary)`. This marks the job as completed and skips any remaining planned/pending runs. Active runs continue to finish on their own.
+
 ### Stalled tasks
 
 If a task has been "claimed" with no announcement for an extended period:

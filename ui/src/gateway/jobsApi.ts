@@ -683,6 +683,9 @@ export function useJobsApi() {
     deleteJob: (jobId: string) =>
       gw.request("job.delete", { jobId }).then((r) => r.ok && Boolean((r.payload as { deleted?: boolean })?.deleted)),
 
+    closeJob: (jobId: string) =>
+      gw.request("job.close", { jobId }).then((r) => r.ok && Boolean((r.payload as { ok?: boolean })?.ok)),
+
     listJobsPaged: (params: ListJobsParams) =>
       gw.request("job.list", params).then((r) => {
         const fallback: ListJobsResult = { jobs: [], total: 0, offset: params.offset ?? 0, limit: params.limit ?? 20 };

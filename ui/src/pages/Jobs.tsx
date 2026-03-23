@@ -258,8 +258,8 @@ export default function Jobs() {
     let cancelled = false;
     setCoordinatorResolving(true);
     setCoordinatorLoadingHistory(true);
-    setResolvedCoordinatorSessionKey(null);
-    setCoordinatorMessages([]);
+    // Don't blank the resolved key and messages here -- keep showing the
+    // previous chat while we re-resolve.  Only clear on explicit failure.
 
     (async () => {
       if (cancelled) return;
@@ -339,8 +339,16 @@ export default function Jobs() {
     })()
       .catch(() => {
         if (cancelled) return;
-        setResolvedCoordinatorSessionKey(null);
-        setCoordinatorMessages([]);
+        // On error, fall back to using the raw source key so the chat is
+        // still usable (the user can send a message to create the session).
+        if (selectedCoordinatorSourceKey) {
+          setResolvedCoordinatorSessionKey(selectedCoordinatorSourceKey);
+          setCoordinatorMessages([]);
+          setCoordinatorRuntimeNonce((value) => value + 1);
+        } else {
+          setResolvedCoordinatorSessionKey(null);
+          setCoordinatorMessages([]);
+        }
       })
       .finally(() => {
         if (cancelled) return;
@@ -470,6 +478,12 @@ export default function Jobs() {
           )}
           <JobDotsMenu
             job={job}
+            onClose={async () => {
+              const confirmed = window.confirm(`Close job "${job.title}"?\n\nThis marks the job as completed. Active runs will not be stopped.`);
+              if (!confirmed) return;
+              const ok = await api.closeJob(job.id);
+              if (ok) refresh();
+            }}
             onDelete={async () => {
               const confirmed = window.confirm(`Delete job "${job.title}"?\n\nThis removes the job and all its tasks, runs, messages, and activity.`);
               if (!confirmed) return;
@@ -492,7 +506,8 @@ export default function Jobs() {
       );
     }
 
-    if (coordinatorResolving) {
+    // Only show loading states if we don't already have a resolved session to show
+    if (!resolvedCoordinatorSessionKey && coordinatorResolving) {
       return (
         <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
           Resolving coordinator session...
@@ -500,7 +515,7 @@ export default function Jobs() {
       );
     }
 
-    if (coordinatorLoadingHistory) {
+    if (!resolvedCoordinatorSessionKey && coordinatorLoadingHistory) {
       return (
         <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
           Loading coordinator chat...

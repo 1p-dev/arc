@@ -87,6 +87,7 @@ import {
 } from "./src/voice-credentials.js";
 
 // Tool factories
+import { createJobCloseTool } from "./src/tools/job-close.js";
 import { createJobCreateTool } from "./src/tools/job-create.js";
 import { createJobListTool } from "./src/tools/job-list.js";
 import { createJobStatusTool } from "./src/tools/job-status.js";
@@ -822,6 +823,7 @@ const teamOrchestration = {
     api.registerService(createOrchestrationService());
 
     // --- Agent tools ---
+    api.registerTool((_ctx: any) => createJobCloseTool());
     api.registerTool((ctx: any) => createJobCreateTool(ctx.agentId, ctx.sessionKey, ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
     api.registerTool((_ctx: any) => createJobListTool());
     api.registerTool((_ctx: any) => createJobStatusTool());
@@ -2721,6 +2723,26 @@ const teamOrchestration = {
         respond(true, result);
       } catch (err: any) {
         respond(false, { message: err?.message ?? "Failed to delete job" });
+      }
+    });
+
+    api.registerGatewayMethod("job.close", async ({ params, respond }: any) => {
+      const { jobId } = params as { jobId: string };
+      if (!jobId) { respond(false, { error: "missing jobId" }); return; }
+      try {
+        const job = await getJob(jobId);
+        if (!job) { respond(false, { error: "not_found" }); return; }
+        if (job.status !== "active") {
+          respond(false, { error: "invalid_status", message: `Job is already ${job.status}` });
+          return;
+        }
+        job.status = "completed";
+        job.updatedAt = new Date().toISOString();
+        await saveJob(job);
+        emitJobUpdated(jobId, { field: "status", status: "completed" });
+        respond(true, { ok: true, status: "completed" });
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to close job" });
       }
     });
 
