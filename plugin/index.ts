@@ -200,6 +200,7 @@ import {
   foldListProjects,
 } from "./src/tools/fold-manager.js";
 import { ensureOrchestrationSkills } from "./src/skills-sync.js";
+import { saveAssistantImages, rewriteImageBlocks, detectAssistantImages, type SavedAssistantImage } from "./src/assistant-images.js";
 import { ensureCoreAgents } from "./src/agent-provision.js";
 import { initUpdates, consumeUpdatesForAgent, hasPendingUpdates } from "./src/updates.js";
 import { handleOnboardAuthToken, checkOnboardStatus, handleOnboardOAuthStart, handleOnboardOAuthCallback, handleOnboardAuthRemove, handleOnboardOAuthRefresh } from "./src/onboard-auth.js";
@@ -1222,6 +1223,70 @@ const teamOrchestration = {
       } catch (err) {
         api.logger.warn(`session-index: llm_output failed: ${err}`);
       }
+    });
+
+    // -----------------------------------------------------------------------
+    // Assistant image extraction (native image output from GPT-4o / Gemini)
+    // -----------------------------------------------------------------------
+
+    // Cache of recently saved images keyed by sessionKey, so the sync
+    // before_message_write hook can look up what the async llm_output saved.
+    const assistantImageCache = new Map<string, SavedAssistantImage[]>();
+
+    api.on("llm_output", async (_event: any, ctx: any) => {
+      const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
+      if (!sessionKey) return;
+      const msg = _event.lastAssistant;
+      if (!msg || typeof msg !== "object") return;
+      const content = (msg as Record<string, unknown>).content;
+      if (!Array.isArray(content)) return;
+
+      // Quick check: any image blocks?
+      const detected = detectAssistantImages(content);
+      if (detected.length === 0) return;
+
+      const agentId = ctx.agentId ?? "main";
+      const agentEntry = (ctx.config?.agents?.list ?? []).find(
+        (a: any) => a.id === agentId || (a.default && agentId === "main"),
+      );
+      const workspaceDir =
+        agentEntry?.workspace ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
+      const mediaDir = nodePath.join(workspaceDir, "media", "generated");
+
+      try {
+        const saved = await saveAssistantImages({
+          content,
+          mediaDir,
+          logger: api.logger,
+        });
+        if (saved.length > 0) {
+          assistantImageCache.set(sessionKey, saved);
+          api.logger.info(
+            `assistant-images: saved ${saved.length} image(s) from ${_event.model ?? "unknown"} to ${mediaDir}`,
+          );
+          // Expire from cache after 30s (before_message_write should fire well within that)
+          setTimeout(() => assistantImageCache.delete(sessionKey), 30_000);
+        }
+      } catch (err) {
+        api.logger.warn(`assistant-images: llm_output image save failed: ${err}`);
+      }
+    });
+
+    api.on("before_message_write", (_event: any, ctx: any) => {
+      const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
+      if (!sessionKey) return;
+      const msg = _event.message;
+      if (!msg || msg.role !== "assistant") return;
+      const content = msg.content;
+      if (!Array.isArray(content)) return;
+
+      const saved = assistantImageCache.get(sessionKey);
+      if (!saved || saved.length === 0) return;
+      assistantImageCache.delete(sessionKey);
+
+      // Rewrite image blocks to use local file paths for persistence
+      const rewritten = rewriteImageBlocks(content, saved);
+      return { message: { ...msg, content: rewritten } };
     });
 
     api.on("before_prompt_build", async (_event: any, ctx: any) => {
@@ -4469,6 +4534,131 @@ const teamOrchestration = {
         respond(true, { ok: true, deleted });
       } catch (err: any) {
         respond(false, { message: err?.message ?? "Failed to reconcile session index" });
+      }
+    });
+
+    // --- Chat fork: copy transcript up to a message cutoff into a new session ---
+
+    api.registerGatewayMethod("chat.fork", async ({ params, respond }: any) => {
+      const p = (params ?? {}) as {
+        sourceSessionKey?: string;
+        /** Number of user+assistant messages to include (default: all). */
+        messageCount?: number;
+      };
+      const { sourceSessionKey, messageCount } = p;
+      if (!sourceSessionKey) {
+        respond(false, { error: "missing sourceSessionKey" });
+        return;
+      }
+
+      try {
+        // 1. Resolve source transcript
+        const store = await loadSessionStore();
+        const storeMeta = store[sourceSessionKey];
+        let sourceFile: string | null = null;
+        if (storeMeta) {
+          sourceFile = await resolveSessionFile(storeMeta, sourceSessionKey);
+        }
+        if (!sourceFile) {
+          // Fallback: try to find by agent directory + session key
+          const agentId = parseAgentIdFromKey(sourceSessionKey);
+          if (agentId) {
+            const candidates = await fs.readdir(
+              nodePath.join(os.homedir(), ".openclaw", "agents", agentId, "sessions"),
+            ).catch(() => [] as string[]);
+            for (const f of candidates) {
+              if (f.endsWith(".jsonl") && f !== "sessions.json") {
+                // Check if this file's session key matches
+                const candidate = nodePath.join(
+                  os.homedir(), ".openclaw", "agents", agentId, "sessions", f,
+                );
+                sourceFile = candidate;
+                break;
+              }
+            }
+          }
+        }
+        if (!sourceFile) {
+          respond(false, { error: "source_not_found", message: "Could not locate source transcript." });
+          return;
+        }
+
+        // 2. Read source transcript lines, keeping entries up to the message cutoff
+        const raw = await fs.readFile(sourceFile, "utf-8");
+        const lines = raw.split("\n");
+        const keptLines: string[] = [];
+        let msgCount = 0;
+        const cutoff = typeof messageCount === "number" && messageCount > 0 ? messageCount : Infinity;
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+          let parsed: any;
+          try { parsed = JSON.parse(trimmed); } catch { continue; }
+
+          const role = parsed.message?.role;
+          const isConversationMsg = role === "user" || role === "assistant";
+
+          if (isConversationMsg) {
+            if (msgCount >= cutoff) break;
+            msgCount++;
+          }
+
+          keptLines.push(trimmed);
+        }
+
+        if (keptLines.length === 0) {
+          respond(false, { error: "empty_transcript", message: "Source transcript has no messages to fork." });
+          return;
+        }
+
+        // 3. Generate new session identity
+        const sourceAgentId = parseAgentIdFromKey(sourceSessionKey) || "main";
+        const newSessionId = randomUUID();
+        const newSessionKey = `agent:${sourceAgentId}:aa:${randomUUID()}`;
+
+        // 4. Write new transcript JSONL
+        const sessionsDir = nodePath.join(
+          os.homedir(), ".openclaw", "agents", sourceAgentId, "sessions",
+        );
+        await fs.mkdir(sessionsDir, { recursive: true });
+        const newFile = nodePath.join(sessionsDir, `${newSessionId}.jsonl`);
+        await fs.writeFile(newFile, keptLines.join("\n") + "\n", "utf-8");
+
+        // 5. Register in the per-agent sessions.json
+        const sessionsJsonPath = nodePath.join(sessionsDir, "sessions.json");
+        let sessionsJson: Record<string, any> = {};
+        try {
+          sessionsJson = JSON.parse(await fs.readFile(sessionsJsonPath, "utf-8"));
+        } catch { /* new file */ }
+        sessionsJson[newSessionKey] = {
+          sessionId: newSessionId,
+          sessionFile: newFile,
+          updatedAt: Date.now(),
+          label: storeMeta?.label ? `Fork of ${storeMeta.label}` : undefined,
+        };
+        await fs.writeFile(sessionsJsonPath, JSON.stringify(sessionsJson, null, 2), "utf-8");
+
+        // 6. Register in the session index (SQLite)
+        sessionIndexOnStart({ sessionKey: newSessionKey, sessionId: newSessionId, agentId: sourceAgentId });
+
+        // Derive a title for the fork
+        const sourceRow = sessionIndexGet(sourceSessionKey);
+        const forkTitle = sourceRow?.title
+          ? `Fork of ${sourceRow.title}`
+          : "Forked chat";
+        sessionIndexSetTitle(newSessionKey, forkTitle);
+
+        emitSessionIndexUpdated(newSessionKey, { action: "fork" });
+
+        respond(true, {
+          sessionKey: newSessionKey,
+          sessionId: newSessionId,
+          title: forkTitle,
+          messagesCopied: msgCount,
+        });
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to fork chat" });
       }
     });
   },

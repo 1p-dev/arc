@@ -295,7 +295,29 @@ function convertContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
         break;
       }
 
-      // Skip unknown block types (image, document, etc.) -- don't break rendering
+      case "image": {
+        // Native image output from multimodal models (GPT-4o, Gemini).
+        // Handles the same formats as user image blocks.
+        const imageUrl = extractImageDataUrl(block);
+        // Also handle OpenAI chat completions format: { type: "image", image_url: { url } }
+        const openaiUrl = !imageUrl
+          ? ((block as Record<string, unknown>).image_url as { url?: string } | undefined)?.url
+          : undefined;
+        const resolvedUrl = imageUrl ?? openaiUrl;
+        if (resolvedUrl) {
+          parts.push({
+            type: "image",
+            image: resolvedUrl,
+            filename: typeof block.fileName === "string" ? block.fileName : undefined,
+            mimeType: typeof block.mimeType === "string" ? block.mimeType : undefined,
+            workspaceId: typeof block.workspaceId === "string" ? block.workspaceId : undefined,
+            path: typeof block.path === "string" ? block.path : undefined,
+          });
+        }
+        break;
+      }
+
+      // Skip unknown block types (document, etc.) -- don't break rendering
       default:
         break;
     }
