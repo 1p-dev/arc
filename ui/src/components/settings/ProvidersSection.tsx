@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw } from "lucide-react";
-import { useGateway } from "@/gateway/hooks";
+import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
 import { isModelFresh } from "@/components/ModelPickerModal";
 
@@ -134,6 +134,7 @@ function pickTestModel(models: ModelEntry[], provider: string): ModelEntry | und
 
 export function ProvidersSection() {
   const gw = useGateway();
+  const { status } = useGatewayStatus();
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -158,8 +159,10 @@ export function ProvidersSection() {
   }, [gw]);
 
   useEffect(() => {
-    void loadProviders();
-  }, [loadProviders]);
+    if (status === "connected") {
+      void loadProviders();
+    }
+  }, [status, loadProviders]);
 
   const confirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
