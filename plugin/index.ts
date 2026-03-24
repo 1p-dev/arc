@@ -1349,9 +1349,13 @@ const teamOrchestration = {
 
           if (runFromSession || newestRun) {
             if (isFirstTurn) {
+              const run = runFromSession ?? newestRun!;
               const { workspace } = await ensureJobWorkspaceSelection(job);
               const planText = await readPlanFile(workspace.uri);
-              return { appendSystemContext: await buildJobSystemPrompt(job, runFromSession ?? newestRun!, "captain", planText) };
+              // Look up the pre-created Setup & Plan task so the coordinator knows its ID
+              const tasks = await listTasks(job.id);
+              const setupTask = tasks.find((t) => t.runId === run.id && t.title === "Setup & Plan" && ["pending", "claimed"].includes(t.status));
+              return { appendSystemContext: await buildJobSystemPrompt(job, run, "captain", planText, setupTask?.id) };
             }
             const tasks = await listTasks(job.id);
             const pendingCount = tasks.filter((t) => t.status === "pending").length;
