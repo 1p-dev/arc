@@ -117,16 +117,16 @@ export function useGatewayReadiness(): GatewayReadiness {
     if (status === "connected") {
       void runCheck();
     } else if (status === "disconnected" || status === "error") {
-      // Reset on disconnect so we re-check on next connect.
-      // Keep cached values visible -- only clear to null if no cache exists.
+      // Invalidate in-flight checks but keep the current hasModels/hasPlugin
+      // values visible.  Resetting to null would unmount downstream components
+      // (e.g. ProviderSetupScreen mid-"restarting" phase) and force the user
+      // through setup again on reconnect -- the cause of the double-restart
+      // bug on fresh installs.  The live runCheck on the next "connected"
+      // transition will update the values anyway.
       checkIdRef.current++;
-      if (!cached) {
-        setHasModels(null);
-        setHasPlugin(null);
-      }
       setError(null);
     }
-  }, [status, runCheck, cached]);
+  }, [status, runCheck]);
 
   return { loading, hasModels, hasPlugin, error, recheck: runCheck };
 }

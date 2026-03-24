@@ -11,7 +11,7 @@ import {
   Sparkles,
   Terminal,
 } from "lucide-react";
-import { useGateway } from "@/gateway/hooks";
+import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 
 // ---------------------------------------------------------------------------
 // Provider definitions
@@ -444,6 +444,21 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
       restartingRef.current = false;
     }, 1500);
   }
+
+  // Full-screen mode: when the gateway reconnects while we're in "restarting"
+  // phase, call recheck() so OnboardingGate can open the gate.  Without this
+  // the user would be stuck on the "Config saved" spinner.
+  const { status: gwStatus } = useGatewayStatus();
+  const prevGwStatus = useRef(gwStatus);
+  useEffect(() => {
+    const wasDisconnected = prevGwStatus.current !== "connected";
+    prevGwStatus.current = gwStatus;
+    if (!embedded && phase === "restarting" && gwStatus === "connected" && wasDisconnected) {
+      // Short delay to let the plugin finish initialising with the new config.
+      const t = setTimeout(() => recheck(), 800);
+      return () => clearTimeout(t);
+    }
+  }, [gwStatus, phase, embedded, recheck]);
 
   const phaseContent = (
     <>
