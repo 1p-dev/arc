@@ -5,7 +5,14 @@ import type {
   ToolCallContentPartComponent,
 } from "@assistant-ui/react";
 import { useAui, useAuiState } from "@assistant-ui/store";
-import { Activity, ArrowUp, AudioLines, Bell, Brain, Check, CheckCircle, ChevronDown, ChevronRight, Copy, Download, FileText, Folder, Image, Loader2, Mic, Paperclip, Square, Terminal, Wrench, X } from "lucide-react";
+import { Activity, ArrowUp, AudioLines, Bell, Brain, Check, CheckCircle, ChevronDown, ChevronRight, Copy, Download, FileText, Folder, GitFork, Image, Loader2, Mic, MoreHorizontal, Paperclip, RotateCcw, Square, Terminal, Trash2, Wrench, X } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import {
   Children,
@@ -47,6 +54,12 @@ const ArtifactStreamingContext = createContext(false);
 interface MessageCallbacks {
   onArtifactOpen?: (artifactId: string) => void;
   onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
+  /** Fork the chat at a specific message (by its index in the thread). */
+  onForkAtMessage?: (messageIndex: number) => void;
+  /** Delete a specific message (by its 1-based index in the conversation). */
+  onDeleteMessage?: (messageIndex: number) => void;
+  /** Rewind: remove all messages after this index. */
+  onRewindToMessage?: (messageIndex: number) => void;
 }
 const MessageCallbacksContext = createContext<MessageCallbacks>({});
 
@@ -777,7 +790,7 @@ const CopyablePre = ({ text, className }: { text: string; className?: string }) 
         onClick={handleCopy}
         className="absolute top-1 right-1 p-1 rounded bg-background/80 border border-border text-muted-foreground hover:text-foreground opacity-0 group-hover/copy:opacity-100 transition-opacity"
       >
-        {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+        {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
       </button>
     </div>
   );
@@ -1090,6 +1103,12 @@ interface ThreadProps {
   agentName?: string;
   /** Called when the voice session is created with the backend session key. */
   onVoiceSessionCreated?: (sessionKey: string) => void;
+  /** Called when the user forks the chat at a specific message index. */
+  onForkAtMessage?: (messageIndex: number) => void;
+  /** Called when the user deletes a specific message. */
+  onDeleteMessage?: (messageIndex: number) => void;
+  /** Called when the user rewinds the chat to a specific message. */
+  onRewindToMessage?: (messageIndex: number) => void;
 }
 
 const Thread = ({
@@ -1110,13 +1129,16 @@ const Thread = ({
   voiceSessionKey,
   agentName,
   onVoiceSessionCreated,
+  onForkAtMessage,
+  onDeleteMessage,
+  onRewindToMessage,
 }: ThreadProps) => {
   // Memoise callbacks object so the context value is stable across renders.
   // The individual callbacks may change, but the context ref only updates
   // when they actually do -- avoiding message component remounts.
   const callbacks = useMemo<MessageCallbacks>(
-    () => ({ onArtifactOpen, onWorkspaceOpen }),
-    [onArtifactOpen, onWorkspaceOpen],
+    () => ({ onArtifactOpen, onWorkspaceOpen, onForkAtMessage, onDeleteMessage, onRewindToMessage }),
+    [onArtifactOpen, onWorkspaceOpen, onForkAtMessage, onDeleteMessage, onRewindToMessage],
   );
 
   // Track whether the thread is empty (no messages) for centered layout.
@@ -1604,10 +1626,57 @@ const MessageCopyButton = ({ text }: { text: string }) => {
         setTimeout(() => setCopied(false), 1500);
       }}
       title="Copy message"
-      className="inline-flex items-center p-0.5 rounded text-muted-foreground/50 hover:text-foreground transition-colors"
+      className="inline-flex items-center p-1 rounded text-muted-foreground/50 hover:text-foreground transition-colors"
     >
-      {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+      {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
     </button>
+  );
+};
+
+/** ... overflow menu for message actions (fork, rewind, delete). */
+const MessageOverflowMenu = () => {
+  const { onForkAtMessage, onDeleteMessage, onRewindToMessage } = useContext(MessageCallbacksContext);
+  const message = useMessage();
+  if (!onForkAtMessage && !onDeleteMessage && !onRewindToMessage) return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          className="inline-flex items-center rounded-full p-0.5 text-muted-foreground/50 hover:text-foreground data-[state=open]:text-foreground transition-colors focus:outline-none"
+        >
+          <span className="rounded-full p-0.5 hover:bg-muted data-[state=open]:bg-muted">
+            <MoreHorizontal className="w-3.5 h-3.5" />
+          </span>
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-[170px]" arrow>
+        {onForkAtMessage && (
+          <DropdownMenuItem onClick={() => onForkAtMessage(message.index + 1)}>
+            <GitFork className="w-3.5 h-3.5 mr-2" />
+            Fork from here
+          </DropdownMenuItem>
+        )}
+        {onRewindToMessage && (
+          <DropdownMenuItem onClick={() => onRewindToMessage(message.index + 1)}>
+            <RotateCcw className="w-3.5 h-3.5 mr-2" />
+            Rewind to here
+          </DropdownMenuItem>
+        )}
+        {onDeleteMessage && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onClick={() => onDeleteMessage(message.index + 1)}
+              className="text-destructive focus:text-destructive"
+            >
+              <Trash2 className="w-3.5 h-3.5 mr-2" />
+              Delete message
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 };
 
@@ -2036,7 +2105,7 @@ const UserMessage = () => {
 
   if (fileParts.length > 0) {
     return (
-      <MessagePrimitive.Root className="flex flex-col items-end">
+      <MessagePrimitive.Root className="group flex flex-col items-end">
         <div className="text-foreground text-base max-w-[80%]">
           {hasText && (
             <div className="bg-muted rounded-t-xl px-4 py-2.5">
@@ -2072,11 +2141,12 @@ const UserMessage = () => {
             </div>
           )}
         </div>
-        <span className="flex items-center gap-1.5 mt-1 mr-1">
-          <span className="text-[11px] text-muted-foreground">
+        <span className="flex items-center gap-2 mt-1 mr-1">
+          <span className="text-xs text-muted-foreground">
             {formatMessageTime(message.createdAt)}
           </span>
           <MessageCopyButton text={textContent} />
+          <MessageOverflowMenu />
         </span>
       </MessagePrimitive.Root>
     );
@@ -2084,7 +2154,7 @@ const UserMessage = () => {
 
   if (imageParts.length > 0) {
     return (
-      <MessagePrimitive.Root className="flex flex-col items-end">
+      <MessagePrimitive.Root className="group flex flex-col items-end">
         <div className="text-foreground text-base max-w-[80%]">
           {hasText && (
             <div className="bg-muted rounded-t-xl px-4 py-2.5">
@@ -2110,11 +2180,12 @@ const UserMessage = () => {
             </div>
           )}
         </div>
-        <span className="flex items-center gap-1.5 mt-1 mr-1">
-          <span className="text-[11px] text-muted-foreground">
+        <span className="flex items-center gap-2 mt-1 mr-1">
+          <span className="text-xs text-muted-foreground">
             {formatMessageTime(message.createdAt)}
           </span>
           <MessageCopyButton text={textContent} />
+          <MessageOverflowMenu />
         </span>
       </MessagePrimitive.Root>
     );
@@ -2137,11 +2208,12 @@ const UserMessage = () => {
           <AudioMessagePart key={i} url={url} />
         ))}
       </div>
-      <span className="flex items-center gap-1.5 mt-1 mr-1">
-        <span className="text-[11px] text-muted-foreground">
+      <span className="flex items-center gap-2 mt-1 mr-1">
+        <span className="text-xs text-muted-foreground">
           {formatMessageTime(message.createdAt)}
         </span>
         <MessageCopyButton text={textContent} />
+        <MessageOverflowMenu />
       </span>
     </MessagePrimitive.Root>
   );
@@ -2250,7 +2322,7 @@ const AssistantMessage = () => {
 
   return (
     <div className={`flex flex-col justify-end transition-[height] duration-300 ease-in-out ${thinking && !showArtifactIndicator ? "h-[40px]" : ""}`}>
-      <MessagePrimitive.Root>
+      <MessagePrimitive.Root className="group">
         <div className="text-foreground py-3 text-base">
           {thinking && !showArtifactIndicator ? (
             <ThinkingIndicator />
@@ -2294,12 +2366,13 @@ const AssistantMessage = () => {
           )}
         </div>
         {!thinking && !showArtifactIndicator && (
-          <span className="flex items-center gap-1.5 -mt-2 mb-1">
-            <span className="text-[11px] text-muted-foreground">
+          <span className="flex items-center gap-2 -mt-2 mb-1">
+            <span className="text-xs text-muted-foreground">
               {formatMessageTime(message.createdAt)}
               {msgModel ? ` · ${formatModelLabel(msgModel)}` : null}
             </span>
             <MessageCopyButton text={extractMessageText(message.content)} />
+            <MessageOverflowMenu />
           </span>
         )}
       </MessagePrimitive.Root>

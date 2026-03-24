@@ -53,6 +53,12 @@ export interface ActiveSession {
   messages: SessionMessage[];
 }
 
+interface ForkResult {
+  sessionKey: string;
+  title: string;
+  messagesCopied: number;
+}
+
 interface SessionContextValue {
   /** The currently active session, or null if none is selected. */
   activeSession: ActiveSession | null;
@@ -72,6 +78,8 @@ interface SessionContextValue {
   clearSession: () => void;
   /** Clear the session AND bump chatNonce so the chat runtime remounts with a fresh key. */
   resetChat: () => void;
+  /** Fork a session: copy transcript up to messageCount and return the new session key. */
+  forkSession: (sourceSessionKey: string, messageCount?: number) => Promise<ForkResult>;
   /** Display title for the active chat session (set by the chat page). */
   chatTitle: string | null;
   /** Update the display title for the active chat session. */
@@ -206,9 +214,29 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setChatNonce((n) => n + 1);
   }, [clearSession]);
 
+  const forkSession = useCallback(
+    async (sourceSessionKey: string, messageCount?: number): Promise<ForkResult> => {
+      const res = await gw.request("chat.fork", {
+        sourceSessionKey,
+        ...(messageCount != null ? { messageCount } : {}),
+      });
+      if (!res.ok || !res.payload) {
+        const msg = (res.error as { message?: string } | undefined)?.message ?? "Fork failed";
+        throw new Error(msg);
+      }
+      const payload = res.payload as { sessionKey: string; title: string; messagesCopied: number };
+      return {
+        sessionKey: payload.sessionKey,
+        title: payload.title,
+        messagesCopied: payload.messagesCopied,
+      };
+    },
+    [gw],
+  );
+
   return (
     <SessionContextInner.Provider
-      value={{ activeSession, loading, chatNonce, chatActive, setChatActive, continueSession, newSession, clearSession, resetChat, chatTitle, setChatTitle }}
+      value={{ activeSession, loading, chatNonce, chatActive, setChatActive, continueSession, newSession, clearSession, resetChat, forkSession, chatTitle, setChatTitle }}
     >
       {children}
     </SessionContextInner.Provider>

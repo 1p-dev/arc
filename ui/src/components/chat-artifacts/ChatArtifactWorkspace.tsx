@@ -1,5 +1,7 @@
-import { type Dispatch, type ReactNode, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
+import { type Dispatch, type ReactNode, useCallback, useContext, useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { ChevronRight, MessageSquareText } from "lucide-react";
+import { toast } from "sonner";
 import type { WorkspaceRef } from "@/gateway/jobsApi";
 import Thread from "@/components/assistant-ui/thread";
 import type { WorkspaceOpenTarget } from "@/components/assistant-ui/thread";
@@ -10,7 +12,8 @@ import {
 } from "@/components/assistant-ui/AgentRuntimeProvider";
 import type { ToolEventInfo } from "@/hooks/useChatSync";
 import { useAutoTitle } from "@/hooks/useAutoTitle";
-import type { SessionMessage } from "@/contexts/SessionContext";
+import { useSession, type SessionMessage } from "@/contexts/SessionContext";
+import { GatewayContext } from "@/gateway/store";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import {
@@ -264,11 +267,56 @@ function ChatArtifactWorkspaceView({
   scrollToMessageIndex?: number | null;
 }) {
   const isMobile = useIsMobile();
+  const navigate = useNavigate();
+  const gw = useContext(GatewayContext);
+  const { forkSession, continueSession } = useSession();
   const { state, openTool, openLauncher, close } = useRightPanel();
   const [mobileTab, setMobileTab] = useState<"chat" | "canvas">("chat");
   const rightPanelRef = useRef<ImperativePanelHandle | null>(null);
   const workspaceRequestKeyRef = useRef(0);
   const handleRunComplete = useAutoTitle();
+
+  // Fork handler -- forks the current session at a specific message index.
+  const handleForkAtMessage = useCallback((messageIndex: number) => {
+    if (!sessionKey) return;
+    void forkSession(sessionKey, messageIndex).then((result) => {
+      void continueSession(result.sessionKey);
+      navigate(`/chat/${result.sessionKey.split(":").join("/")}`, { replace: true });
+      toast.success(`Forked chat (${result.messagesCopied} messages)`);
+    }).catch((err) => {
+      toast.error(`Fork failed: ${err instanceof Error ? err.message : String(err)}`);
+    });
+  }, [sessionKey, forkSession, continueSession, navigate]);
+
+  // Delete handler -- removes a specific message from the transcript then reloads.
+  const handleDeleteMessage = useCallback((messageIndex: number) => {
+    if (!sessionKey) return;
+    void gw.request("chat.deleteMessage", { sessionKey, messageIndex }).then((res) => {
+      if (res.ok) {
+        toast.success("Message deleted");
+        // Reload the session to reflect the change
+        void continueSession(sessionKey);
+      } else {
+        const msg = (res.error as { message?: string })?.message ?? "Delete failed";
+        toast.error(msg);
+      }
+    });
+  }, [sessionKey, gw, continueSession]);
+
+  // Rewind handler -- truncate transcript to keep only messages up to the index.
+  const handleRewindToMessage = useCallback((messageIndex: number) => {
+    if (!sessionKey) return;
+    void gw.request("chat.rewind", { sessionKey, messageIndex }).then((res) => {
+      if (res.ok) {
+        const p = res.payload as { messagesRemoved?: number } | undefined;
+        toast.success(`Rewound chat (${p?.messagesRemoved ?? 0} messages removed)`);
+        void continueSession(sessionKey);
+      } else {
+        const msg = (res.error as { message?: string })?.message ?? "Rewind failed";
+        toast.error(msg);
+      }
+    });
+  }, [sessionKey, gw, continueSession]);
 
   const nextWorkspaceRequestKey = useCallback(() => {
     workspaceRequestKeyRef.current += 1;
@@ -525,6 +573,9 @@ function ChatArtifactWorkspaceView({
                     artifactStreaming={artifactStreaming}
                     agentName={agentName}
                     onVoiceSessionCreated={onVoiceSessionCreated}
+                    onForkAtMessage={handleForkAtMessage}
+                    onDeleteMessage={handleDeleteMessage}
+                    onRewindToMessage={handleRewindToMessage}
                   />
                 </TabsContent>
                 <TabsContent value="canvas" className="mt-0 flex-1 min-h-0">
@@ -553,6 +604,9 @@ function ChatArtifactWorkspaceView({
                       artifactStreaming={artifactStreaming}
                       agentName={agentName}
                       onVoiceSessionCreated={onVoiceSessionCreated}
+                      onForkAtMessage={handleForkAtMessage}
+                    onDeleteMessage={handleDeleteMessage}
+                    onRewindToMessage={handleRewindToMessage}
                       />
                   </div>
                 </ResizablePanel>

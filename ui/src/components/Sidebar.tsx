@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, BarChart3, Bot, Bug, CheckSquare, ChevronDown, ChevronLeft, Clock, FileText, HardDrive, List, Loader2, LogOut, Menu, MessageSquare, MoreHorizontal, Pencil, Pin, Search, Settings, Sparkles, Trash2, Wrench, X, Phone } from "lucide-react";
+import { Activity, BarChart3, Bot, Bug, CheckSquare, ChevronDown, ChevronLeft, Clock, FileText, GitFork, HardDrive, List, Loader2, LogOut, Menu, MessageSquare, MoreHorizontal, Pencil, Pin, Search, Settings, Sparkles, Trash2, Wrench, X, Phone } from "lucide-react";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
@@ -142,7 +142,7 @@ function displayTitle(raw: string): string {
   return raw === "..." || raw === "\u2026" ? "Unknown chat" : raw;
 }
 
-type SessionMenuAction = "pin" | "unpin" | "rename" | "delete";
+type SessionMenuAction = "pin" | "unpin" | "rename" | "fork" | "delete";
 
 function SessionActions({ isPinned, onAction, side = "right" }: { isPinned: boolean; onAction: (a: SessionMenuAction) => void; side?: "top" | "bottom" | "left" | "right" }) {
   return (
@@ -155,6 +155,10 @@ function SessionActions({ isPinned, onAction, side = "right" }: { isPinned: bool
         <Pencil className="w-3.5 h-3.5 mr-2" />
         Rename
       </DropdownMenuItem>
+      <DropdownMenuItem onClick={() => onAction("fork")}>
+        <GitFork className="w-3.5 h-3.5 mr-2" />
+        Fork
+      </DropdownMenuItem>
       <DropdownMenuSeparator />
       <DropdownMenuItem onClick={() => onAction("delete")} className="text-destructive focus:text-destructive">
         <Trash2 className="w-3.5 h-3.5 mr-2" />
@@ -164,13 +168,13 @@ function SessionActions({ isPinned, onAction, side = "right" }: { isPinned: bool
   );
 }
 
-const PINS_COLLAPSED = 5;
+const PINS_COLLAPSED = 3;
 const PINS_EXPANDED = 50;
 
 function SidebarRecentChats() {
   const agents = useAgentList();
   const navigate = useNavigate();
-  const { continueSession } = useSession();
+  const { continueSession, forkSession } = useSession();
   const gw = useContext(GatewayContext);
 
   const { sessions, loading, refetch } = useSidebarSessions(agents);
@@ -247,6 +251,17 @@ function SidebarRecentChats() {
     void gw.request("session_index.delete", { sessionKey: key }).then(() => refetch());
   };
 
+  const handleFork = (key: string) => {
+    setBusyKeys((prev) => new Set(prev).add(key));
+    void forkSession(key).then((result) => {
+      refetch();
+      void continueSession(result.sessionKey);
+      navigate(`/chat/${result.sessionKey.split(":").join("/")}`, { replace: true });
+    }).finally(() => {
+      setBusyKeys((prev) => { const next = new Set(prev); next.delete(key); return next; });
+    });
+  };
+
   // Inline rename state
   const [renamingKey, setRenamingKey] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
@@ -271,6 +286,7 @@ function SidebarRecentChats() {
       case "pin": handlePin(key, title); break;
       case "unpin": handleUnpin(key); break;
       case "rename": startRename(key, title); break;
+      case "fork": handleFork(key); break;
       case "delete": handleDelete(key); break;
     }
   };
@@ -292,6 +308,14 @@ function SidebarRecentChats() {
               Pinned
             </button>
             <div className="h-px flex-1 bg-sidebar-border" />
+            {hasMorePins && !pinsExpanded && (
+              <button
+                onClick={() => setPinsExpanded(true)}
+                className="flex items-center gap-0.5 text-[11px] font-normal text-muted-foreground/50 whitespace-nowrap hover:text-foreground transition-colors"
+              >
+                more <ChevronDown className="w-3 h-3" />
+              </button>
+            )}
           </div>
           <div className="space-y-0.5">
             {visiblePins.map((s) => {
@@ -311,10 +335,10 @@ function SidebarRecentChats() {
                 );
               }
               return (
-                <div key={s.key} className="group relative">
+                <div key={s.key} className="group relative rounded-lg hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent transition-colors">
                   <button
                     onClick={() => openSession(s.key)}
-                    className="w-full text-left px-3 py-1.5 rounded-lg text-[13px] text-sidebar-foreground truncate hover:bg-sidebar-accent transition-colors"
+                    className="w-full text-left px-3 py-1.5 text-[13px] text-sidebar-foreground truncate"
                     title={title}
                   >
                     {title}
@@ -328,9 +352,9 @@ function SidebarRecentChats() {
                       <DropdownMenuTrigger asChild>
                         <button
                           onClick={(e) => e.stopPropagation()}
-                          className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 ml-2 rounded-full bg-sidebar opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 data-[state=open]:bg-sidebar-accent data-[state=open]:text-foreground text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-opacity"
+                          className="absolute right-0 top-0 bottom-0 flex items-center pl-5 pr-1.5 rounded-r-lg opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 text-muted-foreground hover:text-foreground data-[state=open]:text-foreground transition-opacity focus:outline-none bg-gradient-to-r from-transparent to-sidebar-accent to-40% [&>span]:hover:bg-white [&[data-state=open]>span]:bg-white"
                         >
-                          <MoreHorizontal className="w-3.5 h-3.5" />
+                          <span className="rounded-full p-0.5"><MoreHorizontal className="w-3.5 h-3.5" /></span>
                         </button>
                       </DropdownMenuTrigger>
                       <SessionActions isPinned onAction={(a) => onMenuAction(a, s.key, true, title)} />
@@ -340,14 +364,6 @@ function SidebarRecentChats() {
               );
             })}
           </div>
-          {hasMorePins && !pinsExpanded && (
-            <button
-              onClick={() => setPinsExpanded(true)}
-              className="w-full text-left px-3 py-1.5 rounded-lg text-[13px] text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-colors"
-            >
-              Show more ({pinnedSessions.length})
-            </button>
-          )}
         </>
       )}
       {/* Recent chats grouped by day */}
@@ -385,10 +401,10 @@ function SidebarRecentChats() {
                   );
                 }
                 return (
-                  <div key={s.key} className="group relative">
+                  <div key={s.key} className="group relative rounded-lg hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent transition-colors">
                     <button
                       onClick={() => openSession(s.key)}
-                      className="w-full text-left px-3 py-1.5 rounded-lg text-[13px] text-sidebar-foreground truncate hover:bg-sidebar-accent transition-colors flex items-center gap-1.5"
+                      className="w-full text-left px-3 py-1.5 text-[13px] text-sidebar-foreground truncate flex items-center gap-1.5"
                       title={title}
                     >
                       {isPinned && <Pin className="w-3 h-3 text-muted-foreground shrink-0" />}
@@ -403,9 +419,9 @@ function SidebarRecentChats() {
                         <DropdownMenuTrigger asChild>
                           <button
                             onClick={(e) => e.stopPropagation()}
-                            className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 ml-2 rounded-full bg-sidebar opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 data-[state=open]:bg-sidebar-accent data-[state=open]:text-foreground text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-opacity"
+                            className="absolute right-0 top-0 bottom-0 flex items-center pl-5 pr-1.5 rounded-r-lg opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 text-muted-foreground hover:text-foreground data-[state=open]:text-foreground transition-opacity focus:outline-none bg-gradient-to-r from-transparent to-sidebar-accent to-40% [&>span]:hover:bg-white [&[data-state=open]>span]:bg-white"
                           >
-                            <MoreHorizontal className="w-3.5 h-3.5" />
+                            <span className="rounded-full p-0.5"><MoreHorizontal className="w-3.5 h-3.5" /></span>
                           </button>
                         </DropdownMenuTrigger>
                         <SessionActions isPinned={isPinned} onAction={(a) => onMenuAction(a, s.key, isPinned, title)} />

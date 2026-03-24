@@ -4661,6 +4661,151 @@ const teamOrchestration = {
         respond(false, { message: err?.message ?? "Failed to fork chat" });
       }
     });
+
+    // --- Chat delete message: remove a specific message from the transcript ---
+
+    api.registerGatewayMethod("chat.deleteMessage", async ({ params, respond }: any) => {
+      const p = (params ?? {}) as {
+        sessionKey?: string;
+        /** 1-based index of the user/assistant message to delete. */
+        messageIndex?: number;
+      };
+      const { sessionKey, messageIndex } = p;
+      if (!sessionKey || typeof messageIndex !== "number" || messageIndex < 1) {
+        respond(false, { error: "sessionKey and messageIndex (>= 1) are required" });
+        return;
+      }
+
+      try {
+        // 1. Resolve transcript file
+        const store = await loadSessionStore();
+        const storeMeta = store[sessionKey];
+        let filePath: string | null = null;
+        if (storeMeta) {
+          filePath = await resolveSessionFile(storeMeta, sessionKey);
+        }
+        if (!filePath) {
+          respond(false, { error: "session_not_found", message: "Could not locate transcript." });
+          return;
+        }
+
+        // 2. Read all lines, identify the target message
+        const raw = await fs.readFile(filePath, "utf-8");
+        const lines = raw.split("\n");
+        const kept: string[] = [];
+        let msgCount = 0;
+        let removed = false;
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+
+          let parsed: any;
+          try { parsed = JSON.parse(trimmed); } catch { kept.push(trimmed); continue; }
+
+          const role = parsed.message?.role;
+          const isConversationMsg = role === "user" || role === "assistant";
+
+          if (isConversationMsg) {
+            msgCount++;
+            if (msgCount === messageIndex) {
+              removed = true;
+              continue; // skip this line
+            }
+          }
+
+          kept.push(trimmed);
+        }
+
+        if (!removed) {
+          respond(false, { error: "message_not_found", message: `Message at index ${messageIndex} not found.` });
+          return;
+        }
+
+        // 3. Rewrite the transcript
+        await fs.writeFile(filePath, kept.join("\n") + "\n", "utf-8");
+
+        // 4. Update session index so search/sidebar reflect the change
+        const remaining = msgCount - 1;
+        sessionIndexOnEnd({ sessionKey, messageCount: remaining });
+        emitSessionIndexUpdated(sessionKey, { action: "message_delete" });
+
+        respond(true, { ok: true, messagesRemaining: remaining });
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to delete message" });
+      }
+    });
+
+    // --- Chat rewind: truncate transcript to keep only messages up to the given index ---
+
+    api.registerGatewayMethod("chat.rewind", async ({ params, respond }: any) => {
+      const p = (params ?? {}) as {
+        sessionKey?: string;
+        /** Keep messages 1..messageIndex, remove everything after. */
+        messageIndex?: number;
+      };
+      const { sessionKey, messageIndex } = p;
+      if (!sessionKey || typeof messageIndex !== "number" || messageIndex < 1) {
+        respond(false, { error: "sessionKey and messageIndex (>= 1) are required" });
+        return;
+      }
+
+      try {
+        const store = await loadSessionStore();
+        const storeMeta = store[sessionKey];
+        let filePath: string | null = null;
+        if (storeMeta) {
+          filePath = await resolveSessionFile(storeMeta, sessionKey);
+        }
+        if (!filePath) {
+          respond(false, { error: "session_not_found", message: "Could not locate transcript." });
+          return;
+        }
+
+        const raw = await fs.readFile(filePath, "utf-8");
+        const lines = raw.split("\n");
+        const kept: string[] = [];
+        let msgCount = 0;
+        let removedCount = 0;
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+
+          let parsed: any;
+          try { parsed = JSON.parse(trimmed); } catch { kept.push(trimmed); continue; }
+
+          const role = parsed.message?.role;
+          const isConversationMsg = role === "user" || role === "assistant";
+
+          if (isConversationMsg) {
+            msgCount++;
+            if (msgCount > messageIndex) {
+              removedCount++;
+              continue; // skip everything after the cutoff
+            }
+          }
+
+          kept.push(trimmed);
+        }
+
+        if (removedCount === 0) {
+          respond(true, { ok: true, messagesRemoved: 0, messagesRemaining: msgCount });
+          return;
+        }
+
+        await fs.writeFile(filePath, kept.join("\n") + "\n", "utf-8");
+
+        // Update session index so search/sidebar reflect the change
+        const remaining = msgCount - removedCount;
+        sessionIndexOnEnd({ sessionKey, messageCount: remaining });
+        emitSessionIndexUpdated(sessionKey, { action: "rewind" });
+
+        respond(true, { ok: true, messagesRemoved: removedCount, messagesRemaining: remaining });
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to rewind chat" });
+      }
+    });
   },
 };
 
