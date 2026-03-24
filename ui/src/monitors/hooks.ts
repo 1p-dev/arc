@@ -204,8 +204,9 @@ export function useConnectedModels(): ConnectedModelsResult {
     Promise.all([
       gw.request("models.list", {}),
       gw.request("onboard.status", {}),
+      gw.request("config.get", {}),
     ]).then(
-      ([modelsRes, statusRes]) => {
+      ([modelsRes, statusRes, configRes]) => {
         if (id !== fetchRef.current) return;
 
         if (!modelsRes.ok || !modelsRes.payload) {
@@ -230,6 +231,17 @@ export function useConnectedModels(): ConnectedModelsResult {
           connectedSet.add(p.provider);
           const aliases = PROVIDER_ALIASES[p.provider];
           if (aliases) for (const a of aliases) connectedSet.add(a);
+        }
+
+        // WORKAROUND: detect custom models.providers entries not in
+        // onboard.status. Remove when OpenClaw reports env-var-only
+        // provider plugins in onboard.status.
+        if (configRes.ok) {
+          const cfg = (configRes.payload as { config?: { models?: { providers?: Record<string, unknown> } } }).config;
+          const customProviders = cfg?.models?.providers ?? {};
+          for (const id of Object.keys(customProviders)) {
+            connectedSet.add(id);
+          }
         }
 
         // Filter models to connected providers only

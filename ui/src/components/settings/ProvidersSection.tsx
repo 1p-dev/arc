@@ -147,10 +147,29 @@ export function ProvidersSection() {
   const loadProviders = useCallback(async () => {
     setLoading(true);
     try {
-      const statusRes = await gw.request("onboard.status", {});
+      const [statusRes, configRes] = await Promise.all([
+        gw.request("onboard.status", {}),
+        gw.request("config.get", {}),
+      ]);
       const list = statusRes.ok
         ? (statusRes.payload as { providers?: ProviderInfo[] }).providers ?? []
         : [];
+
+      // Detect custom models.providers entries not in onboard.status.
+      // WORKAROUND: gateway doesn't report env-var-only provider plugins
+      // in onboard.status. Remove when OpenClaw fixes this upstream.
+      if (configRes.ok) {
+        const cfg = (configRes.payload as { config?: { models?: { providers?: Record<string, unknown> } } }).config;
+        const customProviders = cfg?.models?.providers ?? {};
+        const known = new Set(list.map((p) => p.provider));
+        for (const [id, entry] of Object.entries(customProviders)) {
+          if (!known.has(id) && entry && typeof entry === "object") {
+            const e = entry as { apiKey?: string };
+            const preview = e.apiKey ? `${e.apiKey.slice(0, 4)}...${e.apiKey.slice(-4)}` : "";
+            list.push({ provider: id, source: "env", type: "api_key", preview, id: `${id}:config` });
+          }
+        }
+      }
 
       setProviders(list);
     } finally {
