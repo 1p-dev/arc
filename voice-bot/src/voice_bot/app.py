@@ -13,7 +13,6 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import JSONResponse, Response
 from starlette.websockets import WebSocketDisconnect
 
-from voice_bot.bot import run_voice_session
 from voice_bot.config import AppConfig, build_config_summary, load_config
 from voice_bot.control.openclaw import OpenClawControlError, end_voice_session, start_voice_session
 from voice_bot.models import SessionDescriptor
@@ -146,6 +145,30 @@ def _match_session(
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("voice-bot starting with %s", build_config_summary(config))
+
+    # Eagerly warm up heavy imports and cached resources in a thread so the
+    # event loop stays responsive while PyTorch/Silero/ffmpeg load.
+    import time as _time
+    t0 = _time.monotonic()
+
+    def _warmup():
+        # 1. Import bot module (triggers pipecat + torch + silero imports).
+        from voice_bot.bot import _decode_hold_sound  # noqa: F401
+        # 2. Pre-decode hold sound (caches the result for all sessions).
+        _decode_hold_sound()
+        # 3. Pre-load Silero VAD model so first session doesn't pay the cost.
+        try:
+            from pipecat.audio.vad.silero import SileroVADAnalyzer
+            from pipecat.audio.vad.vad_analyzer import VADParams
+            _vad = SileroVADAnalyzer(params=VADParams(start_secs=0.5))
+            del _vad
+        except Exception:
+            logger.warning("failed to pre-load Silero VAD model", exc_info=True)
+
+    await asyncio.get_event_loop().run_in_executor(None, _warmup)
+    elapsed = (_time.monotonic() - t0) * 1000
+    logger.info("warmup completed in %.0fms", elapsed)
+
     try:
         yield
     except asyncio.CancelledError:
@@ -273,6 +296,8 @@ async def websocket_endpoint(ws: WebSocket, session_id: str):
         _agent_tasks[session.agent_id] = (session_id, handler_task)
 
     try:
+        from voice_bot.bot import run_voice_session
+
         logger.info("starting voice pipeline for session %s (voice_id=%s)", session_id, session.tts_voice_id)
         await run_voice_session(
             websocket=ws,

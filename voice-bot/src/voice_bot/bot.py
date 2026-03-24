@@ -188,13 +188,26 @@ HOLD_SOUND_DELAY_SECS = 5.0
 HOLD_SOUND_SAMPLE_RATE = 24000  # Must match transport output sample rate.
 HOLD_SOUND_CHUNK_MS = 20  # Push audio in 20ms chunks.
 
+# Cached at module level so ffmpeg only runs once (on first import / first call).
+_hold_sound_cache: bytes | None = None
+_hold_sound_loaded: bool = False
+
 
 def _decode_hold_sound() -> bytes | None:
-    """Decode the hold-loop MP3 to raw 24kHz mono 16-bit PCM using ffmpeg."""
+    """Decode the hold-loop MP3 to raw 24kHz mono 16-bit PCM using ffmpeg.
+
+    Result is cached so ffmpeg only runs once across all sessions.
+    """
+    global _hold_sound_cache, _hold_sound_loaded
+    if _hold_sound_loaded:
+        return _hold_sound_cache
+
     if not HOLD_SOUND_PATH.exists():
         logger.warning("hold sound not found: %s", HOLD_SOUND_PATH)
+        _hold_sound_loaded = True
         return None
     try:
+        t0 = time.monotonic()
         result = subprocess.run(
             [
                 "ffmpeg", "-i", str(HOLD_SOUND_PATH),
@@ -209,22 +222,29 @@ def _decode_hold_sound() -> bytes | None:
         )
         if result.returncode != 0:
             logger.warning("ffmpeg failed decoding hold sound: %s", result.stderr[:200])
+            _hold_sound_loaded = True
             return None
-        logger.info("decoded hold sound: %d bytes (%.1fs at %dHz)",
+        elapsed = (time.monotonic() - t0) * 1000
+        logger.info("decoded hold sound: %d bytes (%.1fs at %dHz) in %.0fms",
                      len(result.stdout),
                      len(result.stdout) / (HOLD_SOUND_SAMPLE_RATE * 2),
-                     HOLD_SOUND_SAMPLE_RATE)
+                     HOLD_SOUND_SAMPLE_RATE,
+                     elapsed)
         # Reduce hold sound volume by 30%
         import array
         samples = array.array("h", result.stdout)
         for i in range(len(samples)):
             samples[i] = int(samples[i] * 0.7)
-        return samples.tobytes()
+        _hold_sound_cache = samples.tobytes()
+        _hold_sound_loaded = True
+        return _hold_sound_cache
     except FileNotFoundError:
         logger.warning("ffmpeg not found, hold sound disabled")
+        _hold_sound_loaded = True
         return None
     except subprocess.TimeoutExpired:
         logger.warning("ffmpeg timed out decoding hold sound")
+        _hold_sound_loaded = True
         return None
 
 
