@@ -1864,6 +1864,13 @@ const AsyncCommandCard = () => (
   </div>
 );
 
+const AbortNoticeBadge = () => (
+  <div className="my-2 inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-3 py-1.5">
+    <Square className="w-3 h-3 text-orange-500 shrink-0 fill-orange-500" />
+    <span className="text-xs font-medium text-muted-foreground">Response interrupted</span>
+  </div>
+);
+
 const SystemEventCard = ({ content }: { content: string }) => (
   <div className="my-2 rounded-lg border border-border overflow-hidden">
     <div className="flex items-center gap-2 px-3 py-2 bg-muted/50 border-b border-border">
@@ -1887,6 +1894,7 @@ const JobCompletionCard = ({ title, summary }: { title: string; summary: string 
   </div>
 );
 
+const ABORT_NOTICE_RE = /\[Response interrupted by user\]/;
 const HEARTBEAT_OK_RE = /^\s*HEARTBEAT_OK\s*$/;
 const HEARTBEAT_POLL_RE = /Read HEARTBEAT\.md if it exists/;
 const SCHEDULED_REMINDER_RE = /A scheduled reminder has been triggered/;
@@ -1921,8 +1929,9 @@ function parseJobCompletion(text: string): { title: string; summary: string } | 
   return { title, summary: afterTitle };
 }
 
-/** Detect system-injected heartbeat / cron / exec / job-completion messages and render as cards. */
+/** Detect system-injected heartbeat / cron / exec / job-completion / abort messages and render as cards. */
 function parseSystemEventCard(text: string): React.ReactNode | null {
+  if (ABORT_NOTICE_RE.test(text)) return <AbortNoticeBadge />;
   if (HEARTBEAT_OK_RE.test(text)) return <HeartbeatOkBadge />;
   const job = parseJobCompletion(text);
   if (job) return <JobCompletionCard title={job.title} summary={job.summary} />;
