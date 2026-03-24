@@ -68,16 +68,6 @@ export default function Settings() {
     setForm(f => ({ ...f, [field]: value }));
   }
 
-  function handleReconnect() {
-    saveConfig(form);
-    gateway.disconnect();
-    gateway.connect(form);
-  }
-
-  function handleDisconnect() {
-    gateway.disconnect();
-  }
-
   const loadSearchStatus = useCallback(async () => {
     setSearchStatusLoading(true);
     try {
@@ -100,9 +90,6 @@ export default function Settings() {
       setReindexing(false);
     }
   }
-
-  const isConnecting =
-    status === "connecting" || status === "challenge" || status === "authenticating";
 
   const loadSessionIndexStats = useCallback(async () => {
     setSessionIndexLoading(true);
@@ -240,38 +227,6 @@ export default function Settings() {
                     onChange={e => set("language", e.target.value)}
                   />
                 </div>
-              </div>
-
-              <div className="flex items-center gap-3 pt-1">
-                <button
-                  onClick={handleReconnect}
-                  disabled={isConnecting}
-                  className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center gap-2"
-                >
-                  {isConnecting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  Reconnect
-                </button>
-
-                <button
-                  onClick={handleDisconnect}
-                  disabled={status === "disconnected"}
-                  className="px-4 py-2 rounded-lg border border-border text-sm font-medium hover:bg-accent transition-colors disabled:opacity-50"
-                >
-                  Disconnect
-                </button>
-
-                <button
-                  onClick={() => {
-                    gateway.disconnect();
-                    const cleared = { ...defaultConfig, sidecarUrl: form.sidecarUrl };
-                    setForm(cleared);
-                    saveConfig(cleared);
-                    window.location.reload();
-                  }}
-                  className="px-4 py-2 rounded-lg border border-destructive/50 text-destructive text-sm font-medium hover:bg-destructive/10 transition-colors"
-                >
-                  Sign Out
-                </button>
               </div>
 
               <ConnectionStatus
