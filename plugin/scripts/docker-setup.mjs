@@ -207,15 +207,28 @@ function seedTemplates() {
 
 // ── Main ───────────────────────────────────────────────────────────
 
-console.log("Running pre-flight setup...");
+const SETUP_MARKER = path.join(STATE_DIR, ".setup-done");
+const isFirstRun = !fs.existsSync(SETUP_MARKER);
 
-seedConfig();
-migrateConfig();
+if (isFirstRun) {
+  console.log("Running pre-flight setup...");
 
-// Ensure agent state directory exists
-fs.mkdirSync(path.join(STATE_DIR, "agents/main/agent"), { recursive: true });
+  seedConfig();
+  migrateConfig();
 
-centraliseAuth();
-seedTemplates();
+  // Ensure agent state directory exists
+  fs.mkdirSync(path.join(STATE_DIR, "agents/main/agent"), { recursive: true });
 
-console.log("Pre-flight setup complete.");
+  centraliseAuth();
+  seedTemplates();
+
+  fs.writeFileSync(SETUP_MARKER, new Date().toISOString());
+  console.log("Pre-flight setup complete.");
+} else {
+  // On subsequent starts, only run migration (handles config patches
+  // that introduce keys OpenClaw rejects) and re-check auth symlinks.
+  // Skip config seeding and template seeding -- they are one-time ops.
+  migrateConfig();
+  centraliseAuth();
+  console.log("Pre-flight setup (fast path).");
+}
