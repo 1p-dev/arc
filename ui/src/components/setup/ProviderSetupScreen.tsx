@@ -38,17 +38,6 @@ interface ProviderDef {
   /** For cli-only providers: CLI commands the user must run on the gateway host. */
   cliCommands?: string[];
   cliHint?: string;
-  /**
-   * WORKAROUND: For providers without a bundled extension (e.g. xAI on
-   * gateway v2026.3.13-mod), also write a models.providers entry so the
-   * gateway can use the key directly without env var resolution.
-   * REMOVE when OpenClaw includes the xAI extension natively.
-   */
-  modelsProvider?: {
-    providerId: string;
-    baseUrl: string;
-    models: { id: string; name: string }[];
-  };
 }
 
 const PROVIDERS: ProviderDef[] = [
@@ -87,23 +76,6 @@ const PROVIDERS: ProviderDef[] = [
       "Copy the full URL from your browser address bar and paste it below.",
     ],
   },
-  {
-    id: "xai-api",
-    name: "xAI (Grok)",
-    description: "Direct API access to Grok models",
-    color: "bg-neutral-500/10 text-neutral-600",
-    auth: "api-key",
-    envVar: "XAI_API_KEY",
-    placeholder: "xai-...",
-    modelsProvider: {
-      providerId: "xai",
-      baseUrl: "https://api.x.ai/v1",
-      models: [
-        { id: "grok-4", name: "Grok 4" },
-        { id: "grok-4-0709", name: "Grok 4 (0709)" },
-      ],
-    },
-  },
 ];
 
 const API_KEY_PROVIDERS: ProviderDef[] = [
@@ -133,6 +105,15 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     auth: "api-key",
     envVar: "GEMINI_API_KEY",
     placeholder: "AI...",
+  },
+  {
+    id: "xai-api",
+    name: "xAI (Grok)",
+    description: "Direct API access to Grok models",
+    color: "bg-neutral-500/10 text-neutral-600",
+    auth: "api-key",
+    envVar: "XAI_API_KEY",
+    placeholder: "xai-...",
   },
 ];
 
@@ -268,21 +249,6 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
       const patch: Record<string, unknown> = {
         env: { vars: { [envVarName]: apiKey.trim() } },
       };
-
-      // Also write models.providers entry for providers without a bundled
-      // extension (WORKAROUND -- remove when extension is available).
-      if (selected?.modelsProvider) {
-        const mp = selected.modelsProvider;
-        patch.models = {
-          providers: {
-            [mp.providerId]: {
-              apiKey: apiKey.trim(),
-              baseUrl: mp.baseUrl,
-              models: mp.models,
-            },
-          },
-        };
-      }
 
       const raw = JSON.stringify(patch);
       const patchParams: Record<string, unknown> = { raw };

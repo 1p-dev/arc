@@ -146,31 +146,10 @@ export function ProvidersSection() {
   const loadProviders = useCallback(async () => {
     setLoading(true);
     try {
-      const [statusRes, configRes] = await Promise.all([
-        gw.request("onboard.status", {}),
-        gw.request("config.get", {}),
-      ]);
+      const statusRes = await gw.request("onboard.status", {});
       const list = statusRes.ok
         ? (statusRes.payload as { providers?: ProviderInfo[] }).providers ?? []
         : [];
-
-      // WORKAROUND: Also detect providers from models.providers config entries.
-      // Needed for providers without a bundled extension (e.g. xAI on gateway
-      // v2026.3.13-mod). REMOVE when OpenClaw includes the xAI extension.
-      if (configRes.ok) {
-        const cfg = configRes.payload as { config?: { models?: { providers?: Record<string, unknown> } } };
-        const customProviders = cfg?.config?.models?.providers ?? {};
-        const known = new Set(list.map((p) => p.provider));
-        for (const [id, entry] of Object.entries(customProviders)) {
-          if (!known.has(id) && entry && typeof entry === "object") {
-            const e = entry as Record<string, unknown>;
-            const preview = typeof e.apiKey === "string" && e.apiKey.length > 8
-              ? `${e.apiKey.slice(0, 5)}...${e.apiKey.slice(-4)}`
-              : undefined;
-            list.push({ id: `config:${id}`, provider: id, source: "env", type: "api_key", preview });
-          }
-        }
-      }
 
       setProviders(list);
     } finally {
