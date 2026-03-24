@@ -318,6 +318,23 @@ function ChatArtifactWorkspaceView({
     });
   }, [sessionKey, gw, continueSession]);
 
+  // Replay handler -- rewind to before the message, then resend it.
+  // Stores the message text in sessionStorage so it survives the remount
+  // after continueSession reloads the chat.
+  const handleReplayMessage = useCallback((messageIndex: number, messageText: string) => {
+    if (!sessionKey) return;
+    // Rewind to just before this message (remove it and everything after)
+    void gw.request("chat.rewind", { sessionKey, messageIndex: messageIndex - 1 }).then((res) => {
+      if (res.ok) {
+        sessionStorage.setItem("aa:replayMessage", messageText);
+        void continueSession(sessionKey);
+      } else {
+        const msg = (res.error as { message?: string })?.message ?? "Replay failed";
+        toast.error(msg);
+      }
+    });
+  }, [sessionKey, gw, continueSession]);
+
   const nextWorkspaceRequestKey = useCallback(() => {
     workspaceRequestKeyRef.current += 1;
     return workspaceRequestKeyRef.current;
@@ -576,6 +593,7 @@ function ChatArtifactWorkspaceView({
                     onForkAtMessage={handleForkAtMessage}
                     onDeleteMessage={handleDeleteMessage}
                     onRewindToMessage={handleRewindToMessage}
+                    onReplayMessage={handleReplayMessage}
                   />
                 </TabsContent>
                 <TabsContent value="canvas" className="mt-0 flex-1 min-h-0">
@@ -607,6 +625,7 @@ function ChatArtifactWorkspaceView({
                       onForkAtMessage={handleForkAtMessage}
                     onDeleteMessage={handleDeleteMessage}
                     onRewindToMessage={handleRewindToMessage}
+                    onReplayMessage={handleReplayMessage}
                       />
                   </div>
                 </ResizablePanel>
@@ -695,6 +714,16 @@ export default function ChatArtifactWorkspace({
   // Use voice session key when active, otherwise the prop session key.
   const effectiveSessionKey = voiceSessionKey ?? sessionKey;
 
+  // Check for a pending replay message (stored before remount by the replay handler).
+  const [effectiveAutoSend] = useState(() => {
+    const pending = sessionStorage.getItem("aa:replayMessage");
+    if (pending) {
+      sessionStorage.removeItem("aa:replayMessage");
+      return pending;
+    }
+    return autoSendMessage;
+  });
+
   const hydration = useMemo(
     () => buildInitialHydration(initialMessages),
     [initialMessages],
@@ -739,7 +768,7 @@ export default function ChatArtifactWorkspace({
         agentName={agentName}
         sessionKey={effectiveSessionKey}
         hydration={hydration}
-        autoSendMessage={autoSendMessage}
+        autoSendMessage={effectiveAutoSend}
         artifacts={artifacts}
         dispatch={dispatch}
         orderedArtifacts={orderedArtifacts}

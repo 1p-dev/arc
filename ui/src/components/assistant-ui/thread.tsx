@@ -5,7 +5,7 @@ import type {
   ToolCallContentPartComponent,
 } from "@assistant-ui/react";
 import { useAui, useAuiState } from "@assistant-ui/store";
-import { Activity, ArrowUp, AudioLines, Bell, Brain, Check, CheckCircle, ChevronDown, ChevronRight, Copy, Download, FileText, Folder, GitFork, Image, Loader2, Mic, MoreHorizontal, Paperclip, RotateCcw, Square, Terminal, Trash2, Wrench, X } from "lucide-react";
+import { Activity, ArrowUp, AudioLines, Bell, Brain, Check, CheckCircle, ChevronDown, ChevronRight, Copy, Download, FileText, Folder, GitFork, Image, Loader2, Mic, MoreHorizontal, Paperclip, Pencil, RefreshCw, RotateCcw, Square, Terminal, Trash2, Wrench, X } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -60,6 +60,8 @@ interface MessageCallbacks {
   onDeleteMessage?: (messageIndex: number) => void;
   /** Rewind: remove all messages after this index. */
   onRewindToMessage?: (messageIndex: number) => void;
+  /** Replay: rewind to before this message and resend it. */
+  onReplayMessage?: (messageIndex: number, messageText: string) => void;
 }
 const MessageCallbacksContext = createContext<MessageCallbacks>({});
 
@@ -1109,6 +1111,8 @@ interface ThreadProps {
   onDeleteMessage?: (messageIndex: number) => void;
   /** Called when the user rewinds the chat to a specific message. */
   onRewindToMessage?: (messageIndex: number) => void;
+  /** Called when the user replays (try again) a message. */
+  onReplayMessage?: (messageIndex: number, messageText: string) => void;
 }
 
 const Thread = ({
@@ -1132,13 +1136,14 @@ const Thread = ({
   onForkAtMessage,
   onDeleteMessage,
   onRewindToMessage,
+  onReplayMessage,
 }: ThreadProps) => {
   // Memoise callbacks object so the context value is stable across renders.
   // The individual callbacks may change, but the context ref only updates
   // when they actually do -- avoiding message component remounts.
   const callbacks = useMemo<MessageCallbacks>(
-    () => ({ onArtifactOpen, onWorkspaceOpen, onForkAtMessage, onDeleteMessage, onRewindToMessage }),
-    [onArtifactOpen, onWorkspaceOpen, onForkAtMessage, onDeleteMessage, onRewindToMessage],
+    () => ({ onArtifactOpen, onWorkspaceOpen, onForkAtMessage, onDeleteMessage, onRewindToMessage, onReplayMessage }),
+    [onArtifactOpen, onWorkspaceOpen, onForkAtMessage, onDeleteMessage, onRewindToMessage, onReplayMessage],
   );
 
   // Track whether the thread is empty (no messages) for centered layout.
@@ -1629,6 +1634,88 @@ const MessageCopyButton = ({ text }: { text: string }) => {
       className="inline-flex items-center p-1 rounded text-muted-foreground/50 hover:text-foreground transition-colors"
     >
       {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+    </button>
+  );
+};
+
+/** Try again button -- rewinds and resends the user message. */
+const MessageReplayButton = ({ text }: { text: string }) => {
+  const { onReplayMessage } = useContext(MessageCallbacksContext);
+  const message = useMessage();
+  if (!onReplayMessage || !text || message.role !== "user") return null;
+  return (
+    <button
+      type="button"
+      onClick={() => onReplayMessage(message.index + 1, text)}
+      title="Try again"
+      className="inline-flex items-center p-1 rounded text-muted-foreground/50 hover:text-foreground transition-colors"
+    >
+      <RefreshCw className="w-3.5 h-3.5" />
+    </button>
+  );
+};
+
+/** Edit button -- lets the user edit and resend a message (rewinds to that point). */
+const MessageEditButton = ({ text }: { text: string }) => {
+  const { onReplayMessage } = useContext(MessageCallbacksContext);
+  const message = useMessage();
+  const [editing, setEditing] = useState(false);
+  const [editText, setEditText] = useState(text);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  if (!onReplayMessage || !text || message.role !== "user") return null;
+
+  if (editing) {
+    return (
+      <div className="w-full max-w-[80%] ml-auto mt-1">
+        <textarea
+          ref={textareaRef}
+          value={editText}
+          onChange={(e) => setEditText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              if (editText.trim()) {
+                onReplayMessage(message.index + 1, editText.trim());
+                setEditing(false);
+              }
+            }
+            if (e.key === "Escape") setEditing(false);
+          }}
+          className="w-full text-sm bg-muted rounded-lg px-3 py-2 outline-none ring-1 ring-primary resize-none min-h-[60px]"
+          autoFocus
+        />
+        <div className="flex justify-end gap-1.5 mt-1">
+          <button
+            onClick={() => setEditing(false)}
+            className="text-xs px-2 py-1 rounded text-muted-foreground hover:text-foreground transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={() => {
+              if (editText.trim()) {
+                onReplayMessage(message.index + 1, editText.trim());
+                setEditing(false);
+              }
+            }}
+            className="text-xs px-2 py-1 rounded bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+          >
+            Send
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => { setEditText(text); setEditing(true); }}
+      title="Edit and resend"
+      className="inline-flex items-center p-1 rounded text-muted-foreground/50 hover:text-foreground transition-colors"
+    >
+      <Pencil className="w-3.5 h-3.5" />
     </button>
   );
 };
@@ -2146,6 +2233,8 @@ const UserMessage = () => {
             {formatMessageTime(message.createdAt)}
           </span>
           <MessageCopyButton text={textContent} />
+          <MessageEditButton text={textContent} />
+          <MessageReplayButton text={textContent} />
           <MessageOverflowMenu />
         </span>
       </MessagePrimitive.Root>
@@ -2185,6 +2274,8 @@ const UserMessage = () => {
             {formatMessageTime(message.createdAt)}
           </span>
           <MessageCopyButton text={textContent} />
+          <MessageEditButton text={textContent} />
+          <MessageReplayButton text={textContent} />
           <MessageOverflowMenu />
         </span>
       </MessagePrimitive.Root>

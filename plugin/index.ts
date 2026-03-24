@@ -4741,12 +4741,12 @@ const teamOrchestration = {
     api.registerGatewayMethod("chat.rewind", async ({ params, respond }: any) => {
       const p = (params ?? {}) as {
         sessionKey?: string;
-        /** Keep messages 1..messageIndex, remove everything after. */
+        /** Keep messages 1..messageIndex, remove everything after. 0 = remove all conversation messages. */
         messageIndex?: number;
       };
       const { sessionKey, messageIndex } = p;
-      if (!sessionKey || typeof messageIndex !== "number" || messageIndex < 1) {
-        respond(false, { error: "sessionKey and messageIndex (>= 1) are required" });
+      if (!sessionKey || typeof messageIndex !== "number" || messageIndex < 0) {
+        respond(false, { error: "sessionKey and messageIndex (>= 0) are required" });
         return;
       }
 
