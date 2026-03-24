@@ -445,18 +445,24 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
     }, 1500);
   }
 
-  // Full-screen mode: when the gateway reconnects while we're in "restarting"
-  // phase, call recheck() so OnboardingGate can open the gate.  Without this
-  // the user would be stuck on the "Config saved" spinner.
+  // Full-screen mode: while in "restarting" phase and connected, poll
+  // recheck() until credentials appear.  The gateway may need several seconds
+  // after restart before onboard.status reports the new profile.
   const { status: gwStatus } = useGatewayStatus();
-  const prevGwStatus = useRef(gwStatus);
+  const recheckIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   useEffect(() => {
-    const wasDisconnected = prevGwStatus.current !== "connected";
-    prevGwStatus.current = gwStatus;
-    if (!embedded && phase === "restarting" && gwStatus === "connected" && wasDisconnected) {
-      // Short delay to let the plugin finish initialising with the new config.
-      const t = setTimeout(() => recheck(), 800);
-      return () => clearTimeout(t);
+    if (!embedded && phase === "restarting" && gwStatus === "connected") {
+      // Start polling every 2s (first check after 1s).
+      const poll = () => recheck();
+      const t = setTimeout(poll, 1000);
+      const interval = setInterval(poll, 2000);
+      recheckIntervalRef.current = interval;
+      return () => { clearTimeout(t); clearInterval(interval); };
+    }
+    // Clean up if we leave restarting phase or disconnect.
+    if (recheckIntervalRef.current) {
+      clearInterval(recheckIntervalRef.current);
+      recheckIntervalRef.current = null;
     }
   }, [gwStatus, phase, embedded, recheck]);
 

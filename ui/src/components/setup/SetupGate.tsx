@@ -245,27 +245,27 @@ export function SetupGate({ children }: { children: ReactNode }) {
   const showOverlay =
     (appMounted || (hadCredentials && !optimisticFailed)) && isHandshaking;
 
-  // Connected -- render the app (no overlay)
-  if (status === "connected") {
-    return <>{children}</>;
+  // Connected or reconnecting with overlay -- keep children in a stable
+  // tree position so React doesn't remount them (which would wipe component
+  // state like ProviderSetupScreen's "restarting" phase).
+  if (status === "connected" || showOverlay) {
+    return (
+      <>
+        <div className={showOverlay ? "pointer-events-none opacity-40" : undefined}>
+          {children}
+        </div>
+        {showOverlay && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80">
+            <ReconnectingBanner isInitial={!appMounted} />
+          </div>
+        )}
+      </>
+    );
   }
 
   // Pairing required -- show pairing prompt
   if (status === "pairing-required") {
     return <PairingPrompt />;
-  }
-
-  // Reconnecting or reload-connecting with saved credentials -- render
-  // children behind a lightweight overlay instead of the full ConnectingScreen.
-  if (showOverlay) {
-    return (
-      <>
-        <div className="pointer-events-none opacity-40">{children}</div>
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80">
-          <ReconnectingBanner isInitial={!appMounted} />
-        </div>
-      </>
-    );
   }
 
   // First-time connecting (no saved credentials) -- show step-by-step screen

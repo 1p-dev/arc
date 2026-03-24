@@ -89,6 +89,7 @@ export function useGatewayReadiness(): GatewayReadiness {
       const res = await gw.request("onboard.status", {});
       if (id !== checkIdRef.current) return; // stale
 
+
       if (res.ok) {
         const payload = res.payload as { hasCredentials?: boolean };
         const result = payload?.hasCredentials === true;
@@ -100,7 +101,7 @@ export function useGatewayReadiness(): GatewayReadiness {
         setHasModels(true);
         saveReadinessCache(true, pluginDetected);
       }
-    } catch {
+    } catch (err) {
       if (id !== checkIdRef.current) return;
       // RPC failed entirely -- assume configured so we don't block.
       setHasModels(true);
