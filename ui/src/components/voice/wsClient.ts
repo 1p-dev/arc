@@ -211,6 +211,12 @@ export class WebSocketVoiceClient {
   private callbacks: VoiceCallbacks;
   private ws: WebSocket | null = null;
   private _muted = false;
+  private _disconnecting = false;
+  private _connected = false;
+
+  // Heartbeat: detect silent TCP death (no close frame)
+  private _heartbeatTimer = 0;
+  private static HEARTBEAT_TIMEOUT_MS = 15_000;
 
   // Mic capture
   private micCtx: AudioContext | null = null;
@@ -242,12 +248,21 @@ export class WebSocketVoiceClient {
     this.ws.binaryType = "arraybuffer";
 
     this.ws.onopen = () => {
+      this._connected = true;
       this.callbacks.onConnected?.();
+      this.resetHeartbeat();
       setTimeout(() => this.sendClientReady(), 300);
     };
 
-    this.ws.onclose = () => {
+    this.ws.onclose = (ev) => {
+      const wasConnected = this._connected;
       this.cleanup();
+      // Any server-initiated close while we were connected is unexpected.
+      // Client-initiated disconnects set _disconnecting=true before closing.
+      if (!this._disconnecting && wasConnected) {
+        const reason = ev.reason || `Voice call ended unexpectedly (code ${ev.code})`;
+        this.callbacks.onError?.(reason);
+      }
       this.callbacks.onDisconnected?.();
     };
 
@@ -256,6 +271,7 @@ export class WebSocketVoiceClient {
     };
 
     this.ws.onmessage = async (ev) => {
+      this.resetHeartbeat();
       try {
         if (typeof ev.data === "string") {
           try {
@@ -284,6 +300,7 @@ export class WebSocketVoiceClient {
   }
 
   async disconnect(): Promise<void> {
+    this._disconnecting = true;
     this.cleanup();
   }
 
@@ -509,9 +526,32 @@ export class WebSocketVoiceClient {
     }
   }
 
+  // ── Heartbeat ──────────────────────────────────────────────────
+
+  private resetHeartbeat(): void {
+    if (this._heartbeatTimer) clearTimeout(this._heartbeatTimer);
+    this._heartbeatTimer = window.setTimeout(() => {
+      // No data received for HEARTBEAT_TIMEOUT_MS -- assume dead connection.
+      console.warn("[WS] heartbeat timeout, closing connection");
+      this.callbacks.onError?.("Voice connection lost (no data received)");
+      this.cleanup();
+      this.callbacks.onDisconnected?.();
+    }, WebSocketVoiceClient.HEARTBEAT_TIMEOUT_MS);
+  }
+
+  private clearHeartbeat(): void {
+    if (this._heartbeatTimer) {
+      clearTimeout(this._heartbeatTimer);
+      this._heartbeatTimer = 0;
+    }
+  }
+
   // ── Cleanup ─────────────────────────────────────────────────────
 
   private cleanup(): void {
+    this._connected = false;
+    this.clearHeartbeat();
+
     // Stop animation frames
     if (this.localLevelRaf) {
       cancelAnimationFrame(this.localLevelRaf);
