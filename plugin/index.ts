@@ -1302,11 +1302,22 @@ const teamOrchestration = {
           const coordinatorJobs = jobs.filter((job) => job.team.coordinator.agentId === agentId);
           if (coordinatorJobs.length === 0) return undefined;
 
-          const matchedJob = coordinatorJobs.find((job) => {
+          let matchedJob = coordinatorJobs.find((job) => {
             if (job.team.coordinator.sessionKey && job.team.coordinator.sessionKey === sessionKey) return true;
             const pattern = new RegExp(`^agent:${escapeRegex(agentId)}:subagent:job-${escapeRegex(job.id)}-`);
             return pattern.test(sessionKey);
           });
+
+          // Fallback: when the coordinator was spawned via sessions_spawn (by the
+          // main agent), the session key is a generic UUID that won't match the
+          // job-<id>-<runId> pattern. Parse the Job ID from the prompt text.
+          if (!matchedJob && isFirstTurn) {
+            const promptText = typeof (_event as any).prompt === "string" ? (_event as any).prompt : "";
+            const jobIdMatch = promptText.match(/Job ID:\s*([0-9a-f-]{36})/i);
+            if (jobIdMatch) {
+              matchedJob = coordinatorJobs.find((job) => job.id === jobIdMatch[1]);
+            }
+          }
 
           // If no job matches this session key, don't inject any job context.
           // Falling back to coordinatorJobs[0] caused cross-job context pollution
