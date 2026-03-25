@@ -60,17 +60,8 @@ export async function loadProviderUsage(
 }
 
 export async function primeProviderUsage(gw: GatewayClient): Promise<void> {
-  // Best-effort warm-up with short timeout to avoid blocking startup
-  // when provider API keys are not yet configured.
-  const timeoutMs = 5_000;
   try {
-    const result = await Promise.race([
-      loadProviderUsage(gw, { force: true }),
-      new Promise<null>((_, reject) => 
-        setTimeout(() => reject(new Error("usage.status timeout")), timeoutMs)
-      ),
-    ]);
-    if (!result) return;
+    await loadProviderUsage(gw, { force: true });
   } catch {
     // Warm-up is best-effort only. The regular hook will surface errors.
   }
