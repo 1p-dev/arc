@@ -1,4 +1,4 @@
-name: Build and Push Gateway
+name: Gateway (Build)
 
 on:
   push:

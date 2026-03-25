@@ -1,4 +1,4 @@
-name: Build and Push UI
+name: UI (Build)
 
 on:
   push:

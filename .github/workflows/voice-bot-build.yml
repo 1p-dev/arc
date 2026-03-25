@@ -1,4 +1,4 @@
-name: Build and Push Voice Bot
+name: Voice Bot (Build)
 
 on:
   push:

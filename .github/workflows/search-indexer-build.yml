@@ -1,4 +1,4 @@
-name: Build and Push Search Indexer
+name: Search Indexer (Build)
 
 on:
   push:
