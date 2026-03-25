@@ -19,6 +19,7 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 COPY src ./src
+COPY assets ./assets
 
 EXPOSE 7860
 
