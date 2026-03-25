@@ -28,7 +28,7 @@ export function OnboardingGate({ children }: { children: ReactNode }) {
   const { loading, hasModels } = readiness;
 
   // Still probing -- show a brief loading state.
-  if (loading && hasModels === null) {
+  if (loading || hasModels === null) {
     return <CheckingScreen />;
   }
 

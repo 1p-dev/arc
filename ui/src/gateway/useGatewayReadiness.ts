@@ -96,16 +96,14 @@ export function useGatewayReadiness(): GatewayReadiness {
         setHasModels(result);
         saveReadinessCache(result, pluginDetected);
       } else {
-        // onboard.status not available (plugin too old?) -- fall back to
-        // optimistic: assume credentials exist so we don't block the user.
-        setHasModels(true);
-        saveReadinessCache(true, pluginDetected);
+        // onboard.status not available (plugin not loaded yet?) -- keep
+        // whatever value we already have. Don't assume credentials exist
+        // and don't poison the cache, otherwise onboarding gets skipped
+        // on a fresh install when the plugin is still starting up.
       }
-    } catch (err) {
+    } catch {
       if (id !== checkIdRef.current) return;
-      // RPC failed entirely -- assume configured so we don't block.
-      setHasModels(true);
-      setError("Failed to check credential status");
+      // RPC failed entirely -- keep current state, don't assume configured.
     } finally {
       if (id === checkIdRef.current) {
         setLoading(false);
