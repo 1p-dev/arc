@@ -17,6 +17,7 @@ import { agentsMonitor, skillsMonitor } from "@/monitors/instances";
 import type { AgentProfile } from "@/monitors/agents";
 import type { ModelChoice, SessionRow } from "@/monitors/hooks";
 import { GatewayContext } from "@/gateway/store";
+import { useGatewayStatus } from "@/gateway/hooks";
 import { useSession } from "@/contexts/SessionContext";
 import { SessionRow, sessionTitle, formatAge } from "@/components/SessionRow";
 import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/workspace/WorkspaceExplorer";
@@ -82,6 +83,7 @@ export default function AgentDetail() {
   const { name: agentId } = useParams<{ name: string }>();
   const navigate = useNavigate();
   const gw = useContext(GatewayContext);
+  const { status: gwStatus } = useGatewayStatus();
   const { data: agentsState } = useAgentsMonitor();
   const agents = agentsState?.agents ?? [];
   const agentIndex = agents.findIndex((a) => a.id === agentId);
@@ -105,7 +107,7 @@ export default function AgentDetail() {
   const [agentWorkspace, setAgentWorkspace] = useState<NamedWorkspaceDetail | null>(null);
   const agentExplorerRef = useRef<WorkspaceExplorerHandle>(null);
   useEffect(() => {
-    if (!agentId) return;
+    if (!agentId || gwStatus !== "connected") return;
     let cancelled = false;
     api.listNamedWorkspaces().then((workspaces) => {
       if (cancelled) return;
@@ -120,7 +122,7 @@ export default function AgentDetail() {
       }
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [agentId, api]);
+  }, [agentId, gwStatus, api]);
 
   const [searchParams, setSearchParams] = useSearchParams();
   const [topTab, setTopTabState] = useState<AgentTab>(() => {
@@ -268,7 +270,7 @@ export default function AgentDetail() {
 
   // Load the full per-agent model config (primary + fallbacks) from gateway config
   useEffect(() => {
-    if (!agentId) return;
+    if (!agentId || gwStatus !== "connected") return;
     let cancelled = false;
     setModelListLoading(true);
     gw.request("config.get", {}).then((res) => {
@@ -281,7 +283,7 @@ export default function AgentDetail() {
       setModelListLoading(false);
     }).catch(() => { if (!cancelled) setModelListLoading(false); });
     return () => { cancelled = true; };
-  }, [agentId, gw]);
+  }, [agentId, gwStatus, gw]);
 
   const agentModelDirty = !modelListsEqual(agentModelList, serverModelList.current);
 
@@ -806,8 +808,8 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
 
   // Load defaults on mount
   useEffect(() => {
-    getSkillDefaults(gw, agentId).then(setSkillsConfig);
-  }, [gw, agentId]);
+    if (gwStatus === "connected") getSkillDefaults(gw, agentId).then(setSkillsConfig);
+  }, [gwStatus, gw, agentId]);
 
   const forceLoadedSet = useMemo(() => new Set(skillsConfig.forceLoaded), [skillsConfig.forceLoaded]);
   const hintedSet = useMemo(() => new Set(skillsConfig.hinted), [skillsConfig.hinted]);

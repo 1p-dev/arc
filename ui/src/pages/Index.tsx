@@ -8,6 +8,7 @@ import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { useSession, parseAgentIdFromKey } from "@/contexts/SessionContext";
 import { GatewayContext } from "@/gateway/store";
+import { useGatewayStatus } from "@/gateway/hooks";
 import type { AgentEntry } from "@/monitors/agents";
 
 
@@ -160,9 +161,11 @@ const ONBOARDED_KEY = "aa:onboarded";
 
 function useOnboarded() {
   const gw = useContext(GatewayContext);
+  const { status } = useGatewayStatus();
   const [onboarded, setOnboarded] = useState<boolean | null>(null);
 
   useEffect(() => {
+    if (status !== "connected") return;
     gw.request("onboarding.status", {}).then((res) => {
       const serverOnboarded = !!(res.ok && (res.payload as any)?.onboarded);
       setOnboarded(serverOnboarded);
@@ -175,7 +178,7 @@ function useOnboarded() {
       // Fallback to localStorage if RPC fails
       setOnboarded(localStorage.getItem(ONBOARDED_KEY) === "1");
     });
-  }, [gw]);
+  }, [status, gw]);
 
   const markOnboarded = useCallback(() => {
     localStorage.setItem(ONBOARDED_KEY, "1");
