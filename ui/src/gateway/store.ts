@@ -7,6 +7,8 @@ import { agentsMonitor, skillsMonitor } from "../monitors/instances";
 
 // One client for the entire app lifetime
 export const gatewayClient = new GatewayClient();
+// Expose for console debugging (debug.profile.start, debug.eventloop, etc.)
+(window as any).gatewayClient = gatewayClient;
 
 async function tryInitialConnect(): Promise<void> {
   const savedConfig = loadConfig();
