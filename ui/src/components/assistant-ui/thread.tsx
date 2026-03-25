@@ -1601,14 +1601,33 @@ function extractFileParts(content: readonly UserContentPart[]): UserFileContentP
   return content.filter((part): part is UserFileContentPart =>
     part.type === "file" &&
     typeof part.data === "string" &&
-    typeof part.mimeType === "string",
+    typeof part.mimeType === "string" &&
+    !part.mimeType.startsWith("image/"),
   );
 }
 
 function extractImageParts(content: readonly UserContentPart[]): UserImageContentPart[] {
-  return content.filter((part): part is UserImageContentPart =>
-    part.type === "image" && typeof part.image === "string",
-  );
+  return content.flatMap((part) => {
+    if (part.type === "image" && typeof part.image === "string") {
+      return [part];
+    }
+    if (
+      part.type === "file" &&
+      typeof part.data === "string" &&
+      typeof part.mimeType === "string" &&
+      part.mimeType.startsWith("image/")
+    ) {
+      return [{
+        type: "image" as const,
+        image: part.data,
+        filename: part.filename,
+        mimeType: part.mimeType,
+        workspaceId: part.workspaceId,
+        path: part.path,
+      }];
+    }
+    return [];
+  });
 }
 
 function getFileCardShape(index: number, total: number, attachedToText: boolean): FileCardShape {
@@ -1810,7 +1829,7 @@ const UserImagePart = ({
         alt={filename || ""}
         className={cn(
           "block max-h-[340px] w-auto max-w-full object-contain bg-background",
-          loaded ? "relative" : "absolute invisible",
+          loaded ? "relative" : "relative opacity-0",
         )}
         onLoad={() => setLoaded(true)}
         onError={() => setError(true)}
@@ -1819,12 +1838,12 @@ const UserImagePart = ({
   );
 
   return (
-    <div className={cn("overflow-hidden bg-background/60", shellClassName)}>
+    <div className={cn("inline-block max-w-full align-top overflow-hidden bg-background/60", shellClassName)}>
       {canOpenWorkspace ? (
         <button
           type="button"
           onClick={() => onWorkspaceOpen?.({ workspaceId: workspaceId!, path })}
-          className="relative block cursor-pointer transition-colors hover:bg-background"
+          className="relative block max-w-full cursor-pointer transition-colors hover:bg-background"
           title={filename ? `Open ${filename} in workspace viewer` : "Open in workspace viewer"}
           aria-label={filename ? `Open ${filename} in workspace viewer` : "Open image in workspace viewer"}
         >
@@ -1836,7 +1855,7 @@ const UserImagePart = ({
           )}
         </button>
       ) : (
-        <div className="relative">
+        <div className="relative block max-w-full">
           {imageNode}
           {(filename || mimeType) && (
             <span className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-background/80 px-2 py-1 text-[10px] text-muted-foreground backdrop-blur-sm">
@@ -2321,11 +2340,12 @@ const THINKING_MIN_MS = 400;
  */
 function useMessageSegments(message: ReturnType<typeof useMessage>) {
   const isRunning = message.status?.type === "running";
-  const content = message.content ?? [];
+  const content = Array.isArray(message.content) ? message.content : [];
 
   type Segment =
     | { kind: "text"; texts: Array<{ text: string }> }
-    | { kind: "activity"; parts: ActivityPart[] };
+    | { kind: "activity"; parts: ActivityPart[] }
+    | { kind: "media"; parts: UserContentPart[] };
 
   const segments: Segment[] = [];
 
@@ -2336,6 +2356,17 @@ function useMessageSegments(message: ReturnType<typeof useMessage>) {
         last.texts.push({ text: part.text });
       } else {
         segments.push({ kind: "text", texts: [{ text: part.text }] });
+      }
+    } else if (
+      (part.type === "image" && typeof part.image === "string") ||
+      (part.type === "file" && typeof part.data === "string" && typeof part.mimeType === "string") ||
+      (part.type === "audio" && typeof part.url === "string")
+    ) {
+      const last = segments[segments.length - 1];
+      if (last?.kind === "media") {
+        last.parts.push(part as UserContentPart);
+      } else {
+        segments.push({ kind: "media", parts: [part as UserContentPart] });
       }
     } else if (part.type === "tool-call") {
       const actPart: ActivityPart = {
@@ -2442,6 +2473,38 @@ const AssistantMessage = () => {
                       model={msgModel}
                       usage={msgUsage}
                     />
+                  );
+                }
+                if (seg.kind === "media") {
+                  const fileParts = extractFileParts(seg.parts);
+                  const imageParts = extractImageParts(seg.parts);
+                  const audioUrls = extractAudioParts(seg.parts);
+                  return (
+                    <div key={`m-${i}`} className="my-2 space-y-2">
+                      {fileParts.map((part, index) => (
+                        <UserFilePart
+                          key={`file-${i}-${index}-${part.filename ?? "attachment"}`}
+                          data={part.data}
+                          filename={part.filename}
+                          mimeType={part.mimeType}
+                          workspaceId={part.workspaceId}
+                          path={part.path}
+                        />
+                      ))}
+                      {imageParts.map((part, index) => (
+                        <UserImagePart
+                          key={`image-${i}-${index}-${part.filename ?? "image"}`}
+                          image={part.image}
+                          filename={part.filename}
+                          mimeType={part.mimeType}
+                          workspaceId={part.workspaceId}
+                          path={part.path}
+                        />
+                      ))}
+                      {audioUrls.map((url, index) => (
+                        <AudioMessagePart key={`audio-${i}-${index}`} url={url} />
+                      ))}
+                    </div>
                   );
                 }
                 return null;

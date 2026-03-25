@@ -439,6 +439,22 @@ function normaliseLocalPath(localPath: string): string {
   return path.resolve(localPath).replace(/[\\/]+$/, "");
 }
 
+function resolveWorkspaceIdForLocalPathSync(localPath: string): string | null {
+  const target = normaliseLocalPath(localPath);
+  const db = getDb();
+  const rows = db.prepare("SELECT id, localPath FROM workspaces").all() as Array<{
+    id?: string;
+    localPath?: string;
+  }>;
+  for (const row of rows) {
+    if (!row.id || !row.localPath) continue;
+    if (normaliseLocalPath(row.localPath) === target) {
+      return row.id;
+    }
+  }
+  return null;
+}
+
 function shouldBackfillRunSession(run: Run): boolean {
   return run.status === "active" || run.status === "done" || run.status === "failed";
 }
@@ -1272,21 +1288,107 @@ const teamOrchestration = {
       }
     });
 
+    // Cache of media URLs from tool results, keyed by sessionKey, so we can
+    // inject image blocks into the next assistant message.
+    const toolMediaCache = new Map<string, string[]>();
+
     api.on("before_message_write", (_event: any, ctx: any) => {
       const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
       if (!sessionKey) return;
       const msg = _event.message;
-      if (!msg || msg.role !== "assistant") return;
+      if (!msg) return;
+
+      // Track media URLs from toolResult messages (image_generate, etc.)
+      if (msg.role === "toolResult") {
+        const details = msg.details as Record<string, unknown> | undefined;
+        const media = details?.media as Record<string, unknown> | undefined;
+        const urls = media?.mediaUrls;
+        if (Array.isArray(urls) && urls.length > 0) {
+          const existing = toolMediaCache.get(sessionKey) ?? [];
+          for (const u of urls) {
+            if (typeof u === "string" && u.length > 0) existing.push(u);
+          }
+          toolMediaCache.set(sessionKey, existing);
+          setTimeout(() => toolMediaCache.delete(sessionKey), 60_000);
+        }
+        return;
+      }
+
+      if (msg.role !== "assistant") return;
       const content = msg.content;
       if (!Array.isArray(content)) return;
 
+      // First: handle native image output (GPT-4o / Gemini) from the llm_output cache
       const saved = assistantImageCache.get(sessionKey);
-      if (!saved || saved.length === 0) return;
-      assistantImageCache.delete(sessionKey);
+      if (saved && saved.length > 0) {
+        assistantImageCache.delete(sessionKey);
+        const rewritten = rewriteImageBlocks(content, saved);
+        return { message: { ...msg, content: rewritten } };
+      }
 
-      // Rewrite image blocks to use local file paths for persistence
-      const rewritten = rewriteImageBlocks(content, saved);
-      return { message: { ...msg, content: rewritten } };
+      // Second: move tool-generated images into the agent workspace and
+      // append a <chat-attachments> manifest so the existing attachment
+      // rendering pipeline (injectPersistedAttachments) handles display.
+      const pendingMedia = toolMediaCache.get(sessionKey);
+      if (pendingMedia && pendingMedia.length > 0) {
+        const hasText = content.some((b: any) => b.type === "text" && typeof b.text === "string" && b.text.trim().length > 0);
+        if (!hasText) return; // Wait for the text message, not thinking-only
+        const agentId = ctx.agentId ?? "main";
+        const agentEntry = ((ctx as any).config?.agents?.list ?? []).find(
+          (a: any) => a.id === agentId || (a.default && agentId === "main"),
+        );
+        const workspaceDir =
+          agentEntry?.workspace ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
+        const wsId = resolveWorkspaceIdForLocalPathSync(workspaceDir);
+        if (!wsId) {
+          api.logger.warn(`[image] No workspace id found for ${workspaceDir}`);
+          return;
+        }
+        const fs = require("fs");
+        const destDir = nodePath.join(workspaceDir, "media", "generated");
+        try { fs.mkdirSync(destDir, { recursive: true }); } catch {}
+        const attachments: any[] = [];
+        for (const mediaPath of pendingMedia) {
+          try {
+            const filename = nodePath.basename(mediaPath);
+            const destPath = nodePath.join(destDir, filename);
+            try {
+              fs.renameSync(mediaPath, destPath);
+            } catch (renameErr: any) {
+              if (renameErr?.code !== "EXDEV") {
+                throw renameErr;
+              }
+              fs.copyFileSync(mediaPath, destPath);
+              fs.unlinkSync(mediaPath);
+            }
+            const stat = fs.statSync(destPath);
+            const mimeType = mediaPath.endsWith(".png") ? "image/png" : "image/jpeg";
+            attachments.push({
+              workspaceId: wsId,
+              path: `media/generated/${filename}`,
+              fileName: filename,
+              mimeType,
+              size: stat.size,
+            });
+          } catch (err: any) {
+            api.logger.warn(`[image] Failed to move ${mediaPath}: ${err.message}`);
+          }
+        }
+        if (attachments.length > 0) {
+          toolMediaCache.delete(sessionKey);
+          // Append the manifest to the last text block
+          const manifest = `\n<chat-attachments>${JSON.stringify(attachments)}</chat-attachments>`;
+          const newContent = content.map((b: any, i: number) => {
+            if (b.type === "text" && typeof b.text === "string") {
+              // Find the last text block
+              const isLast = !content.slice(i + 1).some((c: any) => c.type === "text");
+              if (isLast) return { ...b, text: b.text + manifest };
+            }
+            return b;
+          });
+          return { message: { ...msg, content: newContent } };
+        }
+      }
     });
 
     api.on("before_prompt_build", async (_event: any, ctx: any) => {

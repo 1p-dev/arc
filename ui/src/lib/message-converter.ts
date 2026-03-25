@@ -305,14 +305,37 @@ function convertContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
           : undefined;
         const resolvedUrl = imageUrl ?? openaiUrl;
         if (resolvedUrl) {
-          parts.push({
-            type: "image",
-            image: resolvedUrl,
-            filename: typeof block.fileName === "string" ? block.fileName : undefined,
-            mimeType: typeof block.mimeType === "string" ? block.mimeType : undefined,
-            workspaceId: typeof block.workspaceId === "string" ? block.workspaceId : undefined,
-            path: typeof block.path === "string" ? block.path : undefined,
-          });
+          const filename = typeof block.fileName === "string" ? block.fileName : undefined;
+          const mimeType =
+            typeof block.mimeType === "string" && block.mimeType.length > 0
+              ? block.mimeType
+              : "image/jpeg";
+          const workspaceId =
+            typeof block.workspaceId === "string" ? block.workspaceId : undefined;
+          const path = typeof block.path === "string" ? block.path : undefined;
+
+          if (resolvedUrl.startsWith("data:")) {
+            parts.push({
+              type: "image",
+              image: resolvedUrl,
+              filename,
+              mimeType,
+              workspaceId,
+              path,
+            });
+          } else {
+            // assistant-ui rejects non-data assistant image parts. Represent
+            // persisted workspace images as file parts and let the thread
+            // renderer promote image/* files back to thumbnails.
+            parts.push({
+              type: "file",
+              data: resolvedUrl,
+              filename,
+              mimeType,
+              workspaceId,
+              path,
+            });
+          }
         }
         break;
       }
