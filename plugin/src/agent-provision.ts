@@ -195,10 +195,10 @@ const CORE_AGENTS: AgentDef[] = [
   },
   {
     id: "passthrough",
-    name: "Echo - Passthrough",
+    name: "Passthrough",
     domain: "utility",
     description:
-      "Pure LLM relay with no system prompt or tools. Allows RAW LLM access.",
+      "System-level passthrough that supplies a clear endpoint for other services. No system prompt or tools.",
     skills: [],
     avatarAsset: "passthrough.webp",
     emoji: "⚡",
