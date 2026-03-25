@@ -13,6 +13,15 @@ su -s /bin/sh node -c "node /app/team-orchestration/scripts/docker-setup.mjs"
 # Ensure all workspace files are owned by node (setup may have created new files)
 chown -R node:node /home/node/.openclaw /data/state
 
+# ── Jiti cache: symlink /tmp/jiti to the image-layer cache ─────────
+# The build-time warm-up bakes compiled TypeScript into
+# /app/node_modules/.cache/jiti/. Jiti at runtime writes to /tmp/jiti
+# by default. Symlink so runtime reads the pre-warmed cache.
+if [ -d /app/node_modules/.cache/jiti ] && [ ! -e /tmp/jiti ]; then
+    ln -s /app/node_modules/.cache/jiti /tmp/jiti
+    echo "Jiti cache: symlinked /tmp/jiti -> image-layer cache ($(ls /app/node_modules/.cache/jiti/ | wc -l) files)"
+fi
+
 # ── Start services ──────────────────────────────────────────────────
 echo "Starting OpenClaw gateway..."
 # OPENCLAW_NO_RESPAWN disables the "full process restart" (spawn child +

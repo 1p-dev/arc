@@ -136,40 +136,41 @@ ENV PYTHONPATH=/data/tools/pip
 ENV PATH="/data/tools/bin:/data/tools/pip/bin:/data/tools/npm/bin:${PATH}"
 
 # ── Jiti build-time warm-up ──────────────────────────────────────────
-# Jiti (TypeScript JIT compiler) defaults fsCache to true and writes to
-# node_modules/.cache/jiti when it exists. Pre-create the directory and
-# trigger compilation at build time so the cache is baked into the image
-# layer. This cuts container start-up from 26-112s to <2s.
+# Start the actual gateway briefly to warm up Jiti through the real code
+# path (same Jiti options, alias maps, and tryNative settings as runtime).
+# The G1 fork patch writes the fs cache to node_modules/.cache/jiti/.
+# This bakes ~700 compiled files into the image layer, cutting container
+# start-up from 26-112s to <2s.
 RUN mkdir -p /app/node_modules/.cache/jiti \
     && mkdir -p /home/node/.openclaw \
-    && echo '{"agents":{"list":[]}}' > /home/node/.openclaw/openclaw.json \
+    && echo '{"gateway":{"mode":"local"},"agents":{"list":[]},"plugins":{"allow":["team-orchestration"],"load":{"paths":["/app/team-orchestration"]}}}' > /home/node/.openclaw/openclaw.json \
     && chown -R node:node /home/node/.openclaw /app/node_modules/.cache
-# Run warm-up as node user (cache files must be owned by node for runtime)
+# Start gateway, wait for warm-up to complete (/tmp/gateway-ready), then kill it.
+# The gateway runs the plugin register() which triggers loadModelCatalog() via
+# setImmediate -- identical code path to production runtime.
 RUN su -s /bin/sh node -c ' \
-    cd /app && node -e " \
-      const path = require(\"path\"); \
-      const fs = require(\"fs\"); \
-      const distDir = \"/app/dist\"; \
-      const chunk = fs.readdirSync(distDir).find(f => f.startsWith(\"model-catalog.runtime\")); \
-      if (!chunk) { console.warn(\"model-catalog.runtime chunk not found\"); process.exit(0); } \
-      console.log(\"Warming Jiti cache via\", chunk); \
-      const t0 = Date.now(); \
-      try { \
-        const { loadModelCatalog } = require(path.join(distDir, chunk)); \
-        loadModelCatalog() \
-          .then(() => console.log(\"Jiti cache warmed in\", Date.now() - t0, \"ms\")) \
-          .catch(e => console.log(\"Warm-up partial (expected):\", e.message, \"- cache still populated in\", Date.now() - t0, \"ms\")); \
-      } catch (e) { \
-        console.log(\"Warm-up partial (expected):\", e.message, \"- cache still populated in\", Date.now() - t0, \"ms\"); \
-      } \
-    " \
+    cd /app && OPENCLAW_NO_RESPAWN=1 node /app/openclaw.mjs gateway --bind loopback --port 18789 & \
+    GW_PID=$!; \
+    echo "Waiting for gateway warm-up (PID $GW_PID)..."; \
+    for i in $(seq 1 120); do \
+      if [ -f /tmp/gateway-ready ]; then \
+        echo "Gateway warm-up complete ($(cat /tmp/gateway-ready))"; \
+        break; \
+      fi; \
+      sleep 1; \
+    done; \
+    kill $GW_PID 2>/dev/null; wait $GW_PID 2>/dev/null; \
+    echo "Jiti cache: $(ls /tmp/jiti/ 2>/dev/null | wc -l) files compiled"; \
+    mkdir -p /app/node_modules/.cache/jiti; \
+    cp /tmp/jiti/* /app/node_modules/.cache/jiti/ 2>/dev/null; \
+    echo "Jiti cache: $(ls /app/node_modules/.cache/jiti/ 2>/dev/null | wc -l) files baked into image"; \
+    rm -rf /tmp/jiti /tmp/gateway-ready /tmp/openclaw \
+           /home/node/.openclaw/sessions /home/node/.openclaw/agents \
+           /home/node/.openclaw/skills /home/node/.openclaw/workspaces \
+           /home/node/.openclaw/openclaw.json /home/node/.openclaw/models.json \
+           /data/state/* 2>/dev/null; \
+    echo "Cleaned up warm-up state" \
 '
-# Copy Jiti cache from /tmp/jiti (where Jiti writes by default) to the
-# persistent image-layer path. The G1 fork patch points runtime Jiti to
-# node_modules/.cache/jiti, so this cache is reused on container start.
-RUN cp -r /tmp/jiti/* /app/node_modules/.cache/jiti/ 2>/dev/null; \
-    chown -R node:node /app/node_modules/.cache/jiti; \
-    echo "Jiti cache: $(ls /app/node_modules/.cache/jiti/ | wc -l) files baked into image"
 
 WORKDIR /app
 
