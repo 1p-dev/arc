@@ -239,7 +239,7 @@ async function injectPersistedAttachments(
   const result: RawChatMessage[] = [];
 
   for (const msg of messages) {
-    if (msg.role !== "user") {
+    if (msg.role !== "user" && msg.role !== "assistant") {
       result.push(msg);
       continue;
     }

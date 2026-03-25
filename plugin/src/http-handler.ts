@@ -17,6 +17,7 @@ const { join, extname, resolve, sep, basename } = path;
 const DIST = resolve(__dirname, "../../ui/dist");
 const PREFIX = "/__jobs__";
 const WORKSPACE_FILE_PATH = "/__jobs__/workspace-file";
+const MEDIA_FILE_PATH = "/__jobs__/media-file";
 const WORKSPACE_UPLOAD_BASE_PATH = "/__jobs__/workspace-upload";
 const VOICE_SESSION_BASE_PATH = "/__jobs__/voice-session";
 const VOICE_CREDENTIAL_BASE_PATH = "/__jobs__/voice-credential";
@@ -653,6 +654,66 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
   }
 }
 
+/**
+ * Serve files from ~/.openclaw/media/ (generated images, TTS output, etc.).
+ * Accepts a `path` query param with the absolute path and validates it lives
+ * under the media root.
+ */
+async function handleMediaFile(req: any, res: any, url: URL): Promise<void> {
+  if (req.method === "OPTIONS") {
+    res.writeHead(204, CORS_HEADERS);
+    res.end();
+    return;
+  }
+
+  if (!checkAuth(req, url)) {
+    res.writeHead(401, { ...CORS_HEADERS, "Content-Type": "text/plain", "WWW-Authenticate": "Bearer" });
+    res.end("Unauthorized");
+    return;
+  }
+
+  const filePath = url.searchParams.get("path");
+  if (!filePath) {
+    res.writeHead(400, { ...CORS_HEADERS, "Content-Type": "text/plain" });
+    res.end("Missing path");
+    return;
+  }
+
+  // Security: only allow files under ~/.openclaw/media/
+  const mediaRoot = resolve(path.join(require("os").homedir(), ".openclaw", "media"));
+  const abs = resolve(filePath);
+  const rootPrefix = `${mediaRoot}${sep}`;
+  if (!abs.startsWith(rootPrefix)) {
+    res.writeHead(403, { ...CORS_HEADERS, "Content-Type": "text/plain" });
+    res.end("Forbidden");
+    return;
+  }
+
+  let fileStat: Awaited<ReturnType<typeof stat>>;
+  try {
+    fileStat = await stat(abs);
+    if (!fileStat.isFile()) {
+      res.writeHead(400, { ...CORS_HEADERS, "Content-Type": "text/plain" });
+      res.end("Not a file");
+      return;
+    }
+  } catch {
+    res.writeHead(404, { ...CORS_HEADERS, "Content-Type": "text/plain" });
+    res.end("File not found");
+    return;
+  }
+
+  const mime = workspaceFileMime(abs);
+  const fileSize = fileStat.size;
+  res.writeHead(200, {
+    ...CORS_HEADERS,
+    "Content-Type": mime,
+    "Content-Length": fileSize,
+    "Cache-Control": "private, max-age=86400, immutable",
+  });
+  createReadStream(abs).pipe(res);
+}
+
 async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
   if (req.method === "OPTIONS") {
     res.writeHead(204, UPLOAD_CORS_HEADERS);
@@ -872,6 +933,11 @@ export async function jobsHttpHandler(req: any, res: any): Promise<boolean> {
   // fall through to index.html.
   if (url.pathname === WORKSPACE_FILE_PATH) {
     await handleWorkspaceFile(req, res, url);
+    return true;
+  }
+
+  if (url.pathname === MEDIA_FILE_PATH) {
+    await handleMediaFile(req, res, url);
     return true;
   }
 
