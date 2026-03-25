@@ -80,6 +80,11 @@ services:
       - "traefik.http.routers.gateway-http.entrypoints=web"
       - "traefik.http.routers.gateway-http.service=gateway"
       - "traefik.http.routers.gateway-http.priority=10"
+      # Plugin HTTP routes (workspace files, media, uploads)
+      - "traefik.http.routers.jobs.rule=PathPrefix(`/__jobs__`)"
+      - "traefik.http.routers.jobs.entrypoints=web"
+      - "traefik.http.routers.jobs.service=gateway"
+      - "traefik.http.routers.jobs.priority=10"
       # Services
       - "traefik.http.services.gateway.loadbalancer.server.port=18789"
       - "traefik.http.services.sidecar.loadbalancer.server.port=8080"

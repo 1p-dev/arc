@@ -1292,6 +1292,63 @@ const teamOrchestration = {
     // inject image blocks into the next assistant message.
     const toolMediaCache = new Map<string, string[]>();
 
+    function getLatestUserText(messages: unknown[] | undefined): string {
+      if (!Array.isArray(messages)) return "";
+      for (let i = messages.length - 1; i >= 0; i--) {
+        const msg = messages[i] as { role?: unknown; content?: unknown } | undefined;
+        if (!msg || msg.role !== "user") continue;
+        const content = msg.content;
+        if (typeof content === "string") return content;
+        if (!Array.isArray(content)) return "";
+        return content
+          .map((part) => {
+            if (!part || typeof part !== "object") return "";
+            const record = part as { type?: unknown; text?: unknown };
+            return record.type === "text" && typeof record.text === "string" ? record.text : "";
+          })
+          .join(" ")
+          .trim();
+      }
+      return "";
+    }
+
+    function isDirectImageRequest(text: string): boolean {
+      const normalized = text.trim().toLowerCase();
+      if (!normalized) return false;
+      if (/\bdraw up\b/.test(normalized)) return false;
+
+      const directImageVerb =
+        /\b(draw|sketch|paint|illustrate|render|generate|create|make|show)\b/.test(normalized);
+      const imageNoun =
+        /\b(image|picture|photo|photograph|portrait|illustration|drawing|logo|icon|wallpaper|poster|banner|cover|thumbnail|meme)\b/.test(normalized);
+
+      if (directImageVerb && imageNoun) return true;
+      if (/\b(draw|sketch|paint|illustrate|render)\b/.test(normalized)) return true;
+      if (/\b(create|make|generate|show)\s+(?:me\s+|us\s+)?(?:an?\s+)?(?:image|picture|photo|illustration|drawing|logo|icon|wallpaper|poster|banner|cover|thumbnail|meme)\b/.test(normalized)) {
+        return true;
+      }
+      return false;
+    }
+
+    function buildImageIntentDirective(userText: string): string {
+      const quoted = JSON.stringify(userText);
+      return [
+        "## Image Request Routing",
+        "",
+        `The latest user request is an image request: ${quoted}.`,
+        "",
+        "Return an actual generated image for this request. Do not satisfy it with ASCII art, SVG, HTML/canvas artifacts, p5 sketches, code, or prose descriptions unless the user explicitly asks for those formats.",
+        "",
+        "Use native inline image output only when the current model truly supports native image generation in this runtime: `gpt-4o`, `gpt-4o-mini`, `gemini-3.1-flash-image-preview`, or `gemini-3-pro-image-preview`.",
+        "",
+        "For OpenAI GPT-5 family models, OpenAI Codex models, and other OpenAI Responses-path models in this stack, do not attempt native inline image output. Call `image_generate` instead.",
+        "",
+        "When using `image_generate` for an OpenAI-backed image request, prefer `model: \"openai/gpt-image-1\"` unless the user asked for a different provider or model.",
+        "",
+        "Do not read or use `algorithmic-art` for plain requests like \"draw a dog\". Only use algorithmic/code-art skills when the user explicitly asks for generative art, code art, HTML art, SVG art, canvas sketches, or a programmable artifact.",
+      ].join("\n");
+    }
+
     api.on("before_message_write", (_event: any, ctx: any) => {
       const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
       if (!sessionKey) return;
@@ -1452,10 +1509,23 @@ const teamOrchestration = {
       // Custom prepend/append text from prompt config
       const customPrepend = promptConfig.plugin.prependText?.trim() || "";
       const customAppend = promptConfig.plugin.appendText?.trim() || "";
+      const latestUserText = getLatestUserText(event.messages);
+      const imageIntentDirective = isDirectImageRequest(latestUserText)
+        ? buildImageIntentDirective(latestUserText)
+        : "";
 
       // Non-orchestration agents only get skills + custom text (no job context).
       if (!isOrchestrationAgent(agentId)) {
-        const combined = [customPrepend, sourceInstructions, voiceContext, updatesDirective, skillsPrompt, preloadDirective, customAppend].filter(Boolean).join("\n\n");
+        const combined = [
+          customPrepend,
+          sourceInstructions,
+          voiceContext,
+          updatesDirective,
+          skillsPrompt,
+          preloadDirective,
+          imageIntentDirective,
+          customAppend,
+        ].filter(Boolean).join("\n\n");
         return combined ? { appendSystemContext: combined } : undefined;
       }
 
