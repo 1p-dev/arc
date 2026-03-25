@@ -691,6 +691,21 @@ const teamOrchestration = {
     const buildInfo = getBuildInfo();
     api.logger.info(`[plugin] build: ${buildInfo.commit} @ ${buildInfo.builtAt}`);
 
+    // ── Event loop lag monitor ──────────────────────────────────────────
+    // Detects when the Node.js event loop is blocked (lag > 200ms).
+    // Logs the duration so we can see exactly what's stalling the gateway.
+    const EL_CHECK_MS = 200;
+    let elLastCheck = Date.now();
+    const elInterval = setInterval(() => {
+      const now = Date.now();
+      const lag = now - elLastCheck - EL_CHECK_MS;
+      elLastCheck = now;
+      if (lag > 200) {
+        api.logger.warn(`[event-loop] blocked for ${lag}ms (check interval: ${EL_CHECK_MS}ms)`);
+      }
+    }, EL_CHECK_MS);
+    elInterval.unref(); // don't keep the process alive
+
     initializePluginEvents(api);
 
     // Ensure denied tools are in the config (persisted) and register runtime guard
@@ -4376,6 +4391,23 @@ const teamOrchestration = {
       } catch (err: any) {
         respond(false, { message: err?.message ?? "Failed to check onboarding status" });
       }
+    });
+
+    // --- Event loop health probe ---
+
+    api.registerGatewayMethod("debug.eventloop", async ({ respond }: any) => {
+      const start = Date.now();
+      // Measure actual event loop delay: schedule a 0ms timer and see how long it takes
+      const lag = await new Promise<number>((resolve) => {
+        const t0 = Date.now();
+        setTimeout(() => resolve(Date.now() - t0), 0);
+      });
+      respond(true, {
+        lagMs: lag,
+        respondMs: Date.now() - start,
+        uptime: process.uptime(),
+        memoryMB: Math.round(process.memoryUsage.rss() / 1024 / 1024),
+      });
     });
 
     // --- Debug session inspection (UI) ---
