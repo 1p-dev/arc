@@ -1822,6 +1822,63 @@ export function useUsageData(startDate?: string, endDate?: string): {
 }
 
 // ---------------------------------------------------------------------------
+// Session usage (session_index.usage -- local token counts, instant)
+// ---------------------------------------------------------------------------
+
+export type SessionUsageWindow = {
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  sessionCount: number;
+};
+
+export type SessionUsageResult = {
+  windowHours: number;
+  since: string;
+  total: { inputTokens: number; outputTokens: number; totalTokens: number };
+  byModel: SessionUsageWindow[];
+};
+
+export function useSessionUsage(windowHours = 5): {
+  data: SessionUsageResult | null;
+  loading: boolean;
+} {
+  const gw = useGateway();
+  const { status } = useGatewayStatus();
+  const [data, setData] = useState<SessionUsageResult | null>(null);
+  const [loading, setLoading] = useState(true);
+  const fetchRef = useRef(0);
+
+  useEffect(() => {
+    if (status !== "connected") {
+      setData(null);
+      setLoading(false);
+      return;
+    }
+
+    const id = ++fetchRef.current;
+    setLoading(true);
+
+    gw.request("session_index.usage", { windowHours }).then(
+      (res) => {
+        if (id !== fetchRef.current) return;
+        if (res.ok && res.payload) {
+          setData(res.payload as SessionUsageResult);
+        }
+        setLoading(false);
+      },
+      () => {
+        if (id !== fetchRef.current) return;
+        setLoading(false);
+      },
+    );
+  }, [gw, status, windowHours]);
+
+  return { data, loading };
+}
+
+// ---------------------------------------------------------------------------
 // Provider usage (usage.status -- rate limit windows)
 // ---------------------------------------------------------------------------
 

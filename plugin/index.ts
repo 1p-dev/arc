@@ -43,6 +43,7 @@ import {
   sessionIndexCount,
   sessionIndexSearch,
   sessionIndexStats,
+  sessionIndexUsage,
   sessionIndexBulkUpsert,
   sessionIndexReconcile,
   type SessionIndexBulkEntry,
@@ -4654,6 +4655,17 @@ const teamOrchestration = {
         respond(true, stats);
       } catch (err: any) {
         respond(false, { message: err?.message ?? "Failed to get session index stats" });
+      }
+    });
+
+    api.registerGatewayMethod("session_index.usage", async ({ params, respond }: any) => {
+      try {
+        const p = (params ?? {}) as Record<string, unknown>;
+        const windowHours = typeof p.windowHours === "number" ? p.windowHours : 5;
+        const usage = sessionIndexUsage(windowHours);
+        respond(true, usage);
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to get session usage" });
       }
     });
 

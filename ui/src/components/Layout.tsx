@@ -3,7 +3,7 @@ import { useMemo, useState, useEffect, useRef, useCallback, useContext } from "r
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAgentList, useSkillList, usePinnedSessions, renameSession } from "@/monitors/hooks";
 import { formatAge } from "@/components/SessionRow";
-import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot } from "@/gateway/jobsApi";
+import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, useSessionUsage, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot } from "@/gateway/jobsApi";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useSession } from "@/contexts/SessionContext";
@@ -107,14 +107,23 @@ function usageBarColor(percent: number): string {
 }
 
 // ---------------------------------------------------------------------------
-// Header usage indicator -- replaces "Sessions", shows 5hr % and dropdown
+// Header usage indicator -- shows instant local token counts, upgrades to
+// provider rate-limit bars once usage.status resolves (lazy, with 10s timeout).
 // ---------------------------------------------------------------------------
 
+function formatTokenCount(tokens: number): string {
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
+  if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(0)}k`;
+  return String(tokens);
+}
+
 function HeaderUsageIndicator() {
-  const { data, loading } = useProviderUsage();
-  const providers = data?.providers ?? [];
+  const { data: sessionUsage } = useSessionUsage(5);
+  const { data: providerData } = useProviderUsage();
+  const providers = providerData?.providers ?? [];
   const summaries = getProviderUsageSummaries(providers);
 
+  // Once provider rate-limit data arrives, show the bars
   if (summaries.length > 0) {
     return (
       <div className="flex items-start gap-3">
@@ -134,10 +143,20 @@ function HeaderUsageIndicator() {
     );
   }
 
+  // Instant fallback: show local token counts from session index
+  if (sessionUsage && sessionUsage.total.totalTokens > 0) {
+    return (
+      <div className="text-right">
+        <div className="text-[11px] text-muted-foreground uppercase tracking-wider">5hr tokens</div>
+        <div className="font-semibold text-foreground">{formatTokenCount(sessionUsage.total.totalTokens)}</div>
+      </div>
+    );
+  }
+
   return (
     <div className="text-right">
       <div className="text-[11px] text-muted-foreground uppercase tracking-wider">Usage</div>
-      <div className="font-semibold text-foreground">{loading ? "..." : "--"}</div>
+      <div className="font-semibold text-foreground">--</div>
     </div>
   );
 }

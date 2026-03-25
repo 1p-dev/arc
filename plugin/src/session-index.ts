@@ -544,6 +544,68 @@ export function sessionIndexStats(): SessionIndexStats {
 }
 
 // ---------------------------------------------------------------------------
+// Windowed usage (token counts grouped by model within a time window)
+// ---------------------------------------------------------------------------
+
+export type SessionUsageWindow = {
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  sessionCount: number;
+};
+
+export type SessionUsageResult = {
+  windowHours: number;
+  since: string;
+  total: { inputTokens: number; outputTokens: number; totalTokens: number };
+  byModel: SessionUsageWindow[];
+};
+
+/** Token usage within a sliding time window, grouped by model. */
+export function sessionIndexUsage(windowHours = 5): SessionUsageResult {
+  const db = getDb();
+  const since = new Date(Date.now() - windowHours * 3600_000).toISOString();
+
+  const totals = db.prepare(
+    `SELECT COALESCE(SUM(inputTokens), 0) as inp,
+            COALESCE(SUM(outputTokens), 0) as outp,
+            COALESCE(SUM(totalTokens), 0) as tot
+     FROM session_index
+     WHERE deletedAt IS NULL AND updatedAt >= ?`,
+  ).get(since) as { inp: number; outp: number; tot: number } | undefined;
+
+  const rows = db.prepare(
+    `SELECT COALESCE(model, 'unknown') as model,
+            COALESCE(SUM(inputTokens), 0) as inp,
+            COALESCE(SUM(outputTokens), 0) as outp,
+            COALESCE(SUM(totalTokens), 0) as tot,
+            COUNT(*) as cnt
+     FROM session_index
+     WHERE deletedAt IS NULL AND updatedAt >= ? AND totalTokens > 0
+     GROUP BY model
+     ORDER BY tot DESC`,
+  ).all(since) as Array<{ model: string; inp: number; outp: number; tot: number; cnt: number }>;
+
+  return {
+    windowHours,
+    since,
+    total: {
+      inputTokens: Number(totals?.inp ?? 0),
+      outputTokens: Number(totals?.outp ?? 0),
+      totalTokens: Number(totals?.tot ?? 0),
+    },
+    byModel: rows.map((r) => ({
+      model: r.model,
+      inputTokens: Number(r.inp),
+      outputTokens: Number(r.outp),
+      totalTokens: Number(r.tot),
+      sessionCount: Number(r.cnt),
+    })),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Bulk import (for re-index from sessions.list)
 // ---------------------------------------------------------------------------
 

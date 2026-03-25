@@ -20,6 +20,7 @@ export type ProviderUsageSummary = {
 };
 
 const USAGE_CACHE_TTL_MS = 30_000;
+const USAGE_TIMEOUT_MS = 10_000;
 
 let usageCache: { data: ProviderUsageSummary; fetchedAt: number } | null = null;
 let usageInflight: Promise<ProviderUsageSummary | null> | null = null;
@@ -41,10 +42,13 @@ export async function loadProviderUsage(
   }
 
   if (!usageInflight) {
-    usageInflight = gw.request("usage.status").then(
+    usageInflight = Promise.race([
+      gw.request("usage.status"),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), USAGE_TIMEOUT_MS)),
+    ]).then(
       (res) => {
         usageInflight = null;
-        if (!res.ok || !res.payload) return null;
+        if (!res || !("ok" in res) || !res.ok || !res.payload) return null;
         const payload = res.payload as ProviderUsageSummary;
         usageCache = { data: payload, fetchedAt: Date.now() };
         return payload;
@@ -57,12 +61,4 @@ export async function loadProviderUsage(
   }
 
   return await usageInflight;
-}
-
-export async function primeProviderUsage(gw: GatewayClient): Promise<void> {
-  try {
-    await loadProviderUsage(gw, { force: true });
-  } catch {
-    // Warm-up is best-effort only. The regular hook will surface errors.
-  }
 }
