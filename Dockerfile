@@ -164,6 +164,12 @@ RUN su -s /bin/sh node -c ' \
       } \
     " \
 '
+# Copy Jiti cache from /tmp/jiti (where Jiti writes by default) to the
+# persistent image-layer path. The G1 fork patch points runtime Jiti to
+# node_modules/.cache/jiti, so this cache is reused on container start.
+RUN cp -r /tmp/jiti/* /app/node_modules/.cache/jiti/ 2>/dev/null; \
+    chown -R node:node /app/node_modules/.cache/jiti; \
+    echo "Jiti cache: $(ls /app/node_modules/.cache/jiti/ | wc -l) files baked into image"
 
 WORKDIR /app
 
