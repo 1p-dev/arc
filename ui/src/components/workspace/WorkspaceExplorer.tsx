@@ -265,15 +265,20 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
     setSelectedWorkspaceIndex(0);
   }, [isNamed, workspaceIndex, selectedWorkspaceIndex, jobWorkspaces.length]);
 
+  // Track the last loaded path so we can avoid clearing entries on same-path refreshes
+  const lastLoadedPathRef = useRef<string | null>(null);
+
   const loadDirectory = useCallback(async () => {
     if (isNamed) {
       if (!namedWorkspaceId) { setEntries([]); setError("No workspace id."); return; }
-      setEntries([]);
+      // Only clear entries when navigating to a different path (avoids flash on refresh)
+      if (lastLoadedPathRef.current !== currentPath) setEntries([]);
       setLoading(true);
       setError(null);
       try {
         const result = await api.listNamedWorkspaceFiles(namedWorkspaceId, currentPath, false);
         setEntries(result.entries);
+        lastLoadedPathRef.current = currentPath;
       } catch (err) {
         setEntries([]);
         setError(err instanceof Error ? err.message : "Unable to load workspace directory.");
@@ -295,12 +300,13 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
       return;
     }
 
-    setEntries([]);
+    if (lastLoadedPathRef.current !== currentPath) setEntries([]);
     setLoading(true);
     setError(null);
     try {
       const result = await api.listWorkspace(jobId!, currentPath, false, workspaceSelector);
       setEntries(result.entries);
+      lastLoadedPathRef.current = currentPath;
     } catch (err) {
       setEntries([]);
       setError(err instanceof Error ? err.message : "Unable to load workspace directory.");
@@ -326,6 +332,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
     if (!hasExternalSearch) setInternalQuery("");
     setSelectedPaths(new Set());
     lastSelectedIndexRef.current = -1;
+    lastLoadedPathRef.current = null;
   }, [effectiveWorkspaceIndex, namedWorkspaceId, hasExternalSearch]);
 
   useEffect(() => {
@@ -333,9 +340,14 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
     void loadDirectory();
   }, [loadDirectory]);
 
+  // Debounce syncRevision-driven reloads so rapid-fire events (e.g. bulk delete)
+  // don't cause N separate reloads
+  const syncDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (syncRevision === undefined || syncRevision === 0) return;
-    void loadDirectory();
+    if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current);
+    syncDebounceRef.current = setTimeout(() => { void loadDirectory(); }, 150);
+    return () => { if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current); };
   }, [syncRevision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Debounce external search query
@@ -503,7 +515,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
       }
       setCreatingFolder(false);
       setNewFolderName("");
-      await loadDirectory();
+      // Server emits workspace.files.updated → syncRevision reload handles it
     } catch (err) {
       toast.error(friendlyError(err, "Failed to create folder."));
     }
@@ -516,7 +528,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
       if (isNamed && namedWorkspaceId) {
         await api.deleteNamedWorkspacePath(namedWorkspaceId, entry.path);
       }
-      await loadDirectory();
+      // Server emits workspace.files.updated → syncRevision reload handles it
     } catch (err) {
       toast.error(friendlyError(err, "Failed to delete."));
     }
@@ -527,7 +539,9 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
       if (isNamed && namedWorkspaceId) {
         await api.renameNamedWorkspacePath(namedWorkspaceId, entry.path, newName);
       }
-      await loadDirectory();
+      // Don't call loadDirectory() here -- the server emits workspace.files.updated
+      // which triggers a reload via syncRevision. Calling it explicitly would cause
+      // a double-reload and visible screen flash.
     } catch (err) {
       toast.error(friendlyError(err, "Failed to rename."));
     }
@@ -558,7 +572,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
     }
     clearClipboard();
     setSelectedPaths(new Set());
-    await loadDirectory();
+    // Server emits workspace.files.updated → syncRevision reload handles it
   };
 
   const onCutSelected = () => {
@@ -620,7 +634,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
     setSelectedPaths(new Set());
     setConfirmingDelete(false);
     setDeleting(false);
-    await loadDirectory();
+    // Server emits workspace.files.updated for each delete → syncRevision reload handles it
   };
 
   const onToggleSelect = (entry: WorkspaceDirEntry, shiftKey: boolean) => {
