@@ -51,7 +51,7 @@ const PROVIDERS: ProviderDef[] = [
     auth: "api-key",
     envVar: "OPENROUTER_API_KEY",
     placeholder: "sk-or-...",
-    defaultModel: "openrouter/anthropic/claude-sonnet-4-6",
+    defaultModel: "openrouter/anthropic/claude-opus-4-6",
   },
   {
     id: "claude-code",
@@ -90,7 +90,7 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     auth: "api-key",
     envVar: "ANTHROPIC_API_KEY",
     placeholder: "sk-ant-...",
-    defaultModel: "anthropic/claude-sonnet-4-6",
+    defaultModel: "anthropic/claude-opus-4-6",
   },
   {
     id: "openai-api",
@@ -100,7 +100,7 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     auth: "api-key",
     envVar: "OPENAI_API_KEY",
     placeholder: "sk-...",
-    defaultModel: "openai/gpt-4.1",
+    defaultModel: "openai/gpt-5.4",
   },
   {
     id: "google-api",
