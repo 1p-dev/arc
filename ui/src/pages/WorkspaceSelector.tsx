@@ -27,6 +27,7 @@ import {
   type WorkspaceRemote,
   type OrchestrationEvent,
 } from "@/gateway/jobsApi";
+import { useGatewayStatus } from "@/gateway/hooks";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { Button } from "@/components/ui/button";
@@ -262,6 +263,7 @@ function FoldOverviewCard({
 export default function WorkspaceSelector() {
   const navigate = useNavigate();
   const api = useJobsApi();
+  const { status } = useGatewayStatus();
   const { query: search } = useHeaderSearch();
 
   const [workspaces, setWorkspaces] = useState<NamedWorkspace[]>([]);
@@ -330,9 +332,11 @@ export default function WorkspaceSelector() {
   }, [api]);
 
   useEffect(() => {
-    void load();
-    void loadFold();
-  }, [load, loadFold]);
+    if (status === "connected") {
+      void load();
+      void loadFold();
+    }
+  }, [status, load, loadFold]);
 
   useOrchestrationEvents(
     useCallback((event: OrchestrationEvent) => {

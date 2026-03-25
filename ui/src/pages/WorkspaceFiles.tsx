@@ -8,6 +8,7 @@ import {
   type WorkspaceRemote,
   type OrchestrationEvent,
 } from "@/gateway/jobsApi";
+import { useGatewayStatus } from "@/gateway/hooks";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { useSetPageSubtitle } from "@/contexts/PageSubtitleContext";
@@ -20,6 +21,7 @@ export default function WorkspaceFiles() {
   const { workspaceId } = useParams<{ workspaceId: string }>();
   const navigate = useNavigate();
   const api = useJobsApi();
+  const { status } = useGatewayStatus();
   const { query: searchQuery, setQuery: setSearchQuery } = useHeaderSearch();
   const explorerRef = useRef<WorkspaceExplorerHandle>(null);
 
@@ -56,8 +58,8 @@ export default function WorkspaceFiles() {
   }, [api, workspaceId]);
 
   useEffect(() => {
-    void loadDetail();
-  }, [loadDetail]);
+    if (status === "connected") void loadDetail();
+  }, [status, loadDetail]);
 
   // Push workspace name into Layout header subtitle
   useEffect(() => {

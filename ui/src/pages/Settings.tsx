@@ -145,11 +145,12 @@ export default function Settings() {
   }, [jobsApi]);
 
   useEffect(() => {
+    if (status !== "connected") return;
     void loadSearchStatus();
     void loadFoldStatus();
     void loadSessionIndexStats();
     void jobsApi.ping().then((r) => setPluginBuild(r?.build ?? null));
-  }, [loadSearchStatus, loadFoldStatus, loadSessionIndexStats, jobsApi]);
+  }, [status, loadSearchStatus, loadFoldStatus, loadSessionIndexStats, jobsApi]);
 
   const inputCls = "w-full bg-input border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring";
   const latestRun = searchStatus?.runs?.latest;

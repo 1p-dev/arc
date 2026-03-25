@@ -15,13 +15,13 @@ You have two ways to generate images. Choose the right one for the request.
 If your current model supports native image generation, simply generate the image as part of your response. The image will be saved to the workspace automatically.
 
 **Models with native image output:**
-- OpenAI: `gpt-4o`, `gpt-4o-mini`
+- OpenAI: `gpt-4o`, `gpt-4o-mini`, GPT-5 / Codex / Responses-path image-capable models
 - Google: `gemini-3.1-flash-image-preview`, `gemini-3-pro-image-preview`
 
-**Important runtime limitation:**
-- In this stack, modern OpenAI GPT-5 / Codex / Responses-path models do **not** persist native image outputs correctly end-to-end.
-- That means `gpt-5*`, `openai-codex/*`, and similar OpenAI Responses models must use `image_generate` for image requests.
-- Do **not** assume "OpenAI model" means "native image output works here".
+**Important runtime rule:**
+- In this stack, OpenAI GPT-5 / Codex / Responses-path models now support native image output end-to-end.
+- That means plain requests like "draw a dog" should use the model's native image generation path when the current OpenAI model supports it.
+- Do **not** substitute with ASCII art, HTML/canvas, SVG, or code-art unless the user explicitly asked for those formats.
 
 When using native output:
 - Describe what you want to generate in natural language
@@ -46,7 +46,7 @@ Use the `image_generate` tool when you need capabilities that native output does
 - You need **image editing** with reference images (upload an existing image and modify it)
 - You need **multiple images** in one call (`count: 2-4`)
 - Your current model does **not** support native image output (Claude, etc.)
-- You are on `gpt-5*`, `openai-codex/*`, or any OpenAI Responses-path model in this runtime
+- You want deterministic use of a specific image backend regardless of the current chat model
 
 **Tool parameters:**
 - `prompt` (required) -- what to generate
@@ -66,7 +66,7 @@ Use the `image_generate` tool when you need capabilities that native output does
 | Need specific size/aspect ratio/resolution | `image_generate` tool |
 | Need to edit an existing image | `image_generate` tool |
 | Need a specific provider (fal, OpenAI image API) | `image_generate` tool |
-| Model is `gpt-5*` / `openai-codex/*` / OpenAI Responses path | `image_generate` tool |
+| Model is GPT-5 / OpenAI Codex / OpenAI Responses path and supports native images | Native output |
 | Current model is Claude or non-image model | `image_generate` tool |
 | Want multiple images at once | `image_generate` tool |
 
@@ -76,5 +76,5 @@ Use the `image_generate` tool when you need capabilities that native output does
 - Native images from GPT-4o arrive as URLs that expire. They are downloaded and saved automatically.
 - When using `image_generate`, the tool saves images and returns their workspace paths.
 - For plain requests like "draw a dog", do not substitute with ASCII art, HTML/canvas artifacts, SVG, or code unless the user explicitly asks for those formats.
-- For OpenAI GPT-5 / Codex image requests, prefer `image_generate` with `model: "openai/gpt-image-1"` unless the user asked for another provider or model.
+- For OpenAI GPT-5 / Codex image requests, prefer native output for plain conversational image generation. Use `image_generate` with `model: "openai/gpt-image-1"` when the user needs explicit image-tool controls.
 - If you are unsure whether your model supports native output, use `image_generate` -- it always works when a provider is configured.

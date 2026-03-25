@@ -11,7 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
-import { useGateway } from "@/gateway/hooks";
+import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -132,6 +132,7 @@ function formatTime(value?: string | null): string {
 
 export default function LogViewer() {
   const gw = useGateway();
+  const { status } = useGatewayStatus();
 
   // State
   const [entries, setEntries] = useState<LogEntry[]>([]);
@@ -205,8 +206,8 @@ export default function LogViewer() {
 
   // Initial load
   useEffect(() => {
-    fetchLogs({ reset: true });
-  }, [fetchLogs]);
+    if (status === "connected") fetchLogs({ reset: true });
+  }, [status, fetchLogs]);
 
   // Polling
   useEffect(() => {

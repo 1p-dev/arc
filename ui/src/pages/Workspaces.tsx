@@ -20,6 +20,7 @@ import {
   type WorkspaceRemote,
   type OrchestrationEvent,
 } from "@/gateway/jobsApi";
+import { useGatewayStatus } from "@/gateway/hooks";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -399,6 +400,7 @@ function StatusInfoMenu({
 
 export default function Workspaces() {
   const api = useJobsApi();
+  const { status } = useGatewayStatus();
   const [workspaces, setWorkspaces] = useState<NamedWorkspace[]>([]);
   const [remotes, setRemotes] = useState<WorkspaceRemote[]>([]);
   const [rcloneStatus, setRcloneStatus] = useState<{ running: boolean; version?: string }>({ running: false });
@@ -433,8 +435,8 @@ export default function Workspaces() {
   }, [api]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (status === "connected") void load();
+  }, [status, load]);
 
   // ── Load detail for the active workspace ──
 

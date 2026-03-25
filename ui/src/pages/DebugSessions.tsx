@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import PageShell from "@/components/PageShell";
-import { useGateway } from "@/gateway/hooks";
+import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -138,6 +138,7 @@ function SessionList({
   onSelect: (s: SessionSummary) => void;
 }) {
   const gw = useGateway();
+  const { status } = useGatewayStatus();
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -200,8 +201,8 @@ function SessionList({
   }, [gw, buildParams, sessions.length]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    if (status === "connected") load();
+  }, [status, load]);
 
   const filtered = useMemo(() => {
     if (!filter) return sessions;
