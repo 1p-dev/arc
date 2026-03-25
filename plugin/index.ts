@@ -857,15 +857,16 @@ const teamOrchestration = {
     startPassthroughReaper(api.logger);
 
     // ── Jiti warm-up + readiness gate ───────────────────────────────────
-    // The first models.list / usage.status call triggers Jiti compilation
-    // of all provider plugins (vertex-sdk, 26-112s). Pre-warm by finding
-    // and requiring the model-catalog module from the OpenClaw dist.
+    // Provider plugins are TypeScript compiled by Jiti on first require.
+    // The Docker image bakes a pre-warmed Jiti fs cache (node_modules/.cache/jiti)
+    // so this warm-up should be a fast cache hit (<2s). Without the build-time
+    // cache (e.g. bare metal), this takes 26-112s on first boot.
     // The /tmp/gateway-ready marker lets k8s readiness probes gate traffic.
     if (!(globalThis as any).__warmupStarted) {
       (globalThis as any).__warmupStarted = true;
       setImmediate(async () => {
         const t0 = Date.now();
-        api.logger.info("[warm-up] starting Jiti provider cache warm-up...");
+        api.logger.info("[warm-up] loading model catalog (expect <2s with build-time cache)...");
         try {
           // Find the hashed model-catalog.runtime chunk in the dist directory
           const fsSync = require("fs") as typeof import("fs");
@@ -875,7 +876,9 @@ const teamOrchestration = {
           if (chunk) {
             const { loadModelCatalog } = require(pathMod.join(distDir, chunk));
             await loadModelCatalog();
-            api.logger.info(`[warm-up] model catalog loaded in ${Date.now() - t0}ms`);
+            const elapsed = Date.now() - t0;
+            const hitOrMiss = elapsed < 5000 ? "cache hit" : "cache miss (cold compile)";
+            api.logger.info(`[warm-up] model catalog loaded in ${elapsed}ms (${hitOrMiss})`);
           } else {
             api.logger.warn("[warm-up] model-catalog.runtime chunk not found in dist/");
           }
