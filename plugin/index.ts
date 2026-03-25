@@ -4413,6 +4413,48 @@ const teamOrchestration = {
       });
     });
 
+    // --- CPU profiler (on-demand via inspector protocol) ---
+
+    api.registerGatewayMethod("debug.profile.start", async ({ respond }: any) => {
+      try {
+        const inspector = await import("node:inspector/promises");
+        const session = new inspector.Session();
+        session.connect();
+        await session.post("Profiler.enable");
+        await session.post("Profiler.start");
+        (globalThis as any).__cpuProfileSession = session;
+        (globalThis as any).__cpuProfileStartedAt = Date.now();
+        respond(true, { status: "profiling started" });
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to start profiler" });
+      }
+    });
+
+    api.registerGatewayMethod("debug.profile.stop", async ({ respond }: any) => {
+      try {
+        const session = (globalThis as any).__cpuProfileSession;
+        if (!session) {
+          respond(false, { message: "No active profiling session" });
+          return;
+        }
+        const { profile } = await session.post("Profiler.stop") as { profile: unknown };
+        await session.post("Profiler.disable");
+        session.disconnect();
+        delete (globalThis as any).__cpuProfileSession;
+        const elapsed = Date.now() - ((globalThis as any).__cpuProfileStartedAt ?? 0);
+        delete (globalThis as any).__cpuProfileStartedAt;
+
+        // Write to /tmp so we can kubectl cp it out
+        const outPath = `/tmp/cpu-profile-${Date.now()}.cpuprofile`;
+        const fsSync = await import("node:fs");
+        fsSync.writeFileSync(outPath, JSON.stringify(profile));
+        api.logger.info(`[debug] CPU profile saved: ${outPath} (${elapsed}ms)`);
+        respond(true, { path: outPath, elapsed });
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "Failed to stop profiler" });
+      }
+    });
+
     // --- Debug session inspection (UI) ---
 
     api.registerGatewayMethod("debug.session.list", async ({ params, respond }: any) => {
