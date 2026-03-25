@@ -1895,9 +1895,14 @@ export function useProviderUsage(): {
   const [loading, setLoading] = useState(!cachedData);
   const [error, setError] = useState<string | null>(null);
   const fetchRef = useRef(0);
+  const prevStatusRef = useRef(status);
 
   const doFetch = useCallback(
     (force?: boolean) => {
+      const reason = force ? "force-refetch" : prevStatusRef.current !== status ? `status: ${prevStatusRef.current} -> ${status}` : "mount/dep-change";
+      prevStatusRef.current = status;
+      console.warn("[usage-debug] useProviderUsage.doFetch:", reason, "status:", status);
+
       if (status !== "connected") {
         setData(null);
         setLoading(false);
