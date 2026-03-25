@@ -856,6 +856,40 @@ const teamOrchestration = {
     // Clean up stale passthrough sessions (12h retention, hourly sweep).
     startPassthroughReaper(api.logger);
 
+    // ── Jiti warm-up + readiness gate ───────────────────────────────────
+    // The first models.list / usage.status call triggers Jiti compilation
+    // of all provider plugins (vertex-sdk, 26-112s). Pre-warm by finding
+    // and requiring the model-catalog module from the OpenClaw dist.
+    // The /tmp/gateway-ready marker lets k8s readiness probes gate traffic.
+    if (!(globalThis as any).__warmupStarted) {
+      (globalThis as any).__warmupStarted = true;
+      setImmediate(async () => {
+        const t0 = Date.now();
+        api.logger.info("[warm-up] starting Jiti provider cache warm-up...");
+        try {
+          // Find the hashed model-catalog.runtime chunk in the dist directory
+          const fsSync = require("fs") as typeof import("fs");
+          const pathMod = require("path") as typeof import("path");
+          const distDir = pathMod.join(pathMod.dirname(require.main?.filename || "/app/openclaw.mjs"), "dist");
+          const chunk = fsSync.readdirSync(distDir).find((f: string) => f.startsWith("model-catalog.runtime"));
+          if (chunk) {
+            const { loadModelCatalog } = require(pathMod.join(distDir, chunk));
+            await loadModelCatalog();
+            api.logger.info(`[warm-up] model catalog loaded in ${Date.now() - t0}ms`);
+          } else {
+            api.logger.warn("[warm-up] model-catalog.runtime chunk not found in dist/");
+          }
+        } catch (err: any) {
+          api.logger.warn(`[warm-up] failed (${Date.now() - t0}ms): ${err?.message}`);
+        }
+        (globalThis as any).__gatewayReady = true;
+        try {
+          require("fs").writeFileSync("/tmp/gateway-ready", new Date().toISOString());
+          api.logger.info("[warm-up] readiness marker written to /tmp/gateway-ready");
+        } catch { /* best effort */ }
+      });
+    }
+
     api.registerService(createOrchestrationService());
 
     // --- Agent tools ---
@@ -4394,6 +4428,17 @@ const teamOrchestration = {
       } catch (err: any) {
         respond(false, { message: err?.message ?? "Failed to check onboarding status" });
       }
+    });
+
+    // --- Readiness probe ---
+
+    api.registerGatewayMethod("health.ready", async ({ respond }: any) => {
+      const ready = !!(globalThis as any).__gatewayReady;
+      respond(true, {
+        ready,
+        uptime: process.uptime(),
+        memoryMB: Math.round(process.memoryUsage.rss() / 1024 / 1024),
+      });
     });
 
     // --- Event loop health probe ---
