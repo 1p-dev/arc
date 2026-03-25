@@ -691,20 +691,23 @@ const teamOrchestration = {
     const buildInfo = getBuildInfo();
     api.logger.info(`[plugin] build: ${buildInfo.commit} @ ${buildInfo.builtAt}`);
 
-    // ── Event loop lag monitor ──────────────────────────────────────────
-    // Detects when the Node.js event loop is blocked (lag > 200ms).
-    // Logs the duration so we can see exactly what's stalling the gateway.
-    const EL_CHECK_MS = 200;
-    let elLastCheck = Date.now();
-    const elInterval = setInterval(() => {
-      const now = Date.now();
-      const lag = now - elLastCheck - EL_CHECK_MS;
-      elLastCheck = now;
-      if (lag > 200) {
-        api.logger.warn(`[event-loop] blocked for ${lag}ms (check interval: ${EL_CHECK_MS}ms)`);
-      }
-    }, EL_CHECK_MS);
-    elInterval.unref(); // don't keep the process alive
+    // ── Event loop lag monitor (singleton via globalThis) ─────────────
+    // Plugin register() is called multiple times (hooks vs gateway methods
+    // vs each agent context). Guard with globalThis so only one runs.
+    if (!(globalThis as any).__elMonitor) {
+      (globalThis as any).__elMonitor = true;
+      const EL_CHECK_MS = 200;
+      let elLastCheck = Date.now();
+      const elInterval = setInterval(() => {
+        const now = Date.now();
+        const lag = now - elLastCheck - EL_CHECK_MS;
+        elLastCheck = now;
+        if (lag > 200) {
+          api.logger.warn(`[event-loop] blocked for ${lag}ms (check interval: ${EL_CHECK_MS}ms)`);
+        }
+      }, EL_CHECK_MS);
+      elInterval.unref();
+    }
 
     initializePluginEvents(api);
 

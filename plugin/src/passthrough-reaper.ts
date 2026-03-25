@@ -136,6 +136,8 @@ let intervalHandle: ReturnType<typeof setInterval> | null = null;
  */
 export function startPassthroughReaper(log: Logger): void {
   if (intervalHandle) return;
+  if ((globalThis as any).__reaperStarted) return;
+  (globalThis as any).__reaperStarted = true;
 
   log.info(
     `[passthrough-reaper] starting (retention ${RETENTION_MS / 3600000}h, ` +
