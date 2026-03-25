@@ -38,6 +38,8 @@ interface ProviderDef {
   /** For cli-only providers: CLI commands the user must run on the gateway host. */
   cliCommands?: string[];
   cliHint?: string;
+  /** Default model to set as agents.defaults.model.primary when this is the first provider connected. */
+  defaultModel?: string;
 }
 
 const PROVIDERS: ProviderDef[] = [
@@ -49,6 +51,7 @@ const PROVIDERS: ProviderDef[] = [
     auth: "api-key",
     envVar: "OPENROUTER_API_KEY",
     placeholder: "sk-or-...",
+    defaultModel: "openrouter/anthropic/claude-sonnet-4-6",
   },
   {
     id: "claude-code",
@@ -87,6 +90,7 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     auth: "api-key",
     envVar: "ANTHROPIC_API_KEY",
     placeholder: "sk-ant-...",
+    defaultModel: "anthropic/claude-sonnet-4-6",
   },
   {
     id: "openai-api",
@@ -96,6 +100,7 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     auth: "api-key",
     envVar: "OPENAI_API_KEY",
     placeholder: "sk-...",
+    defaultModel: "openai/gpt-4.1",
   },
   {
     id: "google-api",
@@ -105,6 +110,7 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     auth: "api-key",
     envVar: "GEMINI_API_KEY",
     placeholder: "AI...",
+    defaultModel: "google/gemini-2.5-pro",
   },
   {
     id: "xai-api",
@@ -114,6 +120,7 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     auth: "api-key",
     envVar: "XAI_API_KEY",
     placeholder: "xai-...",
+    defaultModel: "xai/grok-3",
   },
 ];
 
@@ -243,12 +250,19 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
       if (!configRes.ok) {
         throw new Error(configRes.error?.message ?? "Failed to read gateway config");
       }
-      const configPayload = configRes.payload as { hash?: string };
+      const configPayload = configRes.payload as { config?: Record<string, unknown>; hash?: string };
       const baseHash = configPayload.hash;
 
       const patch: Record<string, unknown> = {
         env: { vars: { [envVarName]: apiKey.trim() } },
       };
+
+      // Set default model if none is configured and this provider has one.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const currentPrimary = (configPayload.config as any)?.agents?.defaults?.model?.primary;
+      if (!currentPrimary && selected?.defaultModel) {
+        patch.agents = { defaults: { model: { primary: selected.defaultModel } } };
+      }
 
       const raw = JSON.stringify(patch);
       const patchParams: Record<string, unknown> = { raw };
@@ -278,20 +292,29 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
     try {
       const configRes = await gw.request("config.get", {});
       if (!configRes.ok) throw new Error(configRes.error?.message ?? "Failed to read gateway config");
-      const baseHash = (configRes.payload as { hash?: string }).hash;
+      const configPayload = configRes.payload as { config?: Record<string, unknown>; hash?: string };
+      const baseHash = configPayload.hash;
 
       const providerId = cpName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-      const patch = {
+      const modelId = cpModelId.trim();
+      const patch: Record<string, unknown> = {
         models: {
           providers: {
             [providerId]: {
               apiKey: cpApiKey.trim(),
               baseUrl: cpBaseUrl.trim().replace(/\/+$/, ""),
-              models: [{ id: cpModelId.trim(), name: cpModelId.trim() }],
+              models: [{ id: modelId, name: modelId }],
             },
           },
         },
       };
+
+      // Set default model if none is configured.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const currentPrimary = (configPayload.config as any)?.agents?.defaults?.model?.primary;
+      if (!currentPrimary) {
+        patch.agents = { defaults: { model: { primary: `${providerId}/${modelId}` } } };
+      }
 
       const raw = JSON.stringify(patch);
       const patchParams: Record<string, unknown> = { raw };
