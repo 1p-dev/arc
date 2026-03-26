@@ -1242,7 +1242,7 @@ const Thread = ({
         <FlowingRope />
       </div>
       <Composer extra={composerExtra} placeholder={placeholder} compact={compact} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} />
-      {centered && centerFooter}
+      {centered && !voiceMode && centerFooter}
 
       {/* Voice orb -- absolute overlay, animates up from below */}
       {voiceMode && (
