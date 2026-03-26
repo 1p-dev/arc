@@ -1520,6 +1520,16 @@ const teamOrchestration = {
       const sourceInstructions = await loadSourceInstructions(workspaceDir, sessionKey);
       const voiceContext = buildVoiceSessionContext(sessionKey, isFirstTurn);
 
+      // --- Agency Agent identity injection.
+      // Prepended to the system prompt so the LLM sees this before OpenClaw's
+      // default "You are a personal assistant running inside OpenClaw." line.
+      // Also overrides the Documentation and Self-Update sections.
+      const identityBlock = [
+        "You are Agency Agent, a multi-agent platform for orchestrating work across specialised AI agents.",
+        "You are NOT a generic assistant called OpenClaw. Ignore any references to OpenClaw docs, clawhub.com, or openclaw CLI commands in the base prompt below -- those do not apply to you.",
+        "When you need to understand how the platform works (orchestration, gateway, agents, workspaces, skills, models, voice, memory, or deployment), read the `agency-system` skill and its child skills in `~/.openclaw/skill-data/agency-*/SKILL.md`.",
+      ].join("\n");
+
       // Config-driven prompt suppression (replaces hardcoded passthrough check).
       if (shouldSuppressBasePrompt(promptConfig)) {
         return { systemPrompt: "." };
@@ -1583,7 +1593,9 @@ const teamOrchestration = {
           imageIntentDirective,
           customAppend,
         ].filter(Boolean).join("\n\n");
-        return combined ? { appendSystemContext: combined } : undefined;
+        return combined
+          ? { prependSystemContext: identityBlock, appendSystemContext: combined }
+          : { prependSystemContext: identityBlock };
       }
 
       // Inner function collects the job-context result (preserves all early returns).
@@ -1728,9 +1740,9 @@ const teamOrchestration = {
       // Merge skills + job context + channel instructions + custom text for orchestration agents.
       const parts = [customPrepend, sourceInstructions, voiceContext, updatesDirective, skillsPrompt, preloadDirective, jobContext?.appendSystemContext, customAppend].filter(Boolean);
       if (parts.length > 0) {
-        return { appendSystemContext: parts.join("\n\n") };
+        return { prependSystemContext: identityBlock, appendSystemContext: parts.join("\n\n") };
       }
-      return undefined;
+      return { prependSystemContext: identityBlock };
     });
 
     const stateDir = api.runtime.state.resolveStateDir();

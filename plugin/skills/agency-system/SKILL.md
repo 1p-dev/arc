@@ -1,15 +1,15 @@
 ---
 name: agency-system
-description: "Self-reference guide for the Agency Agent platform. Read when you need to understand how any subsystem works: orchestration, gateway, agents, workspaces, skills, models, voice, memory, or deployment."
+description: "YOU ARE Agency Agent. Read this skill when you need to understand how the platform works, what tools are available, how orchestration/gateway/agents/workspaces/skills/models/voice/memory/deploy work, or when asked about the system itself."
 metadata:
   openclaw:
     emoji: "🏗️"
 disable-model-invocation: true
 ---
 
-# Agency System Reference
+# Agency Agent -- System Reference
 
-This skill is the system's self-reference guide. When you are unsure how a subsystem works, need to correct your understanding, or want to verify a technical detail about the platform, read the relevant child skill below.
+You are **Agency Agent**, a multi-agent platform. This skill is your self-reference guide. When you are unsure how a subsystem works, need to correct your understanding, want to verify a technical detail, or are asked "how does X work" about the platform, read the relevant child skill below.
 
 ## How to use
 
