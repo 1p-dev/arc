@@ -1584,24 +1584,29 @@ const teamOrchestration = {
         "",
       ].join("\n");
 
-      // Read AGENTS.md and prepend it right after identity so it's the first
-      // project context the LLM sees (before Tooling, Safety, Runtime, etc.).
+      // Read AGENTS.md (if enabled in prompt config) and prepend it BEFORE
+      // the identity block so it's the very first thing the LLM sees.
       // Stripped from bootstrap files in agent:bootstrap hook to avoid duplication.
       let agentsMdContent = "";
-      try {
-        agentsMdContent = await fs.readFile(nodePath.join(workspaceDir, "AGENTS.md"), "utf-8");
-      } catch { /* missing AGENTS.md -- skip silently */ }
+      if (isBootstrapFileEnabled(promptConfig, "AGENTS.md")) {
+        try {
+          agentsMdContent = (await fs.readFile(nodePath.join(workspaceDir, "AGENTS.md"), "utf-8")).trim();
+        } catch { /* missing AGENTS.md -- skip silently */ }
+      }
 
       const prependBlock = agentsMdContent
-        ? identityBlock + "\n\n## AGENTS.md\n\n" + agentsMdContent.trim() + "\n"
+        ? "## AGENTS.md\n\n" + agentsMdContent + "\n\n" + identityBlock
         : identityBlock;
 
-      // Read engram/memory.md to inject as the very last thing in the prompt
-      // (after skills and job context). Stripped from bootstrap in agent:bootstrap hook.
+      // Read engram/memory.md (if enabled in prompt config) to inject as the
+      // very last thing in the prompt. Stripped from bootstrap in agent:bootstrap hook.
       let engramMemoryContent = "";
-      try {
-        engramMemoryContent = (await fs.readFile(nodePath.join(workspaceDir, "engram", "memory.md"), "utf-8")).trim();
-      } catch { /* missing -- skip silently */ }
+      const customFiles = getEnabledCustomFiles(promptConfig);
+      if (customFiles.includes("engram/memory.md")) {
+        try {
+          engramMemoryContent = (await fs.readFile(nodePath.join(workspaceDir, "engram", "memory.md"), "utf-8")).trim();
+        } catch { /* missing -- skip silently */ }
+      }
 
       // Config-driven prompt suppression (replaces hardcoded passthrough check).
       if (shouldSuppressBasePrompt(promptConfig)) {
