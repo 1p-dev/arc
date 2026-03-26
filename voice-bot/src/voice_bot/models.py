@@ -37,6 +37,7 @@ class SessionDescriptor(BaseModel):
     tts_credential_id: str | None = None
     tts_api_key: str | None = None
     tts_base_url: str | None = None
+    gateway_id: str | None = None
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any] | None, config: AppConfig) -> "SessionDescriptor":
@@ -64,6 +65,8 @@ class SessionDescriptor(BaseModel):
         tts_instructions = _pick(data, "tts_instructions", "ttsInstructions")
         raw_speed = _pick(data, "tts_speed", "ttsSpeed")
         tts_speed = float(raw_speed) if raw_speed is not None else None
+
+        gateway_id_raw = _pick(data, "gateway_id", "gatewayId")
 
         return cls(
             agent_id=agent_id,
@@ -129,6 +132,11 @@ class SessionDescriptor(BaseModel):
             tts_base_url=(
                 str(_pick(data, "tts_base_url", "ttsBaseUrl")).strip()
                 if _pick(data, "tts_base_url", "ttsBaseUrl")
+                else None
+            ),
+            gateway_id=(
+                str(gateway_id_raw).strip()
+                if gateway_id_raw
                 else None
             ),
         )

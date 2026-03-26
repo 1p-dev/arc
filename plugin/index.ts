@@ -4,6 +4,7 @@ import * as nodePath from "path";
 import * as os from "os";
 import * as zlib from "zlib";
 import * as path from "path";
+import { VoiceTunnelClient } from "./src/voice-tunnel.js";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { emptyPluginConfigSchema } from "openclaw/plugin-sdk";
 import { createOrchestrationService } from "./src/orchestrator.js";
@@ -1735,6 +1736,21 @@ const teamOrchestration = {
     const stateDir = api.runtime.state.resolveStateDir();
     setStateDir(stateDir);
 
+    // -- Voice tunnel: connect to shared voice-bot if VOICE_BOT_URL is set --
+    let voiceTunnelClient: VoiceTunnelClient | null = null;
+    const voiceBotUrl = process.env.VOICE_BOT_URL?.trim();
+    const gatewayTokenForTunnel = process.env.OPENCLAW_GATEWAY_TOKEN?.trim() || process.env.CLAWDBOT_GATEWAY_TOKEN?.trim();
+    if (voiceBotUrl && gatewayTokenForTunnel) {
+      voiceTunnelClient = new VoiceTunnelClient({
+        voiceBotUrl,
+        gatewayToken: gatewayTokenForTunnel,
+        stateDir,
+        logger: api.logger,
+      });
+      voiceTunnelClient.connect();
+      api.logger.info(`[voice-tunnel] client created, connecting to ${voiceBotUrl}`);
+    }
+
     const readVoiceParam = (params: any, ...keys: string[]): unknown => {
       for (const key of keys) {
         const value = params?.[key];
@@ -1833,6 +1849,7 @@ const teamOrchestration = {
           sessionKey: session.sessionKey,
           callId: session.callId,
           runtime,
+          gatewayId: voiceTunnelClient?.getGatewayId(),
         });
       } catch (error) {
         respond(false, undefined, {
@@ -1972,7 +1989,36 @@ const teamOrchestration = {
 
     api.registerGatewayMethod("voice.config.get", async ({ params, respond }: any) => {
       const agentId = (params?.agentId ?? params?.agent_id ?? "main") as string;
-      respond(true, { agentId, config: getAgentVoiceConfig(agentId, stateDir) || {} });
+      respond(true, {
+        agentId,
+        config: getAgentVoiceConfig(agentId, stateDir) || {},
+        voiceEnabled: Boolean(process.env.VOICE_BOT_URL?.trim()),
+      });
+    });
+
+    api.registerGatewayMethod("voice.tunnel.status", async ({ params, respond }: any) => {
+      if (!voiceTunnelClient) {
+        respond(true, { configured: false, connected: false, reason: "VOICE_BOT_URL not set" });
+        return;
+      }
+      respond(true, voiceTunnelClient.status());
+    });
+
+    api.registerGatewayMethod("voice.tunnel.ping", async ({ params, respond }: any) => {
+      if (!voiceTunnelClient) {
+        respond(false, undefined, { code: "tunnel_not_configured", message: "VOICE_BOT_URL not set" });
+        return;
+      }
+      if (!voiceTunnelClient.isConnected()) {
+        respond(false, undefined, { code: "tunnel_disconnected", message: "Tunnel is not connected to voice-bot" });
+        return;
+      }
+      try {
+        const ms = await voiceTunnelClient.ping();
+        respond(true, { ok: true, latencyMs: ms });
+      } catch (err) {
+        respond(false, undefined, { code: "tunnel_ping_failed", message: err instanceof Error ? err.message : String(err) });
+      }
     });
 
     api.registerGatewayMethod("voice.config.set", async ({ params, respond }: any) => {

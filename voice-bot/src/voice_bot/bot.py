@@ -196,14 +196,34 @@ _hold_sound_cache: bytes | None = None
 _hold_sound_loaded: bool = False
 
 
+_HOLD_SOUND_DISK_CACHE = HOLD_SOUND_PATH.with_suffix(".pcm")
+
+
 def _decode_hold_sound() -> bytes | None:
     """Decode the hold-loop MP3 to raw 24kHz mono 16-bit PCM using ffmpeg.
 
-    Result is cached so ffmpeg only runs once across all sessions.
+    Result is cached in-memory (module-level) and on disk (.pcm file next to
+    the MP3) so ffmpeg only runs once across process restarts.
     """
     global _hold_sound_cache, _hold_sound_loaded
     if _hold_sound_loaded:
         return _hold_sound_cache
+
+    # Try disk cache first — avoids ffmpeg entirely on warm starts.
+    if _HOLD_SOUND_DISK_CACHE.exists():
+        try:
+            t0 = time.monotonic()
+            _hold_sound_cache = _HOLD_SOUND_DISK_CACHE.read_bytes()
+            elapsed = (time.monotonic() - t0) * 1000
+            logger.info("loaded hold sound from disk cache: %d bytes (%.1fs at %dHz) in %.0fms",
+                         len(_hold_sound_cache),
+                         len(_hold_sound_cache) / (HOLD_SOUND_SAMPLE_RATE * 2),
+                         HOLD_SOUND_SAMPLE_RATE,
+                         elapsed)
+            _hold_sound_loaded = True
+            return _hold_sound_cache
+        except OSError:
+            logger.warning("failed to read hold sound disk cache, will re-decode", exc_info=True)
 
     if not HOLD_SOUND_PATH.exists():
         logger.warning("hold sound not found: %s", HOLD_SOUND_PATH)
@@ -240,6 +260,11 @@ def _decode_hold_sound() -> bytes | None:
             samples[i] = int(samples[i] * 0.7)
         _hold_sound_cache = samples.tobytes()
         _hold_sound_loaded = True
+        # Persist to disk for next process start.
+        try:
+            _HOLD_SOUND_DISK_CACHE.write_bytes(_hold_sound_cache)
+        except OSError:
+            logger.warning("failed to write hold sound disk cache", exc_info=True)
         return _hold_sound_cache
     except FileNotFoundError:
         logger.warning("ffmpeg not found, hold sound disabled")
@@ -953,10 +978,10 @@ async def run_voice_session(
 
     # Speed control: LLM can emit [speed:X.X] tags to change TTS speed mid-call.
     def _persist_speed(new_speed: float) -> None:
-        if config.chat.target == "openclaw":
+        if config.chat.target == "openclaw" and session.gateway_id:
             logger.info("persisting speed %.2f for agent %s", new_speed, session.agent_id)
             asyncio.ensure_future(
-                update_voice_config(session.agent_id, config, {"ttsSpeed": new_speed})
+                update_voice_config(session, {"ttsSpeed": new_speed})
             )
     speed_processor = SpeedCommandProcessor(
         initial_speed=session.tts_speed or 1.0,
@@ -1052,7 +1077,7 @@ async def run_voice_session(
     finally:
         if config.chat.target == "openclaw":
             try:
-                await asyncio.wait_for(end_voice_session(session, config), timeout=2.0)
+                await asyncio.wait_for(end_voice_session(session), timeout=2.0)
             except asyncio.TimeoutError:
                 logger.warning(
                     "timed out ending OpenClaw voice session agent=%s session_key=%s",

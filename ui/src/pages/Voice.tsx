@@ -484,10 +484,11 @@ export default function VoicePage() {
 
     try {
       const preparedSession = await prepareVoiceSession(gateway, requestData);
-      const preparedPayload = {
+      const preparedPayload: Record<string, unknown> = {
         ...(preparedSession.session ?? {}),
         ...(preparedSession.runtime ?? {}),
       };
+      if (preparedSession.gatewayId) preparedPayload.gatewayId = preparedSession.gatewayId;
       const startResponse = await startPreparedVoiceBotSession({
         preparedSession: true,
         body: preparedPayload,

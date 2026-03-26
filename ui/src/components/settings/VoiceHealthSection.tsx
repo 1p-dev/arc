@@ -1,11 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Activity, CheckCircle2, Loader2, RefreshCw, XCircle } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
-import { getVoiceBotBaseUrl } from "@/gateway/voiceBotApi";
-import { listVoiceCredentials, prepareVoiceSession, endPreparedVoiceSession } from "@/gateway/voiceGatewayApi";
+import { listVoiceCredentials } from "@/gateway/voiceGatewayApi";
 
 type CheckStatus = "idle" | "running" | "pass" | "fail" | "warn";
 
@@ -34,12 +31,14 @@ const STATUS_CLASS: Record<CheckStatus, string> = {
 
 function makeChecks(): HealthCheck[] {
   return [
-    { label: "Gateway connection", status: "idle" },
+    { label: "VOICE_BOT_URL configured", status: "idle" },
+    { label: "Tunnel connected", status: "idle" },
+    { label: "Tunnel round-trip", status: "idle" },
     { label: "Voice credentials", status: "idle" },
-    { label: "Voice-bot reachable", status: "idle" },
-    { label: "Voice session round-trip", status: "idle" },
   ];
 }
+
+type GwResponse<T = any> = { ok: boolean; payload?: T; error?: { message?: string } };
 
 export function VoiceHealthSection() {
   const gateway = useGateway();
@@ -59,112 +58,115 @@ export function VoiceHealthSection() {
     setRunning(true);
     setChecks(makeChecks());
 
-    // 0: Gateway connection
-    updateCheck(0, { status: "running" });
-    const gwConnected = gatewayStatus === "connected";
-    updateCheck(0, {
-      status: gwConnected ? "pass" : "fail",
-      detail: gwConnected ? "Connected" : `Status: ${gatewayStatus}`,
-    });
-
-    if (!gwConnected) {
-      updateCheck(1, { status: "fail", detail: "Gateway not connected" });
-      updateCheck(2, { status: "idle", detail: "Skipped" });
-      updateCheck(3, { status: "idle", detail: "Skipped" });
+    const skip = (from: number, reason: string) => {
+      for (let i = from; i < 4; i++) updateCheck(i, { status: "idle", detail: `Skipped -- ${reason}` });
       setRunning(false);
       setLastRun(new Date().toLocaleTimeString());
+    };
+
+    if (gatewayStatus !== "connected") {
+      updateCheck(0, { status: "idle", detail: "Skipped -- gateway not connected" });
+      skip(1, "gateway not connected");
       return;
     }
 
-    // 1: Voice credentials
+    // 0: VOICE_BOT_URL configured
+    updateCheck(0, { status: "running" });
+    let tunnelConfigured = false;
+    try {
+      const res = await gateway.request("voice.tunnel.status", {}) as GwResponse<{
+        configured?: boolean;
+        connected?: boolean;
+        voiceBotUrl?: string;
+        reason?: string;
+      }>;
+      tunnelConfigured = res.ok && res.payload?.configured === true;
+      updateCheck(0, {
+        status: tunnelConfigured ? "pass" : "fail",
+        detail: tunnelConfigured
+          ? `${res.payload?.voiceBotUrl}`
+          : res.payload?.reason || "VOICE_BOT_URL is not set on the gateway",
+      });
+    } catch {
+      updateCheck(0, { status: "fail", detail: "Could not query tunnel status" });
+    }
+
+    if (!tunnelConfigured) {
+      skip(1, "VOICE_BOT_URL not configured");
+      return;
+    }
+
+    // 1: Tunnel connected
     updateCheck(1, { status: "running" });
-    let credentialCount = 0;
+    let tunnelConnected = false;
+    try {
+      const res = await gateway.request("voice.tunnel.status", {}) as GwResponse<{
+        connected?: boolean;
+        gatewayId?: string;
+      }>;
+      tunnelConnected = res.ok && res.payload?.connected === true;
+      updateCheck(1, {
+        status: tunnelConnected ? "pass" : "fail",
+        detail: tunnelConnected
+          ? `Gateway ${res.payload?.gatewayId}`
+          : "Tunnel WebSocket is not connected to the voice-bot",
+      });
+    } catch {
+      updateCheck(1, { status: "fail", detail: "Could not query tunnel status" });
+    }
+
+    if (!tunnelConnected) {
+      skip(2, "tunnel not connected");
+      return;
+    }
+
+    // 2: Tunnel round-trip (gateway -> tunnel -> voice-bot -> tunnel -> gateway)
+    updateCheck(2, { status: "running" });
     try {
       const t0 = performance.now();
-      const creds = await listVoiceCredentials(gateway);
-      const ms = Math.round(performance.now() - t0);
-      credentialCount = creds.length;
-      updateCheck(1, {
-        status: credentialCount > 0 ? "pass" : "warn",
-        detail: credentialCount > 0
-          ? `${credentialCount} credential${credentialCount !== 1 ? "s" : ""} stored`
-          : "No voice credentials configured",
-        durationMs: ms,
-      });
+      const res = await gateway.request("voice.tunnel.ping", {}) as GwResponse<{
+        ok?: boolean;
+        latencyMs?: number;
+      }>;
+      const wallMs = Math.round(performance.now() - t0);
+      if (res.ok && res.payload?.ok) {
+        updateCheck(2, {
+          status: "pass",
+          detail: `Voice-bot responded (tunnel ${res.payload.latencyMs ?? "?"}ms, wall ${wallMs}ms)`,
+          durationMs: res.payload.latencyMs ?? wallMs,
+        });
+      } else {
+        updateCheck(2, {
+          status: "fail",
+          detail: res.error?.message || "Ping failed",
+          durationMs: wallMs,
+        });
+      }
     } catch (err) {
-      updateCheck(1, {
+      updateCheck(2, {
         status: "fail",
         detail: err instanceof Error ? err.message : String(err),
       });
     }
 
-    // 2: Voice-bot reachability
-    updateCheck(2, { status: "running" });
-    let voiceBotOk = false;
+    // 3: Voice credentials
+    updateCheck(3, { status: "running" });
     try {
       const t0 = performance.now();
-      const res = await fetch(`${getVoiceBotBaseUrl()}/health`, { signal: AbortSignal.timeout(8000) });
+      const creds = await listVoiceCredentials(gateway);
       const ms = Math.round(performance.now() - t0);
-      if (res.ok) {
-        const body = await res.json() as { ok?: boolean; summary?: Record<string, unknown> };
-        voiceBotOk = body.ok === true;
-        const chatTarget = (body.summary as Record<string, unknown> | undefined)?.chat as Record<string, unknown> | undefined;
-        updateCheck(2, {
-          status: voiceBotOk ? "pass" : "warn",
-          detail: voiceBotOk
-            ? `Healthy${chatTarget?.target ? ` (target: ${chatTarget.target})` : ""}`
-            : "Responded but reported not OK",
-          durationMs: ms,
-        });
-      } else {
-        updateCheck(2, { status: "fail", detail: `HTTP ${res.status} ${res.statusText}`, durationMs: ms });
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      updateCheck(2, {
-        status: "fail",
-        detail: msg.includes("AbortError") || msg.includes("timeout") ? "Timed out (8s)" : msg,
+      updateCheck(3, {
+        status: creds.length > 0 ? "pass" : "warn",
+        detail: creds.length > 0
+          ? `${creds.length} credential${creds.length !== 1 ? "s" : ""} stored`
+          : "No voice credentials configured",
+        durationMs: ms,
       });
-    }
-
-    // 3: Voice session round-trip (start + end)
-    updateCheck(3, { status: "running" });
-    if (credentialCount === 0) {
-      updateCheck(3, { status: "warn", detail: "Skipped -- no credentials to test with" });
-    } else {
-      try {
-        const t0 = performance.now();
-        const session = await prepareVoiceSession(gateway, {
-          agentId: "main",
-          sttProvider: "",
-          sttModel: "",
-          sttLanguage: "",
-          ttsProvider: "",
-          ttsModel: "",
-        });
-        const ms1 = Math.round(performance.now() - t0);
-        if (!session.sessionKey) {
-          updateCheck(3, { status: "fail", detail: "No sessionKey in response", durationMs: ms1 });
-        } else {
-          // Clean up the test session
-          try {
-            await endPreparedVoiceSession(gateway, { sessionKey: session.sessionKey });
-          } catch {
-            // Acceptable -- session may already be gone
-          }
-          const ms = Math.round(performance.now() - t0);
-          updateCheck(3, {
-            status: "pass",
-            detail: `Session ${session.sessionKey.slice(0, 30)}...`,
-            durationMs: ms,
-          });
-        }
-      } catch (err) {
-        updateCheck(3, {
-          status: "fail",
-          detail: err instanceof Error ? err.message : String(err),
-        });
-      }
+    } catch (err) {
+      updateCheck(3, {
+        status: "fail",
+        detail: err instanceof Error ? err.message : String(err),
+      });
     }
 
     setRunning(false);
@@ -188,37 +190,31 @@ export function VoiceHealthSection() {
         : "idle";
 
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <CardTitle className="flex items-center gap-2">
-              Voice Health
-              {overallStatus === "pass" ? (
-                <Badge variant="outline" className="border-emerald-500/30 text-emerald-600 dark:text-emerald-400">
-                  All OK
-                </Badge>
-              ) : overallStatus === "fail" ? (
-                <Badge variant="outline" className="border-destructive/30 text-destructive">
-                  Issues
-                </Badge>
-              ) : null}
-            </CardTitle>
-            <CardDescription>
-              Check voice infrastructure: gateway, credentials, voice-bot, and session support.
-            </CardDescription>
-          </div>
-          <Button variant="outline" size="sm" onClick={() => void runChecks()} disabled={running}>
-            {running ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <RefreshCw className="mr-2 h-4 w-4" />
-            )}
-            Run
-          </Button>
+    <div className="bg-card border border-border rounded-xl p-6 space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold text-foreground mb-0.5 flex items-center gap-2">
+            Voice Health
+            {overallStatus === "pass" ? (
+              <span className="inline-flex items-center rounded-full border border-emerald-500/30 px-2 py-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">All OK</span>
+            ) : overallStatus === "fail" ? (
+              <span className="inline-flex items-center rounded-full border border-destructive/30 px-2 py-0.5 text-xs font-medium text-destructive">Issues</span>
+            ) : null}
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            Traces the real voice path: gateway tunnel to shared voice-bot.
+          </p>
         </div>
-      </CardHeader>
-      <CardContent className="space-y-3">
+        <Button variant="outline" size="sm" onClick={() => void runChecks()} disabled={running}>
+          {running ? (
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          ) : (
+            <RefreshCw className="mr-2 h-4 w-4" />
+          )}
+          Run
+        </Button>
+      </div>
+      <div className="space-y-3">
         {checks.map((check, index) => (
           <div
             key={index}
@@ -241,7 +237,7 @@ export function VoiceHealthSection() {
         {lastRun ? (
           <div className="text-xs text-muted-foreground pt-1">Last checked at {lastRun}</div>
         ) : null}
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }

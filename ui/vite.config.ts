@@ -35,17 +35,15 @@ export default defineConfig(({ mode }) => ({
         secure: false,
       },
       "/voice-bot": {
-        target: "http://127.0.0.1:7860",
+        target: "https://host.example.com",
         changeOrigin: true,
         secure: false,
-        rewrite: (path) => path.replace(/^\/voice-bot/, ""),
       },
       "/voice-ws": {
-        target: "http://127.0.0.1:7860",
+        target: "https://host.example.com",
         changeOrigin: true,
         secure: false,
         ws: true,
-        rewrite: (path) => path.replace(/^\/voice-ws/, ""),
       },
       "/oauth/callback": {
         target: "https://openclaw.gateway",

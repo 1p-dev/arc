@@ -1,13 +1,8 @@
 from __future__ import annotations
 
-import asyncio
 import json
 from dataclasses import dataclass
-from time import sleep
 from typing import Any
-from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit, urlunsplit
-from urllib.request import Request, urlopen
 
 from voice_bot.config import AppConfig
 from voice_bot.models import SessionDescriptor
@@ -22,69 +17,44 @@ class OpenClawControlError(Exception):
         return self.message
 
 
-def _control_base_url(config: AppConfig) -> str:
-    base = config.chat.api_base_url.rstrip("/")
-    if base.endswith("/v1"):
-        base = base[:-3]
-    parts = urlsplit(base)
-    return urlunsplit((parts.scheme, parts.netloc, parts.path.rstrip("/"), "", ""))
+async def _tunnel_request(session: SessionDescriptor, action: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """Send a control request through the tunnel to the gateway."""
+    from voice_bot.tunnel.registry import get_registry
 
+    if not session.gateway_id:
+        raise OpenClawControlError("gateway_id is required for OpenClaw control operations")
 
-def _control_url(config: AppConfig, action: str) -> str:
-    return f"{_control_base_url(config)}/__jobs__/voice-session/{action}"
-
-
-def _auth_token(config: AppConfig) -> str:
-    token = (config.chat.api_key or "").strip()
-    if not token:
+    tunnel = get_registry().get(session.gateway_id)
+    if tunnel is None:
         raise OpenClawControlError(
-            "VOICE_CHAT_API_KEY or OPENCLAW_GATEWAY_TOKEN is required for OpenClaw voice session control."
-        )
-    return token
-
-
-def _post_json_sync(config: AppConfig, action: str, payload: dict[str, Any]) -> dict[str, Any]:
-    body = json.dumps(payload).encode("utf-8")
-    headers = {
-        "Authorization": f"Bearer {_auth_token(config)}",
-        "Content-Type": "application/json",
-    }
-    url = _control_url(config, action)
-    last_error: OpenClawControlError | None = None
-
-    for attempt in range(3):
-        request = Request(
-            url,
-            data=body,
-            headers=headers,
-            method="POST",
+            f"No tunnel connection for gateway {session.gateway_id}. "
+            "The gateway may have disconnected."
         )
 
+    try:
+        result = await tunnel.request(
+            f"control.{action}",
+            body=payload,
+            timeout=15.0,
+        )
+    except TimeoutError as exc:
+        raise OpenClawControlError(f"Control request {action} timed out") from exc
+    except ConnectionError as exc:
+        raise OpenClawControlError(str(exc)) from exc
+
+    status = result.get("status", 200)
+    body = result.get("body", "{}")
+    if isinstance(body, str):
         try:
-            with urlopen(request, timeout=15) as response:
-                raw = response.read().decode("utf-8")
-                return json.loads(raw) if raw else {}
-        except HTTPError as exc:
-            try:
-                payload = json.loads(exc.read().decode("utf-8"))
-                message = str(payload.get("message") or payload.get("error") or exc.reason)
-            except Exception:
-                message = str(exc.reason)
-            last_error = OpenClawControlError(message, exc.code)
-            if exc.code not in {502, 503, 504} or attempt == 2:
-                raise last_error from exc
-        except URLError as exc:
-            last_error = OpenClawControlError(f"Failed to reach OpenClaw control endpoint: {exc.reason}")
-            if attempt == 2:
-                raise last_error from exc
+            body = json.loads(body)
+        except json.JSONDecodeError:
+            pass
 
-        sleep(1 + attempt)
+    if isinstance(status, int) and status >= 400:
+        message = body.get("message", body.get("error", str(body))) if isinstance(body, dict) else str(body)
+        raise OpenClawControlError(str(message), status)
 
-    raise last_error or OpenClawControlError("Failed to reach OpenClaw control endpoint.")
-
-
-async def _post_json(config: AppConfig, action: str, payload: dict[str, Any]) -> dict[str, Any]:
-    return await asyncio.to_thread(_post_json_sync, config, action, payload)
+    return body if isinstance(body, dict) else {}
 
 
 def _session_payload(session: SessionDescriptor) -> dict[str, Any]:
@@ -116,7 +86,7 @@ def _session_payload(session: SessionDescriptor) -> dict[str, Any]:
 
 
 async def start_voice_session(session: SessionDescriptor, config: AppConfig) -> SessionDescriptor:
-    result = await _post_json(config, "start", _session_payload(session))
+    result = await _tunnel_request(session, "start", _session_payload(session))
     session_payload = result.get("session") if isinstance(result, dict) else None
     if not isinstance(session_payload, dict):
         raise OpenClawControlError("OpenClaw voice session start returned no session payload.")
@@ -126,18 +96,20 @@ async def start_voice_session(session: SessionDescriptor, config: AppConfig) -> 
             **session_payload,
             **runtime_payload,
         }
+    # Carry gateway_id from the original session.
+    session_payload.setdefault("gatewayId", session.gateway_id)
     return SessionDescriptor.from_payload(session_payload, config)
 
 
-async def end_voice_session(session: SessionDescriptor, config: AppConfig) -> dict[str, Any]:
+async def end_voice_session(session: SessionDescriptor) -> dict[str, Any]:
     payload: dict[str, Any] = {"sessionKey": session.session_key}
     if session.call_id:
         payload["callId"] = session.call_id
-    return await _post_json(config, "end", payload)
+    return await _tunnel_request(session, "end", payload)
 
 
 async def update_voice_config(
-    agent_id: str, config: AppConfig, patch: dict[str, Any],
+    session: SessionDescriptor, patch: dict[str, Any],
 ) -> None:
     """Persist a voice config change (e.g. speed) for the given agent."""
-    await _post_json(config, "update-config", {"agentId": agent_id, **patch})
+    await _tunnel_request(session, "update-config", {"agentId": session.agent_id, **patch})

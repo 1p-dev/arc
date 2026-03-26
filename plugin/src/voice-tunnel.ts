@@ -1,0 +1,339 @@
+import { createHash } from "crypto";
+import WebSocket from "ws";
+import { startVoiceSession, endVoiceSession } from "./voice-sessions.js";
+import { resolveVoiceCredentials } from "./voice-credentials.js";
+import { setAgentVoiceConfig } from "./voice-config.js";
+
+type Logger = { info: (msg: string, ...args: any[]) => void; warn: (msg: string, ...args: any[]) => void; error: (msg: string, ...args: any[]) => void };
+
+type TunnelRequest = {
+  type: "request";
+  id: string;
+  method: string;
+  headers?: Record<string, string>;
+  body?: any;
+};
+
+const MAX_RECONNECT_DELAY = 30_000;
+
+export function deriveGatewayId(token: string): string {
+  return createHash("sha256").update(token).digest("hex").slice(0, 16);
+}
+
+export class VoiceTunnelClient {
+  private ws: WebSocket | null = null;
+  private readonly voiceBotUrl: string;
+  private readonly gatewayId: string;
+  private readonly gatewayToken: string;
+  private readonly gatewayPort: number;
+  private readonly stateDir: string;
+  private readonly logger: Logger;
+  private reconnectDelay = 1000;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private destroyed = false;
+
+  constructor(opts: {
+    voiceBotUrl: string;
+    gatewayToken: string;
+    gatewayPort?: number;
+    stateDir: string;
+    logger: Logger;
+  }) {
+    this.voiceBotUrl = opts.voiceBotUrl.replace(/\/+$/, "");
+    this.gatewayToken = opts.gatewayToken;
+    this.gatewayId = deriveGatewayId(opts.gatewayToken);
+    this.gatewayPort = opts.gatewayPort ?? 18789;
+    this.stateDir = opts.stateDir;
+    this.logger = opts.logger;
+  }
+
+  connect(): void {
+    if (this.destroyed) return;
+
+    const url = this.voiceBotUrl.endsWith("/tunnel")
+      ? this.voiceBotUrl
+      : `${this.voiceBotUrl}/tunnel`;
+
+    this.logger.info(`[voice-tunnel] connecting to ${url} (gatewayId=${this.gatewayId})`);
+
+    try {
+      this.ws = new WebSocket(url);
+    } catch (err) {
+      this.logger.warn(`[voice-tunnel] connection failed: ${err}`);
+      this.scheduleReconnect();
+      return;
+    }
+
+    this.ws.on("open", () => {
+      this.logger.info("[voice-tunnel] connected, sending auth");
+      this.reconnectDelay = 1000;
+      this.ws!.send(JSON.stringify({
+        type: "auth",
+        gatewayId: this.gatewayId,
+        token: this.gatewayToken,
+      }));
+    });
+
+    this.ws.on("message", (data: Buffer | string) => {
+      const raw = typeof data === "string" ? data : data.toString("utf8");
+      this.onMessage(raw);
+    });
+
+    this.ws.on("close", (code, reason) => {
+      this.logger.info(`[voice-tunnel] disconnected: code=${code} reason=${reason}`);
+      this.ws = null;
+      this.scheduleReconnect();
+    });
+
+    this.ws.on("error", (err) => {
+      this.logger.warn(`[voice-tunnel] error: ${err.message}`);
+    });
+  }
+
+  disconnect(): void {
+    this.destroyed = true;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.ws) {
+      this.ws.close(1000, "shutdown");
+      this.ws = null;
+    }
+  }
+
+  getGatewayId(): string {
+    return this.gatewayId;
+  }
+
+  isConnected(): boolean {
+    return this.ws?.readyState === WebSocket.OPEN;
+  }
+
+  status(): { configured: boolean; connected: boolean; gatewayId: string; voiceBotUrl: string } {
+    return {
+      configured: true,
+      connected: this.isConnected(),
+      gatewayId: this.gatewayId,
+      voiceBotUrl: this.voiceBotUrl,
+    };
+  }
+
+  /**
+   * Send a health ping through the tunnel and wait for the voice-bot to echo it back.
+   * Returns round-trip time in ms, or throws on timeout/disconnect.
+   */
+  async ping(timeoutMs = 5000): Promise<number> {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      throw new Error("tunnel not connected");
+    }
+    const id = `ping-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const t0 = performance.now();
+
+    return new Promise<number>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        cleanup();
+        reject(new Error("tunnel ping timed out"));
+      }, timeoutMs);
+
+      const handler = (data: Buffer | string) => {
+        try {
+          const msg = JSON.parse(typeof data === "string" ? data : data.toString("utf8"));
+          if (msg.type === "response" && msg.id === id) {
+            cleanup();
+            resolve(Math.round(performance.now() - t0));
+          }
+        } catch { /* ignore non-JSON */ }
+      };
+
+      const cleanup = () => {
+        clearTimeout(timer);
+        this.ws?.off("message", handler);
+      };
+
+      this.ws!.on("message", handler);
+      this.ws!.send(JSON.stringify({ type: "request", id, method: "health.ping", body: {} }));
+    });
+  }
+
+  // ---------- Internal ----------
+
+  private scheduleReconnect(): void {
+    if (this.destroyed) return;
+    this.logger.info(`[voice-tunnel] reconnecting in ${this.reconnectDelay}ms`);
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.connect();
+    }, this.reconnectDelay);
+    this.reconnectDelay = Math.min(this.reconnectDelay * 2, MAX_RECONNECT_DELAY);
+  }
+
+  private onMessage(raw: string): void {
+    let msg: any;
+    try {
+      msg = JSON.parse(raw);
+    } catch {
+      return;
+    }
+
+    if (msg.type === "auth_ok") {
+      this.logger.info(`[voice-tunnel] authenticated as ${msg.gatewayId}`);
+      return;
+    }
+
+    if (msg.type === "ping") {
+      this.send({ type: "pong" });
+      return;
+    }
+
+    if (msg.type === "request") {
+      void this.handleRequest(msg as TunnelRequest);
+      return;
+    }
+  }
+
+  private async handleRequest(msg: TunnelRequest): Promise<void> {
+    const { id, method, headers, body } = msg;
+    try {
+      if (method.startsWith("llm.")) {
+        await this.proxyLLMRequest(id, headers ?? {}, body);
+      } else if (method.startsWith("control.")) {
+        await this.handleControlRequest(id, method, body);
+      } else {
+        this.sendResponse(id, 400, { error: `unknown method: ${method}` });
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.error(`[voice-tunnel] request ${method} failed: ${message}`);
+      this.sendResponse(id, 500, { error: message });
+    }
+  }
+
+  /**
+   * Proxy an LLM request to the local OpenClaw gateway and stream SSE chunks back.
+   */
+  private async proxyLLMRequest(
+    correlationId: string,
+    reqHeaders: Record<string, string>,
+    reqBody: any,
+  ): Promise<void> {
+    const url = `http://127.0.0.1:${this.gatewayPort}/v1/chat/completions`;
+    const isStreaming = reqBody?.stream === true;
+
+    // Forward all x-openclaw-* headers plus auth.
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${this.gatewayToken}`,
+    };
+    for (const [k, v] of Object.entries(reqHeaders)) {
+      if (k.startsWith("x-openclaw-")) {
+        headers[k] = v;
+      }
+    }
+
+    const response = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(reqBody),
+    });
+
+    if (!response.ok || !isStreaming) {
+      const text = await response.text();
+      this.sendResponse(correlationId, response.status, text);
+      return;
+    }
+
+    // Stream SSE chunks back through the tunnel.
+    const reader = response.body?.getReader();
+    if (!reader) {
+      this.sendResponse(correlationId, 500, { error: "no response body" });
+      return;
+    }
+
+    const decoder = new TextDecoder();
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const chunk = decoder.decode(value, { stream: true });
+        this.send({ type: "stream_chunk", id: correlationId, data: chunk });
+      }
+    } catch (err) {
+      this.logger.warn(`[voice-tunnel] stream read error: ${err}`);
+    } finally {
+      reader.releaseLock();
+      this.send({ type: "stream_end", id: correlationId });
+    }
+  }
+
+  /**
+   * Handle a control request (start/end/update-config) by dispatching to
+   * the existing voice session functions.
+   */
+  private async handleControlRequest(
+    correlationId: string,
+    method: string,
+    body: any,
+  ): Promise<void> {
+    const action = method.replace("control.", "");
+
+    if (action === "start") {
+      const session = startVoiceSession(body ?? {});
+      const runtime = resolveVoiceCredentials({
+        stateDir: this.stateDir,
+        sttProvider: session.sttProvider,
+        ttsProvider: session.ttsProvider,
+        sttCredentialId: session.sttCredentialId,
+        ttsCredentialId: session.ttsCredentialId,
+      });
+      this.sendResponse(correlationId, 200, {
+        ok: true,
+        session,
+        sessionKey: session.sessionKey,
+        callId: session.callId,
+        runtime,
+      });
+      return;
+    }
+
+    if (action === "end") {
+      const { endVoiceSession: endSession } = await import("./voice-sessions.js");
+      const session = endSession({
+        sessionKey: body?.sessionKey,
+        callId: body?.callId,
+      });
+      if (!session) {
+        this.sendResponse(correlationId, 404, { error: "voice_session_not_found" });
+        return;
+      }
+      this.sendResponse(correlationId, 200, { ok: true, session });
+      return;
+    }
+
+    if (action === "update-config") {
+      const agentId = body?.agentId ?? "main";
+      const patch = { ...body };
+      delete patch.agentId;
+      setAgentVoiceConfig(agentId, this.stateDir, patch);
+      this.sendResponse(correlationId, 200, { ok: true });
+      return;
+    }
+
+    this.sendResponse(correlationId, 400, { error: `unknown control action: ${action}` });
+  }
+
+  private sendResponse(correlationId: string, status: number, body: any): void {
+    this.send({
+      type: "response",
+      id: correlationId,
+      status,
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+  }
+
+  private send(msg: any): void {
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(msg));
+    }
+  }
+}

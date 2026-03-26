@@ -14,6 +14,9 @@ build-info.json
 .DS_Store
 Thumbs.db
 
+# Cached decoded audio
+*.pcm
+
 # Environment
 .env
 .env.local

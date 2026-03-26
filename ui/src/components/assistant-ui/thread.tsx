@@ -31,6 +31,7 @@ import {
 } from "react";
 import { ModelSelectorButton } from "@/components/chat/ModelSelectorButton";
 import VoiceOrb from "@/components/voice/VoiceOrb";
+import { useVoiceEnabled } from "@/gateway/voiceGatewayApi";
 import FlowingRope from "@/components/FlowingRope";
 import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
 import { AudioRecorder } from "@/components/chat/AudioRecorder";
@@ -1399,6 +1400,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
   const composerRef = useRef<HTMLFormElement>(null);
   const [recorderState, recorderControls] = useAudioRecorder();
   const audioCtx = useAudioRecording();
+  const voiceEnabled = useVoiceEnabled();
   const uploadProgress = useChatUploadProgress();
 
   const handleStartRecording = useCallback(async () => {
@@ -1533,7 +1535,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
           </div>
         </div>
         <div className="flex items-end gap-1 pr-3 pb-2.5 shrink-0">
-          <VoiceCallButton onClick={onVoiceCall} />
+          {voiceEnabled && <VoiceCallButton onClick={onVoiceCall} />}
           <div className="flex flex-col items-center gap-1">
             <button
               type="button"

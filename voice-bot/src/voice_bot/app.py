@@ -16,6 +16,8 @@ from starlette.websockets import WebSocketDisconnect
 from voice_bot.config import AppConfig, build_config_summary, load_config
 from voice_bot.control.openclaw import OpenClawControlError, end_voice_session, start_voice_session
 from voice_bot.models import SessionDescriptor
+from voice_bot.tunnel.endpoint import tunnel_endpoint
+from voice_bot.tunnel.registry import get_registry
 
 config = load_config()
 
@@ -83,8 +85,10 @@ logger = logging.getLogger(__name__)
 
 active_sessions: dict[str, dict[str, Any]] = {}
 _running_tasks: set[asyncio.Task] = set()
-# Maps agent_id → (session_id, asyncio.Task) so we can cancel stale pipelines.
-_agent_tasks: dict[str, tuple[str, asyncio.Task]] = {}
+# Maps session_key → (session_id, asyncio.Task) so we can cancel stale pipelines.
+# Keyed by session_key (globally unique) rather than agent_id to avoid
+# cross-tenant collisions in a shared deployment.
+_session_tasks: dict[str, tuple[str, asyncio.Task]] = {}
 
 
 def _now_iso() -> str:
@@ -198,6 +202,16 @@ async def root() -> Response:
     return JSONResponse({"ok": True, "message": "voice-bot is running"})
 
 
+@app.websocket("/tunnel")
+async def tunnel_ws(ws: WebSocket):
+    await tunnel_endpoint(ws)
+
+
+@app.get("/tunnel/status")
+async def tunnel_status() -> dict[str, object]:
+    return {"tunnels": get_registry().status()}
+
+
 @app.post("/start")
 async def start_session(request: Request) -> dict[str, object]:
     if config.runtime.boot_mode != "live":
@@ -246,14 +260,14 @@ async def start_session(request: Request) -> dict[str, object]:
         status="created",
     )
 
-    # Cancel any existing pipeline for this agent to avoid leaked streams.
-    prev = _agent_tasks.pop(session.agent_id, None)
+    # Cancel any existing pipeline for this session key to avoid leaked streams.
+    prev = _session_tasks.pop(session.session_key, None)
     if prev:
         prev_sid, prev_task = prev
         if not prev_task.done():
             logger.warning(
-                "cancelling stale pipeline for agent %s (session %s) before starting new one",
-                session.agent_id, prev_sid,
+                "cancelling stale pipeline for session_key %s (session %s) before starting new one",
+                session.session_key, prev_sid,
             )
             prev_task.cancel()
         active_sessions.pop(prev_sid, None)
@@ -293,7 +307,7 @@ async def websocket_endpoint(ws: WebSocket, session_id: str):
     handler_task = asyncio.current_task()
     if handler_task:
         _running_tasks.add(handler_task)
-        _agent_tasks[session.agent_id] = (session_id, handler_task)
+        _session_tasks[session.session_key] = (session_id, handler_task)
 
     try:
         from voice_bot.bot import run_voice_session
@@ -315,9 +329,9 @@ async def websocket_endpoint(ws: WebSocket, session_id: str):
     finally:
         if handler_task:
             _running_tasks.discard(handler_task)
-        prev = _agent_tasks.get(session.agent_id)
+        prev = _session_tasks.get(session.session_key)
         if prev and prev[0] == session_id:
-            _agent_tasks.pop(session.agent_id, None)
+            _session_tasks.pop(session.session_key, None)
         active_sessions.pop(session_id, None)
 
 
@@ -339,17 +353,16 @@ async def end_session(request: Request) -> dict[str, object]:
     session = SessionDescriptor.from_payload(active_session, config)
     if config.chat.target == "openclaw":
         try:
-            await end_voice_session(session, config)
+            await end_voice_session(session)
         except OpenClawControlError as exc:
             if exc.status_code != 404:
                 raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     active_sessions.pop(matched_session_id, None)
-    # Clean up agent task tracking.
-    agent_id = session.agent_id
-    prev = _agent_tasks.get(agent_id)
+    # Clean up session task tracking.
+    prev = _session_tasks.get(session.session_key)
     if prev and prev[0] == matched_session_id:
-        _agent_tasks.pop(agent_id, None)
+        _session_tasks.pop(session.session_key, None)
     return {
         "ok": True,
         "sessionId": matched_session_id,

@@ -87,6 +87,13 @@ function getGatewayToken(): string | undefined {
   );
 }
 
+function getVoiceGatewayId(): string | undefined {
+  const token = (process.env.OPENCLAW_GATEWAY_TOKEN?.trim() || process.env.CLAWDBOT_GATEWAY_TOKEN?.trim());
+  if (!token || !process.env.VOICE_BOT_URL?.trim()) return undefined;
+  const { createHash } = require("crypto");
+  return createHash("sha256").update(token).digest("hex").slice(0, 16);
+}
+
 function timingSafeCompare(a: string, b: string): boolean {
   try {
     const ba = Buffer.from(a);
@@ -354,6 +361,7 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
         sessionKey: session.sessionKey,
         callId: session.callId,
         runtime,
+        gatewayId: getVoiceGatewayId(),
       });
       return;
     }

@@ -1,4 +1,6 @@
+import { useEffect, useState } from "react";
 import type { GatewayClient } from "./client";
+import { useGateway } from "./hooks";
 import type { VoiceStartRequest, VoiceStartResponse, VoiceCallStatusResponse } from "./voiceApi";
 import type { VoiceCredentialRecord, VoiceCredentialUpsertRequest, VoiceProviderVoiceRecord } from "./voiceSettingsApi";
 
@@ -69,12 +71,13 @@ export async function listProviderVoices(
 export async function prepareVoiceSession(
   gateway: GatewayClient,
   request: VoiceStartRequest,
-): Promise<VoiceStartResponse & { runtime?: Record<string, unknown>; session?: Record<string, unknown> }> {
+): Promise<VoiceStartResponse & { runtime?: Record<string, unknown>; session?: Record<string, unknown>; gatewayId?: string }> {
   const response = await gateway.request("voice.session.start", request) as GatewayResponse<{
     session?: Record<string, unknown>;
     sessionKey?: string;
     callId?: string;
     runtime?: Record<string, unknown>;
+    gatewayId?: string;
   }>;
   const payload = unwrap(response, "Failed to prepare voice session");
   return {
@@ -83,6 +86,7 @@ export async function prepareVoiceSession(
     callId: payload.callId,
     session: payload.session,
     runtime: payload.runtime,
+    gatewayId: payload.gatewayId,
   };
 }
 
@@ -121,4 +125,41 @@ export async function endPreparedVoiceSession(
     callId?: string;
   }>;
   unwrap(response, "Failed to end voice session");
+}
+
+// Cache the result globally so multiple components don't re-fetch.
+let _voiceEnabledCache: boolean | null = null;
+let _voiceEnabledPromise: Promise<boolean> | null = null;
+
+async function fetchVoiceEnabled(gateway: GatewayClient): Promise<boolean> {
+  const response = await gateway.request("voice.config.get", { agentId: "main" }) as GatewayResponse<{
+    voiceEnabled?: boolean;
+  }>;
+  if (!response.ok || !response.payload) return false;
+  return response.payload.voiceEnabled ?? false;
+}
+
+/** Returns whether voice mode is available (OPENCLAW_GATEWAY_URL is configured). */
+export function useVoiceEnabled(): boolean {
+  const gw = useGateway();
+  const [enabled, setEnabled] = useState<boolean>(_voiceEnabledCache ?? false);
+
+  useEffect(() => {
+    if (_voiceEnabledCache !== null) {
+      setEnabled(_voiceEnabledCache);
+      return;
+    }
+    if (!_voiceEnabledPromise) {
+      _voiceEnabledPromise = fetchVoiceEnabled(gw).then((v) => {
+        _voiceEnabledCache = v;
+        return v;
+      }).catch(() => {
+        _voiceEnabledCache = false;
+        return false;
+      });
+    }
+    _voiceEnabledPromise.then((v) => setEnabled(v));
+  }, [gw]);
+
+  return enabled;
 }

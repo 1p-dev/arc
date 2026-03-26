@@ -94,6 +94,8 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
     [credentials],
   );
 
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
+
   // Load per-agent voice config
   useEffect(() => {
     let cancelled = false;
@@ -101,9 +103,10 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
     gw.request("voice.config.get", { agentId }).then((res) => {
       if (cancelled) return;
       if (res.ok && res.payload) {
-        const cfg = (res.payload as { config: AgentVoiceConfig }).config ?? {};
-        setServerConfig(cfg);
-        setDraftVoiceId(cfg.ttsVoiceId ?? "");
+        const p = res.payload as { config: AgentVoiceConfig; voiceEnabled?: boolean };
+        setServerConfig(p.config ?? {});
+        setDraftVoiceId(p.config?.ttsVoiceId ?? "");
+        setVoiceEnabled(p.voiceEnabled !== false);
       }
       setLoading(false);
     }).catch(() => { if (!cancelled) setLoading(false); });
@@ -247,6 +250,11 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
 
   return (
     <div className="bg-card border border-border rounded-xl p-6 space-y-4">
+      {!voiceEnabled && (
+        <div className="rounded-lg border border-yellow-500/30 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-700 dark:text-yellow-400">
+          Voice mode is unavailable. Set <code className="font-mono text-xs bg-yellow-500/10 px-1 py-0.5 rounded">VOICE_BOT_URL</code> on the gateway to connect to the shared voice bot.
+        </div>
+      )}
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 className="text-base font-semibold text-foreground mb-0.5">Voice</h2>
