@@ -24,6 +24,7 @@ Thumbs.db
 .env.test
 deploy/.env
 deploy/docker-compose.override.yml
+voice-bot/docker-compose.override.yml
 
 # .NET
 wrapper/bin/
