@@ -34,17 +34,6 @@ export default defineConfig(({ mode }) => ({
         changeOrigin: true,
         secure: false,
       },
-      "/voice-bot": {
-        target: "https://host.example.com",
-        changeOrigin: true,
-        secure: false,
-      },
-      "/voice-ws": {
-        target: "wss://host.example.com",
-        changeOrigin: true,
-        secure: false,
-        ws: true,
-      },
       "/oauth/callback": {
         target: "https://openclaw.gateway",
         changeOrigin: true,

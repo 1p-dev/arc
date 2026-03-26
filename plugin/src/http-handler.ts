@@ -362,6 +362,7 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
         callId: session.callId,
         runtime,
         gatewayId: getVoiceGatewayId(),
+        voiceBotUrl: process.env.VOICE_BOT_PUBLIC_URL?.trim() || undefined,
       });
       return;
     }

@@ -1862,6 +1862,7 @@ const teamOrchestration = {
           callId: session.callId,
           runtime,
           gatewayId: voiceTunnelClient?.getGatewayId(),
+          voiceBotUrl: process.env.VOICE_BOT_PUBLIC_URL?.trim() || undefined,
           voiceToken,
           voiceExpires,
         });

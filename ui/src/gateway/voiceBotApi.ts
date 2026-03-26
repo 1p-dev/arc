@@ -11,7 +11,6 @@ function normaliseUrl(url: string): string {
 
 /** Classify HTTP and network errors into human-readable messages. */
 function classifyVoiceError(status: number, statusText: string, detail?: string): string {
-  // If the server gave a meaningful detail, use it directly.
   if (detail) return detail;
 
   switch (status) {
@@ -46,7 +45,6 @@ async function request<T>(baseUrl: string, path: string, options: RequestInit = 
       },
     });
   } catch (err) {
-    // Network-level failure: fetch itself threw (DNS, connection refused, offline, etc.)
     const msg = err instanceof Error ? err.message : String(err);
     if (/fetch|network|failed to fetch|load failed/i.test(msg)) {
       throw new Error("Cannot reach the voice bot service. It may not be running, or there is a network issue.");
@@ -60,7 +58,7 @@ async function request<T>(baseUrl: string, path: string, options: RequestInit = 
       const payload = await response.json() as { detail?: string; error?: string; message?: string };
       detail = payload.detail || payload.error || payload.message || undefined;
     } catch {
-      // Non-JSON body — that's fine, we'll use the status code.
+      // Non-JSON body
     }
     throw new Error(classifyVoiceError(response.status, response.statusText, detail));
   }
@@ -68,29 +66,37 @@ async function request<T>(baseUrl: string, path: string, options: RequestInit = 
   return await response.json() as T;
 }
 
-export function getVoiceBotBaseUrl(): string {
-  return `${window.location.origin}/voice-bot`;
+/**
+ * Build the WebSocket URL for a voice audio session.
+ * Takes the voice-bot's public HTTP URL and the wsUrl path from the /start response.
+ */
+export function buildVoiceBotWsUrl(voiceBotUrl: string, wsPath: string): string {
+  const normalised = normaliseUrl(voiceBotUrl);
+  // Convert http(s) to ws(s)
+  const wsBase = normalised.replace(/^http/, "ws");
+  return `${wsBase}${wsPath}`;
 }
 
 export async function startPreparedVoiceBotSession(
+  voiceBotUrl: string,
   requestBody: VoiceBotStartRequest,
 ): Promise<VoiceStartResponse> {
-  return await request<VoiceStartResponse>(getVoiceBotBaseUrl(), "/start", {
+  return await request<VoiceStartResponse>(voiceBotUrl, "/start", {
     method: "POST",
     body: JSON.stringify(requestBody),
   });
 }
 
-export async function endVoiceBotSession(requestBody: VoiceEndRequest): Promise<void> {
-  await request<{ ok: boolean }>(getVoiceBotBaseUrl(), "/end", {
+export async function endVoiceBotSession(voiceBotUrl: string, requestBody: VoiceEndRequest): Promise<void> {
+  await request<{ ok: boolean }>(voiceBotUrl, "/end", {
     method: "POST",
     body: JSON.stringify(requestBody),
   });
 }
 
-export async function getVoiceBotCall(callId: string): Promise<VoiceCallStatusResponse | null> {
+export async function getVoiceBotCall(voiceBotUrl: string, callId: string): Promise<VoiceCallStatusResponse | null> {
   try {
-    const response = await request<VoiceCallStatusResponse>(getVoiceBotBaseUrl(), `/calls/${encodeURIComponent(callId)}`, {
+    const response = await request<VoiceCallStatusResponse>(voiceBotUrl, `/calls/${encodeURIComponent(callId)}`, {
       method: "GET",
     });
     return response;

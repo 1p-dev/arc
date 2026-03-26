@@ -12,7 +12,7 @@ import { useVoiceSettings, type VoiceSettings } from "@/contexts/VoiceSettingsCo
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { endPreparedVoiceSession, getPreparedVoiceSession, prepareVoiceSession } from "@/gateway/voiceGatewayApi";
 import { useVoiceCredentials } from "@/hooks/useVoiceCredentials";
-import { endVoiceBotSession, getVoiceBotBaseUrl, getVoiceBotCall, startPreparedVoiceBotSession } from "@/gateway/voiceBotApi";
+import { endVoiceBotSession, getVoiceBotCall, startPreparedVoiceBotSession, buildVoiceBotWsUrl } from "@/gateway/voiceBotApi";
 import { type VoiceCallStatusResponse, type VoiceStartRequest, type VoiceStartResponse } from "@/gateway/voiceApi";
 import { Input } from "@/components/ui/input";
 import { useAgentList } from "@/monitors/hooks";
@@ -158,11 +158,6 @@ function appendUserTranscript(
   }
 
   return [...entries, { source: "user", text, final }];
-}
-
-function buildWsUrl(wsPath: string): string {
-  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${proto}//${window.location.host}${wsPath}`;
 }
 
 function validateVoiceRequest(request: VoiceStartRequest): string | null {
@@ -314,6 +309,7 @@ export default function VoicePage() {
 
   const clientRef = useRef<WebSocketVoiceClient | null>(null);
   const callRef = useRef<VoiceStartResponse | null>(null);
+  const voiceBotUrlRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!form.agentId.trim() && agents.length > 0) {
@@ -370,7 +366,7 @@ export default function VoicePage() {
     if (!callRef.current?.callId) return;
     try {
       const [botStatus, sessionStatus] = await Promise.all([
-        getVoiceBotCall(callRef.current.callId).catch(() => null),
+        (voiceBotUrlRef.current ? getVoiceBotCall(voiceBotUrlRef.current, callRef.current.callId) : Promise.resolve(null)).catch(() => null),
         getPreparedVoiceSession(gateway, {
           sessionKey: callRef.current.sessionKey,
           callId: callRef.current.callId,
@@ -402,8 +398,8 @@ export default function VoicePage() {
     }
 
     try {
-      if (activeCall) {
-        await endVoiceBotSession({
+      if (activeCall && voiceBotUrlRef.current) {
+        await endVoiceBotSession(voiceBotUrlRef.current, {
           sessionId: activeCall.sessionId,
           sessionKey: activeCall.sessionKey,
           callId: activeCall.callId,
@@ -484,6 +480,10 @@ export default function VoicePage() {
 
     try {
       const preparedSession = await prepareVoiceSession(gateway, requestData);
+      const vbUrl = preparedSession.voiceBotUrl;
+      if (!vbUrl) throw new Error("Gateway did not return a voice-bot URL. Set VOICE_BOT_PUBLIC_URL on the gateway.");
+      voiceBotUrlRef.current = vbUrl;
+
       const preparedPayload: Record<string, unknown> = {
         ...(preparedSession.session ?? {}),
         ...(preparedSession.runtime ?? {}),
@@ -491,7 +491,7 @@ export default function VoicePage() {
       if (preparedSession.gatewayId) preparedPayload.gatewayId = preparedSession.gatewayId;
       if (preparedSession.voiceToken) preparedPayload.voiceToken = preparedSession.voiceToken;
       if (preparedSession.voiceExpires) preparedPayload.voiceExpires = preparedSession.voiceExpires;
-      const startResponse = await startPreparedVoiceBotSession({
+      const startResponse = await startPreparedVoiceBotSession(vbUrl, {
         preparedSession: true,
         body: preparedPayload,
       });
@@ -502,13 +502,13 @@ export default function VoicePage() {
       setTransportState("connecting");
       const wsUrl = startResponse.wsUrl;
       if (!wsUrl) throw new Error("No WebSocket URL in start response");
-      await client.connect(buildWsUrl(wsUrl));
+      await client.connect(buildVoiceBotWsUrl(vbUrl, wsUrl));
       await refreshStatus();
     } catch (startError) {
       setError(startError instanceof Error ? startError.message : String(startError));
-      if (callRef.current) {
+      if (callRef.current && voiceBotUrlRef.current) {
         try {
-          await endVoiceBotSession({
+          await endVoiceBotSession(voiceBotUrlRef.current, {
             sessionId: callRef.current.sessionId,
             sessionKey: callRef.current.sessionKey,
             callId: callRef.current.callId,
@@ -600,7 +600,7 @@ export default function VoicePage() {
 
               <div className="rounded-lg border border-border/70 bg-muted/30 p-3 text-xs text-muted-foreground">
                 <div>Gateway status: {gatewayStatus}</div>
-                <div>Voice transport: {getVoiceBotBaseUrl()}</div>
+                <div>Voice transport: {voiceBotUrlRef.current ?? "not set"}</div>
                 <div>Stored credentials: {credentialsLoading ? "loading..." : credentials.length}</div>
               </div>
 

@@ -104,6 +104,7 @@ services:
 
       # Voice tunnel (gateway connects outbound to shared voice-bot)
       VOICE_BOT_URL: ${VOICE_BOT_URL:-}
+      VOICE_BOT_PUBLIC_URL: ${VOICE_BOT_PUBLIC_URL:-}
       VOICE_AUTH_SECRET: ${VOICE_AUTH_SECRET:-}
 
       # Model providers

@@ -7,7 +7,7 @@ import { useGateway } from "@/gateway/hooks";
 import { useVoiceCredentials } from "@/hooks/useVoiceCredentials";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { prepareVoiceSession, endPreparedVoiceSession } from "@/gateway/voiceGatewayApi";
-import { startPreparedVoiceBotSession, endVoiceBotSession } from "@/gateway/voiceBotApi";
+import { startPreparedVoiceBotSession, endVoiceBotSession, buildVoiceBotWsUrl } from "@/gateway/voiceBotApi";
 import type { VoiceStartRequest, VoiceStartResponse } from "@/gateway/voiceApi";
 
 // ---------------------------------------------------------------------------
@@ -283,10 +283,6 @@ function normaliseForm(form: {
 }
 
 // Build an absolute WebSocket URL from the relative path returned by /start.
-function buildWsUrl(wsPath: string): string {
-  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${proto}//${window.location.host}${wsPath}`;
-}
 
 // ---------------------------------------------------------------------------
 // Phase-based style config
@@ -407,6 +403,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
 
   const clientRef = useRef<WebSocketVoiceClient | null>(null);
   const callRef = useRef<VoiceStartResponse | null>(null);
+  const voiceBotUrlRef = useRef<string | null>(null);
   const userStopTimerRef = useRef<ReturnType<typeof setTimeout>>(0 as any);
 
   const { settings: form } = useVoiceSettings();
@@ -529,8 +526,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     try { if (client) await client.disconnect(); } catch { /* best-effort */ }
 
     try {
-      if (activeCall) {
-        await endVoiceBotSession({
+      if (activeCall && voiceBotUrlRef.current) {
+        await endVoiceBotSession(voiceBotUrlRef.current, {
           sessionId: activeCall.sessionId,
           sessionKey: activeCall.sessionKey,
           callId: activeCall.callId,
@@ -630,6 +627,12 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
 
     try {
       const preparedSession = await prepareVoiceSession(gateway, requestData);
+      const vbUrl = preparedSession.voiceBotUrl;
+      if (!vbUrl) {
+        throw new Error("Gateway did not return a voice-bot URL. Set VOICE_BOT_PUBLIC_URL on the gateway.");
+      }
+      voiceBotUrlRef.current = vbUrl;
+
       const preparedPayload: Record<string, unknown> = {
         ...(preparedSession.session ?? {}),
         ...(preparedSession.runtime ?? {}),
@@ -637,7 +640,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       if (preparedSession.gatewayId) preparedPayload.gatewayId = preparedSession.gatewayId;
       if (preparedSession.voiceToken) preparedPayload.voiceToken = preparedSession.voiceToken;
       if (preparedSession.voiceExpires) preparedPayload.voiceExpires = preparedSession.voiceExpires;
-      const startResponse = await startPreparedVoiceBotSession({
+      const startResponse = await startPreparedVoiceBotSession(vbUrl, {
         preparedSession: true,
         body: preparedPayload,
       });
@@ -654,7 +657,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         throw new Error("No WebSocket URL in start response");
       }
 
-      await client.connect(buildWsUrl(wsUrl));
+      await client.connect(buildVoiceBotWsUrl(vbUrl, wsUrl));
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : String(err);
       setError(errorMsg);
@@ -675,9 +678,9 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         );
       }
 
-      if (callRef.current) {
+      if (callRef.current && voiceBotUrlRef.current) {
         try {
-          await endVoiceBotSession({
+          await endVoiceBotSession(voiceBotUrlRef.current, {
             sessionId: callRef.current.sessionId,
             sessionKey: callRef.current.sessionKey,
             callId: callRef.current.callId,
