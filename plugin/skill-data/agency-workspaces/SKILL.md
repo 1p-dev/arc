@@ -1,6 +1,6 @@
 ---
 name: agency-workspaces
-description: "Workspace types (named, agent, job), bootstrap files, protected paths, Fold semantic search attachment."
+description: "Workspace types, file tools, protected paths, Fold attachment, cloud sync. Read when working with files or understanding workspace architecture."
 metadata:
   openclaw:
     emoji: "📁"
@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 # Workspaces
 
-Three workspace concepts unified under the named workspaces model. Workspaces provide agents with file storage, bootstrap configuration, and optional Fold semantic search indexing.
+Workspaces are managed directories on the server. Whenever a task involves files -- cloning a repository, building a website, writing documents, storing data, producing output -- use a workspace. Three workspace concepts are unified under the named workspaces model, providing agents with file storage, bootstrap configuration, and optional Fold semantic search indexing.
 
 ## Workspace types
 
@@ -122,9 +122,73 @@ Workspaces can mount cloud storage via rclone + OAuth relay:
 - OAuth credentials live on the Cloudflare relay
 - `RELAY_SECRET` and `RELAY_CALLBACK_URL` env vars required in Docker
 
+## Workspace tools
+
+### Discovery
+
+- `workspace_list` -- list all workspaces (IDs, names, paths, types)
+- `workspace_get(workspaceId)` -- get details of a single workspace
+
+### File operations
+
+- `workspace_list_files(workspaceId, path?)` -- list directory contents
+- `workspace_read_file(workspaceId, path)` -- read a file (text or base64)
+- `workspace_write_file(workspaceId, path, content)` -- write or overwrite a file
+- `workspace_search(workspaceId, query, path?)` -- search file names and content
+
+### Visibility
+
+- `workspace_show(workspaceId, path?)` -- open the workspace file browser in the operator's UI. Use after writing files so the operator can see results.
+
+### Management
+
+- `workspace_create(name, description?)` -- create a new workspace
+- `workspace_delete(workspaceId)` -- remove a workspace record (cannot delete default or agent workspaces)
+
+### Repair
+
+- `job_workspace_repair(jobId)` -- check and repair broken workspace links on a job
+
+### Bash fallback
+
+For operations not covered by tools (rename, delete individual files, move), use bash with the workspace `localPath` from `workspace_list` or `workspace_get`.
+
+## Workspace links in chat
+
+Make file references clickable using workspace links:
+
+```markdown
+[report.md](workspace://workspaceId/reports/report.md)
+[src/](workspace://workspaceId/src/)
+[My Project](workspace://workspaceId)
+```
+
+Format: `[label](workspace://workspaceId/path)` -- renders as clickable cards that open the workspace file browser.
+
+## Typical workflow
+
+```
+1. workspace_list                          -> find existing workspaces
+2. workspace_create("my-project")          -> create if needed
+3. workspace_write_file(id, "index.html", content)  -> write files
+4. workspace_list_files(id)                -> verify contents
+5. workspace_search(id, "TODO")            -> find specific content
+6. workspace_read_file(id, "config.json")  -> read files back
+7. workspace_show(id, "src/")              -> open browser for operator
+```
+
+**Re-use before creating**: always call `workspace_list` first. Only create a new workspace when no suitable one exists.
+
+## Important
+
+- Always prefer workspace tools over raw bash for file operations. Tools integrate with the UI and trigger real-time updates.
+- Keep workspaces tidy. Use clear directory structures and meaningful file names.
+- Do not create throwaway workspaces for temporary files. Use your agent workspace instead.
+
 ## Key files
 
 - `plugin/src/workspace.ts` -- workspace CRUD, protection, file operations
+- `plugin/src/tools/workspace-files.ts` -- workspace tool implementations
 - `plugin/src/workspace-manager.ts` -- startup registration, ensure defaults
 - `plugin/src/agent-workspace-bootstrap.ts` -- template writing, engram setup
 - `plugin/workspace-templates/` -- bootstrap file templates per role

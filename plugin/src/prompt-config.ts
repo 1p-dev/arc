@@ -113,7 +113,7 @@ const CONFIG_FILENAME = "prompt-config.json";
 // ---------------------------------------------------------------------------
 
 const COMMON_HINTS = [
-  "workspace-guide",
+  "agency-system",
   "fold-search",
   "search-index",
   "keiro",
