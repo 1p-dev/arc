@@ -586,8 +586,8 @@ export async function ensureCoreAgents(
     if (!existing) {
       try {
         setAgentVoiceConfig(mainId, {
-          ttsVoiceId: "ptBd2v6mebIps3ZQEXD7",
-          ttsVoiceName: "Main",
+          ttsVoiceId: "Xb7hH8MSUJpSbSDYk0k2",
+          ttsVoiceName: "Alice",
         });
         log.info("agent-provision: seeded voice config for main agent");
       } catch (err) {
