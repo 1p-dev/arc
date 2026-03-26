@@ -71,11 +71,13 @@ async function request<T>(baseUrl: string, path: string, options: RequestInit = 
  * Takes the voice-bot's public HTTP URL and the wsUrl path from the /start response.
  */
 export function buildVoiceBotWsUrl(voiceBotUrl: string, wsPath: string): string {
-  // Extract the origin (scheme + host) from the public URL, ignoring any path.
-  // wsPath is root-relative (e.g. /voice-ws/ws/{id}) so we only need the origin.
+  // The voice-bot public URL may have a path prefix (e.g. /voice-bot).
+  // The wsPath from /start is relative to the voice-bot root (e.g. /ws/{id}).
+  // Build: wss://host + publicUrlPath + wsPath
   const url = new URL(voiceBotUrl);
   const proto = url.protocol === "https:" ? "wss:" : "ws:";
-  return `${proto}//${url.host}${wsPath}`;
+  const basePath = url.pathname.replace(/\/+$/, "");
+  return `${proto}//${url.host}${basePath}${wsPath}`;
 }
 
 export async function startPreparedVoiceBotSession(

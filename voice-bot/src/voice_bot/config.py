@@ -138,7 +138,7 @@ def load_config() -> AppConfig:
 
 def build_config_summary(config: AppConfig) -> dict[str, object]:
     return {
-        "runtime": asdict(config.runtime),
+        "runtime": {k: v for k, v in asdict(config.runtime).items() if k != "auth_secret"},
         "chat": {
             "target": config.chat.target,
             "api_base_url": config.chat.api_base_url,
