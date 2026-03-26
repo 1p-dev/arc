@@ -1238,7 +1238,7 @@ const Thread = ({
         </div>
       </ThreadPrimitive.Viewport>
 
-      <div className="absolute bottom-0 left-0 right-0 pointer-events-none z-0" style={{ height: "200px" }}>
+      <div className="absolute left-0 right-0 pointer-events-none z-0" style={{ bottom: "env(safe-area-inset-bottom, 0px)", height: "200px" }}>
         <FlowingRope />
       </div>
       <Composer extra={composerExtra} placeholder={placeholder} compact={compact} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} />
@@ -1247,7 +1247,8 @@ const Thread = ({
       {/* Voice orb -- absolute overlay, animates up from below */}
       {voiceMode && (
         <div
-          className="absolute bottom-3 left-0 right-0 flex items-center justify-center z-40 pointer-events-none animate-[voice-orb-in_400ms_ease-out_both]"
+          className="absolute left-0 right-0 flex items-center justify-center z-40 pointer-events-none animate-[voice-orb-in_400ms_ease-out_both]"
+          style={{ bottom: "calc(0.75rem + env(safe-area-inset-bottom, 0px))" }}
         >
           <div className="pointer-events-auto">
             <VoiceOrb size={200} autoStart onDisconnected={onVoiceEnd} statusRight sessionKey={voiceSessionKey} agentId={agentName} onSessionCreated={onVoiceSessionCreated} />
@@ -1463,7 +1464,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
   }
 
   return (
-    <div className={cn("px-3 relative z-30", compact ? "pb-3 w-full" : "pb-8 w-full max-w-[795px] mx-auto")} style={voiceMode ? { pointerEvents: "none" } : undefined}>
+    <div className={cn("px-3 relative z-30", compact ? "w-full" : "w-full max-w-[795px] mx-auto")} style={{ paddingBottom: `calc(${compact ? "0.75rem" : "2rem"} + env(safe-area-inset-bottom, 0px))`, ...(voiceMode ? { pointerEvents: "none" as const } : undefined) }}>
       {/* Composer -- fades out but holds space when voiceMode is on */}
       <div
         style={{
