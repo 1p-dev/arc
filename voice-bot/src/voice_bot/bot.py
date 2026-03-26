@@ -195,19 +195,34 @@ ERROR_PHRASE_STILL_NOT_RESPONDING = (
     "Still not responding. Please try again later."
 )
 
-# Send beep: played when the user turn is committed (STT finalized).
+# Send beep: played when the user message is sent to the LLM.
 SEND_BEEP_PATH = Path(__file__).resolve().parent.parent.parent / "assets" / "send-beep.mp3"
 SEND_BEEP_SAMPLE_RATE = 24000
 
 _send_beep_cache: bytes | None = None
 _send_beep_loaded: bool = False
+_SEND_BEEP_DISK_CACHE = SEND_BEEP_PATH.with_suffix(".pcm")
 
 
 def _decode_send_beep() -> bytes | None:
-    """Decode send-beep.mp3 to raw 24kHz mono 16-bit PCM."""
+    """Decode send-beep.mp3 to raw 24kHz mono 16-bit PCM.
+
+    Result is cached in-memory and on disk (.pcm file next to the MP3).
+    """
     global _send_beep_cache, _send_beep_loaded
     if _send_beep_loaded:
         return _send_beep_cache
+
+    # Try disk cache first.
+    if _SEND_BEEP_DISK_CACHE.exists():
+        try:
+            _send_beep_cache = _SEND_BEEP_DISK_CACHE.read_bytes()
+            _send_beep_loaded = True
+            logger.info("loaded send beep from disk cache: %d bytes", len(_send_beep_cache))
+            return _send_beep_cache
+        except OSError:
+            logger.warning("failed to read send beep disk cache, will re-decode", exc_info=True)
+
     if not SEND_BEEP_PATH.exists():
         _send_beep_loaded = True
         return None
@@ -225,6 +240,10 @@ def _decode_send_beep() -> bytes | None:
         _send_beep_cache = result.stdout
         _send_beep_loaded = True
         logger.info("decoded send beep: %d bytes", len(_send_beep_cache))
+        try:
+            _SEND_BEEP_DISK_CACHE.write_bytes(_send_beep_cache)
+        except OSError:
+            logger.warning("failed to write send beep disk cache", exc_info=True)
         return _send_beep_cache
     except (FileNotFoundError, subprocess.TimeoutExpired):
         _send_beep_loaded = True
@@ -384,21 +403,17 @@ def _build_context_aggregator(session: SessionDescriptor):
 
 
 class SessionPhaseProcessor(FrameProcessor):
-    """Reports key pipeline phases with timing to the caller.
+    """Reports key pipeline phases with timing to the caller."""
 
-    Also plays a short send-beep when the user turn is committed.
-    """
-
-    def __init__(self, reporter: Callable[..., None], send_beep_pcm: bytes | None = None, **kwargs):
+    def __init__(self, reporter: Callable[..., None], **kwargs):
         super().__init__(**kwargs)
         self._reporter = reporter
         self._stt_commit_time: float | None = None
-        self._send_beep_pcm = send_beep_pcm
 
     async def process_frame(self, frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
 
-        if isinstance(frame, TranscriptionFrame) and frame.finalized:
+        if isinstance(frame, TranscriptionFrame):
             self._stt_commit_time = time.monotonic()
             self._reporter(
                 "stt_committed",
@@ -406,16 +421,6 @@ class SessionPhaseProcessor(FrameProcessor):
                 data={"text": frame.text},
                 status="listening",
             )
-            # Play send beep so the user knows their message was captured.
-            if self._send_beep_pcm:
-                await self.push_frame(
-                    OutputAudioRawFrame(
-                        audio=self._send_beep_pcm,
-                        sample_rate=SEND_BEEP_SAMPLE_RATE,
-                        num_channels=1,
-                    ),
-                    FrameDirection.DOWNSTREAM,
-                )
 
         elif isinstance(frame, LLMFullResponseStartFrame) and self._stt_commit_time:
             delay = (time.monotonic() - self._stt_commit_time) * 1000
@@ -588,11 +593,13 @@ class MessageBufferProcessor(FrameProcessor):
     """
 
     def __init__(self, buffer: _UserMessageBuffer, gate: _FirstTokenGate,
-                 interrupted_tracker: _InterruptedTextTracker, **kwargs):
+                 interrupted_tracker: _InterruptedTextTracker,
+                 send_beep_pcm: bytes | None = None, **kwargs):
         super().__init__(**kwargs)
         self._buffer = buffer
         self._gate = gate
         self._interrupted_tracker = interrupted_tracker
+        self._send_beep_pcm = send_beep_pcm
 
     def _enrich_messages(self, messages: list) -> list | None:
         """Enrich the user message with interrupted-text and buffered context.
@@ -646,6 +653,16 @@ class MessageBufferProcessor(FrameProcessor):
                 logger.warning("dropping LLMContextFrame with no user message")
                 return
             frame.context.set_messages(result)
+            # Play send beep so the user knows their message is being processed.
+            if self._send_beep_pcm:
+                await self.push_frame(
+                    OutputAudioRawFrame(
+                        audio=self._send_beep_pcm,
+                        sample_rate=SEND_BEEP_SAMPLE_RATE,
+                        num_channels=1,
+                    ),
+                    FrameDirection.DOWNSTREAM,
+                )
 
         elif isinstance(frame, LLMMessagesFrame):
             # Legacy path (kept for compatibility).
@@ -1001,7 +1018,7 @@ async def run_voice_session(
     )
 
     send_beep_pcm = _decode_send_beep()
-    phase_processor = SessionPhaseProcessor(report, send_beep_pcm=send_beep_pcm)
+    phase_processor = SessionPhaseProcessor(report)
     error_speaker = ErrorSpeakProcessor(report)
 
     report(
@@ -1030,6 +1047,7 @@ async def run_voice_session(
     user_message_buffer = _UserMessageBuffer()
     message_buffer_processor = MessageBufferProcessor(
         user_message_buffer, first_token_gate, interrupted_tracker,
+        send_beep_pcm=send_beep_pcm,
     )
     hold_pcm = _decode_hold_sound()
     first_token_tracker = FirstTokenTrackerProcessor(

@@ -171,9 +171,10 @@ async def lifespan(app: FastAPI):
 
     def _warmup():
         # 1. Import bot module (triggers pipecat + torch + silero imports).
-        from voice_bot.bot import _decode_hold_sound  # noqa: F401
-        # 2. Pre-decode hold sound (caches the result for all sessions).
+        from voice_bot.bot import _decode_hold_sound, _decode_send_beep  # noqa: F401
+        # 2. Pre-decode audio assets (caches the result for all sessions).
         _decode_hold_sound()
+        _decode_send_beep()
         # 3. Pre-load Silero VAD model so first session doesn't pay the cost.
         try:
             from pipecat.audio.vad.silero import SileroVADAnalyzer
