@@ -1520,6 +1520,19 @@ const teamOrchestration = {
       const sourceInstructions = await loadSourceInstructions(workspaceDir, sessionKey);
       const voiceContext = buildVoiceSessionContext(sessionKey, isFirstTurn);
 
+      // Resolve OpenClaw docs path (bundled in the openclaw package install)
+      const openclawDocsPath = (() => {
+        const { existsSync } = require("fs") as typeof import("fs");
+        try {
+          const pkgPath = require.resolve("openclaw/package.json");
+          const docsDir = nodePath.join(nodePath.dirname(pkgPath), "docs");
+          if (existsSync(docsDir)) return docsDir;
+        } catch { /* ignore */ }
+        // Fallback: common global install path
+        const fallback = nodePath.join(os.homedir(), ".npm-global", "lib", "node_modules", "openclaw", "docs");
+        return existsSync(fallback) ? fallback : "https://docs.openclaw.ai";
+      })();
+
       // --- Agency Agent identity and platform context.
       // Prepended to the system prompt so the LLM sees this first. The G1 fork
       // strips OpenClaw's built-in identity/docs/CLI/self-update sections; this
@@ -1535,11 +1548,12 @@ const teamOrchestration = {
         "",
         "### Documentation",
         "",
-        "OpenClaw (base framework) docs: https://docs.openclaw.ai",
+        `OpenClaw (base framework) docs: ${openclawDocsPath}`,
+        "Mirror: https://docs.openclaw.ai",
         "Source: https://github.com/openclaw/openclaw",
         "Community: https://discord.com/invite/clawd",
         "Skills marketplace: https://clawhub.com",
-        "For OpenClaw base behaviour (config schema, built-in tools, channels): consult the local docs at the path shown in Runtime below, or the mirror above.",
+        "For OpenClaw base behaviour (config schema, built-in tools, channels): consult local docs first (use the `read` tool on the path above).",
         "For Agency Agent features (orchestration, workspaces, skills, models, voice, memory, deployment): read the `agency-system` skill instead -- the OpenClaw docs do not cover our extensions.",
         "",
         "### Configuration and restart",
