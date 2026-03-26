@@ -16,6 +16,16 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 type NavItem = { to: string; label: string; icon: typeof MessageSquare };
 
@@ -247,8 +257,17 @@ function SidebarRecentChats() {
     });
   };
 
-  const handleDelete = (key: string) => {
-    void gw.request("session_index.delete", { sessionKey: key }).then(() => refetch());
+  const [deleteTarget, setDeleteTarget] = useState<{ key: string; title: string } | null>(null);
+
+  const confirmDelete = () => {
+    if (!deleteTarget) return;
+    const { key } = deleteTarget;
+    setDeleteTarget(null);
+    // Remove from OpenClaw session store + transcript files, then from plugin index
+    void gw.request("sessions.delete", { key })
+      .catch(() => {}) // session may already be gone from the store
+      .then(() => gw.request("session_index.delete", { sessionKey: key }))
+      .then(() => refetch());
   };
 
   const handleFork = (key: string) => {
@@ -287,7 +306,7 @@ function SidebarRecentChats() {
       case "unpin": handleUnpin(key); break;
       case "rename": startRename(key, title); break;
       case "fork": handleFork(key); break;
-      case "delete": handleDelete(key); break;
+      case "delete": setDeleteTarget({ key, title }); break;
     }
   };
 
@@ -442,6 +461,26 @@ function SidebarRecentChats() {
         <Search className="w-3.5 h-3.5 shrink-0" />
         <span>Search all chats</span>
       </button>
+
+      <AlertDialog open={!!deleteTarget} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete chat</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete "{deleteTarget?.title}" and its transcript from disk. This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmDelete}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
