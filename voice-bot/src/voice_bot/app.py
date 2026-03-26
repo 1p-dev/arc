@@ -307,7 +307,7 @@ async def start_session(request: Request) -> dict[str, object]:
         "session": public_session,
         "sessionKey": session.session_key,
         "callId": session.call_id,
-        "wsUrl": f"/voice-ws/ws/{session_id}",
+        "wsUrl": f"/ws/{session_id}",
     }
 
 
