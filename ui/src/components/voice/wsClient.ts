@@ -475,7 +475,8 @@ export class WebSocketVoiceClient {
       case "user-transcription":
       case "user-llm-text": {
         const text = (msg.data?.text as string) ?? "";
-        if (text) {
+        // Filter non-speech noise (coughs, sighs, etc.) from display.
+        if (text && !/^\s*\([^)]+\)\s*$/.test(text)) {
           this.callbacks.onUserTranscript?.({ text });
         }
         break;

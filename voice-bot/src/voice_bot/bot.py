@@ -327,11 +327,11 @@ def _build_context_aggregator(session: SessionDescriptor):
     return LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(
-            vad_analyzer=SileroVADAnalyzer(params=VADParams(start_secs=0.5)),
+            vad_analyzer=SileroVADAnalyzer(params=VADParams(start_secs=0.8)),
             user_turn_stop_timeout=5.0,
             user_turn_strategies=UserTurnStrategies(
                 start=[VADUserTurnStartStrategy(), TranscriptionUserTurnStartStrategy()],
-                stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=0.6)],
+                stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=1.0)],
             ),
         ),
     )
