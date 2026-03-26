@@ -441,7 +441,12 @@ export default function Dashboard() {
           onVoiceEnd={() => {
             const key = pendingVoiceSessionRef.current;
             pendingVoiceSessionRef.current = null;
-            if (key && !activeSession) void continueSession(key);
+            if (key) {
+              // Navigate first so centerOnEmpty is false before the remount
+              // triggered by continueSession setting activeSession.
+              navigate(`/chat/${key.replaceAll(":", "/")}`, { replace: true });
+              if (!activeSession) void continueSession(key);
+            }
           }}
           centerOnEmpty={!chatPath}
           welcomeMessage={

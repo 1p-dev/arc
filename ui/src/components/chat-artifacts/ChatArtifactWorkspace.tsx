@@ -701,7 +701,9 @@ export default function ChatArtifactWorkspace({
   const onVoiceCall = externalOnVoiceCall ?? globalVoice.onVoiceCall;
   const onVoiceEnd = useCallback(() => {
     globalVoice.onVoiceEnd();
-    setVoiceSessionKey(undefined);
+    // Don't clear voiceSessionKey here -- keep effectiveSessionKey stable
+    // so the runtime doesn't lose its session mid-transition.  The remount
+    // from continueSession (runtimeKey change) resets it via fresh useState.
     externalOnVoiceEnd?.();
   }, [globalVoice.onVoiceEnd, externalOnVoiceEnd]);
 
