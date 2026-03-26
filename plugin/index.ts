@@ -1043,9 +1043,6 @@ const teamOrchestration = {
           // Never include files that don't exist on disk
           if (f.missing) return false;
           const name = typeof f.name === "string" ? f.name : "";
-          // AGENTS.md is injected via prependSystemContext so it appears immediately
-          // after the identity block, before the base system prompt sections.
-          if (name === "AGENTS.md") return false;
           // Force-disabled files are always stripped, regardless of config
           if ((FORCE_DISABLED_FILES as readonly string[]).includes(name)) return false;
           if ((STANDARD_BOOTSTRAP_FILES as readonly string[]).includes(name)) {
@@ -1071,9 +1068,6 @@ const teamOrchestration = {
         }
 
         for (const customPath of customPaths) {
-          // engram/memory.md is injected via appendSystemContext so it appears
-          // last in the prompt, after skills and job context.
-          if (customPath === "engram/memory.md") continue;
           try {
             const absPath = nodePath.join(ctx.workspaceDir, customPath);
             if (existingPaths.has(absPath)) continue; // Already present
@@ -1510,30 +1504,11 @@ const teamOrchestration = {
       }
     });
 
-    // Dedup guard for dual-evaluation: OpenClaw evaluates the plugin twice
-    // (hooks context + gateway context), so before_prompt_build fires twice
-    // per LLM call. The merge function concatenates prependSystemContext and
-    // appendSystemContext from both invocations, causing duplication. We use
-    // a globalThis set keyed by sessionKey+messageCount to ensure only the
-    // first invocation returns content; the second returns undefined.
-    const dedupSet: Set<string> = (globalThis as any).__beforePromptBuildDedup ??= new Set<string>();
-
     api.on("before_prompt_build", async (_event: any, ctx: any) => {
       const agentId = ctx.agentId ?? "unknown";
       const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
       const event = _event as { messages?: unknown[] };
       const isFirstTurn = !event.messages || event.messages.length === 0;
-
-      // Dedup: skip second invocation for the same prompt build
-      const msgCount = Array.isArray(event.messages) ? event.messages.length : 0;
-      const dedupKey = `${sessionKey}:${msgCount}`;
-      if (dedupSet.has(dedupKey)) return undefined;
-      dedupSet.add(dedupKey);
-      // Keep the set small -- clear old entries
-      if (dedupSet.size > 50) {
-        const entries = [...dedupSet];
-        for (let i = 0; i < entries.length - 20; i++) dedupSet.delete(entries[i]!);
-      }
 
       // Resolve agent workspace for prompt config lookup
       const agentEntry = (ctx.config?.agents?.list ?? []).find((a: any) => a.id === agentId || (a.default && agentId === "main"));
@@ -1603,30 +1578,6 @@ const teamOrchestration = {
         "",
       ].join("\n");
 
-      // Read AGENTS.md (if enabled in prompt config) and prepend it BEFORE
-      // the identity block so it's the very first thing the LLM sees.
-      // Stripped from bootstrap files in agent:bootstrap hook to avoid duplication.
-      let agentsMdContent = "";
-      if (isBootstrapFileEnabled(promptConfig, "AGENTS.md")) {
-        try {
-          agentsMdContent = (await fs.readFile(nodePath.join(workspaceDir, "AGENTS.md"), "utf-8")).trim();
-        } catch { /* missing AGENTS.md -- skip silently */ }
-      }
-
-      const prependBlock = agentsMdContent
-        ? "## AGENTS.md\n\n" + agentsMdContent + "\n\n" + identityBlock
-        : identityBlock;
-
-      // Read engram/memory.md (if enabled in prompt config) to inject as the
-      // very last thing in the prompt. Stripped from bootstrap in agent:bootstrap hook.
-      let engramMemoryContent = "";
-      const customFiles = getEnabledCustomFiles(promptConfig);
-      if (customFiles.includes("engram/memory.md")) {
-        try {
-          engramMemoryContent = (await fs.readFile(nodePath.join(workspaceDir, "engram", "memory.md"), "utf-8")).trim();
-        } catch { /* missing -- skip silently */ }
-      }
-
       // Config-driven prompt suppression (replaces hardcoded passthrough check).
       if (shouldSuppressBasePrompt(promptConfig)) {
         return { systemPrompt: "." };
@@ -1690,8 +1641,9 @@ const teamOrchestration = {
           imageIntentDirective,
           customAppend,
         ].filter(Boolean).join("\n\n");
-        const appendParts = [combined, engramMemoryContent ? "## engram/memory.md\n\n" + engramMemoryContent : ""].filter(Boolean);
-        return { prependSystemContext: prependBlock, appendSystemContext: appendParts.join("\n\n") };
+        return combined
+          ? { prependSystemContext: identityBlock, appendSystemContext: combined }
+          : { prependSystemContext: identityBlock };
       }
 
       // Inner function collects the job-context result (preserves all early returns).
@@ -1834,8 +1786,11 @@ const teamOrchestration = {
       const jobContext = promptConfig.plugin.jobContext ? await buildJobContext() : undefined;
 
       // Merge skills + job context + channel instructions + custom text for orchestration agents.
-      const parts = [customPrepend, sourceInstructions, voiceContext, updatesDirective, skillsPrompt, preloadDirective, jobContext?.appendSystemContext, customAppend, engramMemoryContent ? "## engram/memory.md\n\n" + engramMemoryContent : ""].filter(Boolean);
-      return { prependSystemContext: prependBlock, appendSystemContext: parts.join("\n\n") };
+      const parts = [customPrepend, sourceInstructions, voiceContext, updatesDirective, skillsPrompt, preloadDirective, jobContext?.appendSystemContext, customAppend].filter(Boolean);
+      if (parts.length > 0) {
+        return { prependSystemContext: identityBlock, appendSystemContext: parts.join("\n\n") };
+      }
+      return { prependSystemContext: identityBlock };
     });
 
     const stateDir = api.runtime.state.resolveStateDir();
