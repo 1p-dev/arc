@@ -81,7 +81,7 @@ import re
 # ElevenLabs Scribe emits parenthetical non-speech sounds like (grunting),
 # (coughing), (sighing), (music), etc.  These should not be treated as user
 # speech -- they pollute the LLM context and can trigger false interruptions.
-_NON_SPEECH_RE = re.compile(r"^\s*\([^)]+\)\s*$")
+_PARENS_RE = re.compile(r"\([^)]+\)")
 
 # Words that STT engines produce for non-speech sounds.  If every word in a
 # transcription belongs to this set, we treat the whole utterance as noise.
@@ -97,14 +97,20 @@ _NOISE_WORDS = frozenset({
 })
 
 
-def _is_non_speech(text: str) -> bool:
-    """Return True if the transcription is non-speech noise."""
-    # Parenthetical: (grunting), (music), etc.
-    if _NON_SPEECH_RE.match(text):
-        return True
-    # All-noise-words check: "Cough, cough, cough." → ["cough", "cough", "cough"]
-    words = re.findall(r"[a-zA-Z]+", text.lower())
-    return bool(words) and all(w in _NOISE_WORDS for w in words)
+def _strip_non_speech(text: str) -> str:
+    """Strip parenthetical sound annotations and noise words from text.
+
+    Returns empty string if nothing meaningful remains.
+    """
+    # Remove all parenthetical annotations: (coughing), (music), etc.
+    cleaned = _PARENS_RE.sub("", text).strip()
+    if not cleaned:
+        return ""
+    # If all remaining words are noise, discard entirely.
+    words = re.findall(r"[a-zA-Z]+", cleaned.lower())
+    if words and all(w in _NOISE_WORDS for w in words):
+        return ""
+    return cleaned
 
 class NonSpeechFilter(FrameProcessor):
     """Drops non-speech transcriptions and extracts interrupted-text messages.
@@ -126,9 +132,13 @@ class NonSpeechFilter(FrameProcessor):
         await super().process_frame(frame, direction)
 
         if isinstance(frame, (TranscriptionFrame, InterimTranscriptionFrame)):
-            if _is_non_speech(frame.text):
+            cleaned = _strip_non_speech(frame.text)
+            if not cleaned:
                 logger.debug("dropping non-speech transcription: %r", frame.text)
                 return  # swallow
+            if cleaned != frame.text:
+                logger.debug("stripped noise from transcription: %r -> %r", frame.text, cleaned)
+                frame.text = cleaned
 
         # Extract interrupted-text from RTVI client-message transport frames.
         if isinstance(frame, InputTransportMessageFrame):

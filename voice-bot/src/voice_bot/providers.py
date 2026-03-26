@@ -101,6 +101,7 @@ def build_stt_service(session: SessionDescriptor, config: AppConfig):
         stt_settings = ElevenLabsRealtimeSTTSettings(
             model=session.stt_model,
             language=language,
+            tag_audio_events=False,
             vad_silence_threshold_secs=1.5,
             vad_threshold=0.55,
             min_speech_duration_ms=300,
