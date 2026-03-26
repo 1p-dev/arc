@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { RunCompleteInput } from "../tool-schemas.js";
-import { getJob, listMessages, listRuns, saveJob, saveMessages, saveRuns } from "../registry.js";
+import { getJob, listMessages, listRuns, saveJob, saveMessages, updateRun } from "../registry.js";
+import { withJobLock } from "../job-mutex.js";
 
 export function createRunCompleteTool() {
   return {
@@ -23,48 +24,59 @@ export function createRunCompleteTool() {
         };
       }
 
-      const runs = await listRuns(jobId);
-      const run = runs.find((candidate) => candidate.id === runId);
-      if (!run) {
+      // Lock: reads all runs, updates target + unblocks downstream
+      const result = await withJobLock(jobId, async () => {
+        const runs = await listRuns(jobId);
+        const run = runs.find((candidate) => candidate.id === runId);
+        if (!run) {
+          return { error: { error: "not_found", message: `Run ${runId} not found.` } } as const;
+        }
+
+        if (run.status === "done") {
+          return { error: { error: "already_done", message: `Run ${runId} is already completed.` } } as const;
+        }
+
+        // Mark this run done
+        await updateRun(run.id, { status: "done", summary });
+        run.status = "done";
+        run.summary = summary;
+
+        // Compute which downstream runs become unblocked
+        const doneRunIds = new Set(
+          runs
+            .filter((candidate) => candidate.status === "done")
+            .map((candidate) => candidate.id),
+        );
+
+        const unblockedRuns: string[] = [];
+        for (const candidate of runs) {
+          if (candidate.status !== "planned") continue;
+          if (candidate.dependsOn.length === 0) continue;
+          const allDependenciesMet = candidate.dependsOn.every((depId) => doneRunIds.has(depId));
+          if (!allDependenciesMet) continue;
+          await updateRun(candidate.id, { status: "pending" });
+          candidate.status = "pending";
+          unblockedRuns.push(candidate.id);
+        }
+
+        // Auto-complete job when all runs are terminal
+        const allTerminal = runs.length > 0 && runs.every((r) => r.status === "done" || r.status === "failed");
+        if (allTerminal && job.status === "active") {
+          job.status = "completed";
+          job.updatedAt = new Date().toISOString();
+          await saveJob(job);
+        }
+
+        return { run, runs, unblockedRuns, allTerminal } as const;
+      });
+
+      if ("error" in result) {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Run ${runId} not found.` }) }],
+          content: [{ type: "text", text: JSON.stringify(result.error) }],
         };
       }
 
-      if (run.status === "done") {
-        return {
-          content: [{ type: "text", text: JSON.stringify({ error: "already_done", message: `Run ${runId} is already completed.` }) }],
-        };
-      }
-
-      run.status = "done";
-      run.summary = summary;
-
-      const doneRunIds = new Set(
-        runs
-          .filter((candidate) => candidate.status === "done")
-          .map((candidate) => candidate.id),
-      );
-
-      const unblockedRuns: string[] = [];
-      for (const candidate of runs) {
-        if (candidate.status !== "planned") continue;
-        if (candidate.dependsOn.length === 0) continue;
-        const allDependenciesMet = candidate.dependsOn.every((depId) => doneRunIds.has(depId));
-        if (!allDependenciesMet) continue;
-        candidate.status = "pending";
-        unblockedRuns.push(candidate.id);
-      }
-
-      await saveRuns(jobId, runs);
-
-      // Auto-complete job when all runs are terminal (done or failed)
-      const allTerminal = runs.length > 0 && runs.every((r) => r.status === "done" || r.status === "failed");
-      if (allTerminal && job.status === "active") {
-        job.status = "completed";
-        job.updatedAt = new Date().toISOString();
-        await saveJob(job);
-      }
+      const { run, runs, unblockedRuns, allTerminal } = result;
 
       const unblockedDescriptions = unblockedRuns
         .map((id) => runs.find((candidate) => candidate.id === id))

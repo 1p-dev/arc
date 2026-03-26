@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { JobIdInput } from "../tool-schemas.js";
-import { getJob, listMessages, listRuns, saveJob, saveMessages, saveRuns } from "../registry.js";
+import { getJob, listMessages, listRuns, saveJob, saveMessages, updateRun } from "../registry.js";
 import { emitJobUpdated } from "../events/publishers.js";
 
 export function createJobCloseTool() {
@@ -45,16 +45,10 @@ export function createJobCloseTool() {
 
       // Mark any planned/pending runs as done so they don't clutter the board
       const runs = await listRuns(jobId);
-      let runsChanged = false;
       for (const run of runs) {
         if (run.status === "planned" || run.status === "pending") {
-          run.status = "done";
-          run.summary = "Skipped -- job closed before this run started.";
-          runsChanged = true;
+          await updateRun(run.id, { status: "done", summary: "Skipped -- job closed before this run started." });
         }
-      }
-      if (runsChanged) {
-        await saveRuns(jobId, runs);
       }
 
       // Notify operator

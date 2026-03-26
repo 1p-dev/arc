@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { RunStartInput, COORDINATOR_AGENT_ID } from "../tool-schemas.js";
-import { getJob, listRuns, saveJob, saveRuns, saveTasks, listTasks, appendActivity, buildActivity } from "../registry.js";
+import { getJob, listRuns, saveJob, updateRun, saveTasks, listTasks, appendActivity, buildActivity, appendJobRunId } from "../registry.js";
+import { withJobLock } from "../job-mutex.js";
 import type { Run, Task } from "../types.js";
 
 const MIN_SPAWN_DEPTH = 2;
@@ -43,95 +44,99 @@ export function createRunStartTool(maxSpawnDepth?: number) {
         };
       }
 
-      const runs = await listRuns(jobId);
-      const run = runs.find((candidate) => candidate.id === runId);
-      if (!run) {
-        return {
-          content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Run ${runId} not found.` }) }],
-        };
-      }
+      // Lock: validates deps + updates run + creates task -- read-modify-write
+      const result = await withJobLock(jobId, async () => {
+        const runs = await listRuns(jobId);
+        const run = runs.find((candidate) => candidate.id === runId);
+        if (!run) {
+          return {
+            error: { error: "not_found", message: `Run ${runId} not found.` },
+          } as const;
+        }
 
-      if (run.status === "done" || run.status === "failed") {
-        return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
+        if (run.status === "done" || run.status === "failed") {
+          return {
+            error: {
               error: "invalid_status",
               message: `Run ${runId} is ${run.status} and cannot be started.`,
-            }),
-          }],
-        };
-      }
+            },
+          } as const;
+        }
 
-      const runsById = new Map<string, Run>(runs.map((candidate) => [candidate.id, candidate]));
-      const missingDeps = run.dependsOn.filter((depId) => !runsById.has(depId));
-      if (missingDeps.length > 0) {
-        return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
+        const runsById = new Map<string, Run>(runs.map((candidate) => [candidate.id, candidate]));
+        const missingDeps = run.dependsOn.filter((depId) => !runsById.has(depId));
+        if (missingDeps.length > 0) {
+          return {
+            error: {
               error: "invalid_dependencies",
               message: `Run ${runId} depends on unknown runs: ${missingDeps.join(", ")}`,
-            }),
-          }],
-        };
-      }
+            },
+          } as const;
+        }
 
-      const unresolvedDeps = run.dependsOn.filter((depId) => runsById.get(depId)?.status !== "done");
-      if (unresolvedDeps.length > 0) {
-        return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
+        const unresolvedDeps = run.dependsOn.filter((depId) => runsById.get(depId)?.status !== "done");
+        if (unresolvedDeps.length > 0) {
+          return {
+            error: {
               error: "dependencies_blocked",
               message: `Run ${runId} is blocked by incomplete dependencies.`,
               waitingOn: unresolvedDeps,
-            }),
-          }],
+            },
+          } as const;
+        }
+
+        const sessionKey = coordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
+
+        // Pre-create the Setup & Plan task so it's immediately visible
+        const now = new Date().toISOString();
+        const existingTasks = await listTasks(jobId);
+        const hasSetupTask = existingTasks.some((t) => t.runId === run.id && t.title === "Setup & Plan");
+        const newTaskIds = [...run.tasks];
+
+        if (!hasSetupTask) {
+          const setupTask: Task = {
+            id: randomUUID(),
+            jobId,
+            runId: run.id,
+            title: "Setup & Plan",
+            description: "Analyse the job objective, explore the workspace, and produce a phased plan in plan.md at the workspace root.",
+            status: "pending",
+            dependsOn: [],
+            createdBy: COORDINATOR_AGENT_ID,
+            createdAt: now,
+            workspaceIndexes: [0],
+          };
+          newTaskIds.push(setupTask.id);
+          existingTasks.push(setupTask);
+          await saveTasks(jobId, existingTasks);
+          await appendActivity(jobId, buildActivity(jobId, setupTask.id, "created", COORDINATOR_AGENT_ID, setupTask.title));
+        }
+
+        // Atomic update -- no delete-all/re-insert
+        await updateRun(run.id, {
+          status: "active",
+          coordinatorSessionKey: sessionKey,
+          tasks: newTaskIds,
+        });
+
+        // Reactivate the job if it was completed/archived
+        if (job.status !== "active") {
+          job.status = "active";
+          job.updatedAt = now;
+          await saveJob(job);
+        }
+        await appendJobRunId(jobId, run.id);
+
+        return { run, sessionKey } as const;
+      });
+
+      if ("error" in result) {
+        return {
+          content: [{ type: "text", text: JSON.stringify(result.error) }],
         };
       }
 
-      run.status = "active";
-      const sessionKey = coordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
-      run.coordinatorSessionKey = sessionKey;
-
-      // Pre-create the Setup & Plan task so it's immediately visible
-      const now = new Date().toISOString();
-      const existingTasks = await listTasks(jobId);
-      const hasSetupTask = existingTasks.some((t) => t.runId === run.id && t.title === "Setup & Plan");
-      let setupTaskId: string | undefined;
-
-      if (!hasSetupTask) {
-        const setupTask: Task = {
-          id: randomUUID(),
-          jobId,
-          runId: run.id,
-          title: "Setup & Plan",
-          description: "Analyse the job objective, explore the workspace, and produce a phased plan in plan.md at the workspace root.",
-          status: "pending",
-          dependsOn: [],
-          createdBy: COORDINATOR_AGENT_ID,
-          createdAt: now,
-          workspaceIndexes: [0],
-        };
-        setupTaskId = setupTask.id;
-        run.tasks.push(setupTask.id);
-        existingTasks.push(setupTask);
-        await saveTasks(jobId, existingTasks);
-        await appendActivity(jobId, buildActivity(jobId, setupTask.id, "created", COORDINATOR_AGENT_ID, setupTask.title));
-      }
-
-      await saveRuns(jobId, runs);
-
-      // Reactivate the job if it was completed/archived
-      if (job.status !== "active") {
-        job.status = "active";
-      }
-      if (!job.runs.includes(run.id)) {
-        job.runs.push(run.id);
-      }
-      job.updatedAt = now;
-      await saveJob(job);
+      const { run, sessionKey } = result;
 
       // The full coordinator protocol is injected server-side via the
       // before_prompt_build hook (appendSystemContext), so we only pass

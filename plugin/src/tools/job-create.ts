@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import * as path from "path";
 import { JobCreateInput, COORDINATOR_AGENT_ID } from "../tool-schemas.js";
-import { listJobs, saveJob, saveRuns, saveTasks, appendActivity, buildActivity } from "../registry.js";
+import { listJobs, saveJob, insertRun, saveTasks, appendActivity, buildActivity } from "../registry.js";
 import { initLocalWorkspace, jobDirInWorkspace } from "../workspace.js";
 import { ensureDefaultWorkspace } from "./workspace-manager.js";
 import type { Job, Run, Task, SandboxConfig, WorkspaceRef } from "../types.js";
@@ -244,7 +244,7 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
       job.runs.push(run.id);
       job.updatedAt = now;
 
-      await saveRuns(id, [run]);
+      await insertRun(run);
       await saveTasks(id, [setupTask]);
       await appendActivity(id, buildActivity(id, setupTask.id, "created", COORDINATOR_AGENT_ID, setupTask.title));
       await saveJob(job);

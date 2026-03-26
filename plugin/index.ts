@@ -8,6 +8,7 @@ import { VoiceTunnelClient } from "./src/voice-tunnel.js";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { emptyPluginConfigSchema } from "openclaw/plugin-sdk";
 import { createOrchestrationService } from "./src/orchestrator.js";
+import { withJobLock } from "./src/job-mutex.js";
 import { buildSandboxConstraints, buildSandboxStatusLine } from "./src/sandbox.js";
 import {
   appendActivity,
@@ -24,8 +25,10 @@ import {
   listTasksByAgent,
   saveJob,
   saveMessages,
-  saveRuns,
   saveTasks,
+  updateRun,
+  insertRun,
+  appendJobRunId,
 } from "./src/registry.js";
 import { buildJobResumePrompt, buildJobSystemPrompt } from "./src/job-prompt.js";
 import { isCoordinatorAgent, isOrchestrationAgent } from "./src/tool-schemas.js";
@@ -465,16 +468,12 @@ async function backfillRunSessionKeys(job: Job, runs: Run[]): Promise<void> {
   const coordinatorId = job.team?.coordinator?.agentId?.trim();
   if (!coordinatorId) return;
 
-  let changed = false;
   for (const run of runs) {
     if (run.coordinatorSessionKey?.trim()) continue;
     if (!shouldBackfillRunSession(run)) continue;
-    run.coordinatorSessionKey = makeCoordinationSessionKey(coordinatorId, job.id, run.id);
-    changed = true;
-  }
-
-  if (changed) {
-    await saveRuns(job.id, runs);
+    const sk = makeCoordinationSessionKey(coordinatorId, job.id, run.id);
+    run.coordinatorSessionKey = sk;
+    await updateRun(run.id, { coordinatorSessionKey: sk });
   }
 }
 
@@ -1703,7 +1702,7 @@ const teamOrchestration = {
             );
           if (sessionKey && runToSync && runToSync.coordinatorSessionKey !== sessionKey) {
             runToSync.coordinatorSessionKey = sessionKey;
-            await saveRuns(job.id, runs);
+            await updateRun(runToSync.id, { coordinatorSessionKey: sessionKey });
           }
 
           if (runFromSession || newestRun) {
@@ -3300,10 +3299,8 @@ const teamOrchestration = {
         return;
       }
 
-      run.status = "active";
       const sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
-      run.coordinatorSessionKey = sessionKey;
-      await saveRuns(jobId, runs);
+      await updateRun(run.id, { status: "active", coordinatorSessionKey: sessionKey });
 
       // Short task for sessions_spawn -- the full coordinator protocol is
       // injected server-side via the before_prompt_build hook.
@@ -4283,56 +4280,50 @@ const teamOrchestration = {
       }
       await ensureJobWorkspace(job);
 
-      const runs = await listRuns(jobId);
+      // Lock: dedup check + create/reuse is a read-modify-write cycle
+      const { run, sessionKey } = await withJobLock(jobId, async () => {
+        const runs = await listRuns(jobId);
 
-      // Dedup: if a run with the same instruction was created in the last 60s, reuse it
-      const recent = runs.find(
-        (r) =>
-          r.instruction === task &&
-          Date.now() - new Date(r.createdAt).getTime() < 60_000,
-      );
+        // Dedup: if a run with the same instruction was created in the last 60s, reuse it
+        const recent = runs.find(
+          (r) =>
+            r.instruction === task &&
+            Date.now() - new Date(r.createdAt).getTime() < 60_000,
+        );
 
-      let run: Run;
-      let runsChanged = false;
-      let jobChanged = false;
-      if (recent) {
-        run = recent;
-        if (run.status === "planned" || run.status === "pending") {
-          run.status = "active";
-          runsChanged = true;
+        let run: Run;
+        if (recent) {
+          run = recent;
+          const sk = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
+          const needsUpdate =
+            run.status === "planned" || run.status === "pending" || run.coordinatorSessionKey !== sk;
+          if (needsUpdate) {
+            await updateRun(run.id, { status: "active", coordinatorSessionKey: sk });
+            run.status = "active";
+            run.coordinatorSessionKey = sk;
+          }
+        } else {
+          run = {
+            id: randomUUID(),
+            jobId,
+            instruction: task,
+            createdAt: new Date().toISOString(),
+            status: "active",
+            tasks: [],
+            dependsOn: [],
+            plan: undefined,
+            summary: undefined,
+            order: runs.length,
+            coordinatorSessionKey: undefined,
+          };
+          const sk = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
+          run.coordinatorSessionKey = sk;
+          await insertRun(run);
+          await appendJobRunId(jobId, run.id);
         }
-      } else {
-        run = {
-          id: randomUUID(),
-          jobId,
-          instruction: task,
-          createdAt: new Date().toISOString(),
-          status: "active",
-          tasks: [],
-          dependsOn: [],
-          plan: undefined,
-          summary: undefined,
-          order: runs.length,
-          coordinatorSessionKey: undefined,
-        };
-        runs.push(run);
-        runsChanged = true;
-        job.runs.push(run.id);
-        job.updatedAt = new Date().toISOString();
-        jobChanged = true;
-      }
 
-      const sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
-      if (run.coordinatorSessionKey !== sessionKey) {
-        run.coordinatorSessionKey = sessionKey;
-        runsChanged = true;
-      }
-      if (runsChanged) {
-        await saveRuns(jobId, runs);
-      }
-      if (jobChanged) {
-        await saveJob(job);
-      }
+        return { run, sessionKey: run.coordinatorSessionKey! };
+      });
 
       // Short task for sessions_spawn -- the full coordinator protocol is
       // injected server-side via the before_prompt_build hook.

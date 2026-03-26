@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { TaskAddInput } from "../tool-schemas.js";
-import { appendActivity, buildActivity, getJob, listRuns, listTasks, saveJob, saveRuns, saveTasks } from "../registry.js";
+import { appendActivity, buildActivity, getJob, listRuns, listTasks, saveJob, insertRun, updateRun, appendJobRunId, saveTasks } from "../registry.js";
+import { withJobLock } from "../job-mutex.js";
 import type { Run, Task } from "../types.js";
 
 function fallbackRunInstruction(jobTitle: string): string {
@@ -31,97 +32,99 @@ export function createTaskAddTool(agentId?: string) {
         };
       }
 
-      const tasks = await listTasks(input.jobId);
-      if (input.dependsOn?.length) {
-        const taskIds = new Set(tasks.map((task) => task.id));
-        const missing = input.dependsOn.filter((id) => !taskIds.has(id));
-        if (missing.length) {
-          return {
-            content: [{ type: "text", text: JSON.stringify({ error: "invalid_dependency", message: `Unknown task IDs in dependsOn: ${missing.join(", ")}` }) }],
-          };
+      // Lock: may create a fallback run + updates run task list
+      const result = await withJobLock(input.jobId, async () => {
+        const tasks = await listTasks(input.jobId);
+        if (input.dependsOn?.length) {
+          const taskIds = new Set(tasks.map((task) => task.id));
+          const missing = input.dependsOn.filter((id) => !taskIds.has(id));
+          if (missing.length) {
+            return { error: { error: "invalid_dependency", message: `Unknown task IDs in dependsOn: ${missing.join(", ")}` } } as const;
+          }
         }
-      }
 
-      if (input.workspaceIndexes?.length) {
-        const invalid = input.workspaceIndexes.filter(
-          (index) => !Number.isInteger(index) || index < 0 || index >= job.workspaces.length,
-        );
-        if (invalid.length) {
-          return {
-            content: [{ type: "text", text: JSON.stringify({ error: "invalid_workspace_index", message: `Invalid workspace index values: ${invalid.join(", ")}` }) }],
-          };
+        if (input.workspaceIndexes?.length) {
+          const invalid = input.workspaceIndexes.filter(
+            (index) => !Number.isInteger(index) || index < 0 || index >= job.workspaces.length,
+          );
+          if (invalid.length) {
+            return { error: { error: "invalid_workspace_index", message: `Invalid workspace index values: ${invalid.join(", ")}` } } as const;
+          }
         }
-      }
 
-      const runs = await listRuns(input.jobId);
-      let run: Run | undefined;
+        const runs = await listRuns(input.jobId);
+        let run: Run | undefined;
 
-      if (input.runId) {
-        run = runs.find((candidate) => candidate.id === input.runId);
+        if (input.runId) {
+          run = runs.find((candidate) => candidate.id === input.runId);
+          if (!run) {
+            return { error: { error: "run_not_found", message: `Run ${input.runId} not found for job ${input.jobId}.` } } as const;
+          }
+        }
+
         if (!run) {
-          return {
-            content: [{ type: "text", text: JSON.stringify({ error: "run_not_found", message: `Run ${input.runId} not found for job ${input.jobId}.` }) }],
-          };
+          const orderedExistingRuns = job.runs
+            .map((runId) => runs.find((candidate) => candidate.id === runId))
+            .filter((candidate): candidate is Run => Boolean(candidate));
+
+          run = orderedExistingRuns[orderedExistingRuns.length - 1] ?? runs[runs.length - 1];
         }
-      }
 
-      if (!run) {
-        const orderedExistingRuns = job.runs
-          .map((runId) => runs.find((candidate) => candidate.id === runId))
-          .filter((candidate): candidate is Run => Boolean(candidate));
+        if (!run) {
+          const now = new Date().toISOString();
+          run = {
+            id: randomUUID(),
+            jobId: input.jobId,
+            instruction: fallbackRunInstruction(job.title),
+            createdAt: now,
+            status: "active",
+            tasks: [],
+            dependsOn: [],
+            plan: undefined,
+            summary: undefined,
+            order: runs.length,
+            coordinatorSessionKey: undefined,
+          };
+          await insertRun(run);
+          await appendJobRunId(input.jobId, run.id);
+        }
 
-        run = orderedExistingRuns[orderedExistingRuns.length - 1] ?? runs[runs.length - 1];
-      }
+        if (run.status === "planned" || run.status === "pending") {
+          await updateRun(run.id, { status: "active" });
+        }
 
-      if (!run) {
-        const now = new Date().toISOString();
-        run = {
+        const task: Task = {
           id: randomUUID(),
           jobId: input.jobId,
-          instruction: fallbackRunInstruction(job.title),
-          createdAt: now,
-          status: "active",
-          tasks: [],
-          dependsOn: [],
-          plan: undefined,
-          summary: undefined,
-          order: runs.length,
-          coordinatorSessionKey: undefined,
+          runId: run.id,
+          title: input.title,
+          description: input.description,
+          status: "pending",
+          dependsOn: input.dependsOn ?? [],
+          createdBy: agentId ?? "unknown",
+          createdAt: new Date().toISOString(),
+          workspaceIndexes: input.workspaceIndexes?.length ? input.workspaceIndexes : [0],
         };
-        runs.push(run);
-        job.runs.push(run.id);
-        job.updatedAt = now;
-        await saveRuns(input.jobId, runs);
-        await saveJob(job);
+
+        tasks.push(task);
+        await saveTasks(input.jobId, tasks);
+
+        const newTasks = [...run.tasks, task.id];
+        await updateRun(run.id, { tasks: newTasks });
+
+        await appendActivity(input.jobId, buildActivity(input.jobId, task.id, "created", agentId ?? "unknown", task.title));
+
+        return { task } as const;
+      });
+
+      if ("error" in result) {
+        return {
+          content: [{ type: "text", text: JSON.stringify(result.error) }],
+        };
       }
-
-      if (run.status === "planned" || run.status === "pending") {
-        run.status = "active";
-      }
-
-      const task: Task = {
-        id: randomUUID(),
-        jobId: input.jobId,
-        runId: run.id,
-        title: input.title,
-        description: input.description,
-        status: "pending",
-        dependsOn: input.dependsOn ?? [],
-        createdBy: agentId ?? "unknown",
-        createdAt: new Date().toISOString(),
-        workspaceIndexes: input.workspaceIndexes?.length ? input.workspaceIndexes : [0],
-      };
-
-      tasks.push(task);
-      await saveTasks(input.jobId, tasks);
-
-      run.tasks.push(task.id);
-      await saveRuns(input.jobId, runs);
-
-      await appendActivity(input.jobId, buildActivity(input.jobId, task.id, "created", agentId ?? "unknown", task.title));
 
       return {
-        content: [{ type: "text", text: JSON.stringify(task, null, 2) }],
+        content: [{ type: "text", text: JSON.stringify(result.task, null, 2) }],
       };
     },
   };

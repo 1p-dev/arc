@@ -1,5 +1,5 @@
 import { JobIdInput } from "../tool-schemas.js";
-import { getJob, listMessages, listRuns, listTasks, saveRuns } from "../registry.js";
+import { getJob, listMessages, listRuns, listTasks, updateRun } from "../registry.js";
 import type { Job, Run, Task } from "../types.js";
 import { getAllAgentProfiles, getAgentProfile } from "../agent-registry.js";
 
@@ -26,16 +26,12 @@ async function backfillRunSessionKeys(job: Job, runs: Run[]): Promise<void> {
   const coordinatorId = job.team?.coordinator?.agentId?.trim();
   if (!coordinatorId) return;
 
-  let changed = false;
   for (const run of runs) {
     if (run.coordinatorSessionKey?.trim()) continue;
     if (!shouldBackfillRunSession(run)) continue;
-    run.coordinatorSessionKey = makeCoordinationSessionKey(coordinatorId, job.id, run.id);
-    changed = true;
-  }
-
-  if (changed) {
-    await saveRuns(job.id, runs);
+    const sk = makeCoordinationSessionKey(coordinatorId, job.id, run.id);
+    run.coordinatorSessionKey = sk;
+    await updateRun(run.id, { coordinatorSessionKey: sk });
   }
 }
 

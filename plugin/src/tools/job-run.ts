@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { JobRunInput } from "../tool-schemas.js";
-import { getJob, listRuns, saveJob, saveRuns } from "../registry.js";
+import { getJob, listRuns, saveJob, saveRuns, insertRun, updateRun, appendJobRunId } from "../registry.js";
+import { withJobLock } from "../job-mutex.js";
 import type { Run } from "../types.js";
 
 const MIN_SPAWN_DEPTH = 2;
@@ -39,66 +40,57 @@ export function createJobRunTool(maxSpawnDepth?: number) {
         };
       }
 
-      const now = new Date().toISOString();
-      const runs = await listRuns(jobId);
+      // Lock: dedup check + create/reuse is a read-modify-write cycle
+      const { run, sessionKey } = await withJobLock(jobId, async () => {
+        const now = new Date().toISOString();
+        const runs = await listRuns(jobId);
 
-      // Dedup: if a run with the same instruction was created in the last 60s, reuse it
-      const recent = runs.find(
-        (r) =>
-          r.instruction === task &&
-          Date.now() - new Date(r.createdAt).getTime() < 60_000,
-      );
+        // Dedup: if a run with the same instruction was created in the last 60s, reuse it
+        const recent = runs.find(
+          (r) =>
+            r.instruction === task &&
+            Date.now() - new Date(r.createdAt).getTime() < 60_000,
+        );
 
-      let run: Run;
-      let runsChanged = false;
-      let jobChanged = false;
-      if (recent) {
-        run = recent;
-        if (run.status === "planned" || run.status === "pending") {
-          run.status = "active";
-          runsChanged = true;
+        let run: Run;
+        if (recent) {
+          run = recent;
+          const sk = `agent:${job.team.coordinator.agentId}:subagent:job-${jobId}-${run.id}`;
+          const needsUpdate =
+            run.status === "planned" || run.status === "pending" || run.coordinatorSessionKey !== sk;
+          if (needsUpdate) {
+            await updateRun(run.id, {
+              status: "active",
+              coordinatorSessionKey: sk,
+            });
+            run.status = "active";
+            run.coordinatorSessionKey = sk;
+          }
+        } else {
+          run = {
+            id: randomUUID(),
+            jobId,
+            instruction: task,
+            createdAt: now,
+            status: "active",
+            tasks: [],
+            dependsOn: [],
+            plan: undefined,
+            summary: undefined,
+            order: runs.length,
+            coordinatorSessionKey: undefined,
+          };
+
+          const sk = `agent:${job.team.coordinator.agentId}:subagent:job-${jobId}-${run.id}`;
+          run.coordinatorSessionKey = sk;
+
+          await insertRun(run);
+          await appendJobRunId(jobId, run.id);
         }
-      } else {
-        run = {
-          id: randomUUID(),
-          jobId,
-          instruction: task,
-          createdAt: now,
-          status: "active",
-          tasks: [],
-          dependsOn: [],
-          plan: undefined,
-          summary: undefined,
-          order: runs.length,
-          coordinatorSessionKey: undefined,
-        };
-        runs.push(run);
-        runsChanged = true;
 
-        job.runs.push(run.id);
-        job.updatedAt = now;
-        jobChanged = true;
-      }
-
-      const sessionKey = `agent:${job.team.coordinator.agentId}:subagent:job-${jobId}-${run.id}`;
-      if (run.coordinatorSessionKey !== sessionKey) {
-        run.coordinatorSessionKey = sessionKey;
-        runsChanged = true;
-      }
-      try {
-        if (runsChanged) {
-          await saveRuns(jobId, runs);
-        }
-        if (jobChanged) {
-          await saveJob(job);
-        }
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        console.error(`[job_run] save failed for job ${jobId}:`, msg);
-        console.error(`[job_run] run keys:`, Object.entries(run).map(([k, v]) => `${k}=${typeof v}`).join(", "));
-        console.error(`[job_run] job keys:`, Object.entries(job).map(([k, v]) => `${k}=${typeof v}`).join(", "));
-        throw err;
-      }
+        const sessionKey = run.coordinatorSessionKey!;
+        return { run, sessionKey };
+      });
 
       // Build a short task for sessions_spawn. The coordinator's full protocol
       // and job context are injected server-side via the before_prompt_build

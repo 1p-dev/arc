@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { RunCreateInput } from "../tool-schemas.js";
-import { getJob, listRuns, saveJob, saveRuns } from "../registry.js";
+import { getJob, listRuns, insertRun, appendJobRunId } from "../registry.js";
 import type { Run } from "../types.js";
 
 export function createRunCreateTool() {
@@ -59,12 +59,10 @@ export function createRunCreateTool() {
         coordinatorSessionKey: undefined,
       };
 
-      runs.push(run);
-      await saveRuns(jobId, runs);
-
-      if (!job.runs.includes(run.id)) job.runs.push(run.id);
-      job.updatedAt = new Date().toISOString();
-      await saveJob(job);
+      // Atomic: INSERT the single row + append run ID to job.
+      // No read-modify-write -- safe under concurrent calls.
+      await insertRun(run);
+      await appendJobRunId(jobId, run.id);
 
       return {
         content: [{
