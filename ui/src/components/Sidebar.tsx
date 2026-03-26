@@ -367,7 +367,7 @@ function SidebarRecentChats() {
                       <Loader2 className="w-3 h-3 animate-spin" />
                     </span>
                   ) : (
-                    <DropdownMenu>
+                    <DropdownMenu modal={false}>
                       <DropdownMenuTrigger asChild>
                         <button
                           onClick={(e) => e.stopPropagation()}
@@ -434,7 +434,7 @@ function SidebarRecentChats() {
                         <Loader2 className="w-3 h-3 animate-spin" />
                       </span>
                     ) : (
-                      <DropdownMenu>
+                      <DropdownMenu modal={false}>
                         <DropdownMenuTrigger asChild>
                           <button
                             onClick={(e) => e.stopPropagation()}
