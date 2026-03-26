@@ -1071,6 +1071,9 @@ const teamOrchestration = {
         }
 
         for (const customPath of customPaths) {
+          // engram/memory.md is injected via appendSystemContext so it appears
+          // last in the prompt, after skills and job context.
+          if (customPath === "engram/memory.md") continue;
           try {
             const absPath = nodePath.join(ctx.workspaceDir, customPath);
             if (existingPaths.has(absPath)) continue; // Already present
@@ -1593,6 +1596,13 @@ const teamOrchestration = {
         ? identityBlock + "\n\n## AGENTS.md\n\n" + agentsMdContent.trim() + "\n"
         : identityBlock;
 
+      // Read engram/memory.md to inject as the very last thing in the prompt
+      // (after skills and job context). Stripped from bootstrap in agent:bootstrap hook.
+      let engramMemoryContent = "";
+      try {
+        engramMemoryContent = (await fs.readFile(nodePath.join(workspaceDir, "engram", "memory.md"), "utf-8")).trim();
+      } catch { /* missing -- skip silently */ }
+
       // Config-driven prompt suppression (replaces hardcoded passthrough check).
       if (shouldSuppressBasePrompt(promptConfig)) {
         return { systemPrompt: "." };
@@ -1656,9 +1666,8 @@ const teamOrchestration = {
           imageIntentDirective,
           customAppend,
         ].filter(Boolean).join("\n\n");
-        return combined
-          ? { prependSystemContext: prependBlock, appendSystemContext: combined }
-          : { prependSystemContext: prependBlock };
+        const appendParts = [combined, engramMemoryContent ? "## engram/memory.md\n\n" + engramMemoryContent : ""].filter(Boolean);
+        return { prependSystemContext: prependBlock, appendSystemContext: appendParts.join("\n\n") };
       }
 
       // Inner function collects the job-context result (preserves all early returns).
@@ -1801,11 +1810,8 @@ const teamOrchestration = {
       const jobContext = promptConfig.plugin.jobContext ? await buildJobContext() : undefined;
 
       // Merge skills + job context + channel instructions + custom text for orchestration agents.
-      const parts = [customPrepend, sourceInstructions, voiceContext, updatesDirective, skillsPrompt, preloadDirective, jobContext?.appendSystemContext, customAppend].filter(Boolean);
-      if (parts.length > 0) {
-        return { prependSystemContext: prependBlock, appendSystemContext: parts.join("\n\n") };
-      }
-      return { prependSystemContext: prependBlock };
+      const parts = [customPrepend, sourceInstructions, voiceContext, updatesDirective, skillsPrompt, preloadDirective, jobContext?.appendSystemContext, customAppend, engramMemoryContent ? "## engram/memory.md\n\n" + engramMemoryContent : ""].filter(Boolean);
+      return { prependSystemContext: prependBlock, appendSystemContext: parts.join("\n\n") };
     });
 
     const stateDir = api.runtime.state.resolveStateDir();
