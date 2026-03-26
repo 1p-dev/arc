@@ -28,6 +28,7 @@ services:
       VOICE_BOOT_MODE: live
       VOICE_CHAT_TARGET: openclaw
       VOICE_CHAT_DEFAULT_MODEL: ${VOICE_CHAT_DEFAULT_MODEL:-anthropic/claude-haiku-4-5-20251001}
+      VOICE_AUTH_SECRET: ${VOICE_AUTH_SECRET:-}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://127.0.0.1:7860/health"]
       interval: 30s
