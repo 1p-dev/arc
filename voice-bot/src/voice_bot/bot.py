@@ -466,7 +466,7 @@ def _build_context_aggregator(session: SessionDescriptor):
             user_turn_stop_timeout=5.0,
             user_turn_strategies=UserTurnStrategies(
                 start=[TranscriptionUserTurnStartStrategy()],
-                stop=[TranscriptionTimeoutTurnStopStrategy(timeout=1.2)],
+                stop=[TranscriptionTimeoutTurnStopStrategy(timeout=0.8)],
             ),
         ),
     )
