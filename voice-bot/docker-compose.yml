@@ -7,8 +7,10 @@
 # Usage:
 #   docker compose up -d --build
 #
-# The gateway stack (deploy/docker-compose.yml) does NOT include the
-# voice-bot. Set VOICE_BOT_URL on each gateway that should use voice.
+# For Traefik integration, connect to the gateway's Docker network:
+#   docker network connect --alias voice-bot <gateway-network> <voice-bot-container>
+#
+# Or use the override file to join an external Traefik network.
 
 name: voice-bot
 
@@ -20,6 +22,15 @@ services:
     restart: unless-stopped
     ports:
       - "${VOICE_BOT_PORT:-7860}:7860"
+    labels:
+      - "traefik.enable=true"
+      # Single prefix handles both HTTP and WebSocket
+      - "traefik.http.routers.voice-bot.rule=Host(`${VOICE_BOT_HOST_RULE:-localhost}`) && PathPrefix(`/voice-bot`)"
+      - "traefik.http.routers.voice-bot.entrypoints=${VOICE_BOT_ENTRYPOINT:-web}"
+      - "traefik.http.routers.voice-bot.priority=20"
+      - "traefik.http.routers.voice-bot.middlewares=voice-bot-strip"
+      - "traefik.http.middlewares.voice-bot-strip.stripprefix.prefixes=/voice-bot"
+      - "traefik.http.services.voice-bot.loadbalancer.server.port=7860"
     environment:
       PYTHONUNBUFFERED: "1"
       VOICE_BOT_HOST: 0.0.0.0
