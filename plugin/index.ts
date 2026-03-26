@@ -1510,11 +1510,30 @@ const teamOrchestration = {
       }
     });
 
+    // Dedup guard for dual-evaluation: OpenClaw evaluates the plugin twice
+    // (hooks context + gateway context), so before_prompt_build fires twice
+    // per LLM call. The merge function concatenates prependSystemContext and
+    // appendSystemContext from both invocations, causing duplication. We use
+    // a globalThis set keyed by sessionKey+messageCount to ensure only the
+    // first invocation returns content; the second returns undefined.
+    const dedupSet: Set<string> = (globalThis as any).__beforePromptBuildDedup ??= new Set<string>();
+
     api.on("before_prompt_build", async (_event: any, ctx: any) => {
       const agentId = ctx.agentId ?? "unknown";
       const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
       const event = _event as { messages?: unknown[] };
       const isFirstTurn = !event.messages || event.messages.length === 0;
+
+      // Dedup: skip second invocation for the same prompt build
+      const msgCount = Array.isArray(event.messages) ? event.messages.length : 0;
+      const dedupKey = `${sessionKey}:${msgCount}`;
+      if (dedupSet.has(dedupKey)) return undefined;
+      dedupSet.add(dedupKey);
+      // Keep the set small -- clear old entries
+      if (dedupSet.size > 50) {
+        const entries = [...dedupSet];
+        for (let i = 0; i < entries.length - 20; i++) dedupSet.delete(entries[i]!);
+      }
 
       // Resolve agent workspace for prompt config lookup
       const agentEntry = (ctx.config?.agents?.list ?? []).find((a: any) => a.id === agentId || (a.default && agentId === "main"));
