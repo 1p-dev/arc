@@ -195,6 +195,42 @@ ERROR_PHRASE_STILL_NOT_RESPONDING = (
     "Still not responding. Please try again later."
 )
 
+# Send beep: played when the user turn is committed (STT finalized).
+SEND_BEEP_PATH = Path(__file__).resolve().parent.parent.parent / "assets" / "send-beep.mp3"
+SEND_BEEP_SAMPLE_RATE = 24000
+
+_send_beep_cache: bytes | None = None
+_send_beep_loaded: bool = False
+
+
+def _decode_send_beep() -> bytes | None:
+    """Decode send-beep.mp3 to raw 24kHz mono 16-bit PCM."""
+    global _send_beep_cache, _send_beep_loaded
+    if _send_beep_loaded:
+        return _send_beep_cache
+    if not SEND_BEEP_PATH.exists():
+        _send_beep_loaded = True
+        return None
+    try:
+        result = subprocess.run(
+            ["ffmpeg", "-i", str(SEND_BEEP_PATH),
+             "-f", "s16le", "-acodec", "pcm_s16le",
+             "-ar", str(SEND_BEEP_SAMPLE_RATE), "-ac", "1",
+             "-v", "quiet", "pipe:1"],
+            capture_output=True, timeout=10,
+        )
+        if result.returncode != 0:
+            _send_beep_loaded = True
+            return None
+        _send_beep_cache = result.stdout
+        _send_beep_loaded = True
+        logger.info("decoded send beep: %d bytes", len(_send_beep_cache))
+        return _send_beep_cache
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        _send_beep_loaded = True
+        return None
+
+
 # Hold sound: looped while waiting for the LLM's first token (after a delay).
 HOLD_SOUND_PATH = Path(__file__).resolve().parent.parent.parent / "assets" / "hold-loop.mp3"
 HOLD_SOUND_DELAY_SECS = 5.0
@@ -348,12 +384,16 @@ def _build_context_aggregator(session: SessionDescriptor):
 
 
 class SessionPhaseProcessor(FrameProcessor):
-    """Reports key pipeline phases with timing to the caller."""
+    """Reports key pipeline phases with timing to the caller.
 
-    def __init__(self, reporter: Callable[..., None], **kwargs):
+    Also plays a short send-beep when the user turn is committed.
+    """
+
+    def __init__(self, reporter: Callable[..., None], send_beep_pcm: bytes | None = None, **kwargs):
         super().__init__(**kwargs)
         self._reporter = reporter
         self._stt_commit_time: float | None = None
+        self._send_beep_pcm = send_beep_pcm
 
     async def process_frame(self, frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
@@ -366,6 +406,16 @@ class SessionPhaseProcessor(FrameProcessor):
                 data={"text": frame.text},
                 status="listening",
             )
+            # Play send beep so the user knows their message was captured.
+            if self._send_beep_pcm:
+                await self.push_frame(
+                    OutputAudioRawFrame(
+                        audio=self._send_beep_pcm,
+                        sample_rate=SEND_BEEP_SAMPLE_RATE,
+                        num_channels=1,
+                    ),
+                    FrameDirection.DOWNSTREAM,
+                )
 
         elif isinstance(frame, LLMFullResponseStartFrame) and self._stt_commit_time:
             delay = (time.monotonic() - self._stt_commit_time) * 1000
@@ -950,7 +1000,8 @@ async def run_voice_session(
         ),
     )
 
-    phase_processor = SessionPhaseProcessor(report)
+    send_beep_pcm = _decode_send_beep()
+    phase_processor = SessionPhaseProcessor(report, send_beep_pcm=send_beep_pcm)
     error_speaker = ErrorSpeakProcessor(report)
 
     report(
