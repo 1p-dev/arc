@@ -101,7 +101,6 @@ def build_stt_service(session: SessionDescriptor, config: AppConfig):
         stt_settings = ElevenLabsRealtimeSTTSettings(
             model=session.stt_model,
             language=language,
-            tag_audio_events=False,
             vad_silence_threshold_secs=1.5,
             vad_threshold=0.55,
             min_speech_duration_ms=300,
@@ -120,6 +119,7 @@ def build_stt_service(session: SessionDescriptor, config: AppConfig):
             api_key=_resolve_stt_api_key(session, config),
             base_url=(session.stt_base_url or config.providers.stt_base_url or "api.elevenlabs.io"),
             commit_strategy=CommitStrategy.VAD,
+            tag_audio_events=False,
             settings=stt_settings,
         )
 

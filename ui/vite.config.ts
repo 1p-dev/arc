@@ -40,7 +40,7 @@ export default defineConfig(({ mode }) => ({
         secure: false,
       },
       "/voice-ws": {
-        target: "https://host.example.com",
+        target: "wss://host.example.com",
         changeOrigin: true,
         secure: false,
         ws: true,
