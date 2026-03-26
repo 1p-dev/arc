@@ -1043,6 +1043,9 @@ const teamOrchestration = {
           // Never include files that don't exist on disk
           if (f.missing) return false;
           const name = typeof f.name === "string" ? f.name : "";
+          // AGENTS.md is injected via prependSystemContext so it appears immediately
+          // after the identity block, before the base system prompt sections.
+          if (name === "AGENTS.md") return false;
           // Force-disabled files are always stripped, regardless of config
           if ((FORCE_DISABLED_FILES as readonly string[]).includes(name)) return false;
           if ((STANDARD_BOOTSTRAP_FILES as readonly string[]).includes(name)) {
@@ -1578,6 +1581,18 @@ const teamOrchestration = {
         "",
       ].join("\n");
 
+      // Read AGENTS.md and prepend it right after identity so it's the first
+      // project context the LLM sees (before Tooling, Safety, Runtime, etc.).
+      // Stripped from bootstrap files in agent:bootstrap hook to avoid duplication.
+      let agentsMdContent = "";
+      try {
+        agentsMdContent = await fs.readFile(nodePath.join(workspaceDir, "AGENTS.md"), "utf-8");
+      } catch { /* missing AGENTS.md -- skip silently */ }
+
+      const prependBlock = agentsMdContent
+        ? identityBlock + "\n\n## AGENTS.md\n\n" + agentsMdContent.trim() + "\n"
+        : identityBlock;
+
       // Config-driven prompt suppression (replaces hardcoded passthrough check).
       if (shouldSuppressBasePrompt(promptConfig)) {
         return { systemPrompt: "." };
@@ -1642,8 +1657,8 @@ const teamOrchestration = {
           customAppend,
         ].filter(Boolean).join("\n\n");
         return combined
-          ? { prependSystemContext: identityBlock, appendSystemContext: combined }
-          : { prependSystemContext: identityBlock };
+          ? { prependSystemContext: prependBlock, appendSystemContext: combined }
+          : { prependSystemContext: prependBlock };
       }
 
       // Inner function collects the job-context result (preserves all early returns).
@@ -1788,9 +1803,9 @@ const teamOrchestration = {
       // Merge skills + job context + channel instructions + custom text for orchestration agents.
       const parts = [customPrepend, sourceInstructions, voiceContext, updatesDirective, skillsPrompt, preloadDirective, jobContext?.appendSystemContext, customAppend].filter(Boolean);
       if (parts.length > 0) {
-        return { prependSystemContext: identityBlock, appendSystemContext: parts.join("\n\n") };
+        return { prependSystemContext: prependBlock, appendSystemContext: parts.join("\n\n") };
       }
-      return { prependSystemContext: identityBlock };
+      return { prependSystemContext: prependBlock };
     });
 
     const stateDir = api.runtime.state.resolveStateDir();
