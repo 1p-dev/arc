@@ -771,6 +771,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
   onStartImportChat?: (pending: PendingSession) => void;
 }) {
   const gw = useContext(GatewayContext);
+  const { status: gwStatus } = useGatewayStatus();
   const [subTab, setSubTab] = useState<SkillsSubTab>("select");
 
   // Refresh skills data when entering the Select sub-tab
