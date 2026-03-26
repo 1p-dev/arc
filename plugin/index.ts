@@ -1537,7 +1537,7 @@ const teamOrchestration = {
       // --- Tiered skills injection: force-loaded (full content) + hinted (name+desc).
       // Gated by the skillPreload toggle in prompt config.
       // Our hook injects skills sections directly; OpenClaw's native <available_skills>
-      // is empty (all skills have DMI).
+      // is suppressed via skills.limits.maxSkillsInPrompt=0 (set by skills-sync).
       let skillsPrompt = "";
       if (promptConfig.plugin.skillPreload) {
         const skillsVisibility = await resolveSkillVisibility(promptConfig, agentId, sessionKey);

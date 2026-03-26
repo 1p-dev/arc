@@ -15,6 +15,11 @@
       "allowInsecureAuth": true
     }
   },
+  "skills": {
+    "limits": {
+      "maxSkillsInPrompt": 0
+    }
+  },
   "plugins": {
     "allow": ["team-orchestration"],
     "load": {
