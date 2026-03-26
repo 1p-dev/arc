@@ -34,8 +34,6 @@ async def tunnel_endpoint(ws: WebSocket) -> None:
         return
 
     gateway_id = str(msg["gatewayId"]).strip()
-    # TODO: validate token against a known set if needed
-    token = msg.get("token", "")
 
     conn = TunnelConnection(gateway_id, ws)
     registry = get_registry()

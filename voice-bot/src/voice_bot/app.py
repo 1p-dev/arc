@@ -95,6 +95,20 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _verify_voice_token(secret: str, session_key: str, token: str, expires: int) -> bool:
+    """Verify an HMAC voice token: HMAC-SHA256(secret, sessionKey:expires)."""
+    import hashlib
+    import hmac as _hmac
+    now = int(datetime.now(timezone.utc).timestamp())
+    if expires < now:
+        return False
+    if expires - now > 300:
+        return False
+    message = f"{session_key}:{expires}"
+    expected = _hmac.new(secret.encode(), message.encode(), hashlib.sha256).hexdigest()
+    return _hmac.compare_digest(expected, token)
+
+
 def _record_session_event(
     session_id: str,
     phase: str,
@@ -222,6 +236,20 @@ async def start_session(request: Request) -> dict[str, object]:
     body = payload.get("body", {}) if isinstance(payload, dict) else {}
     prepared_session = bool(payload.get("preparedSession")) if isinstance(payload, dict) else False
     session = SessionDescriptor.from_payload(body, config)
+
+    # Verify voice token (HMAC signed with shared VOICE_AUTH_SECRET).
+    voice_token = body.get("voiceToken") or body.get("voice_token")
+    voice_expires = body.get("voiceExpires") or body.get("voice_expires")
+    auth_secret = config.runtime.auth_secret
+    if auth_secret:
+        if not voice_token or not voice_expires:
+            raise HTTPException(status_code=401, detail="Voice token required")
+        try:
+            expires_int = int(voice_expires)
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=401, detail="Invalid voice token expiry")
+        if not _verify_voice_token(auth_secret, session.session_key, str(voice_token), expires_int):
+            raise HTTPException(status_code=401, detail="Invalid or expired voice token")
 
     # Redact API keys but log everything else for debugging.
     safe_body = {k: ("***" if "key" in k.lower() or "secret" in k.lower() or "token" in k.lower() else v) for k, v in body.items()} if body else {}

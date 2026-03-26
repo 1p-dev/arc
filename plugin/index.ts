@@ -1844,12 +1844,26 @@ const teamOrchestration = {
           ttsCredentialId: session.ttsCredentialId,
         });
         api.logger.info(`voice.session.start ${session.sessionKey} agent=${session.agentId}`);
+        // Mint a short-lived HMAC voice token for voice-bot auth.
+        const voiceAuthSecret = process.env.VOICE_AUTH_SECRET?.trim();
+        let voiceToken: string | undefined;
+        let voiceExpires: number | undefined;
+        if (voiceAuthSecret && session.sessionKey) {
+          const { createHmac: _createHmac } = await import("crypto");
+          voiceExpires = Math.floor(Date.now() / 1000) + 300; // 5 minutes
+          voiceToken = _createHmac("sha256", voiceAuthSecret)
+            .update(`${session.sessionKey}:${voiceExpires}`)
+            .digest("hex");
+        }
+
         respond(true, {
           session,
           sessionKey: session.sessionKey,
           callId: session.callId,
           runtime,
           gatewayId: voiceTunnelClient?.getGatewayId(),
+          voiceToken,
+          voiceExpires,
         });
       } catch (error) {
         respond(false, undefined, {

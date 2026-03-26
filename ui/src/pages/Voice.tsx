@@ -489,6 +489,8 @@ export default function VoicePage() {
         ...(preparedSession.runtime ?? {}),
       };
       if (preparedSession.gatewayId) preparedPayload.gatewayId = preparedSession.gatewayId;
+      if (preparedSession.voiceToken) preparedPayload.voiceToken = preparedSession.voiceToken;
+      if (preparedSession.voiceExpires) preparedPayload.voiceExpires = preparedSession.voiceExpires;
       const startResponse = await startPreparedVoiceBotSession({
         preparedSession: true,
         body: preparedPayload,
