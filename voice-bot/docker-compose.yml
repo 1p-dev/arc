@@ -1,0 +1,36 @@
+# Shared Voice Bot -- standalone deployment
+#
+# The voice-bot is a shared service. Gateways connect to it via a
+# persistent WebSocket tunnel (VOICE_BOT_URL on the gateway side).
+# This compose file runs the voice-bot independently of any gateway stack.
+#
+# Usage:
+#   docker compose up -d --build
+#
+# The gateway stack (deploy/docker-compose.yml) does NOT include the
+# voice-bot. Set VOICE_BOT_URL on each gateway that should use voice.
+
+name: voice-bot
+
+services:
+  voice-bot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${VOICE_BOT_PORT:-7860}:7860"
+    environment:
+      PYTHONUNBUFFERED: "1"
+      VOICE_BOT_HOST: 0.0.0.0
+      VOICE_BOT_PORT: 7860
+      VOICE_BOT_LOG_LEVEL: ${VOICE_BOT_LOG_LEVEL:-info}
+      VOICE_BOOT_MODE: live
+      VOICE_CHAT_TARGET: openclaw
+      VOICE_CHAT_DEFAULT_MODEL: ${VOICE_CHAT_DEFAULT_MODEL:-anthropic/claude-haiku-4-5-20251001}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:7860/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 20s
+      retries: 3

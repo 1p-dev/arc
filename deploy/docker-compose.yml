@@ -99,8 +99,11 @@ services:
       Sidecar__SeedPassword: ${SIDECAR_SEED_PASSWORD:-admin123}
       Sidecar__GatewayToken: ${OPENCLAW_GATEWAY_TOKEN}
       Sidecar__GatewayUrl: ${SIDECAR_GATEWAY_URL}
-      Sidecar__VoiceBotInternalUrl: ${SIDECAR_VOICE_BOT_INTERNAL_URL:-http://voice-bot:7860}
-      Sidecar__VoiceBotPublicUrl: ${SIDECAR_VOICE_BOT_PUBLIC_URL:-http://localhost:8080/voice-bot}
+      Sidecar__VoiceBotInternalUrl: ${SIDECAR_VOICE_BOT_INTERNAL_URL:-}
+      Sidecar__VoiceBotPublicUrl: ${SIDECAR_VOICE_BOT_PUBLIC_URL:-}
+
+      # Voice tunnel (gateway connects outbound to shared voice-bot)
+      VOICE_BOT_URL: ${VOICE_BOT_URL:-}
 
       # Model providers
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
@@ -167,50 +170,6 @@ services:
       - ../.docker-volumes/openclaw:/openclaw:ro
       - ../.docker-volumes/state:/state:ro
       - ../.docker-volumes/search-indexer:/data
-
-  # ── Voice stack (Pipecat over WebSocket) ─────────────
-  voice-bot:
-    build:
-      context: ../voice-bot
-      dockerfile: Dockerfile
-    restart: unless-stopped
-    networks:
-      - agency
-    ports:
-      - "${VOICE_BOT_HTTP_PORT:-7860}:7860"
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.routers.voice-bot.rule=PathPrefix(`/voice-bot`)"
-      - "traefik.http.routers.voice-bot.entrypoints=web"
-      - "traefik.http.routers.voice-bot.priority=20"
-      - "traefik.http.routers.voice-bot.middlewares=voice-bot-strip"
-      - "traefik.http.middlewares.voice-bot-strip.stripprefix.prefixes=/voice-bot"
-      - "traefik.http.services.voice-bot.loadbalancer.server.port=7860"
-      # WebSocket route for voice calls
-      - "traefik.http.routers.voice-ws.rule=PathPrefix(`/voice-ws`)"
-      - "traefik.http.routers.voice-ws.entrypoints=web"
-      - "traefik.http.routers.voice-ws.priority=20"
-      - "traefik.http.routers.voice-ws.middlewares=voice-ws-strip"
-      - "traefik.http.middlewares.voice-ws-strip.stripprefix.prefixes=/voice-ws"
-      - "traefik.http.routers.voice-ws.service=voice-bot"
-    environment:
-      PYTHONUNBUFFERED: "1"
-      VOICE_BOT_HOST: 0.0.0.0
-      VOICE_BOT_PORT: 7860
-      VOICE_BOT_LOG_LEVEL: ${VOICE_BOT_LOG_LEVEL:-info}
-      VOICE_BOOT_MODE: ${VOICE_BOOT_MODE:-live}
-      VOICE_CHAT_TARGET: ${VOICE_CHAT_TARGET:-openclaw}
-      VOICE_CHAT_API_BASE_URL: ${VOICE_CHAT_API_BASE_URL:-http://gateway:18789/v1}
-      OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN}
-    depends_on:
-      gateway:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://127.0.0.1:7860/health"]
-      interval: 30s
-      timeout: 10s
-      start_period: 20s
-      retries: 3
 
   # ── Fold semantic indexing ────────────────────────────
   fold:
