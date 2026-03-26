@@ -1246,7 +1246,7 @@ const Thread = ({
       {/* Voice orb -- absolute overlay, animates up from below */}
       {voiceMode && (
         <div
-          className="absolute bottom-3 left-0 right-0 flex items-center justify-center z-10 pointer-events-none animate-[voice-orb-in_400ms_ease-out_both]"
+          className="absolute bottom-3 left-0 right-0 flex items-center justify-center z-40 pointer-events-none animate-[voice-orb-in_400ms_ease-out_both]"
         >
           <div className="pointer-events-auto">
             <VoiceOrb size={200} autoStart onDisconnected={onVoiceEnd} statusRight sessionKey={voiceSessionKey} agentId={agentName} onSessionCreated={onVoiceSessionCreated} />
@@ -1461,7 +1461,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
   }
 
   return (
-    <div className={cn("px-3 relative z-30", compact ? "pb-3 w-full" : "pb-8 w-full max-w-[795px] mx-auto")}>
+    <div className={cn("px-3 relative z-30", compact ? "pb-3 w-full" : "pb-8 w-full max-w-[795px] mx-auto")} style={voiceMode ? { pointerEvents: "none" } : undefined}>
       {/* Composer -- fades out but holds space when voiceMode is on */}
       <div
         style={{

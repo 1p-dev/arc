@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import logging
+import time
+from collections import deque
+from typing import AsyncGenerator
 
+from pipecat.frames.frames import Frame
 from pipecat.services.elevenlabs.stt import (
     CommitStrategy,
     ElevenLabsRealtimeSTTService,
@@ -16,6 +20,56 @@ from voice_bot.config import AppConfig
 from voice_bot.models import SessionDescriptor
 
 logger = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# ElevenLabs TTS with context-count guard
+# ---------------------------------------------------------------------------
+# ElevenLabs allows at most 5 simultaneous contexts per WebSocket connection.
+# Rapid user interruptions can open/close contexts faster than ElevenLabs
+# frees them server-side, hitting the limit.  This subclass tracks recent
+# context closes and forces a WebSocket reconnect (which drops all server-
+# side state) when we risk exceeding the limit.
+
+_CONTEXT_WINDOW_SECS = 12.0  # time window for tracking recent closes
+_CONTEXT_CLOSE_THRESHOLD = 4  # reconnect after this many closes in the window
+
+
+class GuardedElevenLabsTTSService(ElevenLabsTTSService):
+    """ElevenLabsTTSService with a context-count guard.
+
+    Forces a WebSocket reconnect when too many contexts have been closed in
+    a short window, preventing the "Maximum simultaneous contexts exceeded"
+    error from ElevenLabs.
+    """
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self._recent_closes: deque[float] = deque()
+
+    def _prune_closes(self):
+        cutoff = time.monotonic() - _CONTEXT_WINDOW_SECS
+        while self._recent_closes and self._recent_closes[0] < cutoff:
+            self._recent_closes.popleft()
+
+    async def _close_context(self, context_id: str):
+        await super()._close_context(context_id)
+        self._recent_closes.append(time.monotonic())
+
+    async def run_tts(self, text: str, context_id: str) -> AsyncGenerator[Frame, None]:
+        self._prune_closes()
+        if len(self._recent_closes) >= _CONTEXT_CLOSE_THRESHOLD:
+            logger.info(
+                "context guard: %d closes in last %.0fs, reconnecting WebSocket",
+                len(self._recent_closes),
+                _CONTEXT_WINDOW_SECS,
+            )
+            self._recent_closes.clear()
+            await self._disconnect_websocket()
+            await self._connect_websocket()
+
+        async for frame in super().run_tts(text, context_id):
+            yield frame
 
 
 def _resolve_language(code: str) -> Language:
@@ -86,7 +140,7 @@ def build_tts_service(session: SessionDescriptor, config: AppConfig):
     if provider == "elevenlabs":
         if not session.tts_voice_id:
             raise ValueError("ElevenLabs TTS requires a voice_id but none was provided")
-        return ElevenLabsTTSService(
+        return GuardedElevenLabsTTSService(
             api_key=_resolve_tts_api_key(session, config),
             url=(session.tts_base_url or config.providers.tts_base_url or "wss://api.elevenlabs.io"),
             auto_mode=True,
