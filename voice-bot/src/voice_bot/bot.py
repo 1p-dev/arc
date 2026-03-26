@@ -925,9 +925,20 @@ class ErrorSpeakProcessor(FrameProcessor):
 
         return random.choice(ERROR_PHRASES_TRANSIENT)
 
+    # Errors matching these patterns are unrecoverable -- kill the session immediately.
+    _FATAL_PATTERNS = (
+        "session terminated",
+        "too frequently",
+        "rate limit",
+        "connection closed",
+    )
+
     def _is_terminal(self, error: ErrorFrame) -> bool:
         """Decide whether this error should end the session."""
         if error.fatal:
+            return True
+        error_text = (error.error or "").lower()
+        if any(p in error_text for p in self._FATAL_PATTERNS):
             return True
         # Too many errors in a short window → terminal.
         now = time.monotonic()

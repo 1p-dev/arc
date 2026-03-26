@@ -299,6 +299,12 @@ async def start_session(request: Request) -> dict[str, object]:
                 session.session_key, prev_sid,
             )
             prev_task.cancel()
+            # Wait for the old pipeline to actually shut down so we don't
+            # have two sessions sending audio simultaneously.
+            try:
+                await asyncio.wait_for(asyncio.shield(prev_task), timeout=3.0)
+            except (asyncio.TimeoutError, asyncio.CancelledError, Exception):
+                pass
         active_sessions.pop(prev_sid, None)
 
     public_session = session.public_dict()
