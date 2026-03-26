@@ -42,8 +42,8 @@ from pipecat.processors.aggregators.llm_response_universal import (
     LLMUserAggregatorParams,
 )
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
-from pipecat.turns.user_start import VADUserTurnStartStrategy, TranscriptionUserTurnStartStrategy
-from pipecat.turns.user_stop.speech_timeout_user_turn_stop_strategy import SpeechTimeoutUserTurnStopStrategy
+from pipecat.turns.user_start import TranscriptionUserTurnStartStrategy
+from pipecat.turns.user_stop.base_user_turn_stop_strategy import BaseUserTurnStopStrategy
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.serializers.protobuf import ProtobufFrameSerializer
 from pipecat.transports.websocket.fastapi import (
@@ -81,7 +81,9 @@ import re
 # ElevenLabs Scribe emits parenthetical non-speech sounds like (grunting),
 # (coughing), (sighing), (music), etc.  These should not be treated as user
 # speech -- they pollute the LLM context and can trigger false interruptions.
-_PARENS_RE = re.compile(r"\([^)]+\)")
+_PARENS_RE = re.compile(r"\([^)]*\)")
+# Also catch fragments split across STT frames: lone "(", trailing "word)", or leading "(word".
+_PARTIAL_PARENS_RE = re.compile(r"^\([^)]*$|^[^(]*\)$")
 
 # Words that STT engines produce for non-speech sounds.  If every word in a
 # transcription belongs to this set, we treat the whole utterance as noise.
@@ -94,6 +96,8 @@ _NOISE_WORDS = frozenset({
     "laughing", "laugh", "chuckle", "chuckling", "giggle", "giggling",
     "sniff", "sniffing", "yawn", "yawning", "hiccup", "hiccupping",
     "wheeze", "wheezing", "gasp", "gasping",
+    "music", "singing", "humming", "whistling", "clapping", "applause",
+    "noise", "static", "silence", "background",
 })
 
 
@@ -106,9 +110,17 @@ def _strip_non_speech(text: str) -> str:
     cleaned = _PARENS_RE.sub("", text).strip()
     if not cleaned:
         return ""
+    # Remove partial parentheticals split across STT frames: "(", "Music)", "(Music"
+    if _PARTIAL_PARENS_RE.match(cleaned):
+        cleaned = re.sub(r"[()]", "", cleaned).strip()
+        if not cleaned:
+            return ""
     # If all remaining words are noise, discard entirely.
     words = re.findall(r"[a-zA-Z]+", cleaned.lower())
     if words and all(w in _NOISE_WORDS for w in words):
+        return ""
+    # If nothing meaningful remains (just punctuation/whitespace), discard.
+    if not re.search(r"[a-zA-Z0-9]", cleaned):
         return ""
     return cleaned
 
@@ -237,7 +249,12 @@ def _decode_send_beep() -> bytes | None:
         if result.returncode != 0:
             _send_beep_loaded = True
             return None
-        _send_beep_cache = result.stdout
+        # Reduce send beep volume to 30%
+        import array
+        samples = array.array("h", result.stdout)
+        for i in range(len(samples)):
+            samples[i] = int(samples[i] * 0.3)
+        _send_beep_cache = samples.tobytes()
         _send_beep_loaded = True
         logger.info("decoded send beep: %d bytes", len(_send_beep_cache))
         try:
@@ -386,17 +403,70 @@ def _build_voice_system_message(session: SessionDescriptor) -> str:
     )
 
 
+class TranscriptionTimeoutTurnStopStrategy(BaseUserTurnStopStrategy):
+    """Turn stop strategy based purely on transcription timing.
+
+    Ignores VAD events entirely -- background noise cannot delay the turn.
+    After the last TranscriptionFrame, waits for `timeout` seconds of silence
+    (no new transcription) then triggers the turn stop.
+    """
+
+    def __init__(self, *, timeout: float = 1.2, **kwargs):
+        super().__init__(**kwargs)
+        self._timeout = timeout
+        self._text = ""
+        self._timeout_task: asyncio.Task | None = None
+
+    async def reset(self):
+        await super().reset()
+        self._text = ""
+        if self._timeout_task:
+            await self.task_manager.cancel_task(self._timeout_task)
+            self._timeout_task = None
+
+    async def cleanup(self):
+        await super().cleanup()
+        if self._timeout_task:
+            await self.task_manager.cancel_task(self._timeout_task)
+            self._timeout_task = None
+
+    async def process_frame(self, frame):
+        if not isinstance(frame, TranscriptionFrame):
+            return
+        self._text += frame.text
+        # Reset timeout on each new transcription.
+        if self._timeout_task:
+            await self.task_manager.cancel_task(self._timeout_task)
+        self._timeout_task = self.task_manager.create_task(
+            self._timeout_handler(), f"{self}::_timeout_handler",
+        )
+
+    async def _timeout_handler(self):
+        try:
+            await asyncio.sleep(self._timeout)
+        except asyncio.CancelledError:
+            return
+        finally:
+            self._timeout_task = None
+        if self._text:
+            await self.trigger_user_turn_stopped()
+
+
 def _build_context_aggregator(session: SessionDescriptor):
     context = LLMContext()
     context.set_messages([{"role": "system", "content": _build_voice_system_message(session)}])
     return LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(
-            vad_analyzer=SileroVADAnalyzer(params=VADParams(start_secs=0.8)),
+            vad_analyzer=SileroVADAnalyzer(params=VADParams(
+                confidence=0.85,
+                start_secs=0.8,
+                min_volume=0.8,
+            )),
             user_turn_stop_timeout=5.0,
             user_turn_strategies=UserTurnStrategies(
-                start=[VADUserTurnStartStrategy(), TranscriptionUserTurnStartStrategy()],
-                stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=1.0)],
+                start=[TranscriptionUserTurnStartStrategy()],
+                stop=[TranscriptionTimeoutTurnStopStrategy(timeout=1.2)],
             ),
         ),
     )
