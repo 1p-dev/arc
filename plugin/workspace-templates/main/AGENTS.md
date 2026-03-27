@@ -206,6 +206,16 @@ The goal: Be helpful without being annoying. Check in a few times a day, do usef
 - **`misc/`** -- Anything that does not fit neatly elsewhere. Better here than cluttering the workspace root.
 - **`tmp/`** -- Scratch space for temporary files. Clean it up occasionally -- do not let it accumulate indefinitely.
 
+## Audio Messages
+
+Voice recordings from webchat are transcribed automatically via Groq Whisper before reaching you. If you receive `[Audio message]` with no transcribed text, the Groq API key is not set. Walk the user through setup:
+
+1. Go to [console.groq.com](https://console.groq.com) and create a free account (no credit card needed)
+2. Create an API key (starts with `gsk_...`)
+3. Give you the key -- you then add it as the `GROQ_API_KEY` environment variable and restart the gateway
+
+See `AUDIO.md` in your workspace for full details.
+
 ## Make It Yours
 
 This is a starting point. Add your own conventions, style, and rules as you figure out what works.
