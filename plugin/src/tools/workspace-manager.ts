@@ -25,19 +25,6 @@ function toIsoNow(): string {
   return new Date().toISOString();
 }
 
-/**
- * Ensure the given jobs directory contains a .foldignore file so Fold
- * never indexes job data (JSON state files, run logs, etc.).
- */
-async function ensureJobsFoldIgnore(jobsDir: string): Promise<void> {
-  const ignorePath = nodePath.join(jobsDir, ".foldignore");
-  try {
-    await fs.writeFile(ignorePath, "*\n", { flag: "wx" });
-  } catch {
-    // Already exists -- fine
-  }
-}
-
 function toSlug(name: string): string {
   return name
     .normalize("NFKD")
@@ -109,9 +96,6 @@ export async function ensureDefaultWorkspace(): Promise<Workspace> {
     `INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, isManual, isPinned, createdAt, updatedAt)
      VALUES (?, ?, ?, ?, ?, 1, 0, 1, ?, ?)`,
   ).run(id, slug, "Default", "Default workspace for all jobs", localPath, now, now);
-
-  // Write .foldignore into the jobs directory so Fold never indexes job data
-  await ensureJobsFoldIgnore(nodePath.join(localPath, "jobs"));
 
   return { id, slug, name: "Default", description: "Default workspace for all jobs", localPath, isDefault: true, isManual: false, isPinned: true, createdAt: now, updatedAt: now };
 }
