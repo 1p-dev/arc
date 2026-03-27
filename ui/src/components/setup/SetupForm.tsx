@@ -196,7 +196,8 @@ export function SetupForm({ initialError }: SetupFormProps) {
             </div>
             </>)}
 
-            {/* Advanced toggle */}
+            {/* Advanced toggle (direct mode only) */}
+            {direct && (<>
             <button
               type="button"
               onClick={() => setShowAdvanced(!showAdvanced)}
@@ -228,6 +229,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
                 </div>
               </div>
             )}
+            </>)}
 
             {/* Sign in button */}
             <button
