@@ -48,6 +48,14 @@ async function tryInitialConnect(): Promise<void> {
 // React initialisation instead of waiting for the first useEffect to fire.
 const initialConnectPromise = tryInitialConnect();
 
+// Subscribe to session lifecycle events on every (re)connect so the UI
+// receives `sessions.changed` broadcasts for activity detection.
+gatewayClient.onStatus((status) => {
+  if (status === "connected") {
+    gatewayClient.request("sessions.subscribe").catch(() => {});
+  }
+});
+
 // React context -- default value is the singleton
 export const GatewayContext = createContext<GatewayClient>(gatewayClient);
 

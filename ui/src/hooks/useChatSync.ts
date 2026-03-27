@@ -122,14 +122,28 @@ const CHARS_PER_FRAME = 3;
 // Helpers
 // ---------------------------------------------------------------------------
 
+interface FetchHistoryResult {
+  messages: RawChatMessage[];
+  /** Server-reported session run status (e.g. "running", "done", null). */
+  status: string | null;
+  /** Run ID of the currently active run, if any. */
+  activeRunId: string | null;
+}
+
 async function fetchHistory(
   gw: GatewayClient,
   sessionKey: string,
-): Promise<RawChatMessage[]> {
+): Promise<FetchHistoryResult> {
   const res = await gw.request("chat.history", { sessionKey, limit: 500 });
-  if (!res.ok || !res.payload) return [];
-  const payload = res.payload as { messages?: Record<string, unknown>[] };
+  if (!res.ok || !res.payload) return { messages: [], status: null, activeRunId: null };
+  const payload = res.payload as {
+    messages?: Record<string, unknown>[];
+    status?: string;
+    activeRunId?: string;
+  };
   const raw = payload.messages ?? [];
+  const status = typeof payload.status === "string" ? payload.status : null;
+  const activeRunId = typeof payload.activeRunId === "string" ? payload.activeRunId : null;
 
   const messages: RawChatMessage[] = [];
   for (const msg of raw) {
@@ -186,7 +200,7 @@ async function fetchHistory(
 
     messages.push(entry);
   }
-  return messages;
+  return { messages, status, activeRunId };
 }
 
 /**
@@ -251,11 +265,19 @@ async function injectPersistedAttachments(
             .filter((block) => block.type === "text" && typeof block.text === "string")
             .map((block) => block.text ?? "")
             .join("\n");
-    const { text, attachments } = extractAttachmentManifest(rawText);
-    if (attachments.length === 0) {
+    const { text, attachments: rawAttachments } = extractAttachmentManifest(rawText);
+    if (rawAttachments.length === 0) {
       result.push(msg);
       continue;
     }
+
+    // Deduplicate by path (dual-eval can produce duplicate manifests)
+    const seenPaths = new Set<string>();
+    const attachments = rawAttachments.filter((ref) => {
+      if (seenPaths.has(ref.path)) return false;
+      seenPaths.add(ref.path);
+      return true;
+    });
 
     const mediaBlocks: ChatContentBlock[] = [];
     for (const ref of attachments) {
@@ -396,11 +418,11 @@ export function useChatSync(
     const genBefore = streamGenRef.current;
 
     try {
-      let msgs = await fetchHistory(gateway, key);
+      const result = await fetchHistory(gateway, key);
       if (!isMountedRef.current) return;
 
       // Rebuild attachment blocks from the persisted attachment manifest.
-      msgs = await injectPersistedAttachments(msgs, gateway);
+      const msgs = await injectPersistedAttachments(result.messages, gateway);
       if (!isMountedRef.current) return;
 
       // If a new run started while we were fetching, the server data is
@@ -430,15 +452,32 @@ export function useChatSync(
           `${msgs.length} messages (no change)`);
       }
 
-      // Fallback: if isRunning but no WebSocket events received for 5s+,
-      // and the server has new assistant messages, the run likely completed
-      // without us receiving lifecycle:end.  Clear isRunning via polling.
-      if (isRunningRef.current && !activeRunIdRef.current) {
-        const wsSilent = Date.now() - lastWsEventRef.current > 5000;
-        const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null;
-        if (wsSilent && lastMsg?.role === "assistant" && msgs.length > 1) {
-          chatDebug.log("state", "poll-fallback-end", { sessionKey: key },
-            `No WS events for 5s+ and server has assistant reply -- clearing isRunning`);
+      // --- Server-authoritative activity detection ---
+      // The server returns `status` ("running" when a run is active) and
+      // `activeRunId` so we can detect activity on session open, tab
+      // refocus, reconnect, and as a fallback for missed lifecycle events.
+      const serverRunning = result.status === "running";
+
+      if (serverRunning && !isRunningRef.current) {
+        // Server says a run is active but we didn't know -- adopt it.
+        // This handles returning to a mid-run session or tab refocus.
+        chatDebug.log("state", "fetch-detected-running", { sessionKey: key, runId: result.activeRunId ?? undefined },
+          `Server reports running, adopting`);
+        if (result.activeRunId) {
+          activeRunIdRef.current = result.activeRunId;
+        }
+        streamGenRef.current += 1;
+        setIsRunning(true);
+      } else if (!serverRunning && isRunningRef.current) {
+        // Server says no run is active but we think one is -- the run
+        // ended without us receiving lifecycle:end (WS disconnect, etc.).
+        // Only clear after a brief silence to avoid racing with events
+        // that are in-flight from the same run.
+        const wsSilent = Date.now() - lastWsEventRef.current > 3000;
+        if (wsSilent) {
+          chatDebug.log("state", "fetch-detected-idle", { sessionKey: key },
+            `Server reports idle, clearing isRunning (was runId=${activeRunIdRef.current?.slice(-6) ?? "none"})`);
+          activeRunIdRef.current = null;
           setIsRunning(false);
           setStreamingMessage(null);
           streamTextRef.current = "";
@@ -774,13 +813,13 @@ export function useChatSync(
               queueMicrotask(() => {
                 // Re-read from the DOM-scheduled state isn't reliable,
                 // so we just pass the messages we fetched.
-                fetchHistory(gateway, sessionKey).then((msgs) => {
+                fetchHistory(gateway, sessionKey).then((result) => {
                   chatDebug.log("fetch", "run-complete-callback", { sessionKey, runId: completedRunId },
-                    `${msgs.length} messages`);
+                    `${result.messages.length} messages`);
                   onRunCompleteRef.current?.({
                     sessionKey,
                     runId: completedRunId,
-                    messages: msgs,
+                    messages: result.messages,
                     success: runSuccess,
                   });
                 }).catch(() => {});
@@ -793,6 +832,68 @@ export function useChatSync(
 
     return unsub;
   }, [sessionKey, gateway, doFetch, startAnimation, emitStreamingMsg, resetStreamState]);
+
+  // -------------------------------------------------------------------------
+  // Layer 2: sessions.changed events -- independent signal for run lifecycle
+  // -------------------------------------------------------------------------
+  // The gateway broadcasts these to clients that called sessions.subscribe
+  // (done in store.ts on connect). This catches run start/end even when the
+  // agent event stream misses them (WS reconnect, late join, etc.).
+
+  useEffect(() => {
+    if (!sessionKey) return;
+
+    const unsub = gateway.on("sessions.changed", (raw: unknown) => {
+      const evt = raw as {
+        sessionKey?: string;
+        phase?: string;
+        runId?: string;
+        status?: string;
+      };
+      if (evt.sessionKey !== sessionKey) return;
+
+      chatDebug.log("ws", `sessions.changed:${evt.phase ?? "?"}`, { sessionKey, runId: evt.runId },
+        `status=${evt.status ?? "?"}`);
+
+      if (evt.phase === "start" && evt.runId) {
+        // A run started on our session -- enter streaming mode if we
+        // don't already know about it (avoids double-triggering with
+        // the agent lifecycle:start handler above).
+        if (!isRunningRef.current || activeRunIdRef.current !== evt.runId) {
+          // Skip if we already cancelled this run
+          if (cancelledRunIdsRef.current.has(evt.runId)) return;
+
+          resetStreamState();
+          activeRunIdRef.current = evt.runId;
+          streamGenRef.current += 1;
+          setIsRunning(true);
+          setStreamingMessage(null);
+          chatDebug.log("state", "session-event-start", { sessionKey, runId: evt.runId },
+            `gen=${streamGenRef.current}`);
+        }
+      }
+
+      if ((evt.phase === "end" || evt.phase === "error") && isRunningRef.current) {
+        // Run ended -- only clear if it matches the run we're tracking
+        // (or we have no tracked run, meaning we adopted via fetch).
+        if (!activeRunIdRef.current || activeRunIdRef.current === evt.runId) {
+          chatDebug.log("state", "session-event-end", { sessionKey, runId: evt.runId },
+            `phase=${evt.phase}`);
+          activeRunIdRef.current = null;
+          setIsRunning(false);
+          const gen = streamGenRef.current;
+          void doFetch().then(() => {
+            if (!isMountedRef.current) return;
+            if (streamGenRef.current !== gen) return;
+            setStreamingMessage(null);
+            resetStreamState();
+          });
+        }
+      }
+    });
+
+    return unsub;
+  }, [sessionKey, gateway, doFetch, resetStreamState, setIsRunning]);
 
   const sendMessage = useCallback(async (text: string, extraSystemPrompt?: string, attachments?: RpcAttachment[], displayText?: string) => {
     const key = sessionKeyRef.current;
