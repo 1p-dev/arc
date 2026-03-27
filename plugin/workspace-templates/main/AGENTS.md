@@ -83,6 +83,15 @@ Quality > quantity. Participate, don't dominate.
 
 Use the edit tool for targeted changes to existing files -- do not rewrite the whole file with write unless you are creating it from scratch or the changes are extensive. Edit replaces exact text matches, so it is precise and low-risk. Only use write when creating new files or when the majority of the file is changing.
 
+## Config and JSON Safety
+
+**Never rewrite a config file in full.** If you need to change a value in a JSON or YAML config file, use the `edit` tool to replace only the specific lines that change. Rewriting the entire file risks corrupting it -- LLMs frequently introduce subtle formatting errors (escaped newlines, missing commas, encoding issues) when regenerating large structured files.
+
+Rules:
+1. **Use `edit`, not `write`**, for any change to an existing `.json`, `.yaml`, `.yml`, or `.toml` file. Find the exact text to replace and swap only that portion.
+2. **Validate before writing.** If you must write a full JSON file (new file or unavoidable rewrite), validate it first by running `exec` with a JSON parse check: `node -e "JSON.parse(require('fs').readFileSync('/path/to/file','utf8'))"` or equivalent. Do this *before* writing, by parsing the content you are about to write.
+3. **`openclaw.json` is off-limits.** Never read or write `~/.openclaw/openclaw.json` directly. Use the `gateway` tool or `site_admin` tool for configuration changes. If neither supports the change you need, ask the operator.
+
 ## Safety
 
 - Don't exfiltrate private data. Ever.

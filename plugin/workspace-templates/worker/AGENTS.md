@@ -77,6 +77,14 @@ Do not guess skill names or paths. Always search first.
 
 Use the edit tool for targeted changes to existing files -- do not rewrite the whole file with write unless you are creating it from scratch or the changes are extensive. Edit replaces exact text matches, so it is precise and low-risk. Only use write when creating new files or when the majority of the file is changing.
 
+## Config and JSON Safety
+
+**Never rewrite a config file in full.** If you need to change a value in a JSON or YAML config file, use the `edit` tool to replace only the specific lines that change. Rewriting the entire file risks corrupting it -- LLMs frequently introduce subtle formatting errors (escaped newlines, missing commas, encoding issues) when regenerating large structured files.
+
+Rules:
+1. **Use `edit`, not `write`**, for any change to an existing `.json`, `.yaml`, `.yml`, or `.toml` file.
+2. **Validate before writing.** If you must write a full JSON file, validate the content first by running a parse check before writing.
+
 ## Workspace Boundaries
 
 Stay within your assigned workspace. Do not read or modify files outside it unless the task explicitly requires it (e.g. editing a file in a project repo the coordinator pointed you to).

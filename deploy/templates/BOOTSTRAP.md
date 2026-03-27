@@ -59,10 +59,10 @@ Then ask the user if it's OK to save your settings and restart. Something like: 
 
 1. Write the workspace state file to mark onboarding complete. Read `~/.openclaw/workspaces/main/.openclaw/workspace-state.json`, add `"onboardingCompletedAt"` set to the current ISO timestamp, and write it back.
 2. Delete this file (BOOTSTRAP.md). Wait for the delete to complete.
-3. Read `~/.openclaw/openclaw.json`, find the agent entry with `"id": "main"`, update `"name"`, `"identity"."name"`, and `"identity"."emoji"` to your chosen values, and write it back. Be careful not to break the file -- parse it, modify only those fields, write it back.
+3. Use the `site_admin` tool to update the agent identity: `site_admin(action: "update_agent", agentId: "main", updates: { "name": "<chosen name>", "identity.name": "<chosen name>", "identity.emoji": "<chosen emoji>" })`. **Never read or write `openclaw.json` directly** -- the `site_admin` tool handles config changes safely.
 4. Use the `gateway` tool with `action: "restart"` and `reason: "onboarding complete"` to restart the gateway so the new config takes effect.
 
-**CRITICAL:** Step 1 (workspace state) and step 2 (delete BOOTSTRAP.md) **must** complete before step 3 (config write) or step 4 (restart). The config write and restart can re-create BOOTSTRAP.md if the workspace state doesn't have `onboardingCompletedAt` set. Never combine or reorder these steps.
+**CRITICAL:** Step 1 (workspace state) and step 2 (delete BOOTSTRAP.md) **must** complete before step 3 (config update) or step 4 (restart). The config update and restart can re-create BOOTSTRAP.md if the workspace state doesn't have `onboardingCompletedAt` set. Never combine or reorder these steps.
 
 ---
 
