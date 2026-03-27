@@ -63,6 +63,8 @@ interface ChatArtifactWorkspaceProps {
   voiceMode?: boolean;
   onVoiceEnd?: () => void;
   onVoiceSessionCreated?: (sessionKey: string) => void;
+  /** Fires once when the first message is sent (text or audio), with the session key. Use to update the URL. */
+  onChatStarted?: (sessionKey: string) => void;
   jobId?: string;
   workspaces?: WorkspaceRef[];
   /** When set, scroll to the message at this index after load and briefly highlight it. */
@@ -238,6 +240,7 @@ function ChatArtifactWorkspaceView({
   voiceMode,
   onVoiceEnd,
   onVoiceSessionCreated,
+  onChatStarted,
   jobId,
   workspaces,
   workspaceTarget,
@@ -263,6 +266,7 @@ function ChatArtifactWorkspaceView({
   voiceMode?: boolean;
   onVoiceEnd?: () => void;
   onVoiceSessionCreated?: (sessionKey: string) => void;
+  onChatStarted?: (sessionKey: string) => void;
   jobId?: string;
   workspaces?: WorkspaceRef[];
   workspaceTarget: WorkspaceTarget | null;
@@ -553,6 +557,7 @@ function ChatArtifactWorkspaceView({
       stripAssistantText={stripAssistantText}
       onToolComplete={handleToolComplete}
       onRunComplete={handleRunComplete}
+      onChatStarted={onChatStarted}
     >
       <div className={cn("h-full min-h-0 min-w-0 w-full", className)}>
         <div className="h-full min-h-0 min-w-0 w-full">
@@ -685,6 +690,7 @@ export default function ChatArtifactWorkspace({
   voiceMode: externalVoiceMode,
   onVoiceEnd: externalOnVoiceEnd,
   onVoiceSessionCreated,
+  onChatStarted,
   jobId,
   workspaces,
   scrollToMessageIndex,
@@ -788,6 +794,7 @@ export default function ChatArtifactWorkspace({
         voiceMode={voiceMode}
         onVoiceEnd={onVoiceEnd}
         onVoiceSessionCreated={handleVoiceSessionCreated}
+        onChatStarted={onChatStarted}
         jobId={jobId}
         workspaces={workspaces}
         workspaceTarget={workspaceTarget}

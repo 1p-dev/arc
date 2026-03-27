@@ -18,6 +18,8 @@ interface ChatModelContextValue {
   effectiveModel: string | null;
   /** Select a model -- sends the `/model` command immediately if a sender is wired. */
   selectModel: (modelId: string | null) => void;
+  /** Restore a model override from the server (sets activeModel without sending /model). */
+  restoreModel: (modelId: string | null) => void;
 }
 
 const ChatModelCtx = createContext<ChatModelContextValue | null>(null);
@@ -75,9 +77,13 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     }
   }, []);
 
+  const restoreModel = useCallback((modelId: string | null) => {
+    setActiveModel(modelId);
+  }, []);
+
   return (
     <SendRefCtx.Provider value={sendRef}>
-      <ChatModelCtx.Provider value={{ activeModel, effectiveModel, selectModel }}>
+      <ChatModelCtx.Provider value={{ activeModel, effectiveModel, selectModel, restoreModel }}>
         {children}
       </ChatModelCtx.Provider>
     </SendRefCtx.Provider>

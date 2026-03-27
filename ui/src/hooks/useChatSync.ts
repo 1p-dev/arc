@@ -104,6 +104,8 @@ export interface RpcAttachment {
 export interface UseChatSyncResult {
   messages: RawChatMessage[];
   isRunning: boolean;
+  /** Session-level model override (provider/model) from the server, if any. */
+  modelOverride: string | null;
   sendMessage: (text: string, extraSystemPrompt?: string, attachments?: RpcAttachment[], displayText?: string) => Promise<void>;
   cancelRun: () => Promise<void>;
 }
@@ -128,6 +130,8 @@ interface FetchHistoryResult {
   status: string | null;
   /** Run ID of the currently active run, if any. */
   activeRunId: string | null;
+  /** Session-level model override (provider/model) set via /model directive, if any. */
+  modelOverride: string | null;
 }
 
 async function fetchHistory(
@@ -135,15 +139,20 @@ async function fetchHistory(
   sessionKey: string,
 ): Promise<FetchHistoryResult> {
   const res = await gw.request("chat.history", { sessionKey, limit: 500 });
-  if (!res.ok || !res.payload) return { messages: [], status: null, activeRunId: null };
+  if (!res.ok || !res.payload) return { messages: [], status: null, activeRunId: null, modelOverride: null };
   const payload = res.payload as {
     messages?: Record<string, unknown>[];
     status?: string;
     activeRunId?: string;
+    providerOverride?: string;
+    modelOverride?: string;
   };
   const raw = payload.messages ?? [];
   const status = typeof payload.status === "string" ? payload.status : null;
   const activeRunId = typeof payload.activeRunId === "string" ? payload.activeRunId : null;
+  const prov = typeof payload.providerOverride === "string" ? payload.providerOverride : null;
+  const model = typeof payload.modelOverride === "string" ? payload.modelOverride : null;
+  const modelOverride = prov && model ? `${prov}/${model}` : null;
 
   const messages: RawChatMessage[] = [];
   for (const msg of raw) {
@@ -200,7 +209,7 @@ async function fetchHistory(
 
     messages.push(entry);
   }
-  return { messages, status, activeRunId };
+  return { messages, status, activeRunId, modelOverride };
 }
 
 /**
@@ -371,6 +380,8 @@ export function useChatSync(
   const [serverMessages, setServerMessages] = useState<RawChatMessage[]>(
     () => options?.initialMessages ?? [],
   );
+  // Session-level model override from gateway (provider/model)
+  const [modelOverride, setModelOverride] = useState<string | null>(null);
   // Streaming state
   const [isRunning, _setIsRunning] = useState(false);
   const isRunningRef = useRef(false);
@@ -452,6 +463,9 @@ export function useChatSync(
         chatDebug.log("fetch", "fetch-unchanged", { sessionKey: key },
           `${msgs.length} messages (no change)`);
       }
+
+      // Update session-level model override from server
+      setModelOverride(result.modelOverride);
 
       // --- Server-authoritative activity detection ---
       // The server returns `status` ("running" when a run is active) and
@@ -1282,5 +1296,5 @@ export function useChatSync(
     }
   }, [gateway, setIsRunning, resetStreamState, doFetch]);
 
-  return { messages, isRunning, sendMessage, cancelRun };
+  return { messages, isRunning, modelOverride, sendMessage, cancelRun };
 }

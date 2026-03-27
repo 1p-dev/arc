@@ -394,6 +394,14 @@ export default function Dashboard() {
     navigate("/", { replace: true });
   }, [resetChat, navigate]);
 
+  // When the first message is sent (text or audio), update the URL immediately
+  // so the system knows we're on a chat page. Pre-set sessionConsumedRef so the
+  // deep-link effect doesn't fire continueSession (which would remount).
+  const handleChatStarted = useCallback((newSessionKey: string) => {
+    sessionConsumedRef.current = newSessionKey;
+    navigate(`/chat/${newSessionKey.replaceAll(":", "/")}`, { replace: true });
+  }, [navigate]);
+
   // Sync dropdown when activeSession changes (e.g. loading a former session)
   useEffect(() => {
     if (!activeSession?.agentId || agents.length === 0) return;
@@ -432,20 +440,20 @@ export default function Dashboard() {
           initialMessages={activeSession?.messages}
           scrollToMessageIndex={scrollToMessageIndex}
           onNewChat={handleResetChat}
+          onChatStarted={handleChatStarted}
           onVoiceSessionCreated={(key) => {
-            // Defer continueSession until voice ends -- calling it now would
-            // change runtimeKey, remounting ChatArtifactWorkspace and killing
-            // the VoiceOrb mid-connection.
             pendingVoiceSessionRef.current = key;
+            // Immediately update URL so centerOnEmpty goes false and the
+            // system knows we're in a chat. No continueSession here -- that
+            // would remount and kill the VoiceOrb mid-connection.
+            sessionConsumedRef.current = key;
+            navigate(`/chat/${key.replaceAll(":", "/")}`, { replace: true });
           }}
           onVoiceEnd={() => {
             const key = pendingVoiceSessionRef.current;
             pendingVoiceSessionRef.current = null;
-            if (key) {
-              // Navigate first so centerOnEmpty is false before the remount
-              // triggered by continueSession setting activeSession.
-              navigate(`/chat/${key.replaceAll(":", "/")}`, { replace: true });
-              if (!activeSession) void continueSession(key);
+            if (key && !activeSession) {
+              void continueSession(key);
             }
           }}
           centerOnEmpty={!chatPath}

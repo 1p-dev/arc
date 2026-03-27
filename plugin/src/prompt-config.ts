@@ -122,7 +122,7 @@ const COMMON_HINTS = [
 
 /** Default hinted skills per agent role/id. Capped at 10. */
 export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
-  main: [...COMMON_HINTS, "job-triage", "google-workspace", "sidecar", "web-tools", "synthesize"],
+  main: [...COMMON_HINTS, "job-triage", "cron-scheduling", "google-workspace", "sidecar", "web-tools", "synthesize"],
   coordinator: [...COMMON_HINTS, "job-triage", "job-debugger", "plan-update", "synthesize"],
   general: [...COMMON_HINTS, "job-triage", "google-workspace", "playwright", "web-tools", "sidecar"],
   coder: [...COMMON_HINTS, "git-workspace", "frontend-design", "playwright"],

@@ -5,7 +5,7 @@ import type {
   ToolCallContentPartComponent,
 } from "@assistant-ui/react";
 import { useAui, useAuiState } from "@assistant-ui/store";
-import { Activity, ArrowUp, AudioLines, Bell, Brain, Check, CheckCircle, ChevronDown, ChevronRight, Copy, Download, FileText, Folder, GitFork, Image, Loader2, Mic, MoreHorizontal, Paperclip, Pencil, RefreshCw, RotateCcw, Square, Terminal, Trash2, Wrench, X } from "lucide-react";
+import { Activity, ArrowUp, AudioLines, Bell, Brain, Check, CheckCircle, ChevronDown, ChevronRight, Clock, Copy, Download, FileText, Folder, GitFork, Image, Loader2, Mic, MoreHorizontal, Paperclip, Pencil, RefreshCw, RotateCcw, Square, Terminal, Trash2, Wrench, X } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -1436,7 +1436,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
   // Sending: audio sent, waiting for transcription / upload
   if (recorderState.phase === "sending") {
     return (
-      <div className={cn("px-3", compact ? "pb-3 w-full" : "pb-8 w-full max-w-[795px] mx-auto")}>
+      <div className={cn("px-3 relative z-30", compact ? "pb-3 w-full" : "pb-8 w-full max-w-[795px] mx-auto")}>
         <div className="border border-border rounded-2xl bg-card">
           <div className="flex items-center justify-center gap-2 px-4 py-4 text-muted-foreground">
             <Loader2 className="w-4 h-4 animate-spin" />
@@ -1450,7 +1450,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
   // Recording: full waveform UI
   if (recorderState.phase === "recording") {
     return (
-      <div className={cn("px-3", compact ? "pb-3 w-full" : "pb-8 w-full max-w-[795px] mx-auto")}>
+      <div className={cn("px-3 relative z-30", compact ? "pb-3 w-full" : "pb-8 w-full max-w-[795px] mx-auto")}>
         <div className="border border-border rounded-2xl bg-card">
           <AudioRecorder
             state={recorderState}
@@ -2072,6 +2072,19 @@ const JobCompletionCard = ({ title, summary }: { title: string; summary: string 
   </div>
 );
 
+const CronTriggerCard = ({ name, prompt }: { name: string; prompt: string }) => (
+  <div className="my-2 rounded-lg border border-border overflow-hidden">
+    <div className="flex items-center gap-2 px-3 py-2 bg-muted/50 border-b border-border">
+      <Clock className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+      <span className="text-xs font-medium text-foreground">Cron job</span>
+      <span className="ml-auto text-[11px] text-muted-foreground truncate max-w-[60%]">{name}</span>
+    </div>
+    {prompt && (
+      <div className="px-3 py-2 text-xs text-muted-foreground whitespace-pre-wrap">{prompt}</div>
+    )}
+  </div>
+);
+
 const ABORT_NOTICE_RE = /\[Response interrupted by user\]/;
 const HEARTBEAT_OK_RE = /^\s*HEARTBEAT_OK\s*$/;
 const HEARTBEAT_POLL_RE = /Read HEARTBEAT\.md if it exists/;
@@ -2081,6 +2094,7 @@ const REMINDER_CONTENT_RE = /The reminder content is:\s*\n*([\s\S]*?)(?:\n\n(?:H
 const SYSTEM_EVENT_RE = /^System:\s*\[.*?\]/;
 const JOB_COMPLETION_RE = /^\[job-completion\]/;
 const JOB_COMPLETION_TITLE_RE = /\*\*Job complete:\s*(.*?)\*\*/;
+const CRON_TRIGGER_RE = /^\[cron:[a-f0-9-]+\s+(.*?)\]\s*([\s\S]*)/;
 
 function parseReminderContent(text: string): string {
   const m = text.match(REMINDER_CONTENT_RE);
@@ -2107,12 +2121,27 @@ function parseJobCompletion(text: string): { title: string; summary: string } | 
   return { title, summary: afterTitle };
 }
 
+function parseCronTrigger(text: string): { name: string; prompt: string } | null {
+  const m = text.match(CRON_TRIGGER_RE);
+  if (!m) return null;
+  const name = m[1].trim();
+  // Strip boilerplate: "Current time: ..." line and the trailing delivery instructions
+  const raw = m[2].trim();
+  const cleaned = raw
+    .replace(/Current time:.*$/m, "")
+    .replace(/Return your summary as plain text;[\s\S]*$/, "")
+    .trim();
+  return { name, prompt: cleaned };
+}
+
 /** Detect system-injected heartbeat / cron / exec / job-completion / abort messages and render as cards. */
 function parseSystemEventCard(text: string): React.ReactNode | null {
   if (ABORT_NOTICE_RE.test(text)) return <AbortNoticeBadge />;
   if (HEARTBEAT_OK_RE.test(text)) return <HeartbeatOkBadge />;
   const job = parseJobCompletion(text);
   if (job) return <JobCompletionCard title={job.title} summary={job.summary} />;
+  const cron = parseCronTrigger(text);
+  if (cron) return <CronTriggerCard name={cron.name} prompt={cron.prompt} />;
   if (SCHEDULED_REMINDER_RE.test(text)) return <ScheduledReminderCard content={parseReminderContent(text)} />;
   if (ASYNC_COMMAND_RE.test(text)) return <AsyncCommandCard />;
   if (HEARTBEAT_POLL_RE.test(text)) return <HeartbeatPollBadge />;

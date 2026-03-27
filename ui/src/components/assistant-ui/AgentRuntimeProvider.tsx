@@ -22,7 +22,7 @@ import {
   uploadChatAttachment,
 } from "@/lib/chat-attachment-store";
 import { ChatAttachmentAdapter } from "@/lib/chat-attachment-adapter";
-import { useChatModelSendRef } from "@/contexts/ChatModelContext";
+import { useChatModelSendRef, useChatModel } from "@/contexts/ChatModelContext";
 import { AudioRecordingProvider } from "@/contexts/AudioRecordingContext";
 
 const attachmentAdapter = new ChatAttachmentAdapter();
@@ -111,6 +111,7 @@ export function AgentRuntimeProvider({
   stripAssistantText,
   onToolComplete,
   onRunComplete,
+  onChatStarted,
   children,
 }: {
   agentName: string;
@@ -132,11 +133,15 @@ export function AgentRuntimeProvider({
   onToolComplete?: (info: ToolEventInfo) => void;
   /** Fires when a run completes (lifecycle:end). */
   onRunComplete?: (info: RunCompleteInfo) => void;
+  /** Fires once when the first message is sent (text or audio), with the session key. */
+  onChatStarted?: (sessionKey: string) => void;
   children: ReactNode;
 }) {
   const { setChatActive } = useSession();
   const gateway = useGateway();
   const chatActiveFiredRef = useRef(false);
+  const onChatStartedRef = useRef(onChatStarted);
+  onChatStartedRef.current = onChatStarted;
   const [uploadProgress, setUploadProgress] = useState<ChatUploadProgressState>(idleUploadProgress);
   const uploadAbortRef = useRef<AbortController | null>(null);
 
@@ -157,7 +162,7 @@ export function AgentRuntimeProvider({
     }));
   }, [initialMessages]);
 
-  const { messages, isRunning, sendMessage, cancelRun } = useChatSync(effectiveKey, {
+  const { messages, isRunning, modelOverride, sendMessage, cancelRun } = useChatSync(effectiveKey, {
     initialMessages: seedMessages,
     agentId: agentName || undefined,
     transformAssistantText,
@@ -178,12 +183,24 @@ export function AgentRuntimeProvider({
 
   // Wire model selector send function so it can send /model commands directly
   const chatModelSendRef = useChatModelSendRef();
+  const { restoreModel, activeModel } = useChatModel();
   useEffect(() => {
     chatModelSendRef.current = (text: string, displayText?: string) => {
       void sendMessage(text, undefined, undefined, displayText);
     };
     return () => { chatModelSendRef.current = null; };
   }, [sendMessage, chatModelSendRef]);
+
+  // Restore session-level model override from the server on session load.
+  // Only applies when the user hasn't already picked a model this session.
+  const restoredForKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (restoredForKeyRef.current === effectiveKey) return;
+    if (modelOverride && !activeModel) {
+      restoredForKeyRef.current = effectiveKey;
+      restoreModel(modelOverride);
+    }
+  }, [modelOverride, activeModel, effectiveKey, restoreModel]);
 
   // Wire voice setup send function (sends with extraSystemPrompt + displayText).
   const voiceSendRef = useRef<VoiceSendFn | null>(null);
@@ -267,10 +284,12 @@ export function AgentRuntimeProvider({
       const uploadAbort = new AbortController();
       uploadAbortRef.current = uploadAbort;
 
-      // Signal that a conversation has started (for header back-arrow visibility)
+      // Signal that a conversation has started (for header back-arrow visibility
+      // and URL update via onChatStarted)
       if (!chatActiveFiredRef.current) {
         chatActiveFiredRef.current = true;
         setChatActive(true);
+        onChatStartedRef.current?.(effectiveKey);
       }
 
       const textParts = message.content.filter(
@@ -398,6 +417,13 @@ export function AgentRuntimeProvider({
 
   // Audio recording: upload blob to workspace and send as a message
   const handleSendAudio = useCallback(async (blob: Blob) => {
+    // Signal chat started for audio recordings (same as text messages)
+    if (!chatActiveFiredRef.current) {
+      chatActiveFiredRef.current = true;
+      setChatActive(true);
+      onChatStartedRef.current?.(effectiveKey);
+    }
+
     const uploadAbort = new AbortController();
     uploadAbortRef.current = uploadAbort;
     try {

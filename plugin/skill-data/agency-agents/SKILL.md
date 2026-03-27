@@ -115,7 +115,7 @@ Profiles are:
 
 ## Cron jobs
 
-Scheduled tasks that run on a cron expression, interval, or one-shot basis.
+Scheduled tasks that run on a cron expression, interval, or one-shot basis. For full delivery rules, validation guardrails, and common pitfalls, read the **cron-scheduling** skill (`~/.openclaw/skills/cron-scheduling/SKILL.md`).
 
 ### Execution modes
 
@@ -132,6 +132,7 @@ Scheduled tasks that run on a cron expression, interval, or one-shot basis.
 - Schedule: cron expression, fixed interval, or one-shot datetime
 - Agent: optional specific agent, or defaults to the default agent
 - Presets: morning briefing, health check, reminder, nightly report, weekly digest
+- **Delivery**: `none`, `announce` (to a channel), or `webhook`. `announce` requires explicit `delivery.channel` when multiple outbound channels are configured.
 
 ### UI
 
