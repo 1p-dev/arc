@@ -403,7 +403,8 @@ export function AgentRuntimeProvider({
     try {
       const base64 = await blobToBase64(blob);
       const mimeType = blob.type || "audio/webm";
-      const fileName = `recording-${new Date().toISOString().replace(/[:.]/g, "-")}.webm`;
+      const ext = mimeType.includes("mp4") ? "m4a" : "webm";
+      const fileName = `recording-${new Date().toISOString().replace(/[:.]/g, "-")}.${ext}`;
       const label = "Uploading voice recording...";
       setUploadProgress({ active: true, label, value: 4, canCancel: true, cancel: () => uploadAbort.abort() });
       const ref = await uploadChatAttachment(gateway, agentName, {

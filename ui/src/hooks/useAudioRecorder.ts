@@ -112,11 +112,11 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     source.connect(analyser);
     analyserRef.current = analyser;
 
-    // Set up MediaRecorder
-    const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-      ? "audio/webm;codecs=opus"
-      : "audio/webm";
-    const recorder = new MediaRecorder(stream, { mimeType });
+    // Set up MediaRecorder -- Safari only supports audio/mp4
+    const mimeType = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find(
+      (t) => MediaRecorder.isTypeSupported(t),
+    ) ?? "";
+    const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
     mediaRecorderRef.current = recorder;
     chunksRef.current = [];
 
