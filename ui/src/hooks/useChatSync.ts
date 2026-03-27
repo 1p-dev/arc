@@ -386,6 +386,7 @@ export function useChatSync(
   const cancelledRunIdsRef = useRef<Set<string>>(new Set());
   const streamGenRef = useRef(0);  // bumped on each new run; guards stale cleanup
   const lastWsEventRef = useRef(0);  // timestamp of last WebSocket event for this session
+  const lastRunClearedAtRef = useRef(0);  // when we last cleared isRunning (prevents fetch bounce)
   const sessionKeyRef = useRef(sessionKey);
   sessionKeyRef.current = sessionKey;
   const animFrameRef = useRef<number | null>(null);
@@ -458,7 +459,12 @@ export function useChatSync(
       // refocus, reconnect, and as a fallback for missed lifecycle events.
       const serverRunning = result.status === "running";
 
-      if (serverRunning && !isRunningRef.current) {
+      // Don't re-adopt a "running" status if we just cleared isRunning
+      // from a lifecycle:end event -- the server may not have cleaned up
+      // its abort controller yet (race condition).
+      const recentlyClearedRun = Date.now() - lastRunClearedAtRef.current < 5000;
+
+      if (serverRunning && !isRunningRef.current && !recentlyClearedRun) {
         // Server says a run is active but we didn't know -- adopt it.
         // This handles returning to a mid-run session or tab refocus.
         chatDebug.log("state", "fetch-detected-running", { sessionKey: key, runId: result.activeRunId ?? undefined },
@@ -468,6 +474,14 @@ export function useChatSync(
         }
         streamGenRef.current += 1;
         setIsRunning(true);
+        // Inject an empty streaming message so assistant-ui has an
+        // in-progress message to render the ThinkingIndicator on.
+        // Without this, isRunning=true but no message shows the animation.
+        setStreamingMessage({
+          role: "assistant",
+          content: [],
+          createdAt: new Date(),
+        });
       } else if (!serverRunning && isRunningRef.current) {
         // Server says no run is active but we think one is -- the run
         // ended without us receiving lifecycle:end (WS disconnect, etc.).
@@ -478,6 +492,7 @@ export function useChatSync(
           chatDebug.log("state", "fetch-detected-idle", { sessionKey: key },
             `Server reports idle, clearing isRunning (was runId=${activeRunIdRef.current?.slice(-6) ?? "none"})`);
           activeRunIdRef.current = null;
+          lastRunClearedAtRef.current = Date.now();
           setIsRunning(false);
           setStreamingMessage(null);
           streamTextRef.current = "";
@@ -785,6 +800,7 @@ export function useChatSync(
           const completedRunId = activeRunIdRef.current;
           const runSuccess = phase !== "error" && !p.data?.error;
           activeRunIdRef.current = null;
+          lastRunClearedAtRef.current = Date.now();
           setIsRunning(false);
           // Fetch authoritative server version, then clear streaming overlay.
           // Guard: if a new run started while we were fetching, don't wipe
@@ -867,7 +883,13 @@ export function useChatSync(
           activeRunIdRef.current = evt.runId;
           streamGenRef.current += 1;
           setIsRunning(true);
-          setStreamingMessage(null);
+          // Inject empty streaming message so the ThinkingIndicator renders
+          // while we wait for actual agent events to arrive.
+          setStreamingMessage({
+            role: "assistant",
+            content: [],
+            createdAt: new Date(),
+          });
           chatDebug.log("state", "session-event-start", { sessionKey, runId: evt.runId },
             `gen=${streamGenRef.current}`);
         }
@@ -880,6 +902,7 @@ export function useChatSync(
           chatDebug.log("state", "session-event-end", { sessionKey, runId: evt.runId },
             `phase=${evt.phase}`);
           activeRunIdRef.current = null;
+          lastRunClearedAtRef.current = Date.now();
           setIsRunning(false);
           const gen = streamGenRef.current;
           void doFetch().then(() => {
