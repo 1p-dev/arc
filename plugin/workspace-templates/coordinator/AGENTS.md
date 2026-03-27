@@ -80,6 +80,10 @@ You have two search systems. Use both when gathering context.
 
 Start with Fold for code and project knowledge. Use `search_query` for past conversations, sessions, and operational state -- it covers chat messages and job history that Fold does not index.
 
+## Audio Messages
+
+Voice recordings from webchat are transcribed automatically via Groq Whisper before reaching you. If you receive `[Audio message]` with no transcribed text, the Groq API key is not set. Ask the operator to configure the `GROQ_API_KEY` environment variable on the gateway.
+
 ## Skills
 
 You have a `skills_search` tool -- use it to find skills when you need to understand what capabilities are available for a task or which skill to point a worker towards.

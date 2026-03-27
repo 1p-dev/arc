@@ -85,6 +85,10 @@ Rules:
 1. **Use `edit`, not `write`**, for any change to an existing `.json`, `.yaml`, `.yml`, or `.toml` file.
 2. **Validate before writing.** If you must write a full JSON file, validate the content first by running a parse check before writing.
 
+## Audio Messages
+
+Voice recordings from webchat are transcribed automatically via Groq Whisper before reaching you. If you receive `[Audio message]` with no transcribed text, the Groq API key is not set. Ask the coordinator or operator to configure the `GROQ_API_KEY` environment variable on the gateway.
+
 ## Workspace Boundaries
 
 Stay within your assigned workspace. Do not read or modify files outside it unless the task explicitly requires it (e.g. editing a file in a project repo the coordinator pointed you to).
