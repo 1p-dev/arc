@@ -393,18 +393,17 @@ function ChatArtifactWorkspaceView({
     const workspaceId = info.args?.workspaceId as string | undefined;
     if (!workspaceId) return;
 
-    // Extract the directory path to navigate to
-    let path: string | undefined;
+    // Build the effective path from basePath + path, mirroring the server logic
+    const basePath = info.args?.basePath as string | undefined;
     const rawPath = info.args?.path as string | undefined;
-    if (rawPath) {
-      // For write_file the path is a file path -- extract the directory
-      if (info.toolName === "workspace_write_file") {
-        const lastSlash = rawPath.lastIndexOf("/");
-        path = lastSlash > 0 ? rawPath.slice(0, lastSlash) : "";
-      } else {
-        path = rawPath;
-      }
+    let effectivePath = basePath && rawPath ? `${basePath}/${rawPath}` : basePath || rawPath || undefined;
+
+    // For write_file the path is a file path -- extract the directory
+    if (effectivePath && info.toolName === "workspace_write_file") {
+      const lastSlash = effectivePath.lastIndexOf("/");
+      effectivePath = lastSlash > 0 ? effectivePath.slice(0, lastSlash) : "";
     }
+    const path = effectivePath;
 
     setWorkspaceTarget({ workspaceId, path, requestKey: nextWorkspaceRequestKey() });
     openTool("workspace");

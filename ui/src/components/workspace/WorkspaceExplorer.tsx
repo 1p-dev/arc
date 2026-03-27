@@ -267,8 +267,12 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
 
   // Track the last loaded path so we can avoid clearing entries on same-path refreshes
   const lastLoadedPathRef = useRef<string | null>(null);
+  // Monotonic counter to discard results from stale loads when the path changes mid-flight
+  const loadVersionRef = useRef(0);
 
   const loadDirectory = useCallback(async () => {
+    const version = ++loadVersionRef.current;
+
     if (isNamed) {
       if (!namedWorkspaceId) { setEntries([]); setError("No workspace id."); return; }
       // Only clear entries when navigating to a different path (avoids flash on refresh)
@@ -277,13 +281,15 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
       setError(null);
       try {
         const result = await api.listNamedWorkspaceFiles(namedWorkspaceId, currentPath, false);
+        if (loadVersionRef.current !== version) return; // stale — a newer load superseded us
         setEntries(result.entries);
         lastLoadedPathRef.current = currentPath;
       } catch (err) {
+        if (loadVersionRef.current !== version) return;
         setEntries([]);
         setError(err instanceof Error ? err.message : "Unable to load workspace directory.");
       } finally {
-        setLoading(false);
+        if (loadVersionRef.current === version) setLoading(false);
       }
       return;
     }
@@ -305,13 +311,15 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
     setError(null);
     try {
       const result = await api.listWorkspace(jobId!, currentPath, false, workspaceSelector);
+      if (loadVersionRef.current !== version) return;
       setEntries(result.entries);
       lastLoadedPathRef.current = currentPath;
     } catch (err) {
+      if (loadVersionRef.current !== version) return;
       setEntries([]);
       setError(err instanceof Error ? err.message : "Unable to load workspace directory.");
     } finally {
-      setLoading(false);
+      if (loadVersionRef.current === version) setLoading(false);
     }
   }, [api, currentPath, isNamed, jobId, namedWorkspaceId, workspace, workspaceSelector]);
 
