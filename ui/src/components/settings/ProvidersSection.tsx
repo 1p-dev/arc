@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw } from "lucide-react";
+import { AlertTriangle, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw } from "lucide-react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
 import { isModelFresh } from "@/components/ModelPickerModal";
@@ -386,6 +386,17 @@ export function ProvidersSection() {
         <p className="text-xs text-muted-foreground">
           Providers may expire; use the refresh button if you have problems.
         </p>
+      </div>
+
+      {/* Cost warning */}
+      <div className="flex gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3.5 py-3">
+        <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+        <div className="text-xs text-amber-900 dark:text-amber-200/80 leading-relaxed">
+          <span className="font-semibold text-amber-950 dark:text-amber-300">Agents burn through tokens fast.</span>{" "}
+          Subscription services like Claude Code and ChatGPT are subsidised by their
+          providers and typically cost 5–10x less than direct API keys for the same
+          models.
+        </div>
       </div>
 
       {/* Current providers list */}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Check,
   ChevronRight,
   Copy,
@@ -41,6 +42,9 @@ interface ProviderDef {
   /** Default model to set as agents.defaults.model.primary when this is the first provider connected. */
   defaultModel?: string;
 }
+
+/** Provider IDs that use subsidised subscription pricing (not per-token API billing). */
+const SUBSCRIPTION_PROVIDER_IDS = new Set(["claude-code", "codex"]);
 
 const PROVIDERS: ProviderDef[] = [
   {
@@ -478,6 +482,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
           {/* Phase: more providers (API key alternatives) */}
           {phase === "more-providers" && (
             <div className="space-y-2">
+              <CostWarning />
               {API_KEY_PROVIDERS.map((p) => (
                 <ProviderCard key={p.id} provider={p} onClick={() => handleSelect(p)} />
               ))}
@@ -711,6 +716,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
           {/* Phase: enter API key */}
           {phase === "enter-key" && selected && (
             <div className="space-y-4">
+              {!SUBSCRIPTION_PROVIDER_IDS.has(selected.id) && <CostWarning />}
               {isOther && (
                 <div className="space-y-2">
                   <label className="text-sm font-medium text-foreground">
@@ -777,6 +783,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
           {/* Phase: custom provider (base URL + API key) */}
           {phase === "custom-provider" && (
             <div className="space-y-4">
+              <CostWarning />
               <div className="space-y-2">
                 <label className="text-sm font-medium text-foreground">Provider name</label>
                 <input
@@ -934,6 +941,24 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
 
 const inputCls =
   "w-full h-11 rounded-lg border border-border bg-background px-3.5 text-sm placeholder:text-muted-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/20";
+
+// ---------------------------------------------------------------------------
+// Cost warning banner
+// ---------------------------------------------------------------------------
+
+function CostWarning() {
+  return (
+    <div className="flex gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3.5 py-3">
+      <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+      <p className="text-xs text-amber-900 dark:text-amber-200/80 leading-relaxed">
+        <span className="font-semibold text-amber-950 dark:text-amber-300">Agents burn through tokens fast.</span>{" "}
+        Subscription services like Claude Code and ChatGPT are subsidised by their
+        providers and typically cost 5–10x less than direct API keys for the same
+        models.
+      </p>
+    </div>
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Provider card
