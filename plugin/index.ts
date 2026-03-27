@@ -205,7 +205,7 @@ import {
   foldListProjects,
 } from "./src/tools/fold-manager.js";
 import { ensureOrchestrationSkills } from "./src/skills-sync.js";
-import { saveAssistantImages, rewriteImageBlocks, detectAssistantImages, type SavedAssistantImage } from "./src/assistant-images.js";
+import { saveAssistantImages, detectAssistantImages, type SavedAssistantImage } from "./src/assistant-images.js";
 import { ensureCoreAgents } from "./src/agent-provision.js";
 import { initUpdates, consumeUpdatesForAgent, hasPendingUpdates } from "./src/updates.js";
 import { handleOnboardAuthToken, checkOnboardStatus, handleOnboardOAuthStart, handleOnboardOAuthCallback, handleOnboardAuthRemove, handleOnboardOAuthRefresh } from "./src/onboard-auth.js";
@@ -1303,7 +1303,13 @@ const teamOrchestration = {
 
     // Cache of recently saved images keyed by sessionKey, so the sync
     // before_message_write hook can look up what the async llm_output saved.
-    const assistantImageCache = new Map<string, SavedAssistantImage[]>();
+    // Use globalThis to share across dual-eval contexts (OpenClaw evaluates
+    // the plugin twice -- hooks vs gateway methods -- with separate closures).
+    const G = globalThis as any;
+    if (!G.__assistantImageCache) G.__assistantImageCache = new Map<string, SavedAssistantImage[]>();
+    if (!G.__toolMediaCache) G.__toolMediaCache = new Map<string, string[]>();
+    const assistantImageCache: Map<string, SavedAssistantImage[]> = G.__assistantImageCache;
+    const toolMediaCache: Map<string, string[]> = G.__toolMediaCache;
 
     api.on("llm_output", async (_event: any, ctx: any) => {
       const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
@@ -1344,9 +1350,7 @@ const teamOrchestration = {
       }
     });
 
-    // Cache of media URLs from tool results, keyed by sessionKey, so we can
-    // inject image blocks into the next assistant message.
-    const toolMediaCache = new Map<string, string[]>();
+    // toolMediaCache is shared via globalThis above (dual-eval safe)
 
     function getLatestUserText(messages: unknown[] | undefined): string {
       if (!Array.isArray(messages)) return "";
@@ -1431,36 +1435,69 @@ const teamOrchestration = {
       const content = msg.content;
       if (!Array.isArray(content)) return;
 
-      // First: handle native image output (GPT-4o / Gemini) from the llm_output cache
+      // Collect all image attachments from both sources into one manifest.
+      // Native images (llm_output cache) and tool images (toolMediaCache)
+      // are unified so the UI gets a single <chat-attachments> block.
       const saved = assistantImageCache.get(sessionKey);
-      if (saved && saved.length > 0) {
-        assistantImageCache.delete(sessionKey);
-        const rewritten = rewriteImageBlocks(content, saved);
-        return { message: { ...msg, content: rewritten } };
-      }
-
-      // Second: move tool-generated images into the agent workspace and
-      // append a <chat-attachments> manifest so the existing attachment
-      // rendering pipeline (injectPersistedAttachments) handles display.
       const pendingMedia = toolMediaCache.get(sessionKey);
-      if (pendingMedia && pendingMedia.length > 0) {
+      const hasSaved = saved && saved.length > 0;
+      const hasPending = pendingMedia && pendingMedia.length > 0;
+      if (!hasSaved && !hasPending) return;
+
+      // For tool images, wait until there is actual text content
+      if (hasPending && !hasSaved) {
         const hasText = content.some((b: any) => b.type === "text" && typeof b.text === "string" && b.text.trim().length > 0);
         if (!hasText) return; // Wait for the text message, not thinking-only
-        const agentId = ctx.agentId ?? "main";
-        const agentEntry = ((ctx as any).config?.agents?.list ?? []).find(
-          (a: any) => a.id === agentId || (a.default && agentId === "main"),
-        );
-        const workspaceDir =
-          agentEntry?.workspace ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
-        const wsId = resolveWorkspaceIdForLocalPathSync(workspaceDir);
-        if (!wsId) {
-          api.logger.warn(`[image] No workspace id found for ${workspaceDir}`);
-          return;
+      }
+
+      const agentId = ctx.agentId ?? "main";
+      const agentEntry = ((ctx as any).config?.agents?.list ?? []).find(
+        (a: any) => a.id === agentId || (a.default && agentId === "main"),
+      );
+      const workspaceDir =
+        agentEntry?.workspace ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
+      const wsId = resolveWorkspaceIdForLocalPathSync(workspaceDir);
+      if (!wsId) {
+        api.logger.warn(`[image] No workspace id found for ${workspaceDir}`);
+        return;
+      }
+      const fs = require("fs");
+      const destDir = nodePath.join(workspaceDir, "media", "generated");
+      try { fs.mkdirSync(destDir, { recursive: true }); } catch {}
+
+      const attachments: any[] = [];
+
+      // Native image output: files already saved by llm_output, just build refs
+      if (hasSaved) {
+        assistantImageCache.delete(sessionKey);
+        for (const img of saved) {
+          try {
+            const filename = nodePath.basename(img.localPath);
+            const destPath = nodePath.join(destDir, filename);
+            // Move if not already in the workspace media dir
+            if (img.localPath !== destPath) {
+              try { fs.renameSync(img.localPath, destPath); } catch (e: any) {
+                if (e?.code === "EXDEV") { fs.copyFileSync(img.localPath, destPath); fs.unlinkSync(img.localPath); }
+                else if (e?.code !== "ENOENT") throw e;
+              }
+            }
+            const stat = fs.statSync(destPath);
+            attachments.push({
+              workspaceId: wsId,
+              path: `media/generated/${filename}`,
+              fileName: filename,
+              mimeType: img.mimeType,
+              size: stat.size,
+            });
+          } catch (err: any) {
+            api.logger.warn(`[image] Failed to move native image ${img.localPath}: ${err.message}`);
+          }
         }
-        const fs = require("fs");
-        const destDir = nodePath.join(workspaceDir, "media", "generated");
-        try { fs.mkdirSync(destDir, { recursive: true }); } catch {}
-        const attachments: any[] = [];
+      }
+
+      // Tool-generated images: move from media dir to workspace
+      if (hasPending) {
+        toolMediaCache.delete(sessionKey);
         for (const mediaPath of pendingMedia) {
           try {
             const filename = nodePath.basename(mediaPath);
@@ -1468,9 +1505,7 @@ const teamOrchestration = {
             try {
               fs.renameSync(mediaPath, destPath);
             } catch (renameErr: any) {
-              if (renameErr?.code !== "EXDEV") {
-                throw renameErr;
-              }
+              if (renameErr?.code !== "EXDEV") throw renameErr;
               fs.copyFileSync(mediaPath, destPath);
               fs.unlinkSync(mediaPath);
             }
@@ -1487,21 +1522,27 @@ const teamOrchestration = {
             api.logger.warn(`[image] Failed to move ${mediaPath}: ${err.message}`);
           }
         }
-        if (attachments.length > 0) {
-          toolMediaCache.delete(sessionKey);
-          // Append the manifest to the last text block
-          const manifest = `\n<chat-attachments>${JSON.stringify(attachments)}</chat-attachments>`;
-          const newContent = content.map((b: any, i: number) => {
-            if (b.type === "text" && typeof b.text === "string") {
-              // Find the last text block
-              const isLast = !content.slice(i + 1).some((c: any) => c.type === "text");
-              if (isLast) return { ...b, text: b.text + manifest };
-            }
-            return b;
-          });
-          return { message: { ...msg, content: newContent } };
-        }
       }
+
+      if (attachments.length === 0) return;
+
+      // Build a single manifest and strip native image blocks from content
+      const manifest = `\n<chat-attachments>${JSON.stringify(attachments)}</chat-attachments>`;
+      const savedIndices = new Set(hasSaved ? saved.map((s: any) => s.blockIndex) : []);
+      const newContent = content
+        .filter((_b: any, i: number) => !savedIndices.has(i)) // Remove native image blocks
+        .map((b: any, i: number, arr: any[]) => {
+          if (b.type === "text" && typeof b.text === "string") {
+            const isLast = !arr.slice(i + 1).some((c: any) => c.type === "text");
+            if (isLast) return { ...b, text: b.text + manifest };
+          }
+          return b;
+        });
+      // If no text block exists (e.g. image-only response), add one
+      if (!newContent.some((b: any) => b.type === "text")) {
+        newContent.push({ type: "text", text: manifest.trim() });
+      }
+      return { message: { ...msg, content: newContent } };
     });
 
     api.on("before_prompt_build", async (_event: any, ctx: any) => {

@@ -119,6 +119,9 @@ function stripPromptLeak(input: string): string {
     output = stripLeadingBlock(output);
   }
 
+  // Strip <chat-attachments> manifest (rendered separately as image blocks)
+  output = output.replace(/<chat-attachments>[\s\S]*?<\/chat-attachments>/g, "");
+
   return output.trimStart();
 }
 

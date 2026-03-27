@@ -94,6 +94,9 @@ export function sanitizeAssistantText(raw: string): string {
   // Strip <final> tags (keep content)
   text = text.replace(FINAL_TAG_RE, "");
 
+  // Strip <chat-attachments> manifest (rendered separately as image blocks)
+  text = text.replace(/<chat-attachments>[\s\S]*?<\/chat-attachments>/g, "");
+
   // Prompt-leak preambles the model sometimes echoes
   const leakMarkers = [
     "artifact protocol:",

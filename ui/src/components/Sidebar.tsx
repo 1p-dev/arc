@@ -7,6 +7,8 @@ import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { useAgentList } from "@/monitors/hooks";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import { GatewayContext } from "@/gateway/store";
+import { saveConfig, defaultConfig, loadConfig, getApiUrl, isDirectMode } from "@/gateway/settings";
+import { createSidecarApi } from "@/gateway/sidecarApi";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { sessionTitle } from "@/components/SessionRow";
 import {
@@ -571,6 +573,7 @@ export default function Sidebar() {
   });
   const location = useLocation();
   const navigate = useNavigate();
+  const gateway = useContext(GatewayContext);
   const { devMode } = useDevMode();
   const { resetChat } = useSession();
   const { settings: siteSettings, initials } = useSiteSettings();
@@ -768,7 +771,20 @@ export default function Sidebar() {
                 >
                   <Settings className="w-4 h-4" />
                 </NavLink>
-                <button className="p-1.5 rounded-md text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors">
+                <button
+                  onClick={async () => {
+                    if (!isDirectMode()) {
+                      try {
+                        const config = loadConfig();
+                        const api = createSidecarApi(getApiUrl(), () => config.sidecarToken);
+                        await api.logout();
+                      } catch { /* best-effort */ }
+                    }
+                    saveConfig({ ...defaultConfig });
+                    gateway.disconnect();
+                  }}
+                  className="p-1.5 rounded-md text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors"
+                >
                   <LogOut className="w-4 h-4" />
                 </button>
               </div>

@@ -476,39 +476,48 @@ export function extractAttachmentManifest(text: string): {
   text: string;
   attachments: ChatAttachmentRef[];
 } {
-  const start = text.indexOf(MANIFEST_START);
-  const end = text.indexOf(MANIFEST_END);
-  if (start === -1 || end === -1 || end < start) {
-    return { text, attachments: [] };
+  const allAttachments: ChatAttachmentRef[] = [];
+  let remaining = text;
+
+  // Extract all <chat-attachments> manifests (there may be multiple)
+  while (true) {
+    const start = remaining.indexOf(MANIFEST_START);
+    const end = remaining.indexOf(MANIFEST_END);
+    if (start === -1 || end === -1 || end < start) break;
+
+    const before = remaining.slice(0, start).replace(/\s+$/, "");
+    const after = remaining.slice(end + MANIFEST_END.length).replace(/^\s+/, "");
+    const body = remaining.slice(start + MANIFEST_START.length, end).trim();
+
+    try {
+      const parsed = JSON.parse(body);
+      if (Array.isArray(parsed)) {
+        for (const entry of parsed) {
+          const ref = entry as Partial<ChatAttachmentRef>;
+          if (
+            typeof ref.workspaceId === "string" &&
+            typeof ref.path === "string" &&
+            typeof ref.fileName === "string" &&
+            typeof ref.mimeType === "string" &&
+            typeof ref.size === "number"
+          ) {
+            allAttachments.push({
+              workspaceId: ref.workspaceId,
+              path: ref.path,
+              fileName: ref.fileName,
+              mimeType: ref.mimeType,
+              size: ref.size,
+            });
+          }
+        }
+      }
+    } catch {
+      // Skip malformed manifest, keep going
+    }
+
+    remaining = [before, after].filter(Boolean).join("\n\n");
   }
 
-  const before = text.slice(0, start).replace(/\s+$/, "");
-  const after = text.slice(end + MANIFEST_END.length).replace(/^\s+/, "");
-  const body = text.slice(start + MANIFEST_START.length, end).trim();
-
-  try {
-    const parsed = JSON.parse(body);
-    if (!Array.isArray(parsed)) throw new Error("Attachment manifest is not an array");
-    const attachments = parsed
-      .map((entry) => entry as Partial<ChatAttachmentRef>)
-      .filter((entry) =>
-        typeof entry.workspaceId === "string" &&
-        typeof entry.path === "string" &&
-        typeof entry.fileName === "string" &&
-        typeof entry.mimeType === "string" &&
-        typeof entry.size === "number",
-      )
-      .map((entry) => ({
-        workspaceId: entry.workspaceId!,
-        path: entry.path!,
-        fileName: entry.fileName!,
-        mimeType: entry.mimeType!,
-        size: entry.size!,
-      }));
-
-    const stripped = [before, after].filter(Boolean).join("\n\n");
-    return { text: stripped, attachments };
-  } catch {
-    return { text, attachments: [] };
-  }
+  if (allAttachments.length === 0) return { text, attachments: [] };
+  return { text: remaining, attachments: allAttachments };
 }
