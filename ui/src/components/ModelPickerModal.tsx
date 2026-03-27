@@ -184,13 +184,7 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
     rules: [
       // Gemini 3.x: keep all current-gen models
       [/gemini-3/, true],
-      // Gemini 2.5 Pro GA: keep; block old dated previews
-      [/gemini-2[.\-]5-pro(?!-preview)/, true],
-      // Gemini 2.5 Flash Lite GA: keep; block old dated previews
-      [/gemini-2[.\-]5-flash-lite(?!-preview)/, true],
-      // Gemini 2.5 Flash GA: keep
-      [/gemini-2[.\-]5-flash(?!-)/, true],
-      // Everything else (1.5, 2.0, old 2.5 previews, live): hide
+      // Everything else (1.5, 2.0, 2.5): hide
       [/gemini/, false],
     ],
   },
@@ -216,10 +210,6 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
 
       // -- Google --
       [/google\/gemini-3/, true],
-      [/google\/gemini-2[.\-]5-flash-image/, true],
-      [/google\/gemini-2[.\-]5-flash-lite/, true],
-      [/google\/gemini-2[.\-]5-flash(?!-)/, true],
-      [/google\/gemini-2[.\-]5-pro(?!-preview)/, true],
       [/google\/gemma-3n/, true],
       [/google\/gemini/, false],
       [/google\/gemma/, false],

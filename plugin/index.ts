@@ -1524,10 +1524,16 @@ const teamOrchestration = {
         }
       }
 
-      if (attachments.length === 0) return;
+      // Verify each attachment file actually exists on disk (dual-eval can
+      // cause one context to reference files that were moved by the other).
+      const verified = attachments.filter((a: any) => {
+        try { fs.statSync(nodePath.join(destDir, nodePath.basename(a.path))); return true; }
+        catch { return false; }
+      });
+      if (verified.length === 0) return;
 
       // Build a single manifest and strip native image blocks from content
-      const manifest = `\n<chat-attachments>${JSON.stringify(attachments)}</chat-attachments>`;
+      const manifest = `\n<chat-attachments>${JSON.stringify(verified)}</chat-attachments>`;
       const savedIndices = new Set(hasSaved ? saved.map((s: any) => s.blockIndex) : []);
       const newContent = content
         .filter((_b: any, i: number) => !savedIndices.has(i)) // Remove native image blocks

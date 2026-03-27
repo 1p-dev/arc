@@ -62,13 +62,26 @@ export function parseAssistantTaggedText(raw: string): ParsedAssistantText {
       }
     }
   }
-  // Remove all think tags and their content
+  // Handle unclosed <think> tag (mid-stream): treat everything from the
+  // opening tag to end-of-string as reasoning-in-progress.
+  if (thinkDepth > 0 && thinkStart >= 0) {
+    const unclosed = text.slice(thinkStart).trim();
+    if (unclosed) thinkParts.push(unclosed);
+  }
+
+  // Remove all think tags and their content (closed blocks + trailing unclosed)
   if (thinkParts.length > 0) {
+    // Strip complete pairs first
     text = text.replace(/<\s*think(?:ing)?\s*>[\s\S]*?<\s*\/\s*think(?:ing)?\s*>/gi, "");
+    // Strip unclosed trailing block (open tag through end of string)
+    text = text.replace(/<\s*think(?:ing)?\s*>[\s\S]*$/i, "");
     for (const part of thinkParts) {
       if (part) reasoning.push(part);
     }
   }
+
+  // Strip a partial opening tag at the very end (mid-stream: "<thi", "<think", etc.)
+  text = text.replace(/<\s*\/?t(?:h(?:i(?:n(?:k(?:i(?:n(?:g)?)?)?)?)?)?)?$/i, "");
 
   // Strip <final> tags (keep the content inside)
   text = text.replace(FINAL_TAG_RE, "");

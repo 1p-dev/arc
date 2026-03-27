@@ -63,9 +63,9 @@ const PROVIDER_TO_SETUP_ID: Record<string, string> = {
 
 /** Preferred test model per provider -- used before auto-selection. */
 const PROVIDER_TEST_MODEL: Record<string, string> = {
-  google: "gemini-2.5-flash-lite",
-  gemini: "gemini-2.5-flash-lite",
-  "google-vertex": "gemini-2.5-flash-lite",
+  google: "gemini-3.1-flash-preview",
+  gemini: "gemini-3.1-flash-preview",
+  "google-vertex": "gemini-3.1-flash-preview",
 };
 
 /** Fallback aliases: tried only when exact provider match finds zero models. */

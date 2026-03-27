@@ -110,7 +110,7 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     auth: "api-key",
     envVar: "GEMINI_API_KEY",
     placeholder: "AI...",
-    defaultModel: "google/gemini-2.5-pro",
+    defaultModel: "google/gemini-3.1-pro-preview",
   },
   {
     id: "xai-api",
