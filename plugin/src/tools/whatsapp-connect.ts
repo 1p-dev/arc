@@ -56,6 +56,11 @@ interface WhatsAppLoginApi {
 let _waApi: WhatsAppLoginApi | null = null;
 let _waApiChecked = false;
 
+// Use createRequire for a real Node.js require() that works in ESM bundles.
+// esbuild's __require shim throws in ESM contexts; createRequire bypasses that.
+import { createRequire } from "node:module";
+const _nodeRequire = createRequire(import.meta.url);
+
 async function getWhatsAppApi(): Promise<WhatsAppLoginApi | null> {
   if (_waApiChecked) return _waApi;
   _waApiChecked = true;
@@ -63,19 +68,23 @@ async function getWhatsAppApi(): Promise<WhatsAppLoginApi | null> {
   for (const p of WHATSAPP_PATHS) {
     try {
       if (!fsSync.existsSync(p)) continue;
-      // Try require() first (works for CJS/TypeScript source via jiti)
+
+      // Try native require() via createRequire (works for CJS and jiti-loaded TS)
       try {
-        const mod = require(p);
+        const mod = _nodeRequire(p);
         if (typeof mod.startWebLoginWithQr === "function" && typeof mod.waitForWebLogin === "function") {
           _waApi = mod;
           return _waApi;
         }
       } catch {
-        // require() failed (ESM dist files with import statements).
-        // Fall back to dynamic import() which handles ESM correctly.
+        // require() failed (e.g. target is ESM). Try dynamic import().
       }
+
+      // Dynamic import() for ESM modules (e.g. OpenClaw dist on bare metal).
+      // Use Function() to prevent esbuild from transforming the import.
       try {
-        const mod = await import(p);
+        const dynamicImport = new Function("p", "return import(p)") as (p: string) => Promise<any>;
+        const mod = await dynamicImport(p);
         if (typeof mod.startWebLoginWithQr === "function" && typeof mod.waitForWebLogin === "function") {
           _waApi = mod;
           return _waApi;
