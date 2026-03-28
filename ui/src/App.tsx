@@ -8,6 +8,7 @@ import ChatWidget from "./components/ChatWidget";
 import { ChatDebugPanel } from "./components/ChatDebugPanel";
 import Layout from "./components/Layout";
 import { OnboardingGate } from "./components/setup/OnboardingGate";
+import { BootstrapGate } from "./components/setup/BootstrapGate";
 import { SetupGate } from "./components/setup/SetupGate";
 import { ChatProvider } from "./contexts/ChatContext";
 import { PageSubtitleProvider } from "./contexts/PageSubtitleContext";
@@ -57,6 +58,7 @@ const App = () => (
             <VoiceSessionProvider>
               <Toaster />
               <Sonner />
+              <BootstrapGate>
               <BrowserRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
                 <ClipboardProvider>
                 <HeaderSearchProvider>
@@ -89,6 +91,7 @@ const App = () => (
                 <ChatWidget />
                 <ChatDebugPanel />
               </BrowserRouter>
+              </BootstrapGate>
             </VoiceSessionProvider>
             </ChatProvider>
           </SessionProvider>

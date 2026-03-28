@@ -1,14 +1,12 @@
 import { Search, ChevronDown } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useState, useRef, useEffect, useMemo, useCallback, useContext } from "react";
+import { useState, useRef, useEffect, useMemo, useCallback } from "react";
 
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { useSession, parseAgentIdFromKey } from "@/contexts/SessionContext";
-import { GatewayContext } from "@/gateway/store";
-import { useGatewayStatus } from "@/gateway/hooks";
 import type { AgentEntry } from "@/monitors/agents";
 
 
@@ -155,37 +153,6 @@ function RotatingPhrase() {
       })}
     </span>
   );
-}
-
-const ONBOARDED_KEY = "aa:onboarded";
-
-function useOnboarded() {
-  const gw = useContext(GatewayContext);
-  const { status } = useGatewayStatus();
-  const [onboarded, setOnboarded] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    if (status !== "connected") return;
-    gw.request("onboarding.status", {}).then((res) => {
-      const serverOnboarded = !!(res.ok && (res.payload as any)?.onboarded);
-      setOnboarded(serverOnboarded);
-      if (serverOnboarded) {
-        localStorage.setItem(ONBOARDED_KEY, "1");
-      } else {
-        localStorage.removeItem(ONBOARDED_KEY);
-      }
-    }).catch(() => {
-      // Fallback to localStorage if RPC fails
-      setOnboarded(localStorage.getItem(ONBOARDED_KEY) === "1");
-    });
-  }, [status, gw]);
-
-  const markOnboarded = useCallback(() => {
-    localStorage.setItem(ONBOARDED_KEY, "1");
-    setOnboarded(true);
-  }, []);
-
-  return { onboarded, markOnboarded };
 }
 
 
@@ -347,7 +314,6 @@ export default function Dashboard() {
   const scrollToMsg = searchParams.get("msg");
   const scrollToMessageIndex = scrollToMsg != null ? parseInt(scrollToMsg, 10) : null;
   const { activeSession, chatNonce, continueSession, clearSession, resetChat } = useSession();
-  const { onboarded, markOnboarded } = useOnboarded();
 
   // Deferred voice session loading -- we store the key here and load it
   // when voice ends so the runtime key doesn't change mid-call.
@@ -356,13 +322,6 @@ export default function Dashboard() {
   // Convert between session keys (colon-separated) and URL paths (slash-separated)
   // e.g. "agent:triage:aa:abc-123" <-> "agent/triage/aa/abc-123"
   const sessionKeyFromPath = chatPath ? chatPath.replaceAll("/", ":") : null;
-
-  // Mark onboarded once the user sends their first message
-  useEffect(() => {
-    if (!onboarded && activeSession) {
-      markOnboarded();
-    }
-  }, [onboarded, activeSession, markOnboarded]);
 
   // Always start with a blank chat unless arriving via /chat/... deep link
   useEffect(() => {

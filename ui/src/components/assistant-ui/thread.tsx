@@ -1114,6 +1114,10 @@ interface ThreadProps {
   onRewindToMessage?: (messageIndex: number) => void;
   /** Called when the user replays (try again) a message. */
   onReplayMessage?: (messageIndex: number, messageText: string) => void;
+  /** Hide the file attachment button in the composer. */
+  hideAttachments?: boolean;
+  /** Hide the voice call (AudioLines) button in the composer. */
+  hideVoiceCall?: boolean;
 }
 
 const Thread = ({
@@ -1138,6 +1142,8 @@ const Thread = ({
   onDeleteMessage,
   onRewindToMessage,
   onReplayMessage,
+  hideAttachments,
+  hideVoiceCall,
 }: ThreadProps) => {
   // Memoise callbacks object so the context value is stable across renders.
   // The individual callbacks may change, but the context ref only updates
@@ -1241,7 +1247,7 @@ const Thread = ({
       <div className="absolute left-0 right-0 pointer-events-none z-0" style={{ bottom: "env(safe-area-inset-bottom, 0px)", height: "200px" }}>
         <FlowingRope />
       </div>
-      <Composer extra={composerExtra} placeholder={placeholder} compact={compact} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} />
+      <Composer extra={composerExtra} placeholder={placeholder} compact={compact} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideVoiceCall={hideVoiceCall} />
       {centered && !voiceMode && centerFooter}
 
       {/* Voice orb -- absolute overlay, animates up from below */}
@@ -1397,7 +1403,7 @@ const VoiceCallButton = ({ onClick }: { onClick?: () => void }) => {
   );
 };
 
-const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voiceMode, onVoiceEnd }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void }) => {
+const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideVoiceCall }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideVoiceCall?: boolean }) => {
   const composerRef = useRef<HTMLFormElement>(null);
   const [recorderState, recorderControls] = useAudioRecorder();
   const audioCtx = useAudioRecording();
@@ -1531,12 +1537,12 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
             <div className="flex items-center gap-1">
               {extra}
               <ModelSelectorButton />
-              <ComposerAddAttachmentButton />
+              {!hideAttachments && <ComposerAddAttachmentButton />}
             </div>
           </div>
         </div>
         <div className="flex items-end gap-1 pr-3 pb-2.5 shrink-0">
-          {voiceEnabled && <VoiceCallButton onClick={onVoiceCall} />}
+          {voiceEnabled && !hideVoiceCall && <VoiceCallButton onClick={onVoiceCall} />}
           <div className="flex flex-col items-center gap-1">
             <button
               type="button"

@@ -69,6 +69,10 @@ interface ChatArtifactWorkspaceProps {
   workspaces?: WorkspaceRef[];
   /** When set, scroll to the message at this index after load and briefly highlight it. */
   scrollToMessageIndex?: number | null;
+  /** Hide the file attachment button in the composer. */
+  hideAttachments?: boolean;
+  /** Hide the voice call (AudioLines) button in the composer. */
+  hideVoiceCall?: boolean;
 }
 
 interface InitialHydration {
@@ -246,6 +250,8 @@ function ChatArtifactWorkspaceView({
   workspaceTarget,
   setWorkspaceTarget,
   scrollToMessageIndex,
+  hideAttachments,
+  hideVoiceCall,
 }: {
   agentName: string;
   sessionKey?: string;
@@ -272,6 +278,8 @@ function ChatArtifactWorkspaceView({
   workspaceTarget: WorkspaceTarget | null;
   setWorkspaceTarget: (target: WorkspaceTarget | null) => void;
   scrollToMessageIndex?: number | null;
+  hideAttachments?: boolean;
+  hideVoiceCall?: boolean;
 }) {
   const isMobile = useIsMobile();
   const navigate = useNavigate();
@@ -601,6 +609,8 @@ function ChatArtifactWorkspaceView({
                     onDeleteMessage={handleDeleteMessage}
                     onRewindToMessage={handleRewindToMessage}
                     onReplayMessage={handleReplayMessage}
+                    hideAttachments={hideAttachments}
+                    hideVoiceCall={hideVoiceCall}
                   />
                 </TabsContent>
                 <TabsContent value="canvas" className="mt-0 flex-1 min-h-0">
@@ -632,6 +642,8 @@ function ChatArtifactWorkspaceView({
                       onForkAtMessage={handleForkAtMessage}
                     onDeleteMessage={handleDeleteMessage}
                     onRewindToMessage={handleRewindToMessage}
+                    hideAttachments={hideAttachments}
+                    hideVoiceCall={hideVoiceCall}
                     onReplayMessage={handleReplayMessage}
                       />
                   </div>
@@ -694,6 +706,8 @@ export default function ChatArtifactWorkspace({
   jobId,
   workspaces,
   scrollToMessageIndex,
+  hideAttachments,
+  hideVoiceCall,
 }: ChatArtifactWorkspaceProps) {
   // Voice mode -- global singleton ensures only one voice session site-wide.
   const voiceOwnerId = useId();
@@ -800,6 +814,8 @@ export default function ChatArtifactWorkspace({
         workspaceTarget={workspaceTarget}
         setWorkspaceTarget={setWorkspaceTarget}
         scrollToMessageIndex={scrollToMessageIndex}
+        hideAttachments={hideAttachments}
+        hideVoiceCall={hideVoiceCall}
       />
     </RightPanelProvider>
     </ChatModelProvider>

@@ -856,6 +856,21 @@ const teamOrchestration = {
     // Clean up stale passthrough sessions (12h retention, hourly sweep).
     startPassthroughReaper(api.logger);
 
+    // ── Onboarding status cache ─────────────────────────────────────────
+    // Read workspace-state.json once at startup and cache the result.
+    // The RPC returns the cached value instantly (no disk I/O per request).
+    // On restart (after onboarding completes) the cache is rebuilt.
+    {
+      const wsDir = nodePath.join(os.homedir(), ".openclaw", "workspaces", "main");
+      const statePath = nodePath.join(wsDir, ".openclaw", "workspace-state.json");
+      try {
+        const raw = require("fs").readFileSync(statePath, "utf-8");
+        (globalThis as any).__onboardingDone = raw.includes('"onboardingCompletedAt"');
+      } catch {
+        (globalThis as any).__onboardingDone = false;
+      }
+    }
+
     // ── Jiti warm-up + readiness gate ───────────────────────────────────
     // Provider plugins are TypeScript compiled by Jiti on first require.
     // The Docker image bakes a pre-warmed Jiti fs cache (node_modules/.cache/jiti)
@@ -4576,21 +4591,10 @@ const teamOrchestration = {
       respond(true, { alerts, completions });
     });
 
-    // --- Onboarding status ---
+    // --- Onboarding status (cached -- instant response) ---
 
     api.registerGatewayMethod("onboarding.status", async ({ respond }: any) => {
-      try {
-        const wsDir = nodePath.join(os.homedir(), ".openclaw", "workspaces", "main");
-        const bootstrapPath = nodePath.join(wsDir, "BOOTSTRAP.md");
-        try {
-          await fs.access(bootstrapPath);
-          respond(true, { onboarded: false });
-        } catch {
-          respond(true, { onboarded: true });
-        }
-      } catch (err: any) {
-        respond(false, { message: err?.message ?? "Failed to check onboarding status" });
-      }
+      respond(true, { onboarded: !!(globalThis as any).__onboardingDone });
     });
 
     // --- Readiness probe ---
