@@ -205,6 +205,79 @@ function seedTemplates() {
   }
 }
 
+// ── Auto-install bundled extensions ───────────────────────────────
+//
+// Extensions ship in the image at /app/extensions/<name>/ but need
+// node_modules installed at /data/state/extensions/<name>/ (persistent
+// volume). Also ensures the config has the extension in plugins.allow
+// and plugins.load.paths.
+
+import { execSync } from "child_process";
+
+const AUTO_INSTALL_EXTENSIONS = ["whatsapp"];
+
+function installExtensions() {
+  const extStateDir = path.join(STATE_DIR, "extensions");
+  fs.mkdirSync(extStateDir, { recursive: true });
+
+  for (const ext of AUTO_INSTALL_EXTENSIONS) {
+    const src = `/app/extensions/${ext}`;
+    const dst = path.join(extStateDir, ext);
+
+    if (!fs.existsSync(src)) {
+      console.log(`Extension ${ext}: source not found at ${src}, skipping`);
+      continue;
+    }
+
+    // Copy if not yet installed
+    if (!fs.existsSync(path.join(dst, "node_modules"))) {
+      console.log(`Installing extension: ${ext}`);
+      if (!fs.existsSync(dst)) {
+        fs.cpSync(src, dst, { recursive: true });
+      }
+      try {
+        execSync("npm install --omit=dev --no-audit --no-fund", {
+          cwd: dst,
+          stdio: ["pipe", "pipe", "pipe"],
+          timeout: 60_000,
+        });
+        console.log(`Extension ${ext}: installed`);
+      } catch (err) {
+        console.error(`Extension ${ext}: npm install failed: ${err.message}`);
+        continue;
+      }
+    }
+
+    // Ensure config has the extension enabled
+    ensureExtensionInConfig(ext, src);
+  }
+}
+
+function ensureExtensionInConfig(ext, srcPath) {
+  if (!fs.existsSync(CONFIG_FILE)) return;
+  const config = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf-8"));
+  let changed = false;
+
+  if (!config.plugins) config.plugins = {};
+  if (!Array.isArray(config.plugins.allow)) config.plugins.allow = [];
+  if (!config.plugins.allow.includes(ext)) {
+    config.plugins.allow.push(ext);
+    changed = true;
+  }
+
+  if (!config.plugins.load) config.plugins.load = {};
+  if (!Array.isArray(config.plugins.load.paths)) config.plugins.load.paths = [];
+  if (!config.plugins.load.paths.includes(srcPath)) {
+    config.plugins.load.paths.push(srcPath);
+    changed = true;
+  }
+
+  if (changed) {
+    fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
+    console.log(`Extension ${ext}: added to config`);
+  }
+}
+
 // ── Main ───────────────────────────────────────────────────────────
 
 const SETUP_MARKER = path.join(STATE_DIR, ".setup-done");
@@ -220,6 +293,7 @@ if (isFirstRun) {
   fs.mkdirSync(path.join(STATE_DIR, "agents/main/agent"), { recursive: true });
 
   centraliseAuth();
+  installExtensions();
   seedTemplates();
 
   fs.writeFileSync(SETUP_MARKER, new Date().toISOString());
@@ -230,5 +304,6 @@ if (isFirstRun) {
   // Skip config seeding and template seeding -- they are one-time ops.
   migrateConfig();
   centraliseAuth();
+  installExtensions();
   console.log("Pre-flight setup (fast path).");
 }

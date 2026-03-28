@@ -63,13 +63,28 @@ async function getWhatsAppApi(): Promise<WhatsAppLoginApi | null> {
   for (const p of WHATSAPP_PATHS) {
     try {
       if (!fsSync.existsSync(p)) continue;
-      const mod = require(p);
-      if (typeof mod.startWebLoginWithQr === "function" && typeof mod.waitForWebLogin === "function") {
-        _waApi = mod;
-        return _waApi;
+      // Try require() first (works for CJS/TypeScript source via jiti)
+      try {
+        const mod = require(p);
+        if (typeof mod.startWebLoginWithQr === "function" && typeof mod.waitForWebLogin === "function") {
+          _waApi = mod;
+          return _waApi;
+        }
+      } catch {
+        // require() failed (ESM dist files with import statements).
+        // Fall back to dynamic import() which handles ESM correctly.
+      }
+      try {
+        const mod = await import(p);
+        if (typeof mod.startWebLoginWithQr === "function" && typeof mod.waitForWebLogin === "function") {
+          _waApi = mod;
+          return _waApi;
+        }
+      } catch {
+        // import() also failed, try next path
       }
     } catch {
-      // Try next path
+      // Path check failed, try next
     }
   }
   return null;
