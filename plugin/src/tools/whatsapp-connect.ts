@@ -204,17 +204,20 @@ export function createWhatsAppConnectTool() {
 
             const url = `/__files__/${entry.token}/${encodeURIComponent(entry.filename)}`;
 
-            return ok({
-              qrUrl: url,
-              expiresAt: new Date(entry.expiresAt).toISOString(),
-              message: result.message,
-              instructions: [
-                "Give the user this URL to open in their browser.",
-                "The URL is on the gateway domain with a valid TLS cert -- no SSL warnings.",
-                "Tell them to scan the QR with WhatsApp > Linked Devices > Link a Device.",
-                "The QR expires in ~60 seconds. After they say they've scanned, call this tool with action 'wait'.",
-              ],
-            });
+            return {
+              content: [{
+                type: "text" as const,
+                text: [
+                  result.message,
+                  "",
+                  "Scan this QR code with WhatsApp → Linked Devices → Link a Device:",
+                  "",
+                  `![WhatsApp QR Code](${url})`,
+                  "",
+                  "The QR expires in about 60 seconds.",
+                ].join("\n"),
+              }],
+            };
           }
 
           case "wait": {

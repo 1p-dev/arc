@@ -24,15 +24,12 @@ The built-in `whatsapp_login` tool returns the QR as a ~10KB base64 data URL emb
 whatsapp_connect({ action: "start", force: false })
 ```
 
-The tool returns a `qrUrl` field like `/__files__/abc123/whatsapp-qr.png`. Build the full URL using the current domain (from the browser URL bar) and give it to the user.
+The tool returns the QR code as an inline markdown image in its response. Just include the tool response directly in your message -- the image will render in the chat UI automatically. No need to construct URLs or give links.
 
 **Example response to the user:**
 
-> Open this link and scan the QR code with WhatsApp (Settings > Linked Devices > Link a Device):
->
-> **https://tenant.my.agencyagent.com/__files__/abc123/whatsapp-qr.png**
->
-> The QR expires in about 60 seconds. Let me know when you have scanned it.
+> Scan the QR code below with WhatsApp (Settings > Linked Devices > Link a Device).
+> It expires in about 60 seconds. Let me know when you have scanned it.
 
 ### Step 2: Wait for scan
 
