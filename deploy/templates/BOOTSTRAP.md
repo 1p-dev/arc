@@ -58,7 +58,7 @@ Then ask the user if it's OK to save your settings and restart. Something like: 
 **After** they confirm (and ONLY after they confirm), say "Give me a moment to get everything set up for you." and do these final steps **in this exact order**:
 
 1. Write the workspace state file to mark onboarding complete. Read `~/.openclaw/workspaces/main/.openclaw/workspace-state.json`, add `"onboardingCompletedAt"` set to the current ISO timestamp, and write it back.
-2. Delete this file (BOOTSTRAP.md). Wait for the delete to complete.
+2. Delete this file (BOOTSTRAP.md). Wait for the delete to complete. Edit the AGENTS.md to remove the BOOTSTRAP.md instructions.
 3. Use the `site_admin` tool to update the agent identity: `site_admin(action: "update_agent", agentId: "main", updates: { "name": "<chosen name>", "identity.name": "<chosen name>", "identity.emoji": "<chosen emoji>" })`. **Never read or write `openclaw.json` directly** -- the `site_admin` tool handles config changes safely.
 4. Use the `gateway` tool with `action: "restart"` and `reason: "onboarding complete"` to restart the gateway so the new config takes effect.
 

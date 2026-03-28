@@ -1,4 +1,5 @@
 import { useContext, useEffect, useState, type ReactNode } from "react";
+import { BrowserRouter } from "react-router-dom";
 import { Loader2, Radio } from "lucide-react";
 import { GatewayContext } from "@/gateway/store";
 import { useGatewayStatus } from "@/gateway/hooks";
@@ -75,10 +76,11 @@ export function BootstrapGate({ children }: { children: ReactNode }) {
 
 function BootstrapChat() {
   return (
+    <BrowserRouter>
     <div className="fixed inset-0 bg-background z-50 flex flex-col">
       <ChatArtifactWorkspace
         agentName="main"
-        autoSendMessage="hello"
+        autoSendMessage="Hello, where do I begin?"
         placeholder="Type a message..."
         centerOnEmpty
         hideAttachments
@@ -95,5 +97,6 @@ function BootstrapChat() {
         }
       />
     </div>
+    </BrowserRouter>
   );
 }
