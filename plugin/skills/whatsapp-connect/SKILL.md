@@ -54,6 +54,16 @@ whatsapp_connect({ action: "status" })
 
 Returns whether WhatsApp is currently linked.
 
+## Disconnecting
+
+To unlink WhatsApp and clear credentials:
+
+```
+whatsapp_connect({ action: "disconnect" })
+```
+
+This removes all WhatsApp auth data. The user can re-link any time by running the connect flow again.
+
 ## Troubleshooting
 
 - **QR expired before user could scan**: Generate a new one. The QR lasts ~60 seconds.

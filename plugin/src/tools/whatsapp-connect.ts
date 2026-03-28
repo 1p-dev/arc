@@ -130,9 +130,9 @@ const WhatsAppConnectInput = {
   properties: {
     action: {
       type: "string",
-      enum: ["start", "wait", "status"],
+      enum: ["start", "wait", "status", "disconnect"],
       description:
-        "start: generate a QR code and return a scannable URL. wait: wait for the user to scan the QR. status: check if WhatsApp is connected.",
+        "start: generate a QR code and return a scannable URL. wait: wait for the user to scan the QR. status: check if WhatsApp is connected. disconnect: unlink WhatsApp and clear credentials.",
     },
     force: {
       type: "boolean",
@@ -158,7 +158,7 @@ export function createWhatsAppConnectTool() {
     name: "whatsapp_connect",
     label: "WhatsApp Connect",
     description:
-      "Connect WhatsApp by generating a scannable QR code URL. Unlike whatsapp_login, this tool returns a direct URL to the QR image (no base64 handling needed). The user opens the URL in their browser and scans with WhatsApp > Linked Devices. Use 'start' to generate the QR URL, 'wait' to confirm the scan, 'status' to check connection.",
+      "Connect or disconnect WhatsApp. Use 'start' to generate a scannable QR code URL, 'wait' to confirm the scan, 'status' to check connection, 'disconnect' to unlink and clear credentials.",
     parameters: WhatsAppConnectInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const action = params.action as string;
@@ -243,6 +243,37 @@ export function createWhatsAppConnectTool() {
             return ok({
               connected: isConnected,
               message: result.message,
+            });
+          }
+
+          case "disconnect": {
+            // Resolve the WhatsApp auth directory and delete it.
+            // This mirrors what logoutWeb() in the extension does.
+            const credBase = path.join(os.homedir(), ".openclaw", "credentials", "whatsapp");
+            const stateBase = path.join(
+              process.env.OPENCLAW_STATE_DIR || "/data/state",
+              "credentials", "whatsapp",
+            );
+
+            let cleared = 0;
+            for (const dir of [credBase, stateBase]) {
+              if (fsSync.existsSync(dir)) {
+                await fs.rm(dir, { recursive: true, force: true });
+                cleared++;
+              }
+            }
+
+            if (cleared === 0) {
+              return ok({
+                disconnected: false,
+                message: "No WhatsApp credentials found -- already disconnected.",
+              });
+            }
+
+            return ok({
+              disconnected: true,
+              message: "WhatsApp unlinked. Credentials cleared. The gateway should be restarted for a clean state.",
+              hint: "Tell the user WhatsApp is disconnected. They can re-link any time with 'start'.",
             });
           }
 
