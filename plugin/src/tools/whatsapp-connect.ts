@@ -1,0 +1,233 @@
+/**
+ * Tool: whatsapp_connect
+ *
+ * End-to-end WhatsApp connection tool that solves the QR display problem.
+ *
+ * The built-in `whatsapp_login` tool returns the QR as a ~10KB base64 data URL.
+ * Agents cannot reliably copy that base64 into another tool call (LLM output
+ * truncation), and chat UIs block data: URIs via CSP. This tool:
+ *
+ *   1. Calls the WhatsApp login API directly (same process)
+ *   2. Saves the QR PNG to disk
+ *   3. Registers it with serve_file for a public URL
+ *   4. Returns just the URL -- the agent never handles base64
+ *
+ * Available to the main agent only.
+ */
+
+import * as fs from "fs/promises";
+import * as fsSync from "fs";
+import * as path from "path";
+import * as os from "os";
+import { serveFilePath, removeServedFile } from "./serve-file.js";
+
+// ── Dynamic import of whatsapp extension ─────────────────────────────────
+
+// The whatsapp extension may or may not be installed. We import dynamically
+// to avoid hard dependency. Possible locations (in order of preference):
+const WHATSAPP_PATHS = [
+  "/data/state/extensions/whatsapp/login-qr-api.js",
+  "/data/state/extensions/whatsapp/src/login-qr.js",
+  path.join(os.homedir(), ".openclaw", "extensions", "whatsapp", "login-qr-api.js"),
+  // Fallback for the built-in (non-installed) path
+  "/app/extensions/whatsapp/login-qr-api.js",
+];
+
+interface LoginResult {
+  qrDataUrl?: string;
+  message: string;
+}
+
+interface WaitResult {
+  connected: boolean;
+  message: string;
+}
+
+interface WhatsAppLoginApi {
+  startWebLoginWithQr(opts: {
+    timeoutMs?: number;
+    force?: boolean;
+  }): Promise<LoginResult>;
+  waitForWebLogin(opts: {
+    timeoutMs?: number;
+  }): Promise<WaitResult>;
+}
+
+let _waApi: WhatsAppLoginApi | null = null;
+let _waApiChecked = false;
+
+async function getWhatsAppApi(): Promise<WhatsAppLoginApi | null> {
+  if (_waApiChecked) return _waApi;
+  _waApiChecked = true;
+
+  for (const p of WHATSAPP_PATHS) {
+    try {
+      if (!fsSync.existsSync(p)) continue;
+      const mod = require(p);
+      if (typeof mod.startWebLoginWithQr === "function" && typeof mod.waitForWebLogin === "function") {
+        _waApi = mod;
+        return _waApi;
+      }
+    } catch {
+      // Try next path
+    }
+  }
+  return null;
+}
+
+// ── QR file management ───────────────────────────────────────────────────
+
+const QR_DIR = path.join(os.tmpdir(), "openclaw-served-files");
+let _activeQrToken: string | null = null;
+
+function extractBase64FromDataUrl(dataUrl: string): string | null {
+  const match = dataUrl.match(/^data:image\/png;base64,(.+)$/);
+  return match ? match[1] : null;
+}
+
+async function saveQrPng(dataUrl: string): Promise<string> {
+  const base64 = extractBase64FromDataUrl(dataUrl);
+  if (!base64) throw new Error("Invalid QR data URL");
+
+  if (!fsSync.existsSync(QR_DIR)) {
+    fsSync.mkdirSync(QR_DIR, { recursive: true });
+  }
+  const filePath = path.join(QR_DIR, `whatsapp-qr-${Date.now()}.png`);
+  const buf = Buffer.from(base64, "base64");
+  await fs.writeFile(filePath, buf);
+  return filePath;
+}
+
+// ── Tool definition ──────────────────────────────────────────────────────
+
+const WhatsAppConnectInput = {
+  type: "object",
+  required: ["action"],
+  properties: {
+    action: {
+      type: "string",
+      enum: ["start", "wait", "status"],
+      description:
+        "start: generate a QR code and return a scannable URL. wait: wait for the user to scan the QR. status: check if WhatsApp is connected.",
+    },
+    force: {
+      type: "boolean",
+      description: "Force a new QR even if already linked (default false).",
+    },
+    timeoutMs: {
+      type: "number",
+      description: "Timeout in ms for waiting (default 120000 for wait, 30000 for start).",
+    },
+  },
+} as const;
+
+function ok(data: Record<string, unknown>) {
+  return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
+}
+
+function fail(code: string, message: string) {
+  return { content: [{ type: "text" as const, text: JSON.stringify({ error: code, message }) }] };
+}
+
+export function createWhatsAppConnectTool() {
+  return {
+    name: "whatsapp_connect",
+    label: "WhatsApp Connect",
+    description:
+      "Connect WhatsApp by generating a scannable QR code URL. Unlike whatsapp_login, this tool returns a direct URL to the QR image (no base64 handling needed). The user opens the URL in their browser and scans with WhatsApp > Linked Devices. Use 'start' to generate the QR URL, 'wait' to confirm the scan, 'status' to check connection.",
+    parameters: WhatsAppConnectInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const action = params.action as string;
+
+      const api = await getWhatsAppApi();
+      if (!api) {
+        return fail(
+          "whatsapp_not_installed",
+          "WhatsApp extension is not installed. Install it with: openclaw plugins install whatsapp",
+        );
+      }
+
+      try {
+        switch (action) {
+          case "start": {
+            // Clean up previous QR
+            if (_activeQrToken) {
+              removeServedFile(_activeQrToken);
+              _activeQrToken = null;
+            }
+
+            const result = await api.startWebLoginWithQr({
+              force: (params.force as boolean) ?? false,
+              timeoutMs: (params.timeoutMs as number) ?? 30_000,
+            });
+
+            if (!result.qrDataUrl) {
+              return ok({
+                qrUrl: null,
+                message: result.message,
+                hint: "WhatsApp may already be connected. Use action 'status' to check.",
+              });
+            }
+
+            // Save QR PNG to disk and serve it
+            const filePath = await saveQrPng(result.qrDataUrl);
+            const entry = serveFilePath(filePath, {
+              contentType: "image/png",
+              filename: "whatsapp-qr.png",
+              ttlMinutes: 3,
+            });
+            _activeQrToken = entry.token;
+
+            const url = `/__files__/${entry.token}/${encodeURIComponent(entry.filename)}`;
+
+            return ok({
+              qrUrl: url,
+              expiresAt: new Date(entry.expiresAt).toISOString(),
+              message: result.message,
+              instructions: [
+                "Give the user this URL to open in their browser.",
+                "The URL is on the gateway domain with a valid TLS cert -- no SSL warnings.",
+                "Tell them to scan the QR with WhatsApp > Linked Devices > Link a Device.",
+                "The QR expires in ~60 seconds. After they say they've scanned, call this tool with action 'wait'.",
+              ],
+            });
+          }
+
+          case "wait": {
+            const result = await api.waitForWebLogin({
+              timeoutMs: (params.timeoutMs as number) ?? 120_000,
+            });
+
+            // Clean up served QR on success
+            if (result.connected && _activeQrToken) {
+              removeServedFile(_activeQrToken);
+              _activeQrToken = null;
+            }
+
+            return ok({
+              connected: result.connected,
+              message: result.message,
+            });
+          }
+
+          case "status": {
+            // Quick check: try to start login without force.
+            // If already linked, it returns a message saying so.
+            const result = await api.startWebLoginWithQr({ force: false });
+            const isConnected = !result.qrDataUrl && result.message.includes("already linked");
+
+            return ok({
+              connected: isConnected,
+              message: result.message,
+            });
+          }
+
+          default:
+            return fail("unknown_action", `Unknown action: ${action}`);
+        }
+      } catch (err: any) {
+        return fail("error", err.message);
+      }
+    },
+  };
+}

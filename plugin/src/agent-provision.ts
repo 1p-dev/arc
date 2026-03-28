@@ -82,6 +82,7 @@ const COORDINATOR_PLUGIN_TOOLS = [
   ...TOOLS_SEARCH,
   ...TOOLS_WORKER_TASK,
   ...TOOLS_SESSIONS,
+  "serve_file",
 ];
 
 /** Worker: task work + communication + workspace usage + search (no orchestration, no management, no provisioning) */
@@ -92,6 +93,7 @@ export const WORKER_PLUGIN_TOOLS = [
   ...TOOLS_SEARCH,
   ...TOOLS_SESSIONS,
   "voice_setup",
+  "serve_file",
 ];
 
 type AgentDef = {

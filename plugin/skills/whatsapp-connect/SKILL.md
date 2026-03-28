@@ -1,0 +1,70 @@
+---
+name: whatsapp-connect
+description: "Connect WhatsApp messaging channel. Handles QR code generation, display via serve_file, and scan confirmation. Use when the user asks to connect, link, or set up WhatsApp."
+metadata:
+  {"openclaw": {"emoji": "📱"}}
+disable-model-invocation: true
+---
+
+# WhatsApp Connect
+
+Use this skill when the user wants to connect their WhatsApp account for text messaging.
+
+## Important: do NOT use the `whatsapp_login` tool
+
+The built-in `whatsapp_login` tool returns the QR as a ~10KB base64 data URL embedded in the tool result. You **cannot** reliably copy, embed, or re-use that base64 string -- it will be truncated by output limits. The chat UI also blocks `data:` image URIs via Content Security Policy.
+
+**Always use `whatsapp_connect` instead.** It handles everything internally and returns a clean URL.
+
+## Workflow
+
+### Step 1: Generate QR
+
+```
+whatsapp_connect({ action: "start", force: false })
+```
+
+The tool returns a `qrUrl` field like `/__files__/abc123/whatsapp-qr.png`. Build the full URL using the current domain (from the browser URL bar) and give it to the user.
+
+**Example response to the user:**
+
+> Open this link and scan the QR code with WhatsApp (Settings > Linked Devices > Link a Device):
+>
+> **https://tenant.my.agencyagent.com/__files__/abc123/whatsapp-qr.png**
+>
+> The QR expires in about 60 seconds. Let me know when you have scanned it.
+
+### Step 2: Wait for scan
+
+After the user says they have scanned it (or you want to check):
+
+```
+whatsapp_connect({ action: "wait", timeoutMs: 120000 })
+```
+
+If `connected: true`, WhatsApp is linked. Confirm to the user.
+
+If `connected: false` and the QR expired, generate a fresh one with `action: "start"` and repeat.
+
+### Step 3: Verify
+
+```
+whatsapp_connect({ action: "status" })
+```
+
+Returns whether WhatsApp is currently linked.
+
+## Troubleshooting
+
+- **QR expired before user could scan**: Generate a new one. The QR lasts ~60 seconds.
+- **User sees SSL warning**: The `/__files__/` URL uses the gateway domain which has a valid cert. If they still see a warning, they may be on the wrong URL. Double-check the domain.
+- **WhatsApp extension not installed**: The tool will tell you. Install it with `openclaw plugins install whatsapp`.
+- **User wants to re-link**: Use `force: true` in the start action.
+
+## What NOT to do
+
+- Do not use `whatsapp_login` -- it returns raw base64 you cannot display.
+- Do not try to embed QR images in artifacts, HTML, or inline markdown.
+- Do not try to copy base64 from one tool result into another tool call.
+- Do not spin up HTTP servers manually.
+- Do not use the sidecar site hosting for QR codes (self-signed cert issues).

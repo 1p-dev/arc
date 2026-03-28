@@ -117,6 +117,8 @@ import { createTeammateMessageTool } from "./src/tools/teammate-message.js";
 import { createAgentCreateTool } from "./src/tools/agent-create.js";
 import { createAvatarSetTool } from "./src/tools/avatar-set.js";
 import { createVoiceCredentialSaveTool } from "./src/tools/voice-credential-save.js";
+import { createServeFileTool, serveFileHttpHandler } from "./src/tools/serve-file.js";
+import { createWhatsAppConnectTool } from "./src/tools/whatsapp-connect.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "./src/voice-config.js";
 import { createSiteAdminTool } from "./src/tools/site-admin.js";
 import { createDebugSessionListTool } from "./src/tools/debug-session-list.js";
@@ -943,6 +945,8 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createAvatarSetTool());
     api.registerTool((_ctx: any) => createVoiceCredentialSaveTool());
     api.registerTool((_ctx: any) => createSiteAdminTool());
+    api.registerTool((_ctx: any) => createServeFileTool());
+    api.registerTool((_ctx: any) => createWhatsAppConnectTool());
 
     // --- Workspace management (agent tools) ---
     api.registerTool((_ctx: any) => createWorkspaceCreateTool());
@@ -1016,6 +1020,12 @@ const teamOrchestration = {
     api.registerHttpRoute({
       path: "/__jobs__",
       handler: jobsHttpHandler,
+      auth: "plugin",
+      match: "prefix",
+    });
+    api.registerHttpRoute({
+      path: "/__files__",
+      handler: serveFileHttpHandler,
       auth: "plugin",
       match: "prefix",
     });
