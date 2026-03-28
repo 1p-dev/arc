@@ -24,11 +24,15 @@ The built-in `whatsapp_login` tool returns the QR as a ~10KB base64 data URL emb
 whatsapp_connect({ action: "start", force: false })
 ```
 
-The tool returns the QR code as an inline markdown image in its response. Just include the tool response directly in your message -- the image will render in the chat UI automatically. No need to construct URLs or give links.
+The tool returns a `qrMarkdown` field containing a markdown image tag like `![WhatsApp QR Code](/__files__/abc123/whatsapp-qr.png)`.
+
+**You MUST copy the `qrMarkdown` value verbatim into your response.** The user cannot see tool results -- only your message text. If you do not include it, the QR will not be visible.
 
 **Example response to the user:**
 
-> Scan the QR code below with WhatsApp (Settings > Linked Devices > Link a Device).
+> ![WhatsApp QR Code](/__files__/abc123/whatsapp-qr.png)
+>
+> Scan the QR code above with WhatsApp (Settings > Linked Devices > Link a Device).
 > It expires in about 60 seconds. Let me know when you have scanned it.
 
 ### Step 2: Wait for scan

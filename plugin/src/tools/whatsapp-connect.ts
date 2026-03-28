@@ -204,20 +204,13 @@ export function createWhatsAppConnectTool() {
 
             const url = `/__files__/${entry.token}/${encodeURIComponent(entry.filename)}`;
 
-            return {
-              content: [{
-                type: "text" as const,
-                text: [
-                  result.message,
-                  "",
-                  "Scan this QR code with WhatsApp → Linked Devices → Link a Device:",
-                  "",
-                  `![WhatsApp QR Code](${url})`,
-                  "",
-                  "The QR expires in about 60 seconds.",
-                ].join("\n"),
-              }],
-            };
+            return ok({
+              qrUrl: url,
+              qrMarkdown: `![WhatsApp QR Code](${url})`,
+              expiresAt: new Date(entry.expiresAt).toISOString(),
+              message: result.message,
+              instructions: "IMPORTANT: You MUST include the qrMarkdown value above verbatim in your response so the QR image renders inline in the chat. The user cannot see tool results directly.",
+            });
           }
 
           case "wait": {
