@@ -1522,16 +1522,6 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
             minRows={minRows}
             maxRows={16}
             autoFocus
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                // Dismiss mobile keyboard after submitting
-                requestAnimationFrame(() => {
-                  if (document.activeElement instanceof HTMLElement) {
-                    document.activeElement.blur();
-                  }
-                });
-              }
-            }}
           />
           <div className="flex items-center justify-between px-3 pb-2.5">
             <div className="flex items-center gap-1">
