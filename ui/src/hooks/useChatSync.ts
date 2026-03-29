@@ -207,6 +207,14 @@ async function fetchHistory(
       if (msg.isError) entry.isError = msg.isError as boolean;
     }
 
+    // Preserve transcript sequence number for stable delete/rewind/fork addressing
+    const ocMeta = (msg as Record<string, unknown>).__openclaw as
+      | { seq?: number; id?: string }
+      | undefined;
+    if (typeof ocMeta?.seq === "number") {
+      entry.transcriptSeqs = [ocMeta.seq];
+    }
+
     messages.push(entry);
   }
   return { messages, status, activeRunId, modelOverride };

@@ -42,6 +42,12 @@ export type RawChatMessage = {
     cacheRead?: number;
     cacheWrite?: number;
   };
+  /**
+   * Transcript sequence number(s) from `__openclaw.seq`.
+   * Single value for unmerged messages; multiple when tool-result pairing or
+   * consecutive-assistant merging collapses several raw messages into one.
+   */
+  transcriptSeqs?: number[];
 };
 
 // ---------------------------------------------------------------------------
@@ -356,28 +362,31 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
 
   const createdAt = resolveTimestamp(msg);
   const id = `msg-${index}`;
+  const seqs = msg.transcriptSeqs;
 
   // System messages: keep as plain text
   if (role === "system") {
     const text = typeof msg.content === "string" ? msg.content : extractPlainText(msg.content);
     if (!text) return null;
-    return { role, content: text, id, createdAt };
+    const metadata = seqs?.length ? { custom: { transcriptSeqs: seqs } } : undefined;
+    return { role, content: text, id, createdAt, metadata };
   }
 
   // User messages: preserve text and image parts
   if (role === "user") {
+    const metadata = seqs?.length ? { custom: { transcriptSeqs: seqs } } : undefined;
     if (typeof msg.content === "string") {
       if (!msg.content) return null;
-      return { role, content: msg.content, id, createdAt };
+      return { role, content: msg.content, id, createdAt, metadata };
     }
     const parts = convertUserContentBlocks(msg.content);
     if (parts.length === 0) return null;
     // If only text parts, collapse to a single string for simpler rendering
     if (parts.every((p) => p.type === "text")) {
       const text = parts.map((p) => (p as TextPart).text).join("\n");
-      return { role, content: text, id, createdAt };
+      return { role, content: text, id, createdAt, metadata };
     }
-    return { role, content: parts, id, createdAt };
+    return { role, content: parts, id, createdAt, metadata };
   }
 
   // Assistant messages: convert content blocks if available.
@@ -387,6 +396,7 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
   const custom: Record<string, unknown> = {};
   if (msg.model) custom.model = msg.model;
   if (msg.usage) custom.usage = msg.usage;
+  if (seqs?.length) custom.transcriptSeqs = seqs;
   const metadata = Object.keys(custom).length > 0 ? { custom } : undefined;
 
   if (typeof msg.content === "string") {
@@ -489,6 +499,7 @@ function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[]
       // Keep the latest timestamp and model
       createdAt: msg.createdAt ?? prev.createdAt,
       model: msg.model ?? prev.model,
+      transcriptSeqs: [...(prev.transcriptSeqs ?? []), ...(msg.transcriptSeqs ?? [])],
     };
   }
 
@@ -530,6 +541,7 @@ function pairToolResults(messages: RawChatMessage[]): RawChatMessage[] {
           result[result.length - 1] = {
             ...prev,
             content: [...prev.content, resultBlock],
+            transcriptSeqs: [...(prev.transcriptSeqs ?? []), ...(msg.transcriptSeqs ?? [])],
           };
           continue;
         }
@@ -547,6 +559,7 @@ function pairToolResults(messages: RawChatMessage[]): RawChatMessage[] {
           result[result.length - 1] = {
             ...prev,
             content: [...prev.content, ...msg.content],
+            transcriptSeqs: [...(prev.transcriptSeqs ?? []), ...(msg.transcriptSeqs ?? [])],
           };
           continue;
         }

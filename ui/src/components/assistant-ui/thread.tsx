@@ -55,14 +55,14 @@ const ArtifactStreamingContext = createContext(false);
 interface MessageCallbacks {
   onArtifactOpen?: (artifactId: string) => void;
   onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
-  /** Fork the chat at a specific message (by its index in the thread). */
-  onForkAtMessage?: (messageIndex: number) => void;
-  /** Delete a specific message (by its 1-based index in the conversation). */
-  onDeleteMessage?: (messageIndex: number) => void;
-  /** Rewind: remove all messages after this index. */
-  onRewindToMessage?: (messageIndex: number) => void;
+  /** Fork the chat keeping all messages up to (and including) the given transcript seqs. */
+  onForkAtMessage?: (transcriptSeqs: number[]) => void;
+  /** Delete the message(s) identified by their transcript seq number(s). */
+  onDeleteMessage?: (transcriptSeqs: number[]) => void;
+  /** Rewind: remove all messages after the highest seq in the given array. */
+  onRewindToMessage?: (transcriptSeqs: number[]) => void;
   /** Replay: rewind to before this message and resend it. */
-  onReplayMessage?: (messageIndex: number, messageText: string) => void;
+  onReplayMessage?: (transcriptSeqs: number[], messageText: string) => void;
 }
 const MessageCallbacksContext = createContext<MessageCallbacks>({});
 
@@ -1656,15 +1656,23 @@ const MessageCopyButton = ({ text }: { text: string }) => {
   );
 };
 
+/** Extract the transcript seq numbers from a message's custom metadata. */
+function getTranscriptSeqs(message: { metadata?: { custom?: unknown } }): number[] {
+  const custom = message.metadata?.custom as Record<string, unknown> | undefined;
+  const seqs = custom?.transcriptSeqs;
+  return Array.isArray(seqs) ? (seqs as number[]) : [];
+}
+
 /** Try again button -- rewinds and resends the user message. */
 const MessageReplayButton = ({ text }: { text: string }) => {
   const { onReplayMessage } = useContext(MessageCallbacksContext);
   const message = useMessage();
-  if (!onReplayMessage || !text || message.role !== "user") return null;
+  const seqs = getTranscriptSeqs(message);
+  if (!onReplayMessage || !text || message.role !== "user" || !seqs.length) return null;
   return (
     <button
       type="button"
-      onClick={() => onReplayMessage(message.index + 1, text)}
+      onClick={() => onReplayMessage(seqs, text)}
       title="Try again"
       className="inline-flex items-center p-1 rounded text-muted-foreground/50 hover:text-foreground transition-colors"
     >
@@ -1677,11 +1685,12 @@ const MessageReplayButton = ({ text }: { text: string }) => {
 const MessageEditButton = ({ text }: { text: string }) => {
   const { onReplayMessage } = useContext(MessageCallbacksContext);
   const message = useMessage();
+  const seqs = getTranscriptSeqs(message);
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState(text);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  if (!onReplayMessage || !text || message.role !== "user") return null;
+  if (!onReplayMessage || !text || message.role !== "user" || !seqs.length) return null;
 
   if (editing) {
     return (
@@ -1694,7 +1703,7 @@ const MessageEditButton = ({ text }: { text: string }) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               if (editText.trim()) {
-                onReplayMessage(message.index + 1, editText.trim());
+                onReplayMessage(seqs, editText.trim());
                 setEditing(false);
               }
             }
@@ -1713,7 +1722,7 @@ const MessageEditButton = ({ text }: { text: string }) => {
           <button
             onClick={() => {
               if (editText.trim()) {
-                onReplayMessage(message.index + 1, editText.trim());
+                onReplayMessage(seqs, editText.trim());
                 setEditing(false);
               }
             }}
@@ -1742,6 +1751,8 @@ const MessageEditButton = ({ text }: { text: string }) => {
 const MessageOverflowMenu = () => {
   const { onForkAtMessage, onDeleteMessage, onRewindToMessage } = useContext(MessageCallbacksContext);
   const message = useMessage();
+  const seqs = getTranscriptSeqs(message);
+  if (!seqs.length) return null;
   if (!onForkAtMessage && !onDeleteMessage && !onRewindToMessage) return null;
   return (
     <DropdownMenu>
@@ -1757,13 +1768,13 @@ const MessageOverflowMenu = () => {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-[170px]" arrow>
         {onForkAtMessage && (
-          <DropdownMenuItem onClick={() => onForkAtMessage(message.index + 1)}>
+          <DropdownMenuItem onClick={() => onForkAtMessage(seqs)}>
             <GitFork className="w-3.5 h-3.5 mr-2" />
             Fork from here
           </DropdownMenuItem>
         )}
         {onRewindToMessage && (
-          <DropdownMenuItem onClick={() => onRewindToMessage(message.index + 1)}>
+          <DropdownMenuItem onClick={() => onRewindToMessage(seqs)}>
             <RotateCcw className="w-3.5 h-3.5 mr-2" />
             Rewind to here
           </DropdownMenuItem>
@@ -1772,7 +1783,7 @@ const MessageOverflowMenu = () => {
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem
-              onClick={() => onDeleteMessage(message.index + 1)}
+              onClick={() => onDeleteMessage(seqs)}
               className="text-destructive focus:text-destructive"
             >
               <Trash2 className="w-3.5 h-3.5 mr-2" />

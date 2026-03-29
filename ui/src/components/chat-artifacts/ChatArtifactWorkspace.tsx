@@ -291,10 +291,11 @@ function ChatArtifactWorkspaceView({
   const workspaceRequestKeyRef = useRef(0);
   const handleRunComplete = useAutoTitle();
 
-  // Fork handler -- forks the current session at a specific message index.
-  const handleForkAtMessage = useCallback((messageIndex: number) => {
-    if (!sessionKey) return;
-    void forkSession(sessionKey, messageIndex).then((result) => {
+  // Fork handler -- forks the current session keeping messages up to the given transcript seqs.
+  const handleForkAtMessage = useCallback((transcriptSeqs: number[]) => {
+    if (!sessionKey || !transcriptSeqs.length) return;
+    const maxSeq = Math.max(...transcriptSeqs);
+    void forkSession(sessionKey, maxSeq).then((result) => {
       void continueSession(result.sessionKey);
       navigate(`/chat/${result.sessionKey.split(":").join("/")}`, { replace: true });
       toast.success(`Forked chat (${result.messagesCopied} messages)`);
@@ -303,10 +304,10 @@ function ChatArtifactWorkspaceView({
     });
   }, [sessionKey, forkSession, continueSession, navigate]);
 
-  // Delete handler -- removes a specific message from the transcript then reloads.
-  const handleDeleteMessage = useCallback((messageIndex: number) => {
-    if (!sessionKey) return;
-    void gw.request("chat.deleteMessage", { sessionKey, messageIndex }).then((res) => {
+  // Delete handler -- removes transcript entries by their seq number(s) then reloads.
+  const handleDeleteMessage = useCallback((transcriptSeqs: number[]) => {
+    if (!sessionKey || !transcriptSeqs.length) return;
+    void gw.request("chat.deleteMessage", { sessionKey, transcriptSeqs }).then((res) => {
       if (res.ok) {
         toast.success("Message deleted");
         // Reload the session to reflect the change
@@ -318,10 +319,11 @@ function ChatArtifactWorkspaceView({
     });
   }, [sessionKey, gw, continueSession]);
 
-  // Rewind handler -- truncate transcript to keep only messages up to the index.
-  const handleRewindToMessage = useCallback((messageIndex: number) => {
-    if (!sessionKey) return;
-    void gw.request("chat.rewind", { sessionKey, messageIndex }).then((res) => {
+  // Rewind handler -- truncate transcript keeping entries up to the highest seq.
+  const handleRewindToMessage = useCallback((transcriptSeqs: number[]) => {
+    if (!sessionKey || !transcriptSeqs.length) return;
+    const maxSeq = Math.max(...transcriptSeqs);
+    void gw.request("chat.rewind", { sessionKey, transcriptSeq: maxSeq }).then((res) => {
       if (res.ok) {
         const p = res.payload as { messagesRemoved?: number } | undefined;
         toast.success(`Rewound chat (${p?.messagesRemoved ?? 0} messages removed)`);
@@ -336,10 +338,11 @@ function ChatArtifactWorkspaceView({
   // Replay handler -- rewind to before the message, then resend it.
   // Stores the message text in sessionStorage so it survives the remount
   // after continueSession reloads the chat.
-  const handleReplayMessage = useCallback((messageIndex: number, messageText: string) => {
-    if (!sessionKey) return;
+  const handleReplayMessage = useCallback((transcriptSeqs: number[], messageText: string) => {
+    if (!sessionKey || !transcriptSeqs.length) return;
     // Rewind to just before this message (remove it and everything after)
-    void gw.request("chat.rewind", { sessionKey, messageIndex: messageIndex - 1 }).then((res) => {
+    const minSeq = Math.min(...transcriptSeqs);
+    void gw.request("chat.rewind", { sessionKey, transcriptSeq: minSeq - 1 }).then((res) => {
       if (res.ok) {
         sessionStorage.setItem("aa:replayMessage", messageText);
         void continueSession(sessionKey);

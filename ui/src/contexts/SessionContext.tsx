@@ -78,8 +78,8 @@ interface SessionContextValue {
   clearSession: () => void;
   /** Clear the session AND bump chatNonce so the chat runtime remounts with a fresh key. */
   resetChat: () => void;
-  /** Fork a session: copy transcript up to messageCount and return the new session key. */
-  forkSession: (sourceSessionKey: string, messageCount?: number) => Promise<ForkResult>;
+  /** Fork a session: copy transcript up to the given transcript seq and return the new session key. */
+  forkSession: (sourceSessionKey: string, transcriptSeq?: number) => Promise<ForkResult>;
   /** Display title for the active chat session (set by the chat page). */
   chatTitle: string | null;
   /** Update the display title for the active chat session. */
@@ -215,10 +215,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [clearSession]);
 
   const forkSession = useCallback(
-    async (sourceSessionKey: string, messageCount?: number): Promise<ForkResult> => {
+    async (sourceSessionKey: string, transcriptSeq?: number): Promise<ForkResult> => {
       const res = await gw.request("chat.fork", {
         sourceSessionKey,
-        ...(messageCount != null ? { messageCount } : {}),
+        ...(transcriptSeq != null ? { transcriptSeq } : {}),
       });
       if (!res.ok || !res.payload) {
         const msg = (res.error as { message?: string } | undefined)?.message ?? "Fork failed";

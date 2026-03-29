@@ -5026,19 +5026,27 @@ const teamOrchestration = {
       }
     });
 
-    // --- Chat fork: copy transcript up to a message cutoff into a new session ---
+    // --- Chat fork: copy transcript up to a seq cutoff into a new session ---
 
     api.registerGatewayMethod("chat.fork", async ({ params, respond }: any) => {
       const p = (params ?? {}) as {
         sourceSessionKey?: string;
-        /** Number of user+assistant messages to include (default: all). */
+        /** Keep entries with seq <= transcriptSeq (default: all). */
+        transcriptSeq?: number;
+        /** @deprecated Legacy positional count. Use transcriptSeq instead. */
         messageCount?: number;
       };
-      const { sourceSessionKey, messageCount } = p;
+      const { sourceSessionKey } = p;
       if (!sourceSessionKey) {
         respond(false, { error: "missing sourceSessionKey" });
         return;
       }
+
+      // Accept new seq-based param, fall back to legacy messageCount
+      const useSeq = typeof p.transcriptSeq === "number" && p.transcriptSeq > 0;
+      const cutoffSeq = useSeq ? p.transcriptSeq! : Infinity;
+      const legacyCutoff = !useSeq && typeof p.messageCount === "number" && p.messageCount > 0
+        ? p.messageCount : Infinity;
 
       try {
         // 1. Resolve source transcript
@@ -5072,12 +5080,12 @@ const teamOrchestration = {
           return;
         }
 
-        // 2. Read source transcript lines, keeping entries up to the message cutoff
+        // 2. Read source transcript lines, keeping entries up to the cutoff
         const raw = await fs.readFile(sourceFile, "utf-8");
         const lines = raw.split("\n");
         const keptLines: string[] = [];
+        let seq = 0;
         let msgCount = 0;
-        const cutoff = typeof messageCount === "number" && messageCount > 0 ? messageCount : Infinity;
 
         for (const line of lines) {
           const trimmed = line.trim();
@@ -5085,12 +5093,20 @@ const teamOrchestration = {
           let parsed: any;
           try { parsed = JSON.parse(trimmed); } catch { continue; }
 
-          const role = parsed.message?.role;
-          const isConversationMsg = role === "user" || role === "assistant";
+          const hasMessage = !!parsed.message;
+          const isCompaction = parsed.type === "compaction";
 
-          if (isConversationMsg) {
-            if (msgCount >= cutoff) break;
-            msgCount++;
+          if (hasMessage || isCompaction) {
+            seq++;
+            // Seq-based cutoff
+            if (useSeq && seq > cutoffSeq) break;
+            // Legacy count-based cutoff (counts user/assistant only)
+            const role = hasMessage ? parsed.message?.role : null;
+            const isConversationMsg = role === "user" || role === "assistant";
+            if (!useSeq && isConversationMsg) {
+              if (msgCount >= legacyCutoff) break;
+            }
+            if (isConversationMsg) msgCount++;
           }
 
           keptLines.push(trimmed);
@@ -5151,17 +5167,27 @@ const teamOrchestration = {
       }
     });
 
-    // --- Chat delete message: remove a specific message from the transcript ---
+    // --- Chat delete message: remove specific message(s) from the transcript by seq ---
 
     api.registerGatewayMethod("chat.deleteMessage", async ({ params, respond }: any) => {
       const p = (params ?? {}) as {
         sessionKey?: string;
-        /** 1-based index of the user/assistant message to delete. */
+        /** Transcript seq number(s) of the message(s) to delete (from __openclaw.seq). */
+        transcriptSeqs?: number[];
+        /** @deprecated Legacy 1-based positional index. Use transcriptSeqs instead. */
         messageIndex?: number;
       };
-      const { sessionKey, messageIndex } = p;
-      if (!sessionKey || typeof messageIndex !== "number" || messageIndex < 1) {
-        respond(false, { error: "sessionKey and messageIndex (>= 1) are required" });
+      const { sessionKey } = p;
+      // Accept both new seq-based and legacy index-based params
+      const seqsToRemove = new Set(
+        Array.isArray(p.transcriptSeqs) && p.transcriptSeqs.length > 0
+          ? p.transcriptSeqs
+          : typeof p.messageIndex === "number" && p.messageIndex >= 1
+            ? [p.messageIndex] // Legacy fallback: treat as seq
+            : [],
+      );
+      if (!sessionKey || seqsToRemove.size === 0) {
+        respond(false, { error: "sessionKey and transcriptSeqs (non-empty) are required" });
         return;
       }
 
@@ -5178,12 +5204,14 @@ const teamOrchestration = {
           return;
         }
 
-        // 2. Read all lines, identify the target message
+        // 2. Read all lines, count seq the same way readSessionMessages does
+        //    (increment for entries with .message or type=compaction)
         const raw = await fs.readFile(filePath, "utf-8");
         const lines = raw.split("\n");
         const kept: string[] = [];
-        let msgCount = 0;
-        let removed = false;
+        let seq = 0;
+        let removedCount = 0;
+        let totalMsgCount = 0;
 
         for (const line of lines) {
           const trimmed = line.trim();
@@ -5192,22 +5220,23 @@ const teamOrchestration = {
           let parsed: any;
           try { parsed = JSON.parse(trimmed); } catch { kept.push(trimmed); continue; }
 
-          const role = parsed.message?.role;
-          const isConversationMsg = role === "user" || role === "assistant";
+          const hasMessage = !!parsed.message;
+          const isCompaction = parsed.type === "compaction";
 
-          if (isConversationMsg) {
-            msgCount++;
-            if (msgCount === messageIndex) {
-              removed = true;
-              continue; // skip this line
+          if (hasMessage || isCompaction) {
+            seq++;
+            if (hasMessage) totalMsgCount++;
+            if (seqsToRemove.has(seq)) {
+              if (hasMessage) removedCount++;
+              continue; // skip this entry
             }
           }
 
           kept.push(trimmed);
         }
 
-        if (!removed) {
-          respond(false, { error: "message_not_found", message: `Message at index ${messageIndex} not found.` });
+        if (removedCount === 0) {
+          respond(false, { error: "message_not_found", message: "No matching transcript entries found." });
           return;
         }
 
@@ -5215,7 +5244,7 @@ const teamOrchestration = {
         await fs.writeFile(filePath, kept.join("\n") + "\n", "utf-8");
 
         // 4. Update session index so search/sidebar reflect the change
-        const remaining = msgCount - 1;
+        const remaining = totalMsgCount - removedCount;
         sessionIndexOnEnd({ sessionKey, messageCount: remaining });
         emitSessionIndexUpdated(sessionKey, { action: "message_delete" });
 
@@ -5225,17 +5254,23 @@ const teamOrchestration = {
       }
     });
 
-    // --- Chat rewind: truncate transcript to keep only messages up to the given index ---
+    // --- Chat rewind: truncate transcript keeping entries up to the given seq ---
 
     api.registerGatewayMethod("chat.rewind", async ({ params, respond }: any) => {
       const p = (params ?? {}) as {
         sessionKey?: string;
-        /** Keep messages 1..messageIndex, remove everything after. 0 = remove all conversation messages. */
+        /** Keep entries with seq <= transcriptSeq, remove everything after. 0 = remove all. */
+        transcriptSeq?: number;
+        /** @deprecated Legacy 1-based positional index. Use transcriptSeq instead. */
         messageIndex?: number;
       };
-      const { sessionKey, messageIndex } = p;
-      if (!sessionKey || typeof messageIndex !== "number" || messageIndex < 0) {
-        respond(false, { error: "sessionKey and messageIndex (>= 0) are required" });
+      const { sessionKey } = p;
+      // Accept new seq-based param, fall back to legacy messageIndex
+      const cutoffSeq = typeof p.transcriptSeq === "number" ? p.transcriptSeq
+        : typeof p.messageIndex === "number" ? p.messageIndex
+        : -1;
+      if (!sessionKey || cutoffSeq < 0) {
+        respond(false, { error: "sessionKey and transcriptSeq (>= 0) are required" });
         return;
       }
 
@@ -5254,7 +5289,8 @@ const teamOrchestration = {
         const raw = await fs.readFile(filePath, "utf-8");
         const lines = raw.split("\n");
         const kept: string[] = [];
-        let msgCount = 0;
+        let seq = 0;
+        let totalMsgCount = 0;
         let removedCount = 0;
 
         for (const line of lines) {
@@ -5264,13 +5300,14 @@ const teamOrchestration = {
           let parsed: any;
           try { parsed = JSON.parse(trimmed); } catch { kept.push(trimmed); continue; }
 
-          const role = parsed.message?.role;
-          const isConversationMsg = role === "user" || role === "assistant";
+          const hasMessage = !!parsed.message;
+          const isCompaction = parsed.type === "compaction";
 
-          if (isConversationMsg) {
-            msgCount++;
-            if (msgCount > messageIndex) {
-              removedCount++;
+          if (hasMessage || isCompaction) {
+            seq++;
+            if (hasMessage) totalMsgCount++;
+            if (seq > cutoffSeq) {
+              if (hasMessage) removedCount++;
               continue; // skip everything after the cutoff
             }
           }
@@ -5279,14 +5316,14 @@ const teamOrchestration = {
         }
 
         if (removedCount === 0) {
-          respond(true, { ok: true, messagesRemoved: 0, messagesRemaining: msgCount });
+          respond(true, { ok: true, messagesRemoved: 0, messagesRemaining: totalMsgCount });
           return;
         }
 
         await fs.writeFile(filePath, kept.join("\n") + "\n", "utf-8");
 
         // Update session index so search/sidebar reflect the change
-        const remaining = msgCount - removedCount;
+        const remaining = totalMsgCount - removedCount;
         sessionIndexOnEnd({ sessionKey, messageCount: remaining });
         emitSessionIndexUpdated(sessionKey, { action: "rewind" });
 
