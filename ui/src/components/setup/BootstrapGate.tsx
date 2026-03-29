@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { BrowserRouter } from "react-router-dom";
 import { Loader2, Radio } from "lucide-react";
 import { GatewayContext } from "@/gateway/store";
+import { useGatewayStatus } from "@/gateway/hooks";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 
 // ---------------------------------------------------------------------------
@@ -112,6 +113,21 @@ export function TestBootstrapChat() {
 }
 
 function BootstrapChat() {
+  const { status } = useGatewayStatus();
+  const sawDisconnect = useRef(false);
+
+  // When the gateway restarts after onboarding completes, the WS drops then
+  // reconnects. On reconnect, reload to "/" so the gate re-checks and renders
+  // the normal app.
+  useEffect(() => {
+    if (status === "disconnected" || status === "connecting") {
+      sawDisconnect.current = true;
+    }
+    if (sawDisconnect.current && status === "connected") {
+      window.location.replace("/");
+    }
+  }, [status]);
+
   return (
     <BrowserRouter>
     <div className="fixed inset-0 bg-background z-50 flex flex-col">
