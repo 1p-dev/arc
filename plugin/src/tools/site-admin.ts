@@ -14,7 +14,7 @@ import * as os from "os";
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
 
-type Action = "list_agents" | "get_agent" | "update_agent" | "get_config";
+type Action = "list_agents" | "get_agent" | "update_agent" | "get_config" | "restart";
 
 const SiteAdminInput = {
   type: "object",
@@ -22,9 +22,9 @@ const SiteAdminInput = {
   properties: {
     action: {
       type: "string",
-      enum: ["list_agents", "get_agent", "update_agent", "get_config"],
+      enum: ["list_agents", "get_agent", "update_agent", "get_config", "restart"],
       description:
-        "Action to perform. list_agents: show all agents with their config. get_agent: get a single agent's full config. update_agent: change agent identity, skills, or other fields. get_config: read a top-level config section.",
+        "Action to perform. list_agents: show all agents with their config. get_agent: get a single agent's full config. update_agent: change agent identity, skills, or other fields. get_config: read a top-level config section. restart: restart the gateway (e.g. after config changes or onboarding).",
     },
     agentId: {
       type: "string",
@@ -193,6 +193,20 @@ export function createSiteAdminTool() {
             return ok({ section, exists: false, message: `No '${section}' key in config.` });
           }
           return ok({ section, value });
+        }
+
+        case "restart": {
+          // Write an env var change to trigger the config file watcher restart.
+          // The response is returned before the restart kills the process.
+          if (!config.env) config.env = {};
+          if (!config.env.vars) config.env.vars = {};
+          config.env.vars.OPENCLAW_RESTART_AT = new Date().toISOString();
+          try {
+            await writeConfig(config);
+          } catch (e: any) {
+            return err("write_failed", e.message);
+          }
+          return ok({ restarting: true, message: "Gateway restart triggered." });
         }
 
         default:
