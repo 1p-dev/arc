@@ -859,18 +859,24 @@ const teamOrchestration = {
     startPassthroughReaper(api.logger);
 
     // ── Onboarding status cache ─────────────────────────────────────────
-    // Read workspace-state.json once at startup and cache the result.
-    // The RPC returns the cached value instantly (no disk I/O per request).
-    // On restart (after onboarding completes) the cache is rebuilt.
+    // Check once at startup, cache the result. Zero disk I/O per request.
+    // Two signals (backwards-compat): workspace-state.json has
+    // onboardingCompletedAt, OR BOOTSTRAP.md doesn't exist (old installs
+    // that completed onboarding before the new marker was introduced).
     {
+      const fsSync = require("fs");
       const wsDir = nodePath.join(os.homedir(), ".openclaw", "workspaces", "main");
       const statePath = nodePath.join(wsDir, ".openclaw", "workspace-state.json");
+      const bootstrapPath = nodePath.join(wsDir, "BOOTSTRAP.md");
+      let done = false;
       try {
-        const raw = require("fs").readFileSync(statePath, "utf-8");
-        (globalThis as any).__onboardingDone = raw.includes('"onboardingCompletedAt"');
-      } catch {
-        (globalThis as any).__onboardingDone = false;
+        const raw = fsSync.readFileSync(statePath, "utf-8");
+        done = raw.includes('"onboardingCompletedAt"');
+      } catch { /* no state file */ }
+      if (!done) {
+        try { fsSync.accessSync(bootstrapPath); } catch { done = true; }
       }
+      (globalThis as any).__onboardingDone = done;
     }
 
     // ── Jiti warm-up + readiness gate ───────────────────────────────────
