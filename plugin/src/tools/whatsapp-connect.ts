@@ -25,12 +25,18 @@ import { serveFilePath, removeServedFile } from "./serve-file.js";
 
 // The whatsapp extension may or may not be installed. We import dynamically
 // to avoid hard dependency. Possible locations (in order of preference):
+// Possible locations for the WhatsApp login API module, checked in order.
+// IMPORTANT: Only .js files work. Our createRequire() is plain Node.js
+// (not jiti-enhanced), so it cannot load .ts source files. The gateway
+// loads .ts via jiti, but our bundled plugin bypasses that.
+//
+// Docker image:    /app/dist/extensions/whatsapp/login-qr-api.js (ESM dist, always present)
+// Docker install:  /data/state/extensions/whatsapp/login-qr-api.js (symlink to dist, created by auto-install)
+// Bare metal:      ~/.openclaw/extensions/whatsapp/login-qr-api.js (symlink to dist, created by openclaw plugins install)
 const WHATSAPP_PATHS = [
+  "/app/dist/extensions/whatsapp/login-qr-api.js",
   "/data/state/extensions/whatsapp/login-qr-api.js",
-  "/data/state/extensions/whatsapp/src/login-qr.js",
   path.join(os.homedir(), ".openclaw", "extensions", "whatsapp", "login-qr-api.js"),
-  // Fallback for the built-in (non-installed) path
-  "/app/extensions/whatsapp/login-qr-api.js",
 ];
 
 interface LoginResult {

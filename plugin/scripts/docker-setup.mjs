@@ -248,6 +248,19 @@ function installExtensions() {
       }
     }
 
+    // Ensure the compiled .js entry point is accessible at the state path.
+    // Our whatsapp_connect tool uses createRequire() which can only load .js,
+    // not .ts source files (jiti is not available in the bundled plugin).
+    // The dist/ version has compiled ESM that import() can handle.
+    const distEntry = `/app/dist/extensions/${ext}/login-qr-api.js`;
+    const stateEntry = path.join(dst, "login-qr-api.js");
+    if (fs.existsSync(distEntry) && !fs.existsSync(stateEntry)) {
+      try {
+        fs.symlinkSync(distEntry, stateEntry);
+        console.log(`Extension ${ext}: symlinked login-qr-api.js from dist`);
+      } catch { /* best effort */ }
+    }
+
     // Ensure config has the extension enabled
     ensureExtensionInConfig(ext, src);
   }
