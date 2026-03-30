@@ -18,6 +18,25 @@ The built-in `whatsapp_login` tool returns the QR as a ~10KB base64 data URL emb
 
 ## Workflow
 
+### Step 0: Configure channel security FIRST
+
+Before generating any QR code, you MUST set the WhatsApp channel policy. The default is `"pairing"` which means **anyone who messages the number can chat with the agent**. Always set it to `"allowlist"` with the user's number.
+
+Ask the user: "What is your WhatsApp number? (international format, e.g. +447700900123)"
+
+Then configure the channel:
+
+```
+gateway({ action: "config.patch", path: "channels.whatsapp", raw: JSON.stringify({
+  enabled: true,
+  dmPolicy: "allowlist",
+  allowFrom: ["+<user's number>"],
+  groupPolicy: "off"
+}) })
+```
+
+If the user wants to add more numbers later, patch the `allowFrom` array.
+
 ### Step 1: Generate QR
 
 ```
