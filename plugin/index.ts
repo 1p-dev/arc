@@ -952,7 +952,7 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createVoiceCredentialSaveTool());
     api.registerTool((_ctx: any) => createSiteAdminTool());
     api.registerTool((_ctx: any) => createServeFileTool());
-    api.registerTool((_ctx: any) => createWhatsAppConnectTool());
+    api.registerTool((ctx: any) => createWhatsAppConnectTool(ctx.sessionKey));
 
     // --- Workspace management (agent tools) ---
     api.registerTool((_ctx: any) => createWorkspaceCreateTool());

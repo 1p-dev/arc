@@ -20,6 +20,7 @@ import * as fsSync from "fs";
 import * as path from "path";
 import * as os from "os";
 import { serveFilePath, removeServedFile } from "./serve-file.js";
+import { promoteSkill, readSkillContent } from "../skills-visibility.js";
 
 // ── Dynamic import of whatsapp extension ─────────────────────────────────
 
@@ -159,12 +160,25 @@ function fail(code: string, message: string) {
   return { content: [{ type: "text" as const, text: JSON.stringify({ error: code, message }) }] };
 }
 
-export function createWhatsAppConnectTool() {
+export function createWhatsAppConnectTool(sessionKey?: string) {
+  let _skillPromoted = false;
+
+  // Auto-promote the whatsapp-connect skill into this session's prompt
+  // so the agent gets the full workflow on every subsequent turn.
+  if (sessionKey) {
+    readSkillContent("whatsapp-connect").then((content) => {
+      if (content && !_skillPromoted) {
+        promoteSkill(sessionKey, "whatsapp-connect", content);
+        _skillPromoted = true;
+      }
+    }).catch(() => {});
+  }
+
   return {
     name: "whatsapp_connect",
     label: "WhatsApp Connect",
     description:
-      "Connect or disconnect WhatsApp. Use 'start' to generate a scannable QR code URL, 'wait' to confirm the scan, 'status' to check connection, 'disconnect' to unlink and clear credentials.",
+      "Connect or disconnect WhatsApp. Use 'start' to generate a scannable QR code URL, 'wait' to confirm the scan, 'status' to check connection, 'disconnect' to unlink and clear credentials. IMPORTANT: before calling 'start', you must configure channels.whatsapp with dmPolicy 'allowlist' and the user's phone number in allowFrom. The tool will refuse to generate a QR if the policy is unsafe.",
     parameters: WhatsAppConnectInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const action = params.action as string;
@@ -180,6 +194,42 @@ export function createWhatsAppConnectTool() {
       try {
         switch (action) {
           case "start": {
+            // Check dmPolicy BEFORE generating QR.
+            // Refuse if it's "pairing" (default) or not configured.
+            try {
+              const configPath = fsSync.existsSync(path.join(os.homedir(), ".openclaw", "openclaw.json"))
+                ? path.join(os.homedir(), ".openclaw", "openclaw.json")
+                : "/data/state/openclaw.json";
+              const configRaw = fsSync.readFileSync(configPath, "utf-8");
+              const config = JSON.parse(configRaw);
+              const wa = config?.channels?.whatsapp;
+              const dmPolicy = wa?.dmPolicy;
+              const allowFrom = wa?.allowFrom;
+
+              if (!wa || !wa.enabled) {
+                return fail(
+                  "not_configured",
+                  "WhatsApp channel is not enabled. Configure it first with gateway({ action: 'config.patch', path: 'channels.whatsapp', raw: JSON.stringify({ enabled: true, dmPolicy: 'allowlist', allowFrom: ['+<phone>'], groupPolicy: 'off' }) }). Ask the user for their phone number first.",
+                );
+              }
+
+              if (dmPolicy === "pairing" || (!dmPolicy && !allowFrom?.length)) {
+                return fail(
+                  "unsafe_policy",
+                  "BLOCKED: dmPolicy is 'pairing' (or not set), which means anyone can message the agent. You MUST set dmPolicy to 'allowlist' with the user's phone number in allowFrom BEFORE generating a QR. Use gateway({ action: 'config.patch', path: 'channels.whatsapp', raw: JSON.stringify({ dmPolicy: 'allowlist', allowFrom: ['+<phone>'] }) }). Ask the user for their number first.",
+                );
+              }
+
+              if (dmPolicy === "allowlist" && (!Array.isArray(allowFrom) || allowFrom.length === 0)) {
+                return fail(
+                  "empty_allowlist",
+                  "dmPolicy is 'allowlist' but allowFrom is empty. Add the user's phone number: gateway({ action: 'config.patch', path: 'channels.whatsapp', raw: JSON.stringify({ allowFrom: ['+<phone>'] }) }).",
+                );
+              }
+            } catch {
+              // Config read failed -- allow through (might be Docker with different path)
+            }
+
             // Clean up previous QR
             if (_activeQrToken) {
               removeServedFile(_activeQrToken);
