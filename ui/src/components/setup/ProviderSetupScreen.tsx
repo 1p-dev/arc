@@ -171,6 +171,8 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
   const [oauthFlowType, setOauthFlowType] = useState<"redirect" | "code">("redirect");
   const [callbackUrl, setCallbackUrl] = useState("");
   const [showRedirectWarning, setShowRedirectWarning] = useState(false);
+  const [redirectWarningPhase, setRedirectWarningPhase] = useState<"words" | "buttons" | "explain" | null>(null);
+  const [visibleWords, setVisibleWords] = useState(0);
 
   // Custom provider fields
   const [cpName, setCpName] = useState("");
@@ -582,7 +584,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
           {/* Phase: browser OAuth flow (ChatGPT / Anthropic) */}
           {phase === "oauth-flow" && selected && oauthAuthUrl && (
             <div className="space-y-4">
-              {selected.oauthInstructions && (
+              {selected.oauthInstructions && oauthFlowType !== "redirect" && (
                 <ol className="space-y-1.5 list-decimal list-inside">
                   {selected.oauthInstructions.map((line, i) => (
                     <li key={i} className="text-sm text-muted-foreground">{line}</li>
@@ -592,10 +594,20 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
 
               {oauthFlowType === "redirect" ? (
                 <button
-                  onClick={() => setShowRedirectWarning(true)}
+                  onClick={() => {
+                    setShowRedirectWarning(true);
+                    setRedirectWarningPhase("words");
+                    setVisibleWords(0);
+                    const words = ["When", "it", "FAILS,", "copy", "the", "URL"];
+                    words.forEach((_, i) => {
+                      setTimeout(() => setVisibleWords(i + 1), (i + 1) * 200);
+                    });
+                    // After all words shown + 1s pause, show buttons
+                    setTimeout(() => setRedirectWarningPhase("buttons"), words.length * 200 + 1000);
+                  }}
                   className="flex items-center justify-center gap-2 w-full h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 transition-opacity"
                 >
-                  {selected.oauthProvider === "anthropic" ? "Sign in with Anthropic" : "Sign in with OpenAI"}
+                  {selected.oauthProvider === "anthropic" ? "Sign in with Anthropic" : "Sign in with ChatGPT"}
                   <ExternalLink className="w-4 h-4" />
                 </button>
               ) : (
@@ -605,7 +617,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
                   rel="noopener noreferrer"
                   className="flex items-center justify-center gap-2 w-full h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 transition-opacity"
                 >
-                  {selected.oauthProvider === "anthropic" ? "Sign in with Anthropic" : "Sign in with OpenAI"}
+                  {selected.oauthProvider === "anthropic" ? "Sign in with Anthropic" : "Sign in with ChatGPT"}
                   <ExternalLink className="w-4 h-4" />
                 </a>
               )}
@@ -614,39 +626,101 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
               {showRedirectWarning && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
                   <div className="bg-card border border-border rounded-xl p-6 max-w-sm mx-4 space-y-4 shadow-lg">
-                    <h3 className="text-sm font-semibold text-foreground">Before you continue</h3>
-                    <p className="text-sm text-muted-foreground">
-                      After signing in, you will be redirected to a page that fails to load.
-                      This is <strong>expected.</strong> <br/><br/>Copy the full URL from your browser's address bar and
-                      bring it back here to paste below.
-                    </p>
-                    <div className="flex gap-3">
-                      <button
-                        onClick={() => {
-                          setShowRedirectWarning(false);
-                          window.open(oauthAuthUrl!, "_blank", "noopener,noreferrer");
-                        }}
-                        className="flex-1 h-10 rounded-lg text-sm font-medium border border-border text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
-                      >
-                        I read that
-                      </button>
-                      <button
-                        onClick={() => {
-                          setShowRedirectWarning(false);
-                          handleBack();
-                        }}
-                        className="flex-1 h-10 rounded-lg bg-primary text-primary-foreground text-sm font-semibold hover:opacity-90 transition-opacity"
-                      >
-                        Cancel
-                      </button>
-                    </div>
+
+                    {/* Phase 1: Animated words */}
+                    {redirectWarningPhase === "words" && (() => {
+                      const words = ["When", "it", "FAILS,", "copy", "the", "URL"];
+                      return (
+                        <p className="text-lg font-semibold text-foreground text-center py-8">
+                          {words.map((word, i) => (
+                            <span
+                              key={i}
+                              className="transition-opacity duration-200"
+                              style={{ opacity: i < visibleWords ? 1 : 0 }}
+                            >
+                              {word}{" "}
+                            </span>
+                          ))}
+                        </p>
+                      );
+                    })()}
+
+                    {/* Phase 2: Two buttons */}
+                    {redirectWarningPhase === "buttons" && (
+                      <div className="space-y-4 py-4">
+                        <p className="text-lg font-semibold text-foreground text-center">
+                          When it FAILS, copy the URL
+                        </p>
+                        <div className="flex flex-col gap-3">
+                          <button
+                            onClick={() => {
+                              setShowRedirectWarning(false);
+                              setRedirectWarningPhase(null);
+                              setVisibleWords(0);
+                              window.open(oauthAuthUrl!, "_blank", "noopener,noreferrer");
+                            }}
+                            className="w-full h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 transition-opacity"
+                          >
+                            I won't freak out
+                          </button>
+                          <button
+                            onClick={() => setRedirectWarningPhase("explain")}
+                            className="w-full h-11 rounded-lg text-sm font-medium border border-border text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+                          >
+                            I don't understand
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Phase 3: Explanation */}
+                    {redirectWarningPhase === "explain" && (
+                      <div className="space-y-4">
+                        <h3 className="text-sm font-semibold text-foreground">Here's what will happen</h3>
+                        <div className="space-y-3 text-sm text-muted-foreground">
+                          <p>You'll sign in to ChatGPT in a new browser tab. That part is normal.</p>
+                          <p>After you sign in, ChatGPT will redirect your browser to a page that <strong className="text-foreground">won't load</strong>. It will look broken -- a connection error, a blank page, something like that.</p>
+                          <p><strong className="text-foreground">This is expected.</strong> The page doesn't need to load.</p>
+                          <p>What you need is the <strong className="text-foreground">URL in your address bar</strong>. It will look something like:</p>
+                          <code className="block text-xs bg-muted px-3 py-2 rounded-lg break-all">
+                            http://localhost:1455/auth/callback?code=...&state=...
+                          </code>
+                          <p>Copy that entire URL and paste it back here.</p>
+                        </div>
+                        <div className="flex gap-3">
+                          <button
+                            onClick={() => {
+                              setShowRedirectWarning(false);
+                              setRedirectWarningPhase(null);
+                              setVisibleWords(0);
+                              window.open(oauthAuthUrl!, "_blank", "noopener,noreferrer");
+                            }}
+                            className="flex-1 h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 transition-opacity"
+                          >
+                            Got it, sign in
+                          </button>
+                          <button
+                            onClick={() => {
+                              setShowRedirectWarning(false);
+                              setRedirectWarningPhase(null);
+                              setVisibleWords(0);
+                              handleBack();
+                            }}
+                            className="flex-1 h-11 rounded-lg text-sm font-medium border border-border text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                   </div>
                 </div>
               )}
 
               <div className="space-y-2">
-                <label className="text-sm font-medium text-foreground">
-                  {oauthFlowType === "code" ? "Paste the authorization code" : "Paste the redirect URL"}
+                <label className={`text-sm font-medium ${oauthFlowType === "code" ? "text-foreground" : "text-red-500"}`}>
+                  {oauthFlowType === "code" ? "Paste the authorization code" : "Copy the broken url here"}
                 </label>
                 <input
                   type="text"
@@ -659,12 +733,6 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
                   className={inputCls + (oauthFlowType === "code" ? "" : " font-mono text-xs")}
                   onKeyDown={(e) => { if (e.key === "Enter" && callbackUrl.trim()) void handleOAuthComplete(); }}
                 />
-                {oauthFlowType === "redirect" && (
-                  <p className="text-xs text-muted-foreground">
-                    After signing in, the browser will show a connection error.
-                    Copy the full URL from the address bar and paste it here.
-                  </p>
-                )}
               </div>
 
               <div className="flex gap-3">
