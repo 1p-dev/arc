@@ -1,6 +1,6 @@
 ---
 name: whatsapp-connect
-description: "Connect WhatsApp messaging channel. Handles QR code generation, display via serve_file, and scan confirmation. Use when the user asks to connect, link, or set up WhatsApp."
+description: "Connect WhatsApp messaging channel. Handles QR code generation, display via serve_file, scan confirmation, DM/group policy configuration, and disconnection. Use when the user asks to connect, link, set up, or configure WhatsApp."
 metadata:
   {"openclaw": {"emoji": "📱"}}
 disable-model-invocation: true
@@ -8,21 +8,25 @@ disable-model-invocation: true
 
 # WhatsApp Connect
 
-Use this skill when the user wants to connect their WhatsApp account for text messaging.
+Use this skill when the user wants to connect, reconnect, or configure their WhatsApp account.
+
+**CRITICAL POLICY RULE**: Never leave `dmPolicy` as `"pairing"` (the upstream default). This auto-pairs anyone who messages the number. Always set it to `"allowlist"` with the user's number during setup.
 
 ## Important: do NOT use the `whatsapp_login` tool
 
-The built-in `whatsapp_login` tool returns the QR as a ~10KB base64 data URL embedded in the tool result. You **cannot** reliably copy, embed, or re-use that base64 string -- it will be truncated by output limits. The chat UI also blocks `data:` image URIs via Content Security Policy.
+The built-in `whatsapp_login` tool returns the QR as a ~10KB base64 data URL. You cannot reliably display it -- it gets truncated by output limits and the chat UI blocks `data:` image URIs.
 
-**Always use `whatsapp_connect` instead.** It handles everything internally and returns a clean URL.
+**Always use `whatsapp_connect` instead.** It handles the QR internally and returns a URL.
 
-## Workflow
+---
 
-### Step 0: Configure channel security FIRST
+## Connection workflow
 
-Before generating any QR code, you MUST set the WhatsApp channel policy. The default is `"pairing"` which means **anyone who messages the number can chat with the agent**. Always set it to `"allowlist"` with the user's number.
+### Step 1: Configure channel security FIRST
 
-Ask the user: "What is your WhatsApp number? (international format, e.g. +447700900123)"
+Before generating any QR code, set the WhatsApp channel policy. Ask the user:
+
+> "What is your WhatsApp number? (International format, e.g. +447700900123)"
 
 Then configure the channel:
 
@@ -35,66 +39,145 @@ gateway({ action: "config.patch", path: "channels.whatsapp", raw: JSON.stringify
 }) })
 ```
 
-If the user wants to add more numbers later, patch the `allowFrom` array.
+This ensures only the user's number can DM the agent. Everyone else is ignored.
 
-### Step 1: Generate QR
+### Step 2: Generate QR
 
 ```
-whatsapp_connect({ action: "start", force: false })
+whatsapp_connect({ action: "start" })
 ```
 
-The tool returns a `qrMarkdown` field containing a markdown image tag like `![WhatsApp QR Code](/__files__/abc123/whatsapp-qr.png)`.
+The tool returns a `qrMarkdown` field containing a markdown image tag.
 
 **You MUST copy the `qrMarkdown` value verbatim into your response.** The user cannot see tool results -- only your message text. If you do not include it, the QR will not be visible.
 
-**Example response to the user:**
+**Example response:**
 
 > ![WhatsApp QR Code](/__files__/abc123/whatsapp-qr.png)
 >
 > Scan the QR code above with WhatsApp (Settings > Linked Devices > Link a Device).
 > It expires in about 60 seconds. Let me know when you have scanned it.
 
-### Step 2: Wait for scan
+### Step 3: Wait for scan
 
-After the user says they have scanned it (or you want to check):
+After the user says they have scanned:
 
 ```
 whatsapp_connect({ action: "wait", timeoutMs: 120000 })
 ```
 
-If `connected: true`, WhatsApp is linked. Confirm to the user.
+If `connected: true`, WhatsApp is linked. Move to group setup.
 
 If `connected: false` and the QR expired, generate a fresh one with `action: "start"` and repeat.
 
-### Step 3: Verify
+### Step 4: Verify
 
 ```
 whatsapp_connect({ action: "status" })
 ```
 
-Returns whether WhatsApp is currently linked.
+---
+
+## Group setup (optional, ask after connection)
+
+Ask the user:
+
+> "Do you want the agent to be active in any WhatsApp groups?"
+
+### If yes:
+
+1. Ask them to add the connected WhatsApp number to their group
+2. Ask them to send a test message in the group
+3. The agent will receive the message on the WhatsApp channel -- check the incoming session for the group JID (format: `120363XXXXXXXXXX@g.us`)
+4. Configure the group:
+
+```
+gateway({ action: "config.patch", path: "channels.whatsapp", raw: JSON.stringify({
+  groupPolicy: "allowlist",
+  groupAllowFrom: ["120363XXXXXXXXXX@g.us"],
+  groups: {
+    "120363XXXXXXXXXX@g.us": { requireMention: true }
+  }
+}) })
+```
+
+Setting `requireMention: true` means the agent only responds when @mentioned in the group (recommended). Set to `false` for the agent to respond to every message.
+
+To add multiple groups, include all JIDs in `groupAllowFrom` and add entries to `groups`.
+
+### If no:
+
+```
+gateway({ action: "config.patch", path: "channels.whatsapp", raw: JSON.stringify({
+  groupPolicy: "off"
+}) })
+```
+
+---
+
+## Testing the connection
+
+After setup, guide the user through these tests:
+
+1. **DM from allowlisted number** -- agent should respond
+2. **DM from non-allowlisted number** -- agent should stay silent
+3. **Group message without @mention** (if requireMention is true) -- agent should stay silent
+4. **Group message with @mention** -- agent should respond
+
+---
 
 ## Disconnecting
-
-To unlink WhatsApp and clear credentials:
 
 ```
 whatsapp_connect({ action: "disconnect" })
 ```
 
-This removes all WhatsApp auth data. The user can re-link any time by running the connect flow again.
+This removes all WhatsApp auth data. The user can re-link any time. A gateway restart is recommended for a clean state.
 
-## Troubleshooting
+---
 
-- **QR expired before user could scan**: Generate a new one. The QR lasts ~60 seconds.
-- **User sees SSL warning**: The `/__files__/` URL uses the gateway domain which has a valid cert. If they still see a warning, they may be on the wrong URL. Double-check the domain.
-- **WhatsApp extension not installed**: The tool will tell you. Install it with `openclaw plugins install whatsapp`.
-- **User wants to re-link**: Use `force: true` in the start action.
+## Reconnection
+
+If the WhatsApp session drops (phone restart, Baileys timeout):
+
+1. Run `whatsapp_connect({ action: "start", force: true })` to generate a fresh QR
+2. Have the user re-scan
+3. All policy config (dmPolicy, groups, etc.) is preserved -- no need to reconfigure
+
+---
+
+## Config reference
+
+| Field | Type | Description |
+|---|---|---|
+| `dmPolicy` | `"allowlist"` / `"pairing"` / `"open"` | Who can DM the agent. **Always use `"allowlist"`** |
+| `allowFrom` | `string[]` | Phone numbers allowed to DM (e.g. `["+447700900123"]`) |
+| `groupPolicy` | `"allowlist"` / `"open"` / `"off"` | Which groups the agent participates in |
+| `groupAllowFrom` | `string[]` | Group JIDs allowed (e.g. `["120363XXX@g.us"]`) |
+| `groups` | `Record<JID, { requireMention?: boolean }>` | Per-group config |
+| `selfChatMode` | `boolean` | Allow the user to chat with themselves via the agent |
+| `debounceMs` | `number` | Debounce inbound messages (default 0) |
+
+---
+
+## Error reference
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Agent responds to all DMs | `dmPolicy` is `"pairing"` (default) | Set to `"allowlist"` with `allowFrom` |
+| Agent responds in random groups | `groupPolicy` not set or `"open"` | Set to `"allowlist"` with `groupAllowFrom` |
+| Agent responds to every group message | `requireMention` is false or missing | Set `groups: { "<JID>": { requireMention: true } }` |
+| QR code expires before scan | Baileys QR TTL ~60s | Generate a new one with `action: "start"` |
+| QR not visible in chat | `qrMarkdown` not in response | Copy the `qrMarkdown` field verbatim into your message |
+| `whatsapp_not_installed` | Extension not loaded | Install with `openclaw plugins install whatsapp`, restart gateway |
+| Session drops after hours | Baileys reconnection | Re-scan QR with `force: true`; config is preserved |
+
+---
 
 ## What NOT to do
 
-- Do not use `whatsapp_login` -- it returns raw base64 you cannot display.
-- Do not try to embed QR images in artifacts, HTML, or inline markdown.
-- Do not try to copy base64 from one tool result into another tool call.
-- Do not spin up HTTP servers manually.
-- Do not use the sidecar site hosting for QR codes (self-signed cert issues).
+- Do not use `whatsapp_login` -- it returns raw base64 you cannot display
+- Do not leave `dmPolicy` as `"pairing"` -- it auto-accepts everyone
+- Do not try to embed QR images in artifacts or inline markdown
+- Do not spin up HTTP servers manually for QR display
+- Do not set `groupPolicy: "open"` without explicit user consent
