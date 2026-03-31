@@ -136,7 +136,7 @@ The chat also supports inline HTML media tags: `<video controls src="URL">`, `<a
 
 **Do not use `serve_file`** for content the operator should keep -- it expires in minutes and is lost on restart. `serve_file` is only for throwaway content like QR codes.
 
-For screen recording or video capture of websites, search for the `playwright` skill.
+**For screen/video recording you MUST use the `playwright` skill (via `exec`), not the `browser` tool.** The built-in browser tool cannot record video. Read the playwright SKILL.md first.
 
 ## Jobs
 
