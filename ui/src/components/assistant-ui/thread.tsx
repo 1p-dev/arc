@@ -527,9 +527,13 @@ function InlineWorkspaceMedia({ src, mediaType }: { src: string; mediaType: "vid
     if (src.startsWith("/") && gateway.httpBaseUrl) {
       resolvedSrc = new URL(src, gateway.httpBaseUrl).toString();
     }
-    return mediaType === "video"
-      ? <video controls playsInline preload="metadata" src={resolvedSrc} className="not-prose my-2 w-full max-w-3xl rounded-lg border border-border bg-black" />
-      : <audio controls preload="metadata" src={resolvedSrc} className="not-prose my-2 w-full" />;
+    const inferredMime = mime.getType(resolvedSrc.split("?")[0]) ?? (mediaType === "video" ? "video/mp4" : "audio/mpeg");
+    const inferredName = resolvedSrc.split("/").pop()?.split("?")[0] ?? "";
+    return (
+      <div className="not-prose my-2 rounded-lg border border-border overflow-hidden">
+        <FileViewer content="" mimeType={inferredMime} directUrl={resolvedSrc} fileName={inferredName} />
+      </div>
+    );
   }
 
   if (!signedUrl) {
