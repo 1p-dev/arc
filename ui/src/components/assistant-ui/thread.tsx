@@ -611,12 +611,31 @@ const MarkdownText = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTextPro
             </a>
           );
         },
-        video: ({ node: _node, src, ...props }: ComponentPropsWithoutRef<"video"> & { node?: unknown }) => (
-          <InlineWorkspaceMedia src={src ?? ""} mediaType="video" />
-        ),
-        audio: ({ node: _node, src, ...props }: ComponentPropsWithoutRef<"audio"> & { node?: unknown }) => (
-          <InlineWorkspaceMedia src={src ?? ""} mediaType="audio" />
-        ),
+        video: ({ node, src, children, ...props }: ComponentPropsWithoutRef<"video"> & { node?: any; children?: React.ReactNode }) => {
+          // src can be on the <video> tag or on a <source> child
+          let mediaSrc = src ?? "";
+          if (!mediaSrc && node?.children) {
+            for (const child of node.children) {
+              if (child.tagName === "source" && child.properties?.src) {
+                mediaSrc = String(child.properties.src);
+                break;
+              }
+            }
+          }
+          return <InlineWorkspaceMedia src={mediaSrc} mediaType="video" />;
+        },
+        audio: ({ node, src, children, ...props }: ComponentPropsWithoutRef<"audio"> & { node?: any; children?: React.ReactNode }) => {
+          let mediaSrc = src ?? "";
+          if (!mediaSrc && node?.children) {
+            for (const child of node.children) {
+              if (child.tagName === "source" && child.properties?.src) {
+                mediaSrc = String(child.properties.src);
+                break;
+              }
+            }
+          }
+          return <InlineWorkspaceMedia src={mediaSrc} mediaType="audio" />;
+        },
         iframe: ({ node: _node, ...props }: ComponentPropsWithoutRef<"iframe"> & { node?: unknown }) => (
           <iframe
             {...props}
