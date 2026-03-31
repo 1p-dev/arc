@@ -64,20 +64,35 @@ export function ChatDebugPanel() {
   const [collapsed, setCollapsed] = useState(false);
   const [paused, setPaused] = useState(false);
   const [filter, setFilter] = useState("");
+  const [panelHeight, setPanelHeight] = useState(PANEL_HEIGHT);
   const scrollRef = useRef<HTMLDivElement>(null);
   const autoScrollRef = useRef(true);
+  const dragRef = useRef<{ startY: number; startH: number } | null>(null);
 
-  // Push page content up by injecting bottom padding on <body>
+  // Draggable bottom border to resize
   useEffect(() => {
-    if (!visible) {
-      document.body.style.paddingBottom = "";
-      return;
-    }
-    document.body.style.paddingBottom = `${collapsed ? COLLAPSED_HEIGHT : PANEL_HEIGHT}px`;
-    return () => {
-      document.body.style.paddingBottom = "";
+    const onMove = (e: PointerEvent) => {
+      if (!dragRef.current) return;
+      const delta = e.clientY - dragRef.current.startY;
+      setPanelHeight(Math.max(80, Math.min(window.innerHeight * 0.8, dragRef.current.startH + delta)));
     };
-  }, [visible, collapsed]);
+    const onUp = () => { dragRef.current = null; };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, []);
+
+  // Sync CSS variable for layout
+  useEffect(() => {
+    const h = visible ? (collapsed ? COLLAPSED_HEIGHT : panelHeight) : 0;
+    document.documentElement.style.setProperty("--debug-panel-h", `${h}px`);
+    return () => {
+      document.documentElement.style.setProperty("--debug-panel-h", "0px");
+    };
+  }, [visible, collapsed, panelHeight]);
 
   // Subscribe to new events
   useEffect(() => {
@@ -117,11 +132,11 @@ export function ChatDebugPanel() {
       )
     : events;
 
-  const height = collapsed ? COLLAPSED_HEIGHT : PANEL_HEIGHT;
+  const height = collapsed ? COLLAPSED_HEIGHT : panelHeight;
 
   return (
     <div
-      className="fixed bottom-0 left-0 right-0 z-[9999] bg-gray-950/95 backdrop-blur border-t border-white/10 text-white"
+      className="fixed top-0 left-0 right-0 z-[9999] bg-gray-950/95 backdrop-blur text-white"
       style={{ height: `${height}px` }}
     >
       {/* Header -- always visible */}
@@ -202,7 +217,7 @@ export function ChatDebugPanel() {
         <div
           ref={scrollRef}
           className="overflow-y-auto"
-          style={{ height: `${PANEL_HEIGHT - COLLAPSED_HEIGHT}px` }}
+          style={{ height: `${panelHeight - COLLAPSED_HEIGHT - 4}px` }}
           onScroll={() => {
             if (!scrollRef.current) return;
             const { scrollTop, scrollHeight, clientHeight } = scrollRef.current;
@@ -218,6 +233,16 @@ export function ChatDebugPanel() {
             </div>
           )}
         </div>
+      )}
+      {/* Drag handle at bottom border */}
+      {!collapsed && (
+        <div
+          className="absolute bottom-0 left-0 right-0 h-1 cursor-ns-resize bg-white/10 hover:bg-blue-500/50 transition-colors"
+          onPointerDown={(e) => {
+            dragRef.current = { startY: e.clientY, startH: panelHeight };
+            (e.target as HTMLElement).setPointerCapture(e.pointerId);
+          }}
+        />
       )}
     </div>
   );

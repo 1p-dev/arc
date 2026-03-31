@@ -1570,7 +1570,7 @@ const QueuedMessagesPanel = (_props: { compact?: boolean }) => {
     </AlertDialog>
     <div className="overflow-hidden rounded-t-2xl border border-b-0 border-border bg-muted/25">
       {/* Header row -- same grid as items so buttons align */}
-      <div className="grid w-full grid-cols-[1rem,minmax(0,1fr),auto,1.5rem,1.5rem,1.5rem] items-center gap-1 px-2 py-1 text-[11px] text-muted-foreground leading-none border-b border-border bg-muted/40">
+      <div className="grid w-full grid-cols-[1rem,minmax(0,1fr),auto,1.5rem,1.5rem] items-center gap-1 px-2 py-1 text-[11px] text-muted-foreground leading-none border-b border-border bg-muted/40">
         <Clock className="h-3 w-3" />
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="whitespace-nowrap">{queuedMessages.length} queued</span>
@@ -1587,7 +1587,6 @@ const QueuedMessagesPanel = (_props: { compact?: boolean }) => {
             </span>
           )}
         </div>
-        <div />
         <div />
         <button
           type="button"
@@ -1666,7 +1665,7 @@ const QueuedMessagesPanel = (_props: { compact?: boolean }) => {
               position: "relative",
             }}
             className={cn(
-              "grid w-full grid-cols-[1rem,minmax(0,1fr),auto,1.5rem,1.5rem,1.5rem] items-center gap-1 px-2 py-0.5",
+              "grid w-full grid-cols-[1rem,minmax(0,1fr),auto,1.5rem,1.5rem] items-center gap-1 px-2 py-0.5",
               index > 0 && "border-t border-border/50",
               editingQueuedId === queued.id && "bg-primary/10 ring-1 ring-inset ring-primary/30",
               isDragging && "bg-accent/60 shadow-sm rounded",
@@ -1691,14 +1690,6 @@ const QueuedMessagesPanel = (_props: { compact?: boolean }) => {
                 ? `${attachments} file${attachments === 1 ? "" : "s"}`
                 : ""}
             </div>
-            <button
-              type="button"
-              onClick={() => { void sendNowFromQueue(queued.id); }}
-              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-red-500 text-white transition-colors hover:bg-red-600"
-              title="Send now"
-            >
-              <Plus className="h-3.5 w-3.5 stroke-[3]" />
-            </button>
             <button
               type="button"
               onClick={() => handleEdit(queued.id)}

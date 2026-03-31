@@ -754,11 +754,29 @@ export function useChatSync(
       // message that was shown to the user is never erased by a fetch
       // that arrives before the server has persisted it.
       const serverIdSet = new Set(msgs.map((m) => m.messageId).filter(Boolean));
+      // Also collect the text of recent server user messages so we can
+      // detect optimistic messages that the server persisted under a
+      // different ID (e.g. sendNowFromQueue stamps client:X but the
+      // server assigns seq:N).
+      const serverUserTexts = new Set<string>();
+      for (let i = msgs.length - 1; i >= 0 && i >= msgs.length - 10; i--) {
+        const m = msgs[i];
+        if (m.role !== "user") continue;
+        const t = typeof m.content === "string" ? m.content : m.content.filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
+        if (t) serverUserTexts.add(t);
+      }
       setServerMessages((prev) => {
         // Collect optimistic messages still not in the server set
-        const clientOrphans = prev.filter((m) =>
-          m.messageId?.startsWith("client:") && !serverIdSet.has(m.messageId),
-        );
+        const clientOrphans = prev.filter((m) => {
+          if (!m.messageId?.startsWith("client:")) return false;
+          if (serverIdSet.has(m.messageId)) return false;
+          // Check if the server already has this message under a different ID
+          if (m.role === "user") {
+            const t = typeof m.content === "string" ? m.content : (Array.isArray(m.content) ? m.content.filter((b) => b.type === "text").map((b) => b.text ?? "").join("") : "");
+            if (t && serverUserTexts.has(t)) return false;
+          }
+          return true;
+        });
         const merged = clientOrphans.length > 0
           ? [...msgs, ...clientOrphans]
           : msgs;
@@ -1508,14 +1526,12 @@ export function useChatSync(
     if (!item) return;
     const key = sessionKeyRef.current;
     if (!key) return;
-    // Pull it out of the queue
+    // Pull it out of the queue -- no optimistic message. The item was
+    // visible in the queue panel; it will appear in the chat thread once
+    // the next fetch picks it up from the server (~200ms). This avoids
+    // duplication from mismatched client/server message IDs.
     syncPendingSends(pendingSendsRef.current.filter((p) => p.id !== id));
-    // Append the optimistic user message without touching streaming state --
-    // the current assistant response stays visible and keeps generating.
-    setServerMessages((prev) => [...prev, item.preview]);
-    lastMsgCountRef.current += 1;
-    // Fire the RPC. The server appends it to the transcript. If a run is
-    // active, OpenClaw queues it server-side for the next turn.
+    // Fire the RPC. The server appends it to the transcript.
     const gatewayAttachments = item.attachments
       ?.filter((att) => att.content && (att.mimeType.startsWith("image/") || att.mimeType.startsWith("audio/")))
       .map((att) => ({ mimeType: att.mimeType, content: att.content!, fileName: att.fileName }));
