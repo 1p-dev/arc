@@ -136,6 +136,10 @@ function extractTitleFromMetadata(text: string): string | null {
   return null;
 }
 
+/** Strip the `[Tue 2026-03-31 17:22 UTC]` timestamp prefix that OpenClaw
+ *  prepends to inbound messages (channels, UI with clock injection, etc.). */
+const LEADING_TIMESTAMP_RE = /^\[[A-Za-z]{3} \d{4}-\d{2}-\d{2} \d{2}:\d{2}[^\]]*\]\s*/;
+
 /** Derive a short display title from raw text (first meaningful line, capped). */
 function deriveTitleFromText(text: string): string | null {
   const line = text
@@ -143,8 +147,11 @@ function deriveTitleFromText(text: string): string | null {
     .map((l) => l.trim())
     .find((l) => l.length > 0);
   if (!line) return null;
-  // Strip leading markdown noise (e.g. "## ", "- ", "> ")
-  const cleaned = line.replace(/^(?:[#>*\-]+\s*)+/, "").trim();
+  // Strip leading timestamp prefix and markdown noise (e.g. "## ", "- ", "> ")
+  const cleaned = line
+    .replace(LEADING_TIMESTAMP_RE, "")
+    .replace(/^(?:[#>*\-]+\s*)+/, "")
+    .trim();
   if (!cleaned || isBadTitle(cleaned)) return null;
   return cleaned.slice(0, 200);
 }
