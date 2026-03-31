@@ -632,6 +632,7 @@ export function useChatSync(
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollBackoffRef = useRef(pollInterval);
   const lastMsgCountRef = useRef(0);
+  const forceNextFetchRef = useRef(false);
   const isMountedRef = useRef(true);
   const [pendingSends, setPendingSends] = useState<PendingSend[]>([]);
   const pendingSendsRef = useRef<PendingSend[]>([]);
@@ -736,10 +737,13 @@ export function useChatSync(
         return;
       }
 
-      // Skip update if nothing changed (same count)
-      if (msgs.length !== lastMsgCountRef.current) {
+      // Apply update if count changed OR if we need to force (e.g. seed
+      // messages from SessionContext lack metadata like transcriptSeqs).
+      const force = forceNextFetchRef.current;
+      if (force) forceNextFetchRef.current = false;
+      if (msgs.length !== lastMsgCountRef.current || force) {
         chatDebug.log("fetch", "fetch-updated", { sessionKey: key },
-          `${lastMsgCountRef.current} -> ${msgs.length} messages`);
+          `${lastMsgCountRef.current} -> ${msgs.length} messages${force ? " (forced)" : ""}`);
         lastMsgCountRef.current = msgs.length;
         setServerMessages(msgs);
       } else {
@@ -849,6 +853,10 @@ export function useChatSync(
     if (options?.initialMessages && options.initialMessages.length > 0) {
       lastMsgCountRef.current = options.initialMessages.length;
       setServerMessages(options.initialMessages);
+      // Seed messages from SessionContext lack metadata (transcriptSeqs,
+      // model, usage). Force the first fetch to always apply so the full
+      // server response replaces the seed even when the count matches.
+      forceNextFetchRef.current = true;
       void doFetch().then(() => {
         if (isMountedRef.current) schedulePoll();
       });
