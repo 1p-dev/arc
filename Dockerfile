@@ -39,8 +39,8 @@ RUN dotnet publish -c Release -o /build/publish
 # Stage 2: Final Runtime
 # ============================================
 # G1 fork of openclaw -- patches baked into source, no runtime patching needed.
-# Built from: https://github.com/example-org/openclaw (g1 branch)
-FROM ghcr.io/example/image:g1
+# Built from: https://github.com/agency-agent/openclaw (g1 branch)
+FROM ghcr.io/agency-agent/openclaw:g1
 
 USER root
 
