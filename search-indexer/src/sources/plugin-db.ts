@@ -370,6 +370,15 @@ export function readDeletedSessionKeys(pluginDbPath: string): Set<string> {
   }
 }
 
+const IGNORED_DIRS = new Set([
+  "node_modules", "__pycache__", ".venv", "venv",
+  "dist", "build", "out", ".next", ".nuxt",
+  "target", "vendor", ".cache", ".parcel-cache",
+  "coverage", ".nyc_output", "tmp", ".tmp",
+]);
+
+const MAX_WORKSPACE_FILES = 5000;
+
 function crawlWorkspaceFiles(root: string): Array<{
   relativePath: string;
   name: string;
@@ -391,6 +400,7 @@ function crawlWorkspaceFiles(root: string): Array<{
       if (entry.name.startsWith(".")) continue;
       const abs = path.join(current, entry.name);
       if (entry.isDirectory()) {
+        if (IGNORED_DIRS.has(entry.name)) continue;
         stack.push(abs);
         continue;
       }
@@ -403,6 +413,7 @@ function crawlWorkspaceFiles(root: string): Array<{
         extension: path.extname(entry.name).replace(/^\./, "").toLowerCase(),
         modifiedAt: stat.mtime.toISOString(),
       });
+      if (results.length >= MAX_WORKSPACE_FILES) return results;
     }
   }
 

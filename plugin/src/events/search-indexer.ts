@@ -88,8 +88,8 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
     return null;
   }
 
-  // Debounce session reindexing: collect session keys and flush after 30s idle
-  const SESSION_DEBOUNCE_MS = 30_000;
+  // Debounce session reindexing: collect session keys and flush after 10s idle
+  const SESSION_DEBOUNCE_MS = 10_000;
   const pendingSessions = new Map<string, { agentId?: string; timer: ReturnType<typeof setTimeout> }>();
 
   function scheduleSessionReindex(sessionKey: string, agentId?: string): void {
@@ -105,6 +105,24 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
         });
       }, SESSION_DEBOUNCE_MS),
     });
+  }
+
+  // Debounce workspace file reindexing (10s) -- prevents constant re-indexing of large workspaces
+  const WORKSPACE_DEBOUNCE_MS = 10_000;
+  const pendingWorkspaces = new Map<string, ReturnType<typeof setTimeout>>();
+
+  function scheduleWorkspaceReindex(workspaceId: string): void {
+    const existing = pendingWorkspaces.get(workspaceId);
+    if (existing) clearTimeout(existing);
+    pendingWorkspaces.set(workspaceId, setTimeout(() => {
+      pendingWorkspaces.delete(workspaceId);
+      logger?.info?.(`[events] search-indexer: flushing workspace reindex for ${workspaceId}`);
+      buildWorkspaceFileSearchDocuments(workspaceId).then((docs) => {
+        return replaceScope(config, `workspace_files:${workspaceId}`, docs);
+      }).catch((err) => {
+        logger?.warn?.(`[events] search indexer workspace reindex failed for ${workspaceId}: ${err instanceof Error ? err.message : String(err)}`);
+      });
+    }, WORKSPACE_DEBOUNCE_MS));
   }
 
   // Debounce skills/agents reindexing (60s debounce)
@@ -140,7 +158,7 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
           return;
         case "workspace.updated":
         case "workspace.files.updated":
-          await replaceScope(config, `workspace_files:${event.entityId}`, await buildWorkspaceFileSearchDocuments(event.entityId));
+          scheduleWorkspaceReindex(event.entityId);
           return;
         case "workspace.deleted":
           await replaceScope(config, `workspace_files:${event.entityId}`, []);

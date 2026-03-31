@@ -29,6 +29,10 @@ export type RawChatMessage = {
   content: string | ChatContentBlock[];
   createdAt?: Date;
   timestamp?: string | number;
+  /** Stable message identity used for merge-by-ID in useChatSync.
+   *  Server messages derive this from `__openclaw.id` or `__openclaw.seq`.
+   *  Optimistic (client-side) messages use a client-generated UUID. */
+  messageId?: string;
   /** OpenClaw toolResult messages carry these at the message level. */
   toolCallId?: string;
   toolName?: string;

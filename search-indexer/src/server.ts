@@ -399,7 +399,7 @@ export function createServer(params: {
       if (sort?.length) {
         sql += ` ORDER BY ${parseSortClauses(sort)}`;
       } else if (hasQuery && ftsQuery) {
-        sql += " ORDER BY search_fts.rank, d.updated_at_ts DESC";
+        sql += " ORDER BY search_fts.rank";
       } else {
         sql += " ORDER BY d.updated_at_ts DESC";
       }

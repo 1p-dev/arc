@@ -136,16 +136,20 @@ export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
 
 const DEFAULT_HINTS = [...COMMON_HINTS, "job-triage", "google-workspace", "web-tools"];
 
+/** Skills force-loaded for all active agents (not passthrough). */
+const COMMON_FORCE = ["skill-learning"];
+
 /** Default force-loaded skills per agent role/id. */
 export const ROLE_FORCE_DEFAULTS: Record<string, string[]> = {
-  main: ["job-triage"],
-  coordinator: ["job-triage"],
-  coder: ["job-worker-code"],
-  writer: ["job-worker-writing"],
-  designer: ["job-worker-creative"],
-  researcher: ["job-worker-research"],
-  sysadmin: ["job-worker-sysadmin"],
-  debugger: ["job-debugger"],
+  main: [...COMMON_FORCE, "job-triage"],
+  coordinator: [...COMMON_FORCE, "job-triage"],
+  coder: [...COMMON_FORCE, "job-worker-code"],
+  writer: [...COMMON_FORCE, "job-worker-writing"],
+  designer: [...COMMON_FORCE, "job-worker-creative"],
+  researcher: [...COMMON_FORCE, "job-worker-research"],
+  sysadmin: [...COMMON_FORCE, "job-worker-sysadmin"],
+  debugger: [...COMMON_FORCE, "job-debugger"],
+  general: [...COMMON_FORCE],
 };
 
 /** Get the default hinted skills for an agent (by id or role). */
@@ -155,7 +159,7 @@ export function getDefaultHintedSkills(agentId: string): string[] {
 
 /** Get the default force-loaded skills for an agent (by id or role). */
 export function getDefaultForceLoadedSkills(agentId: string): string[] {
-  return ROLE_FORCE_DEFAULTS[agentId] ?? [];
+  return ROLE_FORCE_DEFAULTS[agentId] ?? COMMON_FORCE;
 }
 
 /** Get the effective skills config, falling back to role defaults for empty arrays. */

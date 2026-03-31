@@ -264,6 +264,19 @@ async function fetchHistory(
       entry.transcriptSeqs = [ocMeta.seq];
     }
 
+    // Stable message identity for merge-by-ID.
+    // Prefer __openclaw.id, fall back to seq-based ID.
+    if (typeof ocMeta?.id === "string") {
+      entry.messageId = ocMeta.id;
+    } else if (typeof ocMeta?.seq === "number") {
+      entry.messageId = `seq:${ocMeta.seq}`;
+    } else {
+      // Messages without server identity get a positional fallback.
+      // This is stable within a single fetch but not across fetches,
+      // so these messages can still be replaced by a richer fetch.
+      entry.messageId = `pos:${messages.length}`;
+    }
+
     messages.push(entry);
   }
   return { messages, status, activeRunId, modelOverride };
@@ -527,13 +540,15 @@ function serializePendingSend(pending: PendingSend): StoredPendingSend {
 }
 
 function deserializePendingSend(stored: StoredPendingSend): PendingSend {
+  const preview = buildOptimisticUserMessage(stored.displayText ?? stored.text, stored.attachments);
+  preview.messageId = `client:${stored.id}`;
   return {
     id: stored.id,
     text: stored.text,
     extraSystemPrompt: stored.extraSystemPrompt,
     attachments: stored.attachments,
     displayText: stored.displayText,
-    preview: buildOptimisticUserMessage(stored.displayText ?? stored.text, stored.attachments),
+    preview,
   };
 }
 
@@ -729,27 +744,32 @@ export function useChatSync(
         return;
       }
 
-      // Never replace with fewer messages than we currently show -- we may
-      // have an optimistic user message the server hasn't persisted yet.
-      if (msgs.length < lastMsgCountRef.current) {
-        chatDebug.log("fetch", "fetch-fewer", { sessionKey: key },
-          `Server has ${msgs.length} but we show ${lastMsgCountRef.current} -- skipping`);
-        return;
-      }
+      // Clear force flag if set (e.g. after seeding from SessionContext).
+      if (forceNextFetchRef.current) forceNextFetchRef.current = false;
 
-      // Apply update if count changed OR if we need to force (e.g. seed
-      // messages from SessionContext lack metadata like transcriptSeqs).
-      const force = forceNextFetchRef.current;
-      if (force) forceNextFetchRef.current = false;
-      if (msgs.length !== lastMsgCountRef.current || force) {
-        chatDebug.log("fetch", "fetch-updated", { sessionKey: key },
-          `${lastMsgCountRef.current} -> ${msgs.length} messages${force ? " (forced)" : ""}`);
-        lastMsgCountRef.current = msgs.length;
-        setServerMessages(msgs);
-      } else {
-        chatDebug.log("fetch", "fetch-unchanged", { sessionKey: key },
-          `${msgs.length} messages (no change)`);
-      }
+      // ID-based merge: take server messages as the authority, then
+      // append any client-side optimistic messages (client:* IDs) that
+      // the server hasn't acknowledged yet.  This guarantees a user
+      // message that was shown to the user is never erased by a fetch
+      // that arrives before the server has persisted it.
+      const serverIdSet = new Set(msgs.map((m) => m.messageId).filter(Boolean));
+      setServerMessages((prev) => {
+        // Collect optimistic messages still not in the server set
+        const clientOrphans = prev.filter((m) =>
+          m.messageId?.startsWith("client:") && !serverIdSet.has(m.messageId),
+        );
+        const merged = clientOrphans.length > 0
+          ? [...msgs, ...clientOrphans]
+          : msgs;
+        // Skip update if nothing actually changed (same count + same IDs)
+        if (merged.length === prev.length && merged.every((m, i) => m.messageId === prev[i]?.messageId)) {
+          return prev;
+        }
+        chatDebug.log("fetch", "fetch-merged", { sessionKey: key },
+          `server=${msgs.length} orphans=${clientOrphans.length} total=${merged.length} (was ${prev.length})`);
+        lastMsgCountRef.current = merged.length;
+        return merged;
+      });
 
       // Update session-level model override from server
       setModelOverride(result.modelOverride);
@@ -1403,15 +1423,18 @@ export function useChatSync(
     const key = sessionKeyRef.current;
     if (!key || (!text.trim() && !attachments?.length)) return;
 
+    const pendingId = crypto.randomUUID();
+    const preview = buildOptimisticUserMessage(displayText ?? text, attachments);
+    preview.messageId = `client:${pendingId}`;
     syncPendingSends([
       ...pendingSendsRef.current,
       {
-        id: crypto.randomUUID(),
+        id: pendingId,
         text,
         extraSystemPrompt,
         attachments,
         displayText,
-        preview: buildOptimisticUserMessage(displayText ?? text, attachments),
+        preview,
       },
     ]);
     chatDebug.log("ui", "message-enqueued", { sessionKey: key }, `pending=${pendingSendsRef.current.length}`);
@@ -1428,11 +1451,12 @@ export function useChatSync(
   const updateQueuedMessage = useCallback((id: string, text: string, displayText?: string) => {
     if (!id) return;
     syncPendingSends(
-      pendingSendsRef.current.map((pending) =>
-        pending.id === id
-          ? { ...pending, text, displayText, preview: buildOptimisticUserMessage(displayText ?? text, pending.attachments) }
-          : pending,
-      ),
+      pendingSendsRef.current.map((pending) => {
+        if (pending.id !== id) return pending;
+        const preview = buildOptimisticUserMessage(displayText ?? text, pending.attachments);
+        preview.messageId = `client:${pending.id}`;
+        return { ...pending, text, displayText, preview };
+      }),
     );
   }, [syncPendingSends]);
 

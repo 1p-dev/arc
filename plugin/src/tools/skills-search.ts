@@ -4,6 +4,10 @@
  * Replaces the flat skill-catalogue table with a searchable interface.
  * The agent describes what capability it needs and gets back matching
  * skills with paths to read.
+ *
+ * Uses Snowball stemming for fuzzy matching (deploy/deploying/deploys
+ * all resolve to the same stem). Also searches the calling agent's
+ * workspace for local SKILL.md files alongside the global index.
  */
 
 import { searchSkills } from "../skills-sync.js";
@@ -16,7 +20,7 @@ function err(code: string, message: string) {
   return { status: "error", error: code, message };
 }
 
-export function createSkillsSearchTool() {
+export function createSkillsSearchTool(workspaceDir?: string) {
   return {
     name: "skills_search",
     label: "Skills Search",
@@ -45,12 +49,17 @@ export function createSkillsSearchTool() {
         }
 
         const limit = typeof params.limit === "number" ? Math.min(params.limit, 20) : 5;
-        const results = searchSkills(query, limit);
+        const results = await searchSkills(query, limit, workspaceDir);
 
         if (results.length === 0) {
           return ok({
             results: [],
-            message: "No matching skills found. Proceed without a skill, or try a different search query.",
+            message:
+              "No matching skills found. Try these alternatives: " +
+              "(1) rephrase your query with different words, " +
+              "(2) search Fold with memory_search for relevant code, docs, or learned patterns, " +
+              "(3) check engram/memory.md for previously learned workflows, " +
+              "(4) use the universal-skills-manager skill to search external registries (SkillsMP, SkillHub, ClawHub).",
           });
         }
 
@@ -61,6 +70,7 @@ export function createSkillsSearchTool() {
             path: s.path,
             ...(s.emoji ? { emoji: s.emoji } : {}),
             ...(s.tags.length > 0 ? { tags: s.tags } : {}),
+            ...(s.isWorkspaceLocal ? { source: "workspace" } : {}),
           })),
           message: `Found ${results.length} matching skill(s). Read the SKILL.md at the path to use a skill.`,
         });

@@ -980,7 +980,7 @@ const teamOrchestration = {
     api.registerTool((ctx: any) => createSessionDigestTool(ctx.sessionKey));
 
     // --- Skills search & refresh ---
-    api.registerTool((_ctx: any) => createSkillsSearchTool());
+    api.registerTool((ctx: any) => createSkillsSearchTool(ctx.workspaceDir));
     api.registerTool((ctx: any) => createSkillsPromoteTool());
     api.registerTool((_ctx: any) => createSkillsRefreshTool(api.logger));
 
@@ -2388,7 +2388,7 @@ const teamOrchestration = {
         return;
       }
       const { searchSkills: search } = await import("./src/skills-sync.js");
-      const results = search(query, typeof limit === "number" ? Math.min(limit, 50) : 10);
+      const results = await search(query, typeof limit === "number" ? Math.min(limit, 50) : 10);
       respond(true, {
         results: results.map((s) => ({
           name: s.name,
