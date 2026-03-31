@@ -2,6 +2,7 @@ import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot, Loader2 } fro
 import { useMemo, useState, useEffect, useRef, useCallback, useContext } from "react";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAgentList, useSkillList, usePinnedSessions, renameSession } from "@/monitors/hooks";
+import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { formatAge } from "@/components/SessionRow";
 import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, useSessionUsage, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot } from "@/gateway/jobsApi";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
@@ -310,11 +311,9 @@ export default function Layout() {
 
   // Fetch title + metadata from session_index whenever the active session changes.
   const [chatDate, setChatDate] = useState<string | null>(null);
-  useEffect(() => {
+  const fetchSessionMeta = useCallback(() => {
     if (!activeSession?.key) { setChatDate(null); return; }
-    let cancelled = false;
     gw.request("session_index.get", { sessionKey: activeSession.key }).then((res) => {
-      if (cancelled) return;
       if (res.ok && res.payload) {
         const row = (res.payload as { session?: { title?: string; pinLabel?: string; updatedAt?: string; lastTextAt?: string; createdAt?: string } }).session;
         if (row) {
@@ -325,8 +324,14 @@ export default function Layout() {
         }
       }
     }).catch(() => {});
-    return () => { cancelled = true; };
   }, [activeSession?.key, gw, setChatTitle]);
+
+  useEffect(() => { fetchSessionMeta(); }, [fetchSessionMeta]);
+
+  // Refresh title when session_index emits an update (rename, auto-title, pin label change).
+  useOrchestrationEvents(useCallback((event) => {
+    if (event.type === "session_index.updated") fetchSessionMeta();
+  }, [fetchSessionMeta]));
 
   const isChatRoute = location.pathname === "/" || location.pathname.startsWith("/chat/");
 
