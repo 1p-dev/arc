@@ -11,9 +11,10 @@
 ARG OPENCLAW_COMMIT=7ee8a4a
 
 # ============================================
-# Stage 0: Resolve git commit hash
+# Stage 0: Resolve git commit hash + version
 # ============================================
 FROM alpine:3.21 AS git-info
+ARG BUILD_VERSION=0.0.0
 COPY .git/ /tmp/git/
 RUN REF=$(sed 's|ref: ||' /tmp/git/HEAD); \
     if [ -f "/tmp/git/refs/${REF}" ]; then \
@@ -23,7 +24,8 @@ RUN REF=$(sed 's|ref: ||' /tmp/git/HEAD); \
     else \
       COMMIT="$REF"; \
     fi; \
-    printf '{"commit":"%s","builtAt":"%s"}' \
+    printf '{"version":"%s","commit":"%s","builtAt":"%s"}' \
+      "${BUILD_VERSION}" \
       "$(echo "$COMMIT" | cut -c1-7)" \
       "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > /tmp/build-info.json
 

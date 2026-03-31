@@ -53,7 +53,7 @@ export default function Settings() {
   const [foldProjectsTotal, setFoldProjectsTotal] = useState(0);
   const [foldLoading, setFoldLoading] = useState(false);
   const [foldStats, setFoldStats] = useState<Record<string, FoldProjectStats>>({});
-  const [pluginBuild, setPluginBuild] = useState<{ commit: string; builtAt: string } | null>(null);
+  const [pluginBuild, setPluginBuild] = useState<{ version?: string; commit: string; builtAt: string } | null>(null);
   const [sessionIndexStats, setSessionIndexStats] = useState<SessionIndexStats | null>(null);
   const [sessionIndexLoading, setSessionIndexLoading] = useState(false);
   const [sessionReindexing, setSessionReindexing] = useState(false);
@@ -237,10 +237,20 @@ export default function Settings() {
                 agentCount={agents.length}
               />
 
-              {(serverInfo || (pluginBuild && pluginBuild.commit !== "unknown")) && (
+              {(serverInfo || pluginBuild) && (
                 <div className="rounded-lg border border-border bg-muted/30 px-4 py-3">
                   <div className="flex items-start justify-between gap-3">
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm flex-1">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm flex-1">
+                      <div className="space-y-0.5">
+                        <div className="text-xs font-medium text-muted-foreground">UI</div>
+                        <div className="font-mono text-foreground">v{import.meta.env.VITE_APP_VERSION || "0.0.0"}</div>
+                      </div>
+                      {pluginBuild && (
+                        <div className="space-y-0.5">
+                          <div className="text-xs font-medium text-muted-foreground">Plugin</div>
+                          <div className="font-mono text-foreground">v{pluginBuild.version || "0.0.0"}</div>
+                        </div>
+                      )}
                       {serverInfo && (
                         <div className="space-y-0.5">
                           <div className="text-xs font-medium text-muted-foreground">Gateway</div>
@@ -248,16 +258,10 @@ export default function Settings() {
                         </div>
                       )}
                       {pluginBuild && pluginBuild.commit !== "unknown" && (
-                        <>
-                          <div className="space-y-0.5">
-                            <div className="text-xs font-medium text-muted-foreground">Plugin</div>
-                            <div className="font-mono text-foreground">{pluginBuild.commit}</div>
-                          </div>
-                          <div className="space-y-0.5">
-                            <div className="text-xs font-medium text-muted-foreground">Built</div>
-                            <div className="font-mono text-foreground">{formatDateTime(pluginBuild.builtAt)}</div>
-                          </div>
-                        </>
+                        <div className="space-y-0.5">
+                          <div className="text-xs font-medium text-muted-foreground">Build</div>
+                          <div className="font-mono text-foreground">{pluginBuild.commit}{pluginBuild.builtAt ? ` (${formatDateTime(pluginBuild.builtAt)})` : ""}</div>
+                        </div>
                       )}
                     </div>
                     <button

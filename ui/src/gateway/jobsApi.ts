@@ -673,7 +673,7 @@ export function useJobsApi() {
     ping: async () => {
       const res = await gw.request("job.ping");
       if (!res.ok) return null;
-      return res.payload as { ok: boolean; jobCount: number; build?: { commit: string; builtAt: string } };
+      return res.payload as { ok: boolean; jobCount: number; build?: { version?: string; commit: string; builtAt: string } };
     },
 
     listJobs: () => gw.request("job.list").then((r) => (r.ok ? (r.payload as Job[]) : [])),
@@ -2126,6 +2126,7 @@ export function useSearch(params: {
   const { query, type, filter, sort, limit = 25, debounceMs = 200 } = params;
   const [results, setResults] = useState<SearchQueryResult | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const seqRef = useRef(0);
 
   // Stabilise sort array -- compare by value, not reference
@@ -2136,12 +2137,14 @@ export function useSearch(params: {
     if (!trimmed) {
       setResults(null);
       setLoading(false);
+      setError(null);
       return;
     }
 
     const sortArr = sortKey ? sortKey.split(",") : undefined;
 
     setLoading(true);
+    setError(null);
     const seq = ++seqRef.current;
     const timer = setTimeout(() => {
       api
@@ -2152,13 +2155,17 @@ export function useSearch(params: {
             setLoading(false);
           }
         })
-        .catch(() => {
-          if (seqRef.current === seq) setLoading(false);
+        .catch((err) => {
+          if (seqRef.current === seq) {
+            setLoading(false);
+            const msg = err instanceof Error ? err.message : String(err);
+            setError(msg.includes("timed out") ? "Search service is not responding" : "Search failed");
+          }
         });
     }, debounceMs);
 
     return () => clearTimeout(timer);
   }, [api, query, type, filter, sortKey, limit, debounceMs]);
 
-  return { results, loading };
+  return { results, loading, error };
 }
