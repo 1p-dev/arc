@@ -1,6 +1,7 @@
 ---
 name: playwright
-description: "Headless Chromium browser via Playwright. Use for screenshots, scraping, PDF generation, web search fallback, and any task that needs a real browser. Always available -- no API key required."
+description: "Headless Chromium browser via Playwright. Use for screenshots, scraping, PDF generation, screen recording, video capture, web search fallback, and any task that needs a real browser. Always available -- no API key required."
+tags: [browser, screenshot, scraping, video, screen-recording, video-recording, capture, pdf, headless, chromium, playwright]
 metadata:
   {"openclaw": {"emoji": "🎭", "always": true}}
 disable-model-invocation: true
@@ -8,7 +9,7 @@ disable-model-invocation: true
 
 # Playwright -- Headless Browser
 
-Two browser binaries are available. **Do not use the built-in `browser` tool** -- it does not work in this environment. Use Playwright via `exec`.
+Two browser binaries are available. The built-in `browser` tool works for most tasks. Use Playwright via `exec` when you need features the browser tool does not expose (e.g. video recording, custom context options).
 
 | Binary | Path | Best for |
 |--------|------|----------|
@@ -106,9 +107,45 @@ const banner = await page.$("button[id*=accept], button[class*=consent]");
 if (banner) await banner.click();
 ```
 
+## Video recording
+
+Record browser sessions as MP4 video. Useful for demos, walkthroughs, and documenting UI flows.
+
+```javascript
+const { chromium } = require("playwright-core");
+
+const browser = await chromium.launch({
+  executablePath: "/opt/chrome-headless-shell/chrome-headless-shell",
+});
+const context = await browser.newContext({
+  recordVideo: {
+    dir: "/tmp/videos/",
+    size: { width: 1280, height: 720 },
+  },
+});
+const page = await context.newPage();
+
+// Perform actions...
+await page.goto("https://example.com");
+await page.click("button.demo");
+await page.waitForTimeout(2000);
+
+// Close context to finalise the video file
+await context.close();
+await browser.close();
+
+// The video is saved in /tmp/videos/ as a .webm file
+```
+
+**Tips:**
+- Video is saved when the **context** is closed, not the page.
+- Output format is WebM. Use ffmpeg to convert to MP4 if needed: `ffmpeg -i input.webm -c:v libx264 output.mp4`
+- Set `size` to match your viewport for crisp output.
+- Save the video to a workspace via `workspace_write_file` so the operator can view it in the built-in video player.
+
 ## Output
 
-Save output files to a workspace (via `workspace_write_file`) so the operator can see them. For screenshots and PDFs, write to `/tmp/` first, then copy to the workspace.
+Save output files to a workspace (via `workspace_write_file`) so the operator can see them. For screenshots and PDFs, write to `/tmp/` first, then use `workspace_write_file` to copy to the workspace. The chat UI renders `workspace://` links as clickable cards that open the built-in viewer (video player, image viewer, PDF viewer, etc.).
 
 ## Important
 

@@ -56,8 +56,34 @@ import { describeChatAttachmentUploadError } from "@/lib/chat-attachment-store";
 import { useChatComposer, useChatUploadProgress, useMessageWindow } from "@/components/assistant-ui/AgentRuntimeProvider";
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
 import ReactMarkdown from "react-markdown";
+import rehypeRaw from "rehype-raw";
+import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
+
+/**
+ * Sanitisation schema: extends the default (which strips all dangerous HTML)
+ * to allow media tags that agents may emit in chat messages.
+ *   <video>, <audio>, <source> -- inline media players
+ *   <iframe> -- sandboxed same-origin previews (served files, HTML previews)
+ */
+const mediaSanitizeSchema = {
+  ...defaultSchema,
+  tagNames: [
+    ...(defaultSchema.tagNames ?? []),
+    "video",
+    "audio",
+    "source",
+    "iframe",
+  ],
+  attributes: {
+    ...defaultSchema.attributes,
+    video: ["controls", "src", "width", "height", "style", "preload", "poster", "playsinline", "muted", "loop", "autoplay"],
+    audio: ["controls", "src", "preload", "loop", "muted"],
+    source: ["src", "type"],
+    iframe: ["src", "width", "height", "style", "sandbox", "allow", "loading", "title"],
+  },
+};
 
 // Contexts for values that message components need -- avoids passing through
 // Thread's `components` prop which would create new inline arrow functions on
@@ -469,6 +495,7 @@ const MarkdownText = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTextPro
   <div className="prose prose-base dark:prose-invert max-w-none text-foreground prose-p:my-1 prose-p:leading-relaxed prose-headings:my-2 prose-headings:text-foreground prose-h1:text-xl prose-h2:text-lg prose-h3:text-base prose-ul:my-1 prose-ol:my-1 prose-li:my-0 prose-li:text-foreground prose-strong:text-foreground prose-pre:my-2 prose-pre:bg-muted prose-pre:text-foreground prose-code:text-sm prose-code:bg-muted prose-code:rounded prose-code:px-1.5 prose-code:py-0.5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 leading-relaxed">
     <ReactMarkdown
       remarkPlugins={[remarkGfm, remarkBreaks]}
+      rehypePlugins={[rehypeRaw, [rehypeSanitize, mediaSanitizeSchema]]}
       urlTransform={transformMarkdownUrl}
       components={{
         pre: CodeBlock,
@@ -524,6 +551,27 @@ const MarkdownText = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTextPro
             </a>
           );
         },
+        video: ({ node: _node, ...props }: ComponentPropsWithoutRef<"video"> & { node?: unknown }) => (
+          <video
+            {...props}
+            controls
+            playsInline
+            preload="metadata"
+            className="not-prose my-2 w-full max-w-3xl rounded-lg border border-border bg-black"
+          />
+        ),
+        audio: ({ node: _node, ...props }: ComponentPropsWithoutRef<"audio"> & { node?: unknown }) => (
+          <audio {...props} controls preload="metadata" className="not-prose my-2 w-full" />
+        ),
+        iframe: ({ node: _node, ...props }: ComponentPropsWithoutRef<"iframe"> & { node?: unknown }) => (
+          <iframe
+            {...props}
+            sandbox="allow-scripts allow-same-origin"
+            loading="lazy"
+            className="not-prose my-2 w-full rounded-lg border border-border"
+            style={{ minHeight: 400, maxWidth: "100%", ...((props.style as React.CSSProperties) || {}) }}
+          />
+        ),
       }}
     >
       {text}

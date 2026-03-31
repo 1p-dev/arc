@@ -1,13 +1,16 @@
 /**
  * Tool: serve_file
  *
- * Serves files from the gateway filesystem at public URLs on the gateway domain.
- * Files are accessible at /__files__/<token>/<filename> with no additional auth
- * (the token IS the auth). Auto-expires after a configurable TTL.
+ * Serves ephemeral, short-lived URLs for temporary content (QR codes, one-time
+ * previews). Files are accessible at /__files__/<token>/<filename> with no
+ * additional auth (the token IS the auth). Auto-expires after a configurable TTL
+ * (max 60 min) and is lost on gateway restart.
  *
- * This solves the problem where agents need to deliver binary content (images,
- * PDFs, etc.) to users but the chat UI blocks data: URIs or inline base64.
- * The gateway domain has a valid TLS cert, so no self-signed warnings.
+ * NOT for delivering persistent content to users. For documents, images, videos,
+ * audio, and anything the user should keep or revisit, use workspace_write_file
+ * instead -- workspace files are persistent, viewable in the UI's built-in
+ * viewers (video player, audio player, PDF viewer, etc.), and shareable via
+ * workspace:// links that render as clickable cards in chat.
  */
 
 import * as fs from "fs/promises";
@@ -225,7 +228,7 @@ export function createServeFileTool() {
     name: "serve_file",
     label: "Serve File",
     description:
-      "Serve files from the gateway at public URLs. Use this when you need to deliver binary content (images, PDFs, etc.) to the user via a clickable link. The URL uses the gateway domain with a valid TLS certificate -- no self-signed warnings. Files auto-expire after the TTL.",
+      "Serve a temporary, short-lived URL for ephemeral content (QR codes, one-time previews). Files auto-expire after the TTL (max 60 min) and are lost on gateway restart. Do NOT use this for delivering documents, images, videos, or any content the user should keep or revisit -- use workspace_write_file instead and share the workspace:// link.",
     parameters: ServeFileInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const action = params.action as string;

@@ -255,7 +255,7 @@ export function createWorkspaceWriteFileTool() {
     name: "workspace_write_file",
     label: "Write Workspace File",
     description:
-      "Write a file to a workspace. Creates parent directories automatically.",
+      "Write a file to a workspace and get a workspace:// link to share with the user. This is the primary way to deliver files (images, videos, PDFs, documents, code, etc.) to the user -- the UI renders workspace:// links as clickable cards that open a full viewer with video player, audio player, PDF viewer, etc. Creates parent directories automatically.",
     parameters: WorkspaceWriteFileInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { workspaceId: rawWsId, basePath: rawBasePath, path: relPath, content, temp } = params as {
@@ -302,6 +302,7 @@ export function createWorkspaceWriteFileTool() {
           modifiedAt: result.modifiedAt,
           workspaceLink,
           message: `File written: ${result.path}`,
+          hint: "Share the workspaceLink in your message so the user can click to view the file. The chat UI also supports inline HTML media tags: <video controls src=\"URL\"> for video, <audio controls src=\"URL\"> for audio, and <iframe src=\"URL\"> for HTML previews.",
         });
       } catch (error) {
         return err("workspace_write_file_failed", (error as Error).message);

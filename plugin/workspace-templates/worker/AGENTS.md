@@ -73,6 +73,16 @@ You have a `skills_search` tool -- use it to find skills that match what you nee
 
 Do not guess skill names or paths. Always search first.
 
+## Delivering files to the operator
+
+Use `workspace_write_file` to save any file the operator should see (images, videos, PDFs, documents, code, etc.). It returns a `workspace://` link -- include that link in your message so the operator can click to view it in the built-in viewer (video player, audio player, PDF viewer, image viewer, etc.).
+
+The chat also supports inline HTML media tags: `<video controls src="URL">`, `<audio controls src="URL">`, and `<iframe src="URL">` for HTML previews.
+
+**Do not use `serve_file`** for content the operator should keep -- it expires in minutes and is lost on restart. `serve_file` is only for throwaway content like QR codes.
+
+For screen recording or video capture of websites, search for the `playwright` skill.
+
 ## File Editing
 
 Use the edit tool for targeted changes to existing files -- do not rewrite the whole file with write unless you are creating it from scratch or the changes are extensive. Edit replaces exact text matches, so it is precise and low-risk. Only use write when creating new files or when the majority of the file is changing.
