@@ -77,6 +77,8 @@ Do not guess skill names or paths. Always search first.
 
 Use `workspace_write_file` to save any file the operator should see (images, videos, PDFs, documents, code, etc.). It returns a `workspace://` link -- include that link in your message so the operator can click to view it in the built-in viewer (video player, audio player, PDF viewer, image viewer, etc.).
 
+For **binary files** (videos, screenshots, PDFs), use `source_path` instead of `content` -- it copies the file directly without encoding (e.g. `source_path: "/tmp/screenshot.png"`).
+
 The chat also supports inline HTML media tags: `<video controls src="URL">`, `<audio controls src="URL">`, and `<iframe src="URL">` for HTML previews.
 
 **Do not use `serve_file`** for content the operator should keep -- it expires in minutes and is lost on restart. `serve_file` is only for throwaway content like QR codes.

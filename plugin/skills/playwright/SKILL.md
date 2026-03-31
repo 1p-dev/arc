@@ -9,6 +9,11 @@ disable-model-invocation: true
 
 # Playwright -- Headless Browser
 
+> **Environment:** `playwright-core` is installed globally, not locally. Always run scripts with:
+> ```
+> NODE_PATH=/usr/local/lib/node_modules node script.js
+> ```
+
 Two browser binaries are available. The built-in `browser` tool works for most tasks (screenshots, scraping, clicking, form filling). **For video/screen recording, you MUST use Playwright via `exec`** -- the browser tool does not support `recordVideo`. Do not attempt video recording with the browser tool.
 
 | Binary | Path | Best for |
@@ -145,7 +150,15 @@ await browser.close();
 
 ## Output
 
-Save output files to a workspace (via `workspace_write_file`) so the operator can see them. For screenshots and PDFs, write to `/tmp/` first, then use `workspace_write_file` to copy to the workspace. The chat UI renders `workspace://` links as clickable cards that open the built-in viewer (video player, image viewer, PDF viewer, etc.).
+Save output files to a workspace (via `workspace_write_file`) so the operator can see them. The chat UI renders `workspace://` links as clickable cards that open the built-in viewer (video player, image viewer, PDF viewer, etc.).
+
+For **binary files** (videos, screenshots, PDFs), use `source_path` instead of `content` -- it copies the file directly without encoding:
+
+```
+workspace_write_file(workspaceId: "...", path: "demo.webm", source_path: "/tmp/videos/output.webm")
+```
+
+Do **not** pass binary file contents as the `content` parameter -- use `source_path` for anything that is not plain text.
 
 ## Important
 

@@ -1,3 +1,4 @@
+import * as fs from "fs/promises";
 import * as path from "path";
 import type { WorkspaceRef } from "../types.js";
 import {
@@ -13,6 +14,7 @@ import {
   readWorkspaceFileForDownload,
   searchWorkspace,
   writeWorkspaceFileFromBase64,
+  writeWorkspaceFileFromBuffer,
 } from "../workspace.js";
 import {
   WorkspaceListFilesInput,
@@ -258,13 +260,17 @@ export function createWorkspaceWriteFileTool() {
       "Write a file to a workspace and get a workspace:// link to share with the user. This is the primary way to deliver files (images, videos, PDFs, documents, code, etc.) to the user -- the UI renders workspace:// links as clickable cards that open a full viewer with video player, audio player, PDF viewer, etc. Creates parent directories automatically.",
     parameters: WorkspaceWriteFileInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { workspaceId: rawWsId, basePath: rawBasePath, path: relPath, content, temp } = params as {
+      const { workspaceId: rawWsId, basePath: rawBasePath, path: relPath, content, source_path: sourcePath, temp } = params as {
         workspaceId?: string;
         basePath?: string;
         path: string;
-        content: string;
+        content?: string;
+        source_path?: string;
         temp?: boolean;
       };
+
+      if (!content && !sourcePath) return err("missing_content", "Either content or source_path is required.");
+      if (content && sourcePath) return err("invalid_params", "Provide content or source_path, not both.");
 
       try {
         let effectiveWsId: string;
@@ -282,8 +288,15 @@ export function createWorkspaceWriteFileTool() {
         }
 
         const ref = await resolveRef(effectiveWsId, effectiveBasePath);
-        const contentBase64 = Buffer.from(content, "utf-8").toString("base64");
-        const result = await writeWorkspaceFileFromBase64(ref, relPath, contentBase64, true);
+
+        let result: { path: string; size: number; modifiedAt: string };
+        if (sourcePath) {
+          const raw = await fs.readFile(sourcePath);
+          result = await writeWorkspaceFileFromBuffer(ref, relPath, Buffer.from(raw), true);
+        } else {
+          const contentBase64 = Buffer.from(content!, "utf-8").toString("base64");
+          result = await writeWorkspaceFileFromBase64(ref, relPath, contentBase64, true);
+        }
 
         // Update planUpdatedAt when plan.md is written.
         // Use the base workspace URI (without basePath) since that's what the job stores.
