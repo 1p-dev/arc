@@ -5,6 +5,11 @@
 # Build:
 #   docker build -t agency-agent-gateway:latest .
 
+# Global ARG -- must be before the first FROM to be usable in FROM instructions.
+# Pin to a specific commit tag (g1-<short-sha>) for reproducible builds.
+# Update OPENCLAW_COMMIT when upgrading the fork -- see SETUP.md.
+ARG OPENCLAW_COMMIT=7ee8a4a
+
 # ============================================
 # Stage 0: Resolve git commit hash
 # ============================================
@@ -40,9 +45,6 @@ RUN dotnet publish -c Release -o /build/publish
 # ============================================
 # G1 fork of openclaw -- patches baked into source, no runtime patching needed.
 # Built from: https://github.com/agency-agent/openclaw (g1 branch)
-# Pin to a specific commit tag (g1-<short-sha>) for reproducible builds.
-# Update OPENCLAW_COMMIT when upgrading the fork -- see SETUP.md.
-ARG OPENCLAW_COMMIT=7ee8a4a
 FROM ghcr.io/agency-agent/openclaw:g1-${OPENCLAW_COMMIT}
 
 USER root
