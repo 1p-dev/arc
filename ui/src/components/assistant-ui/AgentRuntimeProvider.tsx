@@ -8,9 +8,14 @@ import { toast } from "sonner";
 import type { SessionMessage } from "@/contexts/SessionContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useGateway } from "@/gateway/hooks";
-import { useChatSync } from "@/hooks/useChatSync";
 import { VoiceSendProvider, type VoiceSendFn } from "@/contexts/VoiceSendContext";
-import type { ToolEventInfo, RpcAttachment, RunCompleteInfo } from "@/hooks/useChatSync";
+import {
+  useChatSync,
+  type ToolEventInfo,
+  type RpcAttachment,
+  type RunCompleteInfo,
+  type QueuedChatMessagePreview,
+} from "@/hooks/useChatSync";
 import { convertToThreadMessages } from "@/lib/message-converter";
 import type { RawChatMessage } from "@/lib/message-converter";
 import {
@@ -42,6 +47,42 @@ interface MessageWindowCtx {
 }
 const MessageWindowContext = createContext<MessageWindowCtx>({ hasOlder: false, loadOlder: () => {}, adjustedScrollIndex: undefined });
 export function useMessageWindow() { return useContext(MessageWindowContext); }
+
+interface ChatComposerCtx {
+  sessionKey: string;
+  queuedMessages: QueuedChatMessagePreview[];
+  queuedCount: number;
+  isQueuePaused: boolean;
+  removeQueuedMessage: (id: string) => void;
+  updateQueuedMessage: (id: string, text: string, displayText?: string) => void;
+  moveQueuedMessage: (id: string, targetId: string) => void;
+  clearQueuedMessages: () => void;
+  editingQueuedId: string | null;
+  startEditingQueued: (id: string) => void;
+  stopEditingQueued: () => void;
+  pauseQueue: () => void;
+  resumeQueue: () => void;
+}
+
+const ChatComposerContext = createContext<ChatComposerCtx>({
+  sessionKey: "",
+  queuedMessages: [],
+  queuedCount: 0,
+  isQueuePaused: false,
+  removeQueuedMessage: () => {},
+  updateQueuedMessage: () => {},
+  moveQueuedMessage: () => {},
+  clearQueuedMessages: () => {},
+  editingQueuedId: null,
+  startEditingQueued: () => {},
+  stopEditingQueued: () => {},
+  pauseQueue: () => {},
+  resumeQueue: () => {},
+});
+
+export function useChatComposer() {
+  return useContext(ChatComposerContext);
+}
 
 // ---------------------------------------------------------------------------
 // Transform callback types (re-exported for consumers)
@@ -162,7 +203,25 @@ export function AgentRuntimeProvider({
     }));
   }, [initialMessages]);
 
-  const { messages, isRunning, modelOverride, sendMessage, cancelRun } = useChatSync(effectiveKey, {
+  const {
+    messages,
+    queuedMessages,
+    queuedCount,
+    isRunning,
+    isQueuePaused,
+    modelOverride,
+    sendMessage,
+    removeQueuedMessage,
+    updateQueuedMessage,
+    moveQueuedMessage,
+    clearQueuedMessages,
+    editingQueuedId,
+    startEditingQueued,
+    stopEditingQueued,
+    pauseQueue,
+    resumeQueue,
+    cancelRun,
+  } = useChatSync(effectiveKey, {
     initialMessages: seedMessages,
     agentId: agentName || undefined,
     transformAssistantText,
@@ -473,17 +532,49 @@ export function AgentRuntimeProvider({
       uploadAbortRef.current = null;
       setUploadProgress(idleUploadProgress);
     }
-  }, [agentName, gateway, sendMessage]);
+  }, [agentName, effectiveKey, gateway, sendMessage, setChatActive]);
+
+  const chatComposerCtx = useMemo<ChatComposerCtx>(() => ({
+    sessionKey: effectiveKey,
+    queuedMessages,
+    queuedCount,
+    isQueuePaused,
+    removeQueuedMessage,
+    updateQueuedMessage,
+    moveQueuedMessage,
+    clearQueuedMessages,
+    editingQueuedId,
+    startEditingQueued,
+    stopEditingQueued,
+    pauseQueue,
+    resumeQueue,
+  }), [
+    effectiveKey,
+    queuedMessages,
+    queuedCount,
+    isQueuePaused,
+    removeQueuedMessage,
+    updateQueuedMessage,
+    moveQueuedMessage,
+    clearQueuedMessages,
+    editingQueuedId,
+    startEditingQueued,
+    stopEditingQueued,
+    pauseQueue,
+    resumeQueue,
+  ]);
 
   return (
     <AudioRecordingProvider onSendAudio={handleSendAudio}>
       <VoiceSendProvider value={voiceSendRef}>
       <ChatUploadProgressContext.Provider value={uploadProgress}>
+      <ChatComposerContext.Provider value={chatComposerCtx}>
       <MessageWindowContext.Provider value={messageWindowCtx}>
         <AssistantRuntimeProvider runtime={runtime}>
           {children}
         </AssistantRuntimeProvider>
       </MessageWindowContext.Provider>
+      </ChatComposerContext.Provider>
       </ChatUploadProgressContext.Provider>
       </VoiceSendProvider>
     </AudioRecordingProvider>

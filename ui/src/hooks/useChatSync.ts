@@ -101,12 +101,58 @@ export interface RpcAttachment {
   url?: string;
 }
 
+interface PendingSend {
+  id: string;
+  text: string;
+  extraSystemPrompt?: string;
+  attachments?: RpcAttachment[];
+  displayText?: string;
+  preview: RawChatMessage;
+}
+
+export interface QueuedChatMessagePreview {
+  id: string;
+  preview: RawChatMessage;
+}
+
+interface StoredPendingSend {
+  id: string;
+  text: string;
+  extraSystemPrompt?: string;
+  attachments?: RpcAttachment[];
+  displayText?: string;
+}
+
+interface StoredQueueState {
+  version: 1;
+  paused: boolean;
+  pending: StoredPendingSend[];
+  editingId?: string | null;
+}
+
 export interface UseChatSyncResult {
   messages: RawChatMessage[];
+  queuedMessages: QueuedChatMessagePreview[];
+  queuedCount: number;
   isRunning: boolean;
+  isQueuePaused: boolean;
   /** Session-level model override (provider/model) from the server, if any. */
   modelOverride: string | null;
-  sendMessage: (text: string, extraSystemPrompt?: string, attachments?: RpcAttachment[], displayText?: string) => Promise<void>;
+  sendMessage: (
+    text: string,
+    extraSystemPrompt?: string,
+    attachments?: RpcAttachment[],
+    displayText?: string,
+  ) => Promise<void>;
+  removeQueuedMessage: (id: string) => void;
+  updateQueuedMessage: (id: string, text: string, displayText?: string) => void;
+  moveQueuedMessage: (id: string, targetId: string) => void;
+  clearQueuedMessages: () => void;
+  editingQueuedId: string | null;
+  startEditingQueued: (id: string) => void;
+  stopEditingQueued: () => void;
+  pauseQueue: () => void;
+  resumeQueue: () => void;
   cancelRun: () => Promise<void>;
 }
 
@@ -116,6 +162,9 @@ export interface UseChatSyncResult {
 
 const DEFAULT_POLL_INTERVAL = 8_000;
 const POLL_BACKOFF_MAX = 30_000;
+const QUEUE_STORAGE_VERSION = 1;
+const QUEUED_SEND_GRACE_MS = 1_000;
+const QUEUE_NEXT_SEND_DELAY_MS = 1_500;
 
 /** Characters revealed per animation frame (~60fps = ~16ms per frame). */
 const CHARS_PER_FRAME = 3;
@@ -367,6 +416,175 @@ function buildAttachmentContentBlock(
   } as ChatContentBlock;
 }
 
+function buildOptimisticUserMessage(
+  text: string,
+  attachments?: RpcAttachment[],
+): RawChatMessage {
+  if (!attachments?.length) {
+    return {
+      role: "user",
+      content: text,
+      createdAt: new Date(),
+    };
+  }
+
+  const blocks: ChatContentBlock[] = [];
+  if (text.trim()) {
+    blocks.push({ type: "text", text });
+  }
+
+  for (const att of attachments) {
+    if (att.mimeType.startsWith("image/")) {
+      if (att.url) {
+        blocks.push({
+          type: "image",
+          source: { type: "url", url: att.url },
+          url: att.url,
+          fileName: att.fileName,
+          mimeType: att.mimeType,
+          size: att.size,
+          workspaceId: att.workspaceId,
+          path: att.path,
+        } as ChatContentBlock);
+      } else if (att.content) {
+        blocks.push({
+          type: "image",
+          source: {
+            type: "base64",
+            media_type: att.mimeType,
+            data: att.content,
+          },
+        } as ChatContentBlock);
+      }
+      continue;
+    }
+
+    if (att.mimeType.startsWith("audio/")) {
+      if (att.url) {
+        blocks.push({
+          type: "audio",
+          source: { type: "url", url: att.url },
+          url: att.url,
+          fileName: att.fileName,
+          mimeType: att.mimeType,
+          size: att.size,
+          workspaceId: att.workspaceId,
+          path: att.path,
+        } as ChatContentBlock);
+      } else if (att.content) {
+        const binary = atob(att.content);
+        const bytes = new Uint8Array(binary.length);
+        for (let j = 0; j < binary.length; j++) bytes[j] = binary.charCodeAt(j);
+        const blob = new Blob([bytes], { type: att.mimeType });
+        const blobUrl = URL.createObjectURL(blob);
+        blocks.push({
+          type: "audio",
+          source: { type: "url", url: blobUrl },
+          url: blobUrl,
+          fileName: att.fileName,
+          mimeType: att.mimeType,
+          size: att.size,
+          workspaceId: att.workspaceId,
+          path: att.path,
+        } as ChatContentBlock);
+      }
+      continue;
+    }
+
+    if (att.url) {
+      blocks.push({
+        type: "file",
+        source: { type: "url", url: att.url },
+        url: att.url,
+        fileName: att.fileName,
+        mimeType: att.mimeType,
+        size: att.size,
+        workspaceId: att.workspaceId,
+        path: att.path,
+      } as ChatContentBlock);
+    }
+  }
+
+  return {
+    role: "user",
+    content: blocks.length > 0 ? blocks : text,
+    createdAt: new Date(),
+  };
+}
+
+function queueStorageKey(sessionKey: string): string {
+  return `agency-agent:chat-queue:${sessionKey}`;
+}
+
+function serializePendingSend(pending: PendingSend): StoredPendingSend {
+  return {
+    id: pending.id,
+    text: pending.text,
+    extraSystemPrompt: pending.extraSystemPrompt,
+    attachments: pending.attachments,
+    displayText: pending.displayText,
+  };
+}
+
+function deserializePendingSend(stored: StoredPendingSend): PendingSend {
+  return {
+    id: stored.id,
+    text: stored.text,
+    extraSystemPrompt: stored.extraSystemPrompt,
+    attachments: stored.attachments,
+    displayText: stored.displayText,
+    preview: buildOptimisticUserMessage(stored.displayText ?? stored.text, stored.attachments),
+  };
+}
+
+function readStoredQueueState(sessionKey: string): StoredQueueState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(queueStorageKey(sessionKey));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredQueueState>;
+    if (parsed.version !== QUEUE_STORAGE_VERSION) return null;
+    if (!Array.isArray(parsed.pending)) return null;
+    return {
+      version: QUEUE_STORAGE_VERSION,
+      paused: Boolean(parsed.paused),
+      pending: parsed.pending.filter((entry): entry is StoredPendingSend =>
+        Boolean(entry) &&
+        typeof entry.id === "string" &&
+        typeof entry.text === "string",
+      ),
+      editingId: typeof parsed.editingId === "string" ? parsed.editingId : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredQueueState(
+  sessionKey: string,
+  pending: PendingSend[],
+  paused: boolean,
+  editingId?: string | null,
+): void {
+  if (typeof window === "undefined") return;
+  const key = queueStorageKey(sessionKey);
+  if (pending.length === 0 && !paused && !editingId) {
+    window.localStorage.removeItem(key);
+    return;
+  }
+  const payload: StoredQueueState = {
+    version: QUEUE_STORAGE_VERSION,
+    paused,
+    pending: pending.map(serializePendingSend),
+    editingId: editingId ?? undefined,
+  };
+  try {
+    window.localStorage.setItem(key, JSON.stringify(payload));
+  } catch {
+    // Best-effort persistence only. If storage is full, keep the in-memory queue.
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Hook
 // ---------------------------------------------------------------------------
@@ -415,6 +633,32 @@ export function useChatSync(
   const pollBackoffRef = useRef(pollInterval);
   const lastMsgCountRef = useRef(0);
   const isMountedRef = useRef(true);
+  const [pendingSends, setPendingSends] = useState<PendingSend[]>([]);
+  const pendingSendsRef = useRef<PendingSend[]>([]);
+  const sendBusyRef = useRef(false);
+  const pumpSendQueueRef = useRef<(() => Promise<void>) | null>(null);
+  const [isQueuePaused, _setIsQueuePaused] = useState(false);
+  const isQueuePausedRef = useRef(false);
+  const restoreNeedsPumpRef = useRef(false);
+  const queuedSendGraceUntilRef = useRef(0);
+  const queuePumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [editingQueuedId, _setEditingQueuedId] = useState<string | null>(null);
+  const editingQueuedIdRef = useRef<string | null>(null);
+
+  const syncPendingSends = useCallback((next: PendingSend[]) => {
+    pendingSendsRef.current = next;
+    setPendingSends(next);
+  }, []);
+
+  const setQueuePaused = useCallback((next: boolean) => {
+    isQueuePausedRef.current = next;
+    _setIsQueuePaused(next);
+  }, []);
+
+  const setEditingQueuedId = useCallback((next: string | null) => {
+    editingQueuedIdRef.current = next;
+    _setEditingQueuedId(next);
+  }, []);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -422,8 +666,39 @@ export function useChatSync(
     return () => {
       isMountedRef.current = false;
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+      if (queuePumpTimerRef.current) clearTimeout(queuePumpTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    sendBusyRef.current = false;
+    if (!sessionKey) {
+      syncPendingSends([]);
+      setQueuePaused(false);
+      setEditingQueuedId(null);
+      restoreNeedsPumpRef.current = false;
+      queuedSendGraceUntilRef.current = 0;
+      if (queuePumpTimerRef.current) {
+        clearTimeout(queuePumpTimerRef.current);
+        queuePumpTimerRef.current = null;
+      }
+      return;
+    }
+    const restored = readStoredQueueState(sessionKey);
+    syncPendingSends(
+      restored?.pending.map(deserializePendingSend) ?? [],
+    );
+    setQueuePaused(restored?.paused ?? false);
+    // Restore editing state -- composer text is now persisted in localStorage
+    // so the user can continue editing after a reload.
+    setEditingQueuedId(restored?.editingId ?? null);
+    restoreNeedsPumpRef.current = Boolean(restored && restored.pending.length > 0 && !restored.paused);
+  }, [sessionKey, setQueuePaused, setEditingQueuedId, syncPendingSends]);
+
+  useEffect(() => {
+    if (!sessionKey) return;
+    writeStoredQueueState(sessionKey, pendingSends, isQueuePaused, editingQueuedId);
+  }, [sessionKey, pendingSends, isQueuePaused, editingQueuedId]);
 
   // -------------------------------------------------------------------------
   // Tier 2: Periodic re-fetch
@@ -480,6 +755,9 @@ export function useChatSync(
       // `activeRunId` so we can detect activity on session open, tab
       // refocus, reconnect, and as a fallback for missed lifecycle events.
       const serverRunning = result.status === "running";
+      if (serverRunning) {
+        queuedSendGraceUntilRef.current = 0;
+      }
 
       // Don't re-adopt a "running" status if we just cleared isRunning
       // from a lifecycle:end event -- the server may not have cleaned up
@@ -510,7 +788,8 @@ export function useChatSync(
         // Only clear after a brief silence to avoid racing with events
         // that are in-flight from the same run.
         const wsSilent = Date.now() - lastWsEventRef.current > 3000;
-        if (wsSilent) {
+        const withinQueuedSendGrace = Date.now() < queuedSendGraceUntilRef.current;
+        if (wsSilent && !withinQueuedSendGrace) {
           chatDebug.log("state", "fetch-detected-idle", { sessionKey: key },
             `Server reports idle, clearing isRunning (was runId=${activeRunIdRef.current?.slice(-6) ?? "none"})`);
           activeRunIdRef.current = null;
@@ -521,6 +800,11 @@ export function useChatSync(
           displayedTextRef.current = "";
           streamToolsRef.current = [];
           lastEmittedRef.current = { text: "", toolCount: 0, toolsDone: 0 };
+          if (queuePumpTimerRef.current) clearTimeout(queuePumpTimerRef.current);
+          queuePumpTimerRef.current = setTimeout(() => {
+            queuePumpTimerRef.current = null;
+            void pumpSendQueueRef.current?.();
+          }, QUEUE_NEXT_SEND_DELAY_MS);
         }
       }
 
@@ -531,6 +815,16 @@ export function useChatSync(
       pollBackoffRef.current = Math.min(pollBackoffRef.current * 2, POLL_BACKOFF_MAX);
     }
   }, [gateway, pollInterval, setIsRunning]);
+
+  useEffect(() => {
+    if (!sessionKey || gateway.status !== "connected" || !restoreNeedsPumpRef.current) return;
+    restoreNeedsPumpRef.current = false;
+    void doFetch().finally(() => {
+      queueMicrotask(() => {
+        void pumpSendQueueRef.current?.();
+      });
+    });
+  }, [sessionKey, gateway.status, doFetch]);
 
   const schedulePoll = useCallback(() => {
     if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
@@ -596,6 +890,9 @@ export function useChatSync(
       if (status === "connected" && sessionKeyRef.current) {
         void doFetch().then(() => {
           if (isMountedRef.current) schedulePoll();
+          queueMicrotask(() => {
+            void pumpSendQueueRef.current?.();
+          });
         });
       }
     });
@@ -723,6 +1020,7 @@ export function useChatSync(
           resetStreamState();
           activeRunIdRef.current = p.runId;
         }
+        queuedSendGraceUntilRef.current = 0;
         streamGenRef.current += 1;
         chatDebug.log("state", "run-adopted", { sessionKey, runId: p.runId },
           `gen=${streamGenRef.current}`);
@@ -821,9 +1119,13 @@ export function useChatSync(
 
           const completedRunId = activeRunIdRef.current;
           const runSuccess = phase !== "error" && !p.data?.error;
+          queuedSendGraceUntilRef.current = 0;
           activeRunIdRef.current = null;
           lastRunClearedAtRef.current = Date.now();
           setIsRunning(false);
+          queueMicrotask(() => {
+            void pumpSendQueueRef.current?.();
+          });
           // Fetch authoritative server version, then clear streaming overlay.
           // Guard: if a new run started while we were fetching, don't wipe
           // the new streaming message.
@@ -869,7 +1171,7 @@ export function useChatSync(
     });
 
     return unsub;
-  }, [sessionKey, gateway, doFetch, startAnimation, emitStreamingMsg, resetStreamState]);
+  }, [sessionKey, gateway, doFetch, startAnimation, emitStreamingMsg, resetStreamState, setIsRunning]);
 
   // -------------------------------------------------------------------------
   // Layer 2: sessions.changed events -- independent signal for run lifecycle
@@ -903,6 +1205,7 @@ export function useChatSync(
 
           resetStreamState();
           activeRunIdRef.current = evt.runId;
+          queuedSendGraceUntilRef.current = 0;
           streamGenRef.current += 1;
           setIsRunning(true);
           // Inject empty streaming message so the ThinkingIndicator renders
@@ -923,9 +1226,13 @@ export function useChatSync(
         if (!activeRunIdRef.current || activeRunIdRef.current === evt.runId) {
           chatDebug.log("state", "session-event-end", { sessionKey, runId: evt.runId },
             `phase=${evt.phase}`);
+          queuedSendGraceUntilRef.current = 0;
           activeRunIdRef.current = null;
           lastRunClearedAtRef.current = Date.now();
           setIsRunning(false);
+          queueMicrotask(() => {
+            void pumpSendQueueRef.current?.();
+          });
           const gen = streamGenRef.current;
           void doFetch().then(() => {
             if (!isMountedRef.current) return;
@@ -940,108 +1247,27 @@ export function useChatSync(
     return unsub;
   }, [sessionKey, gateway, doFetch, resetStreamState, setIsRunning]);
 
-  const sendMessage = useCallback(async (text: string, extraSystemPrompt?: string, attachments?: RpcAttachment[], displayText?: string) => {
+  const performSendMessageNow = useCallback(async (pending: PendingSend) => {
     const key = sessionKeyRef.current;
-    if (!key || (!text.trim() && !attachments?.length)) return;
+    if (!key || (!pending.text.trim() && !pending.attachments?.length)) return;
 
     chatDebug.log("ui", "send-message", { sessionKey: key },
-      `text=${text.length} attachments=${attachments?.length ?? 0}`);
+      `text=${pending.text.length} attachments=${pending.attachments?.length ?? 0}`);
 
-    // Add user message optimistically -- include image parts so they
-    // appear in the chat bubble immediately (before server history poll).
-    // Use displayText (if provided) to hide directives like `/model ...`
-    // that are prepended for the gateway but shouldn't appear in the bubble.
-    const shownText = displayText ?? text;
-    const userContent: string | ChatContentBlock[] = (() => {
-      if (!attachments?.length) return shownText;
-      const blocks: ChatContentBlock[] = [];
-      if (shownText.trim()) blocks.push({ type: "text", text: shownText });
-      for (const att of attachments) {
-        if (att.mimeType.startsWith("image/")) {
-          if (att.url) {
-            blocks.push({
-              type: "image",
-              source: { type: "url", url: att.url },
-              url: att.url,
-              fileName: att.fileName,
-              mimeType: att.mimeType,
-              size: att.size,
-              workspaceId: att.workspaceId,
-              path: att.path,
-            } as ChatContentBlock);
-          } else if (att.content) {
-            blocks.push({
-              type: "image",
-              source: {
-                type: "base64",
-                media_type: att.mimeType,
-                data: att.content,
-              },
-            } as ChatContentBlock);
-          }
-        } else if (att.mimeType.startsWith("audio/")) {
-          if (att.url) {
-            blocks.push({
-              type: "audio",
-              source: { type: "url", url: att.url },
-              url: att.url,
-              fileName: att.fileName,
-              mimeType: att.mimeType,
-              size: att.size,
-              workspaceId: att.workspaceId,
-              path: att.path,
-            } as ChatContentBlock);
-          } else if (att.content) {
-            // Audio attachment -- create a blob URL for immediate playback
-            const binary = atob(att.content);
-            const bytes = new Uint8Array(binary.length);
-            for (let j = 0; j < binary.length; j++) bytes[j] = binary.charCodeAt(j);
-            const blob = new Blob([bytes], { type: att.mimeType });
-            const blobUrl = URL.createObjectURL(blob);
-            blocks.push({
-              type: "audio",
-              source: { type: "url", url: blobUrl },
-              url: blobUrl,
-              fileName: att.fileName,
-              mimeType: att.mimeType,
-              size: att.size,
-              workspaceId: att.workspaceId,
-              path: att.path,
-            } as ChatContentBlock);
-          }
-        } else if (att.url) {
-          blocks.push({
-            type: "file",
-            source: { type: "url", url: att.url },
-            url: att.url,
-            fileName: att.fileName,
-            mimeType: att.mimeType,
-            size: att.size,
-            workspaceId: att.workspaceId,
-            path: att.path,
-          } as ChatContentBlock);
-        }
-      }
-      return blocks.length > 0 ? blocks : text;
-    })();
-    const userMsg: RawChatMessage = {
-      role: "user",
-      content: userContent,
-      createdAt: new Date(),
-    };
-    setServerMessages((prev) => [...prev, userMsg]);
+    setServerMessages((prev) => [...prev, pending.preview]);
     lastMsgCountRef.current += 1;
 
     // Reset streaming state -- don't create an empty placeholder message.
     // The streaming overlay will appear once actual content arrives.
     resetStreamState();
     streamGenRef.current += 1;
+    queuedSendGraceUntilRef.current = Date.now() + QUEUED_SEND_GRACE_MS;
 
     setStreamingMessage(null);
     setIsRunning(true);
 
     try {
-      const gatewayAttachments = attachments
+      const gatewayAttachments = pending.attachments
         ?.filter((att) => att.content && (att.mimeType.startsWith("image/") || att.mimeType.startsWith("audio/")))
         .map((att) => ({
           mimeType: att.mimeType,
@@ -1050,12 +1276,12 @@ export function useChatSync(
         }));
 
       const res = await gateway.request("agent", {
-        message: text,
+        message: pending.text,
         agentId: options?.agentId || undefined,
         sessionKey: key,
-        ...(extraSystemPrompt ? { extraSystemPrompt } : {}),
+        ...(pending.extraSystemPrompt ? { extraSystemPrompt: pending.extraSystemPrompt } : {}),
         ...(gatewayAttachments?.length ? { attachments: gatewayAttachments } : {}),
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey: pending.id,
       });
 
       if (!res.ok) {
@@ -1069,6 +1295,7 @@ export function useChatSync(
         lastMsgCountRef.current += 1;
         setStreamingMessage(null);
         resetStreamState();
+        queuedSendGraceUntilRef.current = 0;
         setIsRunning(false);
         return;
       }
@@ -1088,6 +1315,7 @@ export function useChatSync(
         lastMsgCountRef.current += 1;
         setStreamingMessage(null);
         resetStreamState();
+        queuedSendGraceUntilRef.current = 0;
         setIsRunning(false);
       }
     } catch (err) {
@@ -1101,9 +1329,146 @@ export function useChatSync(
       lastMsgCountRef.current += 1;
       setStreamingMessage(null);
       resetStreamState();
+      queuedSendGraceUntilRef.current = 0;
       setIsRunning(false);
     }
-  }, [gateway, options?.agentId, resetStreamState, emitStreamingMsg]);
+  }, [gateway, options?.agentId, resetStreamState, setIsRunning]);
+
+  const cancelRunCore = useCallback(async () => {
+    const key = sessionKeyRef.current;
+    if (!key) return;
+    const runId = activeRunIdRef.current;
+    if (runId) cancelledRunIdsRef.current.add(runId);
+    queuedSendGraceUntilRef.current = 0;
+    setIsRunning(false);
+    activeRunIdRef.current = null;
+    // Bump generation so any in-flight fetches from the old run are ignored
+    streamGenRef.current += 1;
+    const gen = streamGenRef.current;
+    // Clear streaming overlay immediately so old text disappears on stop
+    if (animFrameRef.current) {
+      cancelAnimationFrame(animFrameRef.current);
+      animFrameRef.current = null;
+    }
+    setStreamingMessage(null);
+    resetStreamState();
+    // Send the abort FIRST so the server persists partial text before we fetch
+    await gateway.request("chat.abort", runId ? { sessionKey: key, runId } : { sessionKey: key });
+    // Only fetch if no new run started while we were awaiting the abort
+    if (streamGenRef.current === gen) {
+      void doFetch();
+    }
+  }, [gateway, setIsRunning, resetStreamState, doFetch]);
+
+  const pumpSendQueue = useCallback(async () => {
+    if (sendBusyRef.current || isQueuePausedRef.current) return;
+
+    if (isRunningRef.current) return;
+
+    const pending = pendingSendsRef.current;
+    if (pending.length === 0) return;
+
+    const [next, ...rest] = pending;
+    if (!next) return;
+
+    sendBusyRef.current = true;
+    syncPendingSends(rest);
+    try {
+      await performSendMessageNow(next);
+    } finally {
+      sendBusyRef.current = false;
+      if (isMountedRef.current) {
+        queueMicrotask(() => {
+          void pumpSendQueue();
+        });
+      }
+    }
+  }, [performSendMessageNow, syncPendingSends]);
+  pumpSendQueueRef.current = pumpSendQueue;
+
+  const sendMessage = useCallback(async (
+    text: string,
+    extraSystemPrompt?: string,
+    attachments?: RpcAttachment[],
+    displayText?: string,
+  ) => {
+    const key = sessionKeyRef.current;
+    if (!key || (!text.trim() && !attachments?.length)) return;
+
+    syncPendingSends([
+      ...pendingSendsRef.current,
+      {
+        id: crypto.randomUUID(),
+        text,
+        extraSystemPrompt,
+        attachments,
+        displayText,
+        preview: buildOptimisticUserMessage(displayText ?? text, attachments),
+      },
+    ]);
+    chatDebug.log("ui", "message-enqueued", { sessionKey: key }, `pending=${pendingSendsRef.current.length}`);
+    await pumpSendQueue();
+  }, [pumpSendQueue, syncPendingSends]);
+
+  const removeQueuedMessage = useCallback((id: string) => {
+    if (!id) return;
+    syncPendingSends(
+      pendingSendsRef.current.filter((pending) => pending.id !== id),
+    );
+  }, [syncPendingSends]);
+
+  const updateQueuedMessage = useCallback((id: string, text: string, displayText?: string) => {
+    if (!id) return;
+    syncPendingSends(
+      pendingSendsRef.current.map((pending) =>
+        pending.id === id
+          ? { ...pending, text, displayText, preview: buildOptimisticUserMessage(displayText ?? text, pending.attachments) }
+          : pending,
+      ),
+    );
+  }, [syncPendingSends]);
+
+  const moveQueuedMessage = useCallback((id: string, targetId: string) => {
+    if (!id || !targetId || id === targetId) return;
+    const next = [...pendingSendsRef.current];
+    const fromIndex = next.findIndex((pending) => pending.id === id);
+    const toIndex = next.findIndex((pending) => pending.id === targetId);
+    if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return;
+    const [moved] = next.splice(fromIndex, 1);
+    if (!moved) return;
+    next.splice(toIndex, 0, moved);
+    syncPendingSends(next);
+  }, [syncPendingSends]);
+
+  const clearQueuedMessages = useCallback(() => {
+    syncPendingSends([]);
+    setEditingQueuedId(null);
+  }, [syncPendingSends, setEditingQueuedId]);
+
+  const startEditingQueued = useCallback((id: string) => {
+    setEditingQueuedId(id);
+  }, [setEditingQueuedId]);
+
+  const stopEditingQueued = useCallback(() => {
+    setEditingQueuedId(null);
+  }, [setEditingQueuedId]);
+
+  const pauseQueue = useCallback(() => {
+    setQueuePaused(true);
+  }, [setQueuePaused]);
+
+  const resumeQueue = useCallback(() => {
+    setQueuePaused(false);
+    if (isMountedRef.current) {
+      if (queuePumpTimerRef.current) {
+        clearTimeout(queuePumpTimerRef.current);
+        queuePumpTimerRef.current = null;
+      }
+      queueMicrotask(() => {
+        void pumpSendQueueRef.current?.();
+      });
+    }
+  }, [setQueuePaused]);
 
   // -------------------------------------------------------------------------
   // Combined output
@@ -1153,7 +1518,7 @@ export function useChatSync(
   // the overlay as a separate message (which creates duplicate bubbles), we
   // merge its content blocks into the last server assistant message. This
   // produces one cohesive assistant message with all turns' content.
-  const messages = useMemo(() => {
+  const mergedMessages = useMemo(() => {
     if (!streamingMessage) {
       chatDebug.log("state", "merge:no-overlay", undefined,
         `server=${transformedServer.length}`);
@@ -1190,9 +1555,12 @@ export function useChatSync(
       }
       if (lastRealUserIdx < 0 && transformedServer[i].role === "user") {
         const content = transformedServer[i].content;
+        const contentBlocks: ChatContentBlock[] = Array.isArray(content)
+          ? content as ChatContentBlock[]
+          : [];
         const isToolResult = Array.isArray(content) &&
-          content.length > 0 &&
-          (content as any[]).every((b) => b.type === "tool_result");
+          contentBlocks.length > 0 &&
+          contentBlocks.every((block) => block.type === "tool_result");
         if (!isToolResult) lastRealUserIdx = i;
       }
     }
@@ -1278,31 +1646,42 @@ export function useChatSync(
     return [...transformedServer, streamingMessage];
   }, [transformedServer, streamingMessage]);
 
+  const queuedMessages = useMemo<QueuedChatMessagePreview[]>(
+    () => pendingSends
+      .map((pending) => ({ id: pending.id, preview: pending.preview })),
+    [pendingSends],
+  );
+  const queuedCount = queuedMessages.length;
+  const messages = mergedMessages;
 
   const cancelRun = useCallback(async () => {
-    const key = sessionKeyRef.current;
-    if (!key) return;
-    const runId = activeRunIdRef.current;
-    if (runId) cancelledRunIdsRef.current.add(runId);
-    setIsRunning(false);
-    activeRunIdRef.current = null;
-    // Bump generation so any in-flight fetches from the old run are ignored
-    streamGenRef.current += 1;
-    const gen = streamGenRef.current;
-    // Clear streaming overlay immediately so old text disappears on stop
-    if (animFrameRef.current) {
-      cancelAnimationFrame(animFrameRef.current);
-      animFrameRef.current = null;
+    await cancelRunCore();
+    if (isMountedRef.current) {
+      if (queuePumpTimerRef.current) {
+        clearTimeout(queuePumpTimerRef.current);
+        queuePumpTimerRef.current = null;
+      }
+      void pumpSendQueue();
     }
-    setStreamingMessage(null);
-    resetStreamState();
-    // Send the abort FIRST so the server persists partial text before we fetch
-    await gateway.request("chat.abort", runId ? { sessionKey: key, runId } : { sessionKey: key });
-    // Only fetch if no new run started while we were awaiting the abort
-    if (streamGenRef.current === gen) {
-      void doFetch();
-    }
-  }, [gateway, setIsRunning, resetStreamState, doFetch]);
+  }, [cancelRunCore, pumpSendQueue]);
 
-  return { messages, isRunning, modelOverride, sendMessage, cancelRun };
+  return {
+    messages,
+    queuedMessages,
+    queuedCount,
+    isRunning,
+    isQueuePaused,
+    modelOverride,
+    sendMessage,
+    removeQueuedMessage,
+    updateQueuedMessage,
+    moveQueuedMessage,
+    clearQueuedMessages,
+    editingQueuedId,
+    startEditingQueued,
+    stopEditingQueued,
+    pauseQueue,
+    resumeQueue,
+    cancelRun,
+  };
 }
