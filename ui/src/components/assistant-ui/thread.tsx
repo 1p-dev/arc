@@ -60,6 +60,9 @@ import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
+import mime from "mime";
+import { useGateway } from "@/gateway/hooks";
+import FileViewer from "@/components/workspace/FileViewer";
 
 /**
  * Sanitisation schema: extends the default (which strips all dangerous HTML)
@@ -490,6 +493,58 @@ function parseWorkspaceHref(href: string): WorkspaceOpenTarget {
   };
 }
 
+/** Resolves a workspace:// URL to a signed HTTP URL and renders via FileViewer. */
+function InlineWorkspaceMedia({ src, mediaType }: { src: string; mediaType: "video" | "audio" }) {
+  const gateway = useGateway();
+  const [signedUrl, setSignedUrl] = useState<string | undefined>();
+
+  const parsed = useMemo(() => {
+    if (!src.startsWith(WORKSPACE_LINK_PREFIX)) return null;
+    return parseWorkspaceHref(src);
+  }, [src]);
+
+  const fileName = parsed?.path?.split("/").pop() ?? "";
+  const mimeType = useMemo(() => mime.getType(fileName) ?? (mediaType === "video" ? "video/webm" : "audio/mpeg"), [fileName, mediaType]);
+
+  useEffect(() => {
+    if (!parsed?.workspaceId || !parsed?.path) return;
+    const base = gateway.httpBaseUrl;
+    if (!base || !gateway.token) return;
+
+    const u = new URL("/__jobs__/workspace-file", base);
+    u.searchParams.set("workspaceId", parsed.workspaceId);
+    u.searchParams.set("path", parsed.path);
+
+    let cancelled = false;
+    gateway.signedUrl(u.toString()).then((signed) => {
+      if (!cancelled) setSignedUrl(signed);
+    });
+    return () => { cancelled = true; };
+  }, [parsed, gateway]);
+
+  if (!parsed) {
+    // Not a workspace URL -- fall back to plain HTML tag
+    return mediaType === "video"
+      ? <video controls playsInline preload="metadata" src={src} className="not-prose my-2 w-full max-w-3xl rounded-lg border border-border bg-black" />
+      : <audio controls preload="metadata" src={src} className="not-prose my-2 w-full" />;
+  }
+
+  if (!signedUrl) {
+    return (
+      <div className="not-prose my-2 flex items-center gap-2 text-sm text-muted-foreground">
+        <span className="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full inline-block" />
+        Loading {mediaType}...
+      </div>
+    );
+  }
+
+  return (
+    <div className="not-prose my-2 rounded-lg border border-border overflow-hidden">
+      <FileViewer content="" mimeType={mimeType} directUrl={signedUrl} fileName={fileName} />
+    </div>
+  );
+}
+
 interface MarkdownTextProps {
   text: string;
   onArtifactOpen?: (artifactId: string) => void;
@@ -557,17 +612,11 @@ const MarkdownText = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTextPro
             </a>
           );
         },
-        video: ({ node: _node, ...props }: ComponentPropsWithoutRef<"video"> & { node?: unknown }) => (
-          <video
-            {...props}
-            controls
-            playsInline
-            preload="metadata"
-            className="not-prose my-2 w-full max-w-3xl rounded-lg border border-border bg-black"
-          />
+        video: ({ node: _node, src, ...props }: ComponentPropsWithoutRef<"video"> & { node?: unknown }) => (
+          <InlineWorkspaceMedia src={src ?? ""} mediaType="video" />
         ),
-        audio: ({ node: _node, ...props }: ComponentPropsWithoutRef<"audio"> & { node?: unknown }) => (
-          <audio {...props} controls preload="metadata" className="not-prose my-2 w-full" />
+        audio: ({ node: _node, src, ...props }: ComponentPropsWithoutRef<"audio"> & { node?: unknown }) => (
+          <InlineWorkspaceMedia src={src ?? ""} mediaType="audio" />
         ),
         iframe: ({ node: _node, ...props }: ComponentPropsWithoutRef<"iframe"> & { node?: unknown }) => (
           <iframe
