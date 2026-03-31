@@ -70,29 +70,28 @@ import FileViewer from "@/components/workspace/FileViewer";
  *   <video>, <audio>, <source> -- inline media players
  *   <iframe> -- sandboxed same-origin previews (served files, HTML previews)
  */
-const mediaSanitizeSchema = (() => {
-  const { src: _stripSrc, ...protocols } = defaultSchema.protocols ?? {};
-  return {
-    ...defaultSchema,
-    tagNames: [
-      ...(defaultSchema.tagNames ?? []),
-      "video",
-      "audio",
-      "source",
-      "iframe",
-    ],
-    attributes: {
-      ...defaultSchema.attributes,
-      video: ["controls", "src", "width", "height", "style", "preload", "poster", "playsinline", "muted", "loop", "autoplay"],
-      audio: ["controls", "src", "preload", "loop", "muted"],
-      source: ["src", "type"],
-      iframe: ["src", "width", "height", "style", "sandbox", "allow", "loading", "title"],
-    },
-    // Remove src from protocol restrictions so relative URLs (/__files__/, /__jobs__/) work.
-    // href still restricts to http/https/mailto/etc (from defaultSchema).
-    protocols,
-  };
-})();
+const mediaSanitizeSchema = {
+  ...defaultSchema,
+  tagNames: [
+    ...(defaultSchema.tagNames ?? []),
+    "video",
+    "audio",
+    "source",
+    "iframe",
+  ],
+  attributes: {
+    ...defaultSchema.attributes,
+    video: ["controls", "src", "width", "height", "style", "preload", "poster", "playsinline", "muted", "loop", "autoplay"],
+    audio: ["controls", "src", "preload", "loop", "muted"],
+    source: ["src", "type"],
+    iframe: ["src", "width", "height", "style", "sandbox", "allow", "loading", "title"],
+  },
+  protocols: {
+    ...defaultSchema.protocols,
+    // Allow workspace:// and relative URLs alongside http/https for media src
+    src: ["http", "https", "workspace"],
+  },
+};
 
 // Contexts for values that message components need -- avoids passing through
 // Thread's `components` prop which would create new inline arrow functions on
