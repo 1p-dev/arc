@@ -42,7 +42,7 @@ agency-agent/
 
 ### OpenClaw Gateway (the core)
 
-The OpenClaw gateway is the runtime. It manages agent sessions, LLM calls, tool execution, and the WebSocket protocol. The G1 fork (`example-org/openclaw`, `g1` branch) adds source-level patches for features not yet upstream.
+The OpenClaw gateway is the runtime. It manages agent sessions, LLM calls, tool execution, and the WebSocket protocol. The G1 fork (`agency-agent/openclaw`, `g1` branch) adds source-level patches for features not yet upstream.
 
 - Speaks **protocol v3** over WebSocket
 - Manages agent lifecycle, sessions, and message history
