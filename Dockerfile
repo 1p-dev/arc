@@ -40,7 +40,10 @@ RUN dotnet publish -c Release -o /build/publish
 # ============================================
 # G1 fork of openclaw -- patches baked into source, no runtime patching needed.
 # Built from: https://github.com/agency-agent/openclaw (g1 branch)
-FROM ghcr.io/agency-agent/openclaw:g1
+# Pin to a specific commit tag (g1-<short-sha>) for reproducible builds.
+# Update OPENCLAW_COMMIT when upgrading the fork -- see SETUP.md.
+ARG OPENCLAW_COMMIT=7ee8a4a
+FROM ghcr.io/agency-agent/openclaw:g1-${OPENCLAW_COMMIT}
 
 USER root
 
