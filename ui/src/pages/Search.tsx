@@ -385,7 +385,7 @@ export default function SearchPage() {
     [dateRange?.from],
   );
 
-  const { results: searchResults, loading: searchLoading } = useSearch({
+  const { results: searchResults, loading: searchLoading, error: searchError } = useSearch({
     query: q,
     type: meiliType,
     filter: meiliFilter,
@@ -479,8 +479,17 @@ export default function SearchPage() {
             </div>
           )}
 
+          {/* Error */}
+          {!searchLoading && searchError && (
+            <div className="text-center py-12">
+              <Search className="w-10 h-10 text-destructive/40 mx-auto mb-3" />
+              <p className="text-sm text-destructive">{searchError}</p>
+              <p className="text-xs text-muted-foreground/60 mt-1">The search indexer may be offline. Check the service status in Settings.</p>
+            </div>
+          )}
+
           {/* No results */}
-          {!searchLoading && searchResults && chatSerp.length === 0 && (
+          {!searchLoading && !searchError && searchResults && chatSerp.length === 0 && (
             <div className="text-center py-12">
               <Search className="w-10 h-10 text-muted-foreground/30 mx-auto mb-3" />
               <p className="text-sm text-muted-foreground">No chats found for &ldquo;{queryRaw}&rdquo;</p>
@@ -662,8 +671,17 @@ export default function SearchPage() {
             </div>
           )}
 
+          {/* Error */}
+          {!searchLoading && searchError && (
+            <div className="text-center py-12">
+              <Search className="w-10 h-10 text-destructive/40 mx-auto mb-3" />
+              <p className="text-sm text-destructive">{searchError}</p>
+              <p className="text-xs text-muted-foreground/60 mt-1">The search indexer may be offline. Check the service status in Settings.</p>
+            </div>
+          )}
+
           {/* No results */}
-          {!searchLoading && searchResults && agentHits.length === 0 && otherHits.length === 0 && (
+          {!searchLoading && !searchError && searchResults && agentHits.length === 0 && otherHits.length === 0 && (
             <div className="text-center py-12">
               <Search className="w-10 h-10 text-muted-foreground/30 mx-auto mb-3" />
               <p className="text-sm text-muted-foreground">No results for &ldquo;{queryRaw}&rdquo;</p>

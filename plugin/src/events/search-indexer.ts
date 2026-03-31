@@ -274,6 +274,8 @@ export async function querySearchIndex(params: SearchQueryParams): Promise<Searc
   };
 }
 
+const REQUEST_TIMEOUT_MS = 10_000;
+
 async function requestJson<T>(
   url: URL,
   body: unknown,
@@ -284,6 +286,15 @@ async function requestJson<T>(
   const client = url.protocol === "https:" ? https : http;
 
   return await new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        req.destroy();
+        reject(new Error(`search_indexer_timeout: ${method} ${url.pathname} did not respond within ${REQUEST_TIMEOUT_MS}ms`));
+      }
+    }, REQUEST_TIMEOUT_MS);
+
     const req = client.request(
       {
         protocol: url.protocol,
@@ -305,6 +316,9 @@ async function requestJson<T>(
         const chunks: Buffer[] = [];
         res.on("data", (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
         res.on("end", () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
           const status = res.statusCode ?? 500;
           if (status >= 200 && status < 300) {
             const text = Buffer.concat(chunks).toString("utf8").trim();
@@ -316,7 +330,12 @@ async function requestJson<T>(
       },
     );
 
-    req.on("error", reject);
+    req.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(err);
+    });
     if (method === "POST" && payload) {
       req.write(payload);
     }
