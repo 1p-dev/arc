@@ -522,10 +522,14 @@ function InlineWorkspaceMedia({ src, mediaType }: { src: string; mediaType: "vid
   }, [parsed, gateway]);
 
   if (!parsed) {
-    // Not a workspace URL -- fall back to plain HTML tag
+    // Not a workspace URL -- resolve relative gateway paths (/__files__/, /__jobs__/) against the gateway origin
+    let resolvedSrc = src;
+    if (src.startsWith("/") && gateway.httpBaseUrl) {
+      resolvedSrc = new URL(src, gateway.httpBaseUrl).toString();
+    }
     return mediaType === "video"
-      ? <video controls playsInline preload="metadata" src={src} className="not-prose my-2 w-full max-w-3xl rounded-lg border border-border bg-black" />
-      : <audio controls preload="metadata" src={src} className="not-prose my-2 w-full" />;
+      ? <video controls playsInline preload="metadata" src={resolvedSrc} className="not-prose my-2 w-full max-w-3xl rounded-lg border border-border bg-black" />
+      : <audio controls preload="metadata" src={resolvedSrc} className="not-prose my-2 w-full" />;
   }
 
   if (!signedUrl) {
