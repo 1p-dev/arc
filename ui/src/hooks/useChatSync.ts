@@ -1506,20 +1506,28 @@ export function useChatSync(
   const sendNowFromQueue = useCallback(async (id: string) => {
     const item = pendingSendsRef.current.find((p) => p.id === id);
     if (!item) return;
+    const key = sessionKeyRef.current;
+    if (!key) return;
     // Pull it out of the queue
     syncPendingSends(pendingSendsRef.current.filter((p) => p.id !== id));
-    // Abort active run if needed
-    if (isRunningRef.current) {
-      await cancelRunCore();
-    }
-    // Send immediately, bypassing pause state
-    sendBusyRef.current = true;
-    try {
-      await performSendMessageNow(item);
-    } finally {
-      sendBusyRef.current = false;
-    }
-  }, [syncPendingSends, cancelRunCore, performSendMessageNow]);
+    // Append the optimistic user message without touching streaming state --
+    // the current assistant response stays visible and keeps generating.
+    setServerMessages((prev) => [...prev, item.preview]);
+    lastMsgCountRef.current += 1;
+    // Fire the RPC. The server appends it to the transcript. If a run is
+    // active, OpenClaw queues it server-side for the next turn.
+    const gatewayAttachments = item.attachments
+      ?.filter((att) => att.content && (att.mimeType.startsWith("image/") || att.mimeType.startsWith("audio/")))
+      .map((att) => ({ mimeType: att.mimeType, content: att.content!, fileName: att.fileName }));
+    await gateway.request("agent", {
+      message: item.text,
+      agentId: options?.agentId || undefined,
+      sessionKey: key,
+      ...(item.extraSystemPrompt ? { extraSystemPrompt: item.extraSystemPrompt } : {}),
+      ...(gatewayAttachments?.length ? { attachments: gatewayAttachments } : {}),
+      idempotencyKey: item.id,
+    });
+  }, [syncPendingSends, gateway, options?.agentId]);
 
   // -------------------------------------------------------------------------
   // Combined output

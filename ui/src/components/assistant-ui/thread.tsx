@@ -5,7 +5,7 @@ import type {
   ToolCallContentPartComponent,
 } from "@assistant-ui/react";
 import { useAui, useAuiState } from "@assistant-ui/store";
-import { Activity, ArrowUp, AudioLines, Bell, Brain, Check, CheckCircle, ChevronDown, ChevronRight, CirclePlus, Clock, Copy, Download, FileText, Folder, GitFork, GripVertical, Image, Loader2, Mic, MoreHorizontal, Paperclip, Pause, Pencil, Play, RefreshCw, RotateCcw, Square, Terminal, Trash2, Wrench, X } from "lucide-react";
+import { Activity, ArrowUp, AudioLines, Bell, Brain, Check, CheckCircle, ChevronDown, ChevronRight, Clock, Copy, Download, FileText, Folder, GitFork, GripVertical, Image, Loader2, Mic, MoreHorizontal, Paperclip, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Square, Terminal, Trash2, Wrench, X } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -1284,6 +1284,8 @@ const Thread = ({
   hideAttachments,
   hideVoiceCall,
 }: ThreadProps) => {
+  const threadIsRunning = useAuiState((s) => s.thread.isRunning);
+
   // Memoise callbacks object so the context value is stable across renders.
   // The individual callbacks may change, but the context ref only updates
   // when they actually do -- avoiding message component remounts.
@@ -1384,7 +1386,7 @@ const Thread = ({
       </ThreadPrimitive.Viewport>
 
       <div className="absolute left-0 right-0 pointer-events-none z-0" style={{ bottom: "env(safe-area-inset-bottom, 0px)", height: "200px" }}>
-        <FlowingRope />
+        <FlowingRope active={threadIsRunning} />
       </div>
       <Composer extra={composerExtra} placeholder={placeholder} compact={compact} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideVoiceCall={hideVoiceCall} />
       {centered && !voiceMode && centerFooter}
@@ -1695,7 +1697,7 @@ const QueuedMessagesPanel = (_props: { compact?: boolean }) => {
               className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-red-500 text-white transition-colors hover:bg-red-600"
               title="Send now"
             >
-              <CirclePlus className="h-3 w-3" />
+              <Plus className="h-3.5 w-3.5 stroke-[3]" />
             </button>
             <button
               type="button"
