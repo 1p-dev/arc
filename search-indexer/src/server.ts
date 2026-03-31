@@ -40,6 +40,44 @@ function toFtsQuery(raw: string): string {
   }).filter(Boolean).join(" ");
 }
 
+/**
+ * Extract type = "..." filters so they can be folded into the FTS5 MATCH expression
+ * (via the tags column) instead of being applied as a slow post-filter JOIN.
+ */
+function extractTypeFilters(type: string | undefined, filterParam: string | undefined): {
+  typeValues: string[];
+  remainingFilters: string[];
+} {
+  const typeValues: string[] = [];
+  const remainingFilters: string[] = [];
+
+  if (type) typeValues.push(type);
+
+  if (filterParam) {
+    // Match patterns like: type = "session" OR type = "session_message"
+    // and extract the type values, leaving the rest as remaining filters
+    const typePattern = /\(?(?:type\s*=\s*"(\w+)"(?:\s+OR\s+type\s*=\s*"(\w+)")*)\)?/gi;
+    let remaining = filterParam;
+    let match: RegExpExecArray | null;
+
+    while ((match = typePattern.exec(filterParam)) !== null) {
+      // Collect all type values from the match
+      const fullMatch = match[0];
+      const innerTypes = [...fullMatch.matchAll(/type\s*=\s*"(\w+)"/gi)];
+      for (const m of innerTypes) {
+        if (m[1]) typeValues.push(m[1]);
+      }
+      remaining = remaining.replace(fullMatch, "").trim();
+    }
+
+    // Clean up leftover AND/OR at the start/end
+    remaining = remaining.replace(/^\s*AND\s+/i, "").replace(/\s+AND\s*$/i, "").trim();
+    if (remaining) remainingFilters.push(remaining);
+  }
+
+  return { typeValues, remainingFilters };
+}
+
 type ParsedFilter = { sql: string; params: unknown[] };
 
 /**
@@ -372,23 +410,39 @@ export function createServer(params: {
 
       const start = performance.now();
       const hasQuery = query.trim().length > 0;
+
+      // Extract type filters and fold them into the FTS5 MATCH expression
+      // so SQLite can use the FTS5 index for type filtering (avoids slow post-filter JOIN)
+      const { typeValues, remainingFilters } = extractTypeFilters(type, filterParam);
       const ftsQuery = hasQuery ? toFtsQuery(query) : "";
-      const parsed = parseMeiliFilter(filters.length > 0 ? filters : undefined);
+      const ftsTypeClause = typeValues.length > 0
+        ? typeValues.map((t) => `tags:${t}`).join(" OR ")
+        : "";
+      const combinedFts = [ftsQuery, ftsTypeClause].filter(Boolean).join(" ") || "";
+      const parsed = parseMeiliFilter(remainingFilters.length > 0 ? remainingFilters : undefined);
 
       const sqlParams: unknown[] = [];
       let sql: string;
 
-      if (hasQuery && ftsQuery) {
-        sql = `SELECT d.*,
+      const SELECT_COLS = `d.doc_id, d.type, d.source_id, d.title, substr(d.body, 1, 300) AS body,
+          d.scope_key, d.created_at, d.updated_at, d.created_at_ts, d.updated_at_ts,
+          d.job_id, d.run_id, d.task_id, d.agent_id,
+          d.workspace_id, d.workspace_path, d.skill_key,
+          d.session_key, d.session_title, d.message_index, d.message_role, d.message_created_at, d.tags`;
+
+      const hasFts = combinedFts.length > 0;
+
+      if (hasFts) {
+        sql = `SELECT ${SELECT_COLS},
           highlight(search_fts, 0, '<mark>', '</mark>') AS hl_title,
           snippet(search_fts, 1, '<mark>', '</mark>', '...', 48) AS hl_body,
           highlight(search_fts, 2, '<mark>', '</mark>') AS hl_session_title
         FROM search_fts
         JOIN search_documents d ON d.rowid = search_fts.rowid
         WHERE search_fts MATCH ?`;
-        sqlParams.push(ftsQuery);
+        sqlParams.push(combinedFts);
       } else {
-        sql = "SELECT d.*, NULL AS hl_title, NULL AS hl_body, NULL AS hl_session_title FROM search_documents d WHERE 1=1";
+        sql = `SELECT ${SELECT_COLS}, NULL AS hl_title, NULL AS hl_body, NULL AS hl_session_title FROM search_documents d WHERE 1=1`;
       }
 
       if (parsed.sql) {
@@ -398,8 +452,8 @@ export function createServer(params: {
 
       if (sort?.length) {
         sql += ` ORDER BY ${parseSortClauses(sort)}`;
-      } else if (hasQuery && ftsQuery) {
-        sql += " ORDER BY search_fts.rank";
+      } else if (hasFts) {
+        sql += " ORDER BY search_fts.rank, d.updated_at_ts DESC";
       } else {
         sql += " ORDER BY d.updated_at_ts DESC";
       }
