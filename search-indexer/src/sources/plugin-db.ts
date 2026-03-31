@@ -370,14 +370,47 @@ export function readDeletedSessionKeys(pluginDbPath: string): Set<string> {
   }
 }
 
-const IGNORED_DIRS = new Set([
+/** Extensions we can usefully full-text index. */
+const TEXT_EXTENSIONS = new Set([
+  // prose / docs
+  "md", "txt", "rst", "adoc", "org", "tex", "rtf",
+  // data / config
+  "csv", "tsv", "json", "jsonl", "ndjson",
+  "yaml", "yml", "toml", "ini", "cfg", "conf", "properties",
+  "xml", "html", "htm", "svg",
+  // code
+  "js", "mjs", "cjs", "ts", "mts", "cts", "jsx", "tsx",
+  "py", "rb", "go", "rs", "java", "kt", "scala",
+  "c", "h", "cpp", "hpp", "cc", "cs", "fs",
+  "sh", "bash", "zsh", "fish", "ps1", "bat", "cmd",
+  "sql", "graphql", "gql", "prisma",
+  "css", "scss", "less", "sass",
+  "lua", "r", "jl", "ex", "exs", "erl", "hs",
+  "swift", "m", "mm", "dart", "v", "zig",
+  "tf", "hcl", "nix", "dhall",
+  // misc text
+  "log", "env", "makefile", "dockerfile",
+]);
+
+/** Names (no extension) we treat as text. */
+const TEXT_NAMES = new Set([
+  "makefile", "dockerfile", "rakefile", "gemfile",
+  "procfile", "brewfile", "justfile", "vagrantfile",
+  "license", "licence", "readme", "changelog", "authors",
+  "todo", "contributing",
+]);
+
+const SKIP_DIRS = new Set([
   "node_modules", "__pycache__", ".venv", "venv",
-  "dist", "build", "out", ".next", ".nuxt",
-  "target", "vendor", ".cache", ".parcel-cache",
-  "coverage", ".nyc_output", "tmp", ".tmp",
 ]);
 
 const MAX_WORKSPACE_FILES = 5000;
+
+function isTextFile(name: string): boolean {
+  const ext = path.extname(name).replace(/^\./, "").toLowerCase();
+  if (ext && TEXT_EXTENSIONS.has(ext)) return true;
+  return TEXT_NAMES.has(name.toLowerCase());
+}
 
 function crawlWorkspaceFiles(root: string): Array<{
   relativePath: string;
@@ -400,11 +433,12 @@ function crawlWorkspaceFiles(root: string): Array<{
       if (entry.name.startsWith(".")) continue;
       const abs = path.join(current, entry.name);
       if (entry.isDirectory()) {
-        if (IGNORED_DIRS.has(entry.name)) continue;
+        if (SKIP_DIRS.has(entry.name)) continue;
         stack.push(abs);
         continue;
       }
       if (!entry.isFile()) continue;
+      if (!isTextFile(entry.name)) continue;
       const stat = fs.statSync(abs);
       const relativePath = path.relative(root, abs).replace(/\\/g, "/");
       results.push({
