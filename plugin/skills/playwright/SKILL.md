@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 # Playwright -- Headless Browser
 
-Two browser binaries are available. The built-in `browser` tool works for most tasks. Use Playwright via `exec` when you need features the browser tool does not expose (e.g. video recording, custom context options).
+Two browser binaries are available. The built-in `browser` tool works for most tasks (screenshots, scraping, clicking, form filling). **For video/screen recording, you MUST use Playwright via `exec`** -- the browser tool does not support `recordVideo`. Do not attempt video recording with the browser tool.
 
 | Binary | Path | Best for |
 |--------|------|----------|

@@ -83,6 +83,11 @@ const mediaSanitizeSchema = {
     source: ["src", "type"],
     iframe: ["src", "width", "height", "style", "sandbox", "allow", "loading", "title"],
   },
+  protocols: {
+    ...defaultSchema.protocols,
+    // Allow relative URLs (null = no protocol) alongside http/https for media src
+    src: ["http", "https", null],
+  },
 };
 
 // Contexts for values that message components need -- avoids passing through
