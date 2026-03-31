@@ -118,18 +118,19 @@ const COMMON_HINTS = [
   "search-index",
   "keiro",
   "toolbox",
+  "playwright",
 ];
 
 /** Default hinted skills per agent role/id. Capped at 10. */
 export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
   main: [...COMMON_HINTS, "job-triage", "cron-scheduling", "google-workspace", "sidecar", "web-tools", "synthesize", "whatsapp-connect"],
   coordinator: [...COMMON_HINTS, "job-triage", "job-debugger", "plan-update", "synthesize"],
-  general: [...COMMON_HINTS, "job-triage", "google-workspace", "playwright", "web-tools", "sidecar"],
-  coder: [...COMMON_HINTS, "git-workspace", "frontend-design", "playwright"],
+  general: [...COMMON_HINTS, "job-triage", "google-workspace", "web-tools", "sidecar"],
+  coder: [...COMMON_HINTS, "git-workspace", "frontend-design"],
   writer: [...COMMON_HINTS, "british-writing-style", "literature-review", "fact-checker", "synthesize"],
-  designer: [...COMMON_HINTS, "frontend-design", "laws-of-ux", "playwright"],
+  designer: [...COMMON_HINTS, "frontend-design", "laws-of-ux"],
   researcher: [...COMMON_HINTS, "academic-deep-research", "literature-review", "fact-checker", "jina-reader", "synthesize"],
-  sysadmin: [...COMMON_HINTS, "git-workspace", "playwright", "web-tools"],
+  sysadmin: [...COMMON_HINTS, "git-workspace", "web-tools"],
   debugger: [...COMMON_HINTS, "job-debugger"],
 };
 
