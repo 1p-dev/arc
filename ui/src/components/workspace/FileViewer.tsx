@@ -573,7 +573,7 @@ function VideoPlayer({
   }
 
   return (
-    <div ref={wrapperRef} className="plyr-workspace-video w-full max-w-5xl mx-auto px-4 relative">
+    <div ref={wrapperRef} className="plyr-workspace-video w-full max-w-5xl mx-auto relative">
       <Plyr
         key={src}
         source={{

@@ -546,7 +546,7 @@ function InlineWorkspaceMedia({ src, mediaType }: { src: string; mediaType: "vid
   }
 
   return (
-    <div className="not-prose my-2 rounded-lg border border-border overflow-hidden">
+    <div className="my-2 [&_.plyr]:shadow-none">
       <FileViewer content="" mimeType={mimeType} directUrl={signedUrl} fileName={fileName} />
     </div>
   );

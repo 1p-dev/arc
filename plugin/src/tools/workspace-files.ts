@@ -302,7 +302,7 @@ export function createWorkspaceWriteFileTool() {
           modifiedAt: result.modifiedAt,
           workspaceLink,
           message: `File written: ${result.path}`,
-          hint: "Share the workspaceLink in your message so the user can click to view the file. The chat UI also supports inline HTML media tags: <video controls src=\"URL\"> for video, <audio controls src=\"URL\"> for audio, and <iframe src=\"URL\"> for HTML previews.",
+          hint: "For media files (video, audio, images), show BOTH: (1) an inline player using <video controls src=\"workspace://WORKSPACE_ID/PATH\"> or <audio controls src=\"workspace://WORKSPACE_ID/PATH\">, AND (2) the workspaceLink so the user can also open it in the full workspace viewer. For other files, share the workspaceLink so the user can click to view it.",
         });
       } catch (error) {
         return err("workspace_write_file_failed", (error as Error).message);
