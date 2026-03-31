@@ -1462,6 +1462,15 @@ function blurComposerFocus() {
   if (document.activeElement instanceof HTMLElement) {
     document.activeElement.blur();
   }
+  // On mobile, the assistant-ui library may refocus the textarea after
+  // composer reset. Deferred blur ensures the keyboard dismisses.
+  if (window.matchMedia("(max-width: 768px)").matches) {
+    requestAnimationFrame(() => {
+      if (document.activeElement instanceof HTMLElement && document.activeElement.tagName === "TEXTAREA") {
+        document.activeElement.blur();
+      }
+    });
+  }
 }
 
 function extractQueuedPreviewText(message: RawChatMessage): string {
