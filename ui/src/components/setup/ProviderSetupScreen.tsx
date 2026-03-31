@@ -396,14 +396,15 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
   }, [initialProviderId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Complete browser OAuth flow by sending the callback URL to the plugin.
-  const handleOAuthComplete = useCallback(async () => {
-    if (!oauthSessionId || !callbackUrl.trim()) return;
+  const handleOAuthComplete = useCallback(async (urlOverride?: string) => {
+    const url = (urlOverride ?? callbackUrl).trim();
+    if (!oauthSessionId || !url) return;
     setPhase("saving");
     setErrorMsg(null);
     try {
       const res = await gw.request("onboard.oauth.callback", {
         sessionId: oauthSessionId,
-        callbackUrl: callbackUrl.trim(),
+        callbackUrl: url,
       });
       if (!res.ok) {
         throw new Error(res.error?.message ?? "OAuth callback failed");
@@ -732,6 +733,14 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
                   autoFocus
                   className={inputCls + (oauthFlowType === "code" ? "" : " font-mono text-xs")}
                   onKeyDown={(e) => { if (e.key === "Enter" && callbackUrl.trim()) void handleOAuthComplete(); }}
+                  onPaste={(e) => {
+                    const pasted = e.clipboardData.getData("text");
+                    if (pasted.length > 5) {
+                      e.preventDefault();
+                      setCallbackUrl(pasted);
+                      void handleOAuthComplete(pasted);
+                    }
+                  }}
                 />
               </div>
 
