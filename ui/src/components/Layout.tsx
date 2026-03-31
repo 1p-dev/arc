@@ -317,7 +317,7 @@ export default function Layout() {
       if (res.ok && res.payload) {
         const row = (res.payload as { session?: { title?: string; pinLabel?: string; updatedAt?: string; lastTextAt?: string; createdAt?: string } }).session;
         if (row) {
-          const title = row.pinLabel || row.title;
+          const title = row.title || row.pinLabel;
           if (title) setChatTitle(title);
           // Prefer lastTextAt (actual message time) over updatedAt (bumped by any metadata write)
           setChatDate(row.lastTextAt || row.createdAt || null);
@@ -335,8 +335,15 @@ export default function Layout() {
 
   const isChatRoute = location.pathname === "/" || location.pathname.startsWith("/chat/");
 
-  // Pin spinner state
+  // Pin spinner state -- stays true until pinnedKeys actually changes
   const [pinBusy, setPinBusy] = useState(false);
+  const pinBusyRef = useRef(false);
+  useEffect(() => {
+    if (pinBusyRef.current) {
+      pinBusyRef.current = false;
+      setPinBusy(false);
+    }
+  }, [pinnedKeys]);
 
   // Inline rename state for chat header
   const [renamingChat, setRenamingChat] = useState(false);
@@ -532,8 +539,28 @@ export default function Layout() {
             )}
             <div className="flex items-center gap-2 min-w-0">
               {isChatRoute && chatTitle && !renamingChat ? (
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
+                <>
+                  {activeSession && (
+                    <button
+                      disabled={pinBusy}
+                      onClick={() => {
+                        const key = activeSession.key;
+                        setPinBusy(true);
+                        pinBusyRef.current = true;
+                        void (pinnedKeys.has(key) ? unpin(key) : pin(key, chatTitle));
+                      }}
+                      className={`flex items-center justify-center w-7 h-7 rounded hover:bg-accent transition-colors shrink-0 ${
+                        pinBusy ? "opacity-60" : pinnedKeys.has(activeSession.key) ? "text-primary" : "text-muted-foreground hover:text-foreground"
+                      }`}
+                      title={pinnedKeys.has(activeSession.key) ? "Unpin" : "Pin"}
+                    >
+                      {pinBusy
+                        ? <Loader2 className="w-4 h-4 animate-spin" />
+                        : <Pin className={`w-4 h-4 ${pinnedKeys.has(activeSession.key) ? "fill-current" : ""}`} />
+                      }
+                    </button>
+                  )}
+                  <div className="min-w-0">
                     <button
                       onClick={startRenameChat}
                       className="text-sm font-semibold text-foreground truncate max-w-[200px] hover:text-primary transition-colors leading-tight"
@@ -541,33 +568,13 @@ export default function Layout() {
                     >
                       {chatTitle}
                     </button>
-                    {activeSession && (
-                      <button
-                        disabled={pinBusy}
-                        onClick={() => {
-                          const key = activeSession.key;
-                          setPinBusy(true);
-                          const op = pinnedKeys.has(key) ? unpin(key) : pin(key, chatTitle);
-                          op.finally(() => setPinBusy(false));
-                        }}
-                        className={`flex items-center justify-center w-5 h-5 rounded hover:bg-accent transition-colors shrink-0 ${
-                          pinBusy ? "opacity-60" : pinnedKeys.has(activeSession.key) ? "text-primary" : "text-muted-foreground hover:text-foreground"
-                        }`}
-                        title={pinnedKeys.has(activeSession.key) ? "Unpin" : "Pin"}
-                      >
-                        {pinBusy
-                          ? <Loader2 className="w-3 h-3 animate-spin" />
-                          : <Pin className={`w-3 h-3 ${pinnedKeys.has(activeSession.key) ? "fill-current" : ""}`} />
-                        }
-                      </button>
+                    {chatDate && (
+                      <p className="text-[11px] text-muted-foreground leading-tight">
+                        {formatAge(Date.now() - new Date(chatDate).getTime())}
+                      </p>
                     )}
                   </div>
-                  {chatDate && (
-                    <p className="text-[11px] text-muted-foreground leading-tight">
-                      {formatAge(Date.now() - new Date(chatDate).getTime())}
-                    </p>
-                  )}
-                </div>
+                </>
               ) : isChatRoute && renamingChat ? (
                 <div className="flex items-center gap-1">
                   <input

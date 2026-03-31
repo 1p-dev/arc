@@ -232,7 +232,9 @@ function SidebarRecentChats() {
     });
   }, [pinnedKeys, optimisticPins, optimisticUnpins]);
 
-  const groups = useMemo(() => groupByDay(sessions), [sessions]);
+  // Exclude pinned sessions from the recent groups to avoid duplicates
+  const unpinnedSessions = useMemo(() => sessions.filter((s) => !effectivePinnedKeys.has(s.key)), [sessions, effectivePinnedKeys]);
+  const groups = useMemo(() => groupByDay(unpinnedSessions), [unpinnedSessions]);
 
   const [pinsExpanded, setPinsExpanded] = useState(false);
   const visiblePins = pinnedSessions.slice(0, pinsExpanded ? PINS_EXPANDED : PINS_COLLAPSED);
@@ -340,7 +342,7 @@ function SidebarRecentChats() {
           </div>
           <div className="space-y-0.5">
             {visiblePins.map((s) => {
-              const title = displayTitle(s.pinLabel || s.label || s.key);
+              const title = displayTitle(s.label || s.pinLabel || s.key);
               if (renamingKey === s.key) {
                 return (
                   <div key={s.key} className="px-3 py-1.5">
@@ -404,7 +406,7 @@ function SidebarRecentChats() {
             </div>
             <div className="space-y-0.5">
               {group.sessions.map((s) => {
-                const raw = s.pinLabel || sessionTitle(s);
+                const raw = sessionTitle(s) || s.pinLabel;
                 const title = displayTitle(raw);
                 const isPinned = effectivePinnedKeys.has(s.key);
                 if (renamingKey === s.key) {

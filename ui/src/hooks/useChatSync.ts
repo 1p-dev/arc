@@ -151,6 +151,7 @@ export interface UseChatSyncResult {
   editingQueuedId: string | null;
   startEditingQueued: (id: string) => void;
   stopEditingQueued: () => void;
+  sendNowFromQueue: (id: string) => Promise<void>;
   pauseQueue: () => void;
   resumeQueue: () => void;
   cancelRun: () => Promise<void>;
@@ -1502,6 +1503,24 @@ export function useChatSync(
     }
   }, [setQueuePaused]);
 
+  const sendNowFromQueue = useCallback(async (id: string) => {
+    const item = pendingSendsRef.current.find((p) => p.id === id);
+    if (!item) return;
+    // Pull it out of the queue
+    syncPendingSends(pendingSendsRef.current.filter((p) => p.id !== id));
+    // Abort active run if needed
+    if (isRunningRef.current) {
+      await cancelRunCore();
+    }
+    // Send immediately, bypassing pause state
+    sendBusyRef.current = true;
+    try {
+      await performSendMessageNow(item);
+    } finally {
+      sendBusyRef.current = false;
+    }
+  }, [syncPendingSends, cancelRunCore, performSendMessageNow]);
+
   // -------------------------------------------------------------------------
   // Combined output
   // -------------------------------------------------------------------------
@@ -1712,6 +1731,7 @@ export function useChatSync(
     editingQueuedId,
     startEditingQueued,
     stopEditingQueued,
+    sendNowFromQueue,
     pauseQueue,
     resumeQueue,
     cancelRun,

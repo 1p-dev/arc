@@ -381,9 +381,10 @@ export function sessionIndexSetTitle(sessionKey: string, title: string | null): 
        deletedAt = NULL`,
   ).run(...sqlParams(sessionKey, agentId, ts, ts));
 
+  // Update title, and keep pinLabel in sync when the session is pinned
   db.prepare(
-    "UPDATE session_index SET title = ?, updatedAt = ? WHERE sessionKey = ?",
-  ).run(...sqlParams(title, ts, sessionKey));
+    `UPDATE session_index SET title = ?, pinLabel = CASE WHEN isPinned = 1 THEN ? ELSE pinLabel END, updatedAt = ? WHERE sessionKey = ?`,
+  ).run(...sqlParams(title, title, ts, sessionKey));
 }
 
 /** Update kind on a session. */

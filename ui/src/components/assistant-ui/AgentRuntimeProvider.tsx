@@ -60,6 +60,7 @@ interface ChatComposerCtx {
   editingQueuedId: string | null;
   startEditingQueued: (id: string) => void;
   stopEditingQueued: () => void;
+  sendNowFromQueue: (id: string) => Promise<void>;
   pauseQueue: () => void;
   resumeQueue: () => void;
 }
@@ -76,6 +77,7 @@ const ChatComposerContext = createContext<ChatComposerCtx>({
   editingQueuedId: null,
   startEditingQueued: () => {},
   stopEditingQueued: () => {},
+  sendNowFromQueue: async () => {},
   pauseQueue: () => {},
   resumeQueue: () => {},
 });
@@ -218,6 +220,7 @@ export function AgentRuntimeProvider({
     editingQueuedId,
     startEditingQueued,
     stopEditingQueued,
+    sendNowFromQueue,
     pauseQueue,
     resumeQueue,
     cancelRun,
@@ -546,6 +549,7 @@ export function AgentRuntimeProvider({
     editingQueuedId,
     startEditingQueued,
     stopEditingQueued,
+    sendNowFromQueue,
     pauseQueue,
     resumeQueue,
   }), [
@@ -560,6 +564,7 @@ export function AgentRuntimeProvider({
     editingQueuedId,
     startEditingQueued,
     stopEditingQueued,
+    sendNowFromQueue,
     pauseQueue,
     resumeQueue,
   ]);
