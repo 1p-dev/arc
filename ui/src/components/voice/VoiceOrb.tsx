@@ -670,7 +670,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         voiceSendRef.current?.(
           "Voice call failed to start",
           "The voice call failed to start with error: " + JSON.stringify(errorMsg) + ". " +
-            "Use the voice_setup tool to diagnose. Start with voice_setup(action: \"get_config\") to check " +
+            "Ask the user if they'd like diagnostics, use the voice_setup tool to diagnose. Start with voice_setup(action: \"get_config\") to check " +
             "credentials and voice configuration. Do NOT run shell commands or guess at infrastructure — " +
             "use the tool. Read VOICE-SETUP.md if you need the full setup flow. " +
             "Give the user a short, clear explanation of what went wrong and what to do next.",
