@@ -20,7 +20,7 @@ import * as fsSync from "fs";
 import * as path from "path";
 import * as os from "os";
 import { serveFilePath, removeServedFile } from "./serve-file.js";
-import { promoteSkill, readSkillContent } from "../skills-visibility.js";
+
 
 // ── Dynamic import of whatsapp extension ─────────────────────────────────
 
@@ -160,20 +160,7 @@ function fail(code: string, message: string) {
   return { content: [{ type: "text" as const, text: JSON.stringify({ error: code, message }) }] };
 }
 
-export function createWhatsAppConnectTool(sessionKey?: string) {
-  let _skillPromoted = false;
-
-  // Auto-promote the whatsapp-connect skill into this session's prompt
-  // so the agent gets the full workflow on every subsequent turn.
-  if (sessionKey) {
-    readSkillContent("whatsapp-connect").then((content) => {
-      if (content && !_skillPromoted) {
-        promoteSkill(sessionKey, "whatsapp-connect", content);
-        _skillPromoted = true;
-      }
-    }).catch(() => {});
-  }
-
+export function createWhatsAppConnectTool(_sessionKey?: string) {
   return {
     name: "whatsapp_connect",
     label: "WhatsApp Connect",
