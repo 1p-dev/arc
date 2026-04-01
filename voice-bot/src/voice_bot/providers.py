@@ -23,29 +23,48 @@ logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
-# ElevenLabs TTS with context-count guard
+# ElevenLabs TTS with flush-on-interrupt and debounce
 # ---------------------------------------------------------------------------
 # ElevenLabs allows at most 5 simultaneous contexts per WebSocket connection.
-# Rapid user interruptions can open/close contexts faster than ElevenLabs
-# frees them server-side, hitting the limit.  This subclass tracks recent
-# context closes and forces a WebSocket reconnect (which drops all server-
-# side state) when we risk exceeding the limit.
+# The default Pipecat behaviour closes a context on every interruption and
+# opens a new one for the next response.  Because ElevenLabs takes 2-3s to
+# free a context server-side, rapid interruptions exhaust the 5-slot limit.
+#
+# This subclass fixes the problem in two ways:
+#   1. Flush-on-interrupt: on interruption the context is flushed (audio
+#      stops immediately) but the close_context call is deferred until the
+#      next run_tts.  This keeps the active context count at 1-2.
+#   2. Debounce: a second interruption within the cooldown window is skipped
+#      entirely -- the context is already flushed, there is nothing to do.
+#
+# A reconnect guard is retained as a last-resort safety net.
 
-_CONTEXT_WINDOW_SECS = 12.0  # time window for tracking recent closes
+_CONTEXT_WINDOW_SECS = 12.0   # sliding window for tracking recent closes
 _CONTEXT_CLOSE_THRESHOLD = 4  # reconnect after this many closes in the window
+_INTERRUPT_COOLDOWN_SECS = 0.2  # ignore repeat interrupts within this window
 
 
 class GuardedElevenLabsTTSService(ElevenLabsTTSService):
-    """ElevenLabsTTSService with a context-count guard.
+    """ElevenLabsTTSService that flushes instead of closing on interruption.
 
-    Forces a WebSocket reconnect when too many contexts have been closed in
-    a short window, preventing the "Maximum simultaneous contexts exceeded"
-    error from ElevenLabs.
+    Defers the actual ``close_context`` call until the next ``run_tts``, so
+    the old context is freed at the same moment the new one opens.  This
+    prevents the rapid close/open churn that triggers ElevenLabs'
+    "Maximum simultaneous contexts exceeded" error.
+
+    A debounce window suppresses redundant flushes from back-to-back
+    interruptions (e.g. VAD false-fires during held silence).
+
+    Falls back to a full WebSocket reconnect if ``close_context`` calls
+    still accumulate beyond the threshold.
     """
 
-    def __init__(self, **kwargs):
+    def __init__(self, *, interrupt_cooldown_secs: float = _INTERRUPT_COOLDOWN_SECS, **kwargs):
         super().__init__(**kwargs)
         self._recent_closes: deque[float] = deque()
+        self._pending_close_ctx: str | None = None
+        self._last_interrupt_time: float = 0
+        self._interrupt_cooldown = interrupt_cooldown_secs
 
     def _prune_closes(self):
         cutoff = time.monotonic() - _CONTEXT_WINDOW_SECS
@@ -56,7 +75,61 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
         await super()._close_context(context_id)
         self._recent_closes.append(time.monotonic())
 
+    # -- Interruption: flush instead of close --------------------------------
+
+    async def on_audio_context_interrupted(self, context_id: str):
+        """Flush the context on interruption instead of closing it.
+
+        The actual ``close_context`` is deferred to the next ``run_tts``
+        call so the old context is freed at the same moment the new one
+        opens -- keeping the active context count at 1-2 instead of
+        spiking toward the 5-slot limit.
+        """
+        if not context_id or not self._websocket:
+            return
+
+        # Debounce: if we just flushed, a second interrupt is redundant.
+        now = time.monotonic()
+        elapsed_ms = (now - self._last_interrupt_time) * 1000
+        if self._last_interrupt_time and elapsed_ms < self._interrupt_cooldown * 1000:
+            logger.debug(
+                "interrupt debounce: %.0fms since last flush, skipping",
+                elapsed_ms,
+            )
+            return
+
+        self._last_interrupt_time = now
+
+        try:
+            await self.flush_audio(context_id)
+            self._pending_close_ctx = context_id
+            logger.info(
+                "flushed context %s on interruption (deferred close)", context_id,
+            )
+        except Exception as e:
+            logger.warning("flush on interrupt failed, falling back to close: %s", e)
+            await self._close_context(context_id)
+            self._pending_close_ctx = None
+
+    # -- Normal completion: close immediately (unchanged) --------------------
+    # on_audio_context_completed is inherited and still calls _close_context.
+
+    # -- run_tts: close any deferred context first ---------------------------
+
     async def run_tts(self, text: str, context_id: str) -> AsyncGenerator[Frame, None]:
+        # Close the context that was flushed on the previous interruption.
+        if self._pending_close_ctx:
+            old_ctx = self._pending_close_ctx
+            self._pending_close_ctx = None
+            try:
+                await self._close_context(old_ctx)
+                logger.debug("closed deferred context %s", old_ctx)
+            except Exception:
+                logger.debug(
+                    "deferred context close failed (already gone)", exc_info=True,
+                )
+
+        # Safety net: reconnect if close_context calls still pile up.
         self._prune_closes()
         if len(self._recent_closes) >= _CONTEXT_CLOSE_THRESHOLD:
             logger.info(
