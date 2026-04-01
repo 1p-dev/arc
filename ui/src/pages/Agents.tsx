@@ -1,11 +1,14 @@
-import { MessageCircle, Loader2, Plus } from "lucide-react";
-import { useMemo, useState } from "react";
+import { MessageCircle, Loader2, Plus, ChevronLeft, ChevronRight } from "lucide-react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { DragDropContext, Droppable, Draggable, type DropResult } from "@hello-pangea/dnd";
 import { useChat } from "@/contexts/ChatContext";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { useAgentsMonitor } from "@/monitors/hooks";
+import { useAllTags, reorderTagsRpc } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
 import { fuzzyMatch } from "@/lib/fuzzy-match";
+import { GatewayContext } from "@/gateway/store";
 import PageShell from "@/components/PageShell";
 
 const CARD_COLORS = [
@@ -19,6 +22,8 @@ const CARD_COLORS = [
   "bg-orange-100",
 ];
 
+const PAGE_SIZE = 24;
+
 function cardColor(index: number): string {
   return CARD_COLORS[index % CARD_COLORS.length];
 }
@@ -27,19 +32,52 @@ function displayName(agent: { id: string; name?: string }): string {
   return agent.name || agent.id;
 }
 
-type AgentTab = "workers" | "others";
+// ---------------------------------------------------------------------------
+// Tab button
+// ---------------------------------------------------------------------------
 
-function isWorkerOrDefault(agent: AgentEntry): boolean {
-  return agent.isDefault || agent.profile?.role === "worker" || agent.profile?.role === "coordinator";
+function TabButton({
+  active,
+  label,
+  count,
+  onClick,
+  isDragging,
+}: {
+  active: boolean;
+  label: string;
+  count: number;
+  onClick: () => void;
+  isDragging?: boolean;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={`pb-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+        active
+          ? "border-primary text-primary"
+          : "border-transparent text-muted-foreground hover:text-foreground"
+      } ${isDragging ? "opacity-70" : ""}`}
+    >
+      {label}
+      <span className="ml-1.5 text-[11px] text-muted-foreground/60">{count}</span>
+    </button>
+  );
 }
+
+// ---------------------------------------------------------------------------
+// Main page
+// ---------------------------------------------------------------------------
 
 export default function Agents() {
   const navigate = useNavigate();
+  const gw = useContext(GatewayContext);
   const { openChat } = useChat();
   const { data, loading, error } = useAgentsMonitor();
   const allAgents = data?.agents ?? [];
   const { query } = useHeaderSearch();
-  const [tab, setTab] = useState<AgentTab>("workers");
+  const { tags: allTags, refetch: refetchTags } = useAllTags();
+  const [activeTab, setActiveTab] = useState("All");
+  const [page, setPage] = useState(0);
 
   // Sort: default agent first, then alphabetically by name
   const sorted = useMemo(() =>
@@ -49,55 +87,111 @@ export default function Agents() {
     }),
   [allAgents]);
 
-  const workers = useMemo(() =>
-    sorted.filter(isWorkerOrDefault),
-  [sorted]);
+  // Count of untagged agents
+  const untaggedCount = useMemo(
+    () => sorted.filter((a) => !a.tags || a.tags.length === 0).length,
+    [sorted],
+  );
 
-  const others = useMemo(() =>
-    sorted.filter((a) => !isWorkerOrDefault(a)),
-  [sorted]);
+  // Filter by active tab
+  const visible = useMemo(() => {
+    if (activeTab === "All") return sorted;
+    if (activeTab === "Untagged") return sorted.filter((a) => !a.tags || a.tags.length === 0);
+    return sorted.filter((a) => a.tags?.includes(activeTab));
+  }, [sorted, activeTab]);
 
-  const visible = tab === "workers" ? workers : others;
-
-  const agents = useMemo(() => {
+  // Search + paginate
+  const filtered = useMemo(() => {
     if (!query) return visible;
     return visible.filter((a) =>
       fuzzyMatch(query, [displayName(a), a.profile?.domain ?? "", a.profile?.strengths ?? "", a.id]),
     );
   }, [visible, query]);
 
+  const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
+  const agents = useMemo(
+    () => filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE),
+    [filtered, page],
+  );
+
+  // Reset page when tab or query changes
+  useEffect(() => setPage(0), [activeTab, query]);
+
+  // If active tab no longer exists (tag was removed), fall back to All
+  useEffect(() => {
+    if (activeTab === "All" || activeTab === "Untagged") return;
+    if (!allTags.some((t) => t.tag === activeTab)) setActiveTab("All");
+  }, [allTags, activeTab]);
+
+  // Drag reorder handler
+  const handleTabDragEnd = useCallback(
+    (result: DropResult) => {
+      if (!result.destination) return;
+      const reordered = allTags.map((t) => t.tag);
+      const [moved] = reordered.splice(result.source.index, 1);
+      reordered.splice(result.destination.index, 0, moved);
+      reorderTagsRpc(gw, reordered).then(() => refetchTags()).catch(console.error);
+    },
+    [allTags, gw, refetchTags],
+  );
+
   return (
     <PageShell>
       <div className="space-y-6">
 
-      {/* Tab bar */}
-      <div className="flex items-center gap-4 border-b border-border">
-        {([
-          { key: "workers" as const, label: "Workers", count: workers.length },
-          { key: "others" as const, label: "Others", count: others.length },
-        ]).map(({ key, label, count }) => (
+      {/* Tab bar with drag-reorderable tags */}
+      <DragDropContext onDragEnd={handleTabDragEnd}>
+        <div className="flex items-center gap-4 border-b border-border overflow-x-auto scrollbar-none">
+          {/* Fixed: All tab */}
+          <TabButton active={activeTab === "All"} label="All" count={sorted.length} onClick={() => setActiveTab("All")} />
+
+          {/* Draggable tag tabs */}
+          <Droppable droppableId="tag-tabs" direction="horizontal">
+            {(provided) => (
+              <div
+                ref={provided.innerRef}
+                {...provided.droppableProps}
+                className="flex items-center gap-4"
+              >
+                {allTags.map((t, index) => (
+                  <Draggable key={t.tag} draggableId={t.tag} index={index}>
+                    {(dragProvided, snapshot) => (
+                      <div
+                        ref={dragProvided.innerRef}
+                        {...dragProvided.draggableProps}
+                        {...dragProvided.dragHandleProps}
+                      >
+                        <TabButton
+                          active={activeTab === t.tag}
+                          label={t.tag}
+                          count={t.agentCount}
+                          onClick={() => setActiveTab(t.tag)}
+                          isDragging={snapshot.isDragging}
+                        />
+                      </div>
+                    )}
+                  </Draggable>
+                ))}
+                {provided.placeholder}
+              </div>
+            )}
+          </Droppable>
+
+          {/* Fixed: Untagged tab */}
+          {untaggedCount > 0 && (
+            <TabButton active={activeTab === "Untagged"} label="Untagged" count={untaggedCount} onClick={() => setActiveTab("Untagged")} />
+          )}
+
+          <div className="flex-1" />
           <button
-            key={key}
-            onClick={() => setTab(key)}
-            className={`pb-2.5 text-sm font-medium border-b-2 transition-colors ${
-              tab === key
-                ? "border-primary text-primary"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
+            onClick={() => navigate("/agents/new")}
+            className="mb-2 inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors shrink-0"
           >
-            {label}
-            <span className="ml-1.5 text-[11px] text-muted-foreground/60">{count}</span>
+            <Plus className="w-4 h-4" />
+            New Agent
           </button>
-        ))}
-        <div className="flex-1" />
-        <button
-          onClick={() => navigate("/agents/new")}
-          className="mb-2 inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
-        >
-          <Plus className="w-4 h-4" />
-          New Agent
-        </button>
-      </div>
+        </div>
+      </DragDropContext>
 
       {loading && agents.length === 0 && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground py-8 justify-center">
@@ -116,6 +210,10 @@ export default function Agents() {
         <p className="text-sm text-muted-foreground py-8 text-center">No agents match &ldquo;{query}&rdquo;</p>
       )}
 
+      {!loading && !error && agents.length === 0 && !query && activeTab !== "All" && (
+        <p className="text-sm text-muted-foreground py-8 text-center">No agents in &ldquo;{activeTab}&rdquo;</p>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         {agents.map((agent, i) => {
           const name = displayName(agent);
@@ -125,7 +223,7 @@ export default function Agents() {
 
           return (
             <div key={agent.id} className="bg-card rounded-xl border border-border overflow-hidden hover:shadow-md transition-shadow cursor-pointer group relative">
-              <div onClick={() => navigate(`/agents/${agent.id}`)} className={`${cardColor(i)} h-44 flex items-center justify-center overflow-hidden`}>
+              <div onClick={() => navigate(`/agents/${agent.id}`)} className={`${cardColor(page * PAGE_SIZE + i)} h-44 flex items-center justify-center overflow-hidden`}>
                 {agent.identity?.avatarUrl ? (
                   <img src={agent.identity.avatarUrl} alt={name} className="w-full h-full object-cover" />
                 ) : (
@@ -158,6 +256,14 @@ export default function Agents() {
                 ) : (agent.model || agent.heartbeat?.model) ? (
                   <p className="text-xs text-muted-foreground/60 mt-2 font-mono truncate">{agent.model ?? agent.heartbeat?.model}</p>
                 ) : null}
+                {/* Tag pills */}
+                {agent.tags && agent.tags.length > 0 && (
+                  <div className="flex flex-wrap gap-1 mt-2">
+                    {agent.tags.map((tag) => (
+                      <span key={tag} className="text-[10px] px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">{tag}</span>
+                    ))}
+                  </div>
+                )}
               </div>
               <button
                 onClick={(e) => { e.stopPropagation(); openChat(agent.id); }}
@@ -170,6 +276,31 @@ export default function Agents() {
           );
         })}
       </div>
+
+      {/* Pagination */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-center gap-3 pt-2">
+          <button
+            onClick={() => setPage((p) => Math.max(0, p - 1))}
+            disabled={page === 0}
+            className="inline-flex items-center gap-1 px-3 py-1.5 text-sm rounded-md border border-border hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          >
+            <ChevronLeft className="w-4 h-4" />
+            Prev
+          </button>
+          <span className="text-sm text-muted-foreground">
+            {page + 1} / {totalPages}
+          </span>
+          <button
+            onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+            disabled={page >= totalPages - 1}
+            className="inline-flex items-center gap-1 px-3 py-1.5 text-sm rounded-md border border-border hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          >
+            Next
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+      )}
       </div>
 
     </PageShell>

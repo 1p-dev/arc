@@ -50,6 +50,7 @@ export interface AgentEntry {
     count: number;
     recent?: SessionInfo[];
   };
+  tags?: string[];
 }
 
 export interface ToolsConfig {
@@ -133,10 +134,12 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
     let profileMap = new Map<string, AgentProfile>();
     let globalToolsConfig: ToolsConfig | undefined;
     let agentModelMap = new Map<string, string>();
+    let agentTagsMap = new Map<string, string[]>();
     try {
-      const [profileRes, configRes] = await Promise.all([
+      const [profileRes, configRes, tagsRes] = await Promise.all([
         gw.request("agents.profiles", {}),
         gw.request("config.get", {}),
+        gw.request("agent-tags.bulk", {}).catch(() => null),
       ]);
       if (profileRes.ok && profileRes.payload) {
         const p = profileRes.payload as { profiles: AgentProfile[]; globalToolsConfig?: ToolsConfig };
@@ -175,6 +178,10 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
           }
         }
       }
+      if (tagsRes && tagsRes.ok && tagsRes.payload) {
+        const tagData = (tagsRes.payload as { agentTags: Record<string, string[]> }).agentTags;
+        agentTagsMap = new Map(Object.entries(tagData));
+      }
     } catch {
       // Plugin or config may not be available -- continue gracefully.
     }
@@ -187,6 +194,7 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
       model: row.model ?? agentModelMap.get(row.id) ?? readLocalModel(row.id),
       profile: profileMap.get(row.id),
       sessions: { count: 0 },
+      tags: agentTagsMap.get(row.id) ?? [],
     }));
 
     // Merge session counts from the health snapshot if available
@@ -241,6 +249,7 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
         profile: existing?.profile,
         heartbeat: ha.heartbeat ?? existing?.heartbeat,
         sessions: ha.sessions ?? existing?.sessions ?? { count: 0 },
+        tags: existing?.tags ?? [],
       };
     });
 

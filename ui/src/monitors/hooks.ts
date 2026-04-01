@@ -1053,6 +1053,125 @@ export async function createSecurityGroup(
 }
 
 // ---------------------------------------------------------------------------
+// Agent tags
+// ---------------------------------------------------------------------------
+
+export interface TagInfo {
+  tag: string;
+  position: number;
+  agentCount: number;
+}
+
+export function useAllTags(): {
+  tags: TagInfo[];
+  loading: boolean;
+  refetch: () => void;
+} {
+  const gw = useContext(GatewayContext);
+  const [tags, setTags] = useState<TagInfo[]>([]);
+  const [loading, setLoading] = useState(true);
+  const fetchRef = useRef(0);
+
+  const doFetch = useCallback(() => {
+    if (gw.status !== "connected") {
+      setTags([]);
+      setLoading(false);
+      return;
+    }
+    const id = ++fetchRef.current;
+    setLoading(true);
+    gw.request("agent-tags.list", {}).then(
+      (res) => {
+        if (id !== fetchRef.current) return;
+        if (res.ok && res.payload) {
+          setTags((res.payload as { tags: TagInfo[] }).tags ?? []);
+        }
+        setLoading(false);
+      },
+      () => {
+        if (id !== fetchRef.current) return;
+        setLoading(false);
+      },
+    );
+  }, [gw]);
+
+  useEffect(() => {
+    doFetch();
+    const unsub = gw.onStatus((status) => {
+      if (status === "connected") doFetch();
+    });
+    return unsub;
+  }, [gw, doFetch]);
+
+  return { tags, loading, refetch: doFetch };
+}
+
+export function useAgentTags(agentId: string | undefined): {
+  tags: string[];
+  loading: boolean;
+  refetch: () => void;
+} {
+  const gw = useContext(GatewayContext);
+  const [tags, setTags] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const fetchRef = useRef(0);
+
+  const doFetch = useCallback(() => {
+    if (!agentId || gw.status !== "connected") {
+      setTags([]);
+      setLoading(false);
+      return;
+    }
+    const id = ++fetchRef.current;
+    setLoading(true);
+    gw.request("agent-tags.get", { agentId }).then(
+      (res) => {
+        if (id !== fetchRef.current) return;
+        if (res.ok && res.payload) {
+          setTags((res.payload as { tags: string[] }).tags ?? []);
+        }
+        setLoading(false);
+      },
+      () => {
+        if (id !== fetchRef.current) return;
+        setLoading(false);
+      },
+    );
+  }, [gw, agentId]);
+
+  useEffect(() => {
+    doFetch();
+    const unsub = gw.onStatus((status) => {
+      if (status === "connected") doFetch();
+    });
+    return unsub;
+  }, [gw, agentId, doFetch]);
+
+  return { tags, loading, refetch: doFetch };
+}
+
+export async function setAgentTagsRpc(
+  gw: GatewayClient,
+  agentId: string,
+  tags: string[],
+): Promise<void> {
+  const res = await gw.request("agent-tags.set", { agentId, tags });
+  if (!res.ok) {
+    throw new Error((res.error as any)?.message ?? "agent-tags.set failed");
+  }
+}
+
+export async function reorderTagsRpc(
+  gw: GatewayClient,
+  tags: string[],
+): Promise<void> {
+  const res = await gw.request("agent-tags.reorder", { tags });
+  if (!res.ok) {
+    throw new Error((res.error as any)?.message ?? "agent-tags.reorder failed");
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Prompt config hooks
 // ---------------------------------------------------------------------------
 

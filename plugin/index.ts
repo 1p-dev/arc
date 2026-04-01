@@ -2907,6 +2907,47 @@ const teamOrchestration = {
     });
 
     // -----------------------------------------------------------------------
+    // Agent tags RPC methods
+    // -----------------------------------------------------------------------
+
+    api.registerGatewayMethod("agent-tags.list", async ({ respond }: any) => {
+      const { listTags } = await import("./src/agent-tags.js");
+      respond(true, { tags: listTags() });
+    });
+
+    api.registerGatewayMethod("agent-tags.get", async ({ params, respond }: any) => {
+      const { agentId } = (params ?? {}) as { agentId?: string };
+      if (!agentId) { respond(false, { error: "missing agentId" }); return; }
+      const { getAgentTags } = await import("./src/agent-tags.js");
+      respond(true, { agentId, tags: getAgentTags(agentId) });
+    });
+
+    api.registerGatewayMethod("agent-tags.set", async ({ params, respond }: any) => {
+      const { agentId, tags } = (params ?? {}) as { agentId?: string; tags?: string[] };
+      if (!agentId) { respond(false, { error: "missing agentId" }); return; }
+      if (!Array.isArray(tags)) { respond(false, { error: "tags must be an array" }); return; }
+      const { setAgentTags } = await import("./src/agent-tags.js");
+      setAgentTags(agentId, tags);
+      respond(true, { agentId, tags });
+    });
+
+    api.registerGatewayMethod("agent-tags.reorder", async ({ params, respond }: any) => {
+      const { tags } = (params ?? {}) as { tags?: string[] };
+      if (!Array.isArray(tags)) { respond(false, { error: "tags must be an ordered array" }); return; }
+      const { reorderTags } = await import("./src/agent-tags.js");
+      reorderTags(tags);
+      respond(true, { reordered: true });
+    });
+
+    api.registerGatewayMethod("agent-tags.bulk", async ({ respond }: any) => {
+      const { getAllAgentTags } = await import("./src/agent-tags.js");
+      const map = getAllAgentTags();
+      const result: Record<string, string[]> = {};
+      for (const [agentId, tags] of map) result[agentId] = tags;
+      respond(true, { agentTags: result });
+    });
+
+    // -----------------------------------------------------------------------
     // Prompt config RPC methods
     // -----------------------------------------------------------------------
 

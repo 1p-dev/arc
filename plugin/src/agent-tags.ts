@@ -1,0 +1,101 @@
+/**
+ * CRUD operations for agent tags stored in the orchestrator SQLite DB.
+ * Tags are simple strings attached to agents; tag_order controls tab display order.
+ */
+
+import { getDb } from "./db.js";
+
+export interface TagWithCount {
+  tag: string;
+  position: number;
+  agentCount: number;
+}
+
+/** List all unique tags ordered by position, with agent counts. */
+export function listTags(): TagWithCount[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT t.tag, COALESCE(o.position, 999999) AS position, COUNT(t.agentId) AS agentCount
+       FROM agent_tags t
+       LEFT JOIN tag_order o ON o.tag = t.tag
+       GROUP BY t.tag
+       ORDER BY COALESCE(o.position, 999999), t.tag`,
+    )
+    .all() as Array<Record<string, unknown>>;
+  return rows.map((r) => ({
+    tag: r.tag as string,
+    position: r.position as number,
+    agentCount: r.agentCount as number,
+  }));
+}
+
+/** Get all tags for a specific agent. */
+export function getAgentTags(agentId: string): string[] {
+  const db = getDb();
+  const rows = db
+    .prepare("SELECT tag FROM agent_tags WHERE agentId = ? ORDER BY tag")
+    .all(agentId) as Array<{ tag: string }>;
+  return rows.map((r) => r.tag);
+}
+
+/** Replace all tags for an agent. Auto-creates tag_order entries for new tags. */
+export function setAgentTags(agentId: string, tags: string[]): void {
+  const db = getDb();
+  db.exec("BEGIN");
+  try {
+    db.prepare("DELETE FROM agent_tags WHERE agentId = ?").run(agentId);
+    const insert = db.prepare("INSERT INTO agent_tags (agentId, tag) VALUES (?, ?)");
+    for (const tag of tags) {
+      const trimmed = tag.trim();
+      if (trimmed) insert.run(agentId, trimmed);
+    }
+    // Ensure new tags get a position entry
+    const maxRow = db
+      .prepare("SELECT MAX(position) AS maxPos FROM tag_order")
+      .get() as { maxPos: number | null } | undefined;
+    let nextPos = (maxRow?.maxPos ?? -1) + 1;
+    const insertOrder = db.prepare(
+      "INSERT OR IGNORE INTO tag_order (tag, position) VALUES (?, ?)",
+    );
+    for (const tag of tags) {
+      const trimmed = tag.trim();
+      if (trimmed) insertOrder.run(trimmed, nextPos++);
+    }
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+/** Set the display order of tags (receives ordered array of tag names). */
+export function reorderTags(orderedTags: string[]): void {
+  const db = getDb();
+  db.exec("BEGIN");
+  try {
+    const upsert = db.prepare(
+      "INSERT INTO tag_order (tag, position) VALUES (?, ?) ON CONFLICT(tag) DO UPDATE SET position = excluded.position",
+    );
+    orderedTags.forEach((tag, i) => upsert.run(tag, i));
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+/** Bulk fetch: agentId -> tags[] for all agents that have tags. */
+export function getAllAgentTags(): Map<string, string[]> {
+  const db = getDb();
+  const rows = db
+    .prepare("SELECT agentId, tag FROM agent_tags ORDER BY agentId, tag")
+    .all() as Array<{ agentId: string; tag: string }>;
+  const map = new Map<string, string[]>();
+  for (const row of rows) {
+    const existing = map.get(row.agentId);
+    if (existing) existing.push(row.tag);
+    else map.set(row.agentId, [row.tag]);
+  }
+  return map;
+}

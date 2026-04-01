@@ -10,7 +10,7 @@ import { FullscreenMdEditor } from "@/components/FullscreenMdEditor";
 import { AvatarUpload } from "@/components/AvatarUpload";
 import { AvatarCropDialog } from "@/components/AvatarCropDialog";
 import { ModelRoutingEditor, toModelList, fromModelList, parseModelConfig, modelListsEqual, type ModelConfig } from "@/components/ModelRoutingEditor";
-import { useAgentsMonitor, useAgentFiles, useConnectedModels, updateAgent, useAgentSessions, useSkillList, useSecurityGroups, useAgentSecurityGroup, setAgentSecurityGroup, createSecurityGroup, deleteAgent, getSkillDefaults, saveSkillsConfig } from "@/monitors/hooks";
+import { useAgentsMonitor, useAgentFiles, useConnectedModels, updateAgent, useAgentSessions, useSkillList, useSecurityGroups, useAgentSecurityGroup, setAgentSecurityGroup, createSecurityGroup, deleteAgent, getSkillDefaults, saveSkillsConfig, useAgentTags, useAllTags, setAgentTagsRpc } from "@/monitors/hooks";
 import type { SkillsConfig } from "@/monitors/hooks";
 import type { SkillEntry } from "@/monitors/skills";
 import { agentsMonitor, skillsMonitor } from "@/monitors/instances";
@@ -159,6 +159,11 @@ export default function AgentDetail() {
   const [creatingGroup, setCreatingGroup] = useState(false);
   const [pendingGroupSwitch, setPendingGroupSwitch] = useState<{ groupId: string; groupName: string } | null>(null);
 
+  // Agent tags
+  const { tags: agentTagsList, refetch: refetchAgentTags } = useAgentTags(agentId);
+  const { tags: allTagsList, refetch: refetchAllTags } = useAllTags();
+  const [tagsSaving, setTagsSaving] = useState(false);
+
   // Pending skill-import chat session (from drag-drop on Skills tab)
   const [pendingImportChat, setPendingImportChat] = useState<PendingSession | null>(null);
 
@@ -228,6 +233,36 @@ export default function AgentDetail() {
       setCreatingGroup(false);
     }
   };
+
+  const handleRemoveTag = useCallback(async (tagToRemove: string) => {
+    if (!agentId || tagsSaving) return;
+    setTagsSaving(true);
+    try {
+      await setAgentTagsRpc(gw, agentId, agentTagsList.filter((t) => t !== tagToRemove));
+      refetchAgentTags();
+      refetchAllTags();
+      await agentsMonitor.refresh();
+    } catch (err) {
+      toast.error(`Failed to remove tag: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setTagsSaving(false);
+    }
+  }, [agentId, tagsSaving, agentTagsList, gw, refetchAgentTags, refetchAllTags]);
+
+  const handleAddTag = useCallback(async (tag: string) => {
+    if (!agentId || tagsSaving || agentTagsList.includes(tag)) return;
+    setTagsSaving(true);
+    try {
+      await setAgentTagsRpc(gw, agentId, [...agentTagsList, tag]);
+      refetchAgentTags();
+      refetchAllTags();
+      await agentsMonitor.refresh();
+    } catch (err) {
+      toast.error(`Failed to add tag: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setTagsSaving(false);
+    }
+  }, [agentId, tagsSaving, agentTagsList, gw, refetchAgentTags, refetchAllTags]);
 
   const handleDeleteAgent = async () => {
     if (!agentId || deleting) return;
@@ -377,6 +412,13 @@ export default function AgentDetail() {
               onNewGroupNameChange={setNewGroupName}
               onCreateGroup={handleCreateGroup}
               creatingGroup={creatingGroup}
+            />
+            <AgentTagsEditor
+              currentTags={agentTagsList}
+              allTags={allTagsList}
+              saving={tagsSaving}
+              onAdd={handleAddTag}
+              onRemove={handleRemoveTag}
             />
           </div>
         </div>
@@ -2262,6 +2304,153 @@ function SecurityGroupLabel({
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Agent tags editor
+// ---------------------------------------------------------------------------
+
+function AgentTagsEditor({
+  currentTags,
+  allTags,
+  saving,
+  onAdd,
+  onRemove,
+}: {
+  currentTags: string[];
+  allTags: { tag: string; agentCount: number }[];
+  saving: boolean;
+  onAdd: (tag: string) => void;
+  onRemove: (tag: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
+  const [newTag, setNewTag] = useState("");
+  const ref = useRef<HTMLDivElement>(null);
+
+  // Close on outside click
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) {
+        setOpen(false);
+        setShowCreate(false);
+        setNewTag("");
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [open]);
+
+  const handleCreateAndAdd = () => {
+    const trimmed = newTag.trim();
+    if (!trimmed) return;
+    onAdd(trimmed);
+    setNewTag("");
+    setShowCreate(false);
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5" ref={ref}>
+      {/* Current tag pills */}
+      {currentTags.map((tag) => (
+        <span
+          key={tag}
+          className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/50 px-2 py-0.5 text-xs text-muted-foreground"
+        >
+          {tag}
+          <button
+            type="button"
+            onClick={() => onRemove(tag)}
+            disabled={saving}
+            className="hover:text-destructive transition-colors disabled:opacity-50"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </span>
+      ))}
+
+      {/* Add button + dropdown */}
+      <div className="relative">
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          disabled={saving}
+          className="inline-flex items-center gap-1 rounded-full border border-dashed border-border px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+        >
+          {saving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Plus className="w-3 h-3" />}
+          Tag
+        </button>
+
+        {open && (
+          <div className="absolute left-0 top-full mt-1 z-50 w-52 rounded-lg border border-border bg-popover shadow-lg">
+            <div className="py-1 max-h-48 overflow-auto">
+              {allTags.length === 0 && (
+                <p className="px-3 py-2 text-xs text-muted-foreground">No tags yet</p>
+              )}
+              {allTags.map((t) => {
+                const isSelected = currentTags.includes(t.tag);
+                return (
+                  <button
+                    key={t.tag}
+                    type="button"
+                    onClick={() => (isSelected ? onRemove(t.tag) : onAdd(t.tag))}
+                    className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs transition-colors ${
+                      isSelected ? "text-primary bg-primary/5" : "text-foreground hover:bg-accent/50"
+                    }`}
+                  >
+                    <span className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${
+                      isSelected ? "bg-primary border-primary" : "border-border"
+                    }`}>
+                      {isSelected && <Check className="w-2.5 h-2.5 text-primary-foreground" />}
+                    </span>
+                    <span className="truncate">{t.tag}</span>
+                    <span className="text-[10px] text-muted-foreground/50 ml-auto tabular-nums">{t.agentCount}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="border-t border-border p-2">
+              {!showCreate ? (
+                <button
+                  type="button"
+                  onClick={() => setShowCreate(true)}
+                  className="w-full flex items-center gap-1.5 px-1 py-1 text-xs text-muted-foreground hover:text-foreground transition-colors rounded"
+                >
+                  <Plus className="w-3 h-3" />
+                  New tag
+                </button>
+              ) : (
+                <div className="flex items-center gap-1">
+                  <input
+                    type="text"
+                    value={newTag}
+                    onChange={(e) => setNewTag(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && newTag.trim()) handleCreateAndAdd();
+                      if (e.key === "Escape") { setShowCreate(false); setNewTag(""); }
+                    }}
+                    placeholder="Tag name"
+                    className="flex-1 text-xs bg-transparent border border-border rounded px-2 py-1 text-foreground outline-none focus:ring-1 focus:ring-ring"
+                    autoFocus
+                    disabled={saving}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleCreateAndAdd}
+                    disabled={saving || !newTag.trim()}
+                    className="p-1 text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+                  >
+                    {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
