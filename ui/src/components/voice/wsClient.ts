@@ -267,11 +267,17 @@ export class WebSocketVoiceClient {
 
   async connect(wsUrl: string): Promise<void> {
     this._lastWsUrl = wsUrl;
-    await this._connectWs(wsUrl);
+    this._setupWs(wsUrl);
+
+    // Start playback context FIRST so early audio frames are not dropped.
+    await this.startPlayback();
+
+    // Start mic capture.
+    await this.startMic();
   }
 
-  private async _connectWs(wsUrl: string): Promise<void> {
-    // 1. Open WebSocket
+  /** Wire up a WebSocket (used for both initial connect and reconnect). */
+  private _setupWs(wsUrl: string): void {
     this.ws = new WebSocket(wsUrl);
     this.ws.binaryType = "arraybuffer";
 
@@ -311,9 +317,8 @@ export class WebSocketVoiceClient {
         console.log("[WS] connection lost, attempting reconnect...");
         this._reconnecting = true;
         this.callbacks.onReconnecting?.();
-        // Close the old WS (already closed) but keep mic/playback alive.
         this.ws = null;
-        void this._connectWs(this._lastWsUrl);
+        this._setupWs(this._lastWsUrl);
         return;
       }
       // Never connected -- just clean up.
@@ -348,12 +353,6 @@ export class WebSocketVoiceClient {
         console.error("[WS] frame error:", err);
       }
     };
-
-    // 2. Start playback context FIRST so early audio frames are not dropped
-    await this.startPlayback();
-
-    // 3. Start mic capture
-    await this.startMic();
   }
 
   async disconnect(): Promise<void> {
