@@ -16,15 +16,16 @@ import { VoiceSettingsSection } from "@/components/settings/VoiceSettingsSection
 import { VoiceHealthSection } from "@/components/settings/VoiceHealthSection";
 import type { GatewayConfig } from "@/gateway/types";
 
-/** Dev version: DD.HH.MM timestamp of when the UI was built/loaded. */
+/** Dev version: MM.DD.HHMM timestamp of when the UI was built/loaded. */
 const UI_VERSION = (() => {
   const v = import.meta.env.VITE_APP_VERSION;
   if (v && v !== "0.0.0") return v;
   const now = new Date();
+  const mo = String(now.getMonth() + 1).padStart(2, "0");
   const dd = String(now.getDate()).padStart(2, "0");
   const hh = String(now.getHours()).padStart(2, "0");
   const mm = String(now.getMinutes()).padStart(2, "0");
-  return `${dd}.${hh}.${mm}`;
+  return `${mo}.${dd}.${hh}${mm}`;
 })();
 
 const settingsTabs = ["Site", "Gateway", "Providers", "Appearance", "Search", "Fold", "Voice"] as const;
