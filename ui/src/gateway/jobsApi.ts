@@ -2057,6 +2057,8 @@ export function useJobHealthCheck() {
             sessionKey: string;
             reason: string;
             createdBySession?: string;
+            /** Session key of an existing coordinator session that can be messaged directly. */
+            existingSessionKey?: string;
           }>;
           completions?: Array<{
             jobId: string;
@@ -2076,6 +2078,25 @@ export function useJobHealthCheck() {
         }
 
         for (const alert of alerts) {
+          // If the coordinator session already exists, inject a resume message
+          // directly instead of spawning a new session (avoids "label already in
+          // use" collisions that can cause the LLM to destructively delete the
+          // existing session, losing chat history).
+          if (alert.existingSessionKey) {
+            const resolved = await gw.request("sessions.resolve", { key: alert.existingSessionKey });
+            if (resolved.ok) {
+              gw.request("agent", {
+                message: alert.resumePrompt,
+                sessionKey: alert.existingSessionKey,
+                idempotencyKey: crypto.randomUUID(),
+              });
+              continue;
+            }
+          }
+
+          // Unique label suffix prevents "label already in use" collisions
+          const uniqueLabel = `Coordinator resume: ${alert.jobTitle} (${Date.now()})`;
+
           if (alert.createdBySession) {
             // Re-parent: send resume through originating session so the webchat
             // agent spawns the coordinator as a child (preserving the spawn chain
@@ -2086,7 +2107,9 @@ export function useJobHealthCheck() {
                 `Resume it now by spawning a coordinator session:\n\n` +
                 `sessions_spawn(task: ${JSON.stringify(alert.resumePrompt)}, ` +
                 `agentId: "${alert.coordinatorAgentId}", ` +
-                `label: "Coordinator resume: ${alert.jobTitle}")`,
+                `label: "${uniqueLabel}")\n\n` +
+                `IMPORTANT: Do NOT call sessions_delete under any circumstances. ` +
+                `If sessions_spawn fails, report the error to the operator instead.`,
               sessionKey: alert.createdBySession,
               idempotencyKey: crypto.randomUUID(),
             });

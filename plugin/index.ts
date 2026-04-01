@@ -916,7 +916,14 @@ const teamOrchestration = {
       });
     }
 
-    api.registerService(createOrchestrationService());
+    // Guard: the plugin module may be loaded multiple times (OpenClaw calls
+    // loadOpenClawPlugins from 4 callsites). Only register the orchestration
+    // service once to avoid duplicate polling timers and race conditions.
+    const g = globalThis as Record<string, unknown>;
+    if (!g.__teamOrchestrationServiceRegistered) {
+      g.__teamOrchestrationServiceRegistered = true;
+      api.registerService(createOrchestrationService());
+    }
 
     // --- Agent tools ---
     api.registerTool((_ctx: any) => createJobCloseTool());
@@ -4536,6 +4543,9 @@ const teamOrchestration = {
         reason: string;
         /** Originating session so the UI can re-parent the coordinator spawn. */
         createdBySession?: string;
+        /** Existing coordinator session key -- if still alive, the UI should
+         *  inject a resume message into it instead of spawning a new session. */
+        existingSessionKey?: string;
       }> = [];
 
       // Completion notifications for jobs that finished but haven't notified the originating session
@@ -4584,6 +4594,12 @@ const teamOrchestration = {
         const runIdForResume = pendingTasks[0]?.runId ?? `resume-${randomUUID()}`;
         const sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, job.id, runIdForResume);
 
+        // Find the existing coordinator session key from active runs so the UI
+        // can inject a resume message into it directly (avoiding label collisions
+        // and preventing destructive session deletion).
+        const activeRuns = (await listRuns(job.id)).filter((r) => r.status === "active" && r.coordinatorSessionKey);
+        const existingSessionKey = activeRuns[0]?.coordinatorSessionKey ?? undefined;
+
         job.orchestrator = {
           ...job.orchestrator,
           needsResume: false,
@@ -4601,6 +4617,7 @@ const teamOrchestration = {
           sessionKey,
           reason,
           createdBySession: job.createdBySession,
+          existingSessionKey,
         });
       }
 
