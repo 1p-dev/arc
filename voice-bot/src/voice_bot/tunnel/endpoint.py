@@ -10,6 +10,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from voice_bot.tunnel.connection import TunnelConnection
 from voice_bot.tunnel.registry import get_registry
+from voice_bot.version import get_version
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +40,7 @@ async def tunnel_endpoint(ws: WebSocket) -> None:
     registry = get_registry()
     registry.register(gateway_id, conn)
 
-    await ws.send_text(json.dumps({"type": "auth_ok", "gatewayId": gateway_id}))
+    await ws.send_text(json.dumps({"type": "auth_ok", "gatewayId": gateway_id, "version": get_version()}))
     logger.info("tunnel authenticated: gateway=%s", gateway_id)
 
     # ---- Heartbeat task ----

@@ -31,6 +31,7 @@ export class VoiceTunnelClient {
   private reconnectDelay = 1000;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
+  private voiceBotVersion: string | null = null;
 
   constructor(opts: {
     voiceBotUrl: string;
@@ -110,12 +111,13 @@ export class VoiceTunnelClient {
     return this.ws?.readyState === WebSocket.OPEN;
   }
 
-  status(): { configured: boolean; connected: boolean; gatewayId: string; voiceBotUrl: string } {
+  status(): { configured: boolean; connected: boolean; gatewayId: string; voiceBotUrl: string; voiceBotVersion: string | null } {
     return {
       configured: true,
       connected: this.isConnected(),
       gatewayId: this.gatewayId,
       voiceBotUrl: this.voiceBotUrl,
+      voiceBotVersion: this.voiceBotVersion,
     };
   }
 
@@ -177,7 +179,8 @@ export class VoiceTunnelClient {
     }
 
     if (msg.type === "auth_ok") {
-      this.logger.info(`[voice-tunnel] authenticated as ${msg.gatewayId}`);
+      if (msg.version) this.voiceBotVersion = msg.version;
+      this.logger.info(`[voice-tunnel] authenticated as ${msg.gatewayId} (voice-bot v${this.voiceBotVersion ?? "unknown"})`);
       return;
     }
 

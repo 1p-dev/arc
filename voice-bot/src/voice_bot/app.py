@@ -19,6 +19,7 @@ from voice_bot.control.openclaw import OpenClawControlError, end_voice_session, 
 from voice_bot.models import SessionDescriptor
 from voice_bot.tunnel.endpoint import tunnel_endpoint
 from voice_bot.tunnel.registry import get_registry
+from voice_bot.version import get_version
 
 config = load_config()
 
@@ -216,6 +217,7 @@ app.add_middleware(
 async def health() -> dict[str, object]:
     return {
         "ok": True,
+        "version": get_version(),
         "summary": build_config_summary(config),
     }
 

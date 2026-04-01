@@ -46,6 +46,7 @@ export function VoiceHealthSection() {
   const [checks, setChecks] = useState<HealthCheck[]>(makeChecks);
   const [running, setRunning] = useState(false);
   const [lastRun, setLastRun] = useState<string | null>(null);
+  const [voiceBotVersion, setVoiceBotVersion] = useState<string | null>(null);
 
   const updateCheck = useCallback(
     (index: number, patch: Partial<HealthCheck>) =>
@@ -73,14 +74,17 @@ export function VoiceHealthSection() {
     // 0: VOICE_BOT_URL configured
     updateCheck(0, { status: "running" });
     let tunnelConfigured = false;
+    setVoiceBotVersion(null);
     try {
       const res = await gateway.request("voice.tunnel.status", {}) as GwResponse<{
         configured?: boolean;
         connected?: boolean;
         voiceBotUrl?: string;
+        voiceBotVersion?: string | null;
         reason?: string;
       }>;
       tunnelConfigured = res.ok && res.payload?.configured === true;
+      if (res.payload?.voiceBotVersion) setVoiceBotVersion(res.payload.voiceBotVersion);
       updateCheck(0, {
         status: tunnelConfigured ? "pass" : "fail",
         detail: tunnelConfigured
@@ -203,6 +207,7 @@ export function VoiceHealthSection() {
           </h2>
           <p className="text-xs text-muted-foreground">
             Traces the real voice path: gateway tunnel to shared voice-bot.
+            {voiceBotVersion && <span className="ml-2 font-mono">v{voiceBotVersion}</span>}
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void runChecks()} disabled={running}>

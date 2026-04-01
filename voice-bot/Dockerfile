@@ -18,6 +18,9 @@ RUN apt-get update \
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
+ARG BUILD_VERSION=0.0.0
+RUN printf '{"version":"%s"}' "${BUILD_VERSION}" > /app/build-info.json
+
 COPY src ./src
 COPY assets ./assets
 
