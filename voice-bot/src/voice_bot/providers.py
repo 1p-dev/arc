@@ -92,11 +92,7 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
                 if msg.get("error") or msg.get("message"):
                     logger.error("11labs TTS msg #%d: %s", _count, str(msg)[:300])
                 elif msg.get("isFinal") and ctx not in _ctx_has_audio:
-                    # Context finalised without ever producing audio --
-                    # voice ID may be invalid/deleted or the account has an issue.
-                    err_msg = "ElevenLabs TTS produced no audio (voice may be unavailable)"
-                    logger.error("11labs TTS msg #%d: isFinal with no audio ctx=%s -- %s", _count, ctx, err_msg)
-                    await self.push_error(error_msg=err_msg)
+                    logger.warning("11labs TTS: context %s finalised with no audio", ctx)
                 elif _count <= 3:
                     logger.info("11labs TTS msg #%d: audio=%s ctx=%s", _count, has_audio, ctx)
 
