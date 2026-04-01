@@ -70,6 +70,7 @@ export default function Settings() {
   const [sessionIndexLoading, setSessionIndexLoading] = useState(false);
   const [sessionReindexing, setSessionReindexing] = useState(false);
   const [sessionReindexResult, setSessionReindexResult] = useState<SessionIndexReindexResult | null>(null);
+  const [voiceBotVersion, setVoiceBotVersion] = useState<string | null>(null);
 
   // Persist on every change
   useEffect(() => {
@@ -162,7 +163,10 @@ export default function Settings() {
     void loadFoldStatus();
     void loadSessionIndexStats();
     void jobsApi.ping().then((r) => setPluginBuild(r?.build ?? null));
-  }, [status, loadSearchStatus, loadFoldStatus, loadSessionIndexStats, jobsApi]);
+    gateway?.request("voice.tunnel.status", {}).then((res: any) => {
+      if (res?.ok && res.payload?.voiceBotVersion) setVoiceBotVersion(res.payload.voiceBotVersion);
+    }).catch(() => {});
+  }, [status, loadSearchStatus, loadFoldStatus, loadSessionIndexStats, jobsApi, gateway]);
 
   const inputCls = "w-full bg-input border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring";
   const latestRun = searchStatus?.runs?.latest;
@@ -200,7 +204,16 @@ export default function Settings() {
         </div>
 
         {activeTab === "Site" ? (
-          <SiteSection />
+          <SiteSection
+            uiVersion={UI_VERSION}
+            pluginVersion={pluginBuild?.version}
+            gatewayVersion={serverInfo?.version}
+            buildCommit={pluginBuild?.commit !== "unknown" ? pluginBuild?.commit : undefined}
+            buildTime={pluginBuild?.builtAt}
+            foldVersion={foldStatus?.version}
+            voiceVersion={voiceBotVersion}
+            searchVersion={searchStatus?.version}
+          />
         ) : null}
 
         {activeTab === "Gateway" ? (
@@ -249,48 +262,20 @@ export default function Settings() {
                 agentCount={agents.length}
               />
 
-              {(serverInfo || pluginBuild) && (
-                <div className="rounded-lg border border-border bg-muted/30 px-4 py-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm flex-1">
-                      <div className="space-y-0.5">
-                        <div className="text-xs font-medium text-muted-foreground">UI</div>
-                        <div className="font-mono text-foreground">v{UI_VERSION}</div>
-                      </div>
-                      {pluginBuild && (
-                        <div className="space-y-0.5">
-                          <div className="text-xs font-medium text-muted-foreground">Plugin</div>
-                          <div className="font-mono text-foreground">v{pluginBuild.version || "0.0.0"}</div>
-                        </div>
-                      )}
-                      {serverInfo && (
-                        <div className="space-y-0.5">
-                          <div className="text-xs font-medium text-muted-foreground">Gateway</div>
-                          <div className="font-mono text-foreground">v{serverInfo.version}</div>
-                        </div>
-                      )}
-                      {pluginBuild && pluginBuild.commit !== "unknown" && (
-                        <div className="space-y-0.5">
-                          <div className="text-xs font-medium text-muted-foreground">Build</div>
-                          <div className="font-mono text-foreground">{pluginBuild.commit}{pluginBuild.builtAt ? ` (${formatDateTime(pluginBuild.builtAt)})` : ""}</div>
-                        </div>
-                      )}
-                    </div>
-                    <button
-                      onClick={() => {
-                        if (!window.confirm("Restart the gateway? The UI will briefly disconnect.")) return;
-                        gateway?.request("gateway.restart", {}).catch(() => {});
-                        window.location.reload();
-                      }}
-                      className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-border hover:bg-accent hover:text-accent-foreground transition-colors"
-                      title="Restart gateway"
-                    >
-                      <RotateCw className="w-3.5 h-3.5" />
-                      Restart
-                    </button>
-                  </div>
-                </div>
-              )}
+              <div className="flex items-center gap-3 pt-1">
+                <button
+                  onClick={() => {
+                    if (!window.confirm("Restart the gateway? The UI will briefly disconnect.")) return;
+                    gateway?.request("gateway.restart", {}).catch(() => {});
+                    window.location.reload();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-border hover:bg-accent hover:text-accent-foreground transition-colors"
+                  title="Restart gateway"
+                >
+                  <RotateCw className="w-3.5 h-3.5" />
+                  Restart Gateway
+                </button>
+              </div>
             </div>
         ) : null}
 
@@ -708,13 +693,64 @@ export default function Settings() {
   );
 }
 
-function SiteSection() {
+type SiteSectionProps = {
+  uiVersion: string;
+  pluginVersion?: string;
+  gatewayVersion?: string;
+  buildCommit?: string;
+  buildTime?: string;
+  foldVersion?: string;
+  voiceVersion?: string | null;
+  searchVersion?: string;
+};
+
+function SiteSection({ uiVersion, pluginVersion, gatewayVersion, buildCommit, buildTime, foldVersion, voiceVersion, searchVersion }: SiteSectionProps) {
   const { settings, initials, update } = useSiteSettings();
   const { devMode, setDevMode } = useDevMode();
   const inputCls = "w-full bg-input border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring";
 
+  const versionRows: { label: string; version?: string | null }[] = [
+    { label: "Gateway", version: gatewayVersion },
+    { label: "Orchestrator", version: pluginVersion },
+    { label: "UI", version: uiVersion },
+    { label: "Fold", version: foldVersion },
+    { label: "Voice", version: voiceVersion },
+    { label: "Search", version: searchVersion },
+  ];
+
   return (
     <div className="space-y-6">
+
+    {/* System Versions */}
+    <div className="bg-card border border-border rounded-xl p-6 space-y-5">
+      <div>
+        <h2 className="text-base font-semibold text-foreground mb-0.5">System Versions</h2>
+        <p className="text-xs text-muted-foreground">
+          Component versions for the running instance.
+          {buildCommit && (
+            <span className="ml-1 font-mono">
+              Build {buildCommit}{buildTime ? ` (${formatDateTime(buildTime)})` : ""}
+            </span>
+          )}
+        </p>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        {versionRows.map(({ label, version }) => (
+          <div
+            key={label}
+            className="rounded-lg border border-border bg-muted/30 px-3 py-2.5"
+          >
+            <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</div>
+            <div className="text-sm font-mono font-medium text-foreground mt-0.5">
+              {version ? `v${version}` : <span className="text-muted-foreground italic font-sans text-xs">Not available</span>}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+
+    {/* Site Identity */}
     <div className="bg-card border border-border rounded-xl p-6 space-y-5">
       <div>
         <h2 className="text-base font-semibold text-foreground mb-0.5">Site Identity</h2>
