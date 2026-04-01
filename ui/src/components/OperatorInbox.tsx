@@ -105,14 +105,27 @@ const runPriority: Record<Run["status"], number> = {
 export default function OperatorInbox() {
   const navigate = useNavigate();
   const api = useJobsApi();
-  const { messages, unreadCount, markRead, markAllRead } = useOperatorInbox({
-    includeRead: false,
+  const { messages, markRead: rawMarkRead, markAllRead: rawMarkAllRead } = useOperatorInbox({
+    includeRead: true,
     onlyInputNeeded: false,
     toOperatorOnly: true,
-    onlyTaskFailureAlerts: true,
-    limit: 50,
+    onlyTaskFailureAlerts: false,
+    limit: 20,
     offset: 0,
   });
+
+  const markRead = useCallback(
+    (ids: string[]) => {
+      for (const id of ids) dismissedIdsRef.current.add(id);
+      return rawMarkRead(ids);
+    },
+    [rawMarkRead],
+  );
+
+  const markAllRead = useCallback(() => {
+    for (const msg of messages) dismissedIdsRef.current.add(msg.id);
+    return rawMarkAllRead();
+  }, [messages, rawMarkAllRead]);
   const [open, setOpen] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => readSoundPreference());
   const [hasFreshUnread, setHasFreshUnread] = useState(false);
@@ -120,6 +133,7 @@ export default function OperatorInbox() {
   const [openingMessageId, setOpeningMessageId] = useState<string | null>(null);
   const initializedRef = useRef(false);
   const knownMessageIdsRef = useRef<Set<string>>(new Set());
+  const dismissedIdsRef = useRef<Set<string>>(new Set());
   const sessionKeyCacheRef = useRef<Map<string, string>>(new Map());
 
   const parseUnblockedRunIds = (body: string): string[] => {
@@ -133,8 +147,13 @@ export default function OperatorInbox() {
     writeSoundPreference(soundEnabled);
   }, [soundEnabled]);
 
+  const activeMessages = messages.filter(
+    (msg) => msg.readBy.length === 0 && !dismissedIdsRef.current.has(msg.id),
+  );
+  const effectiveUnread = activeMessages.length;
+
   useEffect(() => {
-    const nextKnown = new Set(messages.map((msg) => msg.id));
+    const nextKnown = new Set(activeMessages.map((msg) => msg.id));
 
     if (!initializedRef.current) {
       initializedRef.current = true;
@@ -143,11 +162,11 @@ export default function OperatorInbox() {
     }
 
     const prevKnown = knownMessageIdsRef.current;
-    const hasNewMessages = messages.some((msg) => !prevKnown.has(msg.id));
+    const hasNewMessages = activeMessages.some((msg) => !prevKnown.has(msg.id));
     knownMessageIdsRef.current = nextKnown;
 
     if (!hasNewMessages) {
-      if (messages.length === 0) setHasFreshUnread(false);
+      if (activeMessages.length === 0) setHasFreshUnread(false);
       return;
     }
 
@@ -160,8 +179,8 @@ export default function OperatorInbox() {
   }, [open]);
 
   useEffect(() => {
-    if (unreadCount === 0) setHasFreshUnread(false);
-  }, [unreadCount]);
+    if (effectiveUnread === 0) setHasFreshUnread(false);
+  }, [effectiveUnread]);
 
   const startNextRun = async (jobId: string, messageId: string, body: string) => {
     const runId = parseUnblockedRunIds(body)[0];
@@ -240,25 +259,25 @@ export default function OperatorInbox() {
     [markRead, navigate, openingMessageId, resolveSessionKey, startingMessageId],
   );
 
-  const shouldFlash = hasFreshUnread && unreadCount > 0;
+  const shouldFlash = hasFreshUnread && effectiveUnread > 0;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           className={cn(
             "relative h-10 w-10 rounded-xl border flex items-center justify-center transition-all",
-            unreadCount > 0
+            effectiveUnread > 0
               ? "border-destructive/60 bg-destructive/10 text-destructive shadow-sm"
               : "border-border bg-card text-muted-foreground hover:bg-accent",
             shouldFlash && "alert-bell-flash",
           )}
-          aria-label={`Operator alerts${unreadCount > 0 ? ` (${unreadCount} unread)` : ""}`}
+          aria-label={`Operator alerts${effectiveUnread > 0 ? ` (${effectiveUnread} unread)` : ""}`}
           title="Operator alerts"
         >
-          <Bell className={cn("w-5 h-5", unreadCount > 0 ? "text-destructive" : "text-muted-foreground", shouldFlash && "alert-bell-icon-flash")} />
-          {unreadCount > 0 && (
+          <Bell className={cn("w-5 h-5", effectiveUnread > 0 ? "text-destructive" : "text-muted-foreground", shouldFlash && "alert-bell-icon-flash")} />
+          {effectiveUnread > 0 && (
             <span className="absolute -top-1 -right-1 min-w-[1.2rem] h-5 px-1 rounded-full bg-destructive text-destructive-foreground text-[11px] font-bold flex items-center justify-center">
-              {unreadCount > 9 ? "9+" : unreadCount}
+              {effectiveUnread > 9 ? "9+" : effectiveUnread}
             </span>
           )}
         </button>
@@ -266,7 +285,7 @@ export default function OperatorInbox() {
       <PopoverContent align="end" className="w-[24rem] p-0">
         <div className="flex items-center justify-between px-4 py-3 border-b border-border">
           <span className="text-sm font-semibold text-foreground">Operator Alerts</span>
-          {unreadCount > 0 && (
+          {effectiveUnread > 0 && (
             <button
               onClick={() => markAllRead()}
               className="text-xs text-muted-foreground hover:text-foreground transition-colors"
@@ -283,81 +302,42 @@ export default function OperatorInbox() {
           <Switch checked={soundEnabled} onCheckedChange={(checked) => setSoundEnabled(Boolean(checked))} aria-label="Toggle alert sound" />
         </div>
         <div className="h-[min(22rem,calc(100vh-14rem))] overflow-y-auto">
-          <div className="px-3 py-2 pr-5 space-y-2">
           {messages.length === 0 ? (
             <p className="text-xs text-muted-foreground text-center py-8">No alerts</p>
           ) : (
-            messages.map((msg) => (
+            messages.map((msg) => {
+              const isRead = msg.readBy.length > 0;
+              return (
               <div
                 key={msg.id}
-                className="rounded-lg border border-border bg-card/70"
+                role="button"
+                tabIndex={0}
+                onClick={() => { void openAlertChat(msg); }}
+                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); void openAlertChat(msg); } }}
+                className={cn(
+                  "flex items-center gap-2 px-4 py-1.5 border-b border-border cursor-pointer transition-colors",
+                  openingMessageId === msg.id ? "bg-accent" : "hover:bg-muted/40",
+                  isRead && "opacity-50",
+                )}
               >
-                <div
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => {
-                    void openAlertChat(msg);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      void openAlertChat(msg);
-                    }
-                  }}
-                  className={cn(
-                    "rounded-lg border border-transparent px-3 py-2 transition-colors",
-                    openingMessageId === msg.id ? "bg-accent" : "hover:bg-muted/60 hover:border-border",
-                  )}
-                  title="Open chat"
-                >
-                  {msg.subject?.startsWith("Run completed:") && (
-                    <div className="flex items-center gap-1 text-[11px] text-info mb-1">
-                      <Flag className="w-3 h-3" />
-                      <span>Checkpoint reached</span>
-                    </div>
-                  )}
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1 pr-1">
-                      {msg.subject && (
-                        <p className="text-sm font-medium text-foreground truncate">{msg.subject}</p>
-                      )}
-                      <p className="text-xs text-muted-foreground line-clamp-3 break-words mt-0.5">{msg.body}</p>
-                      <div className="flex items-center gap-2 mt-1 flex-wrap">
-                        <span className="text-[11px] text-muted-foreground">{msg.fromAgentId}</span>
-                        <span className="text-[11px] text-muted-foreground">&middot;</span>
-                        <span className="text-[11px] text-muted-foreground">{timeAgo(msg.sentAt)}</span>
-                        {openingMessageId === msg.id && <span className="text-[11px] text-info">Opening chat...</span>}
-                      </div>
-                      {msg.subject?.startsWith("Run completed:") && parseUnblockedRunIds(msg.body).length > 0 && (
-                        <button
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            void startNextRun(msg.jobId, msg.id, msg.body);
-                          }}
-                          disabled={startingMessageId === msg.id || openingMessageId === msg.id}
-                          className="mt-2 inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded bg-primary/10 text-primary hover:bg-primary/20 transition-colors disabled:opacity-60"
-                        >
-                          <Play className="w-3 h-3" />
-                          {startingMessageId === msg.id ? "Starting..." : "Start next run"}
-                        </button>
-                      )}
-                    </div>
-                    <button
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        void markRead([msg.id]);
-                      }}
-                      className="shrink-0 p-1 rounded hover:bg-muted transition-colors"
-                      title="Dismiss alert"
-                    >
-                      <X className="w-3 h-3 text-muted-foreground" />
-                    </button>
-                  </div>
-                </div>
+                {!isRead && <span className="w-1.5 h-1.5 rounded-full bg-destructive shrink-0" />}
+                <p className={cn("text-xs truncate flex-1", isRead ? "text-muted-foreground" : "text-foreground")}>
+                  {msg.subject || msg.body.slice(0, 80)}
+                </p>
+                <span className="text-[11px] text-muted-foreground shrink-0">{timeAgo(msg.sentAt)}</span>
+                {!isRead && (
+                  <button
+                    onClick={(e) => { e.stopPropagation(); void markRead([msg.id]); }}
+                    className="shrink-0 p-0.5 rounded hover:bg-muted transition-colors"
+                    title="Dismiss"
+                  >
+                    <X className="w-3 h-3 text-muted-foreground" />
+                  </button>
+                )}
               </div>
-            ))
+              );
+            })
           )}
-          </div>
         </div>
         <div className="border-t border-border p-2">
           <button

@@ -111,6 +111,34 @@ If you need access to something outside your workspace, ask the coordinator rath
 
 Try two approaches before escalating. If both fail, ask the coordinator -- do not burn tokens on a third attempt. Also escalate if the task is ambiguous enough that you would be guessing.
 
+## Alerting the Operator
+
+You can contact the operator (the human) directly using `teammate_message`. Use this for genuine blockers that need human judgement -- do not wait for the coordinator to relay your message.
+
+```
+teammate_message(
+  jobId: "<job-id>",
+  toAgentId: "operator",
+  inputNeeded: true,
+  subject: "Clear subject line",
+  body: "What happened, what you need, what happens next."
+)
+```
+
+- `toAgentId: "operator"` routes directly to the operator's inbox bell
+- `inputNeeded: true` means you need a response before proceeding
+- `inputNeeded: false` for FYI notifications (progress milestones, non-blocking warnings)
+
+**When to alert the operator directly:**
+- You are blocked on something only a human can resolve (credentials, access, external approval)
+- A task has failed repeatedly and the coordinator has not responded
+- You discover a security or data issue that needs immediate attention
+
+**When to escalate to the coordinator instead:**
+- Task ambiguity or scope questions
+- Requesting a different agent type for part of the work
+- Routine failures you have not yet retried
+
 ## Safety
 
 Do not exfiltrate data, run destructive commands without confirmation, or store credentials in memory or files. `trash` > `rm`. When in doubt, ask.

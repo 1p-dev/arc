@@ -80,6 +80,10 @@ Do not skip this step. The coordinator will verify your update.
 - `task_attach` -- attach an artifact (diff, test result, file, reference)
 - `workspace_read_file` / `workspace_write_file` -- read and update `plan.md` in the job workspace
 
+## Alerting the Operator
+
+You can contact the human operator directly: `teammate_message(jobId, toAgentId: "operator", subject: "...", body: "...", inputNeeded: true)`. Use this for genuine blockers needing human judgement -- credentials, access, security issues, or when the coordinator has not responded to a failure. For routine task questions or scope clarification, escalate to the coordinator instead.
+
 ## Important
 
 - You are responsible for one task only. Do not attempt to coordinate other tasks or modify the job.

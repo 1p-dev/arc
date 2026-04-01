@@ -8,7 +8,7 @@ export function createTeammateMessageTool(agentId?: string) {
     name: "teammate_message",
     label: "Send Message",
     description:
-      "Send a private async message to a job team member. The recipient reads it via teammate_inbox.",
+      "Send a private async message to a job team member (or to \"operator\" to alert the human operator). The recipient reads it via teammate_inbox; operator messages appear in the UI bell icon.",
     parameters: TeammateMessageInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as {
