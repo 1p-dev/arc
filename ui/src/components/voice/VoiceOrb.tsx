@@ -452,19 +452,21 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const ensureClient = useCallback(() => {
     if (clientRef.current) return clientRef.current;
 
+    let wasReconnecting = false;
+
     const client = new WebSocketVoiceClient({
       onConnected: () => {
-        setPhase((prev) => {
-          // Show "Reconnected" briefly if we were reconnecting.
-          if (prev === "connecting") {
-            setError("Reconnected");
-            setTimeout(() => setError((e) => (e === "Reconnected" ? null : e)), 2000);
-          }
-          return "connected";
-        });
+        if (wasReconnecting) {
+          wasReconnecting = false;
+          setError("Reconnected");
+          setTimeout(() => setError((e) => (e === "Reconnected" ? null : e)), 2000);
+        }
+        setPhase("connected");
+        setError((e) => (e === "Reconnected" ? e : null));
       },
-      onDisconnected: () => setPhase("idle"),
+      onDisconnected: () => { wasReconnecting = false; setPhase("idle"); },
       onReconnecting: () => {
+        wasReconnecting = true;
         setPhase("connecting");
         setError(null);
       },
