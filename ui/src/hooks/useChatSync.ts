@@ -767,10 +767,24 @@ export function useChatSync(
       }
       setServerMessages((prev) => {
         // Collect optimistic messages still not in the server set
+        // Collect client IDs embedded in server message text. When we send
+        // a message, we embed <!-- clientId:UUID --> in the text so the
+        // server stores it. On fetch, we extract these to match orphans.
+        const serverClientIds = new Set<string>();
+        for (const m of msgs) {
+          if (m.role !== "user") continue;
+          const t = typeof m.content === "string" ? m.content : "";
+          const match = t.match(/<!-- clientId:([\w-]+) -->/);
+          if (match) serverClientIds.add(match[1]);
+        }
+
         const clientOrphans = prev.filter((m) => {
           if (!m.messageId?.startsWith("client:")) return false;
           if (serverIdSet.has(m.messageId)) return false;
-          // Check if the server already has this message under a different ID
+          // Extract the UUID from client:UUID and check if the server has it
+          const clientUuid = m.messageId.slice("client:".length);
+          if (serverClientIds.has(clientUuid)) return false;
+          // Text match fallback
           if (m.role === "user") {
             const t = typeof m.content === "string" ? m.content : (Array.isArray(m.content) ? m.content.filter((b) => b.type === "text").map((b) => b.text ?? "").join("") : "");
             if (t && serverUserTexts.has(t)) return false;
@@ -1322,8 +1336,12 @@ export function useChatSync(
           fileName: att.fileName,
         }));
 
+      // Embed the client UUID so the server stores it and we can match
+      // the optimistic message to the server version on fetch.
+      const messageWithClientId = `${pending.text}\n<!-- clientId:${pending.id} -->`;
+
       const res = await gateway.request("agent", {
-        message: pending.text,
+        message: messageWithClientId,
         agentId: options?.agentId || undefined,
         sessionKey: key,
         ...(pending.extraSystemPrompt ? { extraSystemPrompt: pending.extraSystemPrompt } : {}),
@@ -1536,7 +1554,7 @@ export function useChatSync(
       ?.filter((att) => att.content && (att.mimeType.startsWith("image/") || att.mimeType.startsWith("audio/")))
       .map((att) => ({ mimeType: att.mimeType, content: att.content!, fileName: att.fileName }));
     await gateway.request("agent", {
-      message: item.text,
+      message: `${item.text}\n<!-- clientId:${item.id} -->`,
       agentId: options?.agentId || undefined,
       sessionKey: key,
       ...(item.extraSystemPrompt ? { extraSystemPrompt: item.extraSystemPrompt } : {}),

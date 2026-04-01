@@ -105,7 +105,7 @@ describe("useChatSync", () => {
     expect(gateway.request).not.toHaveBeenCalledWith("chat.abort", expect.anything());
     expect(gateway.request).not.toHaveBeenCalledWith(
       "agent",
-      expect.objectContaining({ message: "follow up" }),
+      expect.objectContaining({ message: expect.stringContaining("follow up") }),
     );
 
     act(() => {
@@ -119,7 +119,7 @@ describe("useChatSync", () => {
     await waitFor(() => {
       expect(gateway.request).toHaveBeenCalledWith(
         "agent",
-        expect.objectContaining({ message: "follow up" }),
+        expect.objectContaining({ message: expect.stringContaining("follow up") }),
       );
     });
 
@@ -162,7 +162,7 @@ describe("useChatSync", () => {
     const agentIndex = gateway.request.mock.calls.findIndex(
       ([method, params]) =>
         method === "agent" &&
-        (params as { message?: string }).message === "after stop",
+        (params as { message?: string }).message?.includes("after stop"),
     );
 
     expect(abortIndex).toBeGreaterThanOrEqual(0);
@@ -191,7 +191,7 @@ describe("useChatSync", () => {
     expect(result.current.queuedCount).toBe(1);
     expect(gateway.request).not.toHaveBeenCalledWith(
       "agent",
-      expect.objectContaining({ message: "send later" }),
+      expect.objectContaining({ message: expect.stringContaining("send later") }),
     );
 
     act(() => {
@@ -201,7 +201,7 @@ describe("useChatSync", () => {
     await waitFor(() => {
       expect(gateway.request).toHaveBeenCalledWith(
         "agent",
-        expect.objectContaining({ message: "send later" }),
+        expect.objectContaining({ message: expect.stringContaining("send later") }),
       );
     });
 
@@ -238,7 +238,7 @@ describe("useChatSync", () => {
     await waitFor(() => {
       expect(gateway.request).toHaveBeenCalledWith(
         "agent",
-        expect.objectContaining({ message: "second" }),
+        expect.objectContaining({ message: expect.stringContaining("second") }),
       );
     });
   });
@@ -278,7 +278,7 @@ describe("useChatSync", () => {
     await waitFor(() => {
       expect(secondGateway.request).toHaveBeenCalledWith(
         "agent",
-        expect.objectContaining({ message: "persist me" }),
+        expect.objectContaining({ message: expect.stringContaining("persist me") }),
       );
     });
   });
@@ -307,7 +307,7 @@ describe("useChatSync", () => {
     await waitFor(() => {
       expect(gateway.request).toHaveBeenCalledWith(
         "agent",
-        expect.objectContaining({ message: "first" }),
+        expect.objectContaining({ message: expect.stringContaining("first") }),
       );
     });
 
@@ -319,7 +319,7 @@ describe("useChatSync", () => {
 
     expect(gateway.request).not.toHaveBeenCalledWith(
       "agent",
-      expect.objectContaining({ message: "second" }),
+      expect.objectContaining({ message: expect.stringContaining("second") }),
     );
 
     act(() => {
@@ -333,7 +333,7 @@ describe("useChatSync", () => {
     await waitFor(() => {
       expect(gateway.request).toHaveBeenCalledWith(
         "agent",
-        expect.objectContaining({ message: "second" }),
+        expect.objectContaining({ message: expect.stringContaining("second") }),
       );
     });
   });

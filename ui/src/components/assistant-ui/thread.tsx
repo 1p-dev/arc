@@ -1988,22 +1988,20 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
             </div>
           </div>
         </div>
-        <div className="flex items-end gap-1 pr-3 pb-2.5 shrink-0">
+        <div className="flex items-center gap-1 pr-3 pb-2.5 shrink-0 self-end">
           {voiceEnabled && !hideVoiceCall && <VoiceCallButton onClick={onVoiceCall} />}
-          <div className="flex flex-col items-center gap-1">
-            <button
-              type="button"
-              onClick={handleStartRecording}
-              disabled={recorderState.phase === "warming"}
-              title="Record audio"
-              className="shrink-0 w-8 h-8 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
-            >
-              {recorderState.phase === "warming"
-                ? <Loader2 className="w-4 h-4 animate-spin" />
-                : <Mic className="w-4 h-4" />}
-            </button>
-            <SendOrCancel />
-          </div>
+          <button
+            type="button"
+            onClick={handleStartRecording}
+            disabled={recorderState.phase === "warming"}
+            title="Record audio"
+            className="shrink-0 w-8 h-8 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
+          >
+            {recorderState.phase === "warming"
+              ? <Loader2 className="w-4 h-4 animate-spin" />
+              : <Mic className="w-4 h-4" />}
+          </button>
+          <SendOrCancel />
         </div>
       </ComposerPrimitive.Root>
       </div>
