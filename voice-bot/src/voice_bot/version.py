@@ -11,7 +11,7 @@ _version: str | None = None
 def _dev_version() -> str:
     """Generate a MM.DD.HHMM timestamp version for dev builds."""
     now = datetime.now(timezone.utc)
-    return f"{now.month:02d}.{now.day:02d}.{now.hour:02d}{now.minute:02d}"
+    return f"{now.month}.{now.day}.{now.hour:02d}{now.minute:02d}"
 
 
 def get_version() -> str:
