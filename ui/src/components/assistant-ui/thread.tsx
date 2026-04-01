@@ -3008,8 +3008,9 @@ const AssistantMessage = () => {
                   <ArtifactStreamingIndicator />
                 </div>
               )}
-              {/* No extra indicator when text is streaming -- the user can
-                  see it appearing. Activity groups handle their own spinner. */}
+              {isRunning && !showArtifactIndicator && (
+                <ThinkingIndicator />
+              )}
             </>
           )}
         </div>
