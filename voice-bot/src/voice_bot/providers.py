@@ -75,6 +75,60 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
         await super()._close_context(context_id)
         self._recent_closes.append(time.monotonic())
 
+    async def _receive_task_handler(self, on_error):
+        """Wrap parent receive task to log raw messages from ElevenLabs."""
+        import json as _json
+
+        async def _logging_recv():
+            _count = 0
+            async for message in self._get_websocket():
+                msg = _json.loads(message)
+                _count += 1
+                has_audio = bool(msg.get("audio"))
+                ctx = msg.get("contextId", "?")
+                if msg.get("error") or msg.get("message"):
+                    logger.error("11labs TTS msg #%d: %s", _count, str(msg)[:300])
+                elif not has_audio and not msg.get("isFinal") and not msg.get("alignment"):
+                    logger.warning("11labs TTS msg #%d: unexpected keys=%s ctx=%s", _count, sorted(msg.keys()), ctx)
+                elif _count <= 3:
+                    logger.info("11labs TTS msg #%d: audio=%s ctx=%s", _count, has_audio, ctx)
+
+                # Re-parse and delegate to parent's handler logic
+                # (can't call super's _receive_messages since it consumes the same iterator)
+                # Instead, just replicate the parent's message processing inline:
+                received_ctx_id = msg.get("contextId")
+                if msg.get("isFinal") is True:
+                    continue
+                if not self.audio_context_available(received_ctx_id):
+                    if self.get_active_audio_context_id() == received_ctx_id:
+                        await self.create_audio_context(received_ctx_id)
+                    else:
+                        continue
+                if msg.get("audio"):
+                    import base64
+                    from pipecat.frames.frames import TTSAudioRawFrame
+                    audio = base64.b64decode(msg["audio"])
+                    frame = TTSAudioRawFrame(audio, self.sample_rate, 1, context_id=received_ctx_id)
+                    await self.append_to_audio_context(received_ctx_id, frame)
+                if msg.get("alignment"):
+                    from pipecat.services.elevenlabs.tts import calculate_word_times
+                    alignment = msg["alignment"]
+                    word_times, self._partial_word, self._partial_word_start_time = (
+                        calculate_word_times(alignment, self._cumulative_time, self._partial_word, self._partial_word_start_time)
+                    )
+                    if word_times:
+                        await self.add_word_timestamps(word_times, received_ctx_id)
+                        char_start = alignment.get("charStartTimesMs", [])
+                        char_dur = alignment.get("charDurationsMs", [])
+                        if char_start and char_dur:
+                            self._cumulative_time += (char_start[-1] + char_dur[-1]) / 1000.0
+                        elif word_times:
+                            self._cumulative_time = word_times[-1][1]
+
+        # Replace the parent's _receive_messages with our logging version
+        self._receive_messages = _logging_recv
+        await super()._receive_task_handler(on_error)
+
     # -- Interruption: flush instead of close --------------------------------
 
     async def on_audio_context_interrupted(self, context_id: str):

@@ -32,6 +32,7 @@ interface RTVIMessage {
 export interface VoiceCallbacks {
   onConnected?: () => void;
   onDisconnected?: () => void;
+  onReconnecting?: () => void;
   onError?: (message: string) => void;
   onRemoteAudioLevel?: (level: number) => void;
   onLocalAudioLevel?: (level: number) => void;
@@ -74,6 +75,10 @@ registerProcessor("mic-processor", MicProcessor);
 
 // Playback: receives Int16Array chunks, converts to Float32, outputs.
 // Handles buffering and interrupt (clear).
+//
+// Jitter buffer: accumulates ~100ms of audio before starting playback.
+// This smooths out WebSocket delivery jitter that otherwise causes
+// audible crackles when the worklet runs out of data between frames.
 const PLAY_PROCESSOR_SRC = /* js */ `
 class PlayProcessor extends AudioWorkletProcessor {
   constructor() {
@@ -81,16 +86,26 @@ class PlayProcessor extends AudioWorkletProcessor {
     this.buffers = [];
     this.currentBuffer = null;
     this.currentOffset = 0;
+    this.totalBuffered = 0;
+    this.playing = false;
+    // ~100ms at 24kHz = 2400 samples before we start draining.
+    this.prebufferThreshold = 2400;
     this.port.onmessage = (e) => {
       if (e.data.event === "write") {
         const int16 = e.data.buffer;
         const float32 = new Float32Array(int16.length);
         for (let i = 0; i < int16.length; i++) float32[i] = int16[i] / 0x8000;
         this.buffers.push(float32);
+        this.totalBuffered += float32.length;
+        if (!this.playing && this.totalBuffered >= this.prebufferThreshold) {
+          this.playing = true;
+        }
       } else if (e.data.event === "interrupt") {
         this.buffers = [];
         this.currentBuffer = null;
         this.currentOffset = 0;
+        this.totalBuffered = 0;
+        this.playing = false;
         this.port.postMessage({ event: "interrupted" });
       }
     };
@@ -98,11 +113,16 @@ class PlayProcessor extends AudioWorkletProcessor {
   process(inputs, outputs) {
     const output = outputs[0][0];
     if (!output) return true;
+    // Still pre-buffering -- output silence until threshold is reached.
+    if (!this.playing) {
+      for (let i = 0; i < output.length; i++) output[i] = 0;
+      return true;
+    }
     let written = 0;
     while (written < output.length) {
       if (!this.currentBuffer || this.currentOffset >= this.currentBuffer.length) {
         if (this.buffers.length === 0) {
-          // Silence for the rest of the frame
+          // Buffer underrun -- output silence for the rest of this frame.
           for (let i = written; i < output.length; i++) output[i] = 0;
           return true;
         }
@@ -116,6 +136,7 @@ class PlayProcessor extends AudioWorkletProcessor {
         output[written + i] = this.currentBuffer[this.currentOffset + i];
       }
       this.currentOffset += toCopy;
+      this.totalBuffered -= toCopy;
       written += toCopy;
     }
     return true;
@@ -213,6 +234,8 @@ export class WebSocketVoiceClient {
   private _muted = false;
   private _disconnecting = false;
   private _connected = false;
+  private _reconnecting = false;
+  private _lastWsUrl: string | null = null;
 
   // Heartbeat: detect silent TCP death (no close frame)
   private _heartbeatTimer = 0;
@@ -243,31 +266,70 @@ export class WebSocketVoiceClient {
   }
 
   async connect(wsUrl: string): Promise<void> {
-    // 1. Open WebSocket
+    this._lastWsUrl = wsUrl;
+    this._setupWs(wsUrl);
+
+    // Start playback context FIRST so early audio frames are not dropped.
+    await this.startPlayback();
+
+    // Start mic capture.
+    await this.startMic();
+  }
+
+  /** Wire up a WebSocket (used for both initial connect and reconnect). */
+  private _setupWs(wsUrl: string): void {
     this.ws = new WebSocket(wsUrl);
     this.ws.binaryType = "arraybuffer";
 
     this.ws.onopen = () => {
+      const wasReconnect = this._reconnecting;
       this._connected = true;
+      this._reconnecting = false;
       this.callbacks.onConnected?.();
       this.resetHeartbeat();
       setTimeout(() => this.sendClientReady(), 300);
+      if (wasReconnect) {
+        console.log("[WS] reconnected");
+      }
     };
 
     this.ws.onclose = (ev) => {
       const wasConnected = this._connected;
-      this.cleanup();
-      // Any server-initiated close while we were connected is unexpected.
-      // Client-initiated disconnects set _disconnecting=true before closing.
-      if (!this._disconnecting && wasConnected) {
+      this._connected = false;
+      this.clearHeartbeat();
+      // Client-initiated disconnects never reconnect.
+      if (this._disconnecting) {
+        this.cleanup();
+        this.callbacks.onDisconnected?.();
+        return;
+      }
+      // Already reconnecting (retry failed) -- give up.
+      if (this._reconnecting) {
+        this._reconnecting = false;
+        this.cleanup();
         const reason = ev.reason || `Voice call ended unexpectedly (code ${ev.code})`;
         this.callbacks.onError?.(reason);
+        this.callbacks.onDisconnected?.();
+        return;
       }
+      // Unexpected close while connected -- try once to reconnect.
+      if (wasConnected && this._lastWsUrl) {
+        console.log("[WS] connection lost, attempting reconnect...");
+        this._reconnecting = true;
+        this.callbacks.onReconnecting?.();
+        this.ws = null;
+        this._setupWs(this._lastWsUrl);
+        return;
+      }
+      // Never connected -- just clean up.
+      this.cleanup();
       this.callbacks.onDisconnected?.();
     };
 
     this.ws.onerror = () => {
-      this.callbacks.onError?.("WebSocket connection error");
+      if (!this._reconnecting) {
+        this.callbacks.onError?.("WebSocket connection error");
+      }
     };
 
     this.ws.onmessage = async (ev) => {
@@ -291,12 +353,6 @@ export class WebSocketVoiceClient {
         console.error("[WS] frame error:", err);
       }
     };
-
-    // 2. Start playback context FIRST so early audio frames are not dropped
-    await this.startPlayback();
-
-    // 3. Start mic capture
-    await this.startMic();
   }
 
   async disconnect(): Promise<void> {
