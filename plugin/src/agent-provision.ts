@@ -512,6 +512,25 @@ export async function ensureCoreAgents(
     seedVoiceConfig(def, log);
   }
 
+  // Strip keys not in the AgentEntrySchema to prevent .strict() validation failures.
+  // These can leak in via site_admin update_agent or other unguarded writes.
+  const ALLOWED_AGENT_KEYS = new Set([
+    "id", "default", "name", "workspace", "agentDir", "model",
+    "thinkingDefault", "reasoningDefault", "fastModeDefault",
+    "skills", "memorySearch", "humanDelay", "heartbeat",
+    "identity", "groupChat", "subagents", "sandbox",
+    "params", "tools", "runtime", "emoji",
+  ]);
+  for (const agent of config.agents.list) {
+    for (const key of Object.keys(agent)) {
+      if (!ALLOWED_AGENT_KEYS.has(key)) {
+        delete agent[key];
+        configChanged = true;
+        log.info(`agent-provision: stripped unknown key '${key}' from agent '${agent.id}'`);
+      }
+    }
+  }
+
   // Sweep non-core agents: ensure all workers use the current WORKER_PLUGIN_TOOLS set.
   const coreIds = new Set(CORE_AGENTS.map(d => d.id));
   const workerToolsTarget = {

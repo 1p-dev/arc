@@ -91,6 +91,16 @@ function summariseAgent(a: Record<string, any>): Record<string, any> {
   };
 }
 
+// Keys allowed by the openclaw.json AgentEntrySchema (.strict()).
+// Nested paths (e.g. "identity.emoji") are allowed when the root key is here.
+const ALLOWED_AGENT_KEYS = new Set([
+  "id", "default", "name", "workspace", "agentDir", "model",
+  "thinkingDefault", "reasoningDefault", "fastModeDefault",
+  "skills", "memorySearch", "humanDelay", "heartbeat",
+  "identity", "groupChat", "subagents", "sandbox",
+  "params", "tools", "runtime", "emoji",
+]);
+
 function applyUpdates(agent: Record<string, any>, updates: Record<string, any>): string[] {
   const changed: string[] = [];
 
@@ -172,18 +182,35 @@ export function createSiteAdminTool() {
           const agent = findAgent(config, agentId);
           if (!agent) return err("agent_not_found", `No agent with id '${agentId}'`);
 
-          const changed = applyUpdates(agent, updates);
-          if (changed.length === 0) {
+          // Filter out keys not in the config schema before applying
+          const rejected: string[] = [];
+          const safeUpdates: Record<string, any> = {};
+          for (const [key, value] of Object.entries(updates)) {
+            const rootKey = key.includes(".") ? key.split(".")[0] : key;
+            if (ALLOWED_AGENT_KEYS.has(rootKey)) {
+              safeUpdates[key] = value;
+            } else {
+              rejected.push(key);
+            }
+          }
+
+          const changed = applyUpdates(agent, safeUpdates);
+          if (changed.length === 0 && rejected.length === 0) {
             return ok({ agentId, changed: [], message: "No changes needed -- values already match." });
           }
 
-          try {
-            await writeConfig(config);
-          } catch (e: any) {
-            return err("write_failed", e.message);
+          if (changed.length > 0) {
+            try {
+              await writeConfig(config);
+            } catch (e: any) {
+              return err("write_failed", e.message);
+            }
           }
 
-          return ok({ agentId, changed, message: `Updated ${changed.length} field(s). Gateway restart may be needed for some changes to take effect.` });
+          const parts = [`Updated ${changed.length} field(s).`];
+          if (rejected.length > 0) parts.push(`Rejected ${rejected.length} unknown key(s): ${rejected.join(", ")}.`);
+          if (changed.length > 0) parts.push("Gateway restart may be needed for some changes to take effect.");
+          return ok({ agentId, changed, rejected, message: parts.join(" ") });
         }
 
         case "get_config": {
