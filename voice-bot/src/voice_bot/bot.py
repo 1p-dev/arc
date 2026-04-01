@@ -926,11 +926,21 @@ class ErrorSpeakProcessor(FrameProcessor):
         return random.choice(ERROR_PHRASES_TRANSIENT)
 
     # Errors matching these patterns are unrecoverable -- kill the session immediately.
+    # NOTE: ElevenLabs STT "session terminated: audio data is being sent too
+    # frequently" is NOT terminal -- Pipecat auto-reconnects the STT WebSocket.
+    # Only TTS context errors (which mention "contexts") are truly fatal.
     _FATAL_PATTERNS = (
-        "session terminated",
-        "too frequently",
         "rate limit",
         "connection closed",
+    )
+    _FATAL_PATTERNS_TTS_ONLY = (
+        "simultaneous contexts",
+        "maximum",
+    )
+    # STT errors that look scary but self-heal via Pipecat reconnection.
+    _STT_RECOVERABLE_PATTERNS = (
+        "audio data is being sent",
+        "reduce the rate",
     )
 
     def _is_terminal(self, error: ErrorFrame) -> bool:
@@ -938,7 +948,13 @@ class ErrorSpeakProcessor(FrameProcessor):
         if error.fatal:
             return True
         error_text = (error.error or "").lower()
+        # STT throttling errors auto-recover -- never terminal.
+        if any(p in error_text for p in self._STT_RECOVERABLE_PATTERNS):
+            logger.info("STT throttle error (auto-recoverable), not terminal")
+            return False
         if any(p in error_text for p in self._FATAL_PATTERNS):
+            return True
+        if any(p in error_text for p in self._FATAL_PATTERNS_TTS_ONLY):
             return True
         # Too many errors in a short window → terminal.
         now = time.monotonic()

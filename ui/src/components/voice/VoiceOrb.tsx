@@ -458,6 +458,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       onError: (msg) => {
         setError(msg);
         setPhase((p) => (p === "connecting" ? "idle" : p));
+        // Auto-dismiss transient errors after 5s so the orb recovers.
+        setTimeout(() => setError((prev) => (prev === msg ? null : prev)), 5000);
         // Send error into the chat so the agent can help diagnose it.
         // Debounce: only send once per 30 seconds to avoid spamming the
         // LLM with repeated errors when the user keeps retrying.
