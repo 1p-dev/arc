@@ -175,13 +175,14 @@ def build_stt_service(session: SessionDescriptor, config: AppConfig):
             model=session.stt_model,
             language=language,
             vad_silence_threshold_secs=1.5,
-            vad_threshold=0.55,
-            min_speech_duration_ms=300,
+            vad_threshold=0.65,
+            min_speech_duration_ms=500,
             min_silence_duration_ms=700,
         )
         logger.info(
             "ElevenLabs STT config: model=%s commit=VAD "
-            "vad_silence=%.1fs vad_threshold=%.2f min_speech=%dms min_silence=%dms",
+            "vad_silence=%.1fs vad_threshold=%.2f min_speech=%dms min_silence=%dms"
+            " (raised thresholds to reduce hallucinations from ambient noise)",
             stt_settings.model,
             stt_settings.vad_silence_threshold_secs,
             stt_settings.vad_threshold,
