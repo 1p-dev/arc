@@ -397,6 +397,7 @@ export default function Settings() {
                 <h2 className="text-base font-semibold text-foreground mb-0.5">Search Index</h2>
                 <p className="text-xs text-muted-foreground">
                   Check whether the search indexer is reachable and trigger a full resync if the index needs rebuilding.
+                  {searchStatus?.version && <span className="ml-2 font-mono">v{searchStatus.version}</span>}
                 </p>
               </div>
 

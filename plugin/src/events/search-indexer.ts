@@ -14,6 +14,7 @@ export type SearchIndexerStatusResult = {
   ok: boolean;
   url?: string;
   error?: string;
+  version?: string;
   indexName?: string;
   documents?: {
     total: number;
@@ -226,6 +227,7 @@ export async function getSearchIndexerStatus(): Promise<SearchIndexerStatusResul
       configured: true,
       ok: payload?.ok === true,
       url: config.url,
+      version: payload?.version,
       indexName: payload?.indexName,
       documents: payload?.documents,
       runs: payload?.runs,

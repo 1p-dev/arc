@@ -1,5 +1,7 @@
 import http from "node:http";
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import type { Database } from "./db.js";
 import { readPluginDocuments, readDeletedSessionKeys } from "./sources/plugin-db.js";
 import {
@@ -22,6 +24,20 @@ import {
   upsertDocumentRows,
 } from "./tracking.js";
 import type { SearchDocument } from "./types.js";
+
+// ---------------------------------------------------------------------------
+// Version
+// ---------------------------------------------------------------------------
+
+const BUILD_VERSION = (() => {
+  try {
+    const info = JSON.parse(fs.readFileSync(path.join(process.cwd(), "build-info.json"), "utf-8"));
+    const v = info?.version;
+    if (v && v !== "0.0.0") return v;
+  } catch { /* no build-info.json in dev */ }
+  const now = new Date();
+  return `${now.getMonth() + 1}.${now.getDate()}.${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
+})();
 
 // ---------------------------------------------------------------------------
 // FTS5 search helpers
@@ -526,6 +542,7 @@ function getAdminStatus(db: Database): Record<string, unknown> {
 
   return {
     ok: true,
+    version: BUILD_VERSION,
     indexName: "fts5",
     documents: {
       total: numberValue(documentsRow?.total_documents),

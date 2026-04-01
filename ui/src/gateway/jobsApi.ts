@@ -503,6 +503,7 @@ export type SearchIndexerStatus = {
   ok: boolean;
   url?: string;
   error?: string;
+  version?: string;
   indexName?: string;
   documents?: {
     total: number;
