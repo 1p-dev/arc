@@ -16,6 +16,17 @@ import { VoiceSettingsSection } from "@/components/settings/VoiceSettingsSection
 import { VoiceHealthSection } from "@/components/settings/VoiceHealthSection";
 import type { GatewayConfig } from "@/gateway/types";
 
+/** Dev version: DD.HH.MM timestamp of when the UI was built/loaded. */
+const UI_VERSION = (() => {
+  const v = import.meta.env.VITE_APP_VERSION;
+  if (v && v !== "0.0.0") return v;
+  const now = new Date();
+  const dd = String(now.getDate()).padStart(2, "0");
+  const hh = String(now.getHours()).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  return `${dd}.${hh}.${mm}`;
+})();
+
 const settingsTabs = ["Site", "Gateway", "Providers", "Appearance", "Search", "Fold", "Voice"] as const;
 type SettingsTab = (typeof settingsTabs)[number];
 
@@ -243,7 +254,7 @@ export default function Settings() {
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm flex-1">
                       <div className="space-y-0.5">
                         <div className="text-xs font-medium text-muted-foreground">UI</div>
-                        <div className="font-mono text-foreground">v{import.meta.env.VITE_APP_VERSION || "0.0.0"}</div>
+                        <div className="font-mono text-foreground">v{UI_VERSION}</div>
                       </div>
                       {pluginBuild && (
                         <div className="space-y-0.5">
