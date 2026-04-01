@@ -1,0 +1,541 @@
+---
+name: webhooks
+description: "Set up and manage inbound HTTP webhooks for OpenClaw. Use when: configuring GitHub webhooks, wiring external services (CI, monitoring, forms) into the agent, enabling/disabling the hooks endpoint, creating custom hook mappings with transforms, or debugging webhook delivery. Covers auth, mappings, transforms, GitHub-specific setup, and security hardening."
+metadata:
+  openclaw:
+    emoji: "🪝"
+tier: deferred
+disable-model-invocation: true
+---
+
+# Webhooks Skill
+
+Manage inbound HTTP webhooks that let external services (GitHub, CI, monitoring, etc.) trigger agent actions in OpenClaw.
+
+## Architecture Overview
+
+```
+External service (e.g. GitHub)
+    → HTTPS POST to <your-domain>/hooks/<name>
+    → Reverse proxy (Traefik/Caddy/Cloudflare)
+    → OpenClaw gateway (port 18789)
+    → Hook auth check (Bearer token)
+    → Mapping resolution (match path/source → action)
+    → Agent run or system event
+    → Optional delivery to chat channel
+```
+
+## Prerequisites
+
+- Gateway running and reachable via HTTPS (e.g. behind Traefik/Caddy/Cloudflare)
+- A strong random token for hook auth (do NOT reuse the gateway auth token)
+
+---
+
+## Quick Setup
+
+### 1. Enable hooks
+
+```bash
+# Generate a strong token
+openssl rand -hex 32
+```
+
+Then patch the config:
+
+```json5
+// gateway config.patch path: "hooks"
+{
+  "enabled": true,
+  "token": "<generated-token>",
+  "path": "/hooks",
+  "defaultSessionKey": "hook:ingress",
+  "allowRequestSessionKey": false,
+  "allowedSessionKeyPrefixes": ["hook:"],
+  "allowedAgentIds": ["main"]
+}
+```
+
+Use the `gateway` tool:
+```
+gateway({ action: "config.patch", path: "hooks", raw: JSON.stringify({
+  enabled: true,
+  token: "<token>",
+  path: "/hooks",
+  defaultSessionKey: "hook:ingress",
+  allowRequestSessionKey: false,
+  allowedSessionKeyPrefixes: ["hook:"],
+  allowedAgentIds: ["main"]
+}) })
+```
+
+### 2. Test the endpoint
+
+```bash
+curl -X POST https://<your-domain>/hooks/wake \
+  -H 'Authorization: Bearer <token>' \
+  -H 'Content-Type: application/json' \
+  -d '{"text":"Webhook test — if you see this, hooks are working","mode":"now"}'
+```
+
+Expected: `200 OK`. The main session receives a system event and triggers a heartbeat.
+
+---
+
+## Endpoints
+
+### POST /hooks/wake
+
+Injects a system event into the main session.
+
+```json
+{ "text": "Something happened", "mode": "now" }
+```
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `text` | yes | Event description the agent sees |
+| `mode` | no | `"now"` (default) = immediate heartbeat; `"next-heartbeat"` = wait for next periodic check |
+
+### POST /hooks/agent
+
+Runs an isolated agent turn.
+
+```json
+{
+  "message": "Process this event",
+  "name": "GitHub",
+  "agentId": "main",
+  "wakeMode": "now",
+  "deliver": true,
+  "channel": "telegram",
+  "to": "555000123",
+  "model": "anthropic/claude-haiku-4-5-20251001",
+  "timeoutSeconds": 120
+}
+```
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `message` | yes | Prompt/message for the agent |
+| `name` | no | Human label (e.g. "GitHub") — prefixes session summaries |
+| `agentId` | no | Route to specific agent (must be in `allowedAgentIds`) |
+| `sessionKey` | no | Session key (rejected unless `allowRequestSessionKey: true`) |
+| `wakeMode` | no | `"now"` or `"next-heartbeat"` |
+| `deliver` | no | Send response to chat channel (default `true`) |
+| `channel` | no | `last`, `telegram`, `whatsapp`, `discord`, `slack`, `signal`, etc. |
+| `to` | no | Recipient ID (phone, chat ID, channel ID) |
+| `model` | no | Model override (e.g. `anthropic/claude-haiku-4-5-20251001`) |
+| `thinking` | no | Thinking level: `low`, `medium`, `high` |
+| `timeoutSeconds` | no | Max run duration |
+
+### POST /hooks/\<name\> (mapped)
+
+Custom named endpoints resolved via `hooks.mappings`. See Mappings section below.
+
+---
+
+## Auth
+
+Every request **must** include the hook token:
+
+- `Authorization: Bearer <token>` (recommended)
+- `x-openclaw-token: <token>` (alternative)
+- Query-string tokens (`?token=...`) are **rejected** (returns `400`)
+
+**Security:**
+- `401` on auth failure
+- `429` after repeated failures from the same IP (rate-limited, check `Retry-After`)
+- All hook payloads are treated as **untrusted** and wrapped with safety boundaries by default
+
+---
+
+## Mappings
+
+Mappings let you create named endpoints that transform arbitrary payloads into `wake` or `agent` actions.
+
+### Config structure
+
+```json5
+{
+  hooks: {
+    enabled: true,
+    token: "...",
+    transformsDir: "~/.openclaw/hooks/transforms",
+    mappings: [
+      {
+        match: { path: "github" },        // matches POST /hooks/github
+        action: "agent",                   // "agent" or "wake"
+        name: "GitHub",                    // label in session summaries
+        agentId: "main",
+        wakeMode: "now",
+        deliver: true,
+        channel: "telegram",
+        model: "anthropic/claude-haiku-4-5-20251001",
+        // Option A: template (simple)
+        messageTemplate: "GitHub event: {{action}} on {{repository.full_name}}",
+        // Option B: transform module (complex)
+        transform: { module: "github.js" }
+      }
+    ]
+  }
+}
+```
+
+### Match options
+
+| Field | Description |
+|-------|-------------|
+| `match.path` | Sub-path after `/hooks/` (e.g. `"github"` matches `/hooks/github`) |
+| `match.source` | Match a field in the payload body for generic routing |
+
+### Templates
+
+Templates use `{{field.path}}` syntax to extract values from the incoming JSON payload:
+
+```
+"messageTemplate": "PR {{pull_request.number}} {{action}} by {{sender.login}} in {{repository.full_name}}"
+```
+
+### Transform modules
+
+For complex payload processing, use a JS module:
+
+```json5
+transform: { module: "github.js" }  // resolved relative to hooks.transformsDir
+```
+
+The module exports a function that receives the raw payload and returns a hook action:
+
+```javascript
+// ~/.openclaw/hooks/transforms/github.js
+export default function transform(payload, headers) {
+  const event = headers['x-github-event'];
+  
+  if (event === 'workflow_run') {
+    const { workflow_run, repository } = payload;
+    const status = workflow_run.conclusion === 'success' ? '✅' : '❌';
+    return {
+      action: 'agent',
+      message: `${status} Workflow "${workflow_run.name}" ${workflow_run.conclusion} on ${repository.full_name} (branch: ${workflow_run.head_branch})`,
+      name: 'GitHub CI',
+    };
+  }
+  
+  if (event === 'push') {
+    const commits = payload.commits || [];
+    return {
+      action: 'wake',
+      text: `Push to ${payload.repository.full_name}/${payload.ref}: ${commits.length} commit(s) by ${payload.pusher.name}`,
+    };
+  }
+  
+  // Return null to skip/ignore unhandled events
+  return null;
+}
+```
+
+**Transform constraints:**
+- `transform.module` must be a relative path
+- Must resolve within `hooks.transformsDir` (traversal/escape is rejected)
+- TS transforms require `bun` or `tsx` at runtime; prefer precompiled `.js`
+
+### Mapping options reference
+
+| Field | Description |
+|-------|-------------|
+| `match` | `{ path?, source? }` — how to match incoming requests |
+| `action` | `"wake"` or `"agent"` |
+| `name` | Human label for the hook |
+| `agentId` | Route to specific agent |
+| `sessionKey` | Fixed session key for agent runs |
+| `wakeMode` | `"now"` or `"next-heartbeat"` |
+| `deliver` | Send response to chat (default `true` for agent action) |
+| `channel` | Target channel for delivery |
+| `to` | Recipient for delivery |
+| `model` | Model override |
+| `thinking` | Thinking level override |
+| `timeoutSeconds` | Max agent run duration |
+| `messageTemplate` | Template string with `{{field}}` placeholders |
+| `transform` | `{ module: "file.js" }` — custom transform |
+| `allowUnsafeExternalContent` | Skip safety wrapper (dangerous; trusted sources only) |
+
+---
+
+## GitHub Webhook Setup
+
+### Step 1: Enable hooks (see Quick Setup above)
+
+### Step 2: Create transform (recommended for GitHub)
+
+```bash
+mkdir -p ~/.openclaw/hooks/transforms
+```
+
+Write `~/.openclaw/hooks/transforms/github.js`:
+
+```javascript
+export default function transform(payload, headers) {
+  const event = headers['x-github-event'] || '';
+
+  // Workflow runs (CI)
+  if (event === 'workflow_run' && payload.action === 'completed') {
+    const run = payload.workflow_run;
+    const icon = run.conclusion === 'success' ? '✅' : '❌';
+    return {
+      action: 'wake',
+      text: `${icon} **${run.name}** ${run.conclusion} on \`${payload.repository.full_name}\` (${run.head_branch})`,
+      mode: 'now',
+    };
+  }
+
+  // Pull request events
+  if (event === 'pull_request') {
+    const pr = payload.pull_request;
+    const action = payload.action; // opened, closed, merged, etc.
+    return {
+      action: 'wake',
+      text: `🔀 PR #${pr.number} "${pr.title}" ${action} by ${pr.user.login} in \`${payload.repository.full_name}\``,
+      mode: 'next-heartbeat',
+    };
+  }
+
+  // Issue events
+  if (event === 'issues') {
+    const issue = payload.issue;
+    return {
+      action: 'wake',
+      text: `📋 Issue #${issue.number} "${issue.title}" ${payload.action} by ${payload.sender.login} in \`${payload.repository.full_name}\``,
+      mode: 'next-heartbeat',
+    };
+  }
+
+  // Ignore other events
+  return null;
+}
+```
+
+### Step 3: Add mapping to config
+
+```
+gateway({ action: "config.patch", path: "hooks.mappings", raw: JSON.stringify([
+  {
+    match: { path: "github" },
+    action: "wake",
+    name: "GitHub",
+    transform: { module: "github.js" }
+  }
+]) })
+```
+
+And set the transforms directory:
+
+```
+gateway({ action: "config.patch", path: "hooks.transformsDir", raw: JSON.stringify("~/.openclaw/hooks/transforms") })
+```
+
+### Step 4: Configure the GitHub repo
+
+In the GitHub repo settings → Webhooks → Add webhook:
+
+| Field | Value |
+|-------|-------|
+| Payload URL | `https://<your-domain>/hooks/github` |
+| Content type | `application/json` |
+| Secret | *(leave blank — auth is via the token header, see below)* |
+| Events | Choose: Workflow runs, Pull requests, Issues (or "Send me everything") |
+
+**Important:** GitHub's built-in webhook secret uses HMAC-SHA256 signatures (`X-Hub-Signature-256`), which is a different mechanism from OpenClaw's Bearer token auth. You have two options:
+
+**Option A — Custom header (simplest):**
+GitHub webhooks don't support custom `Authorization` headers natively. Instead, configure a proxy/middleware (e.g. Cloudflare Worker) that adds the `Authorization: Bearer <token>` header before forwarding to your gateway.
+
+**Option B — Transform-based HMAC validation:**
+Add HMAC signature verification in your transform module:
+
+```javascript
+import { createHmac } from 'crypto';
+
+export default function transform(payload, headers) {
+  // Verify GitHub signature
+  const signature = headers['x-hub-signature-256'];
+  const secret = process.env.GITHUB_WEBHOOK_SECRET;
+  if (secret && signature) {
+    const hmac = createHmac('sha256', secret);
+    hmac.update(JSON.stringify(payload));
+    const expected = `sha256=${hmac.digest('hex')}`;
+    if (signature !== expected) {
+      return null; // Reject invalid signatures silently
+    }
+  }
+
+  // ... rest of transform logic
+}
+```
+
+**Option C — Token in URL path (if supported by your proxy):**
+Some setups pass the token as part of the path, but OpenClaw explicitly rejects query-string tokens. This option requires proxy rewriting.
+
+### Step 5: Test
+
+Push a commit or trigger a workflow run. Check:
+1. GitHub webhook delivery shows `200` response
+2. Your main session receives the system event
+3. If `deliver: true`, the notification appears in your chat channel
+
+---
+
+## Presets
+
+OpenClaw includes a built-in Gmail preset:
+
+```json5
+{ hooks: { presets: ["gmail"] } }
+```
+
+This enables the Gmail mapping automatically. See the [Gmail Pub/Sub docs](/automation/gmail-pubsub) for the full setup.
+
+---
+
+## Security Checklist
+
+- [ ] **Strong token** — use `openssl rand -hex 32` or equivalent (≥32 chars)
+- [ ] **Dedicated token** — do NOT reuse the gateway auth token
+- [ ] **HTTPS only** — never expose hooks over plain HTTP
+- [ ] **Restrict agent routing** — set `allowedAgentIds` to limit which agents can be targeted
+- [ ] **Disable session key overrides** — keep `allowRequestSessionKey: false` unless needed
+- [ ] **Restrict session key prefixes** — if overrides enabled, set `allowedSessionKeyPrefixes: ["hook:"]`
+- [ ] **Keep behind proxy** — hooks should be behind Traefik/Caddy/Cloudflare, not exposed directly
+- [ ] **Validate signatures** — for GitHub, verify `X-Hub-Signature-256` in your transform
+- [ ] **Don't trust content** — payloads are wrapped with safety boundaries by default; only set `allowUnsafeExternalContent: true` for fully trusted internal sources
+
+---
+
+## Config Reference
+
+```json5
+{
+  hooks: {
+    // HTTP webhook endpoint (external triggers)
+    enabled: false,                          // Enable/disable the /hooks endpoint
+    token: "",                               // Required auth token
+    path: "/hooks",                          // Base path (default: /hooks)
+    defaultSessionKey: "hook:ingress",       // Default session key for agent runs
+    allowRequestSessionKey: false,           // Allow callers to set sessionKey (default: false)
+    allowedSessionKeyPrefixes: ["hook:"],    // Restrict sessionKey values
+    allowedAgentIds: ["main"],               // Restrict agentId routing (* = allow all, [] = deny all)
+    transformsDir: "~/.openclaw/hooks/transforms", // Directory for JS/TS transform modules
+    presets: [],                             // Built-in mappings: ["gmail"]
+    mappings: [],                            // Custom mapping array (see Mappings section)
+
+    // Internal hooks (event-driven, NOT HTTP webhooks)
+    internal: {
+      enabled: true,
+      entries: {
+        "session-memory": { enabled: true },
+        "command-logger": { enabled: false },
+        "boot-md": { enabled: false },
+        "bootstrap-extra-files": { enabled: false },
+      }
+    }
+  }
+}
+```
+
+---
+
+## Response Codes
+
+| Code | Meaning |
+|------|---------|
+| `200` | Success (wake delivered, agent run accepted) |
+| `400` | Invalid payload or query-string token attempted |
+| `401` | Auth failure (missing or wrong token) |
+| `413` | Payload too large |
+| `429` | Rate limited after repeated auth failures (check `Retry-After` header) |
+
+---
+
+## Debugging
+
+### Check if hooks are enabled
+
+```
+gateway({ action: "config.get", path: "hooks" })
+```
+
+### Test wake endpoint locally
+
+```bash
+curl -X POST http://127.0.0.1:18789/hooks/wake \
+  -H 'Authorization: Bearer <token>' \
+  -H 'Content-Type: application/json' \
+  -d '{"text":"Test webhook","mode":"now"}'
+```
+
+### Check gateway logs for hook activity
+
+```bash
+grep -i "hook" ~/.openclaw/gateway.log | tail -20
+```
+
+### Verify GitHub delivery
+
+In GitHub repo → Settings → Webhooks → Recent Deliveries. Check response code and body.
+
+---
+
+## Common Patterns
+
+### CI notifications (wake — lightweight)
+
+Use `action: "wake"` for simple notifications that don't need an agent response:
+
+```json5
+{
+  match: { path: "ci" },
+  action: "wake",
+  name: "CI",
+  messageTemplate: "{{status}} Build {{build.number}} {{build.status}} for {{repo}}"
+}
+```
+
+### Intelligent processing (agent — heavier)
+
+Use `action: "agent"` when the webhook payload needs analysis or a response:
+
+```json5
+{
+  match: { path: "sentry" },
+  action: "agent",
+  name: "Sentry",
+  agentId: "main",
+  model: "anthropic/claude-haiku-4-5-20251001",
+  deliver: true,
+  channel: "telegram",
+  messageTemplate: "New Sentry alert: {{event.title}} in {{project.name}}. Error: {{event.message}}. Analyze this error and suggest a fix."
+}
+```
+
+### Multi-source generic endpoint
+
+Use `match.source` for a single `/hooks/ingest` endpoint that routes by payload field:
+
+```json5
+{
+  mappings: [
+    { match: { path: "ingest", source: "github" }, action: "wake", name: "GitHub", ... },
+    { match: { path: "ingest", source: "sentry" }, action: "agent", name: "Sentry", ... },
+  ]
+}
+```
+
+---
+
+## Important Notes
+
+- **Internal hooks ≠ HTTP webhooks.** The `hooks.internal` config controls event-driven hooks (session-memory, command-logger, etc.). The `hooks.enabled` / `hooks.token` / `hooks.mappings` config controls the HTTP webhook endpoint. They coexist independently.
+- **Payloads are untrusted by default.** OpenClaw wraps external content with safety boundaries. Only disable this (`allowUnsafeExternalContent: true`) for fully trusted internal sources.
+- **Transform modules must stay in `transformsDir`.** Absolute paths and directory traversal are rejected.
+- **TS transforms need a loader.** Use `bun` or `tsx` at runtime, or precompile to `.js`.
+- **Use a cheap model for webhook processing.** Haiku or similar is usually sufficient for parsing CI notifications.
