@@ -1259,6 +1259,44 @@ interface ThreadProps {
   hideVoiceCall?: boolean;
 }
 
+// ---------------------------------------------------------------------------
+// Auto-loading sentinel -- triggers loadOlder when visible for 100ms
+// ---------------------------------------------------------------------------
+
+function LoadOlderSentinel({ loadOlder }: { loadOlder: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const loadOlderRef = useRef(loadOlder);
+  loadOlderRef.current = loadOlder;
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          timer = setTimeout(() => loadOlderRef.current(), 100);
+        } else if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      },
+      { threshold: 0 },
+    );
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
+
+  return (
+    <div ref={ref} className="w-full py-2 flex items-center justify-center">
+      <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+    </div>
+  );
+}
+
 const Thread = ({
   welcomeMessage,
   composerExtra,
@@ -1366,15 +1404,7 @@ const Thread = ({
         </ThreadPrimitive.Empty>
         <div className={cn("space-y-4 w-full", compact ? "" : "max-w-[720px] mx-auto", centered && "hidden")}>
 
-        {hasOlder && (
-          <button
-            type="button"
-            onClick={loadOlder}
-            className="w-full py-2 text-xs text-muted-foreground hover:text-foreground transition-colors"
-          >
-            Load older messages...
-          </button>
-        )}
+        {hasOlder && <LoadOlderSentinel loadOlder={loadOlder} />}
         <ThreadPrimitive.Messages
           components={{
             UserMessage,
