@@ -773,7 +773,12 @@ export function useChatSync(
         const serverClientIds = new Set<string>();
         for (const m of msgs) {
           if (m.role !== "user") continue;
-          const t = typeof m.content === "string" ? m.content : "";
+          // Extract text from string content OR from text blocks in array content
+          const t = typeof m.content === "string"
+            ? m.content
+            : (Array.isArray(m.content)
+              ? m.content.filter((b) => b.type === "text").map((b) => b.text ?? "").join("\n")
+              : "");
           const match = t.match(/<!-- clientId:([\w-]+) -->/);
           if (match) serverClientIds.add(match[1]);
         }
