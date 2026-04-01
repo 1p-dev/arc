@@ -1507,6 +1507,7 @@ function AgentChatsPage({ agentId, agentName, pendingSession, onPendingConsumed,
 }) {
   const gw = useContext(GatewayContext);
   const isMobile = useIsMobile();
+  const [searchParams] = useSearchParams();
   const [allSessions, setAllSessions] = useState<SessionRow[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -1516,6 +1517,15 @@ function AgentChatsPage({ agentId, agentName, pendingSession, onPendingConsumed,
   const [chatNonce, setChatNonce] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [autoSendMessage, setAutoSendMessage] = useState<string | undefined>(undefined);
+
+  // Auto-open session from URL query param
+  const urlSessionRef = useRef(searchParams.get("session"));
+  useEffect(() => {
+    const key = urlSessionRef.current;
+    if (!key || gw.status !== "connected") return;
+    urlSessionRef.current = null;
+    void handleOpenSession(key);
+  }, [gw.status]);
 
   // Handle pending skill-import session from SkillsTab drag-drop
   useEffect(() => {

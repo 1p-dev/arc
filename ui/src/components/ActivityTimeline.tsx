@@ -185,17 +185,25 @@ export default function ActivityTimeline({ activities, showTaskId = false, scrol
                 {a.message && a.kind !== "session_linked" && (
                   <p className="text-sm text-card-foreground mt-0.5 whitespace-pre-wrap">{a.message}</p>
                 )}
-                {a.kind === "session_linked" && a.sessionKey && (
-                  <button
-                    onClick={() => {
-                      navigate(`/?session=${encodeURIComponent(a.sessionKey!)}`);
-                    }}
-                    className="inline-flex items-center gap-1 mt-1 text-xs text-info underline hover:text-info/80 cursor-pointer"
-                  >
-                    <ExternalLink className="w-3 h-3" />
-                    Session linked
-                  </button>
-                )}
+                {a.kind === "session_linked" && a.sessionKey && (() => {
+                  const parts = a.sessionKey!.split(":");
+                  const agentName = parts.length >= 2 ? parts[1] : null;
+                  return (
+                    <button
+                      onClick={() => {
+                        if (agentName) {
+                          navigate(`/agents/${encodeURIComponent(agentName)}?tab=Chats&session=${encodeURIComponent(a.sessionKey!)}`);
+                        } else {
+                          navigate(`/?session=${encodeURIComponent(a.sessionKey!)}`);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 mt-1 text-xs text-info underline hover:text-info/80 cursor-pointer"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      {agentName ? `${agentName} session` : "Session linked"}
+                    </button>
+                  );
+                })()}
               </div>
             </div>
           </div>
