@@ -74,6 +74,10 @@ registerProcessor("mic-processor", MicProcessor);
 
 // Playback: receives Int16Array chunks, converts to Float32, outputs.
 // Handles buffering and interrupt (clear).
+//
+// Jitter buffer: accumulates ~100ms of audio before starting playback.
+// This smooths out WebSocket delivery jitter that otherwise causes
+// audible crackles when the worklet runs out of data between frames.
 const PLAY_PROCESSOR_SRC = /* js */ `
 class PlayProcessor extends AudioWorkletProcessor {
   constructor() {
@@ -81,16 +85,26 @@ class PlayProcessor extends AudioWorkletProcessor {
     this.buffers = [];
     this.currentBuffer = null;
     this.currentOffset = 0;
+    this.totalBuffered = 0;
+    this.playing = false;
+    // ~100ms at 24kHz = 2400 samples before we start draining.
+    this.prebufferThreshold = 2400;
     this.port.onmessage = (e) => {
       if (e.data.event === "write") {
         const int16 = e.data.buffer;
         const float32 = new Float32Array(int16.length);
         for (let i = 0; i < int16.length; i++) float32[i] = int16[i] / 0x8000;
         this.buffers.push(float32);
+        this.totalBuffered += float32.length;
+        if (!this.playing && this.totalBuffered >= this.prebufferThreshold) {
+          this.playing = true;
+        }
       } else if (e.data.event === "interrupt") {
         this.buffers = [];
         this.currentBuffer = null;
         this.currentOffset = 0;
+        this.totalBuffered = 0;
+        this.playing = false;
         this.port.postMessage({ event: "interrupted" });
       }
     };
@@ -98,11 +112,16 @@ class PlayProcessor extends AudioWorkletProcessor {
   process(inputs, outputs) {
     const output = outputs[0][0];
     if (!output) return true;
+    // Still pre-buffering -- output silence until threshold is reached.
+    if (!this.playing) {
+      for (let i = 0; i < output.length; i++) output[i] = 0;
+      return true;
+    }
     let written = 0;
     while (written < output.length) {
       if (!this.currentBuffer || this.currentOffset >= this.currentBuffer.length) {
         if (this.buffers.length === 0) {
-          // Silence for the rest of the frame
+          // Buffer underrun -- output silence for the rest of this frame.
           for (let i = written; i < output.length; i++) output[i] = 0;
           return true;
         }
@@ -116,6 +135,7 @@ class PlayProcessor extends AudioWorkletProcessor {
         output[written + i] = this.currentBuffer[this.currentOffset + i];
       }
       this.currentOffset += toCopy;
+      this.totalBuffered -= toCopy;
       written += toCopy;
     }
     return true;
