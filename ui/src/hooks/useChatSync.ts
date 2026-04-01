@@ -215,13 +215,28 @@ async function fetchHistory(
     const rawTs = (msg.timestamp ?? msg.createdAt ?? msg.created_at) as string | number | undefined;
     const createdAt = rawTs ? new Date(rawTs) : undefined;
 
+    // Extract raw text for clientId extraction before stripping
+    const rawContentStr = typeof msg.content === "string"
+      ? msg.content
+      : typeof msg.text === "string"
+        ? msg.text as string
+        : Array.isArray(msg.content)
+          ? (msg.content as ChatContentBlock[]).filter((b) => b.type === "text").map((b) => b.text ?? "").join("\n")
+          : "";
+    const clientIdMatch = rawContentStr.match(/<!-- clientId:([\w-]+) -->/);
+
+    // Strip <!-- clientId:... --> from content so it never reaches display
     let content: string | ChatContentBlock[];
     if (Array.isArray(msg.content)) {
-      content = msg.content as ChatContentBlock[];
+      content = (msg.content as ChatContentBlock[]).map((block) =>
+        block.type === "text" && typeof block.text === "string"
+          ? { ...block, text: block.text.replace(/\n?<!-- clientId:[\w-]+ -->/, "") }
+          : block,
+      );
     } else if (typeof msg.content === "string") {
-      content = msg.content;
+      content = msg.content.replace(/\n?<!-- clientId:[\w-]+ -->/, "");
     } else if (typeof msg.text === "string") {
-      content = msg.text;
+      content = (msg.text as string).replace(/\n?<!-- clientId:[\w-]+ -->/, "");
     } else {
       continue;
     }
@@ -263,6 +278,11 @@ async function fetchHistory(
       | undefined;
     if (typeof ocMeta?.seq === "number") {
       entry.transcriptSeqs = [ocMeta.seq];
+    }
+
+    // Store extracted clientId for orphan dedup (matched against client:UUID)
+    if (clientIdMatch) {
+      entry.clientId = clientIdMatch[1];
     }
 
     // Stable message identity for merge-by-ID.
@@ -767,20 +787,11 @@ export function useChatSync(
       }
       setServerMessages((prev) => {
         // Collect optimistic messages still not in the server set
-        // Collect client IDs embedded in server message text. When we send
-        // a message, we embed <!-- clientId:UUID --> in the text so the
-        // server stores it. On fetch, we extract these to match orphans.
+        // Collect client IDs extracted during fetchHistory (from the
+        // <!-- clientId:UUID --> embedded in message text before stripping).
         const serverClientIds = new Set<string>();
         for (const m of msgs) {
-          if (m.role !== "user") continue;
-          // Extract text from string content OR from text blocks in array content
-          const t = typeof m.content === "string"
-            ? m.content
-            : (Array.isArray(m.content)
-              ? m.content.filter((b) => b.type === "text").map((b) => b.text ?? "").join("\n")
-              : "");
-          const match = t.match(/<!-- clientId:([\w-]+) -->/);
-          if (match) serverClientIds.add(match[1]);
+          if (m.clientId) serverClientIds.add(m.clientId);
         }
 
         const clientOrphans = prev.filter((m) => {

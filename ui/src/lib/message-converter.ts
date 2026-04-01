@@ -52,6 +52,8 @@ export type RawChatMessage = {
    * consecutive-assistant merging collapses several raw messages into one.
    */
   transcriptSeqs?: number[];
+  /** Client-generated UUID extracted from <!-- clientId:UUID --> embedded in the message text. */
+  clientId?: string;
 };
 
 // ---------------------------------------------------------------------------
