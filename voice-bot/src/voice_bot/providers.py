@@ -81,21 +81,21 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
 
         async def _logging_recv():
             _count = 0
+            _ctx_has_audio: set[str] = set()
             async for message in self._get_websocket():
                 msg = _json.loads(message)
                 _count += 1
                 has_audio = bool(msg.get("audio"))
                 ctx = msg.get("contextId", "?")
+                if has_audio:
+                    _ctx_has_audio.add(ctx)
                 if msg.get("error") or msg.get("message"):
                     logger.error("11labs TTS msg #%d: %s", _count, str(msg)[:300])
-                elif not has_audio and not msg.get("isFinal") and not msg.get("alignment"):
-                    logger.warning("11labs TTS msg #%d: unexpected keys=%s ctx=%s", _count, sorted(msg.keys()), ctx)
-                elif msg.get("isFinal") and not has_audio:
-                    # ElevenLabs finalised the context without producing audio --
+                elif msg.get("isFinal") and ctx not in _ctx_has_audio:
+                    # Context finalised without ever producing audio --
                     # voice ID may be invalid/deleted or the account has an issue.
-                    err_msg = f"ElevenLabs TTS produced no audio (voice may be unavailable)"
+                    err_msg = "ElevenLabs TTS produced no audio (voice may be unavailable)"
                     logger.error("11labs TTS msg #%d: isFinal with no audio ctx=%s -- %s", _count, ctx, err_msg)
-                    from pipecat.frames.frames import ErrorFrame
                     await self.push_error(error_msg=err_msg)
                 elif _count <= 3:
                     logger.info("11labs TTS msg #%d: audio=%s ctx=%s", _count, has_audio, ctx)
