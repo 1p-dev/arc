@@ -715,7 +715,7 @@ function formatTokenCount(n: number): string {
 
 /** Animated bars shown while waiting for the first token. */
 const ThinkingIndicator = () => (
-  <div className="flex items-center gap-1 h-6">
+  <div className="flex items-center gap-1 h-6 my-1">
     <span className="block w-1 h-3 rounded-full bg-foreground/40 animate-thinking-1" />
     <span className="block w-1 h-4 rounded-full bg-foreground/40 animate-thinking-2" />
     <span className="block w-1 h-3 rounded-full bg-foreground/40 animate-thinking-3" />
