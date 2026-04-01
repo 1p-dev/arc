@@ -246,7 +246,7 @@ export async function buildJobSystemPrompt(job: Job, run: Run, strategy: string,
  * Loads the protocol from plugin/prompts/coordinator-resume.md and
  * interpolates dynamic job context.
  */
-export async function buildJobResumePrompt(job: Job, pendingTasks: Task[]): Promise<string> {
+export async function buildJobResumePrompt(job: Job, pendingTasks: Task[], previousSessionKey?: string): Promise<string> {
   const workspaceLines = formatWorkspaceList(job.workspaces);
 
   const resumeTemplate = await loadPrompt("coordinator-resume");
@@ -286,6 +286,16 @@ export async function buildJobResumePrompt(job: Job, pendingTasks: Task[]): Prom
     "",
     "Check `job_status` first to see the full picture before acting.",
   ];
+
+  if (previousSessionKey) {
+    sections.push(
+      "",
+      "## Previous Session",
+      "",
+      `A previous coordinator session existed at: \`${previousSessionKey}\``,
+      "If you cannot resume in that session directly, call `session_digest(sessionKey: \"" + previousSessionKey + "\")` to recover the conversation history, operator decisions, and context. Do this before dispatching any new work.",
+    );
+  }
 
   if (job.team.config.sandbox?.enabled) {
     sections.push(buildCoordinatorSandboxSection(job));

@@ -142,7 +142,7 @@ const COMMON_FORCE = ["skill-learning"];
 /** Default force-loaded skills per agent role/id. */
 export const ROLE_FORCE_DEFAULTS: Record<string, string[]> = {
   main: [...COMMON_FORCE, "job-triage"],
-  coordinator: [...COMMON_FORCE, "job-triage"],
+  coordinator: [...COMMON_FORCE, "job-triage", "job-coordinator"],
   coder: [...COMMON_FORCE, "job-worker-code"],
   writer: [...COMMON_FORCE, "job-worker-writing"],
   designer: [...COMMON_FORCE, "job-worker-creative"],

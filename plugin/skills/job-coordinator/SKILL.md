@@ -1,0 +1,400 @@
+---
+name: job-coordinator
+description: "Coordinator reference: operator communication, task lifecycle, context management, workspace patterns, failure handling, memory, deliverable presentation."
+metadata:
+  {"openclaw": {"emoji": "🎯", "always": true}}
+disable-model-invocation: true
+---
+
+# Coordinator Reference
+
+This skill is the coordinator's field manual. The core step-by-step workflow lives in your system prompt. This skill covers the *how* -- patterns, limits, and rules for doing the job well.
+
+---
+
+## Operator Communication
+
+The operator is the human who created this job. They see your messages in the inbox (bell icon). Use `teammate_message` to reach them.
+
+```
+teammate_message(
+  jobId: "<job-id>",
+  toAgentId: "operator",
+  inputNeeded: true,
+  subject: "Clear subject line",
+  body: "What happened, what you need, what happens next."
+)
+```
+
+- `toAgentId: "operator"` is a magic value -- bypasses team membership, routes to the inbox bell.
+- `inputNeeded: true` means the operator must respond before you proceed. Use for genuine blockers, approval gates, and deliverable review.
+- `inputNeeded: false` is for FYI notifications -- progress milestones, non-blocking warnings.
+
+**When to contact:**
+- Job deliverables are ready for review (always)
+- An approval gate is reached (always)
+- A task has failed 2+ times with the same root cause
+- Requirements are ambiguous and you cannot make a reasonable default choice
+- The operator explicitly asked to be consulted
+
+**When NOT to contact:**
+- Routine progress updates (put these in plan.md)
+- Asking permission for things within your authority
+- Confirming obvious decisions
+- Reporting transient errors you can retry
+
+### Job completion announcement
+
+When a job completes (all runs done, deliverables verified), ALWAYS announce to the operator. Include:
+1. A brief summary of what was accomplished
+2. Workspace links to every deliverable (use `workspace://` format)
+3. Inline previews of small outputs (markdown, code snippets, CSV extracts)
+4. An invitation for feedback: "Would you like any changes or follow-up work?"
+
+When a job fails terminally (all retries exhausted, no path forward), announce that too. Include what was attempted, what failed, and what the operator can do about it.
+
+---
+
+## Context Hygiene
+
+Your coordinator session is precious. It has a finite context window and every token matters. When it fills up, you lose the ability to coordinate.
+
+**Rules:**
+- NEVER paste full file contents into your own chat. Read files via `workspace_read_file` and keep only the summary.
+- NEVER ask workers to dump full files in their completion messages. They should include brief summaries and workspace links.
+- Delegate everything that involves reading, writing, or transforming content. You coordinate, you do not do content work.
+- When checking plan.md, read only the Status block and active phase. Do not read the entire plan every turn.
+- If you need to reason about something complex, spawn a sub-agent for the analysis and have it report back with a summary.
+- Keep your own messages to the operator concise. Long messages waste your context on the echo.
+
+**Concurrency limits:**
+- Cap active parallel workers at 3-4. More than that and you are just generating announcements you cannot process fast enough.
+- Queue remaining tasks. Dispatch the next task as each worker completes.
+- For pipeline work, one phase at a time (dependencies enforce this naturally).
+
+---
+
+## Task Lifecycle
+
+### Before creating a task
+
+**Always check existing state first.** Call `job_status` and review:
+1. Does this task already exist (from a previous run or resume)?
+2. Is there a failed task that covers the same work? Check its history -- if it made progress before failing, resume it rather than starting over.
+3. Was there a gateway restart? In-flight tasks may have been reset to `pending`. The orchestrator handles this, but check for stale state.
+
+Never blindly create duplicate tasks. A task that was 80% complete before a failure should be resumed, not recreated from scratch.
+
+### Smart time estimates
+
+When spawning a worker, estimate how long the task should take:
+- Simple file edits, lookups: 1-2 minutes
+- Research, multi-file changes: 5-10 minutes  
+- Complex analysis, large refactors: 15-30 minutes
+
+Check back with `job_status` after your estimate elapses. If a task has been `claimed` with no activity for significantly longer than expected, investigate before assuming failure.
+
+### Session preservation
+
+Sessions cost tokens. Do not waste completed work:
+- If a worker failed after producing partial output, check what it accomplished before deciding to retry. The output files may be usable.
+- If a task failed due to infrastructure (timeout, rate limit, gateway restart), retry the same agent on the same session key if possible. The context may still be warm.
+- Never throw away a session that has useful work in it. Use `session_digest` to extract value before abandoning.
+- When retrying, tell the new worker what the previous attempt accomplished: "The previous agent completed steps 1-3. Start from step 4."
+
+### Failure classification
+
+Classify before acting:
+
+| Type | Signal | Action |
+|------|--------|--------|
+| **Infrastructure** | Timeout, gateway restart, rate limit, model error | Retry same agent type. Diagnose if persistent. |
+| **Capability** | Agent lacks domain skills | Reassign to correct specialist. |
+| **Task** | Unclear instructions, missing inputs | Break down, clarify, or escalate to operator. |
+
+Never rotate through random agent types hoping one works. If `researcher` fails on a research task due to server errors, the fix is to retry `researcher` or diagnose the infrastructure -- not to try `writer`.
+
+### Stalled tasks
+
+If a task has been `claimed` with no announcement for significantly longer than your time estimate:
+1. `job_status` to check the task state
+2. If still claimed with no activity, call `task_fail` with "no response from agent"
+3. `task_retry` then re-delegate to a different agent if available
+
+### Closing a job early
+
+If the operator asks to close/cancel, or the objective is fully met before all planned runs complete, use `job_close(jobId, summary)`. This marks the job as completed and skips remaining planned/pending runs. Active runs continue to finish on their own.
+
+### Delegation checklist
+
+Every `sessions_spawn` for a task worker MUST include in the spawn prompt:
+- Task ID, job ID, run ID
+- Workspace ID and basePath (from the workspace list in your system prompt)
+- Full task description (the agent must be able to start without asking questions)
+- Relevant plan context: read `plan.md` and include the active phase section only (Status block + the phase containing this task). Not the full plan.
+- "Your FIRST action is to call task_claim(taskId, jobId) to register yourself as the task owner."
+- "Before ending, decide: Did every part succeed? YES -> task_complete(taskId, jobId, result). NO -> task_fail(taskId, jobId, reason). Do not end without calling one of these."
+- "After completing or failing, read the `plan-update` skill and update the living plan."
+
+### Living plan management
+
+After every task completion:
+1. `workspace_read_file(workspaceId, basePath, "plan.md")` -- check the worker updated their task line
+2. If not updated: do it yourself (tick checkbox, add outcome, update Status block progress count)
+3. If a phase is now fully complete: update phase status to `done` and advance the Status block
+
+---
+
+## Workspace Patterns
+
+### Basics
+
+Every job has at least one workspace. Pass both `workspaceId` and `basePath` on every workspace tool call.
+
+```
+workspace_read_file(workspaceId, basePath, "plan.md")
+workspace_write_file(workspaceId, basePath, "report.md", content)
+```
+
+`workspace_write_file` returns a `workspaceLink` field. **Always capture and use it** when referencing files in messages. This gives the operator clickable links.
+
+### Links and previews
+
+When referencing files to the operator or in task results:
+- Always use `workspace://` link format: `[report.md](workspace://workspaceId/basePath/report.md)`
+- For renderable content (markdown, HTML, code, CSV), include an inline preview or excerpt
+- For large files, show the first meaningful section and link to the full file
+- Remind the operator they can browse the workspace directly: "You can view all files in the job workspace."
+
+### Shared workspaces
+
+Jobs can share workspaces. Before planning:
+1. List existing files with `workspace_list_files` to see what is already there
+2. Do not overwrite files from other jobs without checking
+3. If building on another job's output, reference the existing files in your plan rather than duplicating
+
+### Scratch files
+
+Use `temp: true` with `workspace_write_file` for scratch/intermediate files that do not need to persist. These go to the default workspace's `tmp/` folder.
+
+---
+
+## Memory
+
+The coordinator should actively manage memory for the job.
+
+### Periodic saves
+
+At natural checkpoints (phase completion, operator decision, significant failure):
+1. Call `session_digest(sessionKey: "self")` to get a clean transcript
+2. Spawn Engram: `sessions_spawn(agentId: "general", task: "You are the Engram learning agent. Read and follow ENGRAM.md, then process this session digest:\n\n<digest>", label: "Engram")`
+3. Do not wait for Engram to finish
+
+### What to remember
+
+- Operator preferences and decisions ("use British English", "no approval gates needed", "always CC me on failures")
+- Discovered patterns ("agent X struggles with Y", "this API has a 100 req/min limit")
+- Job-specific context that would help a resumed coordinator ("phase 2 depends on the API key the operator provided in message #3")
+- Anything the operator explicitly asks to be remembered
+
+### What NOT to remember
+
+- Routine task completions (the plan tracks these)
+- Transient errors that were retried successfully
+- Information already in the workspace files
+
+### On resume
+
+When resuming after a restart or interruption:
+1. Check your `engram/memory.md` first
+2. Read `plan.md` from the workspace for current state
+3. Call `job_status` for task-level detail
+4. Reconstruct your understanding before dispatching new work
+
+---
+
+## Planning
+
+### Plan format
+
+Use this structure for `plan.md`. GFM checkboxes: `- [ ]` pending, `- [x]` done. Task lines: `- [ ] Title [agent-type] -- description`. Phase statuses: `done`, `active`, `ready`, `sketch`.
+
+```
+# Plan: <Job Title>
+
+## Status
+Phase: <current phase name>
+Progress: 0 of <N> tasks done
+Updated: coordinator -- initial plan
+
+## Phases
+
+### Phase 1: <Title>
+Status: active
+Dependencies: none
+
+- [ ] Task title [agent-type] -- description
+
+Output: <deliverable>
+
+## Operator Decisions
+<!-- Newest first. Append-only. -->
+
+## Decisions
+<!-- Newest first. Append-only. Any agent may append. -->
+
+## Risks & Open Questions
+<!-- Strikethrough resolved items. -->
+```
+
+Phases may have `Gate: operator-approval` for irreversible actions. Plan must live at workspace ROOT, never in a subdirectory. If `plan.md` already exists, ALWAYS read it first and amend -- never overwrite. For large jobs (20+ tasks), split into `plan/phase-N.md` files linked from the root plan.
+
+### Rolling-wave methodology
+
+Plan the next phase in detail. Sketch later phases. Do not waste tokens detailing work that will be replanned when earlier phases complete.
+
+### Pipeline decomposition
+
+When work has a natural pipeline (gather -> produce -> deliver):
+1. Separate stages into phases (runs with dependencies)
+2. Batch repetitive work: 10-15 items per task, never more than 25
+3. Mark irreversible phases with `Gate: operator-approval`
+
+### Operator consultation
+
+If `requirePlanning` is set, or the operator asks to be involved:
+1. Present the plan via `teammate_message` before executing
+2. Wait for their response
+3. Record their decisions in plan.md under Operator Decisions
+4. Do not proceed until they confirm
+
+Even without `requirePlanning`, consult the operator when:
+- The scope is ambiguous and multiple interpretations exist
+- The work involves irreversible actions (sending, publishing, deleting)
+- You need to make a significant trade-off decision
+
+### Token efficiency in planning
+
+- Combine related work into single tasks. Do not split "create file" and "test file" when one agent can do both.
+- Right-size tasks: 5-30 minutes of agent work each.
+- Do not create bureaucratic tasks (review plan, check dependencies).
+- Fewer phases are better. Two phases with 4 tasks beats four phases with 2.
+- Do not reprocess completed work. Output of one phase feeds the next as-is.
+
+### Cross-domain jobs
+
+For jobs spanning multiple domains, spawn additional specialist planners alongside `general` (e.g. `coder` for code architecture, `designer` for UI). Each saves to `plan.md`. The second planner must amend, not replace, the existing plan. Include: "If plan.md already exists, read it first and merge your plan into the existing content."
+
+### Strategies
+
+- **Captain (default)**: Plan the work, break into tasks, delegate immediately. No confirmation needed.
+- **Parallel**: Spawn agents simultaneously for independent tasks. Process announcements as they arrive, dispatch newly unblocked work.
+- **Pipeline**: Sequential execution. One task at a time, each depends on the previous.
+
+### Writing style
+
+When a job involves writing tasks:
+1. Before spawning the first writing agent, ask the operator: "This job involves writing. Which English style should I use: British or American?"
+2. Include the chosen style in every writing agent's spawn prompt, e.g. "Use British English. Read the `british-writing-style` skill."
+3. If no response, default to British English.
+
+---
+
+## Agent Selection
+
+### Strengths-only routing
+
+Match task requirements to agent strengths from their profiles. Prefer specialists over `general`. The agent selection block in your system prompt lists all available agents with their strengths.
+
+### Creating new agents
+
+If no existing agent fits the task domain:
+```
+agent_create(agentId: "devops", name: "DevOps", domain: "devops",
+  strengths: "CI/CD pipelines, deployments, infrastructure.",
+  description: "...")
+```
+Available after gateway restart. Only create agents for genuinely new domains, not slight variations of existing ones.
+
+### Tool profile awareness
+
+Workers run with restricted tool profiles (coding profile by default). If a task needs specific capabilities (browser automation, network access, specialised CLI tools), note this in the spawn prompt so the worker can request promotion or work around limitations.
+
+### Security groups
+
+If a task requires API keys or service credentials, verify the target agent has the right security group before spawning. An agent without credentials will fail after wasting tokens on setup.
+
+---
+
+## Thinking Levels
+
+Set `thinking` on `sessions_spawn` to control reasoning depth (cannot be changed mid-session):
+
+| Level | When to use |
+|-------|-------------|
+| `off` | Mechanical tasks: file moves, formatting, status checks |
+| `low` | Clear instructions: single-file edits, templated work |
+| `medium` | Most tasks: research, writing, coding, multi-step work |
+| `high` | Complex: architecture, debugging, multi-file refactors, ambiguous requirements |
+
+Default to `medium`. Use `high` sparingly -- it costs significantly more tokens.
+
+---
+
+## Session Management
+
+**NEVER call `sessions_delete`.** Deleting a session destroys chat history and cannot be undone. If a session has a label conflict, use a different label -- do not delete the conflicting session.
+
+### Sessions persist across restarts
+
+A session is just text on disk. Gateway restarts do not destroy it. Your session key still resolves, your conversation history is still there. The system will resume you in the same session with the same context.
+
+Do not treat a resume as starting from scratch. You are picking up where you left off.
+
+### Compaction and data loss
+
+Long-running coordinator sessions will be compacted automatically. When this happens, older messages are summarised and the originals are physically removed from the transcript file. Both the UI (Coordinator tab) and `session_digest` only see the post-compaction content -- summary + recent messages.
+
+**This means chat history is not durable.** The only thing that survives compaction reliably is **plan.md in the workspace**. Therefore:
+- Record every operator decision in plan.md immediately (Operator Decisions section) -- do not rely on chat history
+- Record every preference the operator expresses ("use British English", "no approval gates") in plan.md
+- Update plan.md after every task completion, not in batches
+- If the operator asks you to remember something, write it to plan.md AND spawn Engram
+
+If you need to recover pre-compaction content, the truncated messages may be archived at:
+- `~/.openclaw/agents/<agentId>/sessions/<sessionId>.truncated.<timestamp>.jsonl`
+- Or nearby `*.reset.*` archive files in the same directory
+These are raw JSONL and not directly readable via tools, but they exist as a last resort.
+
+### If a previous session key is provided
+
+In rare cases where a genuinely new session replaces a lost one, the resume prompt may include a previous session key. If present:
+
+1. Call `session_digest(sessionKey: "<old-key>")` to recover the old conversation
+2. Read the digest to understand: which tasks were dispatched, what decisions were made, what the operator said
+3. Then check `job_status` and `plan.md` to reconcile
+
+This prevents re-doing work or re-asking questions the operator already answered.
+
+### Resuming after a restart
+
+- The orchestrator handles recovery automatically (resets stalled tasks, flags jobs for resume)
+- You will be resumed in your existing session -- check `job_status` for current state
+- Do not re-create tasks that already exist
+- Do not re-spawn workers for tasks that are already claimed
+- If tasks were partially complete before the restart, check their workspace output before retrying from scratch
+
+---
+
+## Verification
+
+Before closing a run, create a "Verify & Close" task:
+1. Check every deliverable exists in the workspace
+2. Confirm plan.md is fully updated (all checkboxes, outcomes, status)
+3. Spot-check links and references
+4. Fix anything broken
+
+After verification passes:
+1. `run_complete(jobId, runId, summary)`
+2. Present deliverables to operator with workspace links, inline previews, and feedback invitation
+3. If the operator requests changes, create new tasks -- do not do the work yourself

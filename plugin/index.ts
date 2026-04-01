@@ -4589,8 +4589,6 @@ const teamOrchestration = {
         const reason = job.orchestrator.needsResumeReason ?? "Unknown";
         const tasks = await listTasks(job.id);
         const pendingTasks = tasks.filter((task) => ["pending", "approved"].includes(task.status));
-        const resumePrompt = await buildJobResumePrompt(job, pendingTasks);
-
         const runIdForResume = pendingTasks[0]?.runId ?? `resume-${randomUUID()}`;
         const sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, job.id, runIdForResume);
 
@@ -4599,6 +4597,10 @@ const teamOrchestration = {
         // and preventing destructive session deletion).
         const activeRuns = (await listRuns(job.id)).filter((r) => r.status === "active" && r.coordinatorSessionKey);
         const existingSessionKey = activeRuns[0]?.coordinatorSessionKey ?? undefined;
+
+        // Pass the old session key so the new coordinator can digest the
+        // previous conversation and recover operator decisions/context.
+        const resumePrompt = await buildJobResumePrompt(job, pendingTasks, existingSessionKey);
 
         job.orchestrator = {
           ...job.orchestrator,
