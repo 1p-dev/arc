@@ -1,6 +1,13 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 
-export type RightPanelTool = "artifact" | "workspace" | "search";
+export type RightPanelTool = "artifact" | "workspace" | "search" | "preview";
+
+export type PreviewMode = "standard" | "wide";
+
+export interface PreviewTarget {
+  workspaceId: string;
+  path: string;
+}
 
 export type RightPanelState =
   | { mode: "closed" }
@@ -14,6 +21,13 @@ export interface RightPanelContextValue {
   close: () => void;
   artifactCount: number;
   hasWorkspace: boolean;
+  /** File preview target (workspaceId + path). */
+  previewTarget: PreviewTarget | null;
+  /** Preview display mode: standard (60/40) or wide (20/80 + sidebar collapse). */
+  previewMode: PreviewMode;
+  /** Open a workspace file in the preview pane. */
+  openPreview: (target: PreviewTarget, mode?: PreviewMode) => void;
+  setPreviewMode: (mode: PreviewMode) => void;
 }
 
 const RightPanelContext = createContext<RightPanelContextValue | null>(null);
@@ -26,15 +40,33 @@ interface RightPanelProviderProps {
 
 export function RightPanelProvider({ artifactCount, hasWorkspace, children }: RightPanelProviderProps) {
   const [state, setState] = useState<RightPanelState>({ mode: "closed" });
+  const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
+  const [previewMode, setPreviewMode] = useState<PreviewMode>("standard");
+
+  const openPreview = useCallback((target: PreviewTarget, mode?: PreviewMode) => {
+    setPreviewTarget(target);
+    if (mode) setPreviewMode(mode);
+    setState({ mode: "active", tool: "preview" });
+  }, []);
+
+  const close = useCallback(() => {
+    setState({ mode: "closed" });
+    // Reset preview mode when panel closes so sidebar re-expands
+    if (previewMode === "wide") setPreviewMode("standard");
+  }, [previewMode]);
 
   const value = useMemo<RightPanelContextValue>(() => ({
     state,
     openTool: (tool) => setState({ mode: "active", tool }),
     openLauncher: () => setState({ mode: "launcher" }),
-    close: () => setState({ mode: "closed" }),
+    close,
     artifactCount,
     hasWorkspace,
-  }), [artifactCount, hasWorkspace, state]);
+    previewTarget,
+    previewMode,
+    openPreview,
+    setPreviewMode,
+  }), [artifactCount, hasWorkspace, state, previewTarget, previewMode, openPreview, close]);
 
   return <RightPanelContext.Provider value={value}>{children}</RightPanelContext.Provider>;
 }

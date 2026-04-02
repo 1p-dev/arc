@@ -80,13 +80,13 @@ export class VoiceTunnelClient {
       this.onMessage(raw);
     });
 
-    this.ws.on("close", (code, reason) => {
+    this.ws.on("close", (code: number, reason: Buffer) => {
       this.logger.info(`[voice-tunnel] disconnected: code=${code} reason=${reason}`);
       this.ws = null;
       this.scheduleReconnect();
     });
 
-    this.ws.on("error", (err) => {
+    this.ws.on("error", (err: Error) => {
       this.logger.warn(`[voice-tunnel] error: ${err.message}`);
     });
   }
@@ -317,7 +317,7 @@ export class VoiceTunnelClient {
       const agentId = body?.agentId ?? "main";
       const patch = { ...body };
       delete patch.agentId;
-      setAgentVoiceConfig(agentId, this.stateDir, patch);
+      setAgentVoiceConfig(agentId, patch, this.stateDir);
       this.sendResponse(correlationId, 200, { ok: true });
       return;
     }

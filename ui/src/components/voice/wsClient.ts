@@ -234,8 +234,6 @@ export class WebSocketVoiceClient {
   private _muted = false;
   private _disconnecting = false;
   private _connected = false;
-  private _reconnecting = false;
-  private _lastWsUrl: string | null = null;
 
   // Heartbeat: detect silent TCP death (no close frame)
   private _heartbeatTimer = 0;
@@ -266,7 +264,8 @@ export class WebSocketVoiceClient {
   }
 
   async connect(wsUrl: string): Promise<void> {
-    this._lastWsUrl = wsUrl;
+    this._disconnecting = false;
+    this._connected = false;
     this._setupWs(wsUrl);
 
     // Start playback context FIRST so early audio frames are not dropped.
@@ -276,60 +275,37 @@ export class WebSocketVoiceClient {
     await this.startMic();
   }
 
-  /** Wire up a WebSocket (used for both initial connect and reconnect). */
+  /** Wire up a WebSocket for a single call attempt. */
   private _setupWs(wsUrl: string): void {
     this.ws = new WebSocket(wsUrl);
     this.ws.binaryType = "arraybuffer";
 
     this.ws.onopen = () => {
-      const wasReconnect = this._reconnecting;
       this._connected = true;
-      this._reconnecting = false;
       this.callbacks.onConnected?.();
       this.resetHeartbeat();
       setTimeout(() => this.sendClientReady(), 300);
-      if (wasReconnect) {
-        console.log("[WS] reconnected");
-      }
     };
 
     this.ws.onclose = (ev) => {
       const wasConnected = this._connected;
       this._connected = false;
       this.clearHeartbeat();
-      // Client-initiated disconnects never reconnect.
+      const reason = ev.reason || `Voice call ended unexpectedly (code ${ev.code})`;
       if (this._disconnecting) {
         this.cleanup();
         this.callbacks.onDisconnected?.();
         return;
       }
-      // Already reconnecting (retry failed) -- give up.
-      if (this._reconnecting) {
-        this._reconnecting = false;
-        this.cleanup();
-        const reason = ev.reason || `Voice call ended unexpectedly (code ${ev.code})`;
-        this.callbacks.onError?.(reason);
-        this.callbacks.onDisconnected?.();
-        return;
-      }
-      // Unexpected close while connected -- try once to reconnect.
-      if (wasConnected && this._lastWsUrl) {
-        console.log("[WS] connection lost, attempting reconnect...");
-        this._reconnecting = true;
-        this.callbacks.onReconnecting?.();
-        this.ws = null;
-        this._setupWs(this._lastWsUrl);
-        return;
-      }
-      // Never connected -- just clean up.
       this.cleanup();
+      if (wasConnected || ev.code !== 1000) {
+        this.callbacks.onError?.(reason);
+      }
       this.callbacks.onDisconnected?.();
     };
 
     this.ws.onerror = () => {
-      if (!this._reconnecting) {
-        this.callbacks.onError?.("WebSocket connection error");
-      }
+      if (!this._disconnecting) this.callbacks.onError?.("WebSocket connection error");
     };
 
     this.ws.onmessage = async (ev) => {
@@ -369,6 +345,16 @@ export class WebSocketVoiceClient {
 
   get isMuted(): boolean {
     return this._muted;
+  }
+
+  sendReconnectNotice(text: string): void {
+    if (!text.trim()) return;
+    this.sendClientMessage("reconnect-notice", { text });
+  }
+
+  sendInterruptedTextContext(text: string): void {
+    if (!text.trim()) return;
+    this.sendClientMessage("interrupted-text", { text });
   }
 
   // ── Mic capture ─────────────────────────────────────────────────
@@ -507,11 +493,15 @@ export class WebSocketVoiceClient {
   }
 
   private async sendInterruptedText(text: string): Promise<void> {
+    this.sendInterruptedTextContext(text);
+  }
+
+  private sendClientMessage(kind: string, payload: Record<string, unknown>): void {
     const msg: RTVIMessage = {
       label: "rtvi-ai",
       type: "client-message",
       id: crypto.randomUUID(),
-      data: { t: "interrupted-text", d: { text } },
+      data: { t: kind, d: payload },
     };
     this.sendRTVIMessage(msg);
   }

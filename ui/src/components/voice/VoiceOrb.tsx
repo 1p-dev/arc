@@ -22,6 +22,13 @@ interface WordEntry {
   ts: number;
 }
 
+type DisconnectMode = "user-speaking" | "bot-speaking" | "idle";
+
+const RECONNECT_WINDOW_MS = 10_000;
+const RECONNECT_BASE_DELAY_MS = 180;
+const RECONNECT_MAX_DELAY_MS = 1_500;
+const RECONNECT_SOUND_PATH = "/audio/reconnect-loop.mp3";
+
 // ---------------------------------------------------------------------------
 // Audio waveform ring (Canvas 2D -- no WebGL)
 // ---------------------------------------------------------------------------
@@ -282,6 +289,10 @@ function normaliseForm(form: {
   };
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 // Build an absolute WebSocket URL from the relative path returned by /start.
 
 // ---------------------------------------------------------------------------
@@ -405,11 +416,20 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const callRef = useRef<VoiceStartResponse | null>(null);
   const voiceBotUrlRef = useRef<string | null>(null);
   const userStopTimerRef = useRef<ReturnType<typeof setTimeout>>(0 as any);
+  const intentionalDisconnectRef = useRef(false);
+  const reconnectingRef = useRef(false);
+  const reconnectAbortRef = useRef(false);
+  const reconnectAudioRef = useRef<HTMLAudioElement | null>(null);
+  const reconnectTriggerRef = useRef<(reason: string) => void>(() => {});
+  const userSpeakingRef = useRef(false);
+  const botSpeakingRef = useRef(false);
+  const latestUserTranscriptRef = useRef("");
+  const recentBotWordsRef = useRef<string[]>([]);
 
   const { settings: form } = useVoiceSettings();
   const gateway = useGateway();
   const voiceSendRef = useVoiceSendRef();
-  const { credentials, refresh: refreshCredentials, ready } = useVoiceCredentials();
+  const { refresh: refreshCredentials, ready } = useVoiceCredentials();
 
   // Debounce voice error messages sent to chat (one per 30s max).
   const lastVoiceErrorSentRef = useRef(0);
@@ -449,32 +469,144 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   // Waveform ring
   useWaveformRing(waveformRef, phase, combinedAudio, size);
 
+  const startReconnectSound = useCallback(() => {
+    let audio = reconnectAudioRef.current;
+    if (!audio) {
+      audio = new Audio(RECONNECT_SOUND_PATH);
+      audio.loop = true;
+      audio.preload = "auto";
+      audio.volume = 0.35;
+      reconnectAudioRef.current = audio;
+    }
+    audio.currentTime = 0;
+    void audio.play().catch(() => { /* autoplay can fail on strict mobile policies */ });
+  }, []);
+
+  const stopReconnectSound = useCallback(() => {
+    const audio = reconnectAudioRef.current;
+    if (!audio) return;
+    audio.pause();
+    audio.currentTime = 0;
+  }, []);
+
+  const clearOrbUiState = useCallback(() => {
+    setWords([]);
+    setAudioLevel(0);
+    setLocalAudioLevel(0);
+    setMuted(false);
+    setWaiting(false);
+    setUserText("");
+    setUserSpeaking(false);
+    setWordsFading(false);
+    userSpeakingRef.current = false;
+    botSpeakingRef.current = false;
+    latestUserTranscriptRef.current = "";
+    recentBotWordsRef.current = [];
+    clearTimeout(fadingTimerRef.current);
+    clearTimeout(wordIdleTimerRef.current);
+    clearTimeout(userStopTimerRef.current);
+  }, []);
+
+  const endCallResources = useCallback(async (call: VoiceStartResponse | null, voiceBotUrl: string | null) => {
+    if (call && voiceBotUrl) {
+      try {
+        await endVoiceBotSession(voiceBotUrl, {
+          sessionId: call.sessionId,
+          sessionKey: call.sessionKey,
+          callId: call.callId,
+        });
+      } catch { /* ignore */ }
+    }
+
+    if (call?.sessionKey || call?.callId) {
+      try {
+        await endPreparedVoiceSession(gateway, {
+          sessionKey: call?.sessionKey,
+          callId: call?.callId,
+        });
+      } catch { /* ignore */ }
+    }
+  }, [gateway]);
+
+  const disconnectClientOnly = useCallback(async () => {
+    const client = clientRef.current;
+    clientRef.current = null;
+    if (!client) return;
+    try {
+      await client.disconnect();
+    } catch { /* best-effort */ }
+  }, []);
+
+  const disconnectMode = useCallback((): DisconnectMode => {
+    if (userSpeakingRef.current) return "user-speaking";
+    if (botSpeakingRef.current) return "bot-speaking";
+    return "idle";
+  }, []);
+
+  const sendModeSpecificReconnectActions = useCallback((mode: DisconnectMode) => {
+    const client = clientRef.current;
+    if (!client) return;
+
+    if (mode === "user-speaking") {
+      if (latestUserTranscriptRef.current) {
+        setUserText(latestUserTranscriptRef.current.split(/\s+/).slice(-16).join(" "));
+      }
+      client.sendReconnectNotice("Sorry, you were briefly disconnected. Please continue.");
+      return;
+    }
+
+    if (mode === "bot-speaking") {
+      client.sendReconnectNotice("One moment, we have just reconnected.");
+      const interrupted = recentBotWordsRef.current.slice(-12).join(" ").trim();
+      if (interrupted) {
+        client.sendInterruptedTextContext(interrupted);
+      }
+      voiceSendRef.current?.(
+        "Please continue where you left off.",
+        "Voice was briefly disconnected while you were speaking. Continue naturally from where you left off. Keep it concise.",
+        "Voice reconnect: continue",
+      );
+    }
+  }, [voiceSendRef]);
+
+  const buildRequestData = useCallback(() => ({
+    ...normaliseForm(form),
+    sessionKey,
+    // When launched inline from a chat, override the agent and clear TTS
+    // settings so the server-side per-agent voice config takes effect.
+    ...(agentIdOverride
+      ? { agentId: agentIdOverride, ttsVoiceId: "", ttsModel: "", ttsInstructions: "" }
+      : {}),
+  }), [agentIdOverride, form, sessionKey]);
+
   const ensureClient = useCallback(() => {
     if (clientRef.current) return clientRef.current;
 
-    let wasReconnecting = false;
-
     const client = new WebSocketVoiceClient({
       onConnected: () => {
-        if (wasReconnecting) {
-          wasReconnecting = false;
-          setError("Reconnected");
-          setTimeout(() => setError((e) => (e === "Reconnected" ? null : e)), 2000);
-        }
         setPhase("connected");
-        setError((e) => (e === "Reconnected" ? e : null));
-      },
-      onDisconnected: () => { wasReconnecting = false; setPhase("idle"); },
-      onReconnecting: () => {
-        wasReconnecting = true;
-        setPhase("connecting");
         setError(null);
       },
+      onDisconnected: () => {
+        if (intentionalDisconnectRef.current) {
+          setPhase("idle");
+          return;
+        }
+        if (reconnectingRef.current) return;
+        reconnectTriggerRef.current("voice socket closed");
+      },
       onError: (msg) => {
+        if (intentionalDisconnectRef.current) return;
+        const isConnectionIssue = /connection|disconnect|lost|timeout|network|socket|websocket/i.test(msg);
+        if (reconnectingRef.current || isConnectionIssue) {
+          reconnectTriggerRef.current(msg);
+          return;
+        }
+
         setError(msg);
-        setPhase((p) => (p === "connecting" ? "idle" : p));
         // Auto-dismiss transient errors after 5s so the orb recovers.
         setTimeout(() => setError((prev) => (prev === msg ? null : prev)), 5000);
+
         // Send error into the chat so the agent can help diagnose it.
         // Debounce: only send once per 30 seconds to avoid spamming the
         // LLM with repeated errors when the user keeps retrying.
@@ -496,12 +628,17 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       onLocalAudioLevel: (level) => setLocalAudioLevel(level),
       onUserTranscript: (data) => {
         const text = (data.text ?? "").trim();
-        if (text) setUserText(text.split(/\s+/).slice(-16).join(" "));
+        if (!text) return;
+        latestUserTranscriptRef.current = text;
+        setUserText(text.split(/\s+/).slice(-16).join(" "));
       },
       onBotOutput: (data) => {
         const text = (data.text ?? "").trim();
         if (!text) return;
         if (data.aggregated_by === "word") {
+          const words = recentBotWordsRef.current;
+          words.push(text);
+          if (words.length > 20) words.splice(0, words.length - 20);
           setTimeout(() => {
             const id = ++wordIdRef.current;
             setWords((prev) => [...prev.slice(-5), { word: text, id, ts: Date.now() }]);
@@ -511,6 +648,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         }
       },
       onUserStartedSpeaking: () => {
+        userSpeakingRef.current = true;
+        botSpeakingRef.current = false;
         clearTimeout(userStopTimerRef.current);
         setWaiting(false);
         setUserSpeaking(true);
@@ -518,62 +657,165 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         // the new transcript arrives, avoiding a flash of empty space.
       },
       onUserStoppedSpeaking: () => {
+        userSpeakingRef.current = false;
         // Keep the user's words visible for a few seconds so they don't
-        // flash away.  Only transition to "waiting" bars after the hold.
+        // flash away. Only transition to "waiting" bars after the hold.
         userStopTimerRef.current = setTimeout(() => {
           setUserSpeaking(false);
           setUserText("");
           setWaiting(true);
         }, 3500);
       },
-      onBotStartedSpeaking: () => { setWaiting(false); setUserText(""); clearTimeout(userStopTimerRef.current); clearTimeout(wordIdleTimerRef.current); },
-      onBotStoppedSpeaking: () => {},
+      onBotStartedSpeaking: () => {
+        botSpeakingRef.current = true;
+        userSpeakingRef.current = false;
+        setWaiting(false);
+        setUserText("");
+        clearTimeout(userStopTimerRef.current);
+        clearTimeout(wordIdleTimerRef.current);
+      },
+      onBotStoppedSpeaking: () => {
+        botSpeakingRef.current = false;
+      },
     });
 
     clientRef.current = client;
     return client;
-  }, []);
+  }, [voiceSendRef]);
+
+  const establishVoiceConnection = useCallback(async () => {
+    const requestData = buildRequestData();
+
+    if (!requestData.agentId || !requestData.sttProvider || !requestData.ttsProvider) {
+      throw new Error("Voice settings incomplete");
+    }
+
+    const preparedSession = await prepareVoiceSession(gateway, requestData);
+    const vbUrl = preparedSession.voiceBotUrl;
+    if (!vbUrl) {
+      throw new Error("Gateway did not return a voice-bot URL. Set VOICE_BOT_PUBLIC_URL on the gateway.");
+    }
+
+    const preparedPayload: Record<string, unknown> = {
+      ...(preparedSession.session ?? {}),
+      ...(preparedSession.runtime ?? {}),
+    };
+    if (preparedSession.gatewayId) preparedPayload.gatewayId = preparedSession.gatewayId;
+    if (preparedSession.voiceToken) preparedPayload.voiceToken = preparedSession.voiceToken;
+    if (preparedSession.voiceExpires) preparedPayload.voiceExpires = preparedSession.voiceExpires;
+
+    let startedCall: VoiceStartResponse | null = null;
+    try {
+      startedCall = await startPreparedVoiceBotSession(vbUrl, {
+        preparedSession: true,
+        body: preparedPayload,
+      });
+
+      const wsUrl = startedCall.wsUrl;
+      if (!wsUrl) throw new Error("No WebSocket URL in start response");
+
+      const client = ensureClient();
+      await client.connect(buildVoiceBotWsUrl(vbUrl, wsUrl));
+
+      callRef.current = startedCall;
+      voiceBotUrlRef.current = vbUrl;
+
+      // Notify parent of the backend session key so the chat thread can pick it up.
+      if (preparedSession.sessionKey) onSessionCreated?.(preparedSession.sessionKey);
+    } catch (err) {
+      await endCallResources(startedCall, vbUrl);
+      throw err;
+    }
+  }, [buildRequestData, endCallResources, ensureClient, gateway, onSessionCreated]);
+
+  const recoverCall = useCallback(async (reason: string) => {
+    if (intentionalDisconnectRef.current || reconnectingRef.current) return;
+
+    reconnectingRef.current = true;
+    reconnectAbortRef.current = false;
+    const mode = disconnectMode();
+
+    setPhase("connecting");
+    setError(null);
+    setWaiting(true);
+    startReconnectSound();
+
+    await disconnectClientOnly();
+
+    const deadline = Date.now() + RECONNECT_WINDOW_MS;
+    let attempt = 0;
+    let lastError = reason;
+
+    while (!reconnectAbortRef.current && Date.now() < deadline) {
+      attempt += 1;
+      try {
+        await establishVoiceConnection();
+        reconnectingRef.current = false;
+        reconnectAbortRef.current = false;
+        setError(null);
+        setWaiting(false);
+        stopReconnectSound();
+        sendModeSpecificReconnectActions(mode);
+        return;
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err);
+      }
+
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      const delay = Math.min(
+        Math.floor(RECONNECT_BASE_DELAY_MS * Math.pow(1.7, attempt - 1)),
+        RECONNECT_MAX_DELAY_MS,
+        remaining,
+      );
+      await sleep(delay);
+    }
+
+    reconnectingRef.current = false;
+    stopReconnectSound();
+    if (reconnectAbortRef.current || intentionalDisconnectRef.current) return;
+
+    await disconnectClientOnly();
+    callRef.current = null;
+    voiceBotUrlRef.current = null;
+    setWaiting(false);
+    setPhase("idle");
+    setError(lastError ? `Could not reconnect: ${lastError}` : "Could not reconnect within 10 seconds");
+  }, [
+    disconnectClientOnly,
+    disconnectMode,
+    establishVoiceConnection,
+    sendModeSpecificReconnectActions,
+    startReconnectSound,
+    stopReconnectSound,
+  ]);
+
+  reconnectTriggerRef.current = (reason: string) => {
+    if (reconnectingRef.current || intentionalDisconnectRef.current) return;
+    void recoverCall(reason);
+  };
 
   const stopCall = useCallback(async () => {
     const activeCall = callRef.current;
-    const client = clientRef.current;
+    const activeVoiceBotUrl = voiceBotUrlRef.current;
 
+    intentionalDisconnectRef.current = true;
+    reconnectAbortRef.current = true;
+    reconnectingRef.current = false;
+    stopReconnectSound();
     setPhase("disconnecting");
 
-    try { if (client) await client.disconnect(); } catch { /* best-effort */ }
-
-    try {
-      if (activeCall && voiceBotUrlRef.current) {
-        await endVoiceBotSession(voiceBotUrlRef.current, {
-          sessionId: activeCall.sessionId,
-          sessionKey: activeCall.sessionKey,
-          callId: activeCall.callId,
-        });
-      }
-    } catch { /* ignore */ }
-
-    try {
-      if (activeCall?.sessionKey || activeCall?.callId) {
-        await endPreparedVoiceSession(gateway, {
-          sessionKey: activeCall?.sessionKey,
-          callId: activeCall?.callId,
-        });
-      }
-    } catch { /* ignore */ }
+    await disconnectClientOnly();
+    await endCallResources(activeCall, activeVoiceBotUrl);
 
     callRef.current = null;
-    clientRef.current = null;
-    setWords([]);
-    setAudioLevel(0);
-    setLocalAudioLevel(0);
-    setMuted(false);
-    setWaiting(false);
-    setUserText("");
-    setUserSpeaking(false);
-    setWordsFading(false);
-    clearTimeout(fadingTimerRef.current);
-    setTimeout(() => setPhase((p) => (p === "disconnecting" ? "idle" : p)), 2000);
-  }, [gateway]);
+    voiceBotUrlRef.current = null;
+    clearOrbUiState();
+    setTimeout(() => {
+      setPhase((p) => (p === "disconnecting" ? "idle" : p));
+      intentionalDisconnectRef.current = false;
+    }, 500);
+  }, [clearOrbUiState, disconnectClientOnly, endCallResources, stopReconnectSound]);
 
   const startCall = useCallback(async () => {
     if (!ready) {
@@ -622,59 +864,17 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       } catch { /* voice.config.get failed, proceed anyway */ }
     }
 
-    const client = ensureClient();
-    const requestData = {
-      ...normaliseForm(form),
-      sessionKey,
-      // When launched inline from a chat, override the agent and clear TTS
-      // settings so the server-side per-agent voice config takes effect.
-      ...(agentIdOverride
-        ? { agentId: agentIdOverride, ttsVoiceId: "", ttsModel: "", ttsInstructions: "" }
-        : {}),
-    };
-
-    if (!requestData.agentId || !requestData.sttProvider || !requestData.ttsProvider) {
-      setError("Voice settings incomplete");
-      return;
-    }
-
+    intentionalDisconnectRef.current = false;
+    reconnectAbortRef.current = false;
+    reconnectingRef.current = false;
+    stopReconnectSound();
     setPhase("connecting");
     setError(null);
     setWords([]);
 
     try {
-      const preparedSession = await prepareVoiceSession(gateway, requestData);
-      const vbUrl = preparedSession.voiceBotUrl;
-      if (!vbUrl) {
-        throw new Error("Gateway did not return a voice-bot URL. Set VOICE_BOT_PUBLIC_URL on the gateway.");
-      }
-      voiceBotUrlRef.current = vbUrl;
-
-      const preparedPayload: Record<string, unknown> = {
-        ...(preparedSession.session ?? {}),
-        ...(preparedSession.runtime ?? {}),
-      };
-      if (preparedSession.gatewayId) preparedPayload.gatewayId = preparedSession.gatewayId;
-      if (preparedSession.voiceToken) preparedPayload.voiceToken = preparedSession.voiceToken;
-      if (preparedSession.voiceExpires) preparedPayload.voiceExpires = preparedSession.voiceExpires;
-      const startResponse = await startPreparedVoiceBotSession(vbUrl, {
-        preparedSession: true,
-        body: preparedPayload,
-      });
-
-      callRef.current = startResponse;
-
-      // Notify parent of the backend session key so the chat thread can pick it up.
-      if (preparedSession.sessionKey) {
-        onSessionCreated?.(preparedSession.sessionKey);
-      }
-
-      const wsUrl = startResponse.wsUrl;
-      if (!wsUrl) {
-        throw new Error("No WebSocket URL in start response");
-      }
-
-      await client.connect(buildVoiceBotWsUrl(vbUrl, wsUrl));
+      await disconnectClientOnly();
+      await establishVoiceConnection();
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : String(err);
       setError(errorMsg);
@@ -695,28 +895,23 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         );
       }
 
-      if (callRef.current && voiceBotUrlRef.current) {
-        try {
-          await endVoiceBotSession(voiceBotUrlRef.current, {
-            sessionId: callRef.current.sessionId,
-            sessionKey: callRef.current.sessionKey,
-            callId: callRef.current.callId,
-          });
-        } catch { /* ignore */ }
-        try {
-          await endPreparedVoiceSession(gateway, {
-            sessionKey: callRef.current?.sessionKey,
-            callId: callRef.current?.callId,
-          });
-        } catch { /* ignore */ }
-      }
-
       callRef.current = null;
+      voiceBotUrlRef.current = null;
       clientRef.current = null;
       setPhase("idle");
     }
-  }, [agentIdOverride, ensureClient, form, gateway, onDisconnected, ready, refreshCredentials, sessionKey, voiceSendRef]);
-
+  }, [
+    agentIdOverride,
+    disconnectClientOnly,
+    establishVoiceConnection,
+    form.agentId,
+    gateway,
+    onDisconnected,
+    ready,
+    refreshCredentials,
+    stopReconnectSound,
+    voiceSendRef,
+  ]);
   const handleClick = useCallback(() => {
     if (statusRight) {
       // Chat-embedded mode: click always dismisses
@@ -764,10 +959,14 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
 
   useEffect(() => {
     return () => {
+      intentionalDisconnectRef.current = true;
+      reconnectAbortRef.current = true;
+      reconnectingRef.current = false;
+      stopReconnectSound();
       const client = clientRef.current;
       if (client) void client.disconnect();
     };
-  }, []);
+  }, [stopReconnectSound]);
 
   const cursor = phase === "disconnecting" ? "wait" : "pointer";
   const orbStyles = error

@@ -162,6 +162,14 @@ class NonSpeechFilter(FrameProcessor):
                         text = (inner.get("d") or {}).get("text", "")
                         if text:
                             self._interrupted_tracker.set(text)
+                    elif inner.get("t") == "reconnect-notice":
+                        text = str((inner.get("d") or {}).get("text", "")).strip()
+                        if text:
+                            await self.push_frame(
+                                TTSSpeakFrame(text=text),
+                                FrameDirection.DOWNSTREAM,
+                            )
+                        return
             except Exception:
                 pass
 

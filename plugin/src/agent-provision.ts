@@ -33,7 +33,7 @@ const TOOLS_COMMUNICATION = [
 
 const TOOLS_WORKSPACE_USE = [
   "workspace_list_files", "workspace_read_file", "workspace_write_file",
-  "workspace_search", "workspace_show",
+  "workspace_search", "workspace_show", "workspace_preview",
 ];
 
 const TOOLS_WORKSPACE_MANAGE = [

@@ -143,7 +143,8 @@ export default function FilePreviewPane({ target, mode, onToggleMode, onClose }:
     api.downloadNamedWorkspaceFile(target.workspaceId, target.path)
       .then((result) => {
         if (loadIdRef.current !== id) return;
-        const mime = result.mimeType || inferredMime;
+        const serverMime = result.mimeType || "application/octet-stream";
+        const mime = serverMime === "application/octet-stream" ? inferredMime : serverMime;
         setMimeType(mime);
         if (isTextMime(mime)) {
           setContent(decodeText(result.contentBase64));

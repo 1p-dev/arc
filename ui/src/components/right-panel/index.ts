@@ -7,4 +7,6 @@ export {
   type RightPanelContextValue,
   type RightPanelState,
   type RightPanelTool,
+  type PreviewMode,
+  type PreviewTarget,
 } from "./RightPanelContext";
