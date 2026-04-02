@@ -420,7 +420,7 @@ function ChatArtifactWorkspaceView({
 
     // preview_url: open a URL in the iframe preview pane
     if (info.toolName === "preview_url") {
-      const url = (info.result as Record<string, unknown>)?.url as string | undefined;
+      const url = info.args?.url as string | undefined;
       if (!url) return;
       openUrlPreview(url);
       deferExpandRef.current = !isMobile;
@@ -649,7 +649,7 @@ function ChatArtifactWorkspaceView({
   }, [isMobile, rightPanelVisible]);
 
   // Preview mode: hide sidebar whenever preview is active, resize for wide
-  const isPreviewActive = state.mode === "active" && state.tool === "preview";
+  const isPreviewActive = state.mode === "active" && (state.tool === "preview" || state.tool === "url-preview");
   const isWidePreview = previewMode === "wide" && isPreviewActive;
   useEffect(() => {
     if (isMobile) return;
