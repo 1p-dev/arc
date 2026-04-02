@@ -1,6 +1,6 @@
 import { type Dispatch, type ReactNode, useCallback, useContext, useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronRight, MessageSquareText } from "lucide-react";
+import { ChevronLeft, ChevronRight, MessageSquareText } from "lucide-react";
 import { toast } from "sonner";
 import type { WorkspaceRef } from "@/gateway/jobsApi";
 import Thread from "@/components/assistant-ui/thread";
@@ -17,10 +17,10 @@ import { GatewayContext } from "@/gateway/store";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import {
-  ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
 } from "@/components/ui/resizable";
+import { PanelResizeHandle } from "react-resizable-panels";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import type { ImperativePanelHandle } from "react-resizable-panels";
 import ArtifactPane from "./ArtifactPane";
@@ -285,7 +285,7 @@ function ChatArtifactWorkspaceView({
   const navigate = useNavigate();
   const gw = useContext(GatewayContext);
   const { forkSession, continueSession } = useSession();
-  const { state, openTool, openLauncher, close } = useRightPanel();
+  const { state, openTool, openLauncher, close, hasWorkspace } = useRightPanel();
   const [mobileTab, setMobileTab] = useState<"chat" | "canvas">("chat");
   const rightPanelRef = useRef<ImperativePanelHandle | null>(null);
   const panelGroupRef = useRef<HTMLDivElement | null>(null);
@@ -674,13 +674,29 @@ function ChatArtifactWorkspaceView({
                   </div>
                 </ResizablePanel>
 
-                <ResizableHandle
-                  withHandle
-                  className={cn(
-                    "transition-opacity duration-150",
-                    rightPanelVisible ? "opacity-100" : "pointer-events-none opacity-0",
-                  )}
-                />
+                <div className="relative flex w-px">
+                  <PanelResizeHandle
+                    className={cn(
+                      "flex w-px bg-border",
+                      "after:absolute after:inset-y-0 after:left-1/2 after:w-1 after:-translate-x-1/2",
+                      "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                      !rightPanelVisible && "pointer-events-none",
+                    )}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => rightPanelVisible ? close() : hasWorkspace ? openTool("workspace") : openLauncher()}
+                    className={cn(
+                      "absolute top-[20%] z-10 flex h-16 w-5 items-center justify-center rounded-sm border bg-muted hover:bg-accent text-muted-foreground hover:text-foreground transition-colors cursor-pointer",
+                      rightPanelVisible ? "left-1/2 -translate-x-1/2" : "right-0",
+                    )}
+                    title={rightPanelVisible ? "Close panel" : "Open panel"}
+                  >
+                    {rightPanelVisible
+                      ? <ChevronRight className="h-4 w-4" />
+                      : <ChevronLeft className="h-4 w-4" />}
+                  </button>
+                </div>
 
                 <ResizablePanel
                   ref={rightPanelRef}
@@ -694,15 +710,6 @@ function ChatArtifactWorkspaceView({
                 </ResizablePanel>
               </ResizablePanelGroup>
 
-              {!rightPanelVisible && (
-                <button
-                  type="button"
-                  onClick={openLauncher}
-                  className="absolute right-0 top-1/2 -translate-y-1/2 h-16 w-5 rounded-l-md border border-r-0 border-border bg-muted/60 hover:bg-muted flex items-center justify-center"
-                >
-                  <ChevronRight className="h-3 w-3 text-muted-foreground" />
-                </button>
-              )}
             </div>
           )}
         </div>

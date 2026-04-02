@@ -882,7 +882,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
             </div>
           );
 
-          {(() => {
+          return (() => {
             const segments = currentPath.split("/").filter(Boolean);
             return (
               <div className="h-11 px-3 border-b border-border shadow-sm text-xs font-mono text-muted-foreground flex items-center gap-2 overflow-hidden shrink-0 sticky top-0 z-10 bg-background">
@@ -927,7 +927,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
                 {headerActions}
               </div>
             );
-          })()}
+          })()
         })()}
 
         {error && <div className="p-4 text-sm text-destructive">{error}</div>}
