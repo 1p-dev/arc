@@ -29,8 +29,8 @@ export interface RightPanelContextValue {
   previewMode: PreviewMode;
   /** Open a workspace file in the preview pane. */
   openPreview: (target: PreviewTarget, mode?: PreviewMode) => void;
-  /** Open a URL in an iframe preview pane (always wide). */
-  openUrlPreview: (url: string) => void;
+  /** Open a URL in an iframe preview pane (wide by default, or standard if specified). */
+  openUrlPreview: (url: string, mode?: PreviewMode) => void;
   setPreviewMode: (mode: PreviewMode) => void;
 }
 
@@ -55,10 +55,10 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     setState({ mode: "active", tool: "preview" });
   }, []);
 
-  const openUrlPreview = useCallback((url: string) => {
+  const openUrlPreview = useCallback((url: string, mode?: PreviewMode) => {
     setPreviewUrl(url);
     setPreviewTarget(null);
-    setPreviewMode("wide");
+    setPreviewMode(mode ?? "wide");
     setState({ mode: "active", tool: "url-preview" });
   }, []);
 

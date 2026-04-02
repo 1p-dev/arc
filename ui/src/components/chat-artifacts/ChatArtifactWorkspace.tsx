@@ -422,7 +422,8 @@ function ChatArtifactWorkspaceView({
     if (info.toolName === "preview_url") {
       const url = info.args?.url as string | undefined;
       if (!url) return;
-      openUrlPreview(url);
+      const mode = (info.args?.mode as "standard" | "wide") || undefined;
+      openUrlPreview(url, mode);
       deferExpandRef.current = !isMobile;
       if (isMobile) setMobileTab("canvas");
       return;
