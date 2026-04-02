@@ -1845,16 +1845,50 @@ const ComposerAddAttachmentButton = () => {
   );
 };
 
+const VOICE_BETA_KEY = "voice-beta-acknowledged";
+
 const VoiceCallButton = ({ onClick }: { onClick?: () => void }) => {
+  const [showBetaWarning, setShowBetaWarning] = useState(false);
+
+  const handleClick = useCallback(() => {
+    if (localStorage.getItem(VOICE_BETA_KEY)) {
+      onClick?.();
+    } else {
+      setShowBetaWarning(true);
+    }
+  }, [onClick]);
+
+  const handleAccept = useCallback(() => {
+    localStorage.setItem(VOICE_BETA_KEY, "1");
+    setShowBetaWarning(false);
+    onClick?.();
+  }, [onClick]);
+
   return (
-    <button
-      type="button"
-      onClick={() => onClick?.()}
-      title="Voice call"
-      className="shrink-0 w-8 h-8 rounded-full bg-foreground text-background flex items-center justify-center hover:bg-foreground/80 transition-colors"
-    >
-      <AudioLines className="w-4 h-4" />
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={handleClick}
+        title="Voice call"
+        className="shrink-0 w-8 h-8 rounded-full bg-foreground text-background flex items-center justify-center hover:bg-foreground/80 transition-colors"
+      >
+        <AudioLines className="w-4 h-4" />
+      </button>
+      <AlertDialog open={showBetaWarning} onOpenChange={setShowBetaWarning}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Voice Mode (Beta)</AlertDialogTitle>
+            <AlertDialogDescription>
+              Voice mode is an experimental feature and is still a work in progress. It may be unreliable in noisy conditions and you may experience unexpected behaviour.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleAccept}>I understand</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 };
 
