@@ -1749,6 +1749,7 @@ function AgentChatsPage({ agentId, agentName, pendingSession, onPendingConsumed,
           sessionKey={activeKey}
           initialMessages={activeMessages}
           autoSendMessage={autoSendMessage}
+          namedWorkspaceId={agentWorkspace?.workspace.id}
           onNewChat={handleNewChat}
           welcomeMessage={welcomeMessage}
           placeholder={`Ask ${agentName} something...`}

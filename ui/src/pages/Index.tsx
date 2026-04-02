@@ -7,6 +7,8 @@ import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorks
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { useSession, parseAgentIdFromKey } from "@/contexts/SessionContext";
+import { useJobsApi } from "@/gateway/jobsApi";
+import { useGatewayStatus } from "@/gateway/hooks";
 import type { AgentEntry } from "@/monitors/agents";
 
 
@@ -314,6 +316,8 @@ export default function Dashboard() {
   const scrollToMsg = searchParams.get("msg");
   const scrollToMessageIndex = scrollToMsg != null ? parseInt(scrollToMsg, 10) : null;
   const { activeSession, chatNonce, continueSession, clearSession, resetChat } = useSession();
+  const api = useJobsApi();
+  const { status: gwStatus } = useGatewayStatus();
 
   // Deferred voice session loading -- we store the key here and load it
   // when voice ends so the runtime key doesn't change mid-call.
@@ -377,6 +381,20 @@ export default function Dashboard() {
   // Include chatNonce so that resetChat() without an active session still remounts.
   const runtimeKey = activeSession?.key ?? `${selected?.id ?? "none"}:${chatNonce}`;
 
+  // Resolve the agent's named workspace for the right panel
+  const [agentWorkspaceId, setAgentWorkspaceId] = useState<string | undefined>();
+  useEffect(() => {
+    const agentId = selected?.id;
+    if (!agentId || gwStatus !== "connected") { setAgentWorkspaceId(undefined); return; }
+    let cancelled = false;
+    api.listNamedWorkspaces().then((workspaces) => {
+      if (cancelled) return;
+      const ws = workspaces.find((w) => w.agentId === agentId && (w.kind === "agent" || w.kind === "workspace" || !w.kind));
+      setAgentWorkspaceId(ws?.id);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [selected?.id, gwStatus, api]);
+
   // When a session is active, derive the agent from the session key (not the dropdown)
   const effectiveAgentId = activeSession?.agentId ?? selected?.id ?? "none";
 
@@ -397,6 +415,7 @@ export default function Dashboard() {
           agentName={effectiveAgentId}
           sessionKey={activeSession?.key}
           initialMessages={activeSession?.messages}
+          namedWorkspaceId={agentWorkspaceId}
           scrollToMessageIndex={scrollToMessageIndex}
           onNewChat={handleResetChat}
           onChatStarted={handleChatStarted}

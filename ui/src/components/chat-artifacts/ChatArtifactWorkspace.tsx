@@ -67,6 +67,8 @@ interface ChatArtifactWorkspaceProps {
   onChatStarted?: (sessionKey: string) => void;
   jobId?: string;
   workspaces?: WorkspaceRef[];
+  /** Named workspace to show in the right panel (e.g. agent workspace). */
+  namedWorkspaceId?: string;
   /** When set, scroll to the message at this index after load and briefly highlight it. */
   scrollToMessageIndex?: number | null;
   /** Hide the file attachment button in the composer. */
@@ -247,6 +249,7 @@ function ChatArtifactWorkspaceView({
   onChatStarted,
   jobId,
   workspaces,
+  namedWorkspaceId: propsNamedWorkspaceId,
   workspaceTarget,
   setWorkspaceTarget,
   scrollToMessageIndex,
@@ -275,6 +278,7 @@ function ChatArtifactWorkspaceView({
   onChatStarted?: (sessionKey: string) => void;
   jobId?: string;
   workspaces?: WorkspaceRef[];
+  namedWorkspaceId?: string;
   workspaceTarget: WorkspaceTarget | null;
   setWorkspaceTarget: (target: WorkspaceTarget | null) => void;
   scrollToMessageIndex?: number | null;
@@ -639,7 +643,7 @@ function ChatArtifactWorkspaceView({
                   />
                 </TabsContent>
                 <TabsContent value="canvas" className="mt-0 flex-1 min-h-0">
-                  <RightPanel artifactPane={artifactPane} jobId={jobId} workspaces={workspaces} namedWorkspaceId={workspaceTarget?.workspaceId} workspacePath={workspaceTarget?.path} workspaceRequestKey={workspaceTarget?.requestKey} />
+                  <RightPanel artifactPane={artifactPane} jobId={jobId} workspaces={workspaces} namedWorkspaceId={workspaceTarget?.workspaceId || propsNamedWorkspaceId} workspacePath={workspaceTarget?.path} workspaceRequestKey={workspaceTarget?.requestKey} />
                 </TabsContent>
               </Tabs>
             </div>
@@ -706,7 +710,7 @@ function ChatArtifactWorkspaceView({
                   collapsedSize={0}
                   className="min-w-0 overflow-hidden"
                 >
-                  <RightPanel artifactPane={artifactPane} jobId={jobId} workspaces={workspaces} namedWorkspaceId={workspaceTarget?.workspaceId} workspacePath={workspaceTarget?.path} workspaceRequestKey={workspaceTarget?.requestKey} />
+                  <RightPanel artifactPane={artifactPane} jobId={jobId} workspaces={workspaces} namedWorkspaceId={workspaceTarget?.workspaceId || propsNamedWorkspaceId} workspacePath={workspaceTarget?.path} workspaceRequestKey={workspaceTarget?.requestKey} />
                 </ResizablePanel>
               </ResizablePanelGroup>
 
@@ -737,6 +741,7 @@ export default function ChatArtifactWorkspace({
   onChatStarted,
   jobId,
   workspaces,
+  namedWorkspaceId: propsNamedWorkspaceId,
   scrollToMessageIndex,
   hideAttachments,
   hideVoiceCall,
@@ -812,7 +817,7 @@ export default function ChatArtifactWorkspace({
   // Workspace target set by tool events (workspace_show, workspace_write_file)
   const [workspaceTarget, setWorkspaceTarget] = useState<WorkspaceTarget | null>(null);
 
-  const hasWorkspace = Boolean(jobId && workspaces && workspaces.length > 0) || Boolean(workspaceTarget);
+  const hasWorkspace = Boolean(jobId && workspaces && workspaces.length > 0) || Boolean(workspaceTarget) || Boolean(propsNamedWorkspaceId);
 
   return (
     <ChatModelProvider agentId={agentName}>
@@ -843,6 +848,7 @@ export default function ChatArtifactWorkspace({
         onChatStarted={onChatStarted}
         jobId={jobId}
         workspaces={workspaces}
+        namedWorkspaceId={propsNamedWorkspaceId}
         workspaceTarget={workspaceTarget}
         setWorkspaceTarget={setWorkspaceTarget}
         scrollToMessageIndex={scrollToMessageIndex}
