@@ -188,6 +188,7 @@ import {
   createWorkspaceSearchTool,
   createWorkspaceShowTool,
   createWorkspacePreviewTool,
+  createPreviewUrlTool,
   createWorkspaceUpdateTool,
 } from "./src/tools/workspace-files.js";
 import {
@@ -973,6 +974,7 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createWorkspaceSearchTool());
     api.registerTool((_ctx: any) => createWorkspaceShowTool());
     api.registerTool((_ctx: any) => createWorkspacePreviewTool());
+    api.registerTool((_ctx: any) => createPreviewUrlTool());
     api.registerTool((_ctx: any) => createWorkspaceUpdateTool());
 
     // --- Search index (agent tools) ---

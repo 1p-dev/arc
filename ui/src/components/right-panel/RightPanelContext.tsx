@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 
-export type RightPanelTool = "artifact" | "workspace" | "search" | "preview";
+export type RightPanelTool = "artifact" | "workspace" | "search" | "preview" | "url-preview";
 
 export type PreviewMode = "standard" | "wide";
 
@@ -23,10 +23,14 @@ export interface RightPanelContextValue {
   hasWorkspace: boolean;
   /** File preview target (workspaceId + path). */
   previewTarget: PreviewTarget | null;
+  /** URL preview target (external/served URL for iframe). */
+  previewUrl: string | null;
   /** Preview display mode: standard (60/40) or wide (20/80 + sidebar collapse). */
   previewMode: PreviewMode;
   /** Open a workspace file in the preview pane. */
   openPreview: (target: PreviewTarget, mode?: PreviewMode) => void;
+  /** Open a URL in an iframe preview pane (always wide). */
+  openUrlPreview: (url: string) => void;
   setPreviewMode: (mode: PreviewMode) => void;
 }
 
@@ -41,12 +45,21 @@ interface RightPanelProviderProps {
 export function RightPanelProvider({ artifactCount, hasWorkspace, children }: RightPanelProviderProps) {
   const [state, setState] = useState<RightPanelState>({ mode: "closed" });
   const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewMode, setPreviewMode] = useState<PreviewMode>("standard");
 
   const openPreview = useCallback((target: PreviewTarget, mode?: PreviewMode) => {
     setPreviewTarget(target);
+    setPreviewUrl(null);
     if (mode) setPreviewMode(mode);
     setState({ mode: "active", tool: "preview" });
+  }, []);
+
+  const openUrlPreview = useCallback((url: string) => {
+    setPreviewUrl(url);
+    setPreviewTarget(null);
+    setPreviewMode("wide");
+    setState({ mode: "active", tool: "url-preview" });
   }, []);
 
   const close = useCallback(() => {
@@ -63,10 +76,12 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     artifactCount,
     hasWorkspace,
     previewTarget,
+    previewUrl,
     previewMode,
     openPreview,
+    openUrlPreview,
     setPreviewMode,
-  }), [artifactCount, hasWorkspace, state, previewTarget, previewMode, openPreview, close]);
+  }), [artifactCount, hasWorkspace, state, previewTarget, previewUrl, previewMode, openPreview, openUrlPreview, close]);
 
   return <RightPanelContext.Provider value={value}>{children}</RightPanelContext.Provider>;
 }

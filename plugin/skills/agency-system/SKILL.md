@@ -56,6 +56,8 @@ The platform has a live preview pane (canvas) beside the chat. Use `workspace_pr
 
 **Document editing**: the preview pane automatically constrains markdown and text to a readable width (720px, centred) in wide mode. For HTML files, include your own width styling.
 
+**Running websites**: use `preview_url(url)` to show any URL in the iframe preview pane. Always opens in wide mode. Use for dev servers, deployed sites, or any browser-accessible URL that the user might be editing. 
+
 **Auto-refresh**: after the first `workspace_preview` call, subsequent writes to the same file refresh the preview automatically -- do not call preview again unless switching to a different file or changing mode.
 
-Read `agency-workspaces` for full details on the write-then-preview pattern and all workspace tools.
+Read `agency-workspaces` for full details on the write-then-preview pattern, `preview_url`, and all workspace tools.

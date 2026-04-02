@@ -18,6 +18,7 @@ import {
   writeWorkspaceFileFromBuffer,
 } from "../workspace.js";
 import {
+  PreviewUrlInput,
   WorkspaceListFilesInput,
   WorkspacePreviewInput,
   WorkspaceReadFileInput,
@@ -456,6 +457,31 @@ export function createWorkspacePreviewTool() {
       } catch (error) {
         return err("workspace_preview_failed", (error as Error).message);
       }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// preview_url — open a URL in the operator's iframe preview pane
+// ---------------------------------------------------------------------------
+
+export function createPreviewUrlTool() {
+  return {
+    name: "preview_url",
+    label: "Preview URL",
+    description:
+      "Open a URL in the operator's live preview pane (iframe, always wide mode). " +
+      "Use this for websites, web apps, or any running service the operator should see. " +
+      "The URL must be accessible from the operator's browser.",
+    parameters: PreviewUrlInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const url = params.url as string;
+      if (!url) return err("missing_url", "url is required.");
+      return ok({
+        action: "preview_url",
+        url,
+        message: `Preview opened: ${url}`,
+      });
     },
   };
 }

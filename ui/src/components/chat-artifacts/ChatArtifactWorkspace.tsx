@@ -296,7 +296,7 @@ function ChatArtifactWorkspaceView({
   const gw = useContext(GatewayContext);
   const api = useJobsApi();
   const { forkSession, continueSession } = useSession();
-  const { state, openTool, openLauncher, close, hasWorkspace, openPreview, previewMode } = useRightPanel();
+  const { state, openTool, openLauncher, close, hasWorkspace, openPreview, openUrlPreview, previewMode } = useRightPanel();
   const { requestHide, requestShow, setPreviewActive } = useSidebarCollapse();
   const [mobileTab, setMobileTab] = useState<"chat" | "canvas">("chat");
   const rightPanelRef = useRef<ImperativePanelHandle | null>(null);
@@ -418,6 +418,16 @@ function ChatArtifactWorkspaceView({
   const handleToolComplete = useCallback((info: ToolEventInfo) => {
     if (info.isError) return;
 
+    // preview_url: open a URL in the iframe preview pane
+    if (info.toolName === "preview_url") {
+      const url = (info.result as Record<string, unknown>)?.url as string | undefined;
+      if (!url) return;
+      openUrlPreview(url);
+      deferExpandRef.current = !isMobile;
+      if (isMobile) setMobileTab("canvas");
+      return;
+    }
+
     // workspace_preview: open the file in the preview pane
     if (info.toolName === "workspace_preview") {
       const workspaceId = info.args?.workspaceId as string | undefined;
@@ -434,8 +444,8 @@ function ChatArtifactWorkspaceView({
 
     if (!WORKSPACE_TRIGGER_TOOLS.has(info.toolName)) return;
 
-    // Don't switch away from an active file preview (e.g. write followed by preview)
-    if (state.mode === "active" && state.tool === "preview") return;
+    // Don't switch away from an active file/url preview (e.g. write followed by preview)
+    if (state.mode === "active" && (state.tool === "preview" || state.tool === "url-preview")) return;
 
     const workspaceId = info.args?.workspaceId as string | undefined;
     if (!workspaceId) return;
@@ -456,7 +466,7 @@ function ChatArtifactWorkspaceView({
     deferExpandRef.current = !isMobile;
     openTool("workspace");
     if (isMobile) setMobileTab("canvas");
-  }, [openTool, openPreview, isMobile, nextWorkspaceRequestKey, setWorkspaceTarget, state]);
+  }, [openTool, openPreview, openUrlPreview, isMobile, nextWorkspaceRequestKey, setWorkspaceTarget, state]);
 
   // Workspace link click: open the workspace panel and navigate to the path.
   const handleWorkspaceOpen = useCallback((target: WorkspaceOpenTarget) => {

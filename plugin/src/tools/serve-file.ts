@@ -30,6 +30,7 @@ interface ServedFile {
   expiresAt: number;
 }
 
+
 // ── In-memory store (singleton via globalThis) ───────────────────────────
 
 function getStore(): Map<string, ServedFile> {
@@ -144,9 +145,9 @@ export function removeServedFile(token: string): boolean {
 
 export function serveFileHttpHandler(req: any, res: any) {
   const url = new URL(req.url ?? "/", "http://localhost");
-  // Path: /__files__/<token>/<filename>
+  // Path: /__files__/<token>/<...rest>
   const parts = url.pathname.replace(/^\/+/, "").split("/");
-  // parts[0] = "__files__", parts[1] = token, parts[2] = filename
+  // parts[0] = "__files__", parts[1] = token, parts[2+] = filename or sub-path
   const token = parts[1];
   if (!token) {
     res.writeHead(404, { "Content-Type": "text/plain" });

@@ -138,7 +138,8 @@ Workspaces can mount cloud storage via rclone + OAuth relay:
 
 ### Visibility
 
-- `workspace_preview(workspaceId, path, mode?)` -- open a workspace file in a live preview pane beside the chat. The preview updates automatically when the file changes. Use `mode="wide"` for HTML pages, dashboards, or documents that benefit from more screen space (collapses sidebar, gives preview 80% of screen). Default mode is `"standard"` (60/40 split).
+- `workspace_preview(workspaceId, path, mode?)` -- open a single workspace file in a live preview pane beside the chat. The preview updates automatically when the file changes. Use `mode="wide"` for HTML pages, dashboards, or documents that benefit from more screen space (collapses sidebar, gives preview 80% of screen). Default mode is `"standard"` (60/40 split).
+- `preview_url(url)` -- open any URL in the operator's iframe preview pane (always wide mode). Use for running websites, dev servers, deployed pages, or any URL the operator's browser can reach.
 - `workspace_show(workspaceId, path?)` -- open the workspace file browser in the operator's UI. Use when the operator needs to browse multiple files.
 
 ### Management
@@ -189,14 +190,19 @@ workspace_write_file(id, "dashboard.html", updatedContent)
 
 ### When to use wide mode -- MANDATORY triggers
 
-**Always** open wide preview (`mode="wide"`) when:
-- The user asks to edit a document, letter, report, article, or any text content
-- The user asks to make a website, page, landing page, or web app
-- The user says "use a canvas", "can we edit together", "let's work on this together", or similar collaborative phrasing
-- The user asks to build a dashboard, visualisation, or interactive demo
+**Always** open wide preview when:
+- The user asks to edit a document, letter, report, article, or any text content → `workspace_preview` with `mode="wide"`
+- The user asks to make a website, page, landing page, or web app → `preview_url` (always wide, serves the directory)
+- The user says "use a canvas", "can we edit together", "let's work on this together", or similar collaborative phrasing → `workspace_preview` with `mode="wide"`
+- The user asks to build a dashboard, visualisation, or interactive demo → `preview_url` if multi-file, `workspace_preview` with `mode="wide"` if single HTML
 - Any task where the output is a document or page the user will read, review, or iterate on
 
 This is not optional. These triggers always result in wide preview mode.
+
+### Choosing between workspace_preview and preview_url
+
+- **Single file** (one `.html`, `.md`, or text file): use `workspace_preview` with `mode="wide"`
+- **Running website or web app** (served at a URL — dev server, deployed site, hosted page): use `preview_url(url)` — opens the URL in an iframe
 
 ### Document editing rules
 
@@ -228,8 +234,9 @@ Use standard mode (or omit mode) only for:
 4. workspace_list_files(id)                -> verify contents
 5. workspace_search(id, "TODO")            -> find specific content
 6. workspace_read_file(id, "config.json")  -> read files back
-7. workspace_preview(id, "index.html", "wide") -> live preview for operator
-8. workspace_show(id, "src/")              -> open browser for operator
+7. workspace_preview(id, "index.html", "wide") -> preview single file
+8. preview_url("https://example.com")       -> show running site in iframe
+9. workspace_show(id, "src/")              -> open browser for operator
 ```
 
 **Re-use before creating**: always call `workspace_list` first. Only create a new workspace when no suitable one exists.
