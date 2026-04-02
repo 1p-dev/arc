@@ -166,6 +166,59 @@ Make file references clickable using workspace links:
 
 Format: `[label](workspace://workspaceId/path)` -- renders as clickable cards that open the workspace file browser.
 
+## Live preview
+
+The `workspace_preview` tool opens a file in a live preview pane beside the chat. The pane updates automatically when the file changes -- no need to call preview again after edits.
+
+### Standard vs wide mode
+
+- **Standard** (`mode="standard"`, default): preview takes ~40% of screen, chat keeps ~60%. Good for code files, markdown, images.
+- **Wide** (`mode="wide"`): preview takes ~80% of screen, sidebar collapses, chat input goes edge-to-edge. Best for HTML pages, dashboards, data visualisations, documents.
+
+### Write-then-preview pattern
+
+The most common pattern: write a file, then open it in preview. The operator sees the result immediately and can ask for changes. Subsequent writes to the same file refresh the preview automatically -- do not call `workspace_preview` again unless you need to change the mode or switch to a different file.
+
+```
+workspace_write_file(id, "dashboard.html", content)
+workspace_preview(id, "dashboard.html", "wide")
+// ... operator asks for changes ...
+workspace_write_file(id, "dashboard.html", updatedContent)
+// preview refreshes automatically, no second preview call needed
+```
+
+### When to use wide mode -- MANDATORY triggers
+
+**Always** open wide preview (`mode="wide"`) when:
+- The user asks to edit a document, letter, report, article, or any text content
+- The user asks to make a website, page, landing page, or web app
+- The user says "use a canvas", "can we edit together", "let's work on this together", or similar collaborative phrasing
+- The user asks to build a dashboard, visualisation, or interactive demo
+- Any task where the output is a document or page the user will read, review, or iterate on
+
+This is not optional. These triggers always result in wide preview mode.
+
+### Document editing rules
+
+When editing documents or text (markdown, HTML articles, reports, letters):
+- The preview pane automatically applies readable width constraints (720px max-width, centred) for markdown and text files in wide mode. No special styling needed from the agent.
+- For HTML files, include your own readable width styling (e.g. `max-width: 720px; margin: 0 auto; padding: 2rem;`) since HTML controls its own layout.
+- Use clean, readable typography. The preview pane is the user's editing surface -- treat it like a word processor.
+- After the first write+preview, all subsequent edits auto-refresh. Keep iterating without re-calling preview.
+
+### When to use standard mode
+
+Use standard mode (or omit mode) only for:
+- Code files the operator wants to glance at while chatting
+- Images, PDFs, small previews
+- Quick file checks where the operator does not need to focus on the preview
+
+### Important
+
+- Always call `workspace_list` first to get the real workspace ID. Never pass a name or slug as workspaceId.
+- The preview pane has refresh, toggle-mode, and close controls. The operator can switch between standard and wide themselves.
+- In wide mode, the operator can restore the sidebar via the panel icon in the header.
+
 ## Typical workflow
 
 ```

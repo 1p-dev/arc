@@ -26,6 +26,8 @@ interface FileViewerProps {
   directUrlToken?: string;
   /** Whether to show the background VU visualiser for audio files. */
   visualiserEnabled?: boolean;
+  /** When true, text-based content gets readable width constraints (max-width 60%, centred). */
+  wideMode?: boolean;
 }
 
 function normalizeMime(mimeType: string): string {
@@ -893,6 +895,7 @@ export default function FileViewer({
   directUrl,
   directUrlToken,
   visualiserEnabled = true,
+  wideMode = false,
 }: FileViewerProps) {
   const mime = normalizeMime(mimeType);
 
@@ -913,7 +916,7 @@ export default function FileViewer({
 
     return (
       <div className={cn("h-full overflow-auto p-4", className)}>
-        <div className="prose prose-base dark:prose-invert max-w-none">
+        <div className={cn("prose prose-base dark:prose-invert", wideMode ? "max-w-[720px] mx-auto" : "max-w-none")}>
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
         </div>
       </div>
@@ -1075,9 +1078,11 @@ export default function FileViewer({
     }
 
     return (
-      <pre className={cn("h-full overflow-auto whitespace-pre-wrap p-3 font-mono text-xs", className)}>
-        {content}
-      </pre>
+      <div className={cn("h-full overflow-auto", wideMode && "flex justify-center")}>
+        <pre className={cn("whitespace-pre-wrap p-3 font-mono text-xs", className, wideMode && "max-w-[720px] w-full")}>
+          {content}
+        </pre>
+      </div>
     );
   }
 

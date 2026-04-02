@@ -187,6 +187,7 @@ import {
   createWorkspaceWriteFileTool,
   createWorkspaceSearchTool,
   createWorkspaceShowTool,
+  createWorkspacePreviewTool,
   createWorkspaceUpdateTool,
 } from "./src/tools/workspace-files.js";
 import {
@@ -971,6 +972,7 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createWorkspaceWriteFileTool());
     api.registerTool((_ctx: any) => createWorkspaceSearchTool());
     api.registerTool((_ctx: any) => createWorkspaceShowTool());
+    api.registerTool((_ctx: any) => createWorkspacePreviewTool());
     api.registerTool((_ctx: any) => createWorkspaceUpdateTool());
 
     // --- Search index (agent tools) ---
@@ -1188,6 +1190,41 @@ const teamOrchestration = {
         });
       }).catch(() => {});
     }
+
+    // Emit workspace.files.updated when built-in write/edit tools modify workspace files.
+    // The plugin's own workspace_write_file emits directly; this covers OpenClaw's native tools.
+    const FILE_WRITE_TOOLS = new Set(["write", "edit"]);
+    let cachedWorkspaces: Array<{ id: string; localPath: string }> | null = null;
+    let cacheTime = 0;
+    async function getWorkspaceCache() {
+      const now = Date.now();
+      if (!cachedWorkspaces || now - cacheTime > 30_000) {
+        cachedWorkspaces = (await workspaceList()).map((w: any) => ({ id: w.id, localPath: nodePath.resolve(w.localPath) }));
+        cacheTime = now;
+      }
+      return cachedWorkspaces;
+    }
+
+    api.on("after_tool_call", async (event: any, _ctx: any) => {
+      const tn = event?.toolName;
+      if (tn === "write" || tn === "edit" || tn === "apply_diff" || tn === "patch" || (typeof tn === "string" && /write|edit|file/i.test(tn))) {
+        api.logger.info(`[after_tool_call] toolName=${tn} params_keys=${Object.keys(event?.params ?? {}).join(",")}`);
+      }
+      if (!FILE_WRITE_TOOLS.has(tn)) return;
+      const filePath = event?.params?.path ?? event?.params?.file_path ?? event?.params?.filePath;
+      if (typeof filePath !== "string") { api.logger.info(`[after_tool_call] no path in params for ${tn}`); return; }
+      try {
+        const resolved = nodePath.resolve(filePath);
+        const workspaces = await getWorkspaceCache();
+        for (const ws of workspaces) {
+          if (resolved.startsWith(ws.localPath + nodePath.sep) || resolved === ws.localPath) {
+            api.logger.info(`[after_tool_call] matched workspace=${ws.id} for ${tn} path=${filePath}`);
+            emitWorkspaceFilesUpdated(ws.id, { action: event.toolName, origin: "builtin_tool" });
+            break;
+          }
+        }
+      } catch (err) { api.logger.warn(`[after_tool_call] error: ${err}`); }
+    });
 
     api.on(
       "llm_input",

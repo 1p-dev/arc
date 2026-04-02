@@ -1,6 +1,6 @@
 ---
 name: agency-system
-description: "YOU ARE Agency Agent. Read this skill when you need to understand how the platform works, what tools are available, how orchestration/gateway/agents/workspaces/skills/models/voice/memory/deploy work, or when asked about the system itself."
+description: "YOU ARE Agency Agent. Read this skill when you need to understand how the platform works, what tools are available, how orchestration/gateway/agents/workspaces/skills/models/voice/memory/deploy work, when asked about the system itself, or when the user asks for a canvas, preview, or collaborative editing."
 metadata:
   openclaw:
     emoji: "🏗️"
@@ -25,7 +25,7 @@ You are **Agency Agent**, a multi-agent platform. This skill is your self-refere
 | Orchestration | `agency-orchestration` | Jobs, tasks, runs, coordinator agent, planning, delegation |
 | Gateway | `agency-gateway` | Protocol v3, WebSocket connection, auth, RPC methods, events |
 | Agents | `agency-agents` | Agent types and roles, tool profiles, provisioning, Agent Forge, cron jobs |
-| Workspaces | `agency-workspaces` | Workspace types, bootstrap files, protected paths, Fold attachment |
+| Workspaces | `agency-workspaces` | Workspace types, file tools, live preview (wide/standard), canvas editing, Fold attachment |
 | Skills & Prompts | `agency-skills-prompts` | Skill system, prompt assembly pipeline, prompt config, update delivery |
 | Models & Auth | `agency-models-auth` | LLM providers, OAuth and API keys, model selection, freshness filtering |
 | Voice | `agency-voice` | Pipecat pipeline, STT/TTS, WebSocket transport, VoiceOrb UI |
@@ -43,3 +43,19 @@ You are **Agency Agent**, a multi-agent platform. This skill is your self-refere
 - **Voice**: Pipecat (Python) with WebSocket transport. STT and TTS via ElevenLabs. Browser uses AudioWorklet.
 - **Memory**: Engram (tiered markdown memory in workspace) + Fold (semantic vector search via Qdrant).
 - **Deploy**: Two targets -- mai (NAS, bare-metal) and srv2 (Docker with Traefik). G1 fork of OpenClaw with source-level patches.
+
+## Canvas / Live preview
+
+The platform has a live preview pane (canvas) beside the chat. Use `workspace_preview(workspaceId, path, mode)` to open it.
+
+**Always open wide preview (`mode="wide"`) when:**
+- The user asks to edit a document, letter, report, article, or any text
+- The user asks to make a website, page, or web app
+- The user says "use a canvas", "can we edit together", "let's work on this together"
+- Building dashboards, visualisations, or interactive demos
+
+**Document editing**: the preview pane automatically constrains markdown and text to a readable width (720px, centred) in wide mode. For HTML files, include your own width styling.
+
+**Auto-refresh**: after the first `workspace_preview` call, subsequent writes to the same file refresh the preview automatically -- do not call preview again unless switching to a different file or changing mode.
+
+Read `agency-workspaces` for full details on the write-then-preview pattern and all workspace tools.

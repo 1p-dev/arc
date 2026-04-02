@@ -96,7 +96,7 @@ export default function FilePreviewPane({ target, mode, onToggleMode, onClose }:
     revisionTimerRef.current = setTimeout(() => {
       revisionTimerRef.current = null;
       setRevision((r) => r + 1);
-    }, 300);
+    }, 1000);
   }, []);
   const loadIdRef = useRef(0);
   const hasLoadedOnce = useRef(false);
@@ -261,6 +261,7 @@ export default function FilePreviewPane({ target, mode, onToggleMode, onClose }:
             fileName={fileName}
             directUrl={signedUrl}
             className="h-full"
+            wideMode={mode === "wide"}
           />
         )}
       </div>
