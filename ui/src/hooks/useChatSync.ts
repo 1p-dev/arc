@@ -649,6 +649,7 @@ export function useChatSync(
   const isRunningRef = useRef(false);
   const setIsRunning = useCallback((v: boolean) => {
     isRunningRef.current = v;
+    if (v) runAdoptedAtRef.current = Date.now();
     _setIsRunning(v);
   }, []);
   const streamTextRef = useRef("");           // Full target text from gateway
@@ -660,6 +661,8 @@ export function useChatSync(
   const streamGenRef = useRef(0);  // bumped on each new run; guards stale cleanup
   const lastWsEventRef = useRef(0);  // timestamp of last WebSocket event for this session
   const lastRunClearedAtRef = useRef(0);  // when we last cleared isRunning (prevents fetch bounce)
+  const runAdoptedAtRef = useRef(0);  // when isRunning became true (for stale-run detection)
+  const cancelRunCoreRef = useRef<(() => Promise<void>) | null>(null);
   const sessionKeyRef = useRef(sessionKey);
   sessionKeyRef.current = sessionKey;
   const animFrameRef = useRef<number | null>(null);
@@ -975,6 +978,51 @@ export function useChatSync(
     });
     return unsub;
   }, [gateway, doFetch, schedulePoll]);
+
+  // Stale-run watchdog: every 30s, if we think a run is active but have
+  // received no streaming content, check how long it's been silent.
+  //
+  // - After 15s silence: force a doFetch() to reconcile with the gateway
+  //   (catches runs that died without lifecycle:end).
+  // - After 2 min silence: the LLM call is likely hung (Anthropic HTTP
+  //   request hanging, network issue, etc.). The gateway's abort controller
+  //   won't expire for hours (48h default timeout), so the server will keep
+  //   reporting "running" forever.  Force-abort the run from the UI side so
+  //   the user isn't stuck staring at a thinking indicator indefinitely.
+  useEffect(() => {
+    const WATCHDOG_INTERVAL_MS = 30_000;
+    const STALE_ABORT_THRESHOLD_MS = 2 * 60_000; // 2 minutes
+    const timer = setInterval(() => {
+      if (!isMountedRef.current || !sessionKeyRef.current) return;
+      if (!isRunningRef.current) return;
+
+      const now = Date.now();
+      const silenceSince = lastWsEventRef.current || runAdoptedAtRef.current;
+      const silenceMs = now - silenceSince;
+
+      // If we got a WS event recently, the run is healthy
+      if (silenceMs < 15_000) return;
+
+      const sessionKey = sessionKeyRef.current;
+
+      if (silenceMs >= STALE_ABORT_THRESHOLD_MS) {
+        // Hung run: no streaming activity for 2+ minutes. The gateway's
+        // abort controller has a multi-hour timeout so it will never clean
+        // itself up. Abort from the client side.
+        chatDebug.log("state", "stale-run-abort", { sessionKey },
+          `No streaming data for ${Math.round(silenceMs / 1000)}s, aborting hung run`);
+        void cancelRunCoreRef.current?.();
+        return;
+      }
+
+      // Shorter silence: just reconcile with the gateway in case the run
+      // ended and we missed the lifecycle event.
+      chatDebug.log("state", "stale-run-watchdog", { sessionKey },
+        `No WS activity for ${Math.round(silenceMs / 1000)}s, forcing reconcile`);
+      void doFetch();
+    }, WATCHDOG_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [doFetch]);
 
   // -------------------------------------------------------------------------
   // Tier 1: WebSocket streaming (persistent, session-scoped)
@@ -1440,6 +1488,7 @@ export function useChatSync(
       void doFetch();
     }
   }, [gateway, setIsRunning, resetStreamState, doFetch]);
+  cancelRunCoreRef.current = cancelRunCore;
 
   const pumpSendQueue = useCallback(async () => {
     if (sendBusyRef.current || isQueuePausedRef.current) return;
