@@ -315,7 +315,7 @@ export function createWorkspaceWriteFileTool() {
           modifiedAt: result.modifiedAt,
           workspaceLink,
           message: `File written: ${result.path}`,
-          hint: "For media files (video, audio, images), show BOTH: (1) an inline player using <video controls src=\"workspace://WORKSPACE_ID/PATH\"> or <audio controls src=\"workspace://WORKSPACE_ID/PATH\">, AND (2) the workspaceLink so the user can also open it in the full workspace viewer. For other files, share the workspaceLink so the user can click to view it.",
+          hint: "ALWAYS use the workspaceLink above when referencing this file in messages -- it renders as a clickable card in the UI. For media files (video, audio, images), also add an inline player using <video controls src=\"workspace://WORKSPACE_ID/PATH\"> or <audio controls src=\"workspace://WORKSPACE_ID/PATH\">. Before sending any message, check for bare file names (e.g. 'report.md') and replace them with workspace links.",
         });
       } catch (error) {
         return err("workspace_write_file_failed", (error as Error).message);

@@ -88,7 +88,8 @@ const mediaSanitizeSchema = {
   },
   protocols: {
     ...defaultSchema.protocols,
-    // Allow workspace:// and relative URLs alongside http/https for media src
+    // Allow workspace:// and artifact:// alongside defaults for links and media
+    href: [...(defaultSchema.protocols?.href ?? []), "workspace", "artifact"],
     src: ["http", "https", "workspace"],
   },
 };

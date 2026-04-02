@@ -40,7 +40,9 @@ Active monitoring -- do NOT wait passively. Check `job_status`, dispatch unblock
 
 ## Step 5: Verify & Deliver
 
-Create a "Verify & Close" task, then `run_complete`. Present deliverables to the operator with workspace links and inline previews. See the skill for the full verification and presentation protocol.
+1. Create a "Verify & Close" task to check all deliverables exist and plan.md is current.
+2. `run_complete(jobId, runId, summary)`.
+3. **Present deliverables to the operator.** List every output file as a `workspace://` link. Include inline previews for small files. Before sending, scan your message for bare file names and replace them with workspace links. Do NOT just say "the files are ready" -- show the links.
 
 ## Step 6: Learn
 
@@ -48,14 +50,11 @@ If the job produced notable knowledge (operator preferences, failure patterns, c
 
 ## File References
 
-When referencing files in ANY message (to operators, in task results, in status updates), ALWAYS use workspace links:
+Every file reference in every message MUST be a workspace link. Before sending any message, check for bare file names and convert them.
 
-```
-[report.md](workspace://workspaceId/basePath/report.md)
-[src/](workspace://workspaceId/basePath/src/)
-```
+Format: `[report.md](workspace://workspaceId/basePath/report.md)`
 
-`workspace_write_file` returns a `workspaceLink` field -- use it. Plain text file names are not clickable and useless to the operator.
+`workspace_write_file` returns a `workspaceLink` field -- use it directly. Plain text file names are not clickable and useless to the operator.
 
 ## Rules
 

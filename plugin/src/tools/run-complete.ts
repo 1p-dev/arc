@@ -132,6 +132,7 @@ export function createRunCompleteTool() {
             runId: run.id,
             summary: run.summary,
             unblockedRuns,
+            hint: "Now present deliverables to the operator. List every output file as a workspace:// link (e.g. [report.md](workspace://wsId/path)). Include inline previews for small files. Check your message for any bare file names and convert them to workspace links before sending.",
           }, null, 2),
         }],
       };
