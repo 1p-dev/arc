@@ -53,6 +53,8 @@ function getMaxUsagePercent(providers: { windows: { label: string; usedPercent: 
 
 /** Short provider name for inline header display. */
 function shortProviderName(displayName: string): string {
+  // Remap legacy gateway labels
+  if (displayName === "Codex") return "ChatGPT";
   // Strip trailing " API" or similar suffixes for brevity
   return displayName.replace(/\s+API$/i, "");
 }
