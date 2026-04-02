@@ -882,45 +882,52 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
             </div>
           );
 
-          return (
-            <div className="h-11 px-3 border-b border-border shadow-sm text-xs font-mono text-muted-foreground flex items-center gap-2 overflow-hidden shrink-0 sticky top-0 z-10 bg-background">
-              {selectAllBtn}
-              <HardDrive className="h-4 w-4 shrink-0 text-muted-foreground" />
-              <div className="flex items-center gap-0.5 min-w-0 flex-1 overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setCurrentPath("")}
-                  className="hover:text-foreground hover:underline cursor-pointer transition-colors shrink-0"
-                >
-                  {workspaceName || "/"}
-                </button>
-                {workspaceName && <span className="select-none shrink-0">/</span>}
-                {currentPath.split("/").filter(Boolean).map((seg, idx, arr) => {
-                  const segPath = arr.slice(0, idx + 1).join("/");
-                  const isLast = idx === arr.length - 1;
-                  return (
-                    <span key={segPath} className="flex items-center gap-0.5 min-w-0">
-                      {isLast ? (
-                        <span className="text-foreground font-medium truncate">{seg}</span>
-                      ) : (
+          {(() => {
+            const segments = currentPath.split("/").filter(Boolean);
+            return (
+              <div className="h-11 px-3 border-b border-border shadow-sm text-xs font-mono text-muted-foreground flex items-center gap-2 overflow-hidden shrink-0 sticky top-0 z-10 bg-background">
+                {selectAllBtn}
+                <HardDrive className="h-4 w-4 shrink-0 text-muted-foreground" />
+                <div className="flex items-center gap-0.5 min-w-0 flex-1 overflow-hidden">
+                  {segments.length === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setCurrentPath("")}
+                      className="hover:text-foreground hover:underline cursor-pointer transition-colors truncate"
+                    >
+                      {workspaceName || "/"}
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setCurrentPath("")}
+                        className="hover:text-foreground hover:underline cursor-pointer transition-colors shrink-0"
+                        title={workspaceName || "/"}
+                      >
+                        /
+                      </button>
+                      {segments.length > 1 && (
                         <>
                           <button
                             type="button"
-                            onClick={() => setCurrentPath(segPath)}
+                            onClick={() => setCurrentPath(segments.slice(0, -1).join("/"))}
                             className="hover:text-foreground hover:underline cursor-pointer transition-colors shrink-0"
+                            title={segments.slice(0, -1).join("/")}
                           >
-                            {seg}
+                            &hellip;
                           </button>
                           <span className="select-none shrink-0">/</span>
                         </>
                       )}
-                    </span>
-                  );
-                })}
+                      <span className="text-foreground font-medium truncate">{segments[segments.length - 1]}</span>
+                    </>
+                  )}
+                </div>
+                {headerActions}
               </div>
-              {headerActions}
-            </div>
-          );
+            );
+          })()}
         })()}
 
         {error && <div className="p-4 text-sm text-destructive">{error}</div>}

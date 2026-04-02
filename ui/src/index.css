@@ -2,6 +2,11 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Smooth panel expand/collapse -- applied programmatically via data-animating */
+[data-animating] [data-panel] {
+  transition: flex-grow 150ms ease, flex-basis 150ms ease;
+}
+
 @layer base {
   /* Apple-style squircle corners (continuous curvature) */
   *,

@@ -288,6 +288,8 @@ function ChatArtifactWorkspaceView({
   const { state, openTool, openLauncher, close } = useRightPanel();
   const [mobileTab, setMobileTab] = useState<"chat" | "canvas">("chat");
   const rightPanelRef = useRef<ImperativePanelHandle | null>(null);
+  const panelGroupRef = useRef<HTMLDivElement | null>(null);
+  const deferExpandRef = useRef(false);
   const workspaceRequestKeyRef = useRef(0);
   const handleRunComplete = useAutoTitle();
 
@@ -421,6 +423,7 @@ function ChatArtifactWorkspaceView({
     const path = effectivePath;
 
     setWorkspaceTarget({ workspaceId, path, requestKey: nextWorkspaceRequestKey() });
+    deferExpandRef.current = !isMobile;
     openTool("workspace");
     if (isMobile) setMobileTab("canvas");
   }, [openTool, isMobile, nextWorkspaceRequestKey, setWorkspaceTarget]);
@@ -428,6 +431,7 @@ function ChatArtifactWorkspaceView({
   // Workspace link click: open the workspace panel and navigate to the path.
   const handleWorkspaceOpen = useCallback((target: WorkspaceOpenTarget) => {
     setWorkspaceTarget({ ...target, requestKey: nextWorkspaceRequestKey() });
+    deferExpandRef.current = !isMobile;
     openTool("workspace");
     if (isMobile) setMobileTab("canvas");
   }, [openTool, isMobile, nextWorkspaceRequestKey, setWorkspaceTarget]);
@@ -543,9 +547,27 @@ function ChatArtifactWorkspaceView({
   useEffect(() => {
     if (isMobile) return;
     const panel = rightPanelRef.current;
+    const group = panelGroupRef.current;
     if (!panel) return;
-    if (rightPanelVisible) panel.expand();
-    else panel.collapse();
+
+    const animatePanel = (action: "expand" | "collapse") => {
+      group?.setAttribute("data-animating", "");
+      if (action === "expand") panel.expand();
+      else panel.collapse();
+      return setTimeout(() => group?.removeAttribute("data-animating"), 200);
+    };
+
+    if (rightPanelVisible) {
+      if (deferExpandRef.current) {
+        deferExpandRef.current = false;
+        const timer = setTimeout(() => animatePanel("expand"), 1000);
+        return () => clearTimeout(timer);
+      }
+      const t = animatePanel("expand");
+      return () => clearTimeout(t);
+    }
+    const t = animatePanel("collapse");
+    return () => clearTimeout(t);
   }, [isMobile, rightPanelVisible]);
 
   useEffect(() => {
@@ -622,7 +644,7 @@ function ChatArtifactWorkspaceView({
               </Tabs>
             </div>
           ) : (
-            <div className="relative h-full min-h-0 min-w-0 overflow-hidden">
+            <div ref={panelGroupRef} className="relative h-full min-h-0 min-w-0 overflow-hidden">
               <ResizablePanelGroup direction="horizontal" className="min-w-0">
                 <ResizablePanel defaultSize={rightPanelVisible ? 60 : 100} minSize={45} className="min-w-0">
                   <div className="flex h-full min-h-0 flex-col">
