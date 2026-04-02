@@ -11,7 +11,8 @@ import { useSession } from "@/contexts/SessionContext";
 import { GatewayContext } from "@/gateway/store";
 import OperatorInbox from "./OperatorInbox";
 import { PluginBanner } from "./setup/PluginBanner";
-import Sidebar from "./Sidebar";
+import Sidebar, { SidebarRestoreButton } from "./Sidebar";
+import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
 
 const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/": { title: "Search Chats" },
@@ -271,6 +272,7 @@ function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapshot }) {
   );
 }
 
+
 export default function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -498,11 +500,13 @@ export default function Layout() {
   };
 
   return (
+    <SidebarCollapseProvider>
     <div className="flex bg-background overflow-hidden" style={{ height: "calc(100dvh - var(--debug-panel-h, 0px))", marginTop: "var(--debug-panel-h, 0px)" }}>
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0 relative">
         <header className="relative h-14 shrink-0 border-b border-border flex items-center px-6 pl-14 md:pl-6 gap-4 bg-card z-20">
           <div className="shrink-0 flex items-center gap-2">
+            <SidebarRestoreButton />
             {showBackButton && (
               <button
                 onClick={() => { resetChat(); if (location.pathname !== "/") navigate("/"); }}
@@ -733,5 +737,6 @@ export default function Layout() {
         </main>
       </div>
     </div>
+    </SidebarCollapseProvider>
   );
 }

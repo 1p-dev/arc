@@ -1,7 +1,8 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, BarChart3, Bot, Bug, CheckSquare, ChevronDown, ChevronLeft, Clock, FileText, GitFork, HardDrive, List, Loader2, LogOut, Menu, MessageSquare, MoreHorizontal, Pencil, Pin, Search, Settings, Sparkles, Trash2, Wrench, X, Phone } from "lucide-react";
+import { Activity, BarChart3, Bot, Bug, CheckSquare, ChevronDown, ChevronLeft, Clock, FileText, GitFork, HardDrive, List, Loader2, LogOut, Menu, MessageSquare, MoreHorizontal, PanelLeft, Pencil, Pin, Search, Settings, Sparkles, Trash2, Wrench, X, Phone } from "lucide-react";
 import { useDevMode } from "@/contexts/DevModeContext";
+import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { useAgentList } from "@/monitors/hooks";
@@ -520,6 +521,7 @@ const SIDEBAR_MIN_WIDTH = Math.round(SIDEBAR_DEFAULT_WIDTH * 0.8); // -20%
 const SIDEBAR_MAX_WIDTH = Math.round(SIDEBAR_DEFAULT_WIDTH * 1.2); // +20%
 
 export default function Sidebar() {
+  const { overrideHidden, previewActive, requestHide, requestShow } = useSidebarCollapse();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(() => {
@@ -603,14 +605,14 @@ export default function Sidebar() {
     <>
       <div className={`flex items-center h-14 border-b border-sidebar-border ${collapsed ? "justify-center px-2" : "gap-2 px-4"}`}>
         <button
-          onClick={() => setCollapsed(!collapsed)}
+          onClick={previewActive ? requestHide : () => setCollapsed(!collapsed)}
           className="w-7 h-7 rounded-lg bg-primary flex items-center justify-center shrink-0 cursor-pointer hidden md:flex"
-          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          title={previewActive ? "Hide sidebar" : collapsed ? "Expand sidebar" : "Collapse sidebar"}
         >
-          <span className="text-primary-foreground font-bold text-sm">{siteSettings.siteName.charAt(0).toUpperCase() || "A"}</span>
+          <span className="text-primary-foreground font-bold text-sm">{siteSettings.siteName?.charAt(0)?.toUpperCase() || "A"}</span>
         </button>
         <button onClick={() => setMobileOpen(false)} className="w-7 h-7 rounded-lg bg-primary flex items-center justify-center shrink-0 md:hidden">
-          <span className="text-primary-foreground font-bold text-sm">{siteSettings.siteName.charAt(0).toUpperCase() || "A"}</span>
+          <span className="text-primary-foreground font-bold text-sm">{siteSettings.siteName?.charAt(0)?.toUpperCase() || "A"}</span>
         </button>
         {!collapsed && <button onClick={() => setMobileOpen(false)} className="font-semibold text-sidebar-foreground text-sm tracking-tight md:pointer-events-none">{siteSettings.siteName}</button>}
         {!collapsed && (
@@ -834,11 +836,12 @@ export default function Sidebar() {
         {sidebarContent}
       </aside>
 
-      <aside
-        className={`hidden md:flex flex-col bg-sidebar border-r border-sidebar-border h-screen sticky top-0 overflow-hidden relative ${
+
+      {!overrideHidden && <aside
+        className={`hidden md:flex flex-col bg-sidebar border-r border-sidebar-border h-screen sticky top-0 overflow-hidden relative transition-[width,border] duration-150 ${
           collapsed ? "w-16" : ""
         }`}
-        style={collapsed ? undefined : { width: sidebarWidth }}
+        style={!collapsed ? { width: sidebarWidth } : undefined}
       >
         {sidebarContent}
         {!collapsed && (
@@ -847,7 +850,23 @@ export default function Sidebar() {
             className="absolute right-0 top-0 bottom-0 w-1 cursor-col-resize hover:bg-primary/20 transition-colors z-20"
           />
         )}
-      </aside>
+      </aside>}
     </>
+  );
+}
+
+/** Inline M button shown in the header when sidebar is fully hidden (wide preview). */
+/** PanelLeft icon button shown in the header when sidebar is hidden (wide preview). */
+export function SidebarRestoreButton() {
+  const { overrideHidden, previewActive, requestShow } = useSidebarCollapse();
+  if (!overrideHidden || !previewActive) return null;
+  return (
+    <button
+      onClick={requestShow}
+      className="flex items-center justify-center w-7 h-7 rounded-md hover:bg-accent transition-colors text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+      title="Show sidebar"
+    >
+      <PanelLeft className="w-4 h-4" />
+    </button>
   );
 }

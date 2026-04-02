@@ -54,6 +54,7 @@ import { useAudioRecording } from "@/contexts/AudioRecordingContext";
 import { cn } from "@/lib/utils";
 import { describeChatAttachmentUploadError } from "@/lib/chat-attachment-store";
 import { useChatComposer, useChatUploadProgress, useMessageWindow } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
 import ReactMarkdown from "react-markdown";
 import rehypeRaw from "rehype-raw";
@@ -1323,6 +1324,7 @@ const Thread = ({
   hideAttachments,
   hideVoiceCall,
 }: ThreadProps) => {
+  const { overrideHidden: sidebarHidden } = useSidebarCollapse();
   const threadIsRunning = useAuiState((s) => s.thread.isRunning);
 
   // Memoise callbacks object so the context value is stable across renders.
@@ -1387,7 +1389,7 @@ const Thread = ({
       )}
       <ThreadPrimitive.Viewport
         ref={viewportRef}
-        className={cn("scrollbar-overlay flex flex-col min-h-0 transition-all duration-300 ease-out", centered ? "p-0" : "p-4")}
+        className={cn("scrollbar-thin flex flex-col min-h-0 transition-all duration-300 ease-out", centered ? "p-0" : "p-4")}
         style={{ flexGrow: centered ? 0 : 1 }}
         autoScroll={!suppressAutoScroll}
         scrollToBottomOnInitialize={!suppressAutoScroll}
@@ -1412,7 +1414,7 @@ const Thread = ({
             AssistantMessage,
           }}
         />
-        {!compact && <div className="shrink-0" style={{ height: voiceMode ? 90 : 60, transition: "height 400ms ease-in-out" }} />}
+        {!compact && !sidebarHidden && <div className="shrink-0" style={{ height: voiceMode ? 90 : 40, transition: "height 400ms ease-in-out" }} />}
         </div>
       </ThreadPrimitive.Viewport>
 
@@ -1894,6 +1896,7 @@ const VoiceCallButton = ({ onClick }: { onClick?: () => void }) => {
 };
 
 const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideVoiceCall }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideVoiceCall?: boolean }) => {
+  const { overrideHidden: sidebarHidden } = useSidebarCollapse();
   const composerRef = useRef<HTMLFormElement>(null);
   const [recorderState, recorderControls] = useAudioRecorder();
   const audioCtx = useAudioRecording();
@@ -1991,7 +1994,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
   }
 
   return (
-    <div className={cn("px-3 relative z-30", compact ? "w-full" : "w-full max-w-[795px] mx-auto")} style={{ paddingBottom: `calc(${compact ? "0.75rem" : "2rem"} + env(safe-area-inset-bottom, 0px))`, ...(voiceMode ? { pointerEvents: "none" as const } : undefined) }}>
+    <div className={cn("relative z-30", sidebarHidden ? "px-0 w-full" : cn("px-3", compact ? "w-full" : "w-full max-w-[795px] mx-auto"))} style={{ paddingBottom: sidebarHidden ? "0px" : `calc(${compact ? "0.75rem" : "2rem"} + env(safe-area-inset-bottom, 0px))`, ...(voiceMode ? { pointerEvents: "none" as const } : undefined) }}>
       {/* Composer -- fades out but holds space when voiceMode is on */}
       <div
         style={{
@@ -2001,7 +2004,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
         }}
       >
       <QueuedMessagesPanel compact={compact} />
-      <ComposerPrimitive.Root ref={composerRef} onSubmit={handleComposerSubmit} className={cn("flex border border-border bg-card", queuedCount > 0 ? "rounded-b-2xl" : "rounded-2xl")}>
+      <ComposerPrimitive.Root ref={composerRef} onSubmit={handleComposerSubmit} className={cn("flex bg-card", sidebarHidden ? "border-t border-border" : cn("border border-border", queuedCount > 0 ? "rounded-b-2xl" : "rounded-2xl"))}>
         <div className="flex flex-col flex-1 min-w-0">
           <div className="flex gap-2 px-3 pt-3 empty:hidden flex-wrap">
             <ComposerPrimitive.Attachments
@@ -2038,35 +2041,36 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
           <ComposerPrimitive.Input
             placeholder={placeholder ?? "Send a message..."}
             className={cn(
-              "resize-none bg-transparent px-4 pb-2 text-base text-foreground placeholder:text-muted-foreground outline-none rounded-t-2xl",
+              "resize-none bg-transparent px-4 pb-2 text-base text-foreground placeholder:text-muted-foreground outline-none",
+              !sidebarHidden && "rounded-t-2xl",
               uploadProgress.active ? "pt-1" : "pt-3",
             )}
             minRows={minRows}
             maxRows={16}
             autoFocus
           />
-          <div className="flex items-center justify-between px-3 pb-2.5">
-            <div className="flex items-center gap-1">
+          <div className="flex items-center justify-between px-3 pb-2.5 min-w-0">
+            <div className="flex items-center gap-1 min-w-0 overflow-hidden">
               {extra}
               <ModelSelectorButton />
               {!hideAttachments && <ComposerAddAttachmentButton />}
             </div>
+            <div className="flex items-center gap-1 shrink-0">
+              {voiceEnabled && !hideVoiceCall && <VoiceCallButton onClick={onVoiceCall} />}
+              <button
+                type="button"
+                onClick={handleStartRecording}
+                disabled={recorderState.phase === "warming"}
+                title="Record audio"
+                className="shrink-0 w-8 h-8 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
+              >
+                {recorderState.phase === "warming"
+                  ? <Loader2 className="w-4 h-4 animate-spin" />
+                  : <Mic className="w-4 h-4" />}
+              </button>
+              <SendOrCancel />
+            </div>
           </div>
-        </div>
-        <div className="flex items-center gap-1 pr-3 pb-2.5 shrink-0 self-end">
-          {voiceEnabled && !hideVoiceCall && <VoiceCallButton onClick={onVoiceCall} />}
-          <button
-            type="button"
-            onClick={handleStartRecording}
-            disabled={recorderState.phase === "warming"}
-            title="Record audio"
-            className="shrink-0 w-8 h-8 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
-          >
-            {recorderState.phase === "warming"
-              ? <Loader2 className="w-4 h-4 animate-spin" />
-              : <Mic className="w-4 h-4" />}
-          </button>
-          <SendOrCancel />
         </div>
       </ComposerPrimitive.Root>
       </div>
@@ -3073,10 +3077,6 @@ const AssistantMessage = () => {
                   <ArtifactStreamingIndicator />
                 </div>
               )}
-              {isRunning && !showArtifactIndicator &&
-                segments[segments.length - 1]?.kind !== "activity" && (
-                <ThinkingIndicator />
-              )}
             </>
           )}
         </div>
@@ -3089,6 +3089,10 @@ const AssistantMessage = () => {
             <MessageCopyButton text={extractMessageText(message.content)} />
             <MessageOverflowMenu />
           </span>
+        )}
+        {isRunning && !thinking && !showArtifactIndicator &&
+          segments[segments.length - 1]?.kind !== "activity" && (
+          <ThinkingIndicator />
         )}
       </MessagePrimitive.Root>
     </div>

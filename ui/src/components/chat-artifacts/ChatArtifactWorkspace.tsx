@@ -2,7 +2,7 @@ import { type Dispatch, type ReactNode, useCallback, useContext, useEffect, useI
 import { useNavigate } from "react-router-dom";
 import { ChevronLeft, ChevronRight, MessageSquareText } from "lucide-react";
 import { toast } from "sonner";
-import type { WorkspaceRef } from "@/gateway/jobsApi";
+import { useJobsApi, type WorkspaceRef } from "@/gateway/jobsApi";
 import Thread from "@/components/assistant-ui/thread";
 import type { WorkspaceOpenTarget } from "@/components/assistant-ui/thread";
 import {
@@ -34,6 +34,7 @@ import type { ArtifactRecord, ArtifactUpsertInput } from "./types";
 import { RightPanel, RightPanelProvider, useRightPanel } from "@/components/right-panel";
 import { ChatModelProvider } from "@/contexts/ChatModelContext";
 import { useGlobalVoiceSession } from "@/contexts/VoiceSessionContext";
+import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 
 const WORKSPACE_TRIGGER_TOOLS = new Set([
   "workspace_write_file",
@@ -159,8 +160,13 @@ const ARTIFACT_CAPABILITY_NOTE = [
   "- For HTML demos: generate self-contained, runtime-safe code (guard NaN/Infinity,",
   "  clamp to valid ranges, avoid runtime exceptions)",
   "- For updates to an existing artifact: reuse the same identifier",
-  "- After writing files to a workspace, call workspace_show(workspaceId, path?)",
-  "  to open the file browser for the operator so they can see the results",
+  "- After writing files to a workspace, call workspace_preview(workspaceId, path)",
+  "  to open a live preview beside the chat. The preview updates in real time as",
+  "  you make further changes to the file. Use mode='wide' when the content benefits",
+  "  from more screen space (HTML pages, dashboards, documents) -- this collapses the",
+  "  navigation sidebar and gives the preview 70% of the screen.",
+  "- You can also call workspace_show(workspaceId, path?) to open the file browser",
+  "  instead, if you want the operator to browse multiple files",
   "- When mentioning workspace files in your response text, use clickable workspace",
   "  links: [filename](workspace://workspaceId/path/to/file) -- these render as",
   "  clickable cards that open the workspace browser when clicked",
@@ -288,8 +294,10 @@ function ChatArtifactWorkspaceView({
   const isMobile = useIsMobile();
   const navigate = useNavigate();
   const gw = useContext(GatewayContext);
+  const api = useJobsApi();
   const { forkSession, continueSession } = useSession();
-  const { state, openTool, openLauncher, close, hasWorkspace } = useRightPanel();
+  const { state, openTool, openLauncher, close, hasWorkspace, openPreview, previewMode } = useRightPanel();
+  const { requestHide, requestShow, setPreviewActive } = useSidebarCollapse();
   const [mobileTab, setMobileTab] = useState<"chat" | "canvas">("chat");
   const rightPanelRef = useRef<ImperativePanelHandle | null>(null);
   const panelGroupRef = useRef<HTMLDivElement | null>(null);
@@ -408,8 +416,26 @@ function ChatArtifactWorkspaceView({
   // Workspace auto-open: when a workspace tool completes, open the workspace
   // panel and navigate to the relevant directory.
   const handleToolComplete = useCallback((info: ToolEventInfo) => {
-    if (!WORKSPACE_TRIGGER_TOOLS.has(info.toolName)) return;
     if (info.isError) return;
+
+    // workspace_preview: open the file in the preview pane
+    if (info.toolName === "workspace_preview") {
+      const workspaceId = info.args?.workspaceId as string | undefined;
+      const rawPath = info.args?.path as string | undefined;
+      const basePath = info.args?.basePath as string | undefined;
+      if (!workspaceId || !rawPath) return;
+      const effectivePath = basePath ? `${basePath}/${rawPath}` : rawPath;
+      const mode = (info.args?.mode as "standard" | "wide") || "standard";
+      openPreview({ workspaceId, path: effectivePath }, mode);
+      deferExpandRef.current = !isMobile;
+      if (isMobile) setMobileTab("canvas");
+      return;
+    }
+
+    if (!WORKSPACE_TRIGGER_TOOLS.has(info.toolName)) return;
+
+    // Don't switch away from an active file preview (e.g. write followed by preview)
+    if (state.mode === "active" && state.tool === "preview") return;
 
     const workspaceId = info.args?.workspaceId as string | undefined;
     if (!workspaceId) return;
@@ -430,7 +456,7 @@ function ChatArtifactWorkspaceView({
     deferExpandRef.current = !isMobile;
     openTool("workspace");
     if (isMobile) setMobileTab("canvas");
-  }, [openTool, isMobile, nextWorkspaceRequestKey, setWorkspaceTarget]);
+  }, [openTool, openPreview, isMobile, nextWorkspaceRequestKey, setWorkspaceTarget, state]);
 
   // Workspace link click: open the workspace panel and navigate to the path.
   const handleWorkspaceOpen = useCallback((target: WorkspaceOpenTarget) => {
@@ -535,6 +561,43 @@ function ChatArtifactWorkspaceView({
     };
   }, [activeArtifact, jobId]);
 
+  // Save artifact to workspace and open in preview pane
+  const targetWorkspaceId = workspaceTarget?.workspaceId || propsNamedWorkspaceId;
+  const handleSaveArtifactToWorkspace = useCallback(async (artifact: ArtifactRecord) => {
+    if (!targetWorkspaceId) {
+      toast.error("No workspace available to save to.");
+      return;
+    }
+    // Derive filename from title + extension based on kind/mimeType
+    const extMap: Record<string, string> = {
+      "text/markdown": ".md",
+      "text/html": ".html",
+      "application/json": ".json",
+      "text/csv": ".csv",
+      "text/plain": ".txt",
+      "application/javascript": ".js",
+      "application/typescript": ".ts",
+      "text/x-python": ".py",
+    };
+    const mimeType = artifact.mimeType || (
+      artifact.kind === "document" ? "text/markdown"
+        : artifact.kind === "html" ? "text/html"
+        : artifact.kind === "json" ? "application/json"
+        : artifact.kind === "csv" ? "text/csv"
+        : "text/plain"
+    );
+    const ext = extMap[mimeType] || ".txt";
+    const slug = (artifact.title || "artifact").replace(/[^a-zA-Z0-9_-]/g, "-").replace(/-+/g, "-").toLowerCase();
+    const fileName = `${slug}${ext}`;
+
+    const contentBase64 = btoa(unescape(encodeURIComponent(artifact.content)));
+    await api.uploadNamedWorkspaceFile(targetWorkspaceId, fileName, contentBase64, true);
+    toast.success(`Saved to workspace as ${fileName}`);
+
+    // Switch to preview mode
+    openPreview({ workspaceId: targetWorkspaceId, path: fileName });
+  }, [targetWorkspaceId, api, openPreview]);
+
   const artifactPane = (
     <ArtifactPane
       artifacts={orderedArtifacts}
@@ -543,6 +606,7 @@ function ChatArtifactWorkspaceView({
       onToggleMode={onToggleMode}
       onContentChange={onContentChange}
       onClose={close}
+      onSaveToWorkspace={targetWorkspaceId ? handleSaveArtifactToWorkspace : undefined}
     />
   );
 
@@ -573,6 +637,26 @@ function ChatArtifactWorkspaceView({
     const t = animatePanel("collapse");
     return () => clearTimeout(t);
   }, [isMobile, rightPanelVisible]);
+
+  // Preview mode: hide sidebar whenever preview is active, resize for wide
+  const isPreviewActive = state.mode === "active" && state.tool === "preview";
+  const isWidePreview = previewMode === "wide" && isPreviewActive;
+  useEffect(() => {
+    if (isMobile) return;
+    setPreviewActive(isPreviewActive);
+    if (isPreviewActive) {
+      requestHide();
+      if (isWidePreview) {
+        const panel = rightPanelRef.current;
+        if (panel) panel.resize(73);
+      }
+    } else {
+      requestShow();
+      // Restore default split when leaving preview
+      const panel = rightPanelRef.current;
+      if (panel && rightPanelVisible) panel.resize(40);
+    }
+  }, [isPreviewActive, isWidePreview, isMobile, requestHide, requestShow, setPreviewActive, rightPanelVisible]);
 
   useEffect(() => {
     if (!isMobile) return;
@@ -650,7 +734,7 @@ function ChatArtifactWorkspaceView({
           ) : (
             <div ref={panelGroupRef} className="relative h-full min-h-0 min-w-0 overflow-hidden">
               <ResizablePanelGroup direction="horizontal" className="min-w-0">
-                <ResizablePanel defaultSize={rightPanelVisible ? 60 : 100} minSize={45} className="min-w-0">
+                <ResizablePanel defaultSize={rightPanelVisible ? 60 : 100} minSize={isWidePreview ? 15 : 45} className="min-w-0">
                   <div className="flex h-full min-h-0 flex-col">
                     <Thread
                       welcomeMessage={welcomeMessage}
@@ -705,7 +789,7 @@ function ChatArtifactWorkspaceView({
                 <ResizablePanel
                   ref={rightPanelRef}
                   defaultSize={rightPanelVisible ? 40 : 0}
-                  minSize={25}
+                  minSize={isWidePreview ? 50 : 25}
                   collapsible
                   collapsedSize={0}
                   className="min-w-0 overflow-hidden"

@@ -9,6 +9,7 @@ import {
   workspaceList,
   workspaceUpdate,
 } from "./workspace-manager.js";
+import { emitWorkspaceFilesUpdated } from "../events/publishers.js";
 import {
   listWorkspaceDirectory,
   readWorkspaceFileForDownload,
@@ -18,6 +19,7 @@ import {
 } from "../workspace.js";
 import {
   WorkspaceListFilesInput,
+  WorkspacePreviewInput,
   WorkspaceReadFileInput,
   WorkspaceSearchInput,
   WorkspaceShowInput,
@@ -305,6 +307,8 @@ export function createWorkspaceWriteFileTool() {
           updatePlanTimestampForWorkspace(baseRef.uri).catch(() => {});
         }
 
+        emitWorkspaceFilesUpdated(effectiveWsId, { action: "write", path: relPath });
+
         // Build a workspace:// markdown link agents can paste into messages
         const linkPath = effectiveBasePath ? `${effectiveBasePath}/${relPath}` : relPath;
         const workspaceLink = `[${path.basename(relPath)}](workspace://${effectiveWsId}/${linkPath})`;
@@ -378,6 +382,78 @@ export function createWorkspaceShowTool() {
         });
       } catch (error) {
         return err("workspace_show_failed", (error as Error).message);
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_preview — open a file in the operator's preview pane
+// ---------------------------------------------------------------------------
+
+export function createWorkspacePreviewTool() {
+  return {
+    name: "workspace_preview",
+    label: "Preview File",
+    description:
+      "Open a workspace file in the operator's live preview pane beside the chat. " +
+      "The preview updates automatically when the file changes on disk. " +
+      "Use after writing a file to show the operator the result. " +
+      "Use mode='wide' for HTML pages, dashboards, or documents that benefit from more screen space.",
+    parameters: WorkspacePreviewInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const {
+        workspaceId,
+        basePath,
+        path: relPath,
+        mode,
+      } = params as {
+        workspaceId: string;
+        basePath?: string;
+        path: string;
+        mode?: "standard" | "wide";
+      };
+      try {
+        const ws = await workspaceGet(workspaceId);
+        if (!ws) return err("not_found", `Workspace ${workspaceId} not found.`);
+
+        const effectivePath = basePath && relPath
+          ? `${basePath}/${relPath}`
+          : relPath;
+
+        // Verify the file exists
+        const fullPath = path.join(ws.localPath, effectivePath);
+        const stat = await fs.stat(fullPath);
+        if (!stat.isFile()) return err("not_a_file", `${effectivePath} is not a file.`);
+
+        // Detect MIME type from extension
+        const ext = path.extname(effectivePath).toLowerCase().replace(".", "");
+        const MIME_MAP: Record<string, string> = {
+          html: "text/html", htm: "text/html",
+          md: "text/markdown", markdown: "text/markdown",
+          txt: "text/plain",
+          json: "application/json",
+          csv: "text/csv",
+          js: "application/javascript", ts: "application/typescript",
+          py: "text/x-python",
+          pdf: "application/pdf",
+          png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
+          gif: "image/gif", svg: "image/svg+xml", webp: "image/webp",
+        };
+        const mimeType = MIME_MAP[ext] || "application/octet-stream";
+
+        return ok({
+          action: "preview_file",
+          workspaceId: ws.id,
+          workspaceName: ws.name,
+          path: effectivePath,
+          mimeType,
+          size: stat.size,
+          mode: mode || "standard",
+          message: `Opened preview of "${effectivePath}" in ${ws.name}.`,
+        });
+      } catch (error) {
+        return err("workspace_preview_failed", (error as Error).message);
       }
     },
   };
