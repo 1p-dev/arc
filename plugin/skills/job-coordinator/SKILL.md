@@ -300,7 +300,13 @@ When a job involves writing tasks:
 
 ---
 
-## Agent Selection
+## Agent & Skill Selection
+
+### Skills first
+
+Before assigning any task, call `skills_search` with a natural-language description of the work. Skills contain domain knowledge, tool patterns, and constraints that improve task quality. Include the matching skill name in the spawn prompt: "Read the `<skill-name>` skill before starting."
+
+If a skill exists for the task, do not skip it. Workers who load the right skill produce better results with fewer retries.
 
 ### Strengths-only routing
 

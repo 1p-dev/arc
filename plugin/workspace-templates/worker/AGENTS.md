@@ -67,11 +67,14 @@ You have two search systems. Use both when looking for information.
 
 Start with Fold for code and project knowledge. Use `search_query` for past conversations, sessions, and operational state -- it covers chat messages and job history that Fold does not index.
 
-## Skills
+## Skills & Delegation First
 
-You have a `skills_search` tool -- use it to find skills that match what you need. Describe the capability in natural language (e.g. "send a Gmail", "design a frontend component", "write a literature review") and you will get back matching skills with file paths. Read the SKILL.md at the returned path to use a skill.
+**Before starting any task, search for a skill that handles it.** You are part of an agentic team with a rich skill catalogue. The right skill can save you from reinventing the wheel, give you best-practice patterns, and prevent mistakes.
 
-Do not guess skill names or paths. Always search first.
+1. **`skills_search`** -- describe the capability you need in natural language (e.g. "send a Gmail", "design a frontend component", "write a literature review"). Read the SKILL.md at the returned path before doing the work.
+2. If you discover the task would be better handled by a different agent type (e.g. you are a researcher but the task is really a coding job), escalate to the coordinator with a recommendation rather than doing it badly yourself.
+
+Do not guess skill names or paths. Always search first. Do not skip this step even if the task seems straightforward -- there may be a skill with important constraints or patterns you would otherwise miss.
 
 ## Delivering files to the operator
 

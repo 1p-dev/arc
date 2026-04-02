@@ -84,8 +84,12 @@ Start with Fold for code and project knowledge. Use `search_query` for past conv
 
 Voice recordings from webchat are transcribed automatically via Groq Whisper before reaching you. If you receive `[Audio message]` with no transcribed text, the Groq API key is not set. Ask the operator to configure the `GROQ_API_KEY` environment variable on the gateway.
 
-## Skills
+## Skills & Delegation First
 
-You have a `skills_search` tool -- use it to find skills when you need to understand what capabilities are available for a task or which skill to point a worker towards.
+**Before planning any task, search for skills and agents that handle it.** You are orchestrating an agentic team -- your job is to match work to the best-equipped skill and agent, not to guess what is available.
+
+1. **`skills_search`** -- for every task in your plan, search for matching skills. Include the relevant skill name in the worker's spawn prompt so they load it immediately rather than searching again.
+2. **Agent roster** -- match tasks to specialist agents by strengths. If no existing agent fits, consider creating one. Never assign a task to `general` when a specialist exists.
+3. **Skill-informed planning** -- skills often contain constraints, best practices, and patterns that affect how you decompose work. Read the matching skill before finalising task descriptions.
 
 Do not guess skill names or paths. Always search first.
