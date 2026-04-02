@@ -399,7 +399,8 @@ export function createWorkspacePreviewTool() {
       "Open a workspace file in the operator's live preview pane beside the chat. " +
       "The preview updates automatically when the file changes on disk. " +
       "Use after writing a file to show the operator the result. " +
-      "Use mode='wide' for HTML pages, dashboards, or documents that benefit from more screen space.",
+      "Use mode='wide' for HTML pages, dashboards, or documents that benefit from more screen space. " +
+      "IMPORTANT: workspaceId must be an actual ID from workspace_list, never a word or name.",
     parameters: WorkspacePreviewInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const {

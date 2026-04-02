@@ -138,7 +138,8 @@ Workspaces can mount cloud storage via rclone + OAuth relay:
 
 ### Visibility
 
-- `workspace_show(workspaceId, path?)` -- open the workspace file browser in the operator's UI. Use after writing files so the operator can see results.
+- `workspace_preview(workspaceId, path, mode?)` -- open a workspace file in a live preview pane beside the chat. The preview updates automatically when the file changes. Use `mode="wide"` for HTML pages, dashboards, or documents that benefit from more screen space (collapses sidebar, gives preview 80% of screen). Default mode is `"standard"` (60/40 split).
+- `workspace_show(workspaceId, path?)` -- open the workspace file browser in the operator's UI. Use when the operator needs to browse multiple files.
 
 ### Management
 
@@ -174,13 +175,15 @@ Format: `[label](workspace://workspaceId/path)` -- renders as clickable cards th
 4. workspace_list_files(id)                -> verify contents
 5. workspace_search(id, "TODO")            -> find specific content
 6. workspace_read_file(id, "config.json")  -> read files back
-7. workspace_show(id, "src/")              -> open browser for operator
+7. workspace_preview(id, "index.html", "wide") -> live preview for operator
+8. workspace_show(id, "src/")              -> open browser for operator
 ```
 
 **Re-use before creating**: always call `workspace_list` first. Only create a new workspace when no suitable one exists.
 
 ## Important
 
+- **Workspace IDs are opaque identifiers, not words.** Every workspace tool parameter called `workspaceId` expects the actual `id` value from the `workspaces` table (a UUID or similar opaque string). **NEVER** pass a human-readable name, slug, or descriptive word as a workspace ID. Always call `workspace_list` first, find the workspace you need, and use the `id` field from the result. This is especially critical for `workspace_preview` -- passing a word instead of a real ID will silently fail or open nothing. If you do not have a workspace ID, call `workspace_list` to get one. No exceptions.
 - Always prefer workspace tools over raw bash for file operations. Tools integrate with the UI and trigger real-time updates.
 - Keep workspaces tidy. Use clear directory structures and meaningful file names.
 - Do not create throwaway workspaces for temporary files. Use your agent workspace instead.
