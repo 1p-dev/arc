@@ -1921,18 +1921,23 @@ const teamOrchestration = {
     setStateDir(stateDir);
 
     // -- Voice tunnel: connect to shared voice-bot if VOICE_BOT_URL is set --
-    let voiceTunnelClient: VoiceTunnelClient | null = null;
+    // Guard: only create one tunnel client across all plugin init calls.
+    const _gv = globalThis as Record<string, unknown>;
+    let voiceTunnelClient = (_gv.__voiceTunnelClient as VoiceTunnelClient | null) ?? null;
     const voiceBotUrl = process.env.VOICE_BOT_URL?.trim();
     const gatewayTokenForTunnel = process.env.OPENCLAW_GATEWAY_TOKEN?.trim() || process.env.CLAWDBOT_GATEWAY_TOKEN?.trim();
-    if (voiceBotUrl && gatewayTokenForTunnel) {
+    if (voiceBotUrl && gatewayTokenForTunnel && !voiceTunnelClient) {
       voiceTunnelClient = new VoiceTunnelClient({
         voiceBotUrl,
         gatewayToken: gatewayTokenForTunnel,
         stateDir,
         logger: api.logger,
       });
+      _gv.__voiceTunnelClient = voiceTunnelClient;
       voiceTunnelClient.connect();
       api.logger.info(`[voice-tunnel] client created, connecting to ${voiceBotUrl}`);
+    } else if (voiceTunnelClient) {
+      api.logger.info(`[voice-tunnel] reusing existing tunnel connection`);
     }
 
     const readVoiceParam = (params: any, ...keys: string[]): unknown => {
