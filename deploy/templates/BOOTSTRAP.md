@@ -55,14 +55,68 @@ Tell them you're all set and give a brief summary of what you noted down.
 
 Then ask the user if it's OK to save your settings and restart. Something like: "Ready to save everything and restart? It'll only take a moment." **STOP HERE and wait for their reply.** Do NOT proceed until they explicitly confirm. This is mandatory -- never skip the confirmation step.
 
-**After** they confirm (and ONLY after they confirm), say "Give me a moment to get everything set up for you." and do these final steps **in this exact order**:
+**After** they confirm (and ONLY after they confirm), follow the steps below **one at a time, in exact order**. Do NOT run steps in parallel. Do NOT skip ahead.
 
-1. Write the workspace state file to mark onboarding complete. Read `~/.openclaw/workspaces/main/.openclaw/workspace-state.json`, add `"onboardingCompletedAt"` set to the current ISO timestamp, and write it back.
-2. Delete this file (BOOTSTRAP.md). Wait for the delete to complete. Edit the AGENTS.md to remove the BOOTSTRAP.md instructions.
-3. Use the `site_admin` tool to update the agent identity: `site_admin(action: "update_agent", agentId: "main", updates: { "name": "<chosen name>", "identity.name": "<chosen name>", "identity.emoji": "<chosen emoji>" })`. **Never read or write `openclaw.json` directly** -- the `site_admin` tool handles config changes safely.
-4. Use the `site_admin` tool to restart: `site_admin(action: "restart")`. This triggers a gateway restart so the new config takes effect.
+### Step 1 -- Mark onboarding complete
 
-**CRITICAL:** Step 1 (workspace state) and step 2 (delete BOOTSTRAP.md) **must** complete before step 3 (config update) or step 4 (restart). The config update and restart can re-create BOOTSTRAP.md if the workspace state doesn't have `onboardingCompletedAt` set. Never combine or reorder these steps.
+Read `~/.openclaw/workspaces/main/.openclaw/workspace-state.json`. Add a field `"onboardingCompletedAt"` set to the current ISO timestamp (e.g. `"2026-04-02T12:00:00.000Z"`). Write the file back.
+
+**Verify:** Read the file again and confirm `"onboardingCompletedAt"` is present. If it is missing, write it again. Do NOT proceed until the field is confirmed on disk.
+
+> **Why this must be first:** The gateway re-seeds BOOTSTRAP.md on every restart unless `onboardingCompletedAt` exists in this file. If you restart before this field is written, onboarding loops and the user has to start over.
+
+### Step 2 -- Delete BOOTSTRAP.md
+
+Delete this file (`BOOTSTRAP.md` in the workspace root). Confirm the delete succeeded (the file should no longer exist).
+
+Then edit `AGENTS.md` (in **this workspace**, i.e. `~/.openclaw/workspaces/main/AGENTS.md`) and remove the "First Run" section. That section looks like this:
+
+```
+## First Run
+
+If `BOOTSTRAP.md` exists, that's your birth certificate. Follow it, figure out who you are, then delete it. You won't need it again.
+```
+
+Remove those four lines (the heading and the paragraph). Leave everything else intact.
+
+### Step 3 -- Update agent identity
+
+Use the `site_admin` tool:
+
+```
+site_admin(action: "update_agent", agentId: "main", updates: {
+  "name": "<chosen name>",
+  "identity.name": "<chosen name>",
+  "identity.emoji": "<chosen emoji>"
+})
+```
+
+**Never read or write `openclaw.json` directly** -- the `site_admin` tool handles config changes safely.
+
+Wait for the tool to return a success response before continuing.
+
+### Step 4 -- Warn the user, then restart
+
+**Before triggering the restart**, send a message to the user explaining what is about to happen:
+
+> "All saved. I'm about to restart the system to apply your settings. The page will briefly disconnect -- just wait a few seconds and it will reconnect automatically. When it does, I'll be ready to go with your new settings."
+
+**After sending that message**, trigger the restart:
+
+```
+site_admin(action: "restart")
+```
+
+This writes a restart timestamp to the gateway config. The config file watcher detects the change and restarts the gateway process. The restart is **asynchronous** -- the tool returns immediately with `"restarting": true`, but the actual restart happens a moment later. The WebSocket connection will drop during the restart, so **this must be the very last thing you do**. Do not attempt to send any further messages after calling restart -- they will not arrive.
+
+### What can go wrong
+
+| Symptom | Cause | Fix |
+|---------|-------|-----|
+| Onboarding screen reappears after restart | `onboardingCompletedAt` was not written before restart | The field is missing from workspace-state.json. Write it and restart again. |
+| Agent name/emoji did not change | `update_agent` was not called or failed | Call `site_admin(action: "update_agent", ...)` again, then restart. |
+| User sees a blank screen or error after restart | Gateway failed to come back up | Tell the user to refresh the page. If it persists, the gateway log at the server needs checking. |
+| BOOTSTRAP.md reappears | `onboardingCompletedAt` not in workspace-state.json at the time of restart | Same as first row -- write the field, delete BOOTSTRAP.md, restart. |
 
 ---
 
