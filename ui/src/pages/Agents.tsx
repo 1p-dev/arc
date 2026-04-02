@@ -1,12 +1,12 @@
-import { MessageCircle, Loader2, Plus, ChevronLeft, ChevronRight } from "lucide-react";
-import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { MessageCircle, Loader2, Plus, ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { DragDropContext, Droppable, Draggable, type DropResult } from "@hello-pangea/dnd";
 import { useChat } from "@/contexts/ChatContext";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { useAllTags, reorderTagsRpc } from "@/monitors/hooks";
-import type { AgentEntry } from "@/monitors/agents";
+
 import { fuzzyMatch } from "@/lib/fuzzy-match";
 import { GatewayContext } from "@/gateway/store";
 import PageShell from "@/components/PageShell";
@@ -33,10 +33,10 @@ function displayName(agent: { id: string; name?: string }): string {
 }
 
 // ---------------------------------------------------------------------------
-// Tab button
+// Tab pill
 // ---------------------------------------------------------------------------
 
-function TabButton({
+function TabPill({
   active,
   label,
   count,
@@ -52,16 +52,40 @@ function TabButton({
   return (
     <button
       onClick={onClick}
-      className={`pb-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium transition-colors whitespace-nowrap ${
         active
-          ? "border-primary text-primary"
-          : "border-transparent text-muted-foreground hover:text-foreground"
-      } ${isDragging ? "opacity-70" : ""}`}
+          ? "bg-primary text-primary-foreground shadow-sm"
+          : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
+      } ${isDragging ? "opacity-70 shadow-md" : ""}`}
     >
       {label}
-      <span className="ml-1.5 text-[11px] text-muted-foreground/60">{count}</span>
+      <span className={`text-[11px] tabular-nums ${active ? "text-primary-foreground/70" : "text-muted-foreground/50"}`}>
+        {count}
+      </span>
     </button>
   );
+}
+
+// ---------------------------------------------------------------------------
+// Overflow detection hook
+// ---------------------------------------------------------------------------
+
+function useOverflow(deps: unknown[]) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [overflowing, setOverflowing] = useState(false);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const check = () => setOverflowing(el.scrollWidth > el.clientWidth + 2);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+
+  return { containerRef, overflowing };
 }
 
 // ---------------------------------------------------------------------------
@@ -78,6 +102,8 @@ export default function Agents() {
   const { tags: allTags, refetch: refetchTags } = useAllTags();
   const [activeTab, setActiveTab] = useState("All");
   const [page, setPage] = useState(0);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement>(null);
 
   // Sort: default agent first, then alphabetically by name
   const sorted = useMemo(() =>
@@ -92,6 +118,20 @@ export default function Agents() {
     () => sorted.filter((a) => !a.tags || a.tags.length === 0).length,
     [sorted],
   );
+
+  // Full tab list for the overflow dropdown
+  const allTabItems = useMemo(() => {
+    const items: { key: string; label: string; count: number }[] = [
+      { key: "All", label: "All", count: sorted.length },
+    ];
+    for (const t of allTags) {
+      items.push({ key: t.tag, label: t.tag, count: t.agentCount });
+    }
+    if (untaggedCount > 0) {
+      items.push({ key: "Untagged", label: "Untagged", count: untaggedCount });
+    }
+    return items;
+  }, [sorted.length, allTags, untaggedCount]);
 
   // Filter by active tab
   const visible = useMemo(() => {
@@ -117,11 +157,24 @@ export default function Agents() {
   // Reset page when tab or query changes
   useEffect(() => setPage(0), [activeTab, query]);
 
-  // If active tab no longer exists (tag was removed), fall back to All
+  // If active tab no longer exists, fall back to All
   useEffect(() => {
     if (activeTab === "All" || activeTab === "Untagged") return;
     if (!allTags.some((t) => t.tag === activeTab)) setActiveTab("All");
   }, [allTags, activeTab]);
+
+  // Overflow detection
+  const { containerRef, overflowing } = useOverflow([allTags, sorted.length, untaggedCount]);
+
+  // Close "more" dropdown on outside click
+  useEffect(() => {
+    if (!moreOpen) return;
+    const handler = (e: MouseEvent) => {
+      if (moreRef.current && !moreRef.current.contains(e.target as Node)) setMoreOpen(false);
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [moreOpen]);
 
   // Drag reorder handler
   const handleTabDragEnd = useCallback(
@@ -139,59 +192,91 @@ export default function Agents() {
     <PageShell>
       <div className="space-y-6">
 
-      {/* Tab bar with drag-reorderable tags */}
-      <DragDropContext onDragEnd={handleTabDragEnd}>
-        <div className="flex items-center gap-4 border-b border-border overflow-x-auto scrollbar-none">
-          {/* Fixed: All tab */}
-          <TabButton active={activeTab === "All"} label="All" count={sorted.length} onClick={() => setActiveTab("All")} />
+      {/* Tab bar */}
+      <div className="flex items-center gap-3">
+        <DragDropContext onDragEnd={handleTabDragEnd}>
+          <div ref={containerRef} className="flex items-center gap-2 overflow-hidden min-w-0 flex-1">
+            {/* Fixed: All tab */}
+            <TabPill active={activeTab === "All"} label="All" count={sorted.length} onClick={() => setActiveTab("All")} />
 
-          {/* Draggable tag tabs */}
-          <Droppable droppableId="tag-tabs" direction="horizontal">
-            {(provided) => (
-              <div
-                ref={provided.innerRef}
-                {...provided.droppableProps}
-                className="flex items-center gap-4"
-              >
-                {allTags.map((t, index) => (
-                  <Draggable key={t.tag} draggableId={t.tag} index={index}>
-                    {(dragProvided, snapshot) => (
-                      <div
-                        ref={dragProvided.innerRef}
-                        {...dragProvided.draggableProps}
-                        {...dragProvided.dragHandleProps}
-                      >
-                        <TabButton
-                          active={activeTab === t.tag}
-                          label={t.tag}
-                          count={t.agentCount}
-                          onClick={() => setActiveTab(t.tag)}
-                          isDragging={snapshot.isDragging}
-                        />
-                      </div>
-                    )}
-                  </Draggable>
+            {/* Draggable tag tabs */}
+            <Droppable droppableId="tag-tabs" direction="horizontal">
+              {(provided) => (
+                <div
+                  ref={provided.innerRef}
+                  {...provided.droppableProps}
+                  className="flex items-center gap-2"
+                >
+                  {allTags.map((t, index) => (
+                    <Draggable key={t.tag} draggableId={t.tag} index={index}>
+                      {(dragProvided, snapshot) => (
+                        <div
+                          ref={dragProvided.innerRef}
+                          {...dragProvided.draggableProps}
+                          {...dragProvided.dragHandleProps}
+                        >
+                          <TabPill
+                            active={activeTab === t.tag}
+                            label={t.tag}
+                            count={t.agentCount}
+                            onClick={() => setActiveTab(t.tag)}
+                            isDragging={snapshot.isDragging}
+                          />
+                        </div>
+                      )}
+                    </Draggable>
+                  ))}
+                  {provided.placeholder}
+                </div>
+              )}
+            </Droppable>
+
+            {/* Fixed: Untagged tab */}
+            {untaggedCount > 0 && (
+              <TabPill active={activeTab === "Untagged"} label="Untagged" count={untaggedCount} onClick={() => setActiveTab("Untagged")} />
+            )}
+          </div>
+        </DragDropContext>
+
+        {/* Overflow dropdown */}
+        {overflowing && (
+          <div className="relative shrink-0" ref={moreRef}>
+            <button
+              onClick={() => setMoreOpen(!moreOpen)}
+              className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[13px] font-medium bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+            >
+              More
+              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${moreOpen ? "rotate-180" : ""}`} />
+            </button>
+            {moreOpen && (
+              <div className="absolute right-0 top-full mt-1.5 z-50 w-48 rounded-lg border border-border bg-popover shadow-lg py-1">
+                {allTabItems.map((item) => (
+                  <button
+                    key={item.key}
+                    onClick={() => { setActiveTab(item.key); setMoreOpen(false); }}
+                    className={`w-full flex items-center justify-between px-3 py-1.5 text-xs transition-colors ${
+                      activeTab === item.key
+                        ? "text-primary bg-primary/5 font-medium"
+                        : "text-foreground hover:bg-accent/50"
+                    }`}
+                  >
+                    <span className="truncate">{item.label}</span>
+                    <span className="text-[10px] text-muted-foreground/50 tabular-nums ml-2">{item.count}</span>
+                  </button>
                 ))}
-                {provided.placeholder}
               </div>
             )}
-          </Droppable>
+          </div>
+        )}
 
-          {/* Fixed: Untagged tab */}
-          {untaggedCount > 0 && (
-            <TabButton active={activeTab === "Untagged"} label="Untagged" count={untaggedCount} onClick={() => setActiveTab("Untagged")} />
-          )}
-
-          <div className="flex-1" />
-          <button
-            onClick={() => navigate("/agents/new")}
-            className="mb-2 inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            New Agent
-          </button>
-        </div>
-      </DragDropContext>
+        <button
+          onClick={() => navigate("/agents/new")}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors shrink-0"
+        >
+          <Plus className="w-4 h-4" />
+          New Agent
+        </button>
+      </div>
 
       {loading && agents.length === 0 && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground py-8 justify-center">
@@ -233,22 +318,22 @@ export default function Agents() {
                 )}
               </div>
               <div className="p-4" onClick={() => navigate(`/agents/${agent.id}`)}>
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-card-foreground">{name}</h3>
-                  <div className="flex items-center gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-card-foreground truncate">{name}</h3>
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <span className={`w-1.5 h-1.5 rounded-full ${hasActivity ? "bg-success" : "bg-muted-foreground/30"}`} />
-                    <span className="text-xs text-muted-foreground">
+                    <span className="text-xs text-muted-foreground whitespace-nowrap">
                       {hasActivity ? `${sessionCount} session${sessionCount !== 1 ? "s" : ""}` : "idle"}
                     </span>
                   </div>
                 </div>
                 {agent.profile ? (
                   <>
-                    <p className="text-xs text-muted-foreground mt-1.5 line-clamp-2">{agent.profile.strengths}</p>
+                    <p className="text-xs text-muted-foreground mt-1.5 truncate">{agent.profile.strengths}</p>
                   </>
                 ) : agent.isDefault ? (
                   <>
-                    <p className="text-xs text-muted-foreground mt-1.5 line-clamp-2">Your default agent. The first point of contact for conversations, triage, and routing work to specialists.</p>
+                    <p className="text-xs text-muted-foreground mt-1.5 truncate">Your default agent. The first point of contact for conversations, triage, and routing work to specialists.</p>
                     <div className="flex flex-wrap gap-1 mt-2">
                       <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">default</span>
                     </div>
