@@ -20,7 +20,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/usage": { title: "Usage" },
   "/search": { title: "Search" }, // overridden by dynamic scope title below
   "/workspaces": { title: "Workspaces", subtitle: "Manage workspaces and cloud storage" },
-  "/cron": { title: "Cron Jobs", subtitle: "Scheduled tasks and automations" },
+  "/cron": { title: "Scheduled Jobs", subtitle: "Scheduled tasks and automations" },
   "/jobs": { title: "Jobs", subtitle: "Search and manage jobs" },
 };
 

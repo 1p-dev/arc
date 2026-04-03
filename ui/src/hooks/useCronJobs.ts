@@ -68,7 +68,7 @@ export function useCronJobs() {
             setTotal(p.total ?? p.jobs?.length ?? 0);
           }
         } else {
-          setError("Failed to load cron jobs");
+          setError("Failed to load scheduled jobs");
         }
       } catch (e) {
         if (fetchId.current === id) setError(String(e));

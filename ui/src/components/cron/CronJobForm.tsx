@@ -170,7 +170,7 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
         onPointerDownOutside={(e) => { if (showModelPicker) e.preventDefault(); }}
       >
         <SheetHeader>
-          <SheetTitle>{isEdit ? "Edit cron job" : "New cron job"}</SheetTitle>
+          <SheetTitle>{isEdit ? "Edit scheduled job" : "New scheduled job"}</SheetTitle>
         </SheetHeader>
 
         <div className="space-y-6 py-4">

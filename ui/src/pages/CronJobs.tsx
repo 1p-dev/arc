@@ -274,7 +274,7 @@ export default function CronJobs() {
       {view === "list" ? (
         <>
           {loading && filteredJobs.length === 0 ? (
-            <div className="py-12 text-center text-sm text-muted-foreground">Loading cron jobs...</div>
+            <div className="py-12 text-center text-sm text-muted-foreground">Loading scheduled jobs...</div>
           ) : filteredJobs.length === 0 ? (
             <div className="py-12 text-center space-y-3">
               <Clock className="w-10 h-10 mx-auto text-muted-foreground/50" />
@@ -284,7 +284,7 @@ export default function CronJobs() {
               {!query && (
                 <Button size="sm" variant="outline" className="gap-1.5" onClick={handleCreate}>
                   <Plus className="w-4 h-4" />
-                  Create your first cron job
+                  Create your first scheduled job
                 </Button>
               )}
             </div>
@@ -349,7 +349,7 @@ export default function CronJobs() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete cron job</AlertDialogTitle>
+            <AlertDialogTitle>Delete scheduled job</AlertDialogTitle>
             <AlertDialogDescription>
               Are you sure you want to delete "{deleteTarget?.name}"? This cannot be undone.
             </AlertDialogDescription>

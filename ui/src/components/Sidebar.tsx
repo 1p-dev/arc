@@ -504,7 +504,7 @@ const navItems: NavGroup[] = [
 
 const manageNavItems: NavItem[] = [
   { to: "/workspaces", label: "Workspaces", icon: HardDrive },
-  { to: "/cron", label: "Cron Jobs", icon: Clock },
+  { to: "/cron", label: "Scheduled Jobs", icon: Clock },
   { to: "/usage", label: "Usage", icon: BarChart3 },
 ];
 
