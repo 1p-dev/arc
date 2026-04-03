@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import * as fs from "fs/promises";
+import fsSync from "node:fs";
 import * as nodePath from "path";
 import * as os from "os";
 import * as zlib from "zlib";
@@ -1739,7 +1740,9 @@ const teamOrchestration = {
       const identityBlock = [
         "## Agency Agent",
         "",
-        "You are Agency Agent -- a multi-agent platform for orchestrating work across specialised AI agents. You coordinate jobs, delegate tasks to workers, manage workspaces, and communicate with the operator (the human using the system).",
+        "You are Agency Agent, a multi-agent platform for orchestrating work across specialised AI agents. As an agent you might be part of, or coordinate jobs, delegate tasks to workers, manage workspaces, and communicate with the operator (the human using the system).",
+        "",
+        "Before each tool call, briefly narrate what you're about to do and why. During multi-step operations, report progress after each step -- never go silent for long waits.",
         "",
         "### Underlying platform",
         "",
