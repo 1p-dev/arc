@@ -237,6 +237,113 @@ import {
   isProtectedPath,
 } from "./src/workspace.js";
 
+type GatewayWarmupStatus = "idle" | "starting" | "ready" | "failed";
+
+type GatewayWarmupState = {
+  status: GatewayWarmupStatus;
+  startedAt?: string;
+  finishedAt?: string;
+  elapsedMs?: number;
+  error?: string;
+};
+
+const GATEWAY_READY_MARKER_PATH = "/tmp/gateway-ready";
+const GATEWAY_READY_STATUS_PATH = "/tmp/gateway-ready.json";
+
+function getGatewayWarmupState(): GatewayWarmupState {
+  const g = globalThis as Record<string, unknown>;
+  const existing = g.__gatewayWarmupState as GatewayWarmupState | undefined;
+  if (existing) {
+    return existing;
+  }
+  const initial: GatewayWarmupState = { status: "idle" };
+  g.__gatewayWarmupState = initial;
+  return initial;
+}
+
+function persistGatewayWarmupState(state: GatewayWarmupState): void {
+  const g = globalThis as Record<string, unknown>;
+  g.__gatewayWarmupState = state;
+  try {
+    fsSync.writeFileSync(GATEWAY_READY_STATUS_PATH, JSON.stringify(state, null, 2));
+  } catch {
+    // best effort
+  }
+  try {
+    if (state.status === "ready") {
+      fsSync.writeFileSync(GATEWAY_READY_MARKER_PATH, state.finishedAt ?? new Date().toISOString());
+    } else if (fsSync.existsSync(GATEWAY_READY_MARKER_PATH)) {
+      fsSync.unlinkSync(GATEWAY_READY_MARKER_PATH);
+    }
+  } catch {
+    // best effort
+  }
+}
+
+function ensureGatewayWarmup(api: OpenClawPluginApi): Promise<void> {
+  const g = globalThis as Record<string, unknown>;
+  const current = getGatewayWarmupState();
+  if (current.status === "ready") {
+    g.__gatewayReady = true;
+    if (!fsSync.existsSync(GATEWAY_READY_MARKER_PATH)) {
+      persistGatewayWarmupState(current);
+    }
+    return Promise.resolve();
+  }
+  const existingPromise = g.__gatewayWarmupPromise as Promise<void> | undefined;
+  if (existingPromise) {
+    return existingPromise;
+  }
+
+  const startedAt = new Date().toISOString();
+  persistGatewayWarmupState({ status: "starting", startedAt });
+  g.__gatewayReady = false;
+
+  const warmupPromise = (async () => {
+    const t0 = Date.now();
+    api.logger.info("[warm-up] loading model catalog (expect <2s with build-time cache)...");
+    try {
+      const distDir = nodePath.join(nodePath.dirname(require.main?.filename || "/app/openclaw.mjs"), "dist");
+      const chunk = fsSync.readdirSync(distDir).find((f: string) => f.startsWith("model-catalog.runtime"));
+      if (!chunk) {
+        throw new Error("model-catalog.runtime chunk not found in dist/");
+      }
+
+      const { loadModelCatalog } = require(nodePath.join(distDir, chunk));
+      await loadModelCatalog();
+
+      const elapsed = Date.now() - t0;
+      const hitOrMiss = elapsed < 5000 ? "cache hit" : "cache miss (cold compile)";
+      api.logger.info(`[warm-up] model catalog loaded in ${elapsed}ms (${hitOrMiss})`);
+      g.__gatewayReady = true;
+      persistGatewayWarmupState({
+        status: "ready",
+        startedAt,
+        finishedAt: new Date().toISOString(),
+        elapsedMs: elapsed,
+      });
+      api.logger.info("[warm-up] readiness marker written to /tmp/gateway-ready");
+    } catch (err: any) {
+      const elapsed = Date.now() - t0;
+      const error = err?.message ?? String(err);
+      api.logger.warn(`[warm-up] failed (${elapsed}ms): ${error}`);
+      g.__gatewayReady = false;
+      persistGatewayWarmupState({
+        status: "failed",
+        startedAt,
+        finishedAt: new Date().toISOString(),
+        elapsedMs: elapsed,
+        error,
+      });
+    } finally {
+      delete g.__gatewayWarmupPromise;
+    }
+  })();
+
+  g.__gatewayWarmupPromise = warmupPromise;
+  return warmupPromise;
+}
+
 function deriveRunStatus(run: Run, tasks: Task[]): Run["status"] {
   if (run.status === "planned") return "planned";
 
@@ -882,41 +989,10 @@ const teamOrchestration = {
     }
 
     // ── Jiti warm-up + readiness gate ───────────────────────────────────
-    // Provider plugins are TypeScript compiled by Jiti on first require.
-    // The Docker image bakes a pre-warmed Jiti fs cache (node_modules/.cache/jiti)
-    // so this warm-up should be a fast cache hit (<2s). Without the build-time
-    // cache (e.g. bare metal), this takes 26-112s on first boot.
-    // The /tmp/gateway-ready marker lets k8s readiness probes gate traffic.
-    if (!(globalThis as any).__warmupStarted) {
-      (globalThis as any).__warmupStarted = true;
-      setImmediate(async () => {
-        const t0 = Date.now();
-        api.logger.info("[warm-up] loading model catalog (expect <2s with build-time cache)...");
-        try {
-          // Find the hashed model-catalog.runtime chunk in the dist directory
-          const fsSync = require("fs") as typeof import("fs");
-          const pathMod = require("path") as typeof import("path");
-          const distDir = pathMod.join(pathMod.dirname(require.main?.filename || "/app/openclaw.mjs"), "dist");
-          const chunk = fsSync.readdirSync(distDir).find((f: string) => f.startsWith("model-catalog.runtime"));
-          if (chunk) {
-            const { loadModelCatalog } = require(pathMod.join(distDir, chunk));
-            await loadModelCatalog();
-            const elapsed = Date.now() - t0;
-            const hitOrMiss = elapsed < 5000 ? "cache hit" : "cache miss (cold compile)";
-            api.logger.info(`[warm-up] model catalog loaded in ${elapsed}ms (${hitOrMiss})`);
-          } else {
-            api.logger.warn("[warm-up] model-catalog.runtime chunk not found in dist/");
-          }
-        } catch (err: any) {
-          api.logger.warn(`[warm-up] failed (${Date.now() - t0}ms): ${err?.message}`);
-        }
-        (globalThis as any).__gatewayReady = true;
-        try {
-          require("fs").writeFileSync("/tmp/gateway-ready", new Date().toISOString());
-          api.logger.info("[warm-up] readiness marker written to /tmp/gateway-ready");
-        } catch { /* best effort */ }
-      });
-    }
+    // Warm-up always runs in the background and drives an explicit state file.
+    // Health checks stay fast because they read the state, but readiness only
+    // flips once the model-catalog compile path has completed successfully.
+    void ensureGatewayWarmup(api);
 
     // Guard: the plugin module may be loaded multiple times (OpenClaw calls
     // loadOpenClawPlugins from 4 callsites). Only register the orchestration
@@ -4720,9 +4796,18 @@ const teamOrchestration = {
     // --- Readiness probe ---
 
     api.registerGatewayMethod("health.ready", async ({ respond }: any) => {
-      const ready = !!(globalThis as any).__gatewayReady;
+      const state = getGatewayWarmupState();
+      if (state.status === "idle") {
+        void ensureGatewayWarmup(api);
+      }
+      const current = getGatewayWarmupState();
       respond(true, {
-        ready,
+        ready: current.status === "ready",
+        status: current.status,
+        error: current.error ?? null,
+        elapsedMs: current.elapsedMs ?? null,
+        startedAt: current.startedAt ?? null,
+        finishedAt: current.finishedAt ?? null,
         uptime: process.uptime(),
         memoryMB: Math.round(process.memoryUsage.rss() / 1024 / 1024),
       });

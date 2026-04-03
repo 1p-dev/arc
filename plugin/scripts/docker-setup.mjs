@@ -84,6 +84,37 @@ function migrateConfig() {
     }
   }
 
+  // Prefer prebuilt extension dist bundles over source TypeScript to avoid
+  // first-boot cold compilation spikes from Jiti.
+  if (Array.isArray(config.plugins?.load?.paths)) {
+    const nextPaths = [];
+    const seen = new Set();
+    let pathsChanged = false;
+    for (const entry of config.plugins.load.paths) {
+      if (typeof entry !== "string") continue;
+      const trimmed = entry.trim();
+      if (!trimmed) continue;
+      const mapped =
+        trimmed === "/app/extensions/whatsapp" || trimmed === "/data/state/extensions/whatsapp"
+          ? "/app/dist/extensions/whatsapp"
+          : trimmed;
+      if (mapped !== trimmed) {
+        pathsChanged = true;
+      }
+      if (!seen.has(mapped)) {
+        seen.add(mapped);
+        nextPaths.push(mapped);
+      } else {
+        pathsChanged = true;
+      }
+    }
+    if (pathsChanged) {
+      config.plugins.load.paths = nextPaths;
+      changed = true;
+      console.log("Migrated WhatsApp plugin path to /app/dist/extensions/whatsapp");
+    }
+  }
+
   if (changed) {
     fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
     console.log("Config migrated and sanitised");
@@ -215,6 +246,7 @@ function seedTemplates() {
 import { execSync } from "child_process";
 
 const AUTO_INSTALL_EXTENSIONS = ["whatsapp"];
+const MANAGED_EXTENSION_ROOT = "/app/dist/extensions";
 
 function installExtensions() {
   const extStateDir = path.join(STATE_DIR, "extensions");
@@ -222,51 +254,65 @@ function installExtensions() {
 
   for (const ext of AUTO_INSTALL_EXTENSIONS) {
     const src = `/app/extensions/${ext}`;
+    const dist = `${MANAGED_EXTENSION_ROOT}/${ext}`;
+    const preferredPath = fs.existsSync(dist) ? dist : src;
     const dst = path.join(extStateDir, ext);
 
-    if (!fs.existsSync(src)) {
-      console.log(`Extension ${ext}: source not found at ${src}, skipping`);
+    if (!fs.existsSync(preferredPath)) {
+      console.log(`Extension ${ext}: source not found at ${preferredPath}, skipping`);
       continue;
     }
 
-    // Copy if not yet installed
-    if (!fs.existsSync(path.join(dst, "node_modules"))) {
-      console.log(`Installing extension: ${ext}`);
-      if (!fs.existsSync(dst)) {
-        fs.cpSync(src, dst, { recursive: true });
+    if (preferredPath === dist) {
+      // If a stale source copy exists under /data/state/extensions, remove it.
+      // Global plugin discovery prioritises that directory and would otherwise
+      // override the bundled plugin with TypeScript sources, causing cold Jiti
+      // compilation spikes on first boot.
+      if (fs.existsSync(dst)) {
+        fs.rmSync(dst, { recursive: true, force: true });
+        console.log(`Extension ${ext}: removed stale state override ${dst}`);
       }
-      try {
-        execSync("npm install --omit=dev --no-audit --no-fund", {
-          cwd: dst,
-          stdio: ["pipe", "pipe", "pipe"],
-          timeout: 60_000,
-        });
-        console.log(`Extension ${ext}: installed`);
-      } catch (err) {
-        console.error(`Extension ${ext}: npm install failed: ${err.message}`);
-        continue;
+      console.log(`Extension ${ext}: using prebuilt dist bundle at ${dist}`);
+    } else {
+      // Fallback for environments that do not ship prebuilt dist bundles.
+      if (!fs.existsSync(path.join(dst, "node_modules"))) {
+        console.log(`Installing extension: ${ext}`);
+        if (!fs.existsSync(dst)) {
+          fs.cpSync(src, dst, { recursive: true });
+        }
+        try {
+          execSync("npm install --omit=dev --no-audit --no-fund", {
+            cwd: dst,
+            stdio: ["pipe", "pipe", "pipe"],
+            timeout: 60_000,
+          });
+          console.log(`Extension ${ext}: installed`);
+        } catch (err) {
+          console.error(`Extension ${ext}: npm install failed: ${err.message}`);
+          continue;
+        }
       }
-    }
 
-    // Ensure the compiled .js entry point is accessible at the state path.
-    // Our whatsapp_connect tool uses createRequire() which can only load .js,
-    // not .ts source files (jiti is not available in the bundled plugin).
-    // The dist/ version has compiled ESM that import() can handle.
-    const distEntry = `/app/dist/extensions/${ext}/login-qr-api.js`;
-    const stateEntry = path.join(dst, "login-qr-api.js");
-    if (fs.existsSync(distEntry) && !fs.existsSync(stateEntry)) {
-      try {
-        fs.symlinkSync(distEntry, stateEntry);
-        console.log(`Extension ${ext}: symlinked login-qr-api.js from dist`);
-      } catch { /* best effort */ }
+      // Ensure the compiled .js entry point is accessible at the state path.
+      // Our whatsapp_connect tool uses createRequire() which can only load .js.
+      const distEntry = `${MANAGED_EXTENSION_ROOT}/${ext}/login-qr-api.js`;
+      const stateEntry = path.join(dst, "login-qr-api.js");
+      if (fs.existsSync(distEntry) && !fs.existsSync(stateEntry)) {
+        try {
+          fs.symlinkSync(distEntry, stateEntry);
+          console.log(`Extension ${ext}: symlinked login-qr-api.js from dist`);
+        } catch {
+          // best effort
+        }
+      }
     }
 
     // Ensure config has the extension enabled
-    ensureExtensionInConfig(ext, src);
+    ensureExtensionInConfig(ext, preferredPath);
   }
 }
 
-function ensureExtensionInConfig(ext, srcPath) {
+function ensureExtensionInConfig(ext, desiredPath) {
   if (!fs.existsSync(CONFIG_FILE)) return;
   const config = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf-8"));
   let changed = false;
@@ -280,14 +326,41 @@ function ensureExtensionInConfig(ext, srcPath) {
 
   if (!config.plugins.load) config.plugins.load = {};
   if (!Array.isArray(config.plugins.load.paths)) config.plugins.load.paths = [];
-  if (!config.plugins.load.paths.includes(srcPath)) {
-    config.plugins.load.paths.push(srcPath);
+  const staleManagedPaths = new Set([
+    `/app/extensions/${ext}`,
+    `${MANAGED_EXTENSION_ROOT}/${ext}`,
+    path.join(STATE_DIR, "extensions", ext),
+  ]);
+  const cleanedPaths = [];
+  const seenPaths = new Set();
+  let hasDesiredPath = false;
+  for (const entry of config.plugins.load.paths) {
+    if (typeof entry !== "string") continue;
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    if (staleManagedPaths.has(trimmed) && trimmed !== desiredPath) {
+      changed = true;
+      continue;
+    }
+    if (!seenPaths.has(trimmed)) {
+      seenPaths.add(trimmed);
+      cleanedPaths.push(trimmed);
+      if (trimmed === desiredPath) {
+        hasDesiredPath = true;
+      }
+    } else {
+      changed = true;
+    }
+  }
+  if (!hasDesiredPath) {
+    cleanedPaths.push(desiredPath);
     changed = true;
   }
+  config.plugins.load.paths = cleanedPaths;
 
   if (changed) {
     fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
-    console.log(`Extension ${ext}: added to config`);
+    console.log(`Extension ${ext}: config updated (path=${desiredPath})`);
   }
 }
 

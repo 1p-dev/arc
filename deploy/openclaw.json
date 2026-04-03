@@ -23,7 +23,7 @@
   "plugins": {
     "allow": ["team-orchestration", "whatsapp"],
     "load": {
-      "paths": ["/app/team-orchestration", "/app/extensions/whatsapp"]
+      "paths": ["/app/team-orchestration", "/app/dist/extensions/whatsapp"]
     }
   },
   "agents": {
