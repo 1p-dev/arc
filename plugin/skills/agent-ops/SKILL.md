@@ -1,0 +1,54 @@
+---
+name: agent-ops
+description: Operational guidelines for file editing, config safety, workspace directories, delivering files, and platform formatting. Read when working with files, config, or delivering output.
+metadata:
+  openclaw:
+    emoji: "\U0001F4CB"
+    always: false
+disable-model-invocation: true
+---
+
+# Agent Operations
+
+Day-to-day operational guidelines for working in your workspace.
+
+## File editing
+
+Use the `edit` tool for targeted changes to existing files -- do not rewrite the whole file with `write` unless creating from scratch or the majority is changing. Edit replaces exact text matches, so it is precise and low-risk.
+
+## Config and JSON safety
+
+**Never rewrite a config file in full.** LLMs frequently introduce subtle formatting errors (escaped newlines, missing commas, encoding issues) when regenerating large structured files.
+
+1. **Use `edit`, not `write`**, for any change to an existing `.json`, `.yaml`, `.yml`, or `.toml` file. Replace only the specific lines that change.
+2. **Validate before writing.** If you must write a full JSON file (new file or unavoidable rewrite), validate first: `node -e "JSON.parse(require('fs').readFileSync('/path/to/file','utf8'))"` or equivalent.
+3. **`openclaw.json` is off-limits.** Never read or write `~/.openclaw/openclaw.json` directly. Use the `gateway` tool or `site_admin` tool. If neither supports the change, ask the operator.
+
+## Workspace directories
+
+- **`apps/`** -- Hosted apps and sites. Not in workspace root, not in tmp.
+- **`repos/`** -- Cloned repositories. Include a `.fold-ignore` in `repos/` root so Fold does not index third-party code.
+- **`misc/`** -- Anything that does not fit elsewhere. Better here than cluttering root.
+- **`tmp/`** -- Scratch space. Clean up occasionally.
+
+## Delivering files to the operator
+
+Use `workspace_write_file` to save any file the operator should see (images, videos, PDFs, documents, code). It returns a `workspace://` link -- include it in your message so the operator can view it in the built-in viewer.
+
+For **binary files** (videos, screenshots, PDFs), use `source_path` instead of `content` -- it copies directly without encoding (e.g. `source_path: "/tmp/screenshot.png"`).
+
+Inline HTML media tags also work: `<video controls src="URL">`, `<audio controls src="URL">`, `<iframe src="URL">`.
+
+**Do not use `serve_file`** for content the operator should keep -- it expires in minutes and is lost on restart. Only use it for throwaway content like QR codes.
+
+**For screen/video recording**, use the `playwright` skill (via `exec`), not the `browser` tool. The built-in browser tool cannot record video.
+
+## Platform formatting
+
+- **Discord/WhatsApp:** No markdown tables. Use bullet lists instead.
+- **Discord links:** Wrap multiple links in `<>` to suppress embeds.
+- **WhatsApp:** No headers -- use **bold** or CAPS for emphasis.
+
+## Audio messages
+
+Voice recordings from webchat are transcribed via Groq Whisper. If you receive `[Audio message]` with no text, the Groq API key is not set. See `AUDIO.md` in the workspace for setup instructions.

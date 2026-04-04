@@ -119,11 +119,14 @@ const COMMON_HINTS = [
   "keiro",
   "toolbox",
   "playwright",
+  "skill-learning",
+  "agent-memory",
+  "agent-ops",
 ];
 
 /** Default hinted skills per agent role/id. Capped at 10. */
 export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
-  main: [...COMMON_HINTS, "job-triage", "cron-scheduling", "google-workspace", "sidecar", "web-tools", "synthesize", "whatsapp-connect", "website-builder"],
+  main: [...COMMON_HINTS, "job-triage", "cron-scheduling", "google-workspace", "sidecar", "web-tools", "synthesize", "whatsapp-connect", "website-builder", "heartbeat-guide"],
   coordinator: [...COMMON_HINTS, "job-triage", "job-debugger", "plan-update", "synthesize"],
   general: [...COMMON_HINTS, "job-triage", "google-workspace", "web-tools", "sidecar"],
   coder: [...COMMON_HINTS, "git-workspace", "frontend-design", "website-builder"],
@@ -137,7 +140,7 @@ export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
 const DEFAULT_HINTS = [...COMMON_HINTS, "job-triage", "google-workspace", "web-tools"];
 
 /** Skills force-loaded for all active agents (not passthrough). */
-const COMMON_FORCE = ["skill-learning", "context-search"];
+const COMMON_FORCE = ["agent-core", "context-search"];
 
 /** Default force-loaded skills per agent role/id. */
 export const ROLE_FORCE_DEFAULTS: Record<string, string[]> = {
