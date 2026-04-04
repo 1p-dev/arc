@@ -302,6 +302,13 @@ async function handleSearch(
   const startTime = performance.now();
   const firstRun = await ensureSourcesSynced();
 
+  // First run with no defaults: don't search, force configuration
+  const agentHasDefaults = (params.sources ?? getAgentSourceIds(agentId)).length > 0;
+  if (firstRun && !agentHasDefaults) {
+    const elapsed = Math.round(performance.now() - startTime);
+    return formatFirstRunSetup(agentId, elapsed);
+  }
+
   const query = params.query;
   const keywords = params.keywords ?? params.query ?? "";
   const timeoutMs = params.timeout ?? DEFAULT_TIMEOUT_MS;
@@ -605,6 +612,40 @@ function buildFts5Snippet(hit: Record<string, unknown>, docType: string): string
     default:
       return truncate(title || hlBody || body, 120);
   }
+}
+
+// ---------------------------------------------------------------------------
+// First-run setup (no search, force configuration)
+// ---------------------------------------------------------------------------
+
+function formatFirstRunSetup(_agentId: string, elapsed: number): string {
+  const sources = listSources();
+  const lines: string[] = [];
+
+  lines.push(`context_search: first run | sources synced | ${elapsed}ms`);
+  lines.push("");
+  lines.push("SETUP REQUIRED -- you must configure your sources before searching.");
+  lines.push("Do this now. Do not skip this step. Do not proceed with your task until sources are set.");
+  lines.push("");
+
+  if (sources.length > 0) {
+    lines.push("Available sources (semantic/vector):");
+    for (const s of sources) {
+      const desc = s.description ? ` -- ${s.description}` : "";
+      lines.push(`  ${s.id}  | ${s.name}${desc}`);
+    }
+    lines.push("");
+    lines.push("Select your defaults now:");
+    lines.push(`  context_search({ action: "set_defaults", sourceIds: ["${sources.map((s) => s.id).join('", "')}"] })`);
+  } else {
+    lines.push("No sources discovered. If Fold is configured, sync first:");
+    lines.push('  context_search({ action: "sync" })');
+  }
+
+  lines.push("");
+  lines.push("Then re-run your search.");
+
+  return lines.join("\n");
 }
 
 // ---------------------------------------------------------------------------
