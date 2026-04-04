@@ -996,6 +996,11 @@ const teamOrchestration = {
     // flips once the model-catalog compile path has completed successfully.
     void ensureGatewayWarmup(api);
 
+    // Suppress base prompt sections handled by skills or channel injection.
+    // Set at plugin init so it's available when buildAgentSystemPrompt runs
+    // (which happens before the before_prompt_build hook).
+    (globalThis as any).__promptSuppressSections = new Set(["replyTags", "messaging", "heartbeats"]);
+
     // Guard: the plugin module may be loaded multiple times (OpenClaw calls
     // loadOpenClawPlugins from 4 callsites). Only register the orchestration
     // service once to avoid duplicate polling timers and race conditions.

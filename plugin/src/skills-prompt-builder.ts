@@ -53,18 +53,17 @@ export function buildHintedSection(
 
   const rows = skills.map((s) => {
     const desc = s.description || "—";
-    return `| ${s.name} | ${desc} | \`${s.path}\` |`;
+    return `| ${s.name} | ${desc} |`;
   });
 
   return [
     "## Available Skills",
     "",
-    "You have access to these additional skills. To use one, read its SKILL.md file at the given path first.",
+    "To use a skill, search for it with `skills_search` then read the SKILL.md at the returned path.",
     "",
-    "| Skill | Description | Path |",
-    "|-------|-------------|------|",
+    "| Skill | Description |",
+    "|-------|-------------|",
     ...rows,
     "",
-    "For skills not listed here, use the `skills_search` tool to discover more.",
   ].join("\n");
 }
