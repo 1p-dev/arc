@@ -447,20 +447,23 @@ async function searchFts5(
     limit,
   });
 
-  return result.hits.map((hit) => {
-    const docType = (hit.type as string) ?? "";
-    const title = (hit.title as string) ?? (hit.session_title as string) ?? "";
-    const body = (hit.body as string) ?? "";
-    const snippet = truncate(title || body, 120);
-    const path = buildFts5Path(hit);
+  return result.hits
+    .map((hit) => {
+      const docType = (hit.type as string) ?? "";
+      const path = buildFts5Path(hit, docType);
+      const snippet = buildFts5Snippet(hit, docType);
 
-    return {
-      provider: "fts5",
-      type: docType,
-      path,
-      snippet,
-    };
-  });
+      // Skip results with no useful content
+      if (!snippet) return null;
+
+      return {
+        provider: "fts5",
+        type: docType,
+        path,
+        snippet,
+      } as UnifiedResult;
+    })
+    .filter((r): r is UnifiedResult => r !== null);
 }
 
 async function searchSkillsProvider(
@@ -515,38 +518,43 @@ async function searchFoldSource(
 }
 
 // ---------------------------------------------------------------------------
-// FTS5 path builder
+// FTS5 path + snippet builders
 // ---------------------------------------------------------------------------
 
-function buildFts5Path(hit: Record<string, unknown>): string {
-  const type = (hit.type as string) ?? "";
-  const title = (hit.title as string) ?? "";
-  const sessionTitle = (hit.session_title as string) ?? "";
+function stripHighlight(s: string): string {
+  return s.replace(/<\/?mark>/g, "");
+}
 
-  switch (type) {
+function buildFts5Path(hit: Record<string, unknown>, docType: string): string {
+  const title = (hit.title as string) ?? "";
+  const wsId = (hit.workspace_id as string) ?? "";
+  const wsPrefix = wsId ? `ws:${wsId.slice(0, 8)} ` : "";
+
+  switch (docType) {
     case "job": {
       const id = (hit.source_id as string) ?? (hit.job_id as string) ?? "";
-      return `job:${id.slice(0, 8)} ${JSON.stringify(title)}`;
+      return `job:${id.slice(0, 8)}`;
     }
     case "task": {
       const id = (hit.source_id as string) ?? (hit.task_id as string) ?? "";
-      return `task:${id.slice(0, 8)} ${JSON.stringify(title)}`;
+      const jobId = (hit.job_id as string) ?? "";
+      return jobId ? `task:${id.slice(0, 8)} (job:${jobId.slice(0, 8)})` : `task:${id.slice(0, 8)}`;
     }
     case "session": {
       const agentId = (hit.agent_id as string) ?? "";
-      const key = (hit.session_key as string) ?? "";
-      const displayTitle = sessionTitle || title;
-      return `${agentId}:${key.slice(0, 12)} ${JSON.stringify(displayTitle)}`;
+      const sessionTitle = (hit.session_title as string) ?? title;
+      return agentId ? `session ${agentId}` : `session ${sessionTitle.slice(0, 40)}`;
     }
     case "session_message": {
       const agentId = (hit.agent_id as string) ?? "";
-      const key = (hit.session_key as string) ?? "";
-      const idx = hit.message_index ?? "";
-      return `${agentId}:${key.slice(0, 12)}#${idx}`;
+      const role = (hit.message_role as string) ?? "";
+      const sessionTitle = (hit.session_title as string) ?? "";
+      const parts = [agentId, role, sessionTitle].filter(Boolean);
+      return parts.length > 0 ? parts.join(" | ") : "message";
     }
     case "workspace_file": {
       const wsPath = (hit.workspace_path as string) ?? "";
-      return wsPath || title;
+      return `${wsPrefix}${wsPath || title}`;
     }
     case "agent": {
       const id = (hit.source_id as string) ?? (hit.agent_id as string) ?? "";
@@ -554,10 +562,48 @@ function buildFts5Path(hit: Record<string, unknown>): string {
     }
     case "skill": {
       const key = (hit.skill_key as string) ?? "";
-      return `${key} (SKILL.md)`;
+      return `skill:${key}`;
     }
     default:
       return title || ((hit.source_id as string) ?? "");
+  }
+}
+
+function buildFts5Snippet(hit: Record<string, unknown>, docType: string): string {
+  // Prefer highlighted versions, fall back to raw fields
+  const hlBody = stripHighlight((hit.hl_body as string) ?? "");
+  const hlSessionTitle = stripHighlight((hit.hl_session_title as string) ?? "");
+  const title = (hit.title as string) ?? "";
+  const body = (hit.body as string) ?? "";
+  const sessionTitle = (hit.session_title as string) ?? "";
+
+  switch (docType) {
+    case "job":
+      return truncate(title || hlBody || body, 120);
+    case "task": {
+      const agentId = (hit.agent_id as string) ?? "";
+      const desc = truncate(title || hlBody || body, 90);
+      return agentId ? `${desc} (agent: ${agentId})` : desc;
+    }
+    case "session":
+      return truncate(hlSessionTitle || sessionTitle || title || hlBody, 120);
+    case "session_message": {
+      // Use body content but skip if it's just tool metadata / UUIDs
+      const content = hlBody || body;
+      if (!content || content.length < 10) return "";
+      // Skip results that are mostly tool result noise
+      if (/^toolResult\s#/i.test(content.trim())) return "";
+      if (/^(assistant|user)\s#\d+\s\(agent:/i.test(content.trim())) return "";
+      return truncate(content, 120);
+    }
+    case "workspace_file":
+      return truncate(title || hlBody || body, 120);
+    case "agent":
+      return truncate(hlBody || body || title, 120);
+    case "skill":
+      return truncate(hlBody || body || title, 120);
+    default:
+      return truncate(title || hlBody || body, 120);
   }
 }
 
