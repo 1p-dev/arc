@@ -73,12 +73,12 @@ export interface PromptConfig {
  */
 const ALWAYS_LOADED_FILES = [
   "BOOTSTRAP.md",
-  "HEARTBEAT.md",
 ] as const;
 
 const USER_TOGGLEABLE_FILES = [
   "AGENTS.md",
   "ROLE.md",
+  "HEARTBEAT.md",
   "SOUL.md",
   "IDENTITY.md",
   "TOOLS.md",
@@ -88,7 +88,7 @@ const USER_TOGGLEABLE_FILES = [
 ] as const;
 
 /** Files that are OFF by default (OpenClaw core injects these but we strip them). */
-const DEFAULT_OFF_FILES: readonly string[] = ["SOUL.md", "IDENTITY.md", "TOOLS.md"];
+const DEFAULT_OFF_FILES: readonly string[] = ["HEARTBEAT.md", "SOUL.md", "IDENTITY.md", "TOOLS.md"];
 
 /**
  * Files that are ALWAYS stripped from bootstrap, regardless of config.
@@ -122,6 +122,7 @@ const COMMON_HINTS = [
   "skill-learning",
   "agent-memory",
   "agent-ops",
+  "context-search",
 ];
 
 /** Default hinted skills per agent role/id. Capped at 10. */
@@ -140,11 +141,11 @@ export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
 const DEFAULT_HINTS = [...COMMON_HINTS, "job-triage", "google-workspace", "web-tools"];
 
 /** Skills force-loaded for all active agents (not passthrough). */
-const COMMON_FORCE = ["agent-core", "context-search"];
+const COMMON_FORCE = ["agent-core"];
 
 /** Default force-loaded skills per agent role/id. */
 export const ROLE_FORCE_DEFAULTS: Record<string, string[]> = {
-  main: [...COMMON_FORCE, "job-triage"],
+  main: [...COMMON_FORCE],
   coordinator: [...COMMON_FORCE, "job-triage", "job-coordinator"],
   coder: [...COMMON_FORCE, "job-worker-code"],
   writer: [...COMMON_FORCE, "job-worker-writing"],
@@ -194,7 +195,7 @@ function defaultActiveConfig(mode: "full" | "minimal"): PromptConfig {
       // Only toggleable files appear in config. Always-loaded files are excluded (always on).
       // SOUL.md, IDENTITY.md, and TOOLS.md are off by default (force-disabled in bootstrap hook).
       standard: Object.fromEntries(USER_TOGGLEABLE_FILES.map((f) => [f, !DEFAULT_OFF_FILES.includes(f)])),
-      custom: [{ path: "engram/memory.md", enabled: true }],
+      custom: [],
     },
     plugin: {
       jobContext: true,
