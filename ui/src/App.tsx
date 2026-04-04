@@ -68,7 +68,7 @@ const App = () => (
                     <Route path="/chat/*" element={<Index />} />
                     <Route path="/agents" element={<Agents />} />
                     <Route path="/agents/new" element={<AgentForge />} />
-                    <Route path="/agents/:name" element={<AgentDetail />} />
+                    <Route path="/agents/:name/*" element={<AgentDetail />} />
                     <Route path="/activity" element={<Activity />} />
                     <Route path="/jobs" element={<JobSelector />} />
                     <Route path="/jobs/:jobId" element={<Jobs />} />
@@ -82,7 +82,7 @@ const App = () => (
                     <Route path="/cron" element={<CronJobs />} />
                     <Route path="/debug/sessions" element={<DebugSessions />} />
                     <Route path="/debug/logs" element={<LogViewer />} />
-                    <Route path="/settings" element={<Settings />} />
+                    <Route path="/settings/*" element={<Settings />} />
                   </Route>
                   <Route path="/test-bootstrap" element={<TestBootstrapChat />} />
                   <Route path="*" element={<NotFound />} />

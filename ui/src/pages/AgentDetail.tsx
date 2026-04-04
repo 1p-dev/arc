@@ -124,25 +124,43 @@ export default function AgentDetail() {
     return () => { cancelled = true; };
   }, [agentId, gwStatus, api]);
 
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
+  // Parse tab/subtab from URL path: /agents/:name/:tab?/:subtab?
+  // Also support legacy query params (?tab=&subtab=) for backwards compat
+  const wildcard = useParams()["*"] ?? "";
+  const pathSegments = wildcard.split("/").filter(Boolean);
+  const urlTab = pathSegments[0] ?? searchParams.get("tab") ?? null;
+  const urlSubTab = pathSegments[1] ?? searchParams.get("subtab") ?? null;
+
   const [topTab, setTopTabState] = useState<AgentTab>(() => {
-    const tabParam = searchParams.get("tab");
-    if (tabParam) {
-      const match = agentTabs.find((t) => t.toLowerCase() === tabParam.toLowerCase());
+    if (urlTab) {
+      const match = agentTabs.find((t) => t.toLowerCase() === urlTab.toLowerCase());
       if (match) return match;
     }
     return "Info";
   });
   const setTopTab = useCallback((tab: AgentTab) => {
     setTopTabState(tab);
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      if (tab === "Info") next.delete("tab");
-      else next.set("tab", tab.toLowerCase());
-      return next;
-    }, { replace: true });
-  }, [setSearchParams]);
-  const [advancedSubTab, setAdvancedSubTab] = useState<AdvancedSubTab>("models");
+    const base = `/agents/${agentId}`;
+    if (tab === "Info") navigate(base, { replace: true });
+    else navigate(`${base}/${tab.toLowerCase()}`, { replace: true });
+  }, [navigate, agentId]);
+  const [advancedSubTab, setAdvancedSubTabState] = useState<AdvancedSubTab>(() => {
+    if (urlSubTab) {
+      const match = (["models", "voice", "prompt", "dangerous"] as AdvancedSubTab[]).find((t) => t === urlSubTab);
+      if (match) return match;
+    }
+    return "models";
+  });
+  const setAdvancedSubTab = useCallback((tab: AdvancedSubTab) => {
+    setAdvancedSubTabState(tab);
+    const base = `/agents/${agentId}/advanced`;
+    if (tab === "models") navigate(base, { replace: true });
+    else navigate(`${base}/${tab}`, { replace: true });
+  }, [navigate, agentId]);
+  const handleSubTabChange = useCallback((subtab: string) => {
+    navigate(`/agents/${agentId}/${topTab.toLowerCase()}/${subtab}`, { replace: true });
+  }, [navigate, agentId, topTab]);
   const [modelSaving, setModelSaving] = useState(false);
   const [modelListLoading, setModelListLoading] = useState(true);
   const serverModelList = useRef<string[]>([]);
@@ -453,7 +471,7 @@ export default function AgentDetail() {
   );
 
   return (
-    <div className="flex h-full min-w-0 flex-col overflow-hidden" style={{ scrollbarGutter: "stable" }}>
+    <div className={`flex min-w-0 flex-col ${compact ? "h-full overflow-hidden" : "h-full overflow-auto"}`} style={{ scrollbarGutter: "stable" }}>
       {/* Header + tabs -- always mounted, transitions between compact/full */}
       <div className={`shrink-0 px-6 max-w-5xl mx-auto w-full transition-all duration-150 ease-in-out ${compact ? "pt-3 space-y-2" : "pt-6 space-y-6"}`}>
         {agentHeaderJSX}
@@ -469,10 +487,9 @@ export default function AgentDetail() {
         </div>
       )}
 
-      {/* Non-chat tab body -- scrollable, max-width constrained */}
+      {/* Non-chat tab body -- max-width constrained, scrolls with page */}
       {!compact && (
-        <div className="flex-1 min-h-0 overflow-auto">
-          <div className="max-w-5xl mx-auto px-6 pb-6 space-y-6">
+          <div className="max-w-5xl mx-auto px-6 pt-6 pb-6 space-y-6 w-full">
 
       {/* Tab content */}
       {topTab === "Tasks" && (
@@ -523,27 +540,29 @@ export default function AgentDetail() {
       )}
 
       {topTab === "Skills" && (
-        <SkillsTab agentId={agentId!} agentProfile={agent?.profile} skills={allSkills} workspaceId={agentWorkspace?.workspace.id} onStartImportChat={handleStartImportChat} />
+        <SkillsTab agentId={agentId!} agentProfile={agent?.profile} skills={allSkills} workspaceId={agentWorkspace?.workspace.id} onStartImportChat={handleStartImportChat} initialSubTab={urlSubTab ?? undefined} onSubTabChange={handleSubTabChange} />
       )}
 
       {topTab === "Info" && (
         <InfoTab
           workspaceId={agentWorkspace?.workspace.id}
+          initialSubTab={urlSubTab ?? undefined}
+          onSubTabChange={handleSubTabChange}
         />
       )}
 
       {topTab === "Advanced" && (
         <div>
-          {/* Sticky sub-tab bar */}
-          <div className="sticky top-0 z-10 flex items-center gap-5 border-b border-border bg-background pt-1 -mt-1 pb-0 mb-6">
+          {/* Sub-tab bar -- pill style */}
+          <div className="sticky top-0 z-10 flex items-center gap-1.5 bg-background pt-1 -mt-1 pb-0 mb-6">
             {ADVANCED_SUB_TABS.map((tab) => (
               <button
                 key={tab.key}
                 onClick={() => setAdvancedSubTab(tab.key)}
-                className={`pb-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+                className={`px-3 py-1.5 text-xs font-medium rounded-full transition-colors whitespace-nowrap ${
                   advancedSubTab === tab.key
-                    ? tab.key === "dangerous" ? "border-destructive text-destructive" : "border-primary text-primary"
-                    : "border-transparent text-muted-foreground hover:text-foreground"
+                    ? tab.key === "dangerous" ? "bg-destructive text-destructive-foreground" : "bg-primary text-primary-foreground"
+                    : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
                 }`}
               >
                 {tab.label}
@@ -612,7 +631,6 @@ export default function AgentDetail() {
       )}
 
           </div>
-        </div>
       )}
 
       {/* Modals -- always mounted */}
@@ -797,17 +815,29 @@ const ADVANCED_SUB_TABS: { key: AdvancedSubTab; label: string }[] = [
   { key: "dangerous", label: "Dangerous" },
 ];
 
-function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportChat }: {
+function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportChat, initialSubTab, onSubTabChange }: {
   agentId: string;
   agentProfile?: AgentProfile;
   isDefault?: boolean;
   skills: SkillEntry[];
   workspaceId?: string;
   onStartImportChat?: (pending: PendingSession) => void;
+  initialSubTab?: string;
+  onSubTabChange?: (tab: string) => void;
 }) {
   const gw = useContext(GatewayContext);
   const { status: gwStatus } = useGatewayStatus();
-  const [subTab, setSubTab] = useState<SkillsSubTab>("select");
+  const [subTab, setSubTabState] = useState<SkillsSubTab>(() => {
+    if (initialSubTab) {
+      const match = (["select", "strengths", "import"] as SkillsSubTab[]).find((t) => t === initialSubTab);
+      if (match) return match;
+    }
+    return "select";
+  });
+  const setSubTab = useCallback((tab: SkillsSubTab) => {
+    setSubTabState(tab);
+    onSubTabChange?.(tab);
+  }, [onSubTabChange]);
 
   // Refresh skills data when entering the Select sub-tab
   useEffect(() => {
@@ -1054,16 +1084,16 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
 
   return (
     <div>
-      {/* Sticky sub-tab bar */}
-      <div className="sticky top-0 z-10 flex items-center gap-5 border-b border-border bg-background pt-1 -mt-1 pb-0 mb-6">
+      {/* Sub-tab bar -- pill style */}
+      <div className="sticky top-0 z-10 flex items-center gap-1.5 bg-background pt-1 -mt-1 pb-0 mb-6">
         {SKILLS_SUB_TABS.map((tab) => (
           <button
             key={tab.key}
             onClick={() => setSubTab(tab.key)}
-            className={`pb-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+            className={`px-3 py-1.5 text-xs font-medium rounded-full transition-colors whitespace-nowrap ${
               subTab === tab.key
-                ? "border-primary text-primary"
-                : "border-transparent text-muted-foreground hover:text-foreground"
+                ? "bg-primary text-primary-foreground"
+                : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
             }`}
           >
             {tab.label}
@@ -1852,9 +1882,20 @@ function ChatsTab({
 // Info tab (file tabs + editor) -- uses workspace.files.* directly
 // ---------------------------------------------------------------------------
 
-function InfoTab({ workspaceId }: { workspaceId: string | undefined }) {
+function InfoTab({ workspaceId, initialSubTab, onSubTabChange }: { workspaceId: string | undefined; initialSubTab?: string; onSubTabChange?: (tab: string) => void }) {
   const api = useJobsApi();
-  const [activeTab, setActiveTab] = useState<string>(FILE_TABS[0].key);
+  const [activeTab, setActiveTabState] = useState<string>(() => {
+    if (initialSubTab) {
+      const match = FILE_TABS.find((t) => t.key.toLowerCase() === initialSubTab.toLowerCase() || t.label.toLowerCase() === initialSubTab.toLowerCase());
+      if (match) return match.key;
+    }
+    return FILE_TABS[0].key;
+  });
+  const setActiveTab = useCallback((key: string) => {
+    setActiveTabState(key);
+    const tab = FILE_TABS.find((t) => t.key === key);
+    onSubTabChange?.(tab?.label.toLowerCase() ?? key);
+  }, [onSubTabChange]);
   const [fileContents, setFileContents] = useState<Record<string, string | null>>({});
   const [loadingFiles, setLoadingFiles] = useState(true);
   const [editing, setEditing] = useState(false);
@@ -1940,16 +1981,16 @@ function InfoTab({ workspaceId }: { workspaceId: string | undefined }) {
 
   return (
     <div>
-      {/* Sticky sub-tab bar (matches Skills/Advanced style) */}
-      <div className="sticky top-0 z-10 flex items-center gap-5 border-b border-border bg-background pt-1 -mt-1 pb-0 mb-6">
+      {/* Sub-tab bar -- pill style to distinguish from primary tabs */}
+      <div className="sticky top-0 z-10 flex items-center gap-1.5 bg-background pt-1 -mt-1 pb-0 mb-6">
         {FILE_TABS.map((tab) => (
           <button
             key={tab.key}
             onClick={() => handleTabChange(tab.key)}
-            className={`pb-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+            className={`px-3 py-1.5 text-xs font-medium rounded-full transition-colors whitespace-nowrap ${
               activeTab === tab.key
-                ? "border-primary text-primary"
-                : "border-transparent text-muted-foreground hover:text-foreground"
+                ? "bg-primary text-primary-foreground"
+                : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
             }`}
           >
             {tab.label}
@@ -1960,7 +2001,7 @@ function InfoTab({ workspaceId }: { workspaceId: string | undefined }) {
           <button
             onClick={handleEdit}
             disabled={loadingFiles || fileMissing}
-            className="flex items-center gap-1.5 pb-2.5 text-sm text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
           >
             <Pencil className="w-4 h-4" /> Edit
           </button>
