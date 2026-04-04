@@ -222,7 +222,7 @@ export function createAgentCreateTool() {
         workspace,
         agentDir: agDir,
         skills: skillList,
-        tools: { profile: "coding", alsoAllow: ["web_search", "web_fetch", "browser", "message", "agents_list", ...WORKER_PLUGIN_TOOLS] },
+        tools: { profile: "coding", alsoAllow: ["web_search", "web_fetch", "browser", "oc_message", "oc_agents_list", ...WORKER_PLUGIN_TOOLS] },
         subagents: { allowAgents: ["*"] },
         identity: {
           name,

@@ -72,7 +72,7 @@ Tool access is controlled via profiles, allow-lists, and deny-lists. Defined in 
 
 ### alsoAllow gotcha
 
-The `coding` profile uses an allowlist. Plugin-registered tools are NOT in that allowlist. Workers need `alsoAllow: ["group:plugins", "web_search", "web_fetch", "browser", "message", "agents_list"]` to access plugin tools. Without this, agents lose all job management tools.
+The `coding` profile uses an allowlist. Plugin-registered tools are NOT in that allowlist. Workers need `alsoAllow: ["group:plugins", "web_search", "web_fetch", "browser", "oc_message", "oc_agents_list"]` to access plugin tools. Without this, agents lose all job management tools.
 
 ### Deny lists
 

@@ -321,7 +321,7 @@ export async function ensureDebuggerAgent(
     workspace,
     agentDir: agDir,
     skills: ["job-debugger", "skill-catalogue-worker"],
-    tools: { profile: "coding", alsoAllow: ["web_search", "web_fetch", "browser", "message", "agents_list", ...WORKER_PLUGIN_TOOLS, "debug_session_list", "debug_session_read", "debug_job_trace"] },
+    tools: { profile: "coding", alsoAllow: ["web_search", "web_fetch", "browser", "oc_message", "oc_agents_list", ...WORKER_PLUGIN_TOOLS, "debug_session_list", "debug_session_read", "debug_job_trace"] },
     subagents: { allowAgents: ["*"] },
     identity: {
       name: "Debugger",
@@ -417,8 +417,8 @@ export async function ensureCoreAgents(
       // Replace old group:plugins + deny with explicit plugin tool lists.
       {
         const targetTools = def.role === "coordinator"
-          ? { profile: "messaging", alsoAllow: ["web_search", "web_fetch", "agents_list", ...COORDINATOR_PLUGIN_TOOLS] }
-          : { profile: "coding", alsoAllow: ["web_search", "web_fetch", "browser", "message", "agents_list", ...WORKER_PLUGIN_TOOLS] };
+          ? { profile: "messaging", alsoAllow: ["web_search", "web_fetch", "oc_agents_list", ...COORDINATOR_PLUGIN_TOOLS] }
+          : { profile: "coding", alsoAllow: ["web_search", "web_fetch", "browser", "oc_message", "oc_agents_list", ...WORKER_PLUGIN_TOOLS] };
         const current = existing.tools ?? {};
         const currentAllow = JSON.stringify(current.alsoAllow?.sort() ?? []);
         const targetAllow = JSON.stringify(targetTools.alsoAllow.sort());
@@ -474,12 +474,12 @@ export async function ensureCoreAgents(
     } else if (def.role === "coordinator") {
       entry.tools = {
         profile: "messaging",
-        alsoAllow: ["web_search", "web_fetch", "agents_list", ...COORDINATOR_PLUGIN_TOOLS],
+        alsoAllow: ["web_search", "web_fetch", "oc_agents_list", ...COORDINATOR_PLUGIN_TOOLS],
       };
     } else {
       entry.tools = {
         profile: "coding",
-        alsoAllow: ["web_search", "web_fetch", "browser", "message", "agents_list", ...WORKER_PLUGIN_TOOLS],
+        alsoAllow: ["web_search", "web_fetch", "browser", "oc_message", "oc_agents_list", ...WORKER_PLUGIN_TOOLS],
       };
     }
     config.agents.list.push(entry);
@@ -536,7 +536,7 @@ export async function ensureCoreAgents(
   const coreIds = new Set(CORE_AGENTS.map(d => d.id));
   const workerToolsTarget = {
     profile: "coding",
-    alsoAllow: ["web_search", "web_fetch", "browser", "message", "agents_list", ...WORKER_PLUGIN_TOOLS],
+    alsoAllow: ["web_search", "web_fetch", "browser", "oc_message", "oc_agents_list", ...WORKER_PLUGIN_TOOLS],
   };
   const workerTargetKey = JSON.stringify(workerToolsTarget.alsoAllow.sort());
   for (const agent of config.agents.list) {
