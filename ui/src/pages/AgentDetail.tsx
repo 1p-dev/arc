@@ -371,18 +371,22 @@ export default function AgentDetail() {
   const color = cardColor(agentIndex >= 0 ? agentIndex : 0);
 
   // Shared: agent header + tab bar used in both render paths
+  const compact = topTab === "Chats";
+
   const agentHeaderJSX = (
     <>
-      <div className="flex gap-5">
-        <AvatarEditable
-          agentId={agentId!}
-          avatarUrl={avatarUrl}
-          emoji={emoji}
-          fallback={name[0]?.toUpperCase() ?? "?"}
-          color={color}
-          gw={gw}
-          size="lg"
-        />
+      <div className={`flex transition-all duration-150 ease-in-out ${compact ? "gap-3 items-center" : "gap-5"}`}>
+        <div className={`shrink-0 transition-all duration-150 ease-in-out ${compact ? "scale-[0.35] origin-top-left -mr-[88px] -mb-[88px]" : ""}`}>
+          <AvatarEditable
+            agentId={agentId!}
+            avatarUrl={avatarUrl}
+            emoji={emoji}
+            fallback={name[0]?.toUpperCase() ?? "?"}
+            color={color}
+            gw={gw}
+            size="lg"
+          />
+        </div>
         <div className="flex-1 min-w-0 space-y-2.5">
           <div className="flex items-center gap-2.5">
             <EditableName
@@ -399,35 +403,39 @@ export default function AgentDetail() {
               <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary shrink-0">Default agent</span>
             )}
           </div>
-          {agent?.profile?.strengths && (
-            <p className="text-sm text-muted-foreground leading-relaxed">{agent.profile.strengths}</p>
-          )}
-          <div className="flex flex-wrap items-center gap-3">
-            <SecurityGroupLabel
-              groups={securityGroups}
-              currentGroup={agentGroup}
-              saving={secGroupSaving}
-              onChange={handleSecurityGroupChange}
-              newGroupName={newGroupName}
-              onNewGroupNameChange={setNewGroupName}
-              onCreateGroup={handleCreateGroup}
-              creatingGroup={creatingGroup}
-            />
-            <AgentTagsEditor
-              currentTags={agentTagsList}
-              allTags={allTagsList}
-              saving={tagsSaving}
-              onAdd={handleAddTag}
-              onRemove={handleRemoveTag}
-            />
+          <div className={`grid transition-all duration-150 ease-in-out ${compact ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"}`}>
+            <div className="overflow-hidden">
+              {agent?.profile?.strengths && (
+                <p className="text-sm text-muted-foreground leading-relaxed">{agent.profile.strengths}</p>
+              )}
+              <div className="flex flex-wrap items-center gap-3 mt-2.5">
+                <SecurityGroupLabel
+                  groups={securityGroups}
+                  currentGroup={agentGroup}
+                  saving={secGroupSaving}
+                  onChange={handleSecurityGroupChange}
+                  newGroupName={newGroupName}
+                  onNewGroupNameChange={setNewGroupName}
+                  onCreateGroup={handleCreateGroup}
+                  creatingGroup={creatingGroup}
+                />
+                <AgentTagsEditor
+                  currentTags={agentTagsList}
+                  allTags={allTagsList}
+                  saving={tagsSaving}
+                  onAdd={handleAddTag}
+                  onRemove={handleRemoveTag}
+                />
+              </div>
+            </div>
           </div>
         </div>
       </div>
     </>
   );
 
-  const tabBarJSX = (sticky: boolean) => (
-    <div className={`${sticky ? "sticky top-0 z-10 " : ""}flex items-center gap-6 border-b border-border bg-background overflow-x-auto scrollbar-none`}>
+  const tabBarJSX = (sticky: boolean, noBorder?: boolean) => (
+    <div className={`${sticky ? "sticky top-0 z-10 " : ""}flex items-center gap-6 ${noBorder ? "" : "border-b border-border "}bg-background overflow-x-auto scrollbar-none`}>
       {agentTabs.map((tab) => (
         <button
           key={tab}
@@ -444,46 +452,27 @@ export default function AgentDetail() {
     </div>
   );
 
-  // Full-height chat layout for Chats tab
-  if (topTab === "Chats" && agentId) {
-    return (
-      <div className="flex h-full min-w-0 flex-col overflow-hidden" style={{ scrollbarGutter: "stable" }}>
-        <div className="shrink-0 pt-6 px-6 space-y-6 max-w-5xl mx-auto w-full">
-          {agentHeaderJSX}
-          {tabBarJSX(false)}
-        </div>
-        <div className="flex-1 min-h-0 min-w-0 overflow-hidden max-w-5xl mx-auto w-full px-6">
-          <AgentChatsPage agentId={agentId} agentName={name} pendingSession={pendingImportChat} onPendingConsumed={() => setPendingImportChat(null)} />
-        </div>
-        {pendingGroupSwitch && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={() => setPendingGroupSwitch(null)}>
-            <div className="bg-card border border-border rounded-xl p-6 max-w-md mx-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
-              <h3 className="text-sm font-semibold mb-3">Change security group?</h3>
-              <p className="text-sm text-muted-foreground mb-2">
-                This agent will switch from <span className="font-medium text-foreground">{agentGroup?.name}</span> to <span className="font-medium text-foreground">{pendingGroupSwitch.groupName}</span>.
-              </p>
-              <p className="text-sm text-muted-foreground mb-4">
-                The agent's <code className="text-xs bg-muted px-1 py-0.5 rounded">CREDENTIALS.md</code> will change to the credentials shared by the <span className="font-medium text-foreground">{pendingGroupSwitch.groupName}</span> group. Any credentials unique to the current group will remain there.
-              </p>
-              <p className="text-xs text-muted-foreground/70 mb-4">
-                If you need to migrate credentials, ask your agent to copy them to the new group first, or create a new group instead (which copies credentials automatically).
-              </p>
-              <div className="flex items-center justify-end gap-2">
-                <button type="button" onClick={() => setPendingGroupSwitch(null)} className="px-3 py-1.5 text-sm rounded-lg border border-border hover:bg-muted transition-colors">Cancel</button>
-                <button type="button" onClick={() => doGroupSwitch(pendingGroupSwitch.groupId)} className="px-3 py-1.5 text-sm rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors">Continue</button>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-    );
-  }
-
   return (
-    <PageShell>
-      <div className="space-y-6">
-      {agentHeaderJSX}
-      {tabBarJSX(true)}
+    <div className="flex h-full min-w-0 flex-col overflow-hidden" style={{ scrollbarGutter: "stable" }}>
+      {/* Header + tabs -- always mounted, transitions between compact/full */}
+      <div className={`shrink-0 px-6 max-w-5xl mx-auto w-full transition-all duration-150 ease-in-out ${compact ? "pt-3 space-y-2" : "pt-6 space-y-6"}`}>
+        {agentHeaderJSX}
+        {tabBarJSX(false, compact)}
+      </div>
+
+      {/* Chat body -- full width, flex-fills remaining height */}
+      {compact && (
+        <div className="flex-1 min-h-0 min-w-0 overflow-hidden w-full border-t border-border">
+          {agentId && (
+            <AgentChatsPage agentId={agentId} agentName={name} namedWorkspaceId={agentWorkspace?.workspace.id} pendingSession={pendingImportChat} onPendingConsumed={() => setPendingImportChat(null)} />
+          )}
+        </div>
+      )}
+
+      {/* Non-chat tab body -- scrollable, max-width constrained */}
+      {!compact && (
+        <div className="flex-1 min-h-0 overflow-auto">
+          <div className="max-w-5xl mx-auto px-6 pb-6 space-y-6">
 
       {/* Tab content */}
       {topTab === "Tasks" && (
@@ -541,39 +530,6 @@ export default function AgentDetail() {
         <InfoTab
           workspaceId={agentWorkspace?.workspace.id}
         />
-      )}
-
-      {pendingGroupSwitch && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={() => setPendingGroupSwitch(null)}>
-          <div className="bg-card border border-border rounded-xl p-6 max-w-md mx-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-sm font-semibold mb-3">Change security group?</h3>
-            <p className="text-sm text-muted-foreground mb-2">
-              This agent will switch from <span className="font-medium text-foreground">{agentGroup?.name}</span> to <span className="font-medium text-foreground">{pendingGroupSwitch.groupName}</span>.
-            </p>
-            <p className="text-sm text-muted-foreground mb-4">
-              The agent's <code className="text-xs bg-muted px-1 py-0.5 rounded">CREDENTIALS.md</code> will change to the credentials shared by the <span className="font-medium text-foreground">{pendingGroupSwitch.groupName}</span> group. Any credentials unique to the current group will remain there.
-            </p>
-            <p className="text-xs text-muted-foreground/70 mb-4">
-              If you need to migrate credentials, ask your agent to copy them to the new group first, or create a new group instead (which copies credentials automatically).
-            </p>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setPendingGroupSwitch(null)}
-                className="px-3 py-1.5 text-sm rounded-lg border border-border hover:bg-muted transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => doGroupSwitch(pendingGroupSwitch.groupId)}
-                className="px-3 py-1.5 text-sm rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
-              >
-                Continue
-              </button>
-            </div>
-          </div>
-        </div>
       )}
 
       {topTab === "Advanced" && (
@@ -652,6 +608,44 @@ export default function AgentDetail() {
               )}
             </div>
           )}
+        </div>
+      )}
+
+          </div>
+        </div>
+      )}
+
+      {/* Modals -- always mounted */}
+      {pendingGroupSwitch && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={() => setPendingGroupSwitch(null)}>
+          <div className="bg-card border border-border rounded-xl p-6 max-w-md mx-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-sm font-semibold mb-3">Change security group?</h3>
+            <p className="text-sm text-muted-foreground mb-2">
+              This agent will switch from <span className="font-medium text-foreground">{agentGroup?.name}</span> to <span className="font-medium text-foreground">{pendingGroupSwitch.groupName}</span>.
+            </p>
+            <p className="text-sm text-muted-foreground mb-4">
+              The agent's <code className="text-xs bg-muted px-1 py-0.5 rounded">CREDENTIALS.md</code> will change to the credentials shared by the <span className="font-medium text-foreground">{pendingGroupSwitch.groupName}</span> group. Any credentials unique to the current group will remain there.
+            </p>
+            <p className="text-xs text-muted-foreground/70 mb-4">
+              If you need to migrate credentials, ask your agent to copy them to the new group first, or create a new group instead (which copies credentials automatically).
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingGroupSwitch(null)}
+                className="px-3 py-1.5 text-sm rounded-lg border border-border hover:bg-muted transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => doGroupSwitch(pendingGroupSwitch.groupId)}
+                className="px-3 py-1.5 text-sm rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+              >
+                Continue
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -752,8 +746,7 @@ export default function AgentDetail() {
       )}
 
       {/* Full-viewport editor modal */}
-      </div>
-    </PageShell>
+    </div>
   );
 }
 
@@ -1498,9 +1491,10 @@ function TasksTab({ agentId, api }: { agentId: string | undefined; api: ReturnTy
 // Chats tab -- full embedded chat with sessions sidebar
 // ---------------------------------------------------------------------------
 
-function AgentChatsPage({ agentId, agentName, pendingSession, onPendingConsumed, recentChatsLimit = 4 }: {
+function AgentChatsPage({ agentId, agentName, namedWorkspaceId, pendingSession, onPendingConsumed, recentChatsLimit = 4 }: {
   agentId: string;
   agentName: string;
+  namedWorkspaceId?: string;
   pendingSession?: PendingSession | null;
   onPendingConsumed?: () => void;
   recentChatsLimit?: number;
@@ -1749,7 +1743,7 @@ function AgentChatsPage({ agentId, agentName, pendingSession, onPendingConsumed,
           sessionKey={activeKey}
           initialMessages={activeMessages}
           autoSendMessage={autoSendMessage}
-          namedWorkspaceId={agentWorkspace?.workspace.id}
+          namedWorkspaceId={namedWorkspaceId}
           onNewChat={handleNewChat}
           welcomeMessage={welcomeMessage}
           placeholder={`Ask ${agentName} something...`}
