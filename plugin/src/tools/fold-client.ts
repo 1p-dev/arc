@@ -245,7 +245,7 @@ export class FoldClient {
 
   async search(
     projectIdOrSlug: string,
-    params: { query: string; limit?: number; min_score?: number; source?: "agent" | "file" | "git" },
+    params: { query: string; limit?: number; min_score?: number; source?: "agent" | "file" | "git"; created_after?: string; created_before?: string },
   ): Promise<{ query: string; results: FoldSearchResult[] }> {
     return this.request("POST", `/projects/${encodeURIComponent(projectIdOrSlug)}/search`, params);
   }

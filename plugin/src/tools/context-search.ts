@@ -57,6 +57,8 @@ type ContextSearchParams = {
   limit?: number;
   timeout?: number;
   types?: string[];
+  after?: string;
+  before?: string;
   providers?: {
     fold?: number;
     fts5?: number;
@@ -120,6 +122,16 @@ export function createContextSearchTool(
           items: { type: "string" },
           description:
             'FTS5 document types to search. Default: all. Options: "job", "task", "session", "session_message", "workspace_file", "agent", "skill".',
+        },
+        after: {
+          type: "string",
+          description:
+            "ISO date. Only return results created/updated after this date. Disables skills search (no timestamps). E.g. \"2026-04-01\".",
+        },
+        before: {
+          type: "string",
+          description:
+            "ISO date. Only return results created/updated before this date. Disables skills search (no timestamps).",
         },
         providers: {
           type: "object",
@@ -300,6 +312,11 @@ async function handleSearch(
   const foldLimit =
     params.providers?.fold ?? DEFAULT_FOLD_LIMIT;
 
+  // Time filters
+  const after = params.after;
+  const before = params.before;
+  const hasTimeFilter = !!after || !!before;
+
   // Resolve FTS5 types
   const types = params.types ?? ALL_FTS5_TYPES;
 
@@ -314,6 +331,9 @@ async function handleSearch(
   // Skip semantic sources if only keywords provided (no query)
   const searchFold = !!query && foldLimit > 0;
 
+  // Track skipped providers for time filtering
+  const skipped: string[] = [];
+
   // Build parallel search promises
   const searches: Array<{
     label: string;
@@ -324,16 +344,18 @@ async function handleSearch(
   if (fts5Limit > 0 && keywords) {
     searches.push({
       label: "fts5",
-      promise: searchFts5(keywords, types, fts5Limit),
+      promise: searchFts5(keywords, types, fts5Limit, after, before),
     });
   }
 
-  // -- Skills (keyword, stemmed) ---------------------------------------------
-  if (skillsLimit > 0 && keywords) {
+  // -- Skills (keyword, stemmed) -- no timestamps, skip when time-filtered ---
+  if (skillsLimit > 0 && keywords && !hasTimeFilter) {
     searches.push({
       label: "skills",
       promise: searchSkillsProvider(keywords, skillsLimit, workspaceDir),
     });
+  } else if (hasTimeFilter && skillsLimit > 0 && keywords) {
+    skipped.push("skills (no timestamp support)");
   }
 
   // -- Fold sources (semantic) -----------------------------------------------
@@ -343,7 +365,7 @@ async function handleSearch(
       if (!slug) continue;
       searches.push({
         label: source.id,
-        promise: searchFoldSource(slug, query, foldLimit),
+        promise: searchFoldSource(slug, query, foldLimit, after, before),
       });
     }
   }
@@ -390,6 +412,7 @@ async function handleSearch(
     keywords: params.keywords,
     results: capped,
     errors,
+    skipped,
     elapsed,
     firstRun,
     agentId,
@@ -405,16 +428,22 @@ async function searchFts5(
   keywords: string,
   types: string[],
   limit: number,
+  after?: string,
+  before?: string,
 ): Promise<UnifiedResult[]> {
-  // Build type filter for FTS5
-  const typeFilter =
-    types.length > 0 && types.length < ALL_FTS5_TYPES.length
-      ? types.map((t) => `type = "${t}"`).join(" OR ")
-      : undefined;
+  // Build filters
+  const filterParts: string[] = [];
+  if (types.length > 0 && types.length < ALL_FTS5_TYPES.length) {
+    filterParts.push(types.map((t) => `type = "${t}"`).join(" OR "));
+  }
+  if (after) filterParts.push(`updated_at >= "${after}"`);
+  if (before) filterParts.push(`updated_at <= "${before}"`);
+
+  const filter = filterParts.length > 0 ? filterParts.join(" AND ") : undefined;
 
   const result: SearchQueryResult = await querySearchIndex({
     q: keywords,
-    filter: typeFilter,
+    filter,
     limit,
   });
 
@@ -451,11 +480,17 @@ async function searchFoldSource(
   slug: string,
   query: string,
   limit: number,
+  after?: string,
+  before?: string,
 ): Promise<UnifiedResult[]> {
   const client = getFoldClient();
   if (!client) return [];
 
-  const { results } = await client.search(slug, { query, limit });
+  const searchParams: { query: string; limit: number; created_after?: string; created_before?: string } = { query, limit };
+  if (after) searchParams.created_after = after;
+  if (before) searchParams.created_before = before;
+
+  const { results } = await client.search(slug, searchParams);
   return results.map((r: FoldSearchResult) => {
     const filePath = (r.metadata?.file_path as string) ?? "";
     const lineRange =
@@ -535,6 +570,7 @@ function formatResults(opts: {
   keywords?: string;
   results: UnifiedResult[];
   errors: string[];
+  skipped: string[];
   elapsed: number;
   firstRun: boolean;
   agentId: string;
@@ -576,6 +612,12 @@ function formatResults(opts: {
     lines.push("");
   }
 
+  // Skipped providers
+  if (opts.skipped.length > 0) {
+    lines.push(`Skipped: ${opts.skipped.join(", ")}`);
+    lines.push("");
+  }
+
   // First-run setup block
   if (opts.firstRun || !opts.agentHasDefaults) {
     const sources = listSources();
@@ -583,7 +625,8 @@ function formatResults(opts: {
       lines.push("---");
       lines.push("");
       if (!opts.agentHasDefaults) {
-        lines.push("No dynamic sources configured for this agent yet.");
+        lines.push("ACTION REQUIRED: No dynamic sources configured for this agent.");
+        lines.push("You must call set_defaults now to enable semantic search.");
         lines.push("");
       }
       if (sources.length > 0) {

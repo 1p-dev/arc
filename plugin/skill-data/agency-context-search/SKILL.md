@@ -39,7 +39,7 @@ Fold projects are discovered via the Fold API, stored in `context_sources` table
 
 ## Parameters
 
-Search: `query`, `keywords`, `sources` (dynamic source IDs), `limit`, `timeout` (default 2000ms), `types` (FTS5 filter), `providers: { fold, fts5, skills }` (per-provider limits, 0 = skip).
+Search: `query`, `keywords`, `sources` (dynamic source IDs), `limit`, `timeout` (default 2000ms), `types` (FTS5 filter), `after`/`before` (ISO date -- time-range filter, disables skills search which has no timestamps), `providers: { fold, fts5, skills }` (per-provider limits, 0 = skip).
 
 Management: `action` (`sources` / `sync` / `set_defaults`), `sourceIds`.
 
