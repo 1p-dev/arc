@@ -14,7 +14,56 @@ import * as os from "os";
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
 
-type Action = "list_agents" | "get_agent" | "update_agent" | "get_config" | "restart";
+/**
+ * Validate a config object against the gateway's Zod schema by writing it
+ * to a temporary file and running the SDK's snapshot reader against it.
+ *
+ * Uses OPENCLAW_CONFIG_PATH override so the gateway's reader parses our
+ * temp file instead of the live config. Returns null if valid, or an
+ * array of issue strings if invalid. Falls back gracefully if the SDK
+ * import fails (e.g. version mismatch).
+ */
+async function validateConfig(config: Record<string, any>): Promise<string[] | null> {
+  const tmpPath = CONFIG_PATH + ".validate-tmp";
+  try {
+    const { readConfigFileSnapshotForWrite } = await import(
+      /* webpackIgnore: true */ "openclaw/plugin-sdk/config-runtime"
+    );
+
+    // Write candidate config to a temp file
+    await fs.writeFile(tmpPath, JSON.stringify(config, null, 2) + "\n", "utf-8");
+
+    // Point the config reader at our temp file
+    const origEnv = process.env.OPENCLAW_CONFIG_PATH;
+    process.env.OPENCLAW_CONFIG_PATH = tmpPath;
+    try {
+      const { snapshot } = await readConfigFileSnapshotForWrite();
+      if (snapshot.valid) return null;
+      return snapshot.issues.map((i: { path: string; message: string }) =>
+        i.path ? `${i.path}: ${i.message}` : i.message
+      );
+    } finally {
+      // Restore original env
+      if (origEnv === undefined) {
+        delete process.env.OPENCLAW_CONFIG_PATH;
+      } else {
+        process.env.OPENCLAW_CONFIG_PATH = origEnv;
+      }
+    }
+  } catch {
+    // SDK not available -- skip schema validation
+    return null;
+  } finally {
+    // Clean up temp file
+    await fs.unlink(tmpPath).catch(() => {});
+  }
+}
+
+type Action = "list_agents" | "get_agent" | "update_agent" | "get_config" | "update_config" | "batch" | "restart";
+
+type BatchOp =
+  | { action: "update_agent"; agentId: string; updates: Record<string, any> }
+  | { action: "update_config"; section: string; updates: Record<string, any> };
 
 const SiteAdminInput = {
   type: "object",
@@ -22,9 +71,9 @@ const SiteAdminInput = {
   properties: {
     action: {
       type: "string",
-      enum: ["list_agents", "get_agent", "update_agent", "get_config", "restart"],
+      enum: ["list_agents", "get_agent", "update_agent", "get_config", "update_config", "batch", "restart"],
       description:
-        "Action to perform. list_agents: show all agents with their config. get_agent: get a single agent's full config. update_agent: change agent identity, skills, or other fields. get_config: read a top-level config section. restart: restart the gateway (e.g. after config changes or onboarding).",
+        "Action to perform. list_agents: show all agents. get_agent: get one agent's config. update_agent: change one agent's fields (pass updates object with multiple fields). get_config: read a config section. update_config: update one config section (merges updates into existing). batch: apply multiple update_agent and/or update_config operations in a single validated write (pass ops array). restart: restart the gateway.",
     },
     agentId: {
       type: "string",
@@ -55,7 +104,22 @@ const SiteAdminInput = {
     },
     section: {
       type: "string",
-      description: "Top-level config key to read (for get_config). e.g. 'agents', 'tools', 'skills'.",
+      description: "Top-level config key (for get_config and update_config). e.g. 'gateway', 'tools', 'skills', 'plugins'.",
+    },
+    ops: {
+      type: "array",
+      description:
+        'Array of operations for batch action. Each op is {action: "update_agent", agentId, updates} or {action: "update_config", section, updates}. All ops are applied to one config snapshot, validated once, written once.',
+      items: {
+        type: "object",
+        required: ["action"],
+        properties: {
+          action: { type: "string", enum: ["update_agent", "update_config"] },
+          agentId: { type: "string" },
+          section: { type: "string" },
+          updates: { type: "object" },
+        },
+      },
     },
   },
 } as const;
@@ -63,12 +127,26 @@ const SiteAdminInput = {
 async function readConfig(): Promise<Record<string, any> | null> {
   try {
     return JSON.parse(await fs.readFile(CONFIG_PATH, "utf-8"));
-  } catch {
+  } catch (e: any) {
+    console.error(`[site_admin] readConfig failed (path=${CONFIG_PATH}): ${e.message}`);
     return null;
   }
 }
 
+/**
+ * Write config with pre-write validation. Validates the candidate config
+ * against the gateway's Zod schema (via a temp file) before touching the
+ * live config. If validation fails, the live file is never modified.
+ */
 async function writeConfig(config: Record<string, any>): Promise<void> {
+  // Validate before writing to the live file
+  const issues = await validateConfig(config);
+  if (issues && issues.length > 0) {
+    throw new Error(
+      `Config validation failed (live config not modified):\n${issues.join("\n")}`
+    );
+  }
+
   await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");
 }
 
@@ -134,6 +212,60 @@ function applyUpdates(agent: Record<string, any>, updates: Record<string, any>):
   return changed;
 }
 
+/** Apply an update_agent operation to the in-memory config. Returns a result summary. */
+function applyAgentOp(
+  config: Record<string, any>,
+  agentId: string,
+  updates: Record<string, any>,
+): { ok: true; agentId: string; changed: string[]; rejected: string[] } | { ok: false; error: string; message: string } {
+  if (!agentId) return { ok: false, error: "missing_param", message: "agentId is required" };
+  if (!updates || Object.keys(updates).length === 0) {
+    return { ok: false, error: "missing_param", message: "updates is required and must not be empty" };
+  }
+  const agent = findAgent(config, agentId);
+  if (!agent) return { ok: false, error: "agent_not_found", message: `No agent with id '${agentId}'` };
+
+  const rejected: string[] = [];
+  const safeUpdates: Record<string, any> = {};
+  for (const [key, value] of Object.entries(updates)) {
+    const rootKey = key.includes(".") ? key.split(".")[0] : key;
+    if (ALLOWED_AGENT_KEYS.has(rootKey)) {
+      safeUpdates[key] = value;
+    } else {
+      rejected.push(key);
+    }
+  }
+  const changed = applyUpdates(agent, safeUpdates);
+  return { ok: true, agentId, changed, rejected };
+}
+
+/** Apply an update_config operation to the in-memory config. Returns a result summary. */
+function applyConfigOp(
+  config: Record<string, any>,
+  section: string,
+  updates: Record<string, any>,
+): { ok: true; section: string; updated: string[] } | { ok: false; error: string; message: string } {
+  if (!section) return { ok: false, error: "missing_param", message: "section is required" };
+  if (!updates || Object.keys(updates).length === 0) {
+    return { ok: false, error: "missing_param", message: "updates is required and must not be empty" };
+  }
+  if (section === "agents") {
+    return { ok: false, error: "use_update_agent", message: "Use update_agent for agent changes, not update_config with section='agents'." };
+  }
+
+  const existing = config[section];
+  if (existing && typeof existing === "object" && !Array.isArray(existing)) {
+    for (const [key, value] of Object.entries(updates)) {
+      if (value !== undefined && value !== null) {
+        existing[key] = value;
+      }
+    }
+  } else {
+    config[section] = updates;
+  }
+  return { ok: true, section, updated: Object.keys(updates) };
+}
+
 function ok(data: any) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
 }
@@ -147,16 +279,17 @@ export function createSiteAdminTool() {
     name: "site_admin",
     label: "Site Administration",
     description:
-      "Manage site configuration: agents, identity, skills, and tools.",
+      "Manage site configuration: agents, identity, skills, and tools. Supports batch mode for multiple changes in a single validated write.",
     parameters: SiteAdminInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const action = params.action as Action;
       const agentId = params.agentId as string | undefined;
       const updates = params.updates as Record<string, any> | undefined;
       const section = params.section as string | undefined;
+      const ops = params.ops as BatchOp[] | undefined;
 
       const config = await readConfig();
-      if (!config) return err("config_not_found", "Could not read ~/.openclaw/openclaw.json");
+      if (!config) return err("config_not_found", `Could not read ${CONFIG_PATH}`);
 
       switch (action) {
         case "list_agents": {
@@ -175,31 +308,13 @@ export function createSiteAdminTool() {
         }
 
         case "update_agent": {
-          if (!agentId) return err("missing_param", "agentId is required for update_agent");
-          if (!updates || Object.keys(updates).length === 0) {
-            return err("missing_param", "updates object is required and must not be empty");
-          }
-          const agent = findAgent(config, agentId);
-          if (!agent) return err("agent_not_found", `No agent with id '${agentId}'`);
+          const result = applyAgentOp(config, agentId!, updates!);
+          if (!result.ok) return err(result.error, result.message);
 
-          // Filter out keys not in the config schema before applying
-          const rejected: string[] = [];
-          const safeUpdates: Record<string, any> = {};
-          for (const [key, value] of Object.entries(updates)) {
-            const rootKey = key.includes(".") ? key.split(".")[0] : key;
-            if (ALLOWED_AGENT_KEYS.has(rootKey)) {
-              safeUpdates[key] = value;
-            } else {
-              rejected.push(key);
-            }
-          }
-
-          const changed = applyUpdates(agent, safeUpdates);
-          if (changed.length === 0 && rejected.length === 0) {
+          if (result.changed.length === 0 && result.rejected.length === 0) {
             return ok({ agentId, changed: [], message: "No changes needed -- values already match." });
           }
-
-          if (changed.length > 0) {
+          if (result.changed.length > 0) {
             try {
               await writeConfig(config);
             } catch (e: any) {
@@ -207,10 +322,10 @@ export function createSiteAdminTool() {
             }
           }
 
-          const parts = [`Updated ${changed.length} field(s).`];
-          if (rejected.length > 0) parts.push(`Rejected ${rejected.length} unknown key(s): ${rejected.join(", ")}.`);
-          if (changed.length > 0) parts.push("Gateway restart may be needed for some changes to take effect.");
-          return ok({ agentId, changed, rejected, message: parts.join(" ") });
+          const parts = [`Updated ${result.changed.length} field(s).`];
+          if (result.rejected.length > 0) parts.push(`Rejected ${result.rejected.length} unknown key(s): ${result.rejected.join(", ")}.`);
+          if (result.changed.length > 0) parts.push("Gateway restart may be needed for some changes to take effect.");
+          return ok({ agentId, changed: result.changed, rejected: result.rejected, message: parts.join(" ") });
         }
 
         case "get_config": {
@@ -222,9 +337,63 @@ export function createSiteAdminTool() {
           return ok({ section, value });
         }
 
+        case "update_config": {
+          const result = applyConfigOp(config, section!, updates!);
+          if (!result.ok) return err(result.error, result.message);
+
+          try {
+            await writeConfig(config);
+          } catch (e: any) {
+            return err("write_failed", e.message);
+          }
+          return ok({
+            section,
+            updated: result.updated,
+            message: `Updated '${section}' config section. Gateway restart may be needed for changes to take effect.`,
+          });
+        }
+
+        case "batch": {
+          if (!Array.isArray(ops) || ops.length === 0) {
+            return err("missing_param", "ops array is required for batch and must not be empty");
+          }
+
+          // Apply all operations to the in-memory config before writing
+          const results: Array<Record<string, any>> = [];
+          for (let i = 0; i < ops.length; i++) {
+            const op = ops[i];
+            if (op.action === "update_agent") {
+              const result = applyAgentOp(config, op.agentId, op.updates);
+              if (!result.ok) {
+                return err(result.error, `ops[${i}]: ${result.message}`);
+              }
+              results.push({ action: "update_agent", agentId: op.agentId, changed: result.changed, rejected: result.rejected });
+            } else if (op.action === "update_config") {
+              const result = applyConfigOp(config, op.section, op.updates);
+              if (!result.ok) {
+                return err(result.error, `ops[${i}]: ${result.message}`);
+              }
+              results.push({ action: "update_config", section: op.section, updated: result.updated });
+            } else {
+              return err("invalid_op", `ops[${i}]: action must be "update_agent" or "update_config", got "${(op as any).action}"`);
+            }
+          }
+
+          // Single validated write for all operations
+          try {
+            await writeConfig(config);
+          } catch (e: any) {
+            return err("write_failed", e.message);
+          }
+
+          return ok({
+            operations: results.length,
+            results,
+            message: `Applied ${results.length} operation(s) in a single write. Gateway restart may be needed for some changes to take effect.`,
+          });
+        }
+
         case "restart": {
-          // Write an env var change to trigger the config file watcher restart.
-          // The response is returned before the restart kills the process.
           if (!config.env) config.env = {};
           if (!config.env.vars) config.env.vars = {};
           config.env.vars.OPENCLAW_RESTART_AT = new Date().toISOString();

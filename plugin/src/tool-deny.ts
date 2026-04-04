@@ -19,6 +19,30 @@ export const DENIED_TOOLS: string[] = [
 ];
 
 /**
+ * File-level guards -- block specific tools from touching protected files.
+ * The tool call is intercepted at runtime; the agent receives an error
+ * message explaining which tool to use instead.
+ */
+const PROTECTED_FILES: Array<{
+  /** Substring match against the resolved path (case-insensitive). */
+  pattern: string;
+  /** Tools to block (normalised names -- pi-coding-agent conventions). */
+  tools: string[];
+  /** Message returned to the agent when blocked. */
+  reason: string;
+}> = [
+  {
+    pattern: "openclaw.json",
+    tools: ["edit", "write"],
+    reason:
+      'Do not edit openclaw.json directly -- use the site_admin tool instead. ' +
+      'For agent changes: site_admin(action="update_agent", agentId=..., updates={...}). ' +
+      'For other config sections: site_admin(action="update_config", section=..., updates={...}). ' +
+      'Direct edits risk corrupting the config (escaped newlines, missing commas, encoding issues).',
+  },
+];
+
+/**
  * Read ~/.openclaw/openclaw.json, ensure tools.deny contains every entry
  * from DENIED_TOOLS, and write back if anything was added.
  */
@@ -64,20 +88,62 @@ export async function ensureToolsDenied(
 }
 
 /**
+ * Extract the target file path from a tool call's parameters.
+ * Pi-coding-agent uses `path`; Claude Code style uses `file_path`.
+ */
+function extractFilePath(event: any): string | undefined {
+  const params = event?.params;
+  if (!params || typeof params !== "object") return undefined;
+  const raw = params.path ?? params.file_path;
+  return typeof raw === "string" ? raw : undefined;
+}
+
+/**
  * Runtime safety net -- blocks denied tools even if the config patch
  * didn't take effect (e.g. config was reloaded without the deny list).
+ *
+ * Also enforces file-level guards from PROTECTED_FILES.
  */
 export function registerToolDenyHook(api: {
   on: (event: string, handler: (event: any, ctx: any) => any) => void;
 }): void {
   const denySet = new Set(DENIED_TOOLS);
+
+  // Pre-build a lookup: toolName -> [{ pattern, reason }]
+  const fileGuards = new Map<string, Array<{ pattern: string; reason: string }>>();
+  for (const entry of PROTECTED_FILES) {
+    for (const tool of entry.tools) {
+      if (!fileGuards.has(tool)) fileGuards.set(tool, []);
+      fileGuards.get(tool)!.push({ pattern: entry.pattern, reason: entry.reason });
+    }
+  }
+
   api.on("before_tool_call", (_event: any, ctx: any) => {
     const toolName: string = ctx.toolName ?? _event.toolName ?? "";
+
+    // Layer 1: full tool deny
     if (denySet.has(toolName)) {
       return {
         block: true,
         blockReason: `Tool "${toolName}" is disabled by the team-orchestration plugin.`,
       };
+    }
+
+    // Layer 2: file-level guards
+    const guards = fileGuards.get(toolName);
+    if (guards) {
+      const filePath = extractFilePath(_event);
+      if (filePath) {
+        const lowerPath = filePath.toLowerCase().replace(/\\/g, "/");
+        for (const guard of guards) {
+          if (lowerPath.includes(guard.pattern.toLowerCase())) {
+            return {
+              block: true,
+              blockReason: guard.reason,
+            };
+          }
+        }
+      }
     }
   });
 }
