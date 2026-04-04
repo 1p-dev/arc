@@ -1730,7 +1730,11 @@ const teamOrchestration = {
         } catch { /* ignore */ }
         // Fallback: common global install path
         const fallback = nodePath.join(os.homedir(), ".npm-global", "lib", "node_modules", "openclaw", "docs");
-        return existsSync(fallback) ? fallback : "https://docs.openclaw.ai";
+        if (existsSync(fallback)) return fallback;
+        // Docker: docs sit next to the gateway entry point at /app/docs
+        const cwdDocs = nodePath.join(process.cwd(), "docs");
+        if (existsSync(cwdDocs)) return cwdDocs;
+        return "https://docs.openclaw.ai";
       })();
 
       // --- Agency Agent identity and platform context.
