@@ -70,7 +70,7 @@ const TOOLS_PROVISIONING = [
 
 // Built-in gateway tools that profiles may not include.
 // Added explicitly so every non-passthrough agent can spawn/stop sessions.
-const TOOLS_SESSIONS = ["sessions_spawn", "sessions_stop"];
+const TOOLS_SESSIONS = ["oc_sessions_spawn", "sessions_stop"];
 
 // ── Composed role tool sets ──────────────────────────────────────────
 

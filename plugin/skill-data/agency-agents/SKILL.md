@@ -46,7 +46,7 @@ Tool access is controlled via profiles, allow-lists, and deny-lists. Defined in 
 | `full` | all (~60) | ~24k tokens |
 | `coding` | file, shell, memory, sessions (~16) | ~6k tokens |
 | `messaging` | sessions + message (~5) | minimal |
-| `minimal` | session_status only (~1) | minimal |
+| `minimal` | oc_session_status only (~1) | minimal |
 
 ### Role compositions
 
