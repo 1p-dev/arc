@@ -137,7 +137,7 @@ export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
 const DEFAULT_HINTS = [...COMMON_HINTS, "job-triage", "google-workspace", "web-tools"];
 
 /** Skills force-loaded for all active agents (not passthrough). */
-const COMMON_FORCE = ["skill-learning"];
+const COMMON_FORCE = ["skill-learning", "context-search"];
 
 /** Default force-loaded skills per agent role/id. */
 export const ROLE_FORCE_DEFAULTS: Record<string, string[]> = {

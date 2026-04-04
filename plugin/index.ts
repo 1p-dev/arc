@@ -197,6 +197,7 @@ import {
   createSearchIndexStatusTool,
   createSearchReindexTool,
 } from "./src/tools/search-index.js";
+import { createContextSearchTool } from "./src/tools/context-search.js";
 import {
   foldStatus,
   foldHealth,
@@ -1054,7 +1055,10 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createPreviewUrlTool());
     api.registerTool((_ctx: any) => createWorkspaceUpdateTool());
 
-    // --- Search index (agent tools) ---
+    // --- Unified context search ---
+    api.registerTool((ctx: any) => createContextSearchTool(ctx.agentId, ctx.workspaceDir));
+
+    // --- Search index (agent tools, legacy -- use context_search instead) ---
     api.registerTool((_ctx: any) => createSearchQueryTool());
     api.registerTool((_ctx: any) => createSearchIndexStatusTool());
     api.registerTool((_ctx: any) => createSearchReindexTool());

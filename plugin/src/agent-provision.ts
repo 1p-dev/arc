@@ -42,6 +42,7 @@ const TOOLS_WORKSPACE_MANAGE = [
 ];
 
 const TOOLS_SEARCH = [
+  "context_search",
   "search_query",
   "skills_search",
 ];
