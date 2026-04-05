@@ -7,7 +7,8 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import * as XLSX from "xlsx";
 import mammoth from "mammoth";
-import { CircleGauge, FileX, Pause, Play, Volume2, VolumeX } from "lucide-react";
+import { CircleGauge, FileX, Minus, Pause, Play, Plus, RotateCcw, Volume2, VolumeX } from "lucide-react";
+import { TransformComponent, TransformWrapper } from "react-zoom-pan-pinch";
 import { Textarea } from "@/components/ui/textarea";
 import { Slider } from "@/components/ui/slider";
 import { cn } from "@/lib/utils";
@@ -954,13 +955,73 @@ export default function FileViewer({
       );
     }
 
+    const src = directUrl || imageSrc(content, mime);
+    const zoomBtnCls =
+      "inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer";
     return (
-      <div className={cn("flex items-center justify-center w-full h-full", className)}>
-        <img
-          src={directUrl || imageSrc(content, mime)}
-          alt={fileName || "image"}
-          className="max-h-[85vh] w-auto max-w-full object-contain"
-        />
+      <div
+        className={cn(
+          "relative flex items-center justify-center w-full h-[85vh] max-h-full overflow-hidden",
+          className,
+        )}
+      >
+        <TransformWrapper
+          key={src}
+          initialScale={1}
+          minScale={1}
+          maxScale={8}
+          centerOnInit
+          wheel={{ step: 0.2 }}
+          doubleClick={{ mode: "zoomIn", step: 1 }}
+        >
+          {({ zoomIn, zoomOut, resetTransform }) => (
+            <>
+              <TransformComponent
+                wrapperStyle={{ width: "100%", height: "100%" }}
+                contentStyle={{
+                  width: "100%",
+                  height: "100%",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <img
+                  src={src}
+                  alt={fileName || "image"}
+                  className="max-h-full max-w-full object-contain select-none"
+                  draggable={false}
+                />
+              </TransformComponent>
+              <div className="absolute bottom-4 right-4 z-10 flex gap-0.5 rounded-md border border-border bg-card/80 p-1 shadow-lg backdrop-blur-sm">
+                <button
+                  type="button"
+                  onClick={() => zoomOut()}
+                  title="Zoom out"
+                  className={zoomBtnCls}
+                >
+                  <Minus className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => resetTransform()}
+                  title="Reset zoom"
+                  className={zoomBtnCls}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => zoomIn()}
+                  title="Zoom in"
+                  className={zoomBtnCls}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </>
+          )}
+        </TransformWrapper>
       </div>
     );
   }
