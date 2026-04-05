@@ -112,33 +112,40 @@ const CONFIG_FILENAME = "prompt-config.json";
 // Tiered skills defaults (role-based, max 10 hinted per agent)
 // ---------------------------------------------------------------------------
 
+// Ordered by importance -- role-specific hints are prepended and the whole
+// list is sliced to 10, so entries at the end of COMMON_HINTS may be dropped.
 const COMMON_HINTS = [
+  "context-search",
+  "agent-ops",
+  "agent-memory",
   "agency-system",
+  "skill-learning",
   "fold-search",
   "search-index",
-  "keiro",
   "toolbox",
+  "keiro",
   "playwright",
-  "skill-learning",
-  "agent-memory",
-  "agent-ops",
-  "context-search",
 ];
 
-/** Default hinted skills per agent role/id. Capped at 10. */
+/**
+ * Default hinted skills per agent role/id. Capped at 10 (via slice(0, 10)
+ * in getDefaultHintedSkills). Role-specific hints MUST come first so they
+ * survive the cap -- COMMON_HINTS is already 10 entries, so anything after
+ * it gets dropped.
+ */
 export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
-  main: [...COMMON_HINTS, "job-triage", "cron-scheduling", "google-workspace", "sidecar", "web-tools", "synthesize", "whatsapp-connect", "website-builder", "heartbeat-guide"],
-  coordinator: [...COMMON_HINTS, "job-triage", "job-debugger", "plan-update", "synthesize"],
-  general: [...COMMON_HINTS, "job-triage", "google-workspace", "web-tools", "sidecar"],
-  coder: [...COMMON_HINTS, "git-workspace", "frontend-design", "website-builder"],
-  writer: [...COMMON_HINTS, "british-writing-style", "literature-review", "fact-checker", "synthesize"],
-  designer: [...COMMON_HINTS, "frontend-design", "laws-of-ux", "website-builder"],
-  researcher: [...COMMON_HINTS, "academic-deep-research", "literature-review", "fact-checker", "jina-reader", "synthesize"],
-  sysadmin: [...COMMON_HINTS, "git-workspace", "web-tools"],
-  debugger: [...COMMON_HINTS, "job-debugger"],
+  main: ["job-triage", "cron-scheduling", "web-tools", "google-workspace", ...COMMON_HINTS],
+  coordinator: ["job-triage", "job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
+  general: ["job-triage", "google-workspace", "web-tools", "sidecar", ...COMMON_HINTS],
+  coder: ["git-workspace", "frontend-design", "website-builder", ...COMMON_HINTS],
+  writer: ["british-writing-style", "literature-review", "fact-checker", "synthesize", ...COMMON_HINTS],
+  designer: ["frontend-design", "laws-of-ux", "website-builder", ...COMMON_HINTS],
+  researcher: ["academic-deep-research", "literature-review", "fact-checker", "jina-reader", "synthesize", ...COMMON_HINTS],
+  sysadmin: ["git-workspace", "web-tools", ...COMMON_HINTS],
+  debugger: ["job-debugger", ...COMMON_HINTS],
 };
 
-const DEFAULT_HINTS = [...COMMON_HINTS, "job-triage", "google-workspace", "web-tools"];
+const DEFAULT_HINTS = ["job-triage", "google-workspace", "web-tools", ...COMMON_HINTS];
 
 /** Skills force-loaded for all active agents (not passthrough). */
 const COMMON_FORCE = ["agent-core"];
