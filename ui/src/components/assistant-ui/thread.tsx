@@ -851,27 +851,31 @@ const TOOL_DISPLAY_NAMES: Record<string, string> = {
   exec: "Run command",
   bash: "Run command",
   process: "Manage process",
-  // OpenClaw core -- sessions
-  sessions_list: "List sessions",
-  sessions_history: "Session history",
-  sessions_send: "Send to session",
-  sessions_spawn: "Spawn session",
-  session_status: "Session status",
-  agents_list: "List agents",
-  // OpenClaw core -- web
+  // OpenClaw core -- sessions (G1 fork prefixes most core tools with oc_)
+  oc_sessions_list: "List sessions",
+  oc_sessions_history: "Session history",
+  oc_sessions_send: "Send to session",
+  oc_sessions_spawn: "Spawn session",
+  oc_sessions_yield: "Yield session",
+  oc_session_status: "Session status",
+  oc_agents_list: "List agents",
+  oc_subagents: "Subagents",
+  // OpenClaw core -- web (not prefixed in G1 fork)
   web_search: "Search the web",
   web_fetch: "Fetch webpage",
   // OpenClaw core -- browser
   browser: "Browser",
   // OpenClaw core -- canvas & nodes
-  canvas: "Canvas",
-  nodes: "Nodes",
+  oc_canvas: "Canvas",
+  oc_nodes: "Nodes",
   // OpenClaw core -- other
-  image: "Analyse image",
-  pdf: "Read PDF",
-  message: "Send message",
-  cron: "Manage cron",
+  oc_image: "Analyse image",
+  oc_pdf: "Read PDF",
+  oc_message: "Send message",
+  oc_cron: "Manage cron",
+  oc_tts: "Text to speech",
   gateway: "Gateway",
+  image_generate: "Generate image",
   memory_search: "Search memory",
   memory_get: "Get memory",
   // Plugin -- job management
