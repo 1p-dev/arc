@@ -302,11 +302,12 @@ async function handleSearch(
   const startTime = performance.now();
   const firstRun = await ensureSourcesSynced();
 
-  // First run with no defaults: don't search, force configuration
+  // No configured sources: block search, force configuration.
+  // Applies whenever the agent has no defaults AND no explicit sources override.
   const agentHasDefaults = (params.sources ?? getAgentSourceIds(agentId)).length > 0;
-  if (firstRun && !agentHasDefaults) {
+  if (!agentHasDefaults) {
     const elapsed = Math.round(performance.now() - startTime);
-    return formatFirstRunSetup(agentId, elapsed);
+    return formatFirstRunSetup(agentId, elapsed, firstRun);
   }
 
   const query = params.query;
@@ -618,14 +619,17 @@ function buildFts5Snippet(hit: Record<string, unknown>, docType: string): string
 // First-run setup (no search, force configuration)
 // ---------------------------------------------------------------------------
 
-function formatFirstRunSetup(_agentId: string, elapsed: number): string {
+function formatFirstRunSetup(_agentId: string, elapsed: number, firstRun: boolean): string {
   const sources = listSources();
   const lines: string[] = [];
 
-  lines.push(`context_search: first run | sources synced | ${elapsed}ms`);
+  const header = firstRun
+    ? `context_search: first run | sources synced | ${elapsed}ms`
+    : `context_search: setup required | ${elapsed}ms`;
+  lines.push(header);
   lines.push("");
-  lines.push("SETUP REQUIRED -- you must configure your sources before searching.");
-  lines.push("Do this now. Do not skip this step. Do not proceed with your task until sources are set.");
+  lines.push("IMMEDIATE ACTION REQUIRED -- check your own instructions to see why this matters.");
+  lines.push("You MUST configure sources now before searching.");
   lines.push("");
 
   if (sources.length > 0) {
