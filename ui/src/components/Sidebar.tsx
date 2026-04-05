@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, BarChart3, Bot, Bug, CheckSquare, ChevronDown, ChevronLeft, Clock, FileText, GitFork, HardDrive, List, Loader2, LogOut, Menu, MessageSquare, MoreHorizontal, PanelLeft, Pencil, Pin, Search, Settings, Sparkles, Trash2, Wrench, X, Phone } from "lucide-react";
+import { Activity, Archive, BarChart3, Bot, Bug, CheckSquare, ChevronDown, ChevronLeft, Clock, FileText, GitFork, HardDrive, List, Loader2, LogOut, Menu, MessageSquare, MoreHorizontal, PanelLeft, Pencil, Pin, Search, Settings, Sparkles, Trash2, Wrench, X, Phone } from "lucide-react";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useSession } from "@/contexts/SessionContext";
@@ -514,6 +514,11 @@ const devNavItems: NavItem[] = [
   { to: "/voice", label: "Voice", icon: Phone },
 ];
 
+// Always-on items under the Advanced menu (not gated by dev-mode).
+const advancedNavItems: NavItem[] = [
+  { to: "/backups", label: "Backups", icon: Archive },
+];
+
 const OPEN_MENU_KEY = "aa:openMenu";
 const SIDEBAR_WIDTH_KEY = "aa:sidebarWidth";
 const SIDEBAR_DEFAULT_WIDTH = 256;
@@ -595,7 +600,7 @@ export default function Sidebar() {
   const manageMenuOpen = openMenu === "manage";
   const devMenuOpen = openMenu === "dev";
   const isManageItemActive = manageNavItems.some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
-  const isDevItemActive = devNavItems.some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
+  const isDevItemActive = [...devNavItems, ...advancedNavItems].some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
 
   useEffect(() => {
     setMobileOpen(false);
@@ -718,7 +723,7 @@ export default function Sidebar() {
             </NavLink>
           );
         })}
-        {devMode && (
+        {(devMode || advancedNavItems.length > 0) && (
           <>
             <button
               onClick={() => toggleMenu("dev")}
@@ -734,7 +739,7 @@ export default function Sidebar() {
                 </>
               )}
             </button>
-            {devMenuOpen && (!collapsed || mobileOpen) && devNavItems.map((item) => {
+            {devMenuOpen && (!collapsed || mobileOpen) && [...advancedNavItems, ...(devMode ? devNavItems : [])].map((item) => {
               const isActive = location.pathname === item.to || location.pathname.startsWith(item.to + "/");
               return (
                 <NavLink

@@ -1,0 +1,195 @@
+import { useMemo } from "react";
+import { useGateway } from "./hooks";
+
+export type EntityType =
+  | "agent"
+  | "skill"
+  | "settings"
+  | "workspace"
+  | "session"
+  | "job"
+  | "cron";
+
+export interface Selection {
+  agents?: "all" | string[];
+  skills?: "all" | string[];
+  settings?: "all" | string[];
+  workspaces?: "all" | string[];
+  sessions?: "all" | string[];
+  jobs?: "all" | string[];
+  crons?: "all" | string[];
+}
+
+export interface ExportFlags {
+  includeDependencies: boolean;
+  includeWorkspaceFiles: boolean;
+  includeSecrets: boolean;
+  skipOnError?: boolean;
+}
+
+export type ExportStatus = "building" | "ready" | "failed" | "expired";
+export type ImportStatus =
+  | "uploading"
+  | "staged"
+  | "previewed"
+  | "applying"
+  | "applied"
+  | "failed"
+  | "cancelled";
+
+export interface ExportRecord {
+  id: string;
+  createdAt: number;
+  createdBy: string;
+  selection: Selection;
+  flags: ExportFlags;
+  status: ExportStatus;
+  partCount: number | null;
+  totalBytes: number | null;
+  ttlExpiresAt: number | null;
+  error: string | null;
+}
+
+export interface ExportPart {
+  partNumber: number;
+  filename: string;
+  sha256: string;
+  bytes: number;
+  serveToken: string;
+}
+
+export interface ImportRecord {
+  id: string;
+  createdAt: number;
+  createdBy: string;
+  status: ImportStatus;
+  exportId: string | null;
+  partCount: number | null;
+  partsReceived: number;
+  appliedAt: number | null;
+  diffJson: string | null;
+  resolutionJson: string | null;
+  error: string | null;
+}
+
+export interface EntityDiff {
+  type: EntityType;
+  id: string;
+  name: string;
+  action: "new" | "collision" | "missing_dep";
+  missing?: string[];
+}
+
+export interface ImportDiff {
+  platformVersionOk: boolean;
+  schemaVersionOk: boolean;
+  exportId: string;
+  partCount: number;
+  entities: EntityDiff[];
+}
+
+export type CollisionResolution = "overwrite" | "skip" | "clone";
+
+export interface ImportResolution {
+  perEntity: Record<string, CollisionResolution>;
+  missingDeps: "abort" | "skip" | "stub";
+}
+
+export type AuditAction =
+  | "export.start"
+  | "export.ready"
+  | "export.failed"
+  | "export.download"
+  | "export.delete"
+  | "export.expired"
+  | "import.upload"
+  | "import.staged"
+  | "import.preview"
+  | "import.apply"
+  | "import.cancel"
+  | "import.failed";
+
+export interface AuditEntry {
+  id: number;
+  at: number;
+  actor: string;
+  action: AuditAction;
+  targetId: string;
+  details: Record<string, unknown> | null;
+}
+
+export function useBackupApi() {
+  const gw = useGateway();
+
+  return useMemo(
+    () => ({
+      startExport: async (selection: Selection, flags: ExportFlags) => {
+        const res = await gw.request("backup.export.start", { selection, flags });
+        if (!res.ok) throw new Error(res.error?.message || "export start failed");
+        return (res.payload as { exportId: string }).exportId;
+      },
+
+      getExportStatus: async (exportId: string) => {
+        const res = await gw.request("backup.export.status", { exportId });
+        if (!res.ok) return null;
+        return res.payload as { export: ExportRecord; parts: ExportPart[] };
+      },
+
+      listExports: async (limit = 50, offset = 0) => {
+        const res = await gw.request("backup.export.list", { limit, offset });
+        if (!res.ok) return [];
+        return (res.payload as { exports: ExportRecord[] }).exports;
+      },
+
+      deleteExport: async (exportId: string) => {
+        const res = await gw.request("backup.export.delete", { exportId });
+        return res.ok;
+      },
+
+      rerunExport: async (exportId: string) => {
+        const res = await gw.request("backup.export.rerun", { exportId });
+        if (!res.ok) throw new Error(res.error?.message || "rerun failed");
+        return (res.payload as { exportId: string }).exportId;
+      },
+
+      createImport: async () => {
+        const res = await gw.request("backup.import.create");
+        if (!res.ok) throw new Error(res.error?.message || "import create failed");
+        return res.payload as {
+          importId: string;
+          uploadTarget: { type: "backup-import"; importId: string };
+        };
+      },
+
+      getImportStatus: async (importId: string) => {
+        const res = await gw.request("backup.import.status", { importId });
+        if (!res.ok) return null;
+        return (res.payload as { import: ImportRecord }).import;
+      },
+
+      previewImport: async (importId: string) => {
+        const res = await gw.request("backup.import.preview", { importId });
+        if (!res.ok) throw new Error(res.error?.message || "preview failed");
+        return (res.payload as { diff: ImportDiff }).diff;
+      },
+
+      applyImport: async (importId: string, resolution: ImportResolution) => {
+        const res = await gw.request("backup.import.apply", { importId, resolution });
+        if (!res.ok) throw new Error(res.error?.message || "apply failed");
+        return res.payload as { applied: number; skipped: number };
+      },
+
+      cancelImport: async (importId: string) => {
+        const res = await gw.request("backup.import.cancel", { importId });
+        return res.ok;
+      },
+
+      listAudit: async (limit = 100, offset = 0, filter?: { action?: AuditAction; targetId?: string }) => {
+        const res = await gw.request("backup.audit.list", { limit, offset, ...filter });
+        if (!res.ok) return [];
+        return (res.payload as { entries: AuditEntry[] }).entries;
+      },
+    }),
+    [gw],
+  );
+}

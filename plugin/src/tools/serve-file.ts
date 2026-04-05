@@ -71,14 +71,21 @@ function ensureCleanupTimer() {
 
 export function serveFilePath(
   filePath: string,
-  opts?: { contentType?: string; filename?: string; ttlMinutes?: number },
+  opts?: {
+    contentType?: string;
+    filename?: string;
+    ttlMinutes?: number;
+    /** Override the default 60-minute cap (e.g. backup exports want 24h). */
+    maxTtlMinutes?: number;
+  },
 ): ServedFile {
   ensureCleanupTimer();
   const store = getStore();
   const token = crypto.randomBytes(16).toString("hex");
   const filename = opts?.filename || path.basename(filePath);
   const contentType = opts?.contentType || guessMime(filename);
-  const ttl = Math.min(Math.max((opts?.ttlMinutes ?? 10) * 60_000, 60_000), 60 * 60_000);
+  const maxMs = (opts?.maxTtlMinutes ?? 60) * 60_000;
+  const ttl = Math.min(Math.max((opts?.ttlMinutes ?? 10) * 60_000, 60_000), maxMs);
 
   const entry: ServedFile = {
     token,

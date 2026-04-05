@@ -203,6 +203,10 @@ interface UploadSessionMeta {
   receivedBytes: number;
   createdAt: string;
   updatedAt: string;
+  /** Upload target. Defaults to "workspace" for backwards compatibility. */
+  kind?: "workspace" | "backup-import";
+  /** For kind="backup-import": the import session this part belongs to. */
+  importId?: string;
 }
 
 function json(res: ServerResponse, status: number, payload: unknown, headers?: Record<string, string>) {
@@ -746,13 +750,11 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
         return;
       }
       const body = await readJsonBody(req);
-      const workspaceId = typeof body.workspaceId === "string" ? body.workspaceId : "";
-      const relativePath = typeof body.path === "string" ? body.path : "";
       const totalBytes = typeof body.totalBytes === "number" ? body.totalBytes : Number(body.totalBytes);
       const overwrite = body.overwrite === true;
 
-      if (!workspaceId || !relativePath || !Number.isFinite(totalBytes) || totalBytes < 0) {
-        json(res, 400, { error: "invalid_request", message: "Missing or invalid workspaceId, path, or totalBytes" });
+      if (!Number.isFinite(totalBytes) || totalBytes < 0) {
+        json(res, 400, { error: "invalid_request", message: "Missing or invalid totalBytes" });
         return;
       }
       if (totalBytes > MAX_UPLOAD_FILE_SIZE) {
@@ -760,6 +762,42 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
         return;
       }
 
+      // Backup-import target: upload zip parts into a staging directory.
+      const target = body.target as { type?: string; importId?: string; filename?: string } | undefined;
+      if (target && target.type === "backup-import") {
+        const importId = typeof target.importId === "string" ? target.importId : "";
+        const filename = typeof target.filename === "string" ? target.filename : "";
+        if (!importId || !filename) {
+          json(res, 400, { error: "invalid_request", message: "Missing importId or filename" });
+          return;
+        }
+        const uploadId = randomUUID();
+        const nowIso = new Date().toISOString();
+        const meta: UploadSessionMeta = {
+          uploadId,
+          workspaceId: "",
+          path: filename,
+          totalBytes,
+          overwrite: true,
+          receivedBytes: 0,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          kind: "backup-import",
+          importId,
+        };
+        await writeUploadMeta(meta);
+        await writeFile(uploadDataPath(uploadId), Buffer.alloc(0));
+        json(res, 200, { uploadId, receivedBytes: 0, totalBytes });
+        return;
+      }
+
+      // Workspace target (existing behaviour).
+      const workspaceId = typeof body.workspaceId === "string" ? body.workspaceId : "";
+      const relativePath = typeof body.path === "string" ? body.path : "";
+      if (!workspaceId || !relativePath) {
+        json(res, 400, { error: "invalid_request", message: "Missing or invalid workspaceId or path" });
+        return;
+      }
       await ensureWorkspaceUploadTarget(workspaceId, relativePath, overwrite);
 
       const uploadId = randomUUID();
@@ -773,6 +811,7 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
         receivedBytes: 0,
         createdAt: nowIso,
         updatedAt: nowIso,
+        kind: "workspace",
       };
       await writeUploadMeta(meta);
       await writeFile(uploadDataPath(uploadId), Buffer.alloc(0));
@@ -869,6 +908,24 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
           receivedBytes: meta.receivedBytes,
           totalBytes: meta.totalBytes,
         });
+        return;
+      }
+
+      if (meta.kind === "backup-import") {
+        if (!meta.importId) {
+          await removeUploadSession(uploadId);
+          json(res, 400, { error: "invalid_request", message: "Missing importId on upload session" });
+          return;
+        }
+        const { importStagingDir, bumpPartsReceived, onPartUploaded } = await import("./backup/import.js");
+        const stagingDir = importStagingDir(meta.importId);
+        const { copyFile } = await import("node:fs/promises");
+        const destPath = resolve(stagingDir, meta.path);
+        await copyFile(uploadDataPath(uploadId), destPath);
+        await removeUploadSession(uploadId);
+        bumpPartsReceived(meta.importId);
+        onPartUploaded(meta.importId, destPath, meta.path);
+        json(res, 200, { ok: true, importId: meta.importId, filename: meta.path });
         return;
       }
 

@@ -1,0 +1,113 @@
+// Manifest types and helpers for backup archives.
+//
+// Every zip part contains a manifest.json entry at the root. Part 1 carries
+// the master manifest (full entity list + dependency graph). Subsequent parts
+// carry a slim part manifest (export id, part number, file list, checksums).
+
+export const BACKUP_SCHEMA_VERSION = 1;
+
+export type EntityType =
+  | "agent"
+  | "skill"
+  | "settings"
+  | "workspace"
+  | "session"
+  | "job"
+  | "cron";
+
+export interface Selection {
+  agents?: "all" | string[];
+  skills?: "all" | string[];
+  settings?: "all" | string[];
+  workspaces?: "all" | string[];
+  sessions?: "all" | string[];
+  jobs?: "all" | string[];
+  crons?: "all" | string[];
+}
+
+export interface ExportFlags {
+  includeDependencies: boolean;
+  includeWorkspaceFiles: boolean;
+  includeSecrets: boolean;
+  /**
+   * When true, entities that fail to pack (e.g. an agent referenced by a
+   * job is no longer present in openclaw.json) are skipped with a warning
+   * instead of failing the whole export.
+   */
+  skipOnError?: boolean;
+}
+
+export interface ManifestEntity {
+  type: EntityType;
+  id: string;
+  name: string;
+  /** Path inside the zip where this entity's primary file lives. */
+  path: string;
+  /** SHA-256 of the primary file. */
+  sha256: string;
+  bytes: number;
+  /** Dependency ids (type-prefixed: `agent:abc`, `skill:def`). */
+  deps: string[];
+  /** Which part number this entity's primary file lives in. */
+  partNumber: number;
+}
+
+export interface ManifestPart {
+  partNumber: number;
+  filename: string;
+  sha256: string;
+  bytes: number;
+}
+
+export interface MasterManifest {
+  schemaVersion: number;
+  exportId: string;
+  partNumber: number;
+  partCount: number;
+  platformVersion: string;
+  createdAt: string;
+  createdBy: {
+    device?: string;
+    user?: string;
+  };
+  selection: Selection;
+  flags: ExportFlags;
+  entities: ManifestEntity[];
+  parts: ManifestPart[];
+}
+
+export interface PartManifest {
+  schemaVersion: number;
+  exportId: string;
+  partNumber: number;
+  partCount: number;
+  /** File entries contained in this specific part (not the whole export). */
+  files: Array<{
+    path: string;
+    sha256: string;
+    bytes: number;
+  }>;
+}
+
+export function isMasterManifest(
+  manifest: MasterManifest | PartManifest,
+): manifest is MasterManifest {
+  return manifest.partNumber === 1 && "entities" in manifest;
+}
+
+/** Compose a dep id (`agent:xyz`). */
+export function depId(type: EntityType, id: string): string {
+  return `${type}:${id}`;
+}
+
+/** Parse a dep id back into (type, id). Returns null if malformed. */
+export function parseDepId(
+  dep: string,
+): { type: EntityType; id: string } | null {
+  const idx = dep.indexOf(":");
+  if (idx <= 0) return null;
+  const type = dep.slice(0, idx) as EntityType;
+  const id = dep.slice(idx + 1);
+  if (!id) return null;
+  return { type, id };
+}
