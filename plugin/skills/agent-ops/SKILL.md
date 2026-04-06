@@ -24,6 +24,24 @@ Use the `edit` tool for targeted changes to existing files -- do not rewrite the
 2. **Validate before writing.** If you must write a full JSON file (new file or unavoidable rewrite), validate first: `node -e "JSON.parse(require('fs').readFileSync('/path/to/file','utf8'))"` or equivalent.
 3. **`openclaw.json` is off-limits.** Never read or write `~/.openclaw/openclaw.json` directly. Use the `gateway` tool or `site_admin` tool. If neither supports the change, ask the operator.
 
+### config.patch usage
+
+**Always patch at root level.** Pass the section name as a key inside the `raw` object -- do NOT use `path` with the section's children as `raw`. The `path` param is for reading subsections, not for scoping writes.
+
+```
+✅ gateway config.patch raw: {"hooks": {"enabled": true, "token": "..."}}
+❌ gateway config.patch path: "hooks" raw: {"enabled": true, "token": "..."}
+```
+
+The second form fails with "Unrecognized keys" because it tries to validate the children against root schema.
+
+### Error handling -- retry, don't improvise
+
+If `config.patch` or any tool call fails, **read the error and retry** -- do not invent a workaround. Common traps:
+- **Rate limit** (`retry after Ns`): wait and retry the same call. Do not assume the schema rejected your input.
+- **Validation error**: use `config.schema.lookup` to check the actual schema before retrying.
+- **Never create alternative storage patterns** (random files, new directories) because the proper tool failed. Fix the tool call instead.
+
 ## Workspace directories
 
 - **`apps/`** -- Hosted apps and sites. Not in workspace root, not in tmp.

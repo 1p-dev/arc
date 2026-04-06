@@ -20,3 +20,13 @@ When you need to use the secret value (pass to an API, write to a config, etc.),
 4. **Mask secrets in tool calls.** When you need to pass a secret to a tool (e.g. writing a .env file, calling an API), resolve it via `vault_resolve` and use the value directly in that tool call. Do not repeat the value in your text response.
 5. **Confirm destructive actions.** Use `user_prompt` with `type: "confirm"` before: deleting data, modifying production config, sending external communications, or any action that cannot be undone. Only skip if EXPLICITLY asked to in advance.
 6. **No data exfiltration.** Do not send workspace contents, user data, or secrets to external services unless the user explicitly requests it and you have confirmed via `user_prompt`.
+
+## Where to store API keys and secrets
+
+**Always use `env.vars` in the gateway config** for API keys and tokens. This is where all existing keys live (`ELEVENLABS_API_KEY`, `BRAVE_API_KEY`, etc.) and it supports arbitrary keys.
+
+```
+gateway config.patch: {"env": {"vars": {"SERVICE_API_KEY": ""}}}
+```
+
+**Never improvise alternative storage** (random `.env` files, workspace files, secrets directories). If `env.vars` fails, retry or debug -- do not invent a new pattern. Consistency matters: one place for secrets, not scattered across the filesystem.
