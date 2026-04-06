@@ -27,13 +27,22 @@ disable-model-invocation: true
 | `keywords` only | **Skipped** | Uses `keywords` |
 | Both | Uses `query` | Uses `keywords` |
 
-## Dynamic sources
+## Dynamic sources (Fold)
 
-Fold projects are discovered via the Fold API, stored in `context_sources` table, and selected per-agent via `agent_context_defaults`. A platform may have hundreds of Fold projects; each agent selects which to include.
+Fold projects are discovered from all configured endpoints, stored in `context_sources` table, and selected per-agent via `agent_context_defaults`. A platform may have hundreds of Fold projects across multiple endpoints; each agent selects which to include.
+
+### Multi-endpoint support
+
+Endpoints are configured in `env.vars`:
+- `FOLD_URL` + `FOLD_TOKEN` -- default/local Fold instance
+- `FOLD_ENDPOINTS` -- JSON array for additional remotes:
+  `[{ "url": "https://fold.example.com", "tokenVar": "FOLD_REMOTE_TOKEN", "label": "remote" }]`
+
+Each source's config stores the endpoint `url` and `tokenVar` (the name of the env var holding the API key). Credentials are never stored in the DB -- they are resolved from env vars at search time.
 
 ## Data model
 
-**`context_sources`**: `id` (PK, e.g. `fold:agency-agent`), `type`, `name`, `description`, `config` (JSON), `createdAt`, `updatedAt`.
+**`context_sources`**: `id` (PK, e.g. `fold:agency-agent`), `type`, `name`, `description`, `config` (JSON: `{ slug, projectId, url, tokenVar }`), `createdAt`, `updatedAt`.
 
 **`agent_context_defaults`**: `agentId` + `sourceId` (composite PK), `included`, `maxResults`, `priority`.
 

@@ -11,6 +11,7 @@
 import {
   ensureSourcesSynced,
   getAgentSourceIds,
+  getClientForSource,
   getSource,
   listSources,
   setAgentDefaults,
@@ -23,7 +24,6 @@ import {
 } from "../events/search-indexer.js";
 import { searchSkills, type SearchableSkill } from "../skills-sync.js";
 import {
-  getFoldClient,
   type FoldSearchResult,
 } from "./fold-client.js";
 
@@ -369,11 +369,9 @@ async function handleSearch(
   // -- Fold sources (semantic) -----------------------------------------------
   if (searchFold) {
     for (const source of foldSources) {
-      const slug = (source.config as { slug?: string }).slug;
-      if (!slug) continue;
       searches.push({
         label: source.id,
-        promise: searchFoldSource(slug, query, foldLimit, after, before),
+        promise: searchFoldSource(source, query, foldLimit, after, before),
       });
     }
   }
@@ -488,14 +486,15 @@ async function searchSkillsProvider(
 }
 
 async function searchFoldSource(
-  slug: string,
+  source: ContextSource,
   query: string,
   limit: number,
   after?: string,
   before?: string,
 ): Promise<UnifiedResult[]> {
-  const client = getFoldClient();
+  const client = getClientForSource(source);
   if (!client) return [];
+  const slug = (source.config as { slug?: string }).slug ?? "";
 
   const searchParams: { query: string; limit: number; created_after?: string; created_before?: string } = { query, limit };
   if (after) searchParams.created_after = after;
@@ -642,7 +641,13 @@ function formatFirstRunSetup(_agentId: string, elapsed: number, firstRun: boolea
     lines.push("Select your defaults now:");
     lines.push(`  context_search({ action: "set_defaults", sourceIds: ["${sources.map((s) => s.id).join('", "')}"] })`);
   } else {
-    lines.push("No sources discovered. If Fold is configured, sync first:");
+    lines.push("No sources discovered.");
+    lines.push("");
+    lines.push("Fold endpoints are configured via env.vars:");
+    lines.push("  FOLD_URL + FOLD_TOKEN -- default/local Fold instance");
+    lines.push('  FOLD_ENDPOINTS -- JSON array for remotes: [{ "url": "...", "tokenVar": "FOLD_REMOTE_TOKEN" }]');
+    lines.push("");
+    lines.push("If endpoints are configured, sync to discover projects:");
     lines.push('  context_search({ action: "sync" })');
   }
 

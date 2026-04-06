@@ -3,21 +3,35 @@
  *
  * Built-in providers (FTS5, skills) are not stored here; they always run.
  * This module manages dynamic sources (Fold projects) that agents opt into.
+ *
+ * Supports multiple Fold endpoints. Each source stores its own url + key
+ * so context_search can query remote/hosted Fold instances directly.
  */
 
 import { getDb, sqlParams } from "./db.js";
-import { getFoldClient, isFoldConfigured, type FoldProject } from "./tools/fold-client.js";
+import { FoldClient, getFoldClient, isFoldConfigured, type FoldProject } from "./tools/fold-client.js";
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
+
+export type FoldSourceConfig = {
+  slug: string;
+  projectId: string;
+  provider?: string;
+  rootPath?: string;
+  /** Fold endpoint URL */
+  url: string;
+  /** Name of the env var holding the API key (e.g. "FOLD_TOKEN", "FOLD_G1_TOKEN") */
+  tokenVar: string;
+};
 
 export type ContextSource = {
   id: string;
   type: "fold";
   name: string;
   description: string | null;
-  config: Record<string, unknown>;
+  config: FoldSourceConfig | Record<string, unknown>;
   createdAt: string;
   updatedAt: string;
 };
@@ -29,6 +43,93 @@ export type AgentContextDefault = {
   maxResults: number | null;
   priority: number;
 };
+
+// ---------------------------------------------------------------------------
+// Fold endpoint config
+// ---------------------------------------------------------------------------
+
+export type FoldEndpoint = {
+  url: string;
+  /** Name of env var holding the token (e.g. "FOLD_TOKEN") */
+  tokenVar: string;
+  label?: string;
+};
+
+/**
+ * Resolve all configured Fold endpoints.
+ * 1. Default endpoint from FOLD_URL + FOLD_TOKEN env vars
+ * 2. Additional endpoints from FOLD_ENDPOINTS env var (JSON array)
+ *    Format: [{ "url": "https://fold.example.com", "tokenVar": "FOLD_G1_TOKEN", "label": "g1" }]
+ */
+export function resolveFoldEndpoints(): FoldEndpoint[] {
+  const endpoints: FoldEndpoint[] = [];
+
+  // Default from env
+  const url = process.env.FOLD_URL?.trim();
+  if (url && process.env.FOLD_TOKEN) {
+    endpoints.push({ url, tokenVar: "FOLD_TOKEN", label: "local" });
+  }
+
+  // Additional from FOLD_ENDPOINTS
+  const extra = process.env.FOLD_ENDPOINTS?.trim();
+  if (extra) {
+    try {
+      const parsed = JSON.parse(extra);
+      if (Array.isArray(parsed)) {
+        for (const ep of parsed) {
+          if (ep.url && ep.tokenVar && process.env[ep.tokenVar]) {
+            endpoints.push({
+              url: ep.url,
+              tokenVar: ep.tokenVar,
+              label: ep.label ?? new URL(ep.url).hostname,
+            });
+          }
+        }
+      }
+    } catch {
+      // Malformed JSON -- skip
+    }
+  }
+
+  return endpoints;
+}
+
+// ---------------------------------------------------------------------------
+// Per-source Fold client cache
+// ---------------------------------------------------------------------------
+
+const _clientCache = new Map<string, FoldClient>();
+
+/**
+ * Get a FoldClient for a specific source.
+ * Reads the token from the env var named in config.tokenVar.
+ * Falls back to the global client if no url/tokenVar stored.
+ */
+export function getClientForSource(source: ContextSource): FoldClient | null {
+  const cfg = source.config as Partial<FoldSourceConfig>;
+  const url = cfg.url;
+  const tokenVar = cfg.tokenVar;
+
+  if (!url || !tokenVar) {
+    // Legacy source without endpoint info -- use global client
+    return getFoldClient();
+  }
+
+  const token = process.env[tokenVar];
+  if (!token) {
+    // Env var not set -- can't authenticate
+    return null;
+  }
+
+  const normUrl = url.replace(/\/+$/, "");
+  const cacheKey = `${normUrl}|${tokenVar}`;
+  let client = _clientCache.get(cacheKey);
+  if (!client) {
+    client = new FoldClient(normUrl, token);
+    _clientCache.set(cacheKey, client);
+  }
+  return client;
+}
 
 // ---------------------------------------------------------------------------
 // Source CRUD
@@ -130,40 +231,58 @@ export function getAgentSourceIds(agentId: string): string[] {
 }
 
 // ---------------------------------------------------------------------------
-// Sync -- discover sources from Fold
+// Sync -- discover sources from all Fold endpoints
 // ---------------------------------------------------------------------------
+
+async function syncFromEndpoint(
+  endpoint: FoldEndpoint,
+): Promise<number> {
+  const token = process.env[endpoint.tokenVar];
+  if (!token) return 0;
+
+  const client = new FoldClient(endpoint.url, token);
+  let synced = 0;
+
+  try {
+    const { projects } = await client.listProjects();
+    for (const p of projects) {
+      upsertSource({
+        id: `fold:${p.slug}`,
+        type: "fold",
+        name: p.name,
+        description: p.description ?? null,
+        config: {
+          slug: p.slug,
+          projectId: p.id,
+          provider: p.provider,
+          rootPath: p.root_path,
+          url: endpoint.url,
+          tokenVar: endpoint.tokenVar,
+        },
+      });
+      synced++;
+    }
+  } catch {
+    // Endpoint unavailable -- skip, keep existing sources
+  }
+
+  return synced;
+}
 
 export async function syncSources(): Promise<{
   synced: number;
   sources: ContextSource[];
 }> {
+  const endpoints = resolveFoldEndpoints();
   let synced = 0;
 
-  // Fold projects
-  if (isFoldConfigured()) {
-    const client = getFoldClient();
-    if (client) {
-      try {
-        const { projects } = await client.listProjects();
-        for (const p of projects) {
-          upsertSource({
-            id: `fold:${p.slug}`,
-            type: "fold",
-            name: p.name,
-            description: p.description ?? null,
-            config: {
-              slug: p.slug,
-              projectId: p.id,
-              provider: p.provider,
-              rootPath: p.root_path,
-            },
-          });
-          synced++;
-        }
-      } catch {
-        // Fold unavailable -- skip, keep existing sources
-      }
-    }
+  // Sync from all endpoints in parallel
+  const results = await Promise.allSettled(
+    endpoints.map((ep) => syncFromEndpoint(ep)),
+  );
+
+  for (const r of results) {
+    if (r.status === "fulfilled") synced += r.value;
   }
 
   return { synced, sources: listSources() };
