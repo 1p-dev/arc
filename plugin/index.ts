@@ -129,6 +129,7 @@ import { createSkillsSearchTool } from "./src/tools/skills-search.js";
 import { createSkillsRefreshTool } from "./src/tools/skills-refresh.js";
 import { createSkillsPromoteTool } from "./src/tools/skills-promote.js";
 import { createDebugJobTraceTool } from "./src/tools/debug-job-trace.js";
+import { createUserPromptTool } from "./src/tools/user-prompt.js";
 import {
   setStateDir,
   persistPreloadSkills,
@@ -1080,6 +1081,9 @@ const teamOrchestration = {
     api.registerTool((ctx: any) => createSkillsSearchTool(ctx.workspaceDir));
     api.registerTool((ctx: any) => createSkillsPromoteTool());
     api.registerTool((_ctx: any) => createSkillsRefreshTool(api.logger));
+
+    // --- User prompt (interactive UI input) ---
+    api.registerTool((_ctx: any) => createUserPromptTool());
 
     // --- /trace hidden command ---
     // Creates the debugger agent on demand and tells the user how to use it.

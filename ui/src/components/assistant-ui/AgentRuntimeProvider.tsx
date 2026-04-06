@@ -63,6 +63,8 @@ interface ChatComposerCtx {
   sendNowFromQueue: (id: string) => Promise<void>;
   pauseQueue: () => void;
   resumeQueue: () => void;
+  /** Send a message programmatically (used by UserPromptCard). */
+  sendMessage: (text: string, extraSystemPrompt?: string, attachments?: RpcAttachment[], displayText?: string) => Promise<void>;
 }
 
 const ChatComposerContext = createContext<ChatComposerCtx>({
@@ -80,6 +82,7 @@ const ChatComposerContext = createContext<ChatComposerCtx>({
   sendNowFromQueue: async () => {},
   pauseQueue: () => {},
   resumeQueue: () => {},
+  sendMessage: async () => {},
 });
 
 export function useChatComposer() {
@@ -552,6 +555,7 @@ export function AgentRuntimeProvider({
     sendNowFromQueue,
     pauseQueue,
     resumeQueue,
+    sendMessage,
   }), [
     effectiveKey,
     queuedMessages,
@@ -567,6 +571,7 @@ export function AgentRuntimeProvider({
     sendNowFromQueue,
     pauseQueue,
     resumeQueue,
+    sendMessage,
   ]);
 
   return (

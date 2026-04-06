@@ -54,6 +54,7 @@ import { useAudioRecording } from "@/contexts/AudioRecordingContext";
 import { cn } from "@/lib/utils";
 import { describeChatAttachmentUploadError } from "@/lib/chat-attachment-store";
 import { useChatComposer, useChatUploadProgress, useMessageWindow } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { UserPromptCard } from "@/components/chat/UserPromptCard";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
 import ReactMarkdown from "react-markdown";
@@ -904,6 +905,7 @@ const TOOL_DISPLAY_NAMES: Record<string, string> = {
   teammate_message: "Message teammate",
   teammate_broadcast: "Broadcast to team",
   teammate_inbox: "Check inbox",
+  user_prompt: "Ask user",
   // Plugin -- agent management
   agent_create: "Create agent",
   // Plugin -- workspace management
@@ -1140,6 +1142,40 @@ const ActivityGroup = ({ parts, isActive, model, usage }: {
         </div>
       )}
     </div>
+  );
+};
+
+/** Wrapper that connects UserPromptCard to the chat sendMessage. */
+const UserPromptCardWrapper = ({ args, result, isRunning }: {
+  args: Record<string, unknown>;
+  result: unknown;
+  isRunning: boolean;
+}) => {
+  const { sendMessage } = useChatComposer();
+  const gateway = useGateway();
+
+  // Parse the tool result if it's a JSON string
+  const parsedResult = useMemo(() => {
+    if (!result) return undefined;
+    if (typeof result === "object") return result as Record<string, unknown>;
+    if (typeof result === "string") {
+      try { return JSON.parse(result) as Record<string, unknown>; } catch { return undefined; }
+    }
+    return undefined;
+  }, [result]);
+
+  const handleSubmit = useCallback((text: string, displayText: string) => {
+    void sendMessage(text, undefined, undefined, displayText);
+  }, [sendMessage]);
+
+  return (
+    <UserPromptCard
+      args={args as any}
+      result={parsedResult as any}
+      isRunning={isRunning}
+      onSubmit={handleSubmit}
+      gatewayHttpBaseUrl={gateway.httpBaseUrl}
+    />
   );
 };
 
@@ -1385,7 +1421,7 @@ const Thread = ({
     <ArtifactStreamingContext.Provider value={!!artifactStreaming}>
     <MessageCallbacksContext.Provider value={callbacks}>
     <ThreadPrimitive.Root className="flex flex-col h-full">
-    <ComposerPrimitive.AttachmentDropzone className="flex flex-col flex-1 min-h-0 relative justify-center data-[dragging]:ring-2 data-[dragging]:ring-primary/40 data-[dragging]:ring-inset transition-shadow">
+    <ComposerPrimitive.AttachmentDropzone className="dropzone-mesh flex flex-col flex-1 min-h-0 relative justify-center border-2 border-transparent data-[dragging]:border-dashed data-[dragging]:border-primary/40 transition-colors">
       {topRight && (
         <div className={`w-full ${compact ? "px-3 pt-2" : "max-w-[720px] mx-auto pt-2"}`}>
           <div className="flex justify-end">{topRight}</div>
@@ -2008,7 +2044,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
         }}
       >
       <QueuedMessagesPanel compact={compact} />
-      <ComposerPrimitive.Root ref={composerRef} onSubmit={handleComposerSubmit} className={cn("flex bg-card", sidebarHidden ? "border-t border-border" : cn("border border-border", queuedCount > 0 ? "rounded-b-2xl" : "rounded-2xl"))}>
+      <ComposerPrimitive.Root ref={composerRef} onSubmit={handleComposerSubmit} className={cn("composer-root flex bg-card transition-colors", sidebarHidden ? "border-t border-border" : cn("border border-border", queuedCount > 0 ? "rounded-b-2xl" : "rounded-2xl"))}>
         <div className="flex flex-col flex-1 min-w-0">
           <div className="flex gap-2 px-3 pt-3 empty:hidden flex-wrap">
             <ComposerPrimitive.Attachments
@@ -2912,7 +2948,8 @@ function useMessageSegments(message: ReturnType<typeof useMessage>) {
   type Segment =
     | { kind: "text"; texts: Array<{ text: string }> }
     | { kind: "activity"; parts: ActivityPart[] }
-    | { kind: "media"; parts: UserContentPart[] };
+    | { kind: "media"; parts: UserContentPart[] }
+    | { kind: "user-prompt"; args: Record<string, unknown>; result: unknown; isRunning: boolean };
 
   const segments: Segment[] = [];
 
@@ -2935,6 +2972,14 @@ function useMessageSegments(message: ReturnType<typeof useMessage>) {
       } else {
         segments.push({ kind: "media", parts: [part as UserContentPart] });
       }
+    } else if (part.type === "tool-call" && part.toolName === "user_prompt") {
+      // user_prompt tool calls get their own segment for inline form rendering
+      segments.push({
+        kind: "user-prompt",
+        args: (part.args ?? {}) as Record<string, unknown>,
+        result: part.result,
+        isRunning: !part.result && !part.isError && isRunning,
+      });
     } else if (part.type === "tool-call") {
       const actPart: ActivityPart = {
         type: "tool-call",
@@ -3039,6 +3084,16 @@ const AssistantMessage = () => {
                       isActive={isActive}
                       model={msgModel}
                       usage={msgUsage}
+                    />
+                  );
+                }
+                if (seg.kind === "user-prompt") {
+                  return (
+                    <UserPromptCardWrapper
+                      key={`up-${i}`}
+                      args={seg.args}
+                      result={seg.result}
+                      isRunning={seg.isRunning}
                     />
                   );
                 }

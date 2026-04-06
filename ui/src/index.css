@@ -418,3 +418,60 @@
   animation: search-highlight-pulse 3s ease-out;
   border-radius: 0.5rem;
 }
+
+/* User prompt card page transitions */
+@keyframes slide-in-right {
+  from { transform: translateX(20px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+@keyframes slide-in-left {
+  from { transform: translateX(-20px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+.animate-slide-in-right {
+  animation: slide-in-right 200ms ease-out;
+}
+.animate-slide-in-left {
+  animation: slide-in-left 200ms ease-out;
+}
+
+/* File upload / chat drop zone mesh drift */
+@keyframes mesh-drift {
+  from { background-position: 0 0, 0 0; }
+  to { background-position: 16px 16px, 16px 16px; }
+}
+
+/* Main chat area mesh overlay when dragging files */
+.dropzone-mesh[data-dragging]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  pointer-events: none;
+  border-radius: inherit;
+  background-image:
+    linear-gradient(hsl(var(--primary) / 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, hsl(var(--primary) / 0.06) 1px, transparent 1px);
+  background-size: 20px 20px;
+  animation: mesh-drift 2s linear infinite;
+}
+/* Highlight composer input border when dragging files over the chat */
+.dropzone-mesh[data-dragging] .composer-root {
+  border-color: hsl(var(--primary) / 0.4) !important;
+  border-style: dashed !important;
+}
+/* Solid black when hovering directly over the composer as a drop target */
+.dropzone-mesh[data-dragging] .composer-root:hover {
+  border-color: hsl(var(--foreground)) !important;
+  border-style: solid !important;
+}
+
+.dropzone-mesh[data-dragging]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  pointer-events: none;
+  border-radius: inherit;
+  background: radial-gradient(ellipse at center, hsl(var(--primary) / 0.08) 0%, transparent 70%);
+}

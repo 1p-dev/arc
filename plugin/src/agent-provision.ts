@@ -28,7 +28,7 @@ const AVATAR_FILENAME = "avatar.webp";
 // Each role gets only the plugin tools it needs, composed from these groups.
 
 const TOOLS_COMMUNICATION = [
-  "teammate_message", "teammate_broadcast", "teammate_inbox",
+  "teammate_message", "teammate_broadcast", "teammate_inbox", "user_prompt",
 ];
 
 const TOOLS_WORKSPACE_USE = [

@@ -11,6 +11,7 @@ import { listVoiceCredentials, removeVoiceCredential, resolveVoiceCredentials, u
 import { endVoiceSession, getVoiceSession, startVoiceSession } from "./voice-sessions.js";
 import { setAgentVoiceConfig } from "./voice-config.js";
 import { writeWorkspaceFileFromLocalPath } from "./workspace.js";
+import { vaultStore, vaultResolve } from "./vault.js";
 
 const { join, extname, resolve, sep, basename } = path;
 
@@ -21,6 +22,7 @@ const MEDIA_FILE_PATH = "/__jobs__/media-file";
 const WORKSPACE_UPLOAD_BASE_PATH = "/__jobs__/workspace-upload";
 const VOICE_SESSION_BASE_PATH = "/__jobs__/voice-session";
 const VOICE_CREDENTIAL_BASE_PATH = "/__jobs__/voice-credential";
+const VAULT_BASE_PATH = "/__jobs__/vault";
 const SIGNED_URL_WINDOW_SECONDS = 7 * 24 * 60 * 60;
 const SIGNED_URL_MAX_FUTURE_SECONDS = SIGNED_URL_WINDOW_SECONDS * 2 + 300;
 const WORKSPACE_CACHE_CONTROL = `private, max-age=${SIGNED_URL_WINDOW_SECONDS}, immutable`;
@@ -990,6 +992,57 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
   }
 }
 
+// ---------------------------------------------------------------------------
+// Vault (secret storage) endpoints
+// ---------------------------------------------------------------------------
+
+const VAULT_CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type",
+};
+
+async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+  if (req.method === "OPTIONS") {
+    res.writeHead(204, VAULT_CORS_HEADERS);
+    res.end();
+    return;
+  }
+
+  const action = url.pathname.slice(VAULT_BASE_PATH.length + 1); // e.g. "store" or "resolve"
+
+  if (action === "store" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    const value = typeof body.value === "string" ? body.value : "";
+    if (!value) {
+      json(res, 400, { error: "invalid_request", message: "Missing value" });
+      return;
+    }
+    const ttl = typeof body.ttl === "number" && body.ttl > 0 ? body.ttl * 1000 : undefined;
+    const token = vaultStore(value, ttl);
+    json(res, 200, { token });
+    return;
+  }
+
+  if (action === "resolve" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    const token = typeof body.token === "string" ? body.token : "";
+    if (!token) {
+      json(res, 400, { error: "invalid_request", message: "Missing token" });
+      return;
+    }
+    const resolved = vaultResolve(token);
+    if (resolved === null) {
+      json(res, 404, { error: "not_found", message: "Token not found or expired" });
+      return;
+    }
+    json(res, 200, { value: resolved });
+    return;
+  }
+
+  json(res, 404, { error: "not_found", message: "Unknown vault action" });
+}
+
 export async function jobsHttpHandler(req: any, res: any): Promise<boolean> {
   const url = new URL(req.url ?? "/", "http://localhost");
   if (!url.pathname.startsWith(PREFIX)) return false;
@@ -1019,6 +1072,11 @@ export async function jobsHttpHandler(req: any, res: any): Promise<boolean> {
 
   if (url.pathname === VOICE_CREDENTIAL_BASE_PATH || url.pathname.startsWith(`${VOICE_CREDENTIAL_BASE_PATH}/`)) {
     await handleVoiceCredential(req, res, url);
+    return true;
+  }
+
+  if (url.pathname.startsWith(`${VAULT_BASE_PATH}/`)) {
+    await handleVault(req, res, url);
     return true;
   }
 
