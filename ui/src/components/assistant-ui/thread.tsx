@@ -946,6 +946,37 @@ const CopyablePre = ({ text, className }: { text: string; className?: string }) 
   );
 };
 
+// ---------------------------------------------------------------------------
+// Secret masking -- track values resolved from vault_resolve and scrub them
+// from displayed tool call args and results so they don't leak in the UI.
+// ---------------------------------------------------------------------------
+
+/**
+ * Mask strings that look like API keys, tokens, or secrets.
+ * Single regex pass -- no tracking needed.
+ */
+const SECRET_PATTERNS = [
+  /\b(sk-[a-zA-Z0-9]{20,})\b/g,                        // OpenAI-style sk-...
+  /\b(pk-[a-zA-Z0-9]{20,})\b/g,                        // pk-...
+  /\b(ghp_[a-zA-Z0-9]{36,})\b/g,                       // GitHub PAT
+  /\b(gho_[a-zA-Z0-9]{36,})\b/g,                       // GitHub OAuth
+  /\b(glpat-[a-zA-Z0-9\-_]{20,})\b/g,                  // GitLab PAT
+  /\b(xox[bpsa]-[a-zA-Z0-9\-]{10,})\b/g,               // Slack tokens
+  /\b(Bearer\s+[a-zA-Z0-9\-_.]{20,})\b/g,              // Bearer tokens
+  /\b(vault:[a-f0-9\-]{36})\b/g,                       // Vault tokens
+  /\b([A-Z0-9]{6,}-[A-Z0-9]{6,}-[A-Z0-9]{6,}-[A-Z0-9]{6,})\b/g, // XXXX-XXXX-XXXX-XXXX keys
+  /\b([a-zA-Z0-9]{32,})\b/g,                           // 32+ char hex/alnum (generic API keys)
+];
+
+function maskSecrets(text: string): string {
+  let masked = text;
+  for (const pattern of SECRET_PATTERNS) {
+    pattern.lastIndex = 0;
+    masked = masked.replace(pattern, "******");
+  }
+  return masked;
+}
+
 /** Inline tool call detail (shown inside the expanded activity group). */
 const ToolCallDetail = ({ toolName, args, result, isRunning, isError }: {
   toolName: string;
@@ -953,48 +984,57 @@ const ToolCallDetail = ({ toolName, args, result, isRunning, isError }: {
   result?: unknown;
   isRunning?: boolean;
   isError?: boolean;
-}) => (
-  <details className="group/tool">
-    <summary className="flex items-center gap-1.5 cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground transition-colors list-none [&::-webkit-details-marker]:hidden py-0.5">
-      <ChevronRight className="w-3 h-3 transition-transform group-open/tool:rotate-90" />
-      <Wrench className="w-3 h-3" />
-      <span>{friendlyToolName(toolName)}</span>
-      {isRunning && <Loader2 className="w-3 h-3 animate-spin" />}
-      {isError && <span className="text-destructive text-[11px]">failed</span>}
-      {!isRunning && !isError && <Check className="w-3 h-3 text-muted-foreground/50" />}
-    </summary>
-    <div className="ml-5 space-y-1 text-xs pb-1">
-      {args && Object.keys(args).length > 0 && (
-        <details className="group/args" open>
-          <summary className="cursor-pointer text-muted-foreground hover:text-foreground list-none [&::-webkit-details-marker]:hidden">
-            <span className="flex items-center gap-1">
-              <ChevronRight className="w-2.5 h-2.5 transition-transform group-open/args:rotate-90" />
-              args
-            </span>
-          </summary>
-          <CopyablePre
-            text={JSON.stringify(args, null, 2)}
-            className="mt-0.5 p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px]"
-          />
-        </details>
-      )}
-      {result != null && (
-        <details className="group/result" open>
-          <summary className="cursor-pointer text-muted-foreground hover:text-foreground list-none [&::-webkit-details-marker]:hidden">
-            <span className="flex items-center gap-1">
-              <ChevronRight className="w-2.5 h-2.5 transition-transform group-open/result:rotate-90" />
-              result
-            </span>
-          </summary>
-          <CopyablePre
-            text={typeof result === "string" ? result : JSON.stringify(result, null, 2)}
-            className="mt-0.5 p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto"
-          />
-        </details>
-      )}
-    </div>
-  </details>
-);
+}) => {
+  const argsText = args && Object.keys(args).length > 0
+    ? maskSecrets(JSON.stringify(args, null, 2))
+    : "";
+  const resultText = result != null
+    ? maskSecrets(typeof result === "string" ? result : JSON.stringify(result, null, 2))
+    : "";
+
+  return (
+    <details className="group/tool">
+      <summary className="flex items-center gap-1.5 cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground transition-colors list-none [&::-webkit-details-marker]:hidden py-0.5">
+        <ChevronRight className="w-3 h-3 transition-transform group-open/tool:rotate-90" />
+        <Wrench className="w-3 h-3" />
+        <span>{friendlyToolName(toolName)}</span>
+        {isRunning && <Loader2 className="w-3 h-3 animate-spin" />}
+        {isError && <span className="text-destructive text-[11px]">failed</span>}
+        {!isRunning && !isError && <Check className="w-3 h-3 text-muted-foreground/50" />}
+      </summary>
+      <div className="ml-5 space-y-1 text-xs pb-1">
+        {argsText && (
+          <details className="group/args" open>
+            <summary className="cursor-pointer text-muted-foreground hover:text-foreground list-none [&::-webkit-details-marker]:hidden">
+              <span className="flex items-center gap-1">
+                <ChevronRight className="w-2.5 h-2.5 transition-transform group-open/args:rotate-90" />
+                args
+              </span>
+            </summary>
+            <CopyablePre
+              text={argsText}
+              className="mt-0.5 p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px]"
+            />
+          </details>
+        )}
+        {resultText && (
+          <details className="group/result" open>
+            <summary className="cursor-pointer text-muted-foreground hover:text-foreground list-none [&::-webkit-details-marker]:hidden">
+              <span className="flex items-center gap-1">
+                <ChevronRight className="w-2.5 h-2.5 transition-transform group-open/result:rotate-90" />
+                result
+              </span>
+            </summary>
+            <CopyablePre
+              text={resultText}
+              className="mt-0.5 p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto"
+            />
+          </details>
+        )}
+      </div>
+    </details>
+  );
+};
 
 /** Inline reasoning detail (shown inside the expanded activity group). */
 const ReasoningDetail = ({ text }: { text: string }) => (
@@ -1006,7 +1046,7 @@ const ReasoningDetail = ({ text }: { text: string }) => (
     </summary>
     <div className="ml-5 border-l-2 border-muted pl-3 pb-1">
       <div className="prose prose-sm dark:prose-invert max-w-none text-muted-foreground prose-p:my-0.5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
-        <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]}>{text}</ReactMarkdown>
+        <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]}>{maskSecrets(text)}</ReactMarkdown>
       </div>
     </div>
   </details>
@@ -1945,8 +1985,19 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
   const uploadProgress = useChatUploadProgress();
   const composerIsEmpty = useAuiState((s) => s.composer.isEmpty);
   const composerText = useAuiState((s) => s.composer.text);
+  const isRunning = useAuiState((s) => s.thread.isRunning);
   const { queuedCount, sessionKey: composerSessionKey } = useChatComposer();
   const queueComposerDraft = useQueueComposerDraft();
+
+  // Allow Enter to queue messages while the LLM is running.
+  // The library's ComposerInput blocks Enter when isRunning, so we intercept first.
+  const handleComposerKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === "Enter" && !e.shiftKey && isRunning && !composerIsEmpty) {
+      e.preventDefault();
+      queueComposerDraft();
+    }
+  }, [isRunning, composerIsEmpty, queueComposerDraft]);
 
   // Persist composer draft to localStorage
   const draftKey = composerSessionKey ? `agency-agent:composer-draft:${composerSessionKey}` : null;
@@ -2088,6 +2139,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
             minRows={minRows}
             maxRows={16}
             autoFocus
+            onKeyDown={handleComposerKeyDown}
           />
           <div className="flex items-center justify-between px-3 pb-2.5 min-w-0">
             <div className="flex items-center gap-1 min-w-0 overflow-hidden">
@@ -2722,17 +2774,18 @@ function parseSystemEventCard(text: string): React.ReactNode | null {
 
 const SmartText = ({ text }: { text: string }) => {
   const { onArtifactOpen, onWorkspaceOpen } = useContext(MessageCallbacksContext);
-  const eventCard = parseSystemEventCard(text);
+  const masked = maskSecrets(text);
+  const eventCard = parseSystemEventCard(masked);
   if (eventCard) return eventCard;
-  const subagent = parseSubagentContext(text);
+  const subagent = parseSubagentContext(masked);
   if (subagent) {
     return <SubagentContextCard data={subagent} />;
   }
-  const internal = parseInternalContext(text);
+  const internal = parseInternalContext(masked);
   if (internal) {
     return <InternalEventCard data={internal} />;
   }
-  return <MarkdownText text={text} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />;
+  return <MarkdownText text={masked} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />;
 };
 
 function getUserContentParts(content: ReturnType<typeof useMessage>["content"]): ReadonlyArray<UserContentPart> {

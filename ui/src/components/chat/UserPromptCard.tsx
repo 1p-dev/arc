@@ -37,7 +37,7 @@ interface PromptOption {
 }
 
 interface PromptField {
-  type: "choice" | "multi-choice" | "confirm" | "secret" | "key-value" | "code";
+  type: "choice" | "multi-choice" | "confirm" | "secret" | "key-value";
   id: string;
   label: string;
   description?: string;
@@ -378,32 +378,8 @@ function KeyValueFieldRenderer({
   );
 }
 
-function CodeFieldRenderer({
-  field,
-  value,
-  onChange,
-  disabled,
-}: {
-  field: PromptField;
-  value: string;
-  onChange: (v: string) => void;
-  disabled: boolean;
-}) {
-  return (
-    <textarea
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      disabled={disabled}
-      placeholder={field.placeholder ?? ""}
-      className={cn(
-        "w-full rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm font-mono",
-        "min-h-[100px] resize-y focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2",
-        disabled && "opacity-60 cursor-not-allowed",
-      )}
-      spellCheck={false}
-    />
-  );
-}
+// Persist submitted state across re-mounts (streaming causes remounts)
+const submittedPrompts = new Set<string>();
 
 // ---------------------------------------------------------------------------
 // Main card
@@ -425,7 +401,6 @@ function getInitialAnswers(fields: PromptField[]): AnswerState {
         answers[f.id] = null;
         break;
       case "secret":
-      case "code":
         answers[f.id] = "";
         break;
       case "key-value":
@@ -455,10 +430,9 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
   const skippable = args.skippable !== false;
   const promptId = result?.promptId ?? "";
 
-  // Determine state: if we have a result with status != "waiting", it's been answered
+  // Determine state: check persistent set (survives remounts) + result status
   const isAnswered = !!result && result.status !== "waiting";
-  // Also check if a response has been sent (local state for immediate feedback)
-  const [localSubmitted, setLocalSubmitted] = useState(false);
+  const [localSubmitted, setLocalSubmitted] = useState(() => submittedPrompts.has(promptId));
   const [localSkipped, setLocalSkipped] = useState(false);
   const submitted = isAnswered || localSubmitted || localSkipped;
 
@@ -515,9 +489,6 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
         } else if (f.type === "key-value" && val && typeof val === "object") {
           const entries = Object.entries(val as Record<string, string>).filter(([, v]) => v);
           answerLines.push(`**${f.label}:** ${entries.map(([k, v]) => `${k}=${v}`).join(", ")}`);
-        } else if (f.type === "code" && val) {
-          const preview = String(val).slice(0, 80);
-          answerLines.push(`**${f.label}:** \`${preview}${String(val).length > 80 ? "..." : ""}\``);
         }
       }
 
@@ -527,6 +498,7 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
       const messageText = `${readableText}\n\n<!-- user_prompt_response:${promptId} ${payload} -->`;
 
       onSubmit(messageText, displayText);
+      submittedPrompts.add(promptId);
       setLocalSubmitted(true);
     } finally {
       setSubmitting(false);
@@ -549,6 +521,7 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
       const payload = JSON.stringify({ skipped: true, answers: {} });
       const messageText = `Skipped.\n\n<!-- user_prompt_response:${promptId} ${payload} -->`;
       onSubmit(messageText, "Skipped");
+      submittedPrompts.add(promptId);
       setLocalSkipped(true);
     }
   }, [isPaginated, isLastPage, currentPage, fields, promptId, onSubmit, handleSubmit, submitting, localSubmitted, localSkipped]);
@@ -572,9 +545,6 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
       } else if (f.type === "key-value" && val && typeof val === "object") {
         const entries = Object.entries(val as Record<string, string>).filter(([, v]) => v);
         parts.push(`${f.label}: ${entries.map(([k, v]) => `${k}=${v}`).join(", ")}`);
-      } else if (f.type === "code" && val) {
-        const preview = String(val).slice(0, 50);
-        parts.push(`${f.label}: ${preview}${String(val).length > 50 ? "..." : ""}`);
       }
     }
     return parts.join("\n") || "Submitted";
@@ -635,6 +605,9 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
   // -----------------------------------------------------------------------
   // Render
   // -----------------------------------------------------------------------
+
+  // Hide the widget once submitted -- the user's response is visible in chat
+  if (submitted) return null;
 
   return (
     <div
@@ -736,14 +709,6 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
                   />
                 )}
 
-                {currentField.type === "code" && (
-                  <CodeFieldRenderer
-                    field={currentField}
-                    value={answers[currentField.id] as string}
-                    onChange={(v) => updateAnswer(currentField.id, v)}
-                    disabled={submitted}
-                  />
-                )}
               </div>
             )}
           </div>

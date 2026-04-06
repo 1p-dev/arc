@@ -130,6 +130,7 @@ import { createSkillsRefreshTool } from "./src/tools/skills-refresh.js";
 import { createSkillsPromoteTool } from "./src/tools/skills-promote.js";
 import { createDebugJobTraceTool } from "./src/tools/debug-job-trace.js";
 import { createUserPromptTool } from "./src/tools/user-prompt.js";
+import { createVaultResolveTool } from "./src/tools/vault-resolve.js";
 import {
   setStateDir,
   persistPreloadSkills,
@@ -1084,6 +1085,7 @@ const teamOrchestration = {
 
     // --- User prompt (interactive UI input) ---
     api.registerTool((_ctx: any) => createUserPromptTool());
+    api.registerTool((_ctx: any) => createVaultResolveTool());
 
     // --- /trace hidden command ---
     // Creates the debugger agent on demand and tells the user how to use it.
