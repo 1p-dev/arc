@@ -318,9 +318,12 @@ function ensureExtensionInConfig(ext, desiredPath) {
   let changed = false;
 
   if (!config.plugins) config.plugins = {};
-  if (!Array.isArray(config.plugins.allow)) config.plugins.allow = [];
-  if (!config.plugins.allow.includes(ext)) {
-    config.plugins.allow.push(ext);
+
+  // Remove plugins.allow if it exists -- it blocks non-listed plugins
+  // (e.g. team-orchestration) and built-in extensions auto-discover
+  // without needing an allowlist.
+  if (Array.isArray(config.plugins.allow)) {
+    delete config.plugins.allow;
     changed = true;
   }
 
