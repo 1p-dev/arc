@@ -56,6 +56,10 @@ Management: `action` (`sources` / `sync` / `set_defaults`), `sourceIds`.
 
 Resolves sources (built-ins + agent defaults or explicit override), fans out via `Promise.allSettled` with per-provider timeout, deduplicates by file path, interleaves across providers for diversity, caps to limit. Errors and timeouts shown inline in results.
 
+## Score banding (Fold)
+
+Fold results use dynamic trimming based on score distribution rather than a hard cap. Results are grouped into bands by score proximity (gap > 0.05 starts a new band). Complete bands are returned until the soft cap (default 5) is reached -- bands are never split. If 9 results cluster at the same score, all 9 are returned. Hard ceiling of 10 per source. Tuning: `FOLD_BAND_WIDTH` (0.05), `FOLD_HARD_CEILING` (10), `DEFAULT_FOLD_LIMIT` (5).
+
 ## Key files
 
 - `plugin/src/tools/context-search.ts` -- tool implementation

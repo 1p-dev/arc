@@ -34,7 +34,14 @@ import {
 const DEFAULT_TIMEOUT_MS = 2000;
 const DEFAULT_FTS5_LIMIT = 5;
 const DEFAULT_SKILLS_LIMIT = 2;
-const DEFAULT_FOLD_LIMIT = 3;
+const DEFAULT_FOLD_LIMIT = 5;
+
+/** How many results to fetch from Fold before banding trims them */
+const FOLD_RAW_FETCH = 10;
+/** Score gap that starts a new band (e.g. 0.05 = 5% cosine distance) */
+const FOLD_BAND_WIDTH = 0.05;
+/** Hard ceiling per source even if banding wants more */
+const FOLD_HARD_CEILING = 10;
 
 const ALL_FTS5_TYPES = [
   "job",
@@ -488,7 +495,7 @@ async function searchSkillsProvider(
 async function searchFoldSource(
   source: ContextSource,
   query: string,
-  limit: number,
+  softCap: number,
   after?: string,
   before?: string,
 ): Promise<UnifiedResult[]> {
@@ -496,12 +503,14 @@ async function searchFoldSource(
   if (!client) return [];
   const slug = (source.config as { slug?: string }).slug ?? "";
 
-  const searchParams: { query: string; limit: number; created_after?: string; created_before?: string } = { query, limit };
+  // Fetch generously, then band-trim
+  const fetchLimit = Math.max(FOLD_RAW_FETCH, softCap);
+  const searchParams: { query: string; limit: number; created_after?: string; created_before?: string } = { query, limit: fetchLimit };
   if (after) searchParams.created_after = after;
   if (before) searchParams.created_before = before;
 
   const { results } = await client.search(slug, searchParams);
-  return results.map((r: FoldSearchResult) => {
+  const mapped = results.map((r: FoldSearchResult) => {
     const filePath = (r.metadata?.file_path as string) ?? "";
     const lineRange =
       r.line_start != null && r.line_end != null
@@ -522,6 +531,8 @@ async function searchFoldSource(
       snippet,
     };
   });
+
+  return bandTrim(mapped, softCap);
 }
 
 // ---------------------------------------------------------------------------
@@ -895,6 +906,63 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
       },
     );
   });
+}
+
+// ---------------------------------------------------------------------------
+// Score banding -- dynamic result trimming based on score distribution
+// ---------------------------------------------------------------------------
+
+/**
+ * Group results into bands by score proximity, then return complete bands
+ * until the soft cap is reached. Never splits a band mid-way -- if adding
+ * the next band exceeds the cap, include it anyway and stop.
+ *
+ * Results without scores are placed in their own band at the end.
+ */
+function bandTrim(results: UnifiedResult[], softCap: number): UnifiedResult[] {
+  if (results.length === 0) return results;
+
+  // Separate scored from unscored
+  const scored = results.filter((r) => r.score != null);
+  const unscored = results.filter((r) => r.score == null);
+
+  // Sort scored descending
+  scored.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+
+  if (scored.length === 0) {
+    return unscored.slice(0, Math.min(softCap, FOLD_HARD_CEILING));
+  }
+
+  // Group into bands: new band when gap > FOLD_BAND_WIDTH
+  const bands: UnifiedResult[][] = [];
+  let currentBand: UnifiedResult[] = [scored[0]];
+
+  for (let i = 1; i < scored.length; i++) {
+    const gap = (currentBand[0].score ?? 0) - (scored[i].score ?? 0);
+    if (gap > FOLD_BAND_WIDTH) {
+      bands.push(currentBand);
+      currentBand = [scored[i]];
+    } else {
+      currentBand.push(scored[i]);
+    }
+  }
+  bands.push(currentBand);
+
+  // Return complete bands until soft cap, never splitting a band
+  const out: UnifiedResult[] = [];
+  for (const band of bands) {
+    if (out.length >= softCap) break;
+    out.push(...band);
+    if (out.length >= FOLD_HARD_CEILING) break;
+  }
+
+  // Append unscored up to ceiling
+  const remaining = FOLD_HARD_CEILING - out.length;
+  if (remaining > 0 && unscored.length > 0) {
+    out.push(...unscored.slice(0, remaining));
+  }
+
+  return out;
 }
 
 // ---------------------------------------------------------------------------
