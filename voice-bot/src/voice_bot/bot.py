@@ -460,6 +460,150 @@ class TranscriptionTimeoutTurnStopStrategy(BaseUserTurnStopStrategy):
             await self.trigger_user_turn_stopped()
 
 
+class TranscriptFlushState:
+    """Shared state for periodic transcript flushing between processors."""
+
+    def __init__(self):
+        self.flushed_text: str = ""
+
+    def mark_flushed(self, text: str) -> None:
+        self.flushed_text = text
+
+    def strip_flushed(self, full_text: str) -> str:
+        """Return only the unflushed portion of full_text."""
+        if self.flushed_text and full_text.startswith(self.flushed_text):
+            remainder = full_text[len(self.flushed_text):].lstrip()
+            return remainder if remainder else full_text
+        return full_text
+
+    def reset(self) -> None:
+        self.flushed_text = ""
+
+
+class TranscriptFlushProcessor(FrameProcessor):
+    """Periodically flushes accumulated speech to session history.
+
+    Sits before the user aggregator.  Passively monitors TranscriptionFrame
+    events and after FLUSH_INTERVAL_SECS of continuous speech, makes a
+    side-channel LLM call (max_tokens=1, stream=false) through the tunnel
+    to persist the partial transcript in the session history.
+
+    The shared TranscriptFlushState lets MessageBufferProcessor strip
+    already-flushed text from the final turn.
+    """
+
+    FLUSH_INTERVAL_SECS = 30.0
+
+    def __init__(
+        self,
+        state: TranscriptFlushState,
+        session: "SessionDescriptor",
+        config: "AppConfig",
+        system_message: str,
+        **kwargs,
+    ):
+        super().__init__(**kwargs)
+        self._state = state
+        self._session = session
+        self._config = config
+        self._system_message = system_message
+        self._accumulated: str = ""
+        self._last_flush_time: float = 0.0
+        self._flush_task: asyncio.Task | None = None
+
+    async def process_frame(self, frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+
+        if isinstance(frame, TranscriptionFrame):
+            self._accumulated += (" " + frame.text) if self._accumulated else frame.text
+
+            # Check if enough time has passed since the last flush (or start).
+            now = time.monotonic()
+            if not self._last_flush_time:
+                self._last_flush_time = now
+
+            elapsed = now - self._last_flush_time
+            unflushed = len(self._accumulated) - len(self._state.flushed_text)
+            if elapsed >= self.FLUSH_INTERVAL_SECS and unflushed > 0 and not self._flush_task:
+                self._flush_task = asyncio.create_task(
+                    self._do_flush(), name="transcript-flush"
+                )
+
+        # Reset on interruption (turn cancelled).
+        if isinstance(frame, InterruptionFrame):
+            self._reset()
+
+        await self.push_frame(frame, direction)
+
+    def on_turn_complete(self) -> None:
+        """Called by the pipeline after a turn finishes to reset state."""
+        self._reset()
+
+    def _reset(self) -> None:
+        self._accumulated = ""
+        self._last_flush_time = 0.0
+        self._state.reset()
+        if self._flush_task:
+            self._flush_task.cancel()
+            self._flush_task = None
+
+    async def _do_flush(self) -> None:
+        text_to_flush = self._accumulated
+        try:
+            import httpx
+            from openai import AsyncOpenAI
+            from voice_bot.tunnel.registry import get_registry
+            from voice_bot.tunnel.transport import TunnelTransport
+
+            if not self._session.gateway_id:
+                return
+
+            transport = TunnelTransport(self._session.gateway_id, get_registry())
+            client = AsyncOpenAI(
+                api_key="openclaw-tunnel",
+                base_url=f"http://tunnel.{self._session.gateway_id}/v1",
+                http_client=httpx.AsyncClient(transport=transport),
+            )
+
+            await client.chat.completions.create(
+                model=(
+                    self._session.voice_model
+                    or self._session.llm_model
+                    or self._config.chat.default_model
+                ),
+                messages=[
+                    {
+                        "role": "system",
+                        "content": (
+                            f"{self._system_message}\n\n"
+                            "[VOICE PARTIAL TRANSCRIPT: The user is still speaking. "
+                            "This message preserves their speech so far in the session "
+                            "history. Reply with exactly: -]"
+                        ),
+                    },
+                    {"role": "user", "content": text_to_flush},
+                ],
+                max_tokens=1,
+                stream=False,
+                extra_headers={
+                    "x-openclaw-session-key": self._session.session_key,
+                    "x-openclaw-agent-id": self._session.agent_id,
+                    "x-openclaw-transport": "voice",
+                },
+            )
+
+            self._state.mark_flushed(text_to_flush)
+            self._last_flush_time = time.monotonic()
+            logger.info(
+                "transcript flush: %d chars persisted to session history",
+                len(text_to_flush),
+            )
+        except Exception as e:
+            logger.warning("transcript flush failed (non-fatal): %s", e)
+        finally:
+            self._flush_task = None
+
+
 def _build_context_aggregator(session: SessionDescriptor):
     context = LLMContext()
     context.set_messages([{"role": "system", "content": _build_voice_system_message(session)}])
@@ -474,7 +618,7 @@ def _build_context_aggregator(session: SessionDescriptor):
             user_turn_stop_timeout=5.0,
             user_turn_strategies=UserTurnStrategies(
                 start=[TranscriptionUserTurnStartStrategy()],
-                stop=[TranscriptionTimeoutTurnStopStrategy(timeout=0.8)],
+                stop=[TranscriptionTimeoutTurnStopStrategy(timeout=0.4)],
             ),
         ),
     )
@@ -534,9 +678,11 @@ class ContextResetProcessor(FrameProcessor):
     turn (or on interruption).
     """
 
-    def __init__(self, context: LLMContext, **kwargs):
+    def __init__(self, context: LLMContext,
+                 flush_processor: TranscriptFlushProcessor | None = None, **kwargs):
         super().__init__(**kwargs)
         self._context = context
+        self._flush_processor = flush_processor
         # Snapshot the initial system messages so we can restore them.
         self._initial_messages = list(context.get_messages())
 
@@ -549,6 +695,8 @@ class ContextResetProcessor(FrameProcessor):
                 self._context.set_messages(list(self._initial_messages))
                 reason = "interruption" if isinstance(frame, InterruptionFrame) else "turn end"
                 logger.debug("context reset (%s): cleared %d turn messages", reason, msg_count - base_count)
+            if self._flush_processor:
+                self._flush_processor.on_turn_complete()
         await self.push_frame(frame, direction)
 
 
@@ -672,12 +820,14 @@ class MessageBufferProcessor(FrameProcessor):
 
     def __init__(self, buffer: _UserMessageBuffer, gate: _FirstTokenGate,
                  interrupted_tracker: _InterruptedTextTracker,
-                 send_beep_pcm: bytes | None = None, **kwargs):
+                 send_beep_pcm: bytes | None = None,
+                 flush_state: TranscriptFlushState | None = None, **kwargs):
         super().__init__(**kwargs)
         self._buffer = buffer
         self._gate = gate
         self._interrupted_tracker = interrupted_tracker
         self._send_beep_pcm = send_beep_pcm
+        self._flush_state = flush_state
 
     def _enrich_messages(self, messages: list) -> list | None:
         """Enrich the user message with interrupted-text and buffered context.
@@ -691,6 +841,17 @@ class MessageBufferProcessor(FrameProcessor):
             if msg.get("role") == "user":
                 has_user = True
                 content = msg["content"]
+
+                # Strip text already flushed to session history.
+                if self._flush_state and self._flush_state.flushed_text:
+                    original_len = len(content)
+                    content = self._flush_state.strip_flushed(content)
+                    if len(content) < original_len:
+                        logger.info(
+                            "deduped %d flushed chars from final turn (%d remaining)",
+                            original_len - len(content),
+                            len(content),
+                        )
 
                 if interrupted:
                     content = (
@@ -1141,10 +1302,21 @@ async def run_voice_session(
     noise_filter = NonSpeechFilter(interrupted_tracker)
     context_aggregator = _build_context_aggregator(session)
 
+    # Periodic transcript flush: persists partial speech to session history
+    # every 30s so long utterances are not lost on disconnect.
+    flush_state = TranscriptFlushState()
+    system_message = _build_voice_system_message(session)
+    transcript_flush = TranscriptFlushProcessor(
+        flush_state, session, config, system_message,
+    )
+
     # OpenClaw owns conversation history via the session key.  Reset the
     # local LLMContext after each turn so only the current user message is
     # sent to /v1/chat/completions on the next request.
-    context_reset = ContextResetProcessor(context_aggregator.user().context)
+    context_reset = ContextResetProcessor(
+        context_aggregator.user().context,
+        flush_processor=transcript_flush,
+    )
 
     # Track first-token latency, detect empty responses, and eagerly reset
     # the shared LLMContext so stale turns don't accumulate.
@@ -1153,6 +1325,7 @@ async def run_voice_session(
     message_buffer_processor = MessageBufferProcessor(
         user_message_buffer, first_token_gate, interrupted_tracker,
         send_beep_pcm=send_beep_pcm,
+        flush_state=flush_state,
     )
     hold_pcm = _decode_hold_sound()
     first_token_tracker = FirstTokenTrackerProcessor(
@@ -1178,6 +1351,7 @@ async def run_voice_session(
             stt,
             noise_filter,
             phase_processor,
+            transcript_flush,
             context_aggregator.user(),
             message_buffer_processor,
             llm,

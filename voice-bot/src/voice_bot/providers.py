@@ -65,6 +65,7 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
         self._pending_close_ctx: str | None = None
         self._last_interrupt_time: float = 0
         self._interrupt_cooldown = interrupt_cooldown_secs
+        self._interrupts_since_tts: int = 0  # consecutive interrupts without run_tts
 
     def _prune_closes(self):
         cutoff = time.monotonic() - _CONTEXT_WINDOW_SECS
@@ -141,6 +142,11 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
         call so the old context is freed at the same moment the new one
         opens -- keeping the active context count at 1-2 instead of
         spiking toward the 5-slot limit.
+
+        If there is already a pending close when a new interruption
+        arrives (meaning ``run_tts`` was never called between
+        interruptions), the old pending context is closed immediately
+        to prevent context accumulation.
         """
         if not context_id or not self._websocket:
             return
@@ -156,6 +162,36 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
             return
 
         self._last_interrupt_time = now
+
+        self._interrupts_since_tts += 1
+
+        # If a previous deferred close was never consumed by run_tts,
+        # close it now to prevent context accumulation.
+        if self._pending_close_ctx and self._pending_close_ctx != context_id:
+            stale_ctx = self._pending_close_ctx
+            self._pending_close_ctx = None
+            try:
+                await self._close_context(stale_ctx)
+                logger.info("closed stale deferred context %s before new flush", stale_ctx)
+            except Exception:
+                logger.debug("stale deferred context close failed (already gone)", exc_info=True)
+
+        # Safety net: if we have had 3+ interruptions without a single
+        # run_tts in between, orphaned contexts may have accumulated on
+        # the ElevenLabs side.  Force a WS reconnect to free all slots.
+        if self._interrupts_since_tts >= 3:
+            logger.warning(
+                "context guard: %d interrupts without run_tts, reconnecting TTS WebSocket",
+                self._interrupts_since_tts,
+            )
+            self._interrupts_since_tts = 0
+            self._pending_close_ctx = None
+            try:
+                await self._disconnect_websocket()
+                await self._connect_websocket()
+            except Exception:
+                logger.warning("TTS WebSocket reconnect failed", exc_info=True)
+            return
 
         try:
             await self.flush_audio(context_id)
@@ -174,6 +210,8 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
     # -- run_tts: close any deferred context first ---------------------------
 
     async def run_tts(self, text: str, context_id: str) -> AsyncGenerator[Frame, None]:
+        self._interrupts_since_tts = 0
+
         # Close the context that was flushed on the previous interruption.
         if self._pending_close_ctx:
             old_ctx = self._pending_close_ctx
@@ -231,15 +269,14 @@ def build_stt_service(session: SessionDescriptor, config: AppConfig):
         stt_settings = ElevenLabsRealtimeSTTSettings(
             model=session.stt_model,
             language=language,
-            vad_silence_threshold_secs=1.5,
-            vad_threshold=0.65,
+            vad_silence_threshold_secs=0.8,
+            vad_threshold=0.7,
             min_speech_duration_ms=500,
-            min_silence_duration_ms=700,
+            min_silence_duration_ms=500,
         )
         logger.info(
             "ElevenLabs STT config: model=%s commit=VAD "
-            "vad_silence=%.1fs vad_threshold=%.2f min_speech=%dms min_silence=%dms"
-            " (raised thresholds to reduce hallucinations from ambient noise)",
+            "vad_silence=%.1fs vad_threshold=%.2f min_speech=%dms min_silence=%dms",
             stt_settings.model,
             stt_settings.vad_silence_threshold_secs,
             stt_settings.vad_threshold,
