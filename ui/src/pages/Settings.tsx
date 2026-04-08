@@ -796,7 +796,7 @@ function SiteSection({ uiVersion, pluginVersion, gatewayVersion, buildCommit, bu
         <div className="text-xs font-medium text-muted-foreground">Preview</div>
         <div className="flex items-center gap-3">
           <div className="w-7 h-7 rounded-lg bg-primary flex items-center justify-center">
-            <span className="text-primary-foreground font-bold text-sm">{settings.siteName.charAt(0).toUpperCase() || "A"}</span>
+            <span className="text-white font-bold text-sm">{settings.siteName.charAt(0).toUpperCase() || "A"}</span>
           </div>
           <span className="font-semibold text-foreground text-sm tracking-tight">{settings.siteName || "Agency"}</span>
         </div>

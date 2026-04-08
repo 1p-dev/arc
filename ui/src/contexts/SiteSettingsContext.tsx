@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { updateAppIcons } from "../lib/generate-icon";
 
 export interface SiteSettings {
   siteName: string;
@@ -72,6 +73,9 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     setMeta('meta[property="og:description"]', settings.siteDescription);
     setMeta('meta[name="twitter:description"]', settings.siteDescription);
     setMeta('meta[name="description"]', `${fullTitle} -- ${settings.siteDescription}`);
+
+    // Regenerate favicon, apple-touch-icon, and PWA manifest
+    updateAppIcons(settings.siteName, settings.siteDescription);
   }, [settings.siteName, settings.siteDescription]);
 
   return (
