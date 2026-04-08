@@ -887,7 +887,9 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
             return (
               <div className="h-11 px-3 border-b border-border shadow-sm text-xs font-mono text-muted-foreground flex items-center gap-2 overflow-hidden shrink-0 sticky top-0 z-10 bg-background">
                 {selectAllBtn}
-                <HardDrive className="h-4 w-4 shrink-0 text-muted-foreground" />
+                <button type="button" onClick={() => setCurrentPath("")} title={workspaceName || "Root"}>
+                  <HardDrive className="h-4 w-4 shrink-0 text-muted-foreground hover:text-foreground transition-colors cursor-pointer" />
+                </button>
                 <div className="flex items-center gap-0.5 min-w-0 flex-1 overflow-hidden">
                   {segments.length === 0 ? (
                     <button
@@ -907,8 +909,9 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
                       >
                         /
                       </button>
+                      {/* Mobile: collapse middle segments to ellipsis */}
                       {segments.length > 1 && (
-                        <>
+                        <span className="contents md:hidden">
                           <button
                             type="button"
                             onClick={() => setCurrentPath(segments.slice(0, -1).join("/"))}
@@ -918,8 +921,21 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
                             &hellip;
                           </button>
                           <span className="select-none shrink-0">/</span>
-                        </>
+                        </span>
                       )}
+                      {/* Desktop: show all intermediate segments */}
+                      {segments.slice(0, -1).map((seg, i) => (
+                        <span key={seg + i} className="hidden md:contents">
+                          <button
+                            type="button"
+                            onClick={() => setCurrentPath(segments.slice(0, i + 1).join("/"))}
+                            className="hover:text-foreground hover:underline cursor-pointer transition-colors shrink-0"
+                          >
+                            {seg}
+                          </button>
+                          <span className="select-none shrink-0">/</span>
+                        </span>
+                      ))}
                       <span className="text-foreground font-medium truncate">{segments[segments.length - 1]}</span>
                     </>
                   )}

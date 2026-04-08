@@ -11,6 +11,7 @@ type WorkspaceSyncSchedulerConfig = {
   debounceMs: number;
   maxWaitMs: number;
   followupDebounceMs: number;
+  pollIntervalMs: number;
 };
 
 type WorkspaceFileEventPayload = {
@@ -32,6 +33,7 @@ type WorkspaceSyncEntry = {
 const DEFAULT_DEBOUNCE_MS = 5000;
 const DEFAULT_MAX_WAIT_MS = 30000;
 const DEFAULT_FOLLOWUP_DEBOUNCE_MS = 1000;
+const DEFAULT_POLL_INTERVAL_MS = 60_000;
 const TRIGGER_ACTIONS = new Set<WorkspaceFileAction>(["upload", "mkdir", "delete", "rename", "move"]);
 const IGNORED_ORIGINS = new Set<WorkspaceFileOrigin>(["sync", "system"]);
 
@@ -58,6 +60,7 @@ function resolveConfig(): WorkspaceSyncSchedulerConfig {
       debounceMs,
       readNumberEnv("WORKSPACE_SYNC_FOLLOWUP_DEBOUNCE_MS", DEFAULT_FOLLOWUP_DEBOUNCE_MS),
     ),
+    pollIntervalMs: readNumberEnv("WORKSPACE_SYNC_POLL_INTERVAL_MS", DEFAULT_POLL_INTERVAL_MS),
   };
 }
 
@@ -67,6 +70,12 @@ function getMountCount(workspaceId: string): number {
     | Record<string, unknown>
     | undefined;
   return Number(row?.count ?? 0);
+}
+
+function getMountedWorkspaceIds(): string[] {
+  const db = getDb();
+  const rows = db.prepare("SELECT DISTINCT workspaceId FROM workspace_mount_points").all() as Array<Record<string, unknown>>;
+  return rows.map((r) => r.workspaceId as string);
 }
 
 function summarizePayloads(payloads: WorkspaceFileEventPayload[]): string {
@@ -188,6 +197,20 @@ export function createWorkspaceSyncSink(logger?: PluginLogger): DomainEventSink 
         cleanupEntryIfIdle(entry);
       }
     }
+  }
+
+  // Periodic poll: catches changes made on the remote side (e.g. files added
+  // directly to Google Drive) that the local FS watcher can't see.
+  if (config.enabled && config.pollIntervalMs > 0) {
+    setInterval(() => {
+      const workspaceIds = getMountedWorkspaceIds();
+      for (const workspaceId of workspaceIds) {
+        const entry = getOrCreateEntry(workspaceId);
+        if (entry.running) continue;
+        logger?.info?.(`[workspace-sync] poll workspace=${workspaceId}`);
+        void runScheduledSync(workspaceId);
+      }
+    }, config.pollIntervalMs);
   }
 
   return {

@@ -150,7 +150,7 @@ export default function FoldPanel({
     setShowMemories(true);
     setMemoriesLoading(true);
     try {
-      const result = await api.getFoldMemories(workspaceId, 50);
+      const result = await api.getFoldMemories(workspaceId, 20);
       setMemories(result.memories);
       setMemoriesTotal(result.total);
     } catch (error) {

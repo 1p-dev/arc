@@ -491,6 +491,10 @@ export async function workspaceMountAdd(params: {
   db.prepare("UPDATE workspaces SET updatedAt = ? WHERE id = ?").run(now, params.workspaceId);
 
   emitWorkspaceUpdated(params.workspaceId, { mountId: id, action: "add" });
+
+  // Fire-and-forget initial sync so the user doesn't have to trigger it manually.
+  workspaceSyncAll({ workspaceId: params.workspaceId, jobId: params.workspaceId, mountId: id }).catch(() => {});
+
   return { id, workspaceId: params.workspaceId, remoteId: params.remoteId, remotePath, localSubPath, direction, label: params.label?.trim() || undefined, createdAt: now };
 }
 
