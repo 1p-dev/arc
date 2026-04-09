@@ -800,6 +800,8 @@ export function useChatSync(
         }
 
         const clientOrphans = prev.filter((m) => {
+          // Preserve synthetic error messages (injected client-side on run failure).
+          if (m.messageId?.startsWith("error:")) return true;
           if (!m.messageId?.startsWith("client:")) return false;
           if (serverIdSet.has(m.messageId)) return false;
           // Extract the UUID from client:UUID and check if the server has it
@@ -1250,6 +1252,7 @@ export function useChatSync(
               role: "assistant",
               content: [{ type: "text", text: formatted }],
               createdAt: new Date(),
+              messageId: `error:${p.runId ?? crypto.randomUUID()}`,
             };
             chatDebug.log("state", "error-injected", { sessionKey, runId: p.runId }, errText.slice(0, 100));
             setServerMessages((prev) => [...prev, errorMsg]);
