@@ -109,6 +109,8 @@ COPY --from=sidecar-builder --chown=node:node /build/publish /app/sidecar
 
 # Copy plugin (directory name must match manifest id)
 COPY --chown=node:node plugin /app/team-orchestration
+# Flowdown linter lib (imported by the plugin's flowdown-lint tool)
+COPY --chown=node:node flowdown/lib /app/flowdown/lib
 
 # Build minified plugin bundle and remove source files
 RUN cd /app/team-orchestration \
