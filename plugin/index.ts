@@ -128,6 +128,7 @@ import { createSessionDigestTool } from "./src/tools/session-digest.js";
 import { createSkillsSearchTool } from "./src/tools/skills-search.js";
 import { createSkillsRefreshTool } from "./src/tools/skills-refresh.js";
 import { createSkillsPromoteTool } from "./src/tools/skills-promote.js";
+import { createFlowdownLintTool, handleFlowdownLint } from "./src/tools/flowdown-lint.js";
 import { createDebugJobTraceTool } from "./src/tools/debug-job-trace.js";
 import { createUserPromptTool } from "./src/tools/user-prompt.js";
 import { createVaultResolveTool } from "./src/tools/vault-resolve.js";
@@ -1083,6 +1084,9 @@ const teamOrchestration = {
     api.registerTool((ctx: any) => createSkillsPromoteTool());
     api.registerTool((_ctx: any) => createSkillsRefreshTool(api.logger));
 
+    // --- Flowdown linting ---
+    api.registerTool((ctx: any) => createFlowdownLintTool(ctx.workspaceDir));
+
     // --- User prompt (interactive UI input) ---
     api.registerTool((_ctx: any) => createUserPromptTool());
     api.registerTool((_ctx: any) => createVaultResolveTool());
@@ -1339,6 +1343,9 @@ const teamOrchestration = {
         saveCapturedToDisk(agentId, data);
       },
     );
+
+    // --- Flowdown linting (UI) ---
+    api.registerGatewayMethod("flowdown.lint", handleFlowdownLint);
 
     api.registerGatewayMethod("prompt-config.system-prompt", async ({ params, respond }: any) => {
       const agentId = params?.agentId;
