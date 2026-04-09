@@ -877,7 +877,7 @@ export function useJobsApi() {
     },
 
     copyWorkspacePath: async (srcWorkspaceId: string, srcPath: string, destWorkspaceId: string, destPath: string) => {
-      const res = await gw.request("workspace.files.copy", { srcWorkspaceId, srcPath, destWorkspaceId, destPath });
+      const res = await gw.request("workspace.files.copy", { sourceWorkspaceId: srcWorkspaceId, sourcePath: srcPath, destWorkspaceId, destPath });
       if (!res.ok) {
         const payload = res.payload as { message?: string } | undefined;
         throw new Error(payload?.message || res.error?.message || "Failed to copy.");
@@ -886,7 +886,7 @@ export function useJobsApi() {
     },
 
     crossMoveWorkspacePath: async (srcWorkspaceId: string, srcPath: string, destWorkspaceId: string, destPath: string) => {
-      const res = await gw.request("workspace.files.crossMove", { srcWorkspaceId, srcPath, destWorkspaceId, destPath });
+      const res = await gw.request("workspace.files.crossMove", { sourceWorkspaceId: srcWorkspaceId, sourcePath: srcPath, destWorkspaceId, destPath });
       if (!res.ok) {
         const payload = res.payload as { message?: string } | undefined;
         throw new Error(payload?.message || res.error?.message || "Failed to move.");
