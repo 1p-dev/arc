@@ -13,6 +13,7 @@ const ReadinessContext = createContext<GatewayReadiness>({
   hasPlugin: null,
   error: null,
   recheck: () => {},
+  forceSetup: () => {},
 });
 
 export function useReadiness(): GatewayReadiness {

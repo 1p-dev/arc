@@ -1,11 +1,10 @@
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { BrowserRouter } from "react-router-dom";
-import { AlertTriangle, Loader2, Radio, RefreshCw, ArrowLeft } from "lucide-react";
+import { AlertTriangle, Loader2, Radio, RefreshCw } from "lucide-react";
 import { GatewayContext } from "@/gateway/store";
 import { useGatewayStatus } from "@/gateway/hooks";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import type { RunCompleteInfo } from "@/hooks/useChatSync";
-import { ProviderSetupScreen } from "./ProviderSetupScreen";
 import { useReadiness } from "./OnboardingGate";
 
 // ---------------------------------------------------------------------------
@@ -117,10 +116,9 @@ export function TestBootstrapChat() {
 
 function BootstrapChat() {
   const { status } = useGatewayStatus();
-  const { recheck } = useReadiness();
+  const { forceSetup } = useReadiness();
   const sawDisconnect = useRef(false);
   const [providerError, setProviderError] = useState<string | null>(null);
-  const [showProviderSetup, setShowProviderSetup] = useState(false);
 
   // When the gateway restarts after onboarding completes, the WS drops then
   // reconnects. On reconnect, reload to "/" so the gate re-checks and renders
@@ -141,49 +139,6 @@ function BootstrapChat() {
     }
   }, []);
 
-  // User clicked "Reconnect provider" -- show the provider setup screen.
-  const handleReconnect = useCallback(() => {
-    setShowProviderSetup(true);
-  }, []);
-
-  // Provider setup succeeded -- clear error, recheck readiness, and reload.
-  const handleProviderSuccess = useCallback(() => {
-    setShowProviderSetup(false);
-    setProviderError(null);
-    recheck();
-    window.location.replace("/");
-  }, [recheck]);
-
-  // User wants to go back from provider setup to the error screen.
-  const handleBackFromSetup = useCallback(() => {
-    setShowProviderSetup(false);
-  }, []);
-
-  // Show embedded ProviderSetupScreen when user chooses to reconnect.
-  if (showProviderSetup) {
-    return (
-      <div className="fixed inset-0 bg-background z-50 flex flex-col">
-        <div className="flex items-center gap-2 px-4 py-3 border-b border-border">
-          <button
-            type="button"
-            onClick={handleBackFromSetup}
-            className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Back
-          </button>
-        </div>
-        <div className="flex-1 overflow-auto">
-          <ProviderSetupScreen
-            recheck={recheck}
-            onSuccess={handleProviderSuccess}
-            embedded
-          />
-        </div>
-      </div>
-    );
-  }
-
   return (
     <BrowserRouter>
     <div className="fixed inset-0 bg-background z-50 flex flex-col">
@@ -192,7 +147,7 @@ function BootstrapChat() {
         <BootstrapErrorBanner
           error={providerError}
           onRetry={() => window.location.replace("/")}
-          onReconnect={handleReconnect}
+          onReconnect={forceSetup}
         />
       )}
       <ChatArtifactWorkspace

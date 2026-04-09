@@ -12,6 +12,8 @@ export interface GatewayReadiness {
   error: string | null;
   /** Re-run the readiness check (e.g. after config.patch + reconnect). */
   recheck: () => void;
+  /** Force the gate back to provider setup (sets hasModels=false, clears cache). */
+  forceSetup: () => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -127,5 +129,10 @@ export function useGatewayReadiness(): GatewayReadiness {
     }
   }, [status, runCheck]);
 
-  return { loading, hasModels, hasPlugin, error, recheck: runCheck };
+  const forceSetup = useCallback(() => {
+    try { localStorage.removeItem(READINESS_CACHE_KEY); } catch { /* best-effort */ }
+    setHasModels(false);
+  }, []);
+
+  return { loading, hasModels, hasPlugin, error, recheck: runCheck, forceSetup };
 }
