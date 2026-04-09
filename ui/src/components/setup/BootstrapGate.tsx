@@ -1,11 +1,11 @@
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { BrowserRouter } from "react-router-dom";
-import { AlertTriangle, Loader2, Radio, RefreshCw } from "lucide-react";
+import { AlertTriangle, Loader2, Radio, RefreshCw, X } from "lucide-react";
 import { GatewayContext } from "@/gateway/store";
 import { useGatewayStatus } from "@/gateway/hooks";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import type { RunCompleteInfo } from "@/hooks/useChatSync";
-import { useReadiness } from "./OnboardingGate";
+import { ProvidersSection } from "@/components/settings/ProvidersSection";
 
 // ---------------------------------------------------------------------------
 // BootstrapGate -- blocks the app until user onboarding is complete.
@@ -116,9 +116,9 @@ export function TestBootstrapChat() {
 
 function BootstrapChat() {
   const { status } = useGatewayStatus();
-  const { forceSetup } = useReadiness();
   const sawDisconnect = useRef(false);
   const [providerError, setProviderError] = useState<string | null>(null);
+  const [showModal, setShowModal] = useState(false);
 
   // When the gateway restarts after onboarding completes, the WS drops then
   // reconnects. On reconnect, reload to "/" so the gate re-checks and renders
@@ -142,12 +142,11 @@ function BootstrapChat() {
   return (
     <BrowserRouter>
     <div className="fixed inset-0 bg-background z-50 flex flex-col">
-      {/* Persistent error banner -- shown when the LLM provider fails */}
       {providerError && (
         <BootstrapErrorBanner
           error={providerError}
           onRetry={() => window.location.replace("/")}
-          onReconnect={forceSetup}
+          onManageProviders={() => setShowModal(true)}
         />
       )}
       <ChatArtifactWorkspace
@@ -169,26 +168,27 @@ function BootstrapChat() {
           </div>
         }
       />
+      {showModal && (
+        <ProviderFixModal onClose={() => setShowModal(false)} />
+      )}
     </div>
     </BrowserRouter>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Error banner shown persistently when the LLM provider fails during bootstrap.
+// Error banner -- persistent strip at the top of the bootstrap screen.
 // ---------------------------------------------------------------------------
 
 function BootstrapErrorBanner({
   error,
   onRetry,
-  onReconnect,
+  onManageProviders,
 }: {
   error: string;
   onRetry: () => void;
-  onReconnect: () => void;
+  onManageProviders: () => void;
 }) {
-  // Try to extract a concise message from JSON error bodies like
-  // '400 {"type":"error","error":{"type":"invalid_request_error","message":"..."}}'
   let displayError = error;
   const jsonStart = error.indexOf("{");
   if (jsonStart > 0) {
@@ -200,7 +200,7 @@ function BootstrapErrorBanner({
   }
 
   return (
-    <div className="border-b border-destructive/30 bg-destructive/5 px-4 py-4">
+    <div className="border-b border-destructive/30 bg-destructive/5 px-4 py-4 shrink-0">
       <div className="max-w-2xl mx-auto space-y-3">
         <div className="flex items-start gap-3">
           <AlertTriangle className="w-5 h-5 text-destructive shrink-0 mt-0.5" />
@@ -224,11 +224,59 @@ function BootstrapErrorBanner({
           </button>
           <button
             type="button"
-            onClick={onReconnect}
+            onClick={onManageProviders}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
           >
-            Reconnect provider
+            Manage providers
           </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Provider fix modal -- instructions + ProvidersSection in a centred dialog.
+// ---------------------------------------------------------------------------
+
+function ProviderFixModal({ onClose }: { onClose: () => void }) {
+  return (
+    <div
+      className="fixed inset-0 z-[100] flex items-start justify-center bg-black/50 overflow-y-auto py-8"
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div className="bg-background border border-border rounded-xl w-full max-w-lg mx-4 shadow-lg">
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b border-border">
+          <h3 className="text-base font-semibold text-foreground">
+            Fix your provider connection
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Instructions */}
+        <div className="px-6 pt-4 pb-2">
+          <p className="text-sm text-muted-foreground leading-relaxed">
+            Your AI provider credentials may have expired or been revoked.
+            Use the controls below to <strong className="text-foreground">test</strong> your
+            connection, <strong className="text-foreground">refresh</strong> an expired
+            token, or <strong className="text-foreground">remove</strong> a broken provider
+            and add a new one.
+          </p>
+          <p className="text-sm text-muted-foreground leading-relaxed mt-2">
+            Once fixed, close this dialog and press <strong className="text-foreground">Try again</strong>.
+          </p>
+        </div>
+
+        {/* ProvidersSection */}
+        <div className="px-4 pb-5 pt-2">
+          <ProvidersSection />
         </div>
       </div>
     </div>
