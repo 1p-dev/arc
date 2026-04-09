@@ -8,6 +8,9 @@ export interface KeywordEntry {
   text: string;
   indent: number;
   uppercase: boolean;
+  bold: boolean;
+  blockquote: boolean;
+  listItem: boolean;
   condition?: string;
   target?: number | string;
   handler?: string;

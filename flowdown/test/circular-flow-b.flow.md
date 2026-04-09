@@ -11,11 +11,11 @@ Called by circular-flow-a.
 Do some work.
 
 ### Step 2: Call back
-RUN FLOW: circular-flow-a
+**RUN FLOW:** `circular-flow-a`
 
 ### Step 3: Finish
-RETURN "done from B"
+**RETURN** "done from B"
 
 ## On Flow Error
 Alert the operator.
-STOP
+**STOP**

@@ -13,11 +13,11 @@ Read and acknowledge the message.
 ### Step 2: Try to process
 Attempt to process the message.
 
-GOTO step 1
+**GOTO** step 1
 
 ### Step 3: Done
-RETURN "processed"
+**RETURN** "processed"
 
 ## On Flow Error
 Alert the operator.
-STOP
+**STOP**

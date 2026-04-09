@@ -145,7 +145,8 @@ CHECKERS.L1 = (flow) => {
         const text = s.bodyLines[i].text.trim();
         if (!text) continue;
         const indent = s.bodyLines[i].text.search(/\S/);
-        if (indent > kw.indent) { hasAction = true; break; }
+        // Content indented deeper = action. List items (- ) after a branch = action.
+        if (indent > kw.indent || text.startsWith('- ')) { hasAction = true; break; }
         break;
       }
 
@@ -238,10 +239,23 @@ CHECKERS.Y1 = (flow) => {
   for (const s of flow.steps) {
     for (const type of KW_TYPES) {
       for (const kw of s.keywords[type]) {
+        const label = type.replace(/_/g, ' ');
         if (!kw.uppercase) {
-          const label = type.replace(/_/g, ' ');
           errs.push(warn('Y1', `Step ${s.number}: "${label}" should be UPPERCASE`, s.number, kw.line, `Change to "${label}"`));
         }
+        if (!kw.bold) {
+          errs.push(warn('Y1', `Step ${s.number}: "${label}" should be bold (**${label}**)`, s.number, kw.line, `Wrap in bold: **${label}**`));
+        }
+      }
+    }
+  }
+  // Check that top-level ON ERROR / ON TIMEOUT are in blockquotes
+  // (handlers inside branches are list items, not blockquotes)
+  for (const s of flow.steps) {
+    for (const kw of [...s.keywords.ON_ERROR, ...s.keywords.ON_TIMEOUT]) {
+      if (!kw.blockquote && !kw.listItem) {
+        const label = kw.text.includes('TIMEOUT') ? 'ON TIMEOUT' : 'ON ERROR';
+        errs.push(warn('Y1', `Step ${s.number}: ${label} should be in a blockquote (> )`, s.number, kw.line, `Prefix the line with "> "`));
       }
     }
   }

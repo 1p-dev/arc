@@ -11,31 +11,31 @@ When the operator requests a status check.
 ## Steps
 
 ### Step 1: Check status
-Query the target system for its current status.
+Query the `target` system for its current status.
 
-IF the system is unreachable
-  ASK OPERATOR: "Cannot reach the target. Retry or abort?"
-  WAIT for operator response
-  ON TIMEOUT: after 1 hour, STOP
-  IF operator says retry
-    RETRY up to 3 times
-    IF still failing after retries
-      STOP
-  ELSE
-    STOP
+**IF** the system is unreachable
+- **ASK OPERATOR:** "Cannot reach the target. Retry or abort?"
+- **WAIT** for operator response
+- **ON TIMEOUT:** after 1 hour, **STOP**
+- **IF** operator says retry
+  - **RETRY** up to 3 times
+  - **IF** still failing after retries
+    - **STOP**
+- **ELSE**
+  - **STOP**
 
-ON ERROR: log the failure and continue with a degraded check
+> **ON ERROR:** log the failure and continue with a degraded check
 
 ### Step 2: Compile report
-Summarise the status into a short report including the target name and any issues found.
+Summarise the status into a short report including the `target` name and any issues found.
 
-ON ERROR: send a partial report with whatever data was collected
+> **ON ERROR:** send a partial report with whatever data was collected
 
 ### Step 3: Deliver
 Send the report to the operator.
 
-RETURN the completed report
+**RETURN** the completed report
 
 ## On Flow Error
 Send a brief message to the operator: "Status check failed. Please investigate manually."
-STOP
+**STOP**

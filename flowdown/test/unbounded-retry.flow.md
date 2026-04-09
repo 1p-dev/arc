@@ -10,16 +10,16 @@ When a file needs uploading.
 ### Step 1: Upload the file
 Attempt to upload the file to the server.
 
-RETRY
+**RETRY**
 
 ### Step 2: Verify
 Check the file was uploaded correctly.
 
-RETRY until it works
+**RETRY** until it works
 
 ### Step 3: Confirm
-RETURN "upload complete"
+**RETURN** "upload complete"
 
 ## On Flow Error
 Alert the operator.
-STOP
+**STOP**

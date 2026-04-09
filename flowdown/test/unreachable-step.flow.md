@@ -10,20 +10,21 @@ When triggered manually.
 ### Step 1: Start
 Begin the process.
 
-IF ready
-  GOTO step 2
-ELSE
-  STOP
+**IF** ready
+- **GOTO** step 2
+
+**ELSE**
+- **STOP**
 
 ### Step 2: Finish
 Wrap everything up.
 
-RETURN "complete"
+**RETURN** "complete"
 
 ### Step 3: Orphan
 This step is never reached by any path.
 
-RETURN "unreachable"
+**RETURN** "unreachable"
 
 ## On Flow Error
-Log the error and STOP.
+Log the error and **STOP**.

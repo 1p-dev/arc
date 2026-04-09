@@ -8,8 +8,8 @@ When someone asks for help.
 ### Step 1: Respond
 Send a helpful response.
 
-ON ERROR: apologise and escalate.
+> **ON ERROR:** apologise and escalate.
 
 ## On Flow Error
 Alert the operator.
-STOP
+**STOP**

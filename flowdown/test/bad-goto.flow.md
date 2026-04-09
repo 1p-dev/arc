@@ -10,17 +10,17 @@ When a request comes in.
 ### Step 1: Check the request
 Read the request.
 
-IF it is urgent
-  GOTO step 5
+**IF** it is urgent
+- **GOTO** step 5
 
 ### Step 2: Process normally
 Handle the request at normal priority.
 
-GOTO step 99
+**GOTO** step 99
 
 ### Step 3: Finish
-RETURN "done"
+**RETURN** "done"
 
 ## On Flow Error
 Alert the operator.
-STOP
+**STOP**

@@ -4,9 +4,19 @@ import type { FlowStep, BodyLine } from './types.js';
 // Flow graph
 // ---------------------------------------------------------------------------
 
+/** Strip markdown formatting for structural matching, returning adjusted indent boost. */
+function normaliseLine(raw: string): { text: string; indentBoost: number } {
+  let s = raw.trim();
+  let boost = 0;
+  if (s.startsWith('> ')) { s = s.slice(2).trim(); }
+  // List items are conceptually nested inside their parent branch
+  if (s.startsWith('- ')) { s = s.slice(2).trim(); boost = 2; }
+  return { text: s.replace(/\*\*/g, ''), indentBoost: boost };
+}
+
 interface EnrichedLine {
   text: string;
-  trimmed: string;
+  trimmed: string;  // markdown-stripped for structural matching
   indent: number;
   lineNum: number;
 }
@@ -60,12 +70,16 @@ export function findReachable(edges: Map<number, Set<number>>, start: number): S
 // ---------------------------------------------------------------------------
 
 function getMainFlowLines(bodyLines: BodyLine[]): EnrichedLine[] {
-  const enriched: EnrichedLine[] = bodyLines.map(l => ({
-    text: l.text,
-    trimmed: l.text.trim(),
-    indent: l.text.search(/\S/),
-    lineNum: l.lineNum,
-  }));
+  const enriched: EnrichedLine[] = bodyLines.map(l => {
+    const n = normaliseLine(l.text);
+    const rawIndent = l.text.search(/\S/);
+    return {
+      text: l.text,
+      trimmed: n.text,
+      indent: (rawIndent >= 0 ? rawIndent : 0) + n.indentBoost,
+      lineNum: l.lineNum,
+    };
+  });
 
   const nonBlank = enriched.filter(l => l.trimmed);
   if (nonBlank.length === 0) return [];

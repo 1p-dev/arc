@@ -11,11 +11,11 @@ When called.
 Process the input.
 
 ### Step 2: Delegate
-RUN FLOW: circular-flow-b
+**RUN FLOW:** `circular-flow-b`
 
 ### Step 3: Finish
-RETURN "done from A"
+**RETURN** "done from A"
 
 ## On Flow Error
 Alert the operator.
-STOP
+**STOP**

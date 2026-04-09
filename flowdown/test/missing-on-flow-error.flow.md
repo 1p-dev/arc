@@ -13,4 +13,4 @@ Complete the assigned task.
 ### Step 2: Report back
 Send a summary of what was done.
 
-RETURN the summary
+**RETURN** the summary

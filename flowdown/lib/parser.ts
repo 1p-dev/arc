@@ -102,73 +102,89 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
   };
 
   for (const { text: raw, lineNum } of bodyLines) {
-    const trimmed = raw.trim();
-    if (!trimmed) continue;
+    const rawTrimmed = raw.trim();
+    if (!rawTrimmed) continue;
     const indent = raw.search(/\S/);
     if (indent < 0) continue;
+
+    // Normalise: strip markdown prefixes for keyword matching, keep originals for enforcement
+    const blockquote = rawTrimmed.startsWith('> ');
+    const afterBq = blockquote ? rawTrimmed.slice(2).trim() : rawTrimmed;
+    const listItem = afterBq.startsWith('- ');
+    const afterList = listItem ? afterBq.slice(2).trim() : afterBq;
+    // Strip bold markers for keyword matching
+    const trimmed = afterList.replace(/\*\*/g, '');
+
+    // Check if the keyword is bold in the original (before stripping **)
+    const isBold = (keyword: string) => {
+      const re = new RegExp(`\\*\\*${keyword}\\*\\*`, 'i');
+      return re.test(afterList);
+    };
+    const base = { line: lineNum, indent, blockquote, listItem };
+    const stripBt = (s: string) => s.replace(/^`|`$/g, ''); // strip backticks from identifiers
 
     // ---- Branch keywords (mutually exclusive per line) ----
     const elseIfM = trimmed.match(/^(ELSE\s+IF)\s(.+)/i);
     if (elseIfM) {
-      kw.ELSE_IF.push({ line: lineNum, text: trimmed, indent, condition: elseIfM[2], uppercase: /^ELSE\s+IF\s/.test(trimmed) });
+      kw.ELSE_IF.push({ ...base, text: rawTrimmed, condition: elseIfM[2], uppercase: /^ELSE\s+IF\s/.test(trimmed), bold: /\*\*ELSE\s+IF\*\*/i.test(afterList) });
     } else if (/^ELSE\b/i.test(trimmed) && !/^ELSE\s+IF/i.test(trimmed)) {
-      kw.ELSE.push({ line: lineNum, text: trimmed, indent, uppercase: /^ELSE\b/.test(trimmed) });
+      kw.ELSE.push({ ...base, text: rawTrimmed, uppercase: /^ELSE\b/.test(trimmed), bold: isBold('ELSE') });
     } else if (/^IF\s/i.test(trimmed)) {
       const m = trimmed.match(/^IF\s(.+)/i);
-      kw.IF.push({ line: lineNum, text: trimmed, indent, condition: m ? m[1] : '', uppercase: /^IF\s/.test(trimmed) });
+      kw.IF.push({ ...base, text: rawTrimmed, condition: m ? m[1] : '', uppercase: /^IF\s/.test(trimmed), bold: isBold('IF') });
     }
 
     // ---- Error-handler keywords ----
     const onTM = trimmed.match(/^ON\s+TIMEOUT:\s*(.*)/i);
     if (onTM) {
       const tM = onTM[1].match(/after\s+(\d+\s*(?:hours?|minutes?|mins?|days?|seconds?|secs?|weeks?))/i);
-      kw.ON_TIMEOUT.push({ line: lineNum, text: trimmed, indent, handler: onTM[1], time: tM ? tM[1] : null, uppercase: /^ON\s+TIMEOUT:/.test(trimmed) });
+      kw.ON_TIMEOUT.push({ ...base, text: rawTrimmed, handler: onTM[1], time: tM ? tM[1] : null, uppercase: /^ON\s+TIMEOUT:/.test(trimmed), bold: isBold('ON TIMEOUT:') });
     }
     if (!onTM) {
       const onEM = trimmed.match(/^ON\s+ERROR:\s*(.*)/i);
       if (onEM) {
-        kw.ON_ERROR.push({ line: lineNum, text: trimmed, indent, handler: onEM[1], uppercase: /^ON\s+ERROR:/.test(trimmed) });
+        kw.ON_ERROR.push({ ...base, text: rawTrimmed, handler: onEM[1], uppercase: /^ON\s+ERROR:/.test(trimmed), bold: isBold('ON ERROR:') });
       }
     }
 
     // ---- GOTO (anywhere in line) ----
     const gotoM = trimmed.match(/GOTO\s+step\s+(\d+)/i);
     if (gotoM) {
-      kw.GOTO.push({ line: lineNum, text: trimmed, indent, target: parseInt(gotoM[1], 10), uppercase: /GOTO\s+step/.test(trimmed) });
+      kw.GOTO.push({ ...base, text: rawTrimmed, target: parseInt(gotoM[1], 10), uppercase: /GOTO\s+step/.test(trimmed), bold: isBold('GOTO') });
     }
 
     // ---- RETRY (line start) ----
     if (/^RETRY\b/i.test(trimmed)) {
       const cM = trimmed.match(/(\d+)/);
-      kw.RETRY.push({ line: lineNum, text: trimmed, indent, maxCount: cM ? parseInt(cM[1], 10) : null, uppercase: /^RETRY\b/.test(trimmed) });
+      kw.RETRY.push({ ...base, text: rawTrimmed, maxCount: cM ? parseInt(cM[1], 10) : null, uppercase: /^RETRY\b/.test(trimmed), bold: isBold('RETRY') });
     }
 
     // ---- STOP / RETURN (anywhere, but not on ON ERROR / ON TIMEOUT lines) ----
     const isHandlerLine = /^ON\s+(ERROR|TIMEOUT):/i.test(trimmed);
     if (!isHandlerLine && /\bSTOP\b/i.test(trimmed)) {
-      kw.STOP.push({ line: lineNum, text: trimmed, indent, uppercase: /\bSTOP\b/.test(trimmed) });
+      kw.STOP.push({ ...base, text: rawTrimmed, uppercase: /\bSTOP\b/.test(trimmed), bold: isBold('STOP') });
     }
     if (!isHandlerLine && /\bRETURN\b/i.test(trimmed)) {
-      kw.RETURN.push({ line: lineNum, text: trimmed, indent, uppercase: /\bRETURN\b/.test(trimmed) });
+      kw.RETURN.push({ ...base, text: rawTrimmed, uppercase: /\bRETURN\b/.test(trimmed), bold: isBold('RETURN') });
     }
 
     // ---- WAIT (line start) ----
     if (/^WAIT\b/i.test(trimmed)) {
-      kw.WAIT.push({ line: lineNum, text: trimmed, indent, uppercase: /^WAIT\b/.test(trimmed) });
+      kw.WAIT.push({ ...base, text: rawTrimmed, uppercase: /^WAIT\b/.test(trimmed), bold: isBold('WAIT') });
     }
 
     // ---- Delegation keywords (anywhere) ----
     const rfM = trimmed.match(/RUN\s+FLOW:\s*(\S+)/i);
-    if (rfM) kw.RUN_FLOW.push({ line: lineNum, text: trimmed, indent, target: rfM[1], uppercase: /RUN\s+FLOW:/.test(trimmed) });
+    if (rfM) kw.RUN_FLOW.push({ ...base, text: rawTrimmed, target: stripBt(rfM[1]), uppercase: /RUN\s+FLOW:/.test(trimmed), bold: isBold('RUN FLOW:') });
 
     const rsM = trimmed.match(/RUN\s+SKILL:\s*(\S+)/i);
-    if (rsM) kw.RUN_SKILL.push({ line: lineNum, text: trimmed, indent, target: rsM[1], uppercase: /RUN\s+SKILL:/.test(trimmed) });
+    if (rsM) kw.RUN_SKILL.push({ ...base, text: rawTrimmed, target: stripBt(rsM[1]), uppercase: /RUN\s+SKILL:/.test(trimmed), bold: isBold('RUN SKILL:') });
 
     const rjM = trimmed.match(/RUN\s+JOB:\s*(.*)/i);
-    if (rjM) kw.RUN_JOB.push({ line: lineNum, text: trimmed, indent, uppercase: /RUN\s+JOB:/.test(trimmed) });
+    if (rjM) kw.RUN_JOB.push({ ...base, text: rawTrimmed, uppercase: /RUN\s+JOB:/.test(trimmed), bold: isBold('RUN JOB:') });
 
     const aoM = trimmed.match(/ASK\s+OPERATOR:\s*(.*)/i);
-    if (aoM) kw.ASK_OPERATOR.push({ line: lineNum, text: trimmed, indent, question: aoM[1], uppercase: /ASK\s+OPERATOR:/.test(trimmed) });
+    if (aoM) kw.ASK_OPERATOR.push({ ...base, text: rawTrimmed, question: aoM[1], uppercase: /ASK\s+OPERATOR:/.test(trimmed), bold: isBold('ASK OPERATOR:') });
   }
 
   return kw;

@@ -8,22 +8,23 @@ When approval is needed.
 ## Steps
 
 ### Step 1: Request approval
-ASK OPERATOR: "Please approve this item."
+**ASK OPERATOR:** "Please approve this item."
 
-WAIT for operator response
+**WAIT** for operator response
 
-IF approved
-  GOTO step 2
-ELSE
-  STOP
+**IF** approved
+- **GOTO** step 2
+
+**ELSE**
+- **STOP**
 
 ### Step 2: Confirm
 Send a confirmation.
 
-WAIT for the confirmation to be delivered
+**WAIT** for the confirmation to be delivered
 
-RETURN "approved and confirmed"
+**RETURN** "approved and confirmed"
 
 ## On Flow Error
 Alert the operator.
-STOP
+**STOP**
