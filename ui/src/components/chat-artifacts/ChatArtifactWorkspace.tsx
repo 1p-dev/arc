@@ -10,7 +10,7 @@ import {
   type TransformUserMessage,
   AgentRuntimeProvider,
 } from "@/components/assistant-ui/AgentRuntimeProvider";
-import type { ToolEventInfo } from "@/hooks/useChatSync";
+import type { ToolEventInfo, RunCompleteInfo } from "@/hooks/useChatSync";
 import { useAutoTitle } from "@/hooks/useAutoTitle";
 import { useSession, type SessionMessage } from "@/contexts/SessionContext";
 import { GatewayContext } from "@/gateway/store";
@@ -76,6 +76,8 @@ interface ChatArtifactWorkspaceProps {
   hideAttachments?: boolean;
   /** Hide the voice call (AudioLines) button in the composer. */
   hideVoiceCall?: boolean;
+  /** Fires when a run completes (lifecycle:end). */
+  onRunComplete?: (info: RunCompleteInfo) => void;
 }
 
 interface InitialHydration {
@@ -261,6 +263,7 @@ function ChatArtifactWorkspaceView({
   scrollToMessageIndex,
   hideAttachments,
   hideVoiceCall,
+  onRunComplete,
 }: {
   agentName: string;
   sessionKey?: string;
@@ -290,6 +293,7 @@ function ChatArtifactWorkspaceView({
   scrollToMessageIndex?: number | null;
   hideAttachments?: boolean;
   hideVoiceCall?: boolean;
+  onRunComplete?: (info: RunCompleteInfo) => void;
 }) {
   const isMobile = useIsMobile();
   const navigate = useNavigate();
@@ -303,7 +307,13 @@ function ChatArtifactWorkspaceView({
   const panelGroupRef = useRef<HTMLDivElement | null>(null);
   const deferExpandRef = useRef(false);
   const workspaceRequestKeyRef = useRef(0);
-  const handleRunComplete = useAutoTitle();
+  const autoTitleRunComplete = useAutoTitle();
+  const externalOnRunCompleteRef = useRef(onRunComplete);
+  externalOnRunCompleteRef.current = onRunComplete;
+  const handleRunComplete = useCallback((info: RunCompleteInfo) => {
+    autoTitleRunComplete(info);
+    externalOnRunCompleteRef.current?.(info);
+  }, [autoTitleRunComplete]);
 
   // Fork handler -- forks the current session keeping messages up to the given transcript seqs.
   const handleForkAtMessage = useCallback((transcriptSeqs: number[]) => {
@@ -840,6 +850,7 @@ export default function ChatArtifactWorkspace({
   scrollToMessageIndex,
   hideAttachments,
   hideVoiceCall,
+  onRunComplete,
 }: ChatArtifactWorkspaceProps) {
   // Voice mode -- global singleton ensures only one voice session site-wide.
   const voiceOwnerId = useId();
@@ -949,6 +960,7 @@ export default function ChatArtifactWorkspace({
         scrollToMessageIndex={scrollToMessageIndex}
         hideAttachments={hideAttachments}
         hideVoiceCall={hideVoiceCall}
+        onRunComplete={onRunComplete}
       />
     </RightPanelProvider>
     </ChatModelProvider>

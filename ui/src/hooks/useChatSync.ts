@@ -72,6 +72,8 @@ export interface RunCompleteInfo {
   runId: string;
   messages: RawChatMessage[];
   success: boolean;
+  /** When success is false, the error text from the lifecycle event (if available). */
+  error?: string;
 }
 
 export interface UseChatSyncOptions {
@@ -1231,6 +1233,7 @@ export function useChatSync(
           // If the run errored, inject a synthetic error message so the
           // user sees what went wrong -- even if partial text was produced.
           const hasError = phase === "error" || p.data?.error;
+          let runErrorText: string | undefined;
           if (hasError) {
             const errRaw = p.data?.error;
             const errText = typeof errRaw === "string"
@@ -1238,6 +1241,7 @@ export function useChatSync(
               : (errRaw as { message?: string })?.message
                 ?? JSON.stringify(errRaw, null, 2)
                 ?? "Unknown error";
+            runErrorText = errText;
             const isMultiLine = errText.includes("\n");
             const formatted = isMultiLine
               ? `**Error**\n\n\`\`\`\n${errText}\n\`\`\``
@@ -1296,6 +1300,7 @@ export function useChatSync(
                     runId: completedRunId,
                     messages: result.messages,
                     success: runSuccess,
+                    error: runErrorText,
                   });
                 }).catch(() => {});
               });
