@@ -840,6 +840,13 @@ export function useChatSync(
       // its abort controller yet (race condition).
       const recentlyClearedRun = Date.now() - lastRunClearedAtRef.current < 5000;
 
+      // Server confirms run is still active -- reset the stale-run
+      // watchdog so it doesn't auto-abort a healthy long-running call
+      // that just hasn't emitted streaming events recently.
+      if (serverRunning && isRunningRef.current) {
+        lastWsEventRef.current = Date.now();
+      }
+
       if (serverRunning && !isRunningRef.current && !recentlyClearedRun) {
         // Server says a run is active but we didn't know -- adopt it.
         // This handles returning to a mid-run session or tab refocus.
@@ -984,14 +991,16 @@ export function useChatSync(
   //
   // - After 15s silence: force a doFetch() to reconcile with the gateway
   //   (catches runs that died without lifecycle:end).
-  // - After 2 min silence: the LLM call is likely hung (Anthropic HTTP
+  // - After 10 min silence: the LLM call is likely hung (Anthropic HTTP
   //   request hanging, network issue, etc.). The gateway's abort controller
   //   won't expire for hours (48h default timeout), so the server will keep
   //   reporting "running" forever.  Force-abort the run from the UI side so
   //   the user isn't stuck staring at a thinking indicator indefinitely.
+  //   (Was 2 min, but long-running tool calls -- code generation, web search,
+  //   multi-step reasoning -- legitimately go silent for several minutes.)
   useEffect(() => {
     const WATCHDOG_INTERVAL_MS = 30_000;
-    const STALE_ABORT_THRESHOLD_MS = 2 * 60_000; // 2 minutes
+    const STALE_ABORT_THRESHOLD_MS = 10 * 60_000; // 10 minutes
     const timer = setInterval(() => {
       if (!isMountedRef.current || !sessionKeyRef.current) return;
       if (!isRunningRef.current) return;
@@ -1006,7 +1015,8 @@ export function useChatSync(
       const sessionKey = sessionKeyRef.current;
 
       if (silenceMs >= STALE_ABORT_THRESHOLD_MS) {
-        // Hung run: no streaming activity for 2+ minutes. The gateway's
+        // Hung run: no streaming activity for 10+ minutes AND the server
+        // reconcile hasn't confirmed the run is still active. The gateway's
         // abort controller has a multi-hour timeout so it will never clean
         // itself up. Abort from the client side.
         chatDebug.log("state", "stale-run-abort", { sessionKey },
