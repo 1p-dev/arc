@@ -53,6 +53,7 @@ export async function runPass2(
   const pass2Rules = RULES.filter(r => r.pass === 2);
   const gatewayUrl = (options.gatewayUrl || process.env.OPENCLAW_URL || 'http://localhost:3000').replace(/\/+$/, '');
   const model = options.model || process.env.OPENCLAW_MODEL || 'default';
+  const token = process.env.OPENCLAW_TOKEN || '';
 
   const passedRules = pass1Results
     .filter(r => r.status === 'pass')
@@ -70,7 +71,10 @@ export async function runPass2(
   try {
     const response = await fetch(`${gatewayUrl}/v1/chat/completions`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+      },
       body: JSON.stringify({
         model,
         messages: [

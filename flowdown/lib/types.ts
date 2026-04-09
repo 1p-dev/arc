@@ -65,6 +65,7 @@ export interface LintResult {
   message: string;
   step?: number | null;
   line?: number | null;
+  fix?: string | null;
 }
 
 export interface Rule {

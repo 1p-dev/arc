@@ -35,12 +35,12 @@ function ok(code: string): LintResult {
   return { rule: code, status: 'pass', message: RULE_MAP[code].description };
 }
 
-function fail(code: string, message: string, step?: number, line?: number): LintResult {
-  return { rule: code, status: 'error', message, step: step ?? null, line: line ?? null };
+function fail(code: string, message: string, step?: number, line?: number, fix?: string): LintResult {
+  return { rule: code, status: 'error', message, step: step ?? null, line: line ?? null, fix: fix ?? null };
 }
 
-function warn(code: string, message: string, step?: number, line?: number): LintResult {
-  return { rule: code, status: 'warning', message, step: step ?? null, line: line ?? null };
+function warn(code: string, message: string, step?: number, line?: number, fix?: string): LintResult {
+  return { rule: code, status: 'warning', message, step: step ?? null, line: line ?? null, fix: fix ?? null };
 }
 
 // ---------------------------------------------------------------------------
@@ -52,11 +52,11 @@ const CHECKERS: Record<string, Checker> = {};
 
 // ---- Structure ----
 
-CHECKERS.S1 = (flow) => flow.name ? [] : [fail('S1', 'Missing # Flow: name header')];
-CHECKERS.S2 = (flow) => flow.description ? [] : [fail('S2', 'Missing > description line after header')];
-CHECKERS.S3 = (flow) => flow.trigger ? [] : [fail('S3', 'Missing ## Trigger section')];
-CHECKERS.S4 = (flow) => flow.steps.length > 0 ? [] : [fail('S4', 'Missing ## Steps section or no steps defined')];
-CHECKERS.S5 = (flow) => flow.onFlowError ? [] : [fail('S5', 'Missing ## On Flow Error section')];
+CHECKERS.S1 = (flow) => flow.name ? [] : [fail('S1', 'Missing # Flow: name header', undefined, undefined, 'Add "# Flow: flow-name" as the first line')];
+CHECKERS.S2 = (flow) => flow.description ? [] : [fail('S2', 'Missing > description line after header', undefined, undefined, 'Add "> One-line description" immediately after the # Flow: header')];
+CHECKERS.S3 = (flow) => flow.trigger ? [] : [fail('S3', 'Missing ## Trigger section', undefined, undefined, 'Add a "## Trigger" section describing when this flow activates')];
+CHECKERS.S4 = (flow) => flow.steps.length > 0 ? [] : [fail('S4', 'Missing ## Steps section or no steps defined', undefined, undefined, 'Add "## Steps" with at least one "### Step 1: Name"')];
+CHECKERS.S5 = (flow) => flow.onFlowError ? [] : [fail('S5', 'Missing ## On Flow Error section', undefined, undefined, 'Add "## On Flow Error" with a catch-all error handler at the end')];
 
 CHECKERS.S6 = (flow) => {
   const errs: LintResult[] = [];
@@ -79,7 +79,7 @@ CHECKERS.S8 = (flow) => {
   if (!flow.filename || !flow.name) return [];
   const expected = toKebabCase(flow.name) + '.flow.md';
   const actual = path.basename(flow.filename);
-  return actual === expected ? [] : [warn('S8', `Filename "${actual}" should be "${expected}"`)];
+  return actual === expected ? [] : [warn('S8', `Filename "${actual}" should be "${expected}"`, undefined, undefined, `Rename file to "${expected}"`)];
 };
 
 // ---- Error coverage ----
@@ -89,7 +89,7 @@ CHECKERS.E1 = (flow) => {
   const errs: LintResult[] = [];
   for (const s of flow.steps) {
     if (s.keywords.ON_ERROR.length === 0)
-      errs.push(fail('E1', `Step ${s.number} has no ON ERROR and no flow-level On Flow Error`, s.number));
+      errs.push(fail('E1', `Step ${s.number} has no ON ERROR and no flow-level On Flow Error`, s.number, undefined, 'Add "ON ERROR: [action]" to the step, or add a "## On Flow Error" section'));
   }
   return errs;
 };
@@ -99,10 +99,10 @@ CHECKERS.E2 = (flow) => {
   for (const s of flow.steps) {
     if (s.keywords.WAIT.length === 0) continue;
     if (s.keywords.ON_TIMEOUT.length === 0)
-      errs.push(fail('E2', `Step ${s.number}: WAIT has no ON TIMEOUT`, s.number, s.keywords.WAIT[0].line));
+      errs.push(fail('E2', `Step ${s.number}: WAIT has no ON TIMEOUT`, s.number, s.keywords.WAIT[0].line, 'Add "ON TIMEOUT: after [N hours/minutes], [action]" after the WAIT'));
     for (const ot of s.keywords.ON_TIMEOUT) {
       if (!ot.time)
-        errs.push(fail('E2', `Step ${s.number}: ON TIMEOUT has no specific time limit`, s.number, ot.line));
+        errs.push(fail('E2', `Step ${s.number}: ON TIMEOUT has no specific time limit`, s.number, ot.line, 'Add a time limit, e.g. "ON TIMEOUT: after 2 hours, [action]"'));
     }
   }
   return errs;
@@ -113,7 +113,7 @@ CHECKERS.E3 = (flow) => {
   for (const s of flow.steps) {
     for (const r of s.keywords.RETRY) {
       if (r.maxCount == null)
-        errs.push(fail('E3', `Step ${s.number}: RETRY has no max count`, s.number, r.line));
+        errs.push(fail('E3', `Step ${s.number}: RETRY has no max count`, s.number, r.line, 'Add a limit, e.g. "RETRY up to 3 times"'));
     }
   }
   return errs;
@@ -125,7 +125,7 @@ CHECKERS.E4 = (flow) => {
     for (const r of s.keywords.RETRY) {
       const afterRetry = (arr: { line: number }[]) => arr.some(k => k.line > r.line);
       if (!afterRetry(s.keywords.IF) && !afterRetry(s.keywords.ASK_OPERATOR) && !afterRetry(s.keywords.STOP))
-        errs.push(fail('E4', `Step ${s.number}: RETRY has no exhaustion fallback`, s.number, r.line));
+        errs.push(fail('E4', `Step ${s.number}: RETRY has no exhaustion fallback`, s.number, r.line, 'Add "IF still failing after retries, ASK OPERATOR: ..." or STOP after the RETRY'));
     }
   }
   return errs;
@@ -240,7 +240,7 @@ CHECKERS.Y1 = (flow) => {
       for (const kw of s.keywords[type]) {
         if (!kw.uppercase) {
           const label = type.replace(/_/g, ' ');
-          errs.push(warn('Y1', `Step ${s.number}: "${label}" should be UPPERCASE`, s.number, kw.line));
+          errs.push(warn('Y1', `Step ${s.number}: "${label}" should be UPPERCASE`, s.number, kw.line, `Change to "${label}"`));
         }
       }
     }
@@ -253,7 +253,7 @@ CHECKERS.Y3 = (flow) => {
   for (const s of flow.steps) {
     const count = s.bodyLines.filter(l => l.text.trim()).length;
     if (count > 15)
-      errs.push(warn('Y3', `Step ${s.number}: ${count} lines - consider breaking into a sub-flow`, s.number));
+      errs.push(warn('Y3', `Step ${s.number}: ${count} lines - consider breaking into a sub-flow`, s.number, undefined, 'Extract part of this step into a separate flow and call it with RUN FLOW:'));
   }
   return errs;
 };

@@ -16,19 +16,21 @@ interface CLIOptions {
   structuralOnly: boolean;
   json: boolean;
   quiet: boolean;
+  fix: boolean;
   flowsDir: string | null;
   gatewayUrl?: string;
 }
 
 function parseArgs(argv: string[]): CLIOptions {
   const args = argv.slice(2);
-  const opts: CLIOptions = { paths: [], structuralOnly: false, json: false, quiet: false, flowsDir: null };
+  const opts: CLIOptions = { paths: [], structuralOnly: false, json: false, quiet: false, fix: false, flowsDir: null };
 
   for (let i = 0; i < args.length; i++) {
     switch (args[i]) {
       case '--structural-only': opts.structuralOnly = true; break;
       case '--json':            opts.json = true; break;
       case '--quiet':           opts.quiet = true; break;
+      case '--fix':             opts.fix = true; break;
       case '--flows-dir':       opts.flowsDir = args[++i]; break;
       case '--gateway-url':     opts.gatewayUrl = args[++i]; break;
       case '--help': case '-h': printUsage(); process.exit(0);
@@ -51,6 +53,7 @@ Options:
   --structural-only     Skip the LLM semantic pass (Pass 2)
   --json                Output results as JSON instead of text
   --quiet               Only show errors and warnings, not passing rules
+  --fix                 Show suggested fixes for errors and warnings
   --flows-dir <path>    Directory to resolve RUN FLOW references against
   --gateway-url <url>   OpenClaw gateway URL for Pass 2 (default: $OPENCLAW_URL or localhost:3000)`);
 }
@@ -139,7 +142,7 @@ async function main() {
     if (result.errors > 0) hasErrors = true;
 
     if (!opts.json) {
-      console.log(formatText(result.filename, result.flow, result.pass1Results, result.pass2Results, { quiet: opts.quiet }));
+      console.log(formatText(result.filename, result.flow, result.pass1Results, result.pass2Results, { quiet: opts.quiet, fix: opts.fix }));
       if (files.length > 1) console.log('');
     }
   }

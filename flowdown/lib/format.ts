@@ -14,7 +14,7 @@ export function formatText(
   flow: ParsedFlow | null,
   pass1Results: LintResult[],
   pass2Results: LintResult[] | null,
-  options: { quiet?: boolean } = {},
+  options: { quiet?: boolean; fix?: boolean } = {},
 ): string {
   const lines: string[] = [];
   lines.push(`FLOWDOWN LINT: ${filename}`);
@@ -24,7 +24,7 @@ export function formatText(
   lines.push('Pass 1 (structural):');
   for (const r of pass1Results) {
     if (options.quiet && r.status === 'pass') continue;
-    lines.push(formatResultLine(r));
+    lines.push(formatResultLine(r, options.fix));
   }
 
   if (pass2Results) {
@@ -32,7 +32,7 @@ export function formatText(
     lines.push('Pass 2 (semantic):');
     for (const r of pass2Results) {
       if (options.quiet && r.status === 'pass') continue;
-      lines.push(formatResultLine(r));
+      lines.push(formatResultLine(r, options.fix));
     }
   } else if (!options.quiet) {
     lines.push('');
@@ -51,13 +51,15 @@ export function formatText(
   return lines.join('\n');
 }
 
-function formatResultLine(r: LintResult): string {
+function formatResultLine(r: LintResult, showFix?: boolean): string {
   const icon = r.status === 'pass' ? TICK : r.status === 'warning' ? WARN : r.status === 'skip' ? '-' : CROSS;
   const desc = RULE_MAP[r.rule]?.description ?? r.rule;
   let detail = '';
   if (r.status !== 'pass' && r.message && r.message !== desc) detail = ' - ' + r.message;
   const loc = r.step ? ` (Step ${r.step}${r.line ? `, line ${r.line}` : ''})` : '';
-  return `  ${icon} ${r.rule} ${desc}${detail}${loc}`;
+  let line = `  ${icon} ${r.rule} ${desc}${detail}${loc}`;
+  if (showFix && r.fix) line += `\n      \u21B3 Fix: ${r.fix}`;
+  return line;
 }
 
 // ---------------------------------------------------------------------------
@@ -77,6 +79,7 @@ interface JSONOutput {
 interface SerializedResult {
   rule: string;
   status: string;
+  fix?: string;
   message: string;
   step?: number;
   line?: number;
@@ -104,6 +107,7 @@ function serialise(r: LintResult): SerializedResult {
   const out: SerializedResult = { rule: r.rule, status: r.status, message: r.message };
   if (r.step != null) out.step = r.step;
   if (r.line != null) out.line = r.line;
+  if (r.fix) out.fix = r.fix;
   return out;
 }
 
