@@ -505,9 +505,9 @@ async function searchFoldSource(
 
   // Fetch generously, then band-trim
   const fetchLimit = Math.max(FOLD_RAW_FETCH, softCap);
-  const searchParams: { query: string; limit: number; created_after?: string; created_before?: string } = { query, limit: fetchLimit };
-  if (after) searchParams.created_after = after;
-  if (before) searchParams.created_before = before;
+  const searchParams: { query: string; limit: number; after?: string; before?: string } = { query, limit: fetchLimit };
+  if (after) searchParams.after = after;
+  if (before) searchParams.before = before;
 
   const { results } = await client.search(slug, searchParams);
   const mapped = results.map((r: FoldSearchResult) => {
