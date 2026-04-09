@@ -223,7 +223,10 @@ CHECKERS.R4 = (flow, options) => {
     callGraph.set(f.name, calls);
   }
   const cycles = detectFlowCycles(callGraph);
-  return cycles.map(c => fail('R4', `Circular flow reference: ${c.join(' \u2192 ')}`));
+  // Only report cycles that involve this specific flow
+  return cycles
+    .filter(c => c.includes(flow.name))
+    .map(c => fail('R4', `Circular flow reference: ${c.join(' \u2192 ')}`));
 };
 
 // ---- Style ----
