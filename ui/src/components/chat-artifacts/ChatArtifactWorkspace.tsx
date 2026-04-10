@@ -612,6 +612,11 @@ function ChatArtifactWorkspaceView({
       // Always inject artifact protocol and triage nudge
       parts.push(ARTIFACT_CAPABILITY_NOTE);
       parts.push("You have the job-triage skill. Use it when deciding how to handle tasks and work requests.");
+      parts.push(
+        "You have the flowdown skill. Read it when the operator mentions flows, flowdown, .flow.md files, or asks you to design a process or workflow. " +
+        "The Flowdown visualiser renders .flow.md files as interactive flowcharts in the right panel -- open flows with workspace_preview(mode: \"wide\"), " +
+        "edit them with workspace_write_file (the visualiser auto-refreshes), and steer the operator's attention with panel_command.",
+      );
 
       // Seed job context so the coordinator always knows which job this chat belongs to
       if (jobId) {
