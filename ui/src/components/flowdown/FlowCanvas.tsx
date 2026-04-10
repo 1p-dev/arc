@@ -118,6 +118,35 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
     el.style.transform = `translate(${panX}px, ${panY}px) scale(${z})`;
   }, []);
 
+  // ---- will-change toggle ----
+  //
+  // will-change: transform is added only during active drag / wheel and
+  // released on idle so the browser re-rasterises the composited layer at
+  // the new scale. Without this toggle the cached GPU bitmap is scaled
+  // (blurry text) until the browser eventually decides on its own to
+  // re-rasterise -- which is the "blurred for ages then suddenly fixes
+  // itself" problem.
+  const idleTimerRef = useRef<number | null>(null);
+  const beginInteraction = useCallback(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    if (idleTimerRef.current !== null) {
+      window.clearTimeout(idleTimerRef.current);
+      idleTimerRef.current = null;
+    }
+    el.classList.add("fd-interacting");
+  }, []);
+  const endInteractionSoon = useCallback(() => {
+    if (idleTimerRef.current !== null) {
+      window.clearTimeout(idleTimerRef.current);
+    }
+    idleTimerRef.current = window.setTimeout(() => {
+      idleTimerRef.current = null;
+      const el = canvasRef.current;
+      if (el) el.classList.remove("fd-interacting");
+    }, 120);
+  }, []);
+
   // Sync zoom state -> liveViewRef + DOM when zoom changes from the imperative
   // API (zoomIn/zoomOut/zoomToFit/panToStep). Drag + wheel write the ref
   // directly and call applyTransform; they only update the zoom state for the
@@ -225,6 +254,8 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
       const dy = ev.clientY - d.startClientY;
       if (!d.movedFar && (Math.abs(dx) > CLICK_THRESHOLD_PX || Math.abs(dy) > CLICK_THRESHOLD_PX)) {
         d.movedFar = true;
+        // Promote to GPU layer now that we know this is a real drag
+        beginInteraction();
       }
       if (d.movedFar) {
         liveViewRef.current.panX = d.startPanX + dx;
@@ -241,7 +272,10 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
       dragRef.current = null;
       if (!d) return;
 
+      // Release the GPU layer so the browser re-rasterises at the final
+      // scale (only relevant if we actually dragged).
       if (d.movedFar) {
+        endInteractionSoon();
         // It was a drag - nothing else to do, DOM is already synced.
         return;
       }
@@ -277,6 +311,12 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
     const newPanX = mx - (mx - liveViewRef.current.panX) * (newZoom / oldZoom);
     const newPanY = my - (my - liveViewRef.current.panY) * (newZoom / oldZoom);
     liveViewRef.current = { panX: newPanX, panY: newPanY, zoom: newZoom };
+
+    // Composite-accelerate during the burst, release on idle so the
+    // browser re-rasterises crisp text at the final scale.
+    beginInteraction();
+    endInteractionSoon();
+
     applyTransform();
 
     // Commit zoom to React state on the next animation frame so the toolbar
