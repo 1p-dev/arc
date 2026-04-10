@@ -33,6 +33,16 @@ export const RULES: Rule[] = [
   { code: 'R3', severity: 'warning', pass: 1, description: 'All inputs used' },
   { code: 'R4', severity: 'error', pass: 1, description: 'No circular flow references' },
 
+  // Capability (requirements)
+  { code: 'C1', severity: 'warning', pass: 1, description: 'Declared requirements are used' },
+  { code: 'C2', severity: 'warning', pass: 1, description: 'RUN SKILL declared in Requires' },
+  { code: 'C3', severity: 'warning', pass: 1, description: 'ASK OPERATOR needs operator channel' },
+  { code: 'C4', severity: 'warning', pass: 2, description: 'Implicit capability needs' },
+  { code: 'C5', severity: 'warning', pass: 2, description: 'Executable with declared capabilities' },
+
+  // Questions (ambiguity)
+  { code: 'Q1', severity: 'warning', pass: 2, description: 'Ambiguous references' },
+
   // Style
   { code: 'Y1', severity: 'warning', pass: 1, description: 'Keywords UPPERCASE' },
   { code: 'Y2', severity: 'warning', pass: 2, description: 'Normal sentence case' },

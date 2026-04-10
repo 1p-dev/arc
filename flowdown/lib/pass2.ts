@@ -31,6 +31,35 @@ L6: Every branch terminates. Follow each IF/ELSE IF/ELSE path through
 L7: Flow terminates. Considering all possible paths through the flow,
     does every path eventually reach STOP or RETURN?
 
+C4: Implicit capability needs. Scan each step for actions that require
+    tools, skills, or external systems NOT declared in the ## Requires
+    section. For example, "check the CRM for an existing record" implies
+    a CRM tool. "send an email" implies an email skill. Flag capabilities
+    the prose clearly needs but the author forgot to declare. Do NOT
+    flag things that are genuinely obvious from the Trigger or Inputs.
+
+C5: Executability. Given the declared ## Requires section (if any), is
+    each step actually doable? Would an agent with exactly those tools
+    and skills be able to complete every action in the step? Flag steps
+    where the declared capabilities are insufficient for what the prose
+    asks. If ## Requires is empty, skip this check.
+
+Q1: Ambiguous references. Scan each step for vague or under-specified
+    references that would force an agent to ask questions before acting.
+    A reference is ambiguous if:
+    - It's a noun that could mean several things ("the calendar", "the
+      document", "the team")
+    - It's an action with an unstated subject ("schedule a meeting" —
+      with whom? when?)
+    - It's a relative term without a baseline ("soon", "high priority")
+    A reference is NOT ambiguous if:
+    - It's already declared in ## Inputs, ## Requires, or ## Assumptions
+    - The answer is obvious from context (e.g. "the client" when
+      \`client\` is an input)
+    - It would be obvious to any competent operator in the business
+    Report only genuine gaps. Over-flagging is worse than under-flagging.
+    Format each: WARN Q1 <step>: <question that needs answering>
+
 Y2: Natural language uses normal sentence case (not a rule about
     keywords - those are already checked).
 
@@ -38,6 +67,9 @@ For each rule, respond with EXACTLY one line per rule in this format:
   PASS <code>
   FAIL <code> <step if applicable>: <explanation>
   WARN <code> <step if applicable>: <explanation>
+
+You may produce multiple lines for C4, C5, and Q1 if there are multiple
+distinct findings. For the other rules, produce exactly one line.
 
 Be strict. The purpose of flows is to eliminate ambiguity. If something
 is borderline, flag it as a warning.

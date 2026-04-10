@@ -3,6 +3,30 @@ export interface FlowInput {
   description: string;
 }
 
+/**
+ * A declared capability the flow needs in order to run.
+ * `id` is the full identifier (e.g. "skill:send-email").
+ * `kind` is the prefix before the colon ("skill", "tool", "channel", ...).
+ * `name` is the part after the colon.
+ */
+export interface FlowRequirement {
+  id: string;
+  kind: string;
+  name: string;
+  description: string;
+  line: number;
+}
+
+/**
+ * An author-declared assumption that resolves ambiguity in the prose.
+ * e.g. { term: "calendar", meaning: "the operator's Google Calendar" }
+ */
+export interface FlowAssumption {
+  term: string;
+  meaning: string;
+  line: number;
+}
+
 export interface KeywordEntry {
   line: number;
   text: string;
@@ -49,6 +73,8 @@ export interface FlowStep {
   keywords: StepKeywords;
   lineStart: number;
   lineEnd: number;
+  hint?: string | null;   // optional "> Hint: ..." at top of step
+  hintLine?: number | null;
 }
 
 export interface ParsedFlow {
@@ -56,6 +82,8 @@ export interface ParsedFlow {
   description: string;
   trigger: string;
   inputs: FlowInput[];
+  requires: FlowRequirement[];
+  assumptions: FlowAssumption[];
   steps: FlowStep[];
   onFlowError: string;
   filename: string;
@@ -95,4 +123,26 @@ export interface LintOptions {
   structuralOnly?: boolean;
   json?: boolean;
   quiet?: boolean;
+}
+
+/**
+ * Capability availability for the runtime check.
+ * Each entry maps a full requirement id ("skill:send-email") to availability.
+ */
+export interface CapabilityCheckResult {
+  id: string;
+  kind: string;
+  name: string;
+  description: string;
+  available: boolean;
+  note?: string;
+}
+
+export interface CapabilityReport {
+  file: string;
+  flow: string;
+  declared: CapabilityCheckResult[];
+  implicit: CapabilityCheckResult[];  // inferred from keywords (RUN SKILL / ASK OPERATOR)
+  missing: number;
+  ready: boolean;
 }

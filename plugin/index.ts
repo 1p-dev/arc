@@ -129,6 +129,7 @@ import { createSkillsSearchTool } from "./src/tools/skills-search.js";
 import { createSkillsRefreshTool } from "./src/tools/skills-refresh.js";
 import { createSkillsPromoteTool } from "./src/tools/skills-promote.js";
 import { createFlowdownLintTool, handleFlowdownLint } from "./src/tools/flowdown-lint.js";
+import { createFlowdownCheckCapabilitiesTool, handleFlowdownCheckCapabilities } from "./src/tools/flowdown-check-capabilities.js";
 import { createDebugJobTraceTool } from "./src/tools/debug-job-trace.js";
 import { createUserPromptTool } from "./src/tools/user-prompt.js";
 import { createVaultResolveTool } from "./src/tools/vault-resolve.js";
@@ -1088,6 +1089,7 @@ const teamOrchestration = {
 
     // --- Flowdown linting ---
     api.registerTool((ctx: any) => createFlowdownLintTool(ctx.workspaceDir));
+    api.registerTool((ctx: any) => createFlowdownCheckCapabilitiesTool(ctx.workspaceDir));
 
     // --- User prompt (interactive UI input) ---
     api.registerTool((_ctx: any) => createUserPromptTool());
@@ -1348,6 +1350,7 @@ const teamOrchestration = {
 
     // --- Flowdown linting (UI) ---
     api.registerGatewayMethod("flowdown.lint", handleFlowdownLint);
+    api.registerGatewayMethod("flowdown.checkCapabilities", handleFlowdownCheckCapabilities);
 
     api.registerGatewayMethod("prompt-config.system-prompt", async ({ params, respond }: any) => {
       const agentId = params?.agentId;

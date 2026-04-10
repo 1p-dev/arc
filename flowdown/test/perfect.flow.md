@@ -8,6 +8,9 @@ When the operator requests a status check.
 ## Inputs
 - `target` - the system or service to check
 
+## Requires
+- `channel:operator` - human escalation when the target is unreachable
+
 ## Steps
 
 ### Check status

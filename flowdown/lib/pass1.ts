@@ -244,6 +244,77 @@ CHECKERS.R4 = (flow, options) => {
     .map(c => fail('R4', `Circular flow reference: ${c.join(' \u2192 ')}`));
 };
 
+// ---- Capability (requirements) ----
+
+CHECKERS.C1 = (flow) => {
+  // Every item in ## Requires must be used somewhere in the flow.
+  if (flow.requires.length === 0) return [];
+  const errs: LintResult[] = [];
+  const allStepText = flow.steps.map(s => s.body.toLowerCase()).join('\n');
+
+  for (const req of flow.requires) {
+    let used = false;
+    const name = req.name.toLowerCase();
+
+    // For kinds with dedicated keywords, require strict keyword usage:
+    if (req.kind === 'skill') {
+      // Must be referenced via RUN SKILL: <name>. Prose mentions don't count.
+      used = flow.steps.some(s => s.keywords.RUN_SKILL.some(k => (k.target as string)?.toLowerCase() === name));
+    } else if (req.kind === 'channel' && req.name === 'operator') {
+      used = flow.steps.some(s => s.keywords.ASK_OPERATOR.length > 0);
+    } else if (req.kind === 'service' && req.name === 'job-runner') {
+      used = flow.steps.some(s => s.keywords.RUN_JOB.length > 0);
+    } else {
+      // For tools, APIs, other services, etc.: prose-level match.
+      // Try the whole name first, then significant kebab-cased tokens.
+      used = allStepText.includes(name);
+      if (!used && name.includes('-')) {
+        const words = name.split('-').filter(w => w.length >= 4);
+        used = words.some(w => allStepText.includes(w));
+      }
+    }
+
+    if (!used) {
+      errs.push(warn('C1', `Requirement "${req.id}" is declared but never used`, undefined, req.line, `Remove it from ## Requires or reference it in a step`));
+    }
+  }
+  return errs;
+};
+
+CHECKERS.C2 = (flow) => {
+  // Every RUN SKILL: X must have skill:X declared in ## Requires.
+  const declared = new Set(
+    flow.requires.filter(r => r.kind === 'skill').map(r => r.name.toLowerCase()),
+  );
+  const errs: LintResult[] = [];
+  for (const s of flow.steps) {
+    for (const rs of s.keywords.RUN_SKILL) {
+      const target = ((rs.target as string) || '').toLowerCase();
+      if (target && !declared.has(target)) {
+        errs.push(warn('C2', `RUN SKILL: ${rs.target} is not declared in ## Requires`, s.name, rs.line, `Add \`skill:${rs.target}\` to the ## Requires section`));
+      }
+    }
+  }
+  return errs;
+};
+
+CHECKERS.C3 = (flow) => {
+  // If any step uses ASK OPERATOR, the flow must declare channel:operator.
+  const usesOperator = flow.steps.some(s => s.keywords.ASK_OPERATOR.length > 0);
+  if (!usesOperator) return [];
+
+  const hasOperatorChannel = flow.requires.some(r => r.kind === 'channel' && r.name === 'operator');
+  if (hasOperatorChannel) return [];
+
+  // Point at the first ASK OPERATOR we find
+  for (const s of flow.steps) {
+    if (s.keywords.ASK_OPERATOR.length > 0) {
+      return [warn('C3', `Flow uses ASK OPERATOR but does not declare channel:operator in ## Requires`, s.name, s.keywords.ASK_OPERATOR[0].line, 'Add `channel:operator` to the ## Requires section')];
+    }
+  }
+  return [];
+};
+
 // ---- Style ----
 
 CHECKERS.Y1 = (flow) => {

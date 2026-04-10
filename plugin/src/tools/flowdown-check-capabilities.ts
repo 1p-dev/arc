@@ -1,0 +1,83 @@
+import nodePath from "node:path";
+import nodeFs from "node:fs";
+import { parseFlow } from "../../../flowdown/lib/parser.js";
+import { checkCapabilities } from "../../../flowdown/lib/capabilities.js";
+
+export const FlowdownCheckCapabilitiesInput = {
+  type: "object",
+  required: ["path"],
+  properties: {
+    path: {
+      type: "string",
+      description:
+        "Path to a .flow.md file. Relative to the workspace root unless absolute.",
+    },
+    available: {
+      type: "array",
+      items: { type: "string" },
+      description:
+        "List of capability identifiers available in this environment, e.g. " +
+        '["skill:send-email","tool:crm","channel:operator"]. ' +
+        "Bare names (without kind prefix) also match.",
+    },
+  },
+};
+
+/**
+ * Tool factory for flowdown_check_capabilities.
+ *
+ * Takes a flow file and a list of available capability IDs, returns a JSON
+ * report showing which declared and implicit requirements are available.
+ */
+export function createFlowdownCheckCapabilitiesTool(workspaceDir: string) {
+  return {
+    name: "flowdown_check_capabilities",
+    label: "Flowdown Check Capabilities",
+    description:
+      "Verify a Flowdown (.flow.md) file's required tools and skills are " +
+      "available. Reads the ## Requires section and also derives implicit " +
+      "needs from RUN SKILL, ASK OPERATOR, and RUN JOB keywords. Returns a " +
+      "JSON report indicating which capabilities are missing.",
+    parameters: FlowdownCheckCapabilitiesInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const rawPath = params.path as string;
+      if (!rawPath) {
+        return { content: [{ type: "text", text: JSON.stringify({ error: "missing_path" }) }] };
+      }
+
+      const resolved = nodePath.isAbsolute(rawPath) ? rawPath : nodePath.join(workspaceDir, rawPath);
+      if (!nodeFs.existsSync(resolved)) {
+        return { content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `No flow file at "${rawPath}"` }) }] };
+      }
+
+      const available = Array.isArray(params.available) ? (params.available as string[]) : [];
+
+      const content = nodeFs.readFileSync(resolved, "utf-8");
+      const flow = parseFlow(content, nodePath.basename(resolved));
+      const report = checkCapabilities(flow, available);
+
+      return { content: [{ type: "text", text: JSON.stringify(report, null, 2) }] };
+    },
+  };
+}
+
+/**
+ * Gateway method handler for flowdown.checkCapabilities -- called by the UI.
+ */
+export async function handleFlowdownCheckCapabilities({ params, respond }: any) {
+  const rawPath = params?.path as string | undefined;
+  if (!rawPath) return respond(false, { error: "missing_path" });
+
+  const resolved = rawPath; // UI passes absolute paths
+  if (!nodeFs.existsSync(resolved)) {
+    return respond(false, { error: "not_found", message: `No flow file at "${rawPath}"` });
+  }
+
+  const available = Array.isArray(params.available) ? (params.available as string[]) : [];
+
+  const content = nodeFs.readFileSync(resolved, "utf-8");
+  const flow = parseFlow(content, nodePath.basename(resolved));
+  const report = checkCapabilities(flow, available);
+
+  respond(true, report);
+}

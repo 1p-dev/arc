@@ -1,4 +1,4 @@
-import type { ParsedFlow, FlowStep, FlowInput, StepKeywords, BodyLine, KeywordEntry } from './types.js';
+import type { ParsedFlow, FlowStep, FlowInput, FlowRequirement, FlowAssumption, StepKeywords, BodyLine, KeywordEntry } from './types.js';
 
 // ---------------------------------------------------------------------------
 // Main parser
@@ -54,6 +54,40 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
     }
   }
 
+  // --- Requires (capabilities) ---
+  // Format: `- \`kind:name\` - description`
+  // kind: skill | tool | channel | api | service | ...
+  const requires: FlowRequirement[] = [];
+  const requiresSec = findSection(/^Requires$/i);
+  if (requiresSec) {
+    for (let i = requiresSec.start + 1; i <= requiresSec.end; i++) {
+      const m = lines[i].match(/^-\s+`([^`]+)`\s*[-\u2013\u2014]\s*(.*)/);
+      if (m) {
+        const id = m[1].trim();
+        const colonIdx = id.indexOf(':');
+        const kind = colonIdx >= 0 ? id.slice(0, colonIdx).trim() : '';
+        const name = colonIdx >= 0 ? id.slice(colonIdx + 1).trim() : id;
+        requires.push({ id, kind, name, description: m[2].trim(), line: i + 1 });
+      }
+    }
+  }
+
+  // --- Assumptions ---
+  // Format: `- "term" - meaning` (quoted term) or `- \`term\` - meaning`
+  const assumptions: FlowAssumption[] = [];
+  const assumptionsSec = findSection(/^Assumptions$/i);
+  if (assumptionsSec) {
+    for (let i = assumptionsSec.start + 1; i <= assumptionsSec.end; i++) {
+      // Try quoted: - "term" - meaning
+      let m = lines[i].match(/^-\s+"([^"]+)"\s*[-\u2013\u2014]\s*(.*)/);
+      if (!m) {
+        // Try backticks: - `term` - meaning
+        m = lines[i].match(/^-\s+`([^`]+)`\s*[-\u2013\u2014]\s*(.*)/);
+      }
+      if (m) assumptions.push({ term: m[1].trim(), meaning: m[2].trim(), line: i + 1 });
+    }
+  }
+
   // --- Steps ---
   // Step headers are `### Step Name` (no leading "Step N:" prefix).
   // Steps are identified by unique name; execution order is document order.
@@ -73,6 +107,21 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
       for (let i = bodyStart; i <= bodyEnd; i++) {
         bodyLines.push({ text: lines[i], lineNum: i + 1 });
       }
+
+      // Extract the first `> Hint:` blockquote as the step's LLM hint.
+      // Matches `> Hint: ...` or `> **Hint:** ...`.
+      let hint: string | null = null;
+      let hintLine: number | null = null;
+      for (const bl of bodyLines) {
+        const t = bl.text.trim();
+        const m = t.match(/^>\s*(?:\*\*)?Hint:?(?:\*\*)?\s*(.*)/i);
+        if (m && m[1].trim()) {
+          hint = m[1].trim();
+          hintLine = bl.lineNum;
+          break;
+        }
+      }
+
       steps.push({
         name: headers[j].name,
         index: j,
@@ -81,6 +130,8 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
         keywords: scanKeywords(bodyLines),
         lineStart: headers[j].line + 1,
         lineEnd: bodyEnd + 1,
+        hint,
+        hintLine,
       });
     }
   }
@@ -88,7 +139,10 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
   // --- On Flow Error ---
   const onFlowError = sectionBody(findSection(/^On\s+Flow\s+Error$/i));
 
-  return { name, description, trigger, inputs, steps, onFlowError, filename: filename || '', lineCount: lines.length };
+  return {
+    name, description, trigger, inputs, requires, assumptions, steps, onFlowError,
+    filename: filename || '', lineCount: lines.length,
+  };
 }
 
 // ---------------------------------------------------------------------------
