@@ -17,6 +17,7 @@ import {
   type Position,
 } from "./useFlowLayout";
 import { FlowCard, type FlashKind } from "./FlowCard";
+import { FlowFxLayer } from "./FlowFxLayer";
 import { useFlowChangeAnimation } from "./useFlowChangeAnimation";
 import "./flowdown.css";
 
@@ -60,9 +61,17 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
   const canvasRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
 
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+  // State for things that must trigger re-renders (toolbar zoom readout, etc.)
+  // NOTE: pan is intentionally NOT in React state. It lives in liveViewRef and
+  // is written directly to the DOM during drag to avoid re-rendering 20+
+  // cards every animation frame. Only zoom is state-tracked so the toolbar
+  // updates live.
   const [zoom, setZoom] = useState(1);
   const [measurements, setMeasurements] = useState<Map<string, number>>(new Map());
+
+  // Live view state (written by drag/wheel, read by imperative handle).
+  // We write DOM directly instead of React state for drag performance.
+  const liveViewRef = useRef({ panX: 0, panY: 0, zoom: 1 });
 
   // Compute layout from current measurements
   const layout = useFlowLayout(view, measurements);
@@ -96,128 +105,163 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
     }
   }, [view, measurements, layout]);
 
-  // ---- Pan & zoom ----
-  const updateTransform = useCallback(() => {
+  // ---- Pan & zoom: direct DOM writes ----
+  //
+  // `applyTransform` writes liveViewRef straight to the DOM. Never triggers a
+  // React re-render. Called on every pan frame, every wheel tick, and every
+  // imperative pan/zoom. This is the key to 60fps panning without WebGL --
+  // React state updates are the slow path, direct style mutation is fast.
+  const applyTransform = useCallback(() => {
     const el = canvasRef.current;
     if (!el) return;
-    el.style.transform = `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`;
-  }, [pan, zoom]);
+    const { panX, panY, zoom: z } = liveViewRef.current;
+    el.style.transform = `translate(${panX}px, ${panY}px) scale(${z})`;
+  }, []);
 
+  // Sync zoom state -> liveViewRef + DOM when zoom changes from the imperative
+  // API (zoomIn/zoomOut/zoomToFit/panToStep). Drag + wheel write the ref
+  // directly and call applyTransform; they only update the zoom state for the
+  // toolbar readout via setZoom afterwards.
   useEffect(() => {
-    updateTransform();
-  }, [updateTransform]);
+    liveViewRef.current.zoom = zoom;
+    applyTransform();
+  }, [zoom, applyTransform]);
 
-  // Notify parent of zoom changes
+  // Notify parent of zoom changes (toolbar readout)
   useEffect(() => {
     if (onZoomChange) onZoomChange(zoom);
   }, [zoom, onZoomChange]);
 
   // ---- Drag to pan + click to select ----
+  //
+  // IMPORTANT: we do NOT use pointer capture. Pointer capture changes `e.target`
+  // on subsequent events to the capturing element, breaking click-target
+  // detection. Instead, we attach window-level mousemove/mouseup listeners at
+  // pointer-down time and remove them on pointer-up. This mirrors what the
+  // working HTML prototype does and keeps click targets accurate.
   const dragRef = useRef<{
-    active: boolean;
     startClientX: number;
     startClientY: number;
     startPanX: number;
     startPanY: number;
     movedFar: boolean;
+    /** Element pressed on pointer-down. Used for click-target detection -- this
+     *  is reliable because pointer-down always reports the actual element. */
+    downTarget: HTMLElement | null;
   } | null>(null);
 
   // Click tracking for single-vs-double-click discrimination
   const lastClickRef = useRef<{ time: number; target: string | null }>({ time: 0, target: null });
-  // Tracks the step currently zoomed via double-click, so a second
-  // double-click on the same card toggles to fit-all.
   const focusedStepRef = useRef<string | null>(null);
 
-  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest(".fd-toolbar, .fd-detail, .fd-flow-info")) {
-      return;
-    }
-    const wrap = wrapRef.current;
-    if (!wrap) return;
-    wrap.setPointerCapture(e.pointerId);
-    dragRef.current = {
-      active: true,
-      startClientX: e.clientX,
-      startClientY: e.clientY,
-      startPanX: pan.x,
-      startPanY: pan.y,
-      movedFar: false,
-    };
+  // Resolve a target element to the step name it belongs to (or null for bg)
+  const stepNameFromTarget = (target: HTMLElement | null): string | null => {
+    if (!target) return null;
+    const card = target.closest<HTMLDivElement>(".fc");
+    return card?.getAttribute("data-step-name") ?? null;
   };
 
-  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const d = dragRef.current;
-    if (!d || !d.active) return;
-    const dx = e.clientX - d.startClientX;
-    const dy = e.clientY - d.startClientY;
-    if (!d.movedFar && (Math.abs(dx) > CLICK_THRESHOLD_PX || Math.abs(dy) > CLICK_THRESHOLD_PX)) {
-      d.movedFar = true;
-    }
-    if (d.movedFar) {
-      setPan({ x: d.startPanX + dx, y: d.startPanY + dy });
-    }
-  };
+  const handleClickOrDoubleClick = useCallback(
+    (target: HTMLElement | null) => {
+      // Chips handle their own clicks via FlowCard's onClick (stopPropagation);
+      // if the mousedown was on a chip, bail out and let the click through.
+      if (target && target.closest("[data-goto], [data-runflow]")) return;
 
-  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    const d = dragRef.current;
-    dragRef.current = null;
-    const wrap = wrapRef.current;
-    if (wrap && wrap.hasPointerCapture(e.pointerId)) {
-      wrap.releasePointerCapture(e.pointerId);
-    }
-    if (!d || d.movedFar) return;
+      const stepName = stepNameFromTarget(target);
+      const now = Date.now();
+      const isDouble =
+        now - lastClickRef.current.time < DOUBLE_CLICK_MS &&
+        lastClickRef.current.target === stepName;
 
-    const targetEl = e.target as HTMLElement;
-
-    // Inner chips (GOTO / RUN FLOW) handle themselves via FlowCard's onClick
-    // handler. Bail out here so the card's step selection doesn't fire first
-    // and cause a flicker.
-    if (targetEl.closest("[data-goto], [data-runflow]")) {
-      return;
-    }
-
-    const cardEl = targetEl.closest<HTMLDivElement>(".fc");
-    const stepName = cardEl?.getAttribute("data-step-name") ?? null;
-    const now = Date.now();
-
-    const isDouble =
-      now - lastClickRef.current.time < DOUBLE_CLICK_MS &&
-      lastClickRef.current.target === stepName;
-
-    if (isDouble) {
-      // Double-click - zoom behaviour, reset click tracker so a third click
-      // doesn't count as another double.
-      lastClickRef.current = { time: 0, target: null };
-      if (stepName) {
-        // Always ensure the double-clicked card is selected so the detail
-        // panel shows it.
-        onSelectStep(stepName);
-        if (focusedStepRef.current === stepName) {
-          // Already focused on this one - toggle to fit-all
+      if (isDouble) {
+        lastClickRef.current = { time: 0, target: null };
+        if (stepName) {
+          onSelectStep(stepName);
+          if (focusedStepRef.current === stepName) {
+            zoomToFit();
+            focusedStepRef.current = null;
+          } else {
+            panToStep(stepName, FOCUS_ZOOM);
+            focusedStepRef.current = stepName;
+          }
+        } else {
           zoomToFit();
           focusedStepRef.current = null;
-        } else {
-          panToStep(stepName, FOCUS_ZOOM);
-          focusedStepRef.current = stepName;
         }
-      } else {
-        // Double-click on empty canvas - fit-all
-        zoomToFit();
-        focusedStepRef.current = null;
+        return;
       }
+
+      lastClickRef.current = { time: now, target: stepName };
+      onSelectStep(stepName);
+    },
+    // panToStep and zoomToFit are defined below but stable via useCallback
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [onSelectStep],
+  );
+
+  const onMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    // Let the toolbar, detail panel, and flow info block handle their own clicks
+    const targetEl = e.target as HTMLElement;
+    if (targetEl.closest(".fd-toolbar, .fd-detail, .fd-flow-info")) {
       return;
     }
+    // Only left mouse button
+    if (e.button !== 0) return;
 
-    // Single click (could still become a double - we record it)
-    lastClickRef.current = { time: now, target: stepName };
-    if (stepName) {
-      onSelectStep(stepName);
-    } else {
-      onSelectStep(null);
-    }
+    dragRef.current = {
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startPanX: liveViewRef.current.panX,
+      startPanY: liveViewRef.current.panY,
+      movedFar: false,
+      downTarget: targetEl,
+    };
+
+    // Window-level listeners so we track the pointer even if it leaves the wrap
+    const handleMove = (ev: MouseEvent) => {
+      const d = dragRef.current;
+      if (!d) return;
+      const dx = ev.clientX - d.startClientX;
+      const dy = ev.clientY - d.startClientY;
+      if (!d.movedFar && (Math.abs(dx) > CLICK_THRESHOLD_PX || Math.abs(dy) > CLICK_THRESHOLD_PX)) {
+        d.movedFar = true;
+      }
+      if (d.movedFar) {
+        liveViewRef.current.panX = d.startPanX + dx;
+        liveViewRef.current.panY = d.startPanY + dy;
+        applyTransform();
+      }
+    };
+
+    const handleUp = (_ev: MouseEvent) => {
+      window.removeEventListener("mousemove", handleMove);
+      window.removeEventListener("mouseup", handleUp);
+
+      const d = dragRef.current;
+      dragRef.current = null;
+      if (!d) return;
+
+      if (d.movedFar) {
+        // It was a drag - nothing else to do, DOM is already synced.
+        return;
+      }
+
+      // It was a click. Use the pointer-down target - this is always the real
+      // element the user pressed on, regardless of browser pointer-capture
+      // quirks.
+      handleClickOrDoubleClick(d.downTarget);
+    };
+
+    window.addEventListener("mousemove", handleMove);
+    window.addEventListener("mouseup", handleUp);
   };
 
   // ---- Wheel zoom to cursor ----
+  //
+  // Writes to liveViewRef + DOM directly for responsiveness. Only commits zoom
+  // to React state at the end of a wheel burst (debounced via rAF) so the
+  // toolbar readout updates without thrashing.
+  const wheelCommitTimerRef = useRef<number | null>(null);
   const onWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     e.preventDefault();
     const wrap = wrapRef.current;
@@ -225,35 +269,63 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
     const rect = wrap.getBoundingClientRect();
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
-    const oldZoom = zoom;
+    const oldZoom = liveViewRef.current.zoom;
     const step = e.deltaY > 0 ? -0.08 : 0.08;
     const newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, oldZoom + step));
     if (newZoom === oldZoom) return;
-    // Keep the point under the cursor fixed
-    const newPanX = mx - (mx - pan.x) * (newZoom / oldZoom);
-    const newPanY = my - (my - pan.y) * (newZoom / oldZoom);
-    setZoom(newZoom);
-    setPan({ x: newPanX, y: newPanY });
+    // Keep the point under the cursor fixed in screen space
+    const newPanX = mx - (mx - liveViewRef.current.panX) * (newZoom / oldZoom);
+    const newPanY = my - (my - liveViewRef.current.panY) * (newZoom / oldZoom);
+    liveViewRef.current = { panX: newPanX, panY: newPanY, zoom: newZoom };
+    applyTransform();
+
+    // Commit zoom to React state on the next animation frame so the toolbar
+    // updates but we don't re-render once per wheel tick.
+    if (wheelCommitTimerRef.current !== null) {
+      cancelAnimationFrame(wheelCommitTimerRef.current);
+    }
+    wheelCommitTimerRef.current = requestAnimationFrame(() => {
+      wheelCommitTimerRef.current = null;
+      setZoom(liveViewRef.current.zoom);
+    });
   };
 
   // ---- Imperative API ----
+  // All imperative view changes go through the same path: write liveViewRef +
+  // call applyTransform + setZoom state (for the toolbar). We animate the
+  // transition via CSS by briefly adding the .fd-smooth class on the canvas.
+  const commitView = useCallback(
+    (panX: number, panY: number, z: number, smooth = true) => {
+      liveViewRef.current = { panX, panY, zoom: z };
+      const el = canvasRef.current;
+      if (el) {
+        if (smooth) {
+          el.classList.add("fd-smooth");
+          el.style.transform = `translate(${panX}px, ${panY}px) scale(${z})`;
+          window.setTimeout(() => el.classList.remove("fd-smooth"), 320);
+        } else {
+          el.style.transform = `translate(${panX}px, ${panY}px) scale(${z})`;
+        }
+      }
+      setZoom(z);
+    },
+    [],
+  );
+
   const panToStep = useCallback(
     (stepName: string, targetZoom?: number) => {
       if (!layout || !wrapRef.current) return;
       const pos = layout.positions.get(stepName);
       if (!pos) return;
       const wrap = wrapRef.current;
-      const z = targetZoom ?? Math.max(zoom, 0.9);
+      const z = targetZoom ?? Math.max(liveViewRef.current.zoom, 0.9);
       const vw = wrap.clientWidth;
       const vh = wrap.clientHeight;
-      // Centre of card in world coords
       const cx = pos.x + pos.w / 2;
       const cy = pos.y + pos.h / 2;
-      // We want: (cx * z) + panX = vw/2 => panX = vw/2 - cx*z
-      setZoom(z);
-      setPan({ x: vw / 2 - cx * z, y: vh / 2 - cy * z });
+      commitView(vw / 2 - cx * z, vh / 2 - cy * z, z, true);
     },
-    [layout, zoom],
+    [layout, commitView],
   );
 
   const zoomToFit = useCallback(() => {
@@ -267,25 +339,27 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
     const zx = (wrap.clientWidth - padding * 2) / w;
     const zy = (wrap.clientHeight - padding * 2) / h;
     const z = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min(zx, zy)));
-    setZoom(z);
-    setPan({
-      x: (wrap.clientWidth - w * z) / 2 - minX * z,
-      y: (wrap.clientHeight - h * z) / 2 - minY * z,
-    });
-  }, [layout]);
+    commitView(
+      (wrap.clientWidth - w * z) / 2 - minX * z,
+      (wrap.clientHeight - h * z) / 2 - minY * z,
+      z,
+      true,
+    );
+  }, [layout, commitView]);
 
   const resetView = useCallback(() => {
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
-  }, []);
+    commitView(0, 0, 1, true);
+  }, [commitView]);
 
   const zoomIn = useCallback(() => {
-    setZoom((z) => Math.min(MAX_ZOOM, z + 0.15));
-  }, []);
+    const z = Math.min(MAX_ZOOM, liveViewRef.current.zoom + 0.15);
+    commitView(liveViewRef.current.panX, liveViewRef.current.panY, z, true);
+  }, [commitView]);
 
   const zoomOut = useCallback(() => {
-    setZoom((z) => Math.max(MIN_ZOOM, z - 0.15));
-  }, []);
+    const z = Math.max(MIN_ZOOM, liveViewRef.current.zoom - 0.15);
+    commitView(liveViewRef.current.panX, liveViewRef.current.panY, z, true);
+  }, [commitView]);
 
   useImperativeHandle(
     ref,
@@ -319,10 +393,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
     <div
       ref={wrapRef}
       className="fd-canvas-wrap"
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
+      onMouseDown={onMouseDown}
       onWheel={onWheel}
     >
       <div ref={canvasRef} className="fd-canvas">
@@ -336,6 +407,13 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
             <ConnectorLine key={c.id} connector={c} positions={layout.positions} />
           ))}
         </svg>
+
+        <FlowFxLayer
+          layout={layout}
+          width={Math.max(4000, layout.bounds.maxX + 400)}
+          height={Math.max(4000, layout.bounds.maxY + 400)}
+          selectedStep={selectedStep}
+        />
 
         {view.steps.map((step, i) => {
           const pos = layout.positions.get(step.name);
