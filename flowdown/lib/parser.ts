@@ -55,13 +55,15 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
   }
 
   // --- Steps ---
+  // Step headers are `### Step Name` (no leading "Step N:" prefix).
+  // Steps are identified by unique name; execution order is document order.
   const steps: FlowStep[] = [];
   const stepsSec = findSection(/^Steps$/i);
   if (stepsSec) {
-    const headers: { number: number; name: string; line: number }[] = [];
+    const headers: { name: string; line: number }[] = [];
     for (let i = stepsSec.start + 1; i <= stepsSec.end; i++) {
-      const m = lines[i].match(/^###\s+[Ss]tep\s+(\d+):\s*(.*)/);
-      if (m) headers.push({ number: parseInt(m[1], 10), name: m[2].trim(), line: i });
+      const m = lines[i].match(/^###\s+(.+?)\s*$/);
+      if (m) headers.push({ name: m[1].trim(), line: i });
     }
 
     for (let j = 0; j < headers.length; j++) {
@@ -72,8 +74,8 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
         bodyLines.push({ text: lines[i], lineNum: i + 1 });
       }
       steps.push({
-        number: headers[j].number,
         name: headers[j].name,
+        index: j,
         body: bodyLines.map(l => l.text).join('\n').trim(),
         bodyLines,
         keywords: scanKeywords(bodyLines),
@@ -147,10 +149,13 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
       }
     }
 
-    // ---- GOTO (anywhere in line) ----
-    const gotoM = trimmed.match(/GOTO\s+step\s+(\d+)/i);
+    // ---- GOTO (anywhere in line, target runs to end of line) ----
+    // Match: "GOTO <step name>" where name is everything after GOTO to end of line.
+    // Strip trailing punctuation. Ignores an optional "step" prefix (legacy).
+    const gotoM = trimmed.match(/GOTO\s+(?:step\s+)?(.+?)\s*[.]?\s*$/i);
     if (gotoM) {
-      kw.GOTO.push({ ...base, text: rawTrimmed, target: parseInt(gotoM[1], 10), uppercase: /GOTO\s+step/.test(trimmed), bold: isBold('GOTO') });
+      const target = gotoM[1].trim();
+      kw.GOTO.push({ ...base, text: rawTrimmed, target, uppercase: /\bGOTO\b/.test(trimmed), bold: isBold('GOTO') });
     }
 
     // ---- RETRY (line start) ----

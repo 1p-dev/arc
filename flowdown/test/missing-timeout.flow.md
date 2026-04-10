@@ -7,18 +7,18 @@ When approval is needed.
 
 ## Steps
 
-### Step 1: Request approval
+### Request approval
 **ASK OPERATOR:** "Please approve this item."
 
 **WAIT** for operator response
 
 **IF** approved
-- **GOTO** step 2
+- **GOTO** Confirm
 
 **ELSE**
 - **STOP**
 
-### Step 2: Confirm
+### Confirm
 Send a confirmation.
 
 **WAIT** for the confirmation to be delivered

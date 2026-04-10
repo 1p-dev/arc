@@ -35,11 +35,11 @@ function ok(code: string): LintResult {
   return { rule: code, status: 'pass', message: RULE_MAP[code].description };
 }
 
-function fail(code: string, message: string, step?: number, line?: number, fix?: string): LintResult {
+function fail(code: string, message: string, step?: string | null, line?: number, fix?: string): LintResult {
   return { rule: code, status: 'error', message, step: step ?? null, line: line ?? null, fix: fix ?? null };
 }
 
-function warn(code: string, message: string, step?: number, line?: number, fix?: string): LintResult {
+function warn(code: string, message: string, step?: string | null, line?: number, fix?: string): LintResult {
   return { rule: code, status: 'warning', message, step: step ?? null, line: line ?? null, fix: fix ?? null };
 }
 
@@ -59,18 +59,31 @@ CHECKERS.S4 = (flow) => flow.steps.length > 0 ? [] : [fail('S4', 'Missing ## Ste
 CHECKERS.S5 = (flow) => flow.onFlowError ? [] : [fail('S5', 'Missing ## On Flow Error section', undefined, undefined, 'Add "## On Flow Error" with a catch-all error handler at the end')];
 
 CHECKERS.S6 = (flow) => {
+  // Every step must have a unique name within the flow.
   const errs: LintResult[] = [];
-  for (let i = 0; i < flow.steps.length; i++) {
-    if (flow.steps[i].number !== i + 1)
-      errs.push(fail('S6', `Step ${flow.steps[i].number} should be ${i + 1}`, flow.steps[i].number, flow.steps[i].lineStart));
+  const seen = new Map<string, number>();
+  for (const s of flow.steps) {
+    if (seen.has(s.name)) {
+      errs.push(fail('S6', `Duplicate step name "${s.name}"`, s.name, s.lineStart, 'Rename one of the duplicate steps'));
+    } else {
+      seen.set(s.name, s.index);
+    }
   }
   return errs;
 };
 
 CHECKERS.S7 = (flow) => {
+  // Step headers must be `### Step Name` (not empty, not "Step N: Name")
   const errs: LintResult[] = [];
   for (const s of flow.steps) {
-    if (!s.name) errs.push(fail('S7', `Step ${s.number} has no name`, s.number, s.lineStart));
+    if (!s.name) {
+      errs.push(fail('S7', `Step at line ${s.lineStart} has no name`, null, s.lineStart));
+      continue;
+    }
+    // Warn if the name still uses the legacy "Step N: Name" format
+    if (/^[Ss]tep\s+\d+:\s*/.test(s.name)) {
+      errs.push(fail('S7', `Step header uses legacy "Step N: Name" format`, s.name, s.lineStart, 'Use "### Step Name" instead of "### Step N: Name"'));
+    }
   }
   return errs;
 };
@@ -89,7 +102,7 @@ CHECKERS.E1 = (flow) => {
   const errs: LintResult[] = [];
   for (const s of flow.steps) {
     if (s.keywords.ON_ERROR.length === 0)
-      errs.push(fail('E1', `Step ${s.number} has no ON ERROR and no flow-level On Flow Error`, s.number, undefined, 'Add "ON ERROR: [action]" to the step, or add a "## On Flow Error" section'));
+      errs.push(fail('E1', `"${s.name}" has no ON ERROR and no flow-level On Flow Error`, s.name, undefined, 'Add "ON ERROR: [action]" to the step, or add a "## On Flow Error" section'));
   }
   return errs;
 };
@@ -99,10 +112,10 @@ CHECKERS.E2 = (flow) => {
   for (const s of flow.steps) {
     if (s.keywords.WAIT.length === 0) continue;
     if (s.keywords.ON_TIMEOUT.length === 0)
-      errs.push(fail('E2', `Step ${s.number}: WAIT has no ON TIMEOUT`, s.number, s.keywords.WAIT[0].line, 'Add "ON TIMEOUT: after [N hours/minutes], [action]" after the WAIT'));
+      errs.push(fail('E2', `"${s.name}": WAIT has no ON TIMEOUT`, s.name, s.keywords.WAIT[0].line, 'Add "ON TIMEOUT: after [N hours/minutes], [action]" after the WAIT'));
     for (const ot of s.keywords.ON_TIMEOUT) {
       if (!ot.time)
-        errs.push(fail('E2', `Step ${s.number}: ON TIMEOUT has no specific time limit`, s.number, ot.line, 'Add a time limit, e.g. "ON TIMEOUT: after 2 hours, [action]"'));
+        errs.push(fail('E2', `"${s.name}": ON TIMEOUT has no specific time limit`, s.name, ot.line, 'Add a time limit, e.g. "ON TIMEOUT: after 2 hours, [action]"'));
     }
   }
   return errs;
@@ -113,7 +126,7 @@ CHECKERS.E3 = (flow) => {
   for (const s of flow.steps) {
     for (const r of s.keywords.RETRY) {
       if (r.maxCount == null)
-        errs.push(fail('E3', `Step ${s.number}: RETRY has no max count`, s.number, r.line, 'Add a limit, e.g. "RETRY up to 3 times"'));
+        errs.push(fail('E3', `"${s.name}": RETRY has no max count`, s.name, r.line, 'Add a limit, e.g. "RETRY up to 3 times"'));
     }
   }
   return errs;
@@ -125,7 +138,7 @@ CHECKERS.E4 = (flow) => {
     for (const r of s.keywords.RETRY) {
       const afterRetry = (arr: { line: number }[]) => arr.some(k => k.line > r.line);
       if (!afterRetry(s.keywords.IF) && !afterRetry(s.keywords.ASK_OPERATOR) && !afterRetry(s.keywords.STOP))
-        errs.push(fail('E4', `Step ${s.number}: RETRY has no exhaustion fallback`, s.number, r.line, 'Add "IF still failing after retries, ASK OPERATOR: ..." or STOP after the RETRY'));
+        errs.push(fail('E4', `"${s.name}": RETRY has no exhaustion fallback`, s.name, r.line, 'Add "IF still failing after retries, ASK OPERATOR: ..." or STOP after the RETRY'));
     }
   }
   return errs;
@@ -152,7 +165,7 @@ CHECKERS.L1 = (flow) => {
 
       if (!hasAction) {
         const label = kw.condition ? `IF "${kw.condition.slice(0, 40)}"` : 'ELSE';
-        errs.push(fail('L1', `Step ${s.number}: ${label} has no action after it`, s.number, kw.line));
+        errs.push(fail('L1', `"${s.name}": ${label} has no action after it`, s.name, kw.line));
       }
     }
   }
@@ -161,12 +174,13 @@ CHECKERS.L1 = (flow) => {
 
 CHECKERS.L3 = (flow) => {
   const errs: LintResult[] = [];
-  const stepNums = new Set(flow.steps.map(s => s.number));
-  const maxStep = flow.steps.length > 0 ? flow.steps[flow.steps.length - 1].number : 0;
+  const stepNames = new Set(flow.steps.map(s => s.name));
   for (const s of flow.steps) {
     for (const g of s.keywords.GOTO) {
-      if (!stepNums.has(g.target as number))
-        errs.push(fail('L3', `GOTO step ${g.target} - step ${g.target} does not exist (only ${maxStep} steps)`, s.number, g.line));
+      const target = g.target as string;
+      if (!stepNames.has(target)) {
+        errs.push(fail('L3', `GOTO "${target}" - no step with that name exists`, s.name, g.line, `Check the target name matches a step header exactly`));
+      }
     }
   }
   return errs;
@@ -175,11 +189,11 @@ CHECKERS.L3 = (flow) => {
 CHECKERS.L4 = (flow) => {
   if (flow.steps.length <= 1) return [];
   const { edges } = buildFlowGraph(flow.steps);
-  const reachable = findReachable(edges, flow.steps[0].number);
+  const reachable = findReachable(edges, flow.steps[0].name);
   const errs: LintResult[] = [];
   for (const s of flow.steps) {
-    if (!reachable.has(s.number))
-      errs.push(fail('L4', `Step ${s.number} ("${s.name}") is unreachable`, s.number, s.lineStart));
+    if (!reachable.has(s.name))
+      errs.push(fail('L4', `"${s.name}" is unreachable`, s.name, s.lineStart));
   }
   return errs;
 };
@@ -194,7 +208,7 @@ CHECKERS.R1 = (flow, options) => {
     for (const rf of s.keywords.RUN_FLOW) {
       const target = rf.target + '.flow.md';
       if (!fileExistsRecursive(dir, target as string))
-        errs.push(fail('R1', `RUN FLOW: ${rf.target} - file "${target}" not found in flows directory`, s.number, rf.line));
+        errs.push(fail('R1', `RUN FLOW: ${rf.target} - file "${target}" not found in flows directory`, s.name, rf.line));
     }
   }
   return errs;
@@ -241,10 +255,10 @@ CHECKERS.Y1 = (flow) => {
       for (const kw of s.keywords[type]) {
         const label = type.replace(/_/g, ' ');
         if (!kw.uppercase) {
-          errs.push(warn('Y1', `Step ${s.number}: "${label}" should be UPPERCASE`, s.number, kw.line, `Change to "${label}"`));
+          errs.push(warn('Y1', `"${s.name}": "${label}" should be UPPERCASE`, s.name, kw.line, `Change to "${label}"`));
         }
         if (!kw.bold) {
-          errs.push(warn('Y1', `Step ${s.number}: "${label}" should be bold (**${label}**)`, s.number, kw.line, `Wrap in bold: **${label}**`));
+          errs.push(warn('Y1', `"${s.name}": "${label}" should be bold (**${label}**)`, s.name, kw.line, `Wrap in bold: **${label}**`));
         }
       }
     }
@@ -255,7 +269,7 @@ CHECKERS.Y1 = (flow) => {
     for (const kw of [...s.keywords.ON_ERROR, ...s.keywords.ON_TIMEOUT]) {
       if (!kw.blockquote && !kw.listItem) {
         const label = kw.text.includes('TIMEOUT') ? 'ON TIMEOUT' : 'ON ERROR';
-        errs.push(warn('Y1', `Step ${s.number}: ${label} should be in a blockquote (> )`, s.number, kw.line, `Prefix the line with "> "`));
+        errs.push(warn('Y1', `"${s.name}": ${label} should be in a blockquote (> )`, s.name, kw.line, `Prefix the line with "> "`));
       }
     }
   }
@@ -267,7 +281,7 @@ CHECKERS.Y3 = (flow) => {
   for (const s of flow.steps) {
     const count = s.bodyLines.filter(l => l.text.trim()).length;
     if (count > 15)
-      errs.push(warn('Y3', `Step ${s.number}: ${count} lines - consider breaking into a sub-flow`, s.number, undefined, 'Extract part of this step into a separate flow and call it with RUN FLOW:'));
+      errs.push(warn('Y3', `"${s.name}": ${count} lines - consider breaking into a sub-flow`, s.name, undefined, 'Extract part of this step into a separate flow and call it with RUN FLOW:'));
   }
   return errs;
 };

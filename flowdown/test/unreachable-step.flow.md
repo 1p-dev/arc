@@ -1,27 +1,27 @@
 # Flow: unreachable-step
 
-> A flow where step 3 can never be reached.
+> A flow where one step can never be reached.
 
 ## Trigger
 When triggered manually.
 
 ## Steps
 
-### Step 1: Start
+### Start
 Begin the process.
 
 **IF** ready
-- **GOTO** step 2
+- **GOTO** Finish
 
 **ELSE**
 - **STOP**
 
-### Step 2: Finish
+### Finish
 Wrap everything up.
 
 **RETURN** "complete"
 
-### Step 3: Orphan
+### Orphan
 This step is never reached by any path.
 
 **RETURN** "unreachable"

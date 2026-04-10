@@ -56,8 +56,9 @@ function formatResultLine(r: LintResult, showFix?: boolean): string {
   const desc = RULE_MAP[r.rule]?.description ?? r.rule;
   let detail = '';
   if (r.status !== 'pass' && r.message && r.message !== desc) detail = ' - ' + r.message;
-  const loc = r.step ? ` (Step ${r.step}${r.line ? `, line ${r.line}` : ''})` : '';
-  let line = `  ${icon} ${r.rule} ${desc}${detail}${loc}`;
+  // Don't duplicate step name in location if it's already in the message
+  const stepSuffix = r.step && !r.message?.includes(`"${r.step}"`) ? ` (step "${r.step}"${r.line ? `, line ${r.line}` : ''})` : (r.line ? ` (line ${r.line})` : '');
+  let line = `  ${icon} ${r.rule} ${desc}${detail}${stepSuffix}`;
   if (showFix && r.fix) line += `\n      \u21B3 Fix: ${r.fix}`;
   return line;
 }
@@ -81,7 +82,7 @@ interface SerializedResult {
   status: string;
   fix?: string;
   message: string;
-  step?: number;
+  step?: string;   // step name (not number)
   line?: number;
 }
 

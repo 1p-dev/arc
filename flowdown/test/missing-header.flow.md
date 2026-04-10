@@ -5,7 +5,7 @@ When someone asks for help.
 
 ## Steps
 
-### Step 1: Respond
+### Respond
 Send a helpful response.
 
 > **ON ERROR:** apologise and escalate.

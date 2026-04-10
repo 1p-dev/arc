@@ -7,7 +7,7 @@ When called.
 
 ## Steps
 
-### Step 1: Check something
+### Check something
 IF the condition is true
   do the thing and STOP
 
@@ -16,7 +16,7 @@ ELSE
 
 ON ERROR: handle it
 
-### Step 2: Delegate
+### Delegate
 RUN FLOW: some-flow
 
 RETURN "done"

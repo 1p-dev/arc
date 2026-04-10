@@ -12,7 +12,7 @@ export interface KeywordEntry {
   blockquote: boolean;
   listItem: boolean;
   condition?: string;
-  target?: number | string;
+  target?: string;  // GOTO: step name; RUN FLOW/SKILL: target name
   handler?: string;
   time?: string | null;
   maxCount?: number | null;
@@ -42,8 +42,8 @@ export interface BodyLine {
 }
 
 export interface FlowStep {
-  number: number;
-  name: string;
+  name: string;           // unique identifier within the flow
+  index: number;          // 0-based position in document order
   body: string;
   bodyLines: BodyLine[];
   keywords: StepKeywords;
@@ -66,7 +66,7 @@ export interface LintResult {
   rule: string;
   status: 'pass' | 'error' | 'warning' | 'skip';
   message: string;
-  step?: number | null;
+  step?: string | null;   // step name (not number)
   line?: number | null;
   fix?: string | null;
 }

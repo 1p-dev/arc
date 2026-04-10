@@ -7,10 +7,10 @@ When a task arrives.
 
 ## Steps
 
-### Step 1: Do the work
+### Do the work
 Complete the assigned task.
 
-### Step 2: Report back
+### Report back
 Send a summary of what was done.
 
 **RETURN** the summary

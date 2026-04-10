@@ -7,13 +7,13 @@ Called by circular-flow-a.
 
 ## Steps
 
-### Step 1: Process
+### Process
 Do some work.
 
-### Step 2: Call back
+### Call back
 **RUN FLOW:** `circular-flow-a`
 
-### Step 3: Finish
+### Finish
 **RETURN** "done from B"
 
 ## On Flow Error

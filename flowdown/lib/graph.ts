@@ -22,36 +22,43 @@ interface EnrichedLine {
 }
 
 export interface FlowGraph {
-  edges: Map<number, Set<number>>;
-  backEdges: { from: number; to: number; line: number }[];
+  edges: Map<string, Set<string>>;
+  backEdges: { from: string; to: string; line: number }[];
 }
 
 export function buildFlowGraph(steps: FlowStep[]): FlowGraph {
-  const edges = new Map<number, Set<number>>();
+  const edges = new Map<string, Set<string>>();
   const backEdges: FlowGraph['backEdges'] = [];
-  const maxStep = steps.length > 0 ? steps[steps.length - 1].number : 0;
+  const nameToIndex = new Map<string, number>();
+  for (const s of steps) nameToIndex.set(s.name, s.index);
 
   for (const step of steps) {
-    const targets = new Set<number>();
+    const targets = new Set<string>();
 
     for (const g of step.keywords.GOTO) {
-      const t = g.target as number;
-      targets.add(t);
-      if (t < step.number) backEdges.push({ from: step.number, to: t, line: g.line });
+      const targetName = (g.target as string);
+      if (!targetName) continue;
+      targets.add(targetName);
+      const targetIdx = nameToIndex.get(targetName);
+      if (targetIdx !== undefined && targetIdx <= step.index) {
+        backEdges.push({ from: step.name, to: targetName, line: g.line });
+      }
     }
 
-    if (step.number < maxStep && !doesStepBlock(step)) {
-      targets.add(step.number + 1);
+    // Sequential fall-through to next step in document order
+    const nextIdx = step.index + 1;
+    if (nextIdx < steps.length && !doesStepBlock(step)) {
+      targets.add(steps[nextIdx].name);
     }
 
-    edges.set(step.number, targets);
+    edges.set(step.name, targets);
   }
 
   return { edges, backEdges };
 }
 
-export function findReachable(edges: Map<number, Set<number>>, start: number): Set<number> {
-  const visited = new Set<number>();
+export function findReachable(edges: Map<string, Set<string>>, start: string): Set<string> {
+  const visited = new Set<string>();
   const queue = [start];
   visited.add(start);
   while (queue.length > 0) {
@@ -97,7 +104,7 @@ function getMainFlowLines(bodyLines: BodyLine[]): EnrichedLine[] {
 }
 
 export function isTerminalLine(text: string): boolean {
-  return /\bSTOP\b/i.test(text) || /\bRETURN\b/i.test(text) || /GOTO\s+step\s+\d+/i.test(text);
+  return /\bSTOP\b/i.test(text) || /\bRETURN\b/i.test(text) || /\bGOTO\s+\S/i.test(text);
 }
 
 export function doesStepBlock(step: FlowStep): boolean {

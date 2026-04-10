@@ -7,17 +7,17 @@ When a file needs uploading.
 
 ## Steps
 
-### Step 1: Upload the file
+### Upload the file
 Attempt to upload the file to the server.
 
 **RETRY**
 
-### Step 2: Verify
+### Verify
 Check the file was uploaded correctly.
 
 **RETRY** until it works
 
-### Step 3: Confirm
+### Confirm
 **RETURN** "upload complete"
 
 ## On Flow Error

@@ -7,15 +7,15 @@ When a message arrives.
 
 ## Steps
 
-### Step 1: Read the message
+### Read the message
 Read and acknowledge the message.
 
-### Step 2: Try to process
+### Try to process
 Attempt to process the message.
 
-**GOTO** step 1
+**GOTO** Read the message
 
-### Step 3: Done
+### Done
 **RETURN** "processed"
 
 ## On Flow Error

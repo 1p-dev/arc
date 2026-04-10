@@ -10,7 +10,7 @@ When the operator requests a status check.
 
 ## Steps
 
-### Step 1: Check status
+### Check status
 Query the `target` system for its current status.
 
 **IF** the system is unreachable
@@ -26,12 +26,12 @@ Query the `target` system for its current status.
 
 > **ON ERROR:** log the failure and continue with a degraded check
 
-### Step 2: Compile report
+### Compile report
 Summarise the status into a short report including the `target` name and any issues found.
 
 > **ON ERROR:** send a partial report with whatever data was collected
 
-### Step 3: Deliver
+### Deliver
 Send the report to the operator.
 
 **RETURN** the completed report

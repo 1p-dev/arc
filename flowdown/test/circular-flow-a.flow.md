@@ -7,13 +7,13 @@ When called.
 
 ## Steps
 
-### Step 1: Do work
+### Do work
 Process the input.
 
-### Step 2: Delegate
+### Delegate
 **RUN FLOW:** `circular-flow-b`
 
-### Step 3: Finish
+### Finish
 **RETURN** "done from A"
 
 ## On Flow Error

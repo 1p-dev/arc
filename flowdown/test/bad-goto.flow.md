@@ -7,18 +7,18 @@ When a request comes in.
 
 ## Steps
 
-### Step 1: Check the request
+### Check the request
 Read the request.
 
 **IF** it is urgent
-- **GOTO** step 5
+- **GOTO** Urgent handler
 
-### Step 2: Process normally
+### Process normally
 Handle the request at normal priority.
 
-**GOTO** step 99
+**GOTO** Nonexistent step
 
-### Step 3: Finish
+### Finish
 **RETURN** "done"
 
 ## On Flow Error
