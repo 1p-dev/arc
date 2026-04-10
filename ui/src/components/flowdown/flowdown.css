@@ -120,15 +120,22 @@
   opacity: 0.55;
 }
 .fd-arr-seq {
-  fill: hsl(var(--muted-foreground) / 0.7);
+  fill: hsl(var(--muted-foreground));
+  stroke: hsl(var(--muted-foreground));
+  stroke-width: 0.5;
+  stroke-linejoin: round;
 }
 .fd-arr-branch {
   fill: #e8a032;
-  opacity: 0.75;
+  stroke: #e8a032;
+  stroke-width: 0.5;
+  stroke-linejoin: round;
 }
 .fd-arr-goto {
   fill: #4f6ef7;
-  opacity: 0.7;
+  stroke: #4f6ef7;
+  stroke-width: 0.5;
+  stroke-linejoin: round;
 }
 
 /* ─────── Card ─────── */
