@@ -511,16 +511,22 @@ function branch(from: Position, to: Position, id: string) {
 }
 
 function gotoForward(from: Position, to: Position, id: string) {
-  const x1 = from.x + from.w + 8;
-  const y1 = from.y + from.h / 2;
-  const x2 = to.x + to.w + 8;
-  const y2 = to.y + 10;
-  const bulge = 50 + Math.abs(y2 - y1) * 0.1;
-  const c1x = x1 + bulge;
-  const c1y = y1;
-  const c2x = x2 + bulge;
-  const c2y = y2;
-  const d = `M${x1},${y1} C${c1x},${c1y} ${c2x},${c2y} ${x2},${y2}`;
+  // Forward GOTOs render as a sequential-style curve (bottom-centre to
+  // top-centre) so they integrate cleanly with the layered layout. The
+  // visual distinction from a sequential comes from the dashed blue
+  // stroke style, not the geometry. Only backward GOTOs need the
+  // right-side loop treatment.
+  const x1 = from.x + from.w / 2;
+  const y1 = from.y + from.h;
+  const x2 = to.x + to.w / 2;
+  const y2 = to.y;
+  if (y2 <= y1) return null;
+  const dy = y2 - y1;
+  const c1x = x1;
+  const c1y = y1 + dy * 0.4;
+  const c2x = x2;
+  const c2y = y2 - dy * 0.4;
+  const d = `M${x1},${y1 + 2} C${c1x},${c1y} ${c2x},${c2y} ${x2},${y2 - 2}`;
   return (
     <g key={id}>
       <path d={d} className="fd-ln-goto-fwd" />
