@@ -36,6 +36,7 @@ import { ChatModelProvider } from "@/contexts/ChatModelContext";
 import { useGlobalVoiceSession } from "@/contexts/VoiceSessionContext";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { panelCommandBus } from "@/components/flowdown/panelCommandBus";
+import { flowdownContextBus } from "@/components/flowdown/flowdownContextBus";
 
 const WORKSPACE_TRIGGER_TOOLS = new Set([
   "workspace_write_file",
@@ -656,11 +657,20 @@ function ChatArtifactWorkspaceView({
 
       // Inject Flowdown viewer state when the Flowdown pane is active.
       // Silent: rides on extraSystemPrompt, never enters the chat bubble.
+      //
+      // Reads from flowdownContextBus - a shared snapshot published by
+      // FlowdownPane whenever its lint / capability / selection state
+      // changes. This is what keeps the LLM's view in sync with what
+      // the operator actually sees: the same warnings, the same ✓/✗
+      // on requirements, the same step selection.
       if (state.mode === "active" && state.tool === "flowdown" && flowdownTarget && flowdownTarget.stack.length > 0) {
+        const snap = flowdownContextBus.read();
         const stack = flowdownTarget.stack;
         const top = stack[stack.length - 1];
         const crumbs = stack.slice(0, -1).map((f) => f.flowName).join(" > ");
         const lines: string[] = [];
+
+        // Header: what flow / step
         lines.push(
           `The operator is viewing Flowdown flow "${top.flowName}"` +
             (crumbs ? ` (opened from ${crumbs})` : "") +
@@ -671,6 +681,64 @@ function ChatArtifactWorkspaceView({
         } else {
           lines.push("No specific step is selected - they are looking at the whole graph.");
         }
+
+        // Capability check summary (from the bus)
+        if (snap.capabilities) {
+          const caps = snap.capabilities;
+          if (caps.ready) {
+            lines.push(`Capability check: READY. All ${caps.declared.length} declared requirements are available.`);
+          } else {
+            const missingDeclared = caps.declared.filter((d) => !d.available);
+            const missingImplicit = caps.implicit.filter((d) => !d.available);
+            lines.push(
+              `Capability check: NOT READY. ${caps.missing} capability${caps.missing === 1 ? "" : "ies"} missing:`,
+            );
+            for (const m of missingDeclared) lines.push(`  - declared: ${m.id} (${m.description})`);
+            for (const m of missingImplicit) lines.push(`  - implicit: ${m.id} (${m.description})`);
+          }
+        }
+
+        // Lint summary (from the bus)
+        if (snap.lint) {
+          const l = snap.lint;
+          if (l.errors === 0 && l.warnings === 0) {
+            lines.push("Linter: clean. No errors or warnings.");
+          } else {
+            lines.push(`Linter: ${l.result}. ${l.errors} error${l.errors === 1 ? "" : "s"}, ${l.warnings} warning${l.warnings === 1 ? "" : "s"}.`);
+
+            // Flow-level issues
+            if (l.flowLevel.length > 0) {
+              lines.push("Flow-level issues:");
+              for (const issue of l.flowLevel.slice(0, 6)) {
+                lines.push(`  - [${issue.rule}] ${issue.message}`);
+              }
+            }
+
+            // Per-step issues (cap the volume so we don't blow out the prompt)
+            const stepEntries = Object.entries(l.issuesByStep);
+            if (stepEntries.length > 0) {
+              lines.push("Step-level issues (same warnings the operator sees on the cards):");
+              let shown = 0;
+              const MAX_STEPS = 8;
+              const MAX_PER_STEP = 3;
+              for (const [stepName, issues] of stepEntries) {
+                if (shown >= MAX_STEPS) {
+                  lines.push(`  ... and ${stepEntries.length - shown} more steps with warnings`);
+                  break;
+                }
+                lines.push(`  "${stepName}":`);
+                for (const issue of issues.slice(0, MAX_PER_STEP)) {
+                  lines.push(`    - [${issue.rule}] ${issue.message}`);
+                }
+                if (issues.length > MAX_PER_STEP) {
+                  lines.push(`    ... ${issues.length - MAX_PER_STEP} more`);
+                }
+                shown++;
+              }
+            }
+          }
+        }
+
         lines.push(
           "You can update this flow by writing to the file path above. The visualiser will re-render automatically. " +
             "You can also call panel_command to focus, zoom, or navigate the visualiser on the operator's behalf.",

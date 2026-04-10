@@ -6,6 +6,7 @@ import { FlowBreadcrumbs } from "@/components/flowdown/FlowBreadcrumbs";
 import { useFlowdownFile } from "@/components/flowdown/useFlowdownFile";
 import { useFlowdownLintAndCaps } from "@/components/flowdown/useFlowdownLintAndCaps";
 import { panelCommandBus } from "@/components/flowdown/panelCommandBus";
+import { flowdownContextBus } from "@/components/flowdown/flowdownContextBus";
 import {
   useRightPanel,
   type FlowdownStackFrame,
@@ -140,6 +141,88 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
     if (!flowView || !frame.selectedStep) return null;
     return flowView.steps.find((s) => s.name === frame.selectedStep) ?? null;
   }, [flowView, frame.selectedStep]);
+
+  // ---- Publish visualiser state to the shared context bus ----
+  //
+  // This is what lets the LLM see what the operator is looking at. The
+  // ChatArtifactWorkspace.transformUserMessage hook reads this on every
+  // user turn and includes the lint + capability summary in
+  // extraSystemPrompt so there's no visible/invisible mismatch.
+  useEffect(() => {
+    if (!flowView) return;
+
+    // Build issuesByStep from the existing lintByStep map. Convert the
+    // per-step lint entries into the bus shape.
+    const issuesByStep: Record<string, Array<{ rule: string; message: string }>> = {};
+    lintByStep.forEach((entries, stepName) => {
+      issuesByStep[stepName] = entries.map((e) => ({ rule: e.rule, message: e.message }));
+    });
+
+    // Flow-level lint issues (not tied to a specific step)
+    const flowLevel: Array<{ rule: string; message: string }> = [];
+    if (lint) {
+      for (const r of lint.pass1.results) {
+        if ((r.status === "error" || r.status === "warning") && !r.step) {
+          flowLevel.push({ rule: r.rule, message: r.message });
+        }
+      }
+      for (const r of lint.pass2.results) {
+        if ((r.status === "error" || r.status === "warning") && !r.step) {
+          flowLevel.push({ rule: r.rule, message: r.message });
+        }
+      }
+    }
+
+    flowdownContextBus.publish({
+      flowName: flowView.name || frame.flowName,
+      flowPath: frame.path,
+      workspaceId: frame.workspaceId,
+      parentFlows: stack.slice(0, -1).map((f) => f.flowName),
+      selectedStep: frame.selectedStep,
+      capabilities: capabilities
+        ? {
+            ready: capabilities.ready,
+            missing: capabilities.missing,
+            declared: capabilities.declared.map((d) => ({
+              id: d.id,
+              available: d.available,
+              description: d.description,
+            })),
+            implicit: capabilities.implicit.map((d) => ({
+              id: d.id,
+              available: d.available,
+              description: d.description,
+            })),
+          }
+        : null,
+      lint: lint
+        ? {
+            result: lint.result,
+            errors: lint.errors,
+            warnings: lint.warnings,
+            issuesByStep,
+            flowLevel,
+          }
+        : null,
+    });
+  }, [
+    flowView,
+    frame.flowName,
+    frame.path,
+    frame.workspaceId,
+    frame.selectedStep,
+    stack,
+    capabilities,
+    lint,
+    lintByStep,
+  ]);
+
+  // Clear the bus when this pane unmounts
+  useEffect(() => {
+    return () => {
+      flowdownContextBus.clear();
+    };
+  }, []);
 
   // ---- Sub-flow navigation ----
   const handleRunFlow = useCallback(
