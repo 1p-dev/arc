@@ -516,6 +516,20 @@ function ChatArtifactWorkspaceView({
     // Don't switch away from an active file/url preview (e.g. write followed by preview)
     if (state.mode === "active" && (state.tool === "preview" || state.tool === "url-preview")) return;
 
+    // workspace_write_file is a side-effect tool: the agent wrote a file, it shouldn't
+    // hijack the right panel away from anything the operator is already looking at.
+    // The existing guard above handles preview/url-preview; this extends that protection
+    // to flowdown and artifact (both of which run wide and would be disruptive to lose).
+    // workspace_show / workspace_create are explicit "show the workspace" intents and
+    // keep their ability to switch panes.
+    if (
+      info.toolName === "workspace_write_file" &&
+      state.mode === "active" &&
+      state.tool !== "workspace"
+    ) {
+      return;
+    }
+
     const workspaceId = info.args?.workspaceId as string | undefined;
     if (!workspaceId) return;
 
