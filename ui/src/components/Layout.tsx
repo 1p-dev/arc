@@ -731,7 +731,7 @@ export default function Layout() {
             )}
           </div>
         )}
-        <main className="flex-1 min-h-0 relative z-10">
+        <main className="flex-1 min-h-0 min-w-0 overflow-hidden relative z-10">
           <PluginBanner />
           <Outlet />
         </main>

@@ -128,7 +128,7 @@ export default function Tasks() {
       </div>
 
       <DragDropContext onDragEnd={onDragEnd}>
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 overflow-x-auto">
           {columns.map((col) => (
             <div key={col.id} className="space-y-3">
               <div className="flex items-center gap-2">

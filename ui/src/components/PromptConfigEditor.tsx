@@ -296,7 +296,7 @@ export function PromptConfigEditor({
       {/* 1. Base System Prompt */}
       <Section title="Base System Prompt">
         <div className="space-y-2">
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {BASE_PROMPT_MODES.map((mode) => (
               <button
                 key={mode.value}
@@ -443,7 +443,7 @@ export function PromptConfigEditor({
       </Section>
 
       {/* 7. Actions */}
-      <div className="flex items-center gap-2 pt-2">
+      <div className="flex flex-wrap items-center gap-2 pt-2">
         <button
           onClick={handleSave}
           disabled={!hasChanges || saving}
@@ -461,12 +461,12 @@ export function PromptConfigEditor({
           Reset
         </button>
 
-        <div className="flex-1" />
+        <div className="flex-1 min-w-0" />
 
         <select
           value={copyFromAgent}
           onChange={(e) => setCopyFromAgent(e.target.value)}
-          className="px-2 py-1.5 text-sm rounded-lg border border-border bg-background text-foreground"
+          className="px-2 py-1.5 text-sm rounded-lg border border-border bg-background text-foreground min-w-0"
         >
           <option value="">Copy from...</option>
           {agents

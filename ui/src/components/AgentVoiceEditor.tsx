@@ -310,8 +310,8 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
       ) : (
         <div className="space-y-2">
           {/* Search + filters */}
-          <div className="flex items-center gap-1.5">
-            <div className="relative flex-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="relative flex-1 min-w-[180px]">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground/50" />
               <Input
                 value={search}

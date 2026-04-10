@@ -489,7 +489,7 @@ export default function AgentDetail() {
 
       {/* Non-chat tab body -- max-width constrained, scrolls with page */}
       {!compact && (
-          <div className="max-w-5xl mx-auto px-6 pt-6 pb-6 space-y-6 w-full">
+          <div className="max-w-5xl mx-auto px-6 pt-6 pb-6 space-y-6 w-full overflow-x-hidden">
 
       {/* Tab content */}
       {topTab === "Tasks" && (

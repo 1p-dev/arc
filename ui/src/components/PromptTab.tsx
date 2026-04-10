@@ -376,7 +376,7 @@ function PromptSummaryCard({
         </div>
 
         {/* Size stats */}
-        <div className="flex-1 flex items-center gap-6">
+        <div className="flex-1 flex flex-wrap items-center gap-4 sm:gap-6 min-w-0">
           {capturedInput ? (
             <>
               <div>
@@ -388,7 +388,7 @@ function PromptSummaryCard({
                 <div className="text-[10px] uppercase tracking-wide text-muted-foreground">tokens</div>
               </div>
               {capturedInput.model && (
-                <div className="text-xs font-mono text-muted-foreground px-2 py-1 rounded bg-muted">
+                <div className="text-xs font-mono text-muted-foreground px-2 py-1 rounded bg-muted truncate max-w-full">
                   {capturedInput.provider}/{capturedInput.model}
                 </div>
               )}
@@ -728,7 +728,7 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
               </span>
             )}
           </div>
-          <div className="grid grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {BASE_PROMPT_MODES.map((mode) => (
               <button
                 key={mode.value}
@@ -838,7 +838,7 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
       )}
 
       {/* Save / Reset / Copy actions */}
-      <div className="flex items-center gap-2 pt-2 border-t border-border">
+      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
         <button
           onClick={handleSave}
           disabled={!hasChanges || saving}
@@ -856,12 +856,12 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
           Reset
         </button>
 
-        <div className="flex-1" />
+        <div className="flex-1 min-w-0" />
 
         <select
           value={copyFromAgent}
           onChange={(e) => setCopyFromAgent(e.target.value)}
-          className="px-2 py-1.5 text-sm rounded-lg border border-border bg-background text-foreground"
+          className="px-2 py-1.5 text-sm rounded-lg border border-border bg-background text-foreground min-w-0"
         >
           <option value="">Copy from...</option>
           {agents
