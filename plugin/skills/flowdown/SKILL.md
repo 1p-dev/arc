@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 # Flowdown
 
-Flowdown is a markdown-based language for writing strict, executable processes that LLMs follow exactly. Flow files live in the workspace as `.flow.md` files and the operator sees them rendered as an interactive flowchart in the right-panel Flowdown visualiser.
+Flowdown is a markdown-based language for writing strict, executable processes that LLMs follow more exactly. Flow files live in the workspace as `.flow.md` files and the operator sees them rendered as an interactive flowchart in the right-panel Flowdown visualiser.
 
 This skill tells you: how to author flows, how to open them in the visualiser, how to edit them live, and how to steer the operator's attention with `panel_command`.
 

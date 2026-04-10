@@ -1,6 +1,7 @@
 import { memo, useMemo } from "react";
 import { X } from "lucide-react";
 import type { Block, StepView, StepType } from "@flowdown/parseBlocks.js";
+import { highlight as highlightInline } from "./highlight";
 
 // ---------------------------------------------------------------------------
 // FlowDetailPanel
@@ -34,39 +35,9 @@ const TYPE_COLOUR: Record<StepType, string> = {
   stop: "#d94a4a",
 };
 
-function escapeHtml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
+// Local wrapper that adapts the shared highlighter to the panel's API.
 function highlight(text: string, stepNames: Set<string>): string {
-  let h = escapeHtml(text);
-
-  h = h.replace(/\*\*(GOTO)\*\*\s+(.+?)(?=$|<|\.$)/gi, (_m, _kw, rawTarget) => {
-    const target = rawTarget.replace(/\.$/, "").trim();
-    const exists = stepNames.has(target.toLowerCase());
-    return `<span class="fk fk-goto${exists ? " fk-clickable" : ""}" data-goto="${escapeHtml(target)}">GOTO ${escapeHtml(target)}</span>`;
-  });
-  h = h.replace(
-    /\*\*(RUN\s+FLOW:)\*\*\s*`([^`]+)`/gi,
-    (_m, _kw, name) =>
-      `<span class="fk fk-runflow fk-clickable" data-runflow="${escapeHtml(name)}">RUN FLOW: ${escapeHtml(name)}</span>`,
-  );
-  h = h.replace(
-    /\*\*(RUN\s+SKILL:)\*\*\s*`([^`]+)`/gi,
-    (_m, _kw, name) =>
-      `<span class="fk fk-runskill">RUN SKILL: ${escapeHtml(name)}</span>`,
-  );
-  h = h.replace(/\*\*(RUN\s+JOB:)\*\*/gi, '<span class="fk fk-runjob">RUN JOB:</span>');
-  h = h.replace(/\*\*(ASK\s+OPERATOR:)\*\*/gi, '<span class="fk fk-ask">ASK OPERATOR:</span>');
-  h = h.replace(/\*\*STOP\*\*/g, '<span class="fk fk-stop">STOP</span>');
-  h = h.replace(/\*\*RETURN\*\*/g, '<span class="fk fk-return">RETURN</span>');
-  h = h.replace(/\*\*WAIT\*\*/g, '<span class="fk fk-wait">WAIT</span>');
-  h = h.replace(/\*\*RETRY\*\*/g, '<span class="fk fk-retry">RETRY</span>');
-  h = h.replace(/\*\*(ON\s+ERROR:)\*\*/gi, '<span class="fk fk-onerror">ON ERROR:</span>');
-  h = h.replace(/\*\*(ON\s+TIMEOUT:)\*\*/gi, '<span class="fk fk-ontimeout">ON TIMEOUT:</span>');
-  h = h.replace(/`([^`]+)`/g, '<code class="fc-code">$1</code>');
-
-  return h;
+  return highlightInline(text, { stepNames });
 }
 
 function renderBlock(block: Block, stepNames: Set<string>): string {

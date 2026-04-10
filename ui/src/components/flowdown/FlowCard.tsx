@@ -1,6 +1,7 @@
 import { memo } from "react";
 import type { Block, StepView, StepType } from "@flowdown/parseBlocks.js";
 import { cn } from "@/lib/utils";
+import { highlight, type HighlightContext } from "./highlight";
 
 // ---------------------------------------------------------------------------
 // FlowCard
@@ -34,73 +35,8 @@ const TYPE_COLOUR: Record<StepType, string> = {
   stop: "#d94a4a",
 };
 
-// ---------------------------------------------------------------------------
-// Inline keyword highlighter
-// ---------------------------------------------------------------------------
-
-interface HighlightContext {
-  stepNames: Set<string>; // lowercased
-  onGotoClick?: (targetStepName: string) => void;
-  onRunFlowClick?: (flowName: string) => void;
-}
-
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
-
-/**
- * Turn a line of flowdown body text into inline HTML with styled chips.
- * Returns HTML string (used with dangerouslySetInnerHTML) because building
- * React nodes for every chip adds too much overhead.
- */
-function highlight(text: string, ctx: HighlightContext): string {
-  let h = escapeHtml(text);
-
-  // GOTO <name> -- target is the rest of the trimmed line
-  h = h.replace(/\*\*(GOTO)\*\*\s+(.+?)(?=$|<|\.$)/gi, (_m, _kw, rawTarget) => {
-    const target = rawTarget.replace(/\.$/, "").trim();
-    const exists = ctx.stepNames.has(target.toLowerCase());
-    return `<span class="fk fk-goto${exists ? " fk-clickable" : ""}" data-goto="${escapeHtml(target)}">GOTO ${escapeHtml(target)}</span>`;
-  });
-
-  // RUN FLOW: `name`
-  h = h.replace(
-    /\*\*(RUN\s+FLOW:)\*\*\s*`([^`]+)`/gi,
-    (_m, _kw, name) =>
-      `<span class="fk fk-runflow fk-clickable" data-runflow="${escapeHtml(name)}">RUN FLOW: ${escapeHtml(name)}</span>`,
-  );
-
-  // RUN SKILL: `name`
-  h = h.replace(
-    /\*\*(RUN\s+SKILL:)\*\*\s*`([^`]+)`/gi,
-    (_m, _kw, name) =>
-      `<span class="fk fk-runskill">RUN SKILL: ${escapeHtml(name)}</span>`,
-  );
-
-  // RUN JOB:
-  h = h.replace(/\*\*(RUN\s+JOB:)\*\*/gi, '<span class="fk fk-runjob">RUN JOB:</span>');
-
-  // ASK OPERATOR:
-  h = h.replace(/\*\*(ASK\s+OPERATOR:)\*\*/gi, '<span class="fk fk-ask">ASK OPERATOR:</span>');
-
-  // STOP / RETURN / WAIT / RETRY
-  h = h.replace(/\*\*STOP\*\*/g, '<span class="fk fk-stop">STOP</span>');
-  h = h.replace(/\*\*RETURN\*\*/g, '<span class="fk fk-return">RETURN</span>');
-  h = h.replace(/\*\*WAIT\*\*/g, '<span class="fk fk-wait">WAIT</span>');
-  h = h.replace(/\*\*RETRY\*\*/g, '<span class="fk fk-retry">RETRY</span>');
-
-  // ON ERROR / ON TIMEOUT
-  h = h.replace(/\*\*(ON\s+ERROR:)\*\*/gi, '<span class="fk fk-onerror">ON ERROR:</span>');
-  h = h.replace(/\*\*(ON\s+TIMEOUT:)\*\*/gi, '<span class="fk fk-ontimeout">ON TIMEOUT:</span>');
-
-  // Backticked identifiers (not inside RUN FLOW/SKILL which were already handled)
-  h = h.replace(/`([^`]+)`/g, '<code class="fc-code">$1</code>');
-
-  return h;
-}
+// Inline keyword + markdown highlighter lives in ./highlight.ts for reuse
+// with the detail panel. Re-exported for convenience.
 
 // ---------------------------------------------------------------------------
 // Block renderer

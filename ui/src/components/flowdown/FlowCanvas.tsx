@@ -49,6 +49,8 @@ export interface FlowCanvasHandle {
 const MIN_ZOOM = 0.3;
 const MAX_ZOOM = 2;
 const CLICK_THRESHOLD_PX = 5;
+const DOUBLE_CLICK_MS = 350;
+const FOCUS_ZOOM = 1.2;
 
 export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function FlowCanvas(
   { view, selectedStep, onSelectStep, onRunFlow, onZoomChange, recentlyChanged },
@@ -120,6 +122,12 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
     movedFar: boolean;
   } | null>(null);
 
+  // Click tracking for single-vs-double-click discrimination
+  const lastClickRef = useRef<{ time: number; target: string | null }>({ time: 0, target: null });
+  // Tracks the step currently zoomed via double-click, so a second
+  // double-click on the same card toggles to fit-all.
+  const focusedStepRef = useRef<string | null>(null);
+
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest(".fd-toolbar, .fd-detail, .fd-flow-info")) {
       return;
@@ -159,15 +167,54 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
     }
     if (!d || d.movedFar) return;
 
-    // It was a click. Find nearest card.
-    const cardEl = (e.target as HTMLElement).closest<HTMLDivElement>(".fc");
-    if (cardEl) {
-      const name = cardEl.getAttribute("data-step-name");
-      if (name) onSelectStep(name);
+    const targetEl = e.target as HTMLElement;
+
+    // Inner chips (GOTO / RUN FLOW) handle themselves via FlowCard's onClick
+    // handler. Bail out here so the card's step selection doesn't fire first
+    // and cause a flicker.
+    if (targetEl.closest("[data-goto], [data-runflow]")) {
       return;
     }
-    // Click on empty canvas - clear selection
-    onSelectStep(null);
+
+    const cardEl = targetEl.closest<HTMLDivElement>(".fc");
+    const stepName = cardEl?.getAttribute("data-step-name") ?? null;
+    const now = Date.now();
+
+    const isDouble =
+      now - lastClickRef.current.time < DOUBLE_CLICK_MS &&
+      lastClickRef.current.target === stepName;
+
+    if (isDouble) {
+      // Double-click - zoom behaviour, reset click tracker so a third click
+      // doesn't count as another double.
+      lastClickRef.current = { time: 0, target: null };
+      if (stepName) {
+        // Always ensure the double-clicked card is selected so the detail
+        // panel shows it.
+        onSelectStep(stepName);
+        if (focusedStepRef.current === stepName) {
+          // Already focused on this one - toggle to fit-all
+          zoomToFit();
+          focusedStepRef.current = null;
+        } else {
+          panToStep(stepName, FOCUS_ZOOM);
+          focusedStepRef.current = stepName;
+        }
+      } else {
+        // Double-click on empty canvas - fit-all
+        zoomToFit();
+        focusedStepRef.current = null;
+      }
+      return;
+    }
+
+    // Single click (could still become a double - we record it)
+    lastClickRef.current = { time: now, target: stepName };
+    if (stepName) {
+      onSelectStep(stepName);
+    } else {
+      onSelectStep(null);
+    }
   };
 
   // ---- Wheel zoom to cursor ----
