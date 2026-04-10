@@ -478,11 +478,15 @@ function sequential(from: Position, to: Position, id: string) {
   const y2 = to.y;
   if (y2 <= y1) return null;
   const dy = y2 - y1;
-  const d = `M${x1},${y1 + 2} C${x1},${y1 + dy * 0.4} ${x2},${y2 - dy * 0.4} ${x2},${y2 - 2}`;
+  const c1x = x1;
+  const c1y = y1 + dy * 0.4;
+  const c2x = x2;
+  const c2y = y2 - dy * 0.4;
+  const d = `M${x1},${y1 + 2} C${c1x},${c1y} ${c2x},${c2y} ${x2},${y2 - 2}`;
   return (
     <g key={id}>
       <path d={d} className="fd-ln-seq" />
-      <Arrow x={x2} y={y2} className="fd-arr-seq" />
+      <Arrow tipX={x2} tipY={y2} ctrlX={c2x} ctrlY={c2y} className="fd-arr-seq" />
     </g>
   );
 }
@@ -493,11 +497,15 @@ function branch(from: Position, to: Position, id: string) {
   const x2 = to.x + to.w / 2;
   const y2 = to.y;
   const dy = y2 - y1;
-  const d = `M${x1},${y1 + 2} C${x1},${y1 + dy * 0.35} ${x2},${y2 - dy * 0.35} ${x2},${y2 - 2}`;
+  const c1x = x1;
+  const c1y = y1 + dy * 0.35;
+  const c2x = x2;
+  const c2y = y2 - dy * 0.35;
+  const d = `M${x1},${y1 + 2} C${c1x},${c1y} ${c2x},${c2y} ${x2},${y2 - 2}`;
   return (
     <g key={id}>
       <path d={d} className="fd-ln-branch" />
-      <Arrow x={x2} y={y2} className="fd-arr-branch" />
+      <Arrow tipX={x2} tipY={y2} ctrlX={c2x} ctrlY={c2y} className="fd-arr-branch" />
     </g>
   );
 }
@@ -508,11 +516,15 @@ function gotoForward(from: Position, to: Position, id: string) {
   const x2 = to.x + to.w + 8;
   const y2 = to.y + 10;
   const bulge = 50 + Math.abs(y2 - y1) * 0.1;
-  const d = `M${x1},${y1} C${x1 + bulge},${y1} ${x2 + bulge},${y2} ${x2},${y2}`;
+  const c1x = x1 + bulge;
+  const c1y = y1;
+  const c2x = x2 + bulge;
+  const c2y = y2;
+  const d = `M${x1},${y1} C${c1x},${c1y} ${c2x},${c2y} ${x2},${y2}`;
   return (
     <g key={id}>
       <path d={d} className="fd-ln-goto-fwd" />
-      <Arrow x={x2} y={y2} className="fd-arr-goto" />
+      <Arrow tipX={x2} tipY={y2} ctrlX={c2x} ctrlY={c2y} className="fd-arr-goto" />
     </g>
   );
 }
@@ -523,19 +535,61 @@ function gotoBackward(from: Position, to: Position, id: string) {
   const x2 = to.x + to.w + 8;
   const y2 = to.y + to.h * 0.5;
   const bulge = 60 + Math.abs(y2 - y1) * 0.08;
-  const d = `M${x1},${y1} C${x1 + bulge},${y1} ${x2 + bulge},${y2} ${x2},${y2}`;
+  const c1x = x1 + bulge;
+  const c1y = y1;
+  const c2x = x2 + bulge;
+  const c2y = y2;
+  const d = `M${x1},${y1} C${c1x},${c1y} ${c2x},${c2y} ${x2},${y2}`;
   return (
     <g key={id}>
       <path d={d} className="fd-ln-goto-back" />
-      <Arrow x={x2} y={y2} className="fd-arr-goto" />
+      <Arrow tipX={x2} tipY={y2} ctrlX={c2x} ctrlY={c2y} className="fd-arr-goto" />
     </g>
   );
 }
 
-function Arrow({ x, y, className }: { x: number; y: number; className: string }) {
+/**
+ * Arrow head that rotates to match the incoming tangent of a cubic bezier.
+ *
+ * For a cubic bezier B(t), the tangent at t=1 is proportional to (P3 - P2).
+ * We take the vector from the last control point (ctrlX, ctrlY) to the tip
+ * (tipX, tipY), normalise it, then build a triangle pointing in that
+ * direction with its apex at the tip.
+ */
+function Arrow({
+  tipX,
+  tipY,
+  ctrlX,
+  ctrlY,
+  className,
+}: {
+  tipX: number;
+  tipY: number;
+  ctrlX: number;
+  ctrlY: number;
+  className: string;
+}) {
+  const dx = tipX - ctrlX;
+  const dy = tipY - ctrlY;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len;
+  const uy = dy / len;
+  // Perpendicular to the direction unit vector
+  const px = -uy;
+  const py = ux;
+  const length = 9; // from base to tip
+  const half = 4; // base half-width
+  // Base centre is behind the tip in the direction of travel
+  const bx = tipX - ux * length;
+  const by = tipY - uy * length;
+  // Two base corners
+  const a1x = bx + px * half;
+  const a1y = by + py * half;
+  const a2x = bx - px * half;
+  const a2y = by - py * half;
   return (
     <polygon
-      points={`${x - 4},${y - 7} ${x + 4},${y - 7} ${x},${y}`}
+      points={`${a1x},${a1y} ${a2x},${a2y} ${tipX},${tipY}`}
       className={className}
     />
   );
