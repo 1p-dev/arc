@@ -4,6 +4,72 @@ import { parseFlow } from "../../../flowdown/lib/parser.js";
 import { runPass1 } from "../../../flowdown/lib/pass1.js";
 import type { ParsedFlow, LintResult } from "../../../flowdown/lib/types.js";
 import { formatJSON } from "../../../flowdown/lib/format.js";
+import { workspaceGet } from "./workspace-manager.js";
+
+/**
+ * Resolve a flow file reference into an absolute filesystem path.
+ *
+ * Accepts:
+ *   - An absolute path ("/home/.../flow.md") - returned as-is
+ *   - A workspace-relative path + workspaceId - joined with workspace.localPath
+ *   - A raw path that accidentally contains the workspace localPath twice
+ *     (the UI path resolution is fragile; we collapse duplicates defensively)
+ *   - A raw relative path with no workspaceId - returned as-is (caller
+ *     must ensure cwd resolves it)
+ *
+ * Always returns a path; does not verify the file exists.
+ */
+export async function resolveFlowPath(
+  rawPath: string,
+  workspaceId: string | undefined,
+): Promise<string> {
+  const norm = rawPath.replace(/\\/g, "/");
+  if (workspaceId) {
+    const ws = await workspaceGet(workspaceId);
+    if (ws?.localPath) {
+      const local = ws.localPath.replace(/\\/g, "/").replace(/\/+$/, "");
+      // Collapse double-joined paths: "<local>/<local>/rest" -> "<local>/rest"
+      const doubleJoin = local + "/" + local;
+      if (norm.startsWith(doubleJoin + "/") || norm === doubleJoin) {
+        return norm.replace(doubleJoin, local);
+      }
+      // Already absolute and rooted at localPath - use as-is
+      if (norm.startsWith(local + "/") || norm === local) {
+        return norm;
+      }
+      // Absolute but not ours - trust the caller
+      if (nodePath.isAbsolute(norm)) {
+        return norm;
+      }
+      // Relative - join
+      return nodePath.join(local, norm.replace(/^\/+/, ""));
+    }
+  }
+  // No workspaceId: collapse accidental duplicate absolute-in-absolute
+  // "/a/b/c/a/b/c/file" where /a/b/c is repeated. Best-effort scan for
+  // any path prefix that contains itself twice.
+  const dup = findSelfRepeat(norm);
+  if (dup) return dup;
+  return norm;
+}
+
+/**
+ * Detect and collapse a path that contains its own prefix twice in a row,
+ * e.g. "/home/hh/main/home/hh/main/foo.md" -> "/home/hh/main/foo.md".
+ * Returns the collapsed path, or null if no duplication is detected.
+ */
+function findSelfRepeat(p: string): string | null {
+  // Look for any segment prefix that appears twice back-to-back
+  for (let i = 1; i < p.length; i++) {
+    if (p[i] !== "/") continue;
+    const prefix = p.slice(0, i);
+    const rest = p.slice(i);
+    if (rest.startsWith(prefix + "/")) {
+      return prefix + rest.slice(prefix.length);
+    }
+  }
+  return null;
+}
 
 export const FlowdownLintInput = {
   type: "object",
@@ -106,17 +172,20 @@ export function createFlowdownLintTool(workspaceDir: string) {
 
 /**
  * Gateway method handler for flowdown.lint -- called by the UI.
- * Expects absolute paths (the UI knows its workspace root).
+ * Accepts either an absolute path or a workspace-relative path plus
+ * workspaceId. Tolerant of accidentally double-joined paths (if the
+ * caller sent an absolute path that was then joined again, collapse it).
  */
 export async function handleFlowdownLint({ params, respond }: any) {
   const rawPath = params?.path as string | undefined;
+  const workspaceId = params?.workspaceId as string | undefined;
   if (!rawPath) return respond(false, { error: "missing_path" });
 
-  const resolved = rawPath;
+  const resolved = await resolveFlowPath(rawPath, workspaceId);
   const flowsDir = (params.flowsDir as string | undefined) || undefined;
 
   const files = findFlowFiles(resolved);
-  if (files.length === 0) return respond(false, { error: "not_found", message: `No .flow.md files at "${rawPath}"` });
+  if (files.length === 0) return respond(false, { error: "not_found", message: `No .flow.md files at "${resolved}"` });
 
   let allFlows: ParsedFlow[] | null = null;
   if (files.length > 1) {

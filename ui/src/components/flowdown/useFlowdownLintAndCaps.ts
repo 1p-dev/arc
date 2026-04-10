@@ -114,12 +114,35 @@ export function useFlowdownLintAndCaps(
           });
           return;
         }
-        const abs = `${localPath}/${path}`.replace(/\\/g, "/");
 
-        // Call both gateway methods in parallel
+        // Normalise the incoming path and build the absolute path carefully:
+        //   - if `path` is already an absolute filesystem path, use it as-is
+        //   - if `path` already contains the localPath prefix, use it as-is
+        //   - otherwise join localPath + path
+        //
+        // This matters because openFlowdown can be called with either an
+        // absolute or a workspace-relative path depending on who opened it
+        // (tool completion, operator click, etc.) and the lint/caps gateway
+        // handlers require an absolute path.
+        const normLocal = localPath.replace(/\\/g, "/").replace(/\/+$/, "");
+        const normPath = path.replace(/\\/g, "/");
+        let abs: string;
+        if (normPath.startsWith("/") || /^[a-zA-Z]:\//.test(normPath)) {
+          // Already absolute (unix or windows)
+          abs = normPath;
+        } else if (normPath.startsWith(normLocal + "/") || normPath === normLocal) {
+          // Already rooted at localPath
+          abs = normPath;
+        } else {
+          abs = `${normLocal}/${normPath.replace(/^\/+/, "")}`;
+        }
+
+        // Call both gateway methods in parallel. Pass workspaceId alongside
+        // the path so the server can resolve double-joined paths or use
+        // the relative path directly if the UI's join was wrong.
         const [lintRes, capsRes] = await Promise.allSettled([
-          gateway.request("flowdown.lint", { path: abs, structuralOnly: false }),
-          gateway.request("flowdown.checkCapabilities", { path: abs, available }),
+          gateway.request("flowdown.lint", { path: abs, workspaceId, structuralOnly: false }),
+          gateway.request("flowdown.checkCapabilities", { path: abs, workspaceId, available }),
         ]);
 
         if (cancelled || loadIdRef.current !== id) return;

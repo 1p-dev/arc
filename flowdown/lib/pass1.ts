@@ -348,9 +348,35 @@ CHECKERS.Y1 = (flow) => {
 };
 
 CHECKERS.Y3 = (flow) => {
+  // Count non-blank lines that represent actual operational content.
+  // Advisory blockquotes (> Hint:, > Skills:, > **Notes:**) don't count --
+  // they're metadata, not process steps. ON ERROR / ON TIMEOUT DO count
+  // because they're part of the step's behaviour.
   const errs: LintResult[] = [];
   for (const s of flow.steps) {
-    const count = s.bodyLines.filter(l => l.text.trim()).length;
+    let count = 0;
+    let inAdvisory = false;
+    for (const l of s.bodyLines) {
+      const t = l.text.trim();
+      if (!t) { inAdvisory = false; continue; }
+      // Start of an advisory block?
+      if (/^>\s*(?:\*\*)?(?:Hint|Skills|Notes):?(?:\*\*)?/i.test(t)) {
+        inAdvisory = true;
+        continue;
+      }
+      // Continuation of an advisory block (any > line while inside one)
+      if (inAdvisory && t.startsWith('>')) {
+        // BUT: `> **ON ERROR:**` and `> **ON TIMEOUT:**` end the advisory
+        if (/^>\s*\*\*ON\s+(ERROR|TIMEOUT):/i.test(t)) {
+          inAdvisory = false;
+          count++;
+          continue;
+        }
+        continue;
+      }
+      inAdvisory = false;
+      count++;
+    }
     if (count > 15)
       errs.push(warn('Y3', `"${s.name}": ${count} lines - consider breaking into a sub-flow`, s.name, undefined, 'Extract part of this step into a separate flow and call it with RUN FLOW:'));
   }

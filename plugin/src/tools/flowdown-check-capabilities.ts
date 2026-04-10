@@ -2,6 +2,7 @@ import nodePath from "node:path";
 import nodeFs from "node:fs";
 import { parseFlow } from "../../../flowdown/lib/parser.js";
 import { checkCapabilities } from "../../../flowdown/lib/capabilities.js";
+import { resolveFlowPath } from "./flowdown-lint.js";
 
 export const FlowdownCheckCapabilitiesInput = {
   type: "object",
@@ -63,14 +64,18 @@ export function createFlowdownCheckCapabilitiesTool(workspaceDir: string) {
 
 /**
  * Gateway method handler for flowdown.checkCapabilities -- called by the UI.
+ * Accepts either an absolute path or a workspace-relative path plus
+ * workspaceId. Tolerant of accidentally double-joined paths via the
+ * shared resolveFlowPath helper.
  */
 export async function handleFlowdownCheckCapabilities({ params, respond }: any) {
   const rawPath = params?.path as string | undefined;
+  const workspaceId = params?.workspaceId as string | undefined;
   if (!rawPath) return respond(false, { error: "missing_path" });
 
-  const resolved = rawPath; // UI passes absolute paths
+  const resolved = await resolveFlowPath(rawPath, workspaceId);
   if (!nodeFs.existsSync(resolved)) {
-    return respond(false, { error: "not_found", message: `No flow file at "${rawPath}"` });
+    return respond(false, { error: "not_found", message: `No flow file at "${resolved}"` });
   }
 
   const available = Array.isArray(params.available) ? (params.available as string[]) : [];
