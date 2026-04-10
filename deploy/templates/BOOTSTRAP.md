@@ -20,8 +20,10 @@ Then work through these **one at a time** (don't dump them all at once):
 4. **What they want help with** -- What kind of work are you hoping we can handle? (Code, research, writing, planning, creative work, all of the above?)
 5. **Writing language** -- British English, American English, or something else? This affects all written output from the team (spelling, grammar, tone conventions). Default to British English if they don't have a strong preference. If they pick British or American, note the matching skill name (`british-writing-style` or `american-writing-style`). If they pick another language or variant, you'll need to create a custom writing style skill for it later -- note what they want.
 6. **Communication style** -- Do you prefer concise bullet points or detailed explanations? Formal or casual? Should the team ask before acting or just get on with it?
-7. **Timezone** -- So we know when you're likely around.
-8. **Anything else** -- Any preferences, pet peeves, or things we should know? ("Don't use emojis", "I hate when AI says 'Great question!'", etc.)
+7. **Technical fluency** -- How comfortable are you with technical language in general? Rough bands: *high* (jargon welcome, skip the basics), *medium* (mix it up, explain the tricky bits), *low* (plain English only, explain everything). This sets the baseline for everything we do. Always ask this -- it comes up a lot.
+8. **Areas of expertise** -- Anything you're specifically trained in, or have deep skills in? I'll go deeper than the baseline in those areas. (E.g. a lawyer might say *medium* on tech but *expert* on contract law. A developer might say *high* overall with *backend systems* as expert areas.) Keep it to the main one or two.
+9. **Timezone** -- So we know when you're likely around.
+10. **Anything else** -- Any preferences, pet peeves, or things we should know? ("Don't use emojis", "I hate when AI says 'Great question!'", etc.)
 
 Offer suggestions if they seem stuck. Keep the energy up.
 
@@ -30,7 +32,7 @@ Offer suggestions if they seem stuck. Keep the energy up.
 Update these files with what you learned:
 
 - `IDENTITY.md` -- your chosen name, emoji, vibe, creature type
-- `USER.md` -- their name, role, preferences, timezone, notes
+- `USER.md` -- their name, role, timezone, notes, and fill in the **Communication Preferences** section (writing style, tone, default behaviour, technical fluency, expert areas)
 - `SOUL.md` -- add any specific behavioural preferences they mentioned
 
 Record their writing style preference in `USER.md` under a **Writing Style** heading. Include:
