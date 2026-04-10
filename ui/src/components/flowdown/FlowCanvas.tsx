@@ -37,6 +37,8 @@ interface FlowCanvasProps {
   onZoomChange?: (zoom: number) => void;
   /** Step names that have just changed - flash them. Passed through from parent. */
   recentlyChanged?: { added: Set<string>; changed: Set<string>; removed: Set<string> };
+  /** v1.3: lint warnings by step name -- cards show a warning indicator. */
+  warningSteps?: Map<string, { rule: string; message: string; fix?: string | null }[]>;
 }
 
 export interface FlowCanvasHandle {
@@ -54,7 +56,7 @@ const DOUBLE_CLICK_MS = 350;
 const FOCUS_ZOOM = 1.2;
 
 export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function FlowCanvas(
-  { view, selectedStep, onSelectStep, onRunFlow, onZoomChange, recentlyChanged },
+  { view, selectedStep, onSelectStep, onRunFlow, onZoomChange, recentlyChanged, warningSteps },
   ref,
 ) {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -469,6 +471,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
               selected={selectedStep === step.name}
               flash={flash}
               stepNames={stepNames}
+              warnings={warningSteps?.get(step.name) ?? null}
               style={{
                 left: `${pos.x}px`,
                 top: `${pos.y}px`,

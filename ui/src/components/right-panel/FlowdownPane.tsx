@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, X } from "lucide-react";
 import { FlowCanvas, type FlowCanvasHandle } from "@/components/flowdown/FlowCanvas";
 import { FlowDetailPanel } from "@/components/flowdown/FlowDetailPanel";
 import { FlowBreadcrumbs } from "@/components/flowdown/FlowBreadcrumbs";
 import { useFlowdownFile } from "@/components/flowdown/useFlowdownFile";
+import { useFlowdownLintAndCaps } from "@/components/flowdown/useFlowdownLintAndCaps";
 import { panelCommandBus } from "@/components/flowdown/panelCommandBus";
 import {
   useRightPanel,
@@ -11,6 +12,7 @@ import {
   type PreviewMode,
 } from "@/components/right-panel/RightPanelContext";
 import type { StepView } from "@flowdown/parseBlocks.js";
+import type { FlowRequirement, FlowAssumption } from "@flowdown/types.js";
 import "@/components/flowdown/flowdown.css";
 
 // ---------------------------------------------------------------------------
@@ -39,11 +41,83 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
 
   const canvasRef = useRef<FlowCanvasHandle>(null);
   const [zoom, setZoom] = useState(1);
+  const [assumptionsOpen, setAssumptionsOpen] = useState(false);
+  const [questionsOpen, setQuestionsOpen] = useState(true);
+  const [fileRevision, setFileRevision] = useState(0);
 
   const { parsedFlow, flowView, loading, error, diff, refresh } = useFlowdownFile(
     frame.workspaceId,
     frame.path,
   );
+
+  // Bump lint/caps revision whenever the file revision advances (i.e. the
+  // orchestration stream signalled a file change and we re-parsed).
+  useEffect(() => {
+    if (parsedFlow) setFileRevision((r) => r + 1);
+  }, [parsedFlow]);
+
+  // v1.3: fetch lint results + capability report in parallel with the file
+  const { lint, capabilities, error: lintError } = useFlowdownLintAndCaps(
+    frame.workspaceId,
+    frame.path,
+    fileRevision,
+  );
+
+  // Pre-compute warning maps keyed by step name for the canvas + cards
+  const lintByStep = useMemo(() => {
+    const map = new Map<string, { rule: string; message: string; fix?: string | null }[]>();
+    if (!lint) return map;
+    const push = (entry: { step?: string | null; rule: string; message: string; fix?: string | null; status: string }) => {
+      if (entry.status !== "error" && entry.status !== "warning") return;
+      if (!entry.step) return;
+      const existing = map.get(entry.step) ?? [];
+      existing.push({ rule: entry.rule, message: entry.message, fix: entry.fix });
+      map.set(entry.step, existing);
+    };
+    for (const r of lint.pass1.results) push(r);
+    for (const r of lint.pass2.results) push(r);
+    return map;
+  }, [lint]);
+
+  const q1Questions = useMemo(() => {
+    if (!lint) return [];
+    const out: { step: string; message: string }[] = [];
+    for (const r of lint.pass2.results) {
+      if (r.rule === "Q1" && r.status === "warning" && r.step) {
+        out.push({ step: r.step, message: r.message });
+      }
+    }
+    return out;
+  }, [lint]);
+
+  // Look up availability for a declared requirement id
+  const requireAvailability = useMemo(() => {
+    const map = new Map<string, boolean>();
+    if (!capabilities) return map;
+    for (const entry of capabilities.declared) map.set(entry.id, entry.available);
+    return map;
+  }, [capabilities]);
+
+  // Warnings keyed by requirement id (C1: unused requirement)
+  const unusedRequires = useMemo(() => {
+    const set = new Set<string>();
+    if (!lint) return set;
+    for (const r of lint.pass1.results) {
+      if (r.rule === "C1" && (r.status === "warning" || r.status === "error")) {
+        // Extract requirement id from message (best effort - message format:
+        // "declared requirement ... never used" or similar)
+        // Simpler: mark any requirement whose name appears in the message
+        const msg = r.message.toLowerCase();
+        if (!flowView) continue;
+        for (const req of flowView.requires) {
+          if (msg.includes(req.name.toLowerCase()) || msg.includes(req.id.toLowerCase())) {
+            set.add(req.id);
+          }
+        }
+      }
+    }
+    return set;
+  }, [lint, flowView]);
 
   // Once we have a parsed flow, update the frame's flowName if it differs
   useEffect(() => {
@@ -205,7 +279,132 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
                 <b>Trigger:</b> {flowView.trigger}
               </div>
             )}
+
+            {/* v1.3: READY / NOT READY badge from capability check */}
+            {capabilities && (
+              <div
+                className="fd-ready"
+                data-ready={capabilities.ready}
+                title={
+                  capabilities.ready
+                    ? "All declared and implicit capabilities are available."
+                    : `${capabilities.missing} capability${capabilities.missing === 1 ? "" : "ies"} missing`
+                }
+              >
+                {capabilities.ready ? "✓ Ready" : `⚠ ${capabilities.missing} missing`}
+              </div>
+            )}
+
+            {/* v1.3: Requires badges */}
+            {flowView.requires.length > 0 && (
+              <div className="fd-requires">
+                <div className="fd-requires-label">Requires</div>
+                <div className="fd-requires-list">
+                  {flowView.requires.map((req) => {
+                    const available = requireAvailability.get(req.id);
+                    const unused = unusedRequires.has(req.id);
+                    return (
+                      <span
+                        key={req.id}
+                        className="fd-req"
+                        data-kind={req.kind}
+                        data-available={available === undefined ? "unknown" : String(available)}
+                        data-unused={unused ? "true" : "false"}
+                        title={[
+                          req.description,
+                          available === true ? "Available" : available === false ? "Not available" : "Availability unknown",
+                          unused ? "Declared but never used (C1)" : null,
+                        ]
+                          .filter(Boolean)
+                          .join("\n")}
+                      >
+                        <span className="fd-req-kind">{req.kind}:</span>
+                        {req.name}
+                        {available === true && <span className="fd-req-state">✓</span>}
+                        {available === false && <span className="fd-req-state">✗</span>}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* v1.3: Assumptions panel */}
+            {flowView.assumptions.length > 0 && (
+              <div className="fd-assumptions">
+                <div
+                  className="fd-assumptions-header"
+                  onClick={() => setAssumptionsOpen((o) => !o)}
+                >
+                  {assumptionsOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronUp className="h-3 w-3" />}
+                  Assumptions ({flowView.assumptions.length})
+                </div>
+                {assumptionsOpen && (
+                  <div className="fd-assumptions-list">
+                    {flowView.assumptions.map((a: FlowAssumption) => (
+                      <div key={a.term} className="fd-assumption">
+                        <span className="fd-assumption-term">{a.term}</span>
+                        <span className="fd-assumption-meaning">→ {a.meaning}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
+
+          {/* v1.3: Questions side panel (Q1 lint warnings) */}
+          {q1Questions.length > 0 && questionsOpen && (
+            <div className="fd-questions">
+              <div className="fd-questions-head">
+                Questions
+                <span className="fd-questions-count">{q1Questions.length}</span>
+                <button
+                  type="button"
+                  className="fd-questions-toggle"
+                  onClick={() => setQuestionsOpen(false)}
+                  aria-label="Close questions panel"
+                  title="Close"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+              <div className="fd-questions-list">
+                {q1Questions.map((q, i) => (
+                  <div key={`${q.step}-${i}`} className="fd-question">
+                    <div
+                      className="fd-question-step"
+                      onClick={() => {
+                        handleSelectStep(q.step);
+                        canvasRef.current?.panToStep(q.step);
+                      }}
+                      title="Go to step"
+                    >
+                      {q.step}
+                    </div>
+                    <div className="fd-question-text">{q.message}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {q1Questions.length > 0 && !questionsOpen && (
+            <button
+              type="button"
+              className="fd-questions fd-questions-pill"
+              onClick={() => setQuestionsOpen(true)}
+              style={{
+                width: "auto",
+                padding: 0,
+                cursor: "pointer",
+              }}
+              title="Show questions"
+            >
+              <div className="fd-questions-head" style={{ borderBottom: "none" }}>
+                Questions <span className="fd-questions-count">{q1Questions.length}</span>
+              </div>
+            </button>
+          )}
 
           <FlowCanvas
             ref={canvasRef}
@@ -215,6 +414,7 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
             onRunFlow={handleRunFlow}
             onZoomChange={setZoom}
             recentlyChanged={recentlyChanged}
+            warningSteps={lintByStep}
           />
 
           {selectedStepView && (

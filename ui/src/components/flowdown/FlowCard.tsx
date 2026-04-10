@@ -80,11 +80,14 @@ interface FlowCardProps {
   selected: boolean;
   flash: FlashKind;
   stepNames: Set<string>;
+  /** v1.3: lint warnings for this step. When non-null and non-empty, adds
+   *  the warning indicator to the card. */
+  warnings?: Array<{ rule: string; message: string; fix?: string | null }> | null;
   style?: React.CSSProperties;
   onInnerClick?: (target: { kind: "goto"; stepName: string } | { kind: "runflow"; flowName: string }) => void;
 }
 
-function FlowCardImpl({ step, selected, flash, stepNames, style, onInnerClick }: FlowCardProps) {
+function FlowCardImpl({ step, selected, flash, stepNames, warnings, style, onInnerClick }: FlowCardProps) {
   const colour = TYPE_COLOUR[step.type];
   const typeLabel = TYPE_LABEL[step.type];
 
@@ -127,6 +130,31 @@ function FlowCardImpl({ step, selected, flash, stepNames, style, onInnerClick }:
             </span>
           </div>
           <div className="fc-name">{step.name}</div>
+
+          {/* v1.3: context skills chips (advisory - not enforced) */}
+          {step.contextSkills && step.contextSkills.length > 0 && (
+            <div className="fc-skills" title="Advisory context skills - not guaranteed capabilities">
+              {step.contextSkills.map((name) => (
+                <span key={name} className="fk-ctx" title="Advisory context skill - not a guaranteed capability">
+                  {name}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {/* v1.3: hint callout */}
+          {step.hint && (
+            <div className="fc-hint">
+              <span className="fc-hint-icon" aria-hidden="true">💡</span>
+              <span
+                className="fc-hint-text"
+                dangerouslySetInnerHTML={{
+                  __html: highlight(step.hint, { stepNames }),
+                }}
+              />
+            </div>
+          )}
+
           <div
             className="fc-body"
             onClick={handleInnerClick}

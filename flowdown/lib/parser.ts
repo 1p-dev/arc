@@ -108,17 +108,35 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
         bodyLines.push({ text: lines[i], lineNum: i + 1 });
       }
 
-      // Extract the first `> Hint:` blockquote as the step's LLM hint.
-      // Matches `> Hint: ...` or `> **Hint:** ...`.
+      // Extract advisory blockquotes at the top of the step:
+      //   > Hint: <free text>
+      //   > Skills: `a`, `b`, `c`
+      // Both match `> Foo: ...` or `> **Foo:** ...`. They are advisory --
+      // the linter extracts them for downstream consumers but does not
+      // enforce any rules against them.
       let hint: string | null = null;
       let hintLine: number | null = null;
+      const contextSkills: string[] = [];
       for (const bl of bodyLines) {
         const t = bl.text.trim();
-        const m = t.match(/^>\s*(?:\*\*)?Hint:?(?:\*\*)?\s*(.*)/i);
-        if (m && m[1].trim()) {
-          hint = m[1].trim();
-          hintLine = bl.lineNum;
-          break;
+        if (!hint) {
+          const m = t.match(/^>\s*(?:\*\*)?Hint:?(?:\*\*)?\s*(.*)/i);
+          if (m && m[1].trim()) {
+            hint = m[1].trim();
+            hintLine = bl.lineNum;
+            continue;
+          }
+        }
+        if (contextSkills.length === 0) {
+          const m = t.match(/^>\s*(?:\*\*)?Skills:?(?:\*\*)?\s*(.*)/i);
+          if (m && m[1].trim()) {
+            // Split on commas, strip backticks and whitespace, drop empties
+            const list = m[1]
+              .split(',')
+              .map(s => s.replace(/`/g, '').trim())
+              .filter(Boolean);
+            contextSkills.push(...list);
+          }
         }
       }
 
@@ -132,6 +150,7 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
         lineEnd: bodyEnd + 1,
         hint,
         hintLine,
+        contextSkills,
       });
     }
   }
