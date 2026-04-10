@@ -76,6 +76,8 @@ export interface FlowStep {
   hint?: string | null;   // optional "> Hint: ..." at top of step
   hintLine?: number | null;
   contextSkills: string[];  // from "> Skills: `a`, `b`" advisory blockquote
+  notes?: string | null;    // from "> **Notes:** ..." extended detail block
+  notesLine?: number | null;
 }
 
 export interface ParsedFlow {

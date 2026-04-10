@@ -108,11 +108,17 @@ function FlowCardImpl({ step, selected, flash, stepNames, warnings, style, onInn
     else if (runflow) onInnerClick({ kind: "runflow", flowName: runflow });
   };
 
+  const hasWarning = warnings !== undefined && warnings !== null && warnings.length > 0;
+  const warningTooltip = hasWarning
+    ? warnings!.map((w) => `[${w.rule}] ${w.message}`).join("\n")
+    : undefined;
+
   return (
     <div
       className={cn(
         "fc",
         selected && "fc--selected",
+        hasWarning && "fc--has-warning",
         flash === "added" && "fc--flash-added",
         flash === "changed" && "fc--flash-changed",
         flash === "removed" && "fc--flash-removed",
@@ -120,6 +126,7 @@ function FlowCardImpl({ step, selected, flash, stepNames, warnings, style, onInn
       style={style}
       data-step-name={step.name}
       data-step-type={step.type}
+      title={warningTooltip}
     >
       <div className="fc-box">
         <div className="fc-stripe" style={{ background: colour }} />
@@ -153,6 +160,22 @@ function FlowCardImpl({ step, selected, flash, stepNames, warnings, style, onInn
                 }}
               />
             </div>
+          )}
+
+          {/* v1.4: extended notes -- multi-paragraph detail block */}
+          {step.notes && (
+            <details className="fc-notes">
+              <summary className="fc-notes-summary">Notes</summary>
+              <div
+                className="fc-notes-body"
+                dangerouslySetInnerHTML={{
+                  __html: step.notes
+                    .split(/\n\n+/)
+                    .map((p) => `<p>${highlight(p.replace(/\n/g, " "), { stepNames })}</p>`)
+                    .join(""),
+                }}
+              />
+            </details>
           )}
 
           <div

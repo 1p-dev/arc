@@ -188,6 +188,7 @@
      problem as will-change on the parent canvas. Solid background +
      richer shadow stack gives the same premium feel without the
      rasterisation hit. */
+  position: relative;
   background: hsl(var(--card));
   border: 1px solid hsl(var(--border));
   border-radius: 12px;
@@ -296,6 +297,56 @@
 
 .fc-hint-text code {
   font-style: normal;
+}
+
+/* v1.4: Extended notes -- collapsible multi-paragraph detail */
+.fc-notes {
+  margin: 0 0 8px 0;
+  padding: 6px 10px;
+  border-left: 3px solid hsl(var(--border));
+  border-radius: 0 6px 6px 0;
+  background: hsl(var(--muted) / 0.5);
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: hsl(var(--muted-foreground));
+}
+
+.fc-notes-summary {
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+  list-style: none;
+  color: hsl(var(--muted-foreground));
+}
+
+.fc-notes-summary::-webkit-details-marker {
+  display: none;
+}
+
+.fc-notes-summary::before {
+  content: "▸ ";
+  display: inline-block;
+  transition: transform 0.15s;
+}
+
+.fc-notes[open] .fc-notes-summary::before {
+  content: "▾ ";
+}
+
+.fc-notes-body {
+  margin-top: 6px;
+}
+
+.fc-notes-body p {
+  margin: 0 0 6px 0;
+}
+
+.fc-notes-body p:last-child {
+  margin-bottom: 0;
 }
 
 /* Blocks */
@@ -1002,24 +1053,28 @@
   color: hsl(var(--muted-foreground));
 }
 
-/* Lint warning indicator on a card */
+/* Lint warning indicator on a card.
+   Attached to the outer .fc wrapper (not .fc-box) so it can overflow
+   the card's rounded corner without being clipped. */
 .fc--has-warning .fc-box {
   border-color: rgba(232, 160, 50, 0.7) !important;
 }
-.fc--has-warning .fc-box::after {
+.fc--has-warning::after {
   content: "!";
   position: absolute;
-  top: 6px;
-  right: 8px;
-  width: 16px;
-  height: 16px;
+  top: -6px;
+  right: -6px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   background: #e8a032;
   color: white;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: center;
   pointer-events: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+  z-index: 2;
 }

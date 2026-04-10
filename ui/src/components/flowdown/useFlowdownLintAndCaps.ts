@@ -99,10 +99,22 @@ export function useFlowdownLintAndCaps(
     (async () => {
       setState((s) => ({ ...s, loading: true, error: null }));
       try {
-        // Resolve workspace -> absolute path
-        const ws = await api.getNamedWorkspace(workspaceId);
+        // Resolve workspace -> absolute path. getNamedWorkspace returns
+        // NamedWorkspaceDetail whose inner `workspace` field carries
+        // localPath. Bail out cleanly if we cannot resolve.
+        const detail = await api.getNamedWorkspace(workspaceId);
         if (cancelled || loadIdRef.current !== id) return;
-        const abs = `${ws.localPath}/${path}`.replace(/\\/g, "/");
+        const localPath = detail?.workspace?.localPath;
+        if (!localPath) {
+          setState({
+            lint: null,
+            capabilities: null,
+            loading: false,
+            error: "workspace has no local path",
+          });
+          return;
+        }
+        const abs = `${localPath}/${path}`.replace(/\\/g, "/");
 
         // Call both gateway methods in parallel
         const [lintRes, capsRes] = await Promise.allSettled([

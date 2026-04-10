@@ -111,14 +111,41 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
       // Extract advisory blockquotes at the top of the step:
       //   > Hint: <free text>
       //   > Skills: `a`, `b`, `c`
-      // Both match `> Foo: ...` or `> **Foo:** ...`. They are advisory --
-      // the linter extracts them for downstream consumers but does not
-      // enforce any rules against them.
+      //   > **Notes:** <multi-paragraph extended detail>
+      //   >
+      //   > (continues across blank blockquote lines until the first
+      //   > non-blockquote line)
+      // All three are advisory -- the linter extracts them for downstream
+      // consumers but does not enforce any rules against them. Hint and
+      // Skills are rendered on compact cards; Notes is for the side panel.
       let hint: string | null = null;
       let hintLine: number | null = null;
       const contextSkills: string[] = [];
+      let notes: string | null = null;
+      let notesLine: number | null = null;
+
+      // Scan linearly so we can capture the multi-line Notes block.
+      let inNotes = false;
+      const notesParts: string[] = [];
       for (const bl of bodyLines) {
         const t = bl.text.trim();
+
+        if (inNotes) {
+          // Continuation: any line starting with `>` is part of the block,
+          // EXCEPT another structural directive like `> **ON ERROR:**`,
+          // `> **Hint:**`, or `> **ON TIMEOUT:**` which ends the Notes block.
+          // A blank `>` line is a paragraph break inside the notes.
+          if (/^>\s*$/.test(t)) { notesParts.push(''); continue; }
+          const isDirective = /^>\s*\*\*(?:ON\s+ERROR|ON\s+TIMEOUT|Hint|Skills):/i.test(t);
+          if (!isDirective) {
+            const cont = t.match(/^>\s?(.*)$/);
+            if (cont) { notesParts.push(cont[1]); continue; }
+          }
+          // End of the Notes block -- don't consume this line, let the
+          // remaining matchers handle it below.
+          inNotes = false;
+        }
+
         if (!hint) {
           const m = t.match(/^>\s*(?:\*\*)?Hint:?(?:\*\*)?\s*(.*)/i);
           if (m && m[1].trim()) {
@@ -130,14 +157,30 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
         if (contextSkills.length === 0) {
           const m = t.match(/^>\s*(?:\*\*)?Skills:?(?:\*\*)?\s*(.*)/i);
           if (m && m[1].trim()) {
-            // Split on commas, strip backticks and whitespace, drop empties
             const list = m[1]
               .split(',')
               .map(s => s.replace(/`/g, '').trim())
               .filter(Boolean);
             contextSkills.push(...list);
+            continue;
           }
         }
+        if (notes === null) {
+          // Notes requires the bold marker to distinguish from ordinary
+          // blockquoted prose. Match `> **Notes:** ...` or `> **Notes:**`
+          // (empty first line, continues on subsequent > lines).
+          const m = t.match(/^>\s*\*\*Notes:?\*\*:?\s*(.*)/i);
+          if (m) {
+            notesLine = bl.lineNum;
+            notes = ''; // mark as "started"
+            inNotes = true;
+            if (m[1].trim()) notesParts.push(m[1]);
+            continue;
+          }
+        }
+      }
+      if (notes !== null) {
+        notes = notesParts.join('\n').replace(/\n{3,}/g, '\n\n').trim() || null;
       }
 
       steps.push({
@@ -151,6 +194,8 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
         hint,
         hintLine,
         contextSkills,
+        notes,
+        notesLine,
       });
     }
   }
