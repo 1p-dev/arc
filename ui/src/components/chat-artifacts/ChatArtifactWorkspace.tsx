@@ -35,6 +35,7 @@ import { RightPanel, RightPanelProvider, useRightPanel } from "@/components/righ
 import { ChatModelProvider } from "@/contexts/ChatModelContext";
 import { useGlobalVoiceSession } from "@/contexts/VoiceSessionContext";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
+import { panelCommandBus } from "@/components/flowdown/panelCommandBus";
 
 const WORKSPACE_TRIGGER_TOOLS = new Set([
   "workspace_write_file",
@@ -300,7 +301,7 @@ function ChatArtifactWorkspaceView({
   const gw = useContext(GatewayContext);
   const api = useJobsApi();
   const { forkSession, continueSession } = useSession();
-  const { state, openTool, openLauncher, close, hasWorkspace, openPreview, openUrlPreview, previewMode } = useRightPanel();
+  const { state, openTool, openLauncher, close, hasWorkspace, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, flowdownTarget, previewMode } = useRightPanel();
   const { requestHide, requestShow, setPreviewActive } = useSidebarCollapse();
   const [mobileTab, setMobileTab] = useState<"chat" | "canvas">("chat");
   const rightPanelRef = useRef<ImperativePanelHandle | null>(null);
@@ -439,6 +440,58 @@ function ChatArtifactWorkspaceView({
       return;
     }
 
+    // panel_command: LLM-originated UI command for the right panel
+    if (info.toolName === "panel_command") {
+      const command = info.args?.command as string | undefined;
+      if (!command) return;
+      const stepName = info.args?.stepName as string | undefined;
+      const workspaceId = info.args?.workspaceId as string | undefined;
+      const path = info.args?.path as string | undefined;
+      const flowName = info.args?.flowName as string | undefined;
+
+      switch (command) {
+        case "flowdown.focus_step":
+          if (stepName) panelCommandBus.dispatch({ kind: "flowdown", type: "focus_step", stepName });
+          break;
+        case "flowdown.zoom_fit":
+          panelCommandBus.dispatch({ kind: "flowdown", type: "zoom_fit" });
+          break;
+        case "flowdown.zoom_in":
+          panelCommandBus.dispatch({ kind: "flowdown", type: "zoom_in" });
+          break;
+        case "flowdown.zoom_out":
+          panelCommandBus.dispatch({ kind: "flowdown", type: "zoom_out" });
+          break;
+        case "flowdown.reset_view":
+          panelCommandBus.dispatch({ kind: "flowdown", type: "reset_view" });
+          break;
+        case "flowdown.clear_selection":
+          panelCommandBus.dispatch({ kind: "flowdown", type: "clear_selection" });
+          break;
+        case "flowdown.open":
+          if (workspaceId && path) {
+            openFlowdown({ workspaceId, path }, flowName);
+            deferExpandRef.current = !isMobile;
+            if (isMobile) setMobileTab("canvas");
+          }
+          break;
+        case "flowdown.push_subflow":
+          if (workspaceId && path) {
+            pushFlowdownSubflow({ workspaceId, path }, flowName);
+            deferExpandRef.current = !isMobile;
+            if (isMobile) setMobileTab("canvas");
+          }
+          break;
+        case "flowdown.pop_subflow":
+          popFlowdownSubflow();
+          break;
+        case "panel.close":
+          close();
+          break;
+      }
+      return;
+    }
+
     // workspace_preview: open the file in the preview pane
     if (info.toolName === "workspace_preview") {
       const workspaceId = info.args?.workspaceId as string | undefined;
@@ -446,8 +499,13 @@ function ChatArtifactWorkspaceView({
       const basePath = info.args?.basePath as string | undefined;
       if (!workspaceId || !rawPath) return;
       const effectivePath = basePath ? `${basePath}/${rawPath}` : rawPath;
-      const mode = (info.args?.mode as "standard" | "wide") || "standard";
-      openPreview({ workspaceId, path: effectivePath }, mode);
+      // Auto-route .flow.md files to the Flowdown visualiser
+      if (/\.flow\.md$/i.test(effectivePath)) {
+        openFlowdown({ workspaceId, path: effectivePath });
+      } else {
+        const mode = (info.args?.mode as "standard" | "wide") || "standard";
+        openPreview({ workspaceId, path: effectivePath }, mode);
+      }
       deferExpandRef.current = !isMobile;
       if (isMobile) setMobileTab("canvas");
       return;
@@ -477,7 +535,7 @@ function ChatArtifactWorkspaceView({
     deferExpandRef.current = !isMobile;
     openTool("workspace");
     if (isMobile) setMobileTab("canvas");
-  }, [openTool, openPreview, openUrlPreview, isMobile, nextWorkspaceRequestKey, setWorkspaceTarget, state]);
+  }, [openTool, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, close, isMobile, nextWorkspaceRequestKey, setWorkspaceTarget, state]);
 
   // Workspace link click: open the workspace panel and navigate to the path.
   const handleWorkspaceOpen = useCallback((target: WorkspaceOpenTarget) => {
@@ -577,10 +635,34 @@ function ChatArtifactWorkspaceView({
         }
       }
 
+      // Inject Flowdown viewer state when the Flowdown pane is active.
+      // Silent: rides on extraSystemPrompt, never enters the chat bubble.
+      if (state.mode === "active" && state.tool === "flowdown" && flowdownTarget && flowdownTarget.stack.length > 0) {
+        const stack = flowdownTarget.stack;
+        const top = stack[stack.length - 1];
+        const crumbs = stack.slice(0, -1).map((f) => f.flowName).join(" > ");
+        const lines: string[] = [];
+        lines.push(
+          `The operator is viewing Flowdown flow "${top.flowName}"` +
+            (crumbs ? ` (opened from ${crumbs})` : "") +
+            ` at path ${top.path} in workspace ${top.workspaceId}.`,
+        );
+        if (top.selectedStep) {
+          lines.push(`They currently have step "${top.selectedStep}" selected in the detail panel.`);
+        } else {
+          lines.push("No specific step is selected - they are looking at the whole graph.");
+        }
+        lines.push(
+          "You can update this flow by writing to the file path above. The visualiser will re-render automatically. " +
+            "You can also call panel_command to focus, zoom, or navigate the visualiser on the operator's behalf.",
+        );
+        parts.push(lines.join("\n"));
+      }
+
       if (parts.length === 0) return text;
       return { text, extraSystemPrompt: parts.join("\n\n") };
     };
-  }, [activeArtifact, jobId]);
+  }, [activeArtifact, jobId, state, flowdownTarget]);
 
   // Save artifact to workspace and open in preview pane
   const targetWorkspaceId = workspaceTarget?.workspaceId || propsNamedWorkspaceId;
@@ -660,7 +742,7 @@ function ChatArtifactWorkspaceView({
   }, [isMobile, rightPanelVisible]);
 
   // Preview mode: hide sidebar whenever preview is active, resize for wide
-  const isPreviewActive = state.mode === "active" && (state.tool === "preview" || state.tool === "url-preview");
+  const isPreviewActive = state.mode === "active" && (state.tool === "preview" || state.tool === "url-preview" || state.tool === "flowdown");
   const isWidePreview = previewMode === "wide" && isPreviewActive;
   useEffect(() => {
     if (isMobile) return;

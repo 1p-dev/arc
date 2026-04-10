@@ -18,6 +18,7 @@ import {
   writeWorkspaceFileFromBuffer,
 } from "../workspace.js";
 import {
+  PanelCommandInput,
   PreviewUrlInput,
   WorkspaceListFilesInput,
   WorkspacePreviewInput,
@@ -457,6 +458,84 @@ export function createWorkspacePreviewTool() {
       } catch (error) {
         return err("workspace_preview_failed", (error as Error).message);
       }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// panel_command — dispatch a UI command to the operator's right panel
+// ---------------------------------------------------------------------------
+//
+// This tool does not touch the filesystem or any server state. It simply
+// returns a structured payload that the UI interprets as a panel command
+// on the `onToolComplete` hook. The UI is the source of truth for which
+// commands are valid; the plugin just passes the request through.
+
+const PANEL_COMMANDS = new Set([
+  "flowdown.focus_step",
+  "flowdown.zoom_fit",
+  "flowdown.zoom_in",
+  "flowdown.zoom_out",
+  "flowdown.reset_view",
+  "flowdown.clear_selection",
+  "flowdown.open",
+  "flowdown.push_subflow",
+  "flowdown.pop_subflow",
+  "panel.close",
+]);
+
+export function createPanelCommandTool() {
+  return {
+    name: "panel_command",
+    label: "Panel Command",
+    description:
+      "Dispatch a command to the operator's right panel UI. Use this to guide the operator's attention - " +
+      "for example, after editing a Flowdown flow file you can focus on the specific step you changed so " +
+      "they can see it immediately. Commands are executed immediately in the operator's browser and have " +
+      "no side effects on the server. " +
+      "Available commands: " +
+      "'flowdown.focus_step' (requires stepName - pans and selects a step), " +
+      "'flowdown.zoom_fit' (fits the whole graph into view), " +
+      "'flowdown.zoom_in' / 'flowdown.zoom_out', " +
+      "'flowdown.reset_view' (restores 100% zoom and origin pan), " +
+      "'flowdown.clear_selection' (deselects the currently selected step), " +
+      "'flowdown.open' (requires workspaceId + path to a .flow.md file - opens a flow in the visualiser), " +
+      "'flowdown.push_subflow' (requires workspaceId + path - stacks a sub-flow on top of the current), " +
+      "'flowdown.pop_subflow' (returns to the previous sub-flow), " +
+      "'panel.close' (closes whatever right-panel tool is active).",
+    parameters: PanelCommandInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const command = params.command as string | undefined;
+      if (!command) return err("missing_command", "command is required.");
+      if (!PANEL_COMMANDS.has(command)) {
+        return err("unknown_command", `Unknown panel command: ${command}`);
+      }
+
+      // Per-command validation
+      if (command === "flowdown.focus_step") {
+        const stepName = params.stepName as string | undefined;
+        if (!stepName) return err("missing_step_name", "stepName is required for flowdown.focus_step.");
+      }
+      if (command === "flowdown.open" || command === "flowdown.push_subflow") {
+        const workspaceId = params.workspaceId as string | undefined;
+        const path = params.path as string | undefined;
+        if (!workspaceId || !path) {
+          return err("missing_target", `${command} requires workspaceId and path.`);
+        }
+        if (!/\.flow\.md$/i.test(path)) {
+          return err("bad_path", "path must end in .flow.md");
+        }
+      }
+
+      return ok({
+        action: "panel_command",
+        command,
+        stepName: params.stepName,
+        workspaceId: params.workspaceId,
+        path: params.path,
+        flowName: params.flowName,
+        message: `Dispatched panel command: ${command}.`,
+      });
     },
   };
 }

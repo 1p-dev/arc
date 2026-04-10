@@ -24,8 +24,15 @@
 
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@flowdown/*": ["../flowdown/lib/*"]
     }
   },
-  "include": ["src"]
+  "include": [
+    "src",
+    "../flowdown/lib/types.ts",
+    "../flowdown/lib/parser.ts",
+    "../flowdown/lib/parseBlocks.ts",
+    "../flowdown/lib/diffFlow.ts"
+  ]
 }

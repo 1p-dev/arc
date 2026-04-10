@@ -193,6 +193,7 @@ import {
   createWorkspaceShowTool,
   createWorkspacePreviewTool,
   createPreviewUrlTool,
+  createPanelCommandTool,
   createWorkspaceUpdateTool,
 } from "./src/tools/workspace-files.js";
 import {
@@ -1061,6 +1062,7 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createWorkspaceShowTool());
     api.registerTool((_ctx: any) => createWorkspacePreviewTool());
     api.registerTool((_ctx: any) => createPreviewUrlTool());
+    api.registerTool((_ctx: any) => createPanelCommandTool());
     api.registerTool((_ctx: any) => createWorkspaceUpdateTool());
 
     // --- Unified context search ---

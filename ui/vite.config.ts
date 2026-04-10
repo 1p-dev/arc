@@ -56,6 +56,7 @@ export default defineConfig(({ mode }) => ({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      "@flowdown": path.resolve(__dirname, "../flowdown/lib"),
       events: path.resolve(__dirname, "./src/shims/events.ts"),
       "lodash/cloneDeep": path.resolve(__dirname, "./src/shims/lodash-cloneDeep.ts"),
     },
