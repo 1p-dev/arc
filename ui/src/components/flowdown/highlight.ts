@@ -26,6 +26,68 @@ export function escapeHtml(s: string): string {
     .replace(/"/g, "&quot;");
 }
 
+// ---------------------------------------------------------------------------
+// RETRY helpers (v1.6)
+// ---------------------------------------------------------------------------
+
+/**
+ * Format a retry delay in milliseconds into a compact, human-readable string.
+ * Mirrors the helper suggested in V1.6-UI-HANDOFF.md so the rendering is
+ * consistent everywhere RETRY information is surfaced.
+ */
+export function formatRetryDelay(delayMs: number | null | undefined): string | null {
+  if (!delayMs) return null;
+  if (delayMs < 60_000) return `${Math.round(delayMs / 1000)}s`;
+  if (delayMs < 3_600_000) return `${Math.round(delayMs / 60_000)} min`;
+  return `${Math.round(delayMs / 3_600_000)} hr`;
+}
+
+/**
+ * Extract maxCount and delayMs from the trailing text of a RETRY line
+ * (the part after `**RETRY**`) and return a chip label + tooltip.
+ *
+ * Kept in sync with the recognised delay forms in `flowdown/lib/parser.ts`:
+ *   - "with a <N> <unit> gap|delay"
+ *   - "<N> <unit>s apart"
+ * Units: second, minute, hour.
+ */
+export function formatRetryLine(rest: string): { label: string; tooltip: string } {
+  const trimmed = (rest || "").trim();
+
+  // maxCount: prefer "<N> times"
+  const countMatch =
+    trimmed.match(/up\s+to\s+(\d+)\s*times?/i) ??
+    trimmed.match(/(\d+)\s*times?/i);
+  const maxCount = countMatch ? parseInt(countMatch[1], 10) : null;
+
+  // delayMs: recognised forms
+  let delayMs: number | null = null;
+  const withMatch = trimmed.match(/with\s+a?\s*(\d+)[\s-]*(second|minute|hour)s?\s+(?:gap|delay)/i);
+  if (withMatch) {
+    delayMs = retryUnitToMs(parseInt(withMatch[1], 10), withMatch[2]);
+  } else {
+    const apartMatch = trimmed.match(/(\d+)[\s-]*(second|minute|hour)s?\s+apart/i);
+    if (apartMatch) delayMs = retryUnitToMs(parseInt(apartMatch[1], 10), apartMatch[2]);
+  }
+
+  const delayText = formatRetryDelay(delayMs);
+  const parts: string[] = ["RETRY"];
+  if (maxCount !== null) parts.push(`up to ${maxCount}x`);
+  if (delayText) parts.push(`⏱ ${delayText}`);
+
+  const label = parts.join(" ");
+  const tooltip = trimmed.length > 0 ? `RETRY ${trimmed}` : "RETRY";
+  return { label, tooltip };
+}
+
+function retryUnitToMs(n: number, unit: string): number {
+  const u = unit.toLowerCase();
+  if (u.startsWith("second")) return n * 1_000;
+  if (u.startsWith("minute")) return n * 60_000;
+  if (u.startsWith("hour")) return n * 3_600_000;
+  return 0;
+}
+
 /**
  * Convert a string of flowdown inline content into HTML.
  *
@@ -72,7 +134,13 @@ export function highlight(text: string, ctx: HighlightContext): string {
   h = h.replace(/\*\*STOP\*\*/g, '<span class="fk fk-stop">STOP</span>');
   h = h.replace(/\*\*RETURN\*\*/g, '<span class="fk fk-return">RETURN</span>');
   h = h.replace(/\*\*WAIT\*\*/g, '<span class="fk fk-wait">WAIT</span>');
-  h = h.replace(/\*\*RETRY\*\*/g, '<span class="fk fk-retry">RETRY</span>');
+  // RETRY: v1.6 captures the full line so we can extract count + delay
+  // and render them inline in the chip. Matches `**RETRY** up to 2 times
+  // with a 10-minute gap` and the other recognised delay forms.
+  h = h.replace(/\*\*RETRY\*\*([^\n<]*)/gi, (_m, rest) => {
+    const { label, tooltip } = formatRetryLine(rest);
+    return `<span class="fk fk-retry" title="${escapeHtml(tooltip)}">${escapeHtml(label)}</span>`;
+  });
   h = h.replace(/\*\*IF\*\*/g, '<span class="fk fk-if">IF</span>');
   h = h.replace(/\*\*ELSE\s+IF\*\*/g, '<span class="fk fk-else">ELSE IF</span>');
   h = h.replace(/\*\*ELSE\*\*/g, '<span class="fk fk-else">ELSE</span>');
