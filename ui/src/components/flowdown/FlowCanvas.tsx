@@ -359,13 +359,39 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
       if (!layout || !wrapRef.current) return;
       const pos = layout.positions.get(stepName);
       if (!pos) return;
-      const wrap = wrapRef.current;
-      const z = targetZoom ?? Math.max(liveViewRef.current.zoom, 0.9);
-      const vw = wrap.clientWidth;
-      const vh = wrap.clientHeight;
-      const cx = pos.x + pos.w / 2;
-      const cy = pos.y + pos.h / 2;
-      commitView(vw / 2 - cx * z, vh / 2 - cy * z, z, true);
+
+      // Defer one rAF so that if the detail panel was just opened via
+      // onSelectStep, React has mounted the .fd-detail element and we can
+      // read its actual width from the DOM. Without this, the calculation
+      // uses the pre-selection layout (panel missing) and the card ends
+      // up visually offset to the right -- half behind the detail panel
+      // when it mounts.
+      requestAnimationFrame(() => {
+        const wrap = wrapRef.current;
+        if (!wrap) return;
+
+        // The detail panel is a right-docked absolute overlay inside the
+        // canvas wrap. Its width must be subtracted from the visible area
+        // so the card lands in the centre of what the operator actually
+        // sees, not the raw clientWidth which extends behind the panel.
+        const panelEl = wrap.querySelector<HTMLElement>(".fd-detail");
+        const panelWidth = panelEl ? panelEl.offsetWidth : 0;
+
+        const z = targetZoom ?? Math.max(liveViewRef.current.zoom, 0.9);
+        const vw = wrap.clientWidth;
+        const vh = wrap.clientHeight;
+        const visibleWidth = Math.max(100, vw - panelWidth);
+
+        const cx = pos.x + pos.w / 2;
+        const cy = pos.y + pos.h / 2;
+
+        // Centre the card in the visible area (left portion of the wrap,
+        // excluding the detail panel on the right).
+        const targetPanX = visibleWidth / 2 - cx * z;
+        const targetPanY = vh / 2 - cy * z;
+
+        commitView(targetPanX, targetPanY, z, true);
+      });
     },
     [layout, commitView],
   );
