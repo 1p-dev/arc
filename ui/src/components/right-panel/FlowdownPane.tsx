@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Loader2, X } from "lucide-react";
+import { toast } from "sonner";
+import { useGateway } from "@/gateway/hooks";
 import { FlowCanvas, type FlowCanvasHandle } from "@/components/flowdown/FlowCanvas";
 import { FlowDetailPanel } from "@/components/flowdown/FlowDetailPanel";
 import { FlowBreadcrumbs } from "@/components/flowdown/FlowBreadcrumbs";
@@ -40,6 +42,7 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
     setFlowdownFlowName,
   } = useRightPanel();
 
+  const gateway = useGateway();
   const canvasRef = useRef<FlowCanvasHandle>(null);
   const [zoom, setZoom] = useState(1);
   const [assumptionsOpen, setAssumptionsOpen] = useState(false);
@@ -225,19 +228,39 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
   }, []);
 
   // ---- Sub-flow navigation ----
+  //
+  // Uses the engine's flow registry via the flowdown.resolveFlow gateway
+  // method. The registry indexes every .flow.md under <workspace>/flows/ by
+  // its "# Flow:" header, so RUN FLOW chips can reference flows by name
+  // regardless of the sub-directory layout. This is the same registry the
+  // execution engine uses at runtime, so the visualiser and the engine
+  // always agree on what "flow X" resolves to.
   const handleRunFlow = useCallback(
-    (flowName: string) => {
-      // Resolve flowName → path. Convention: sibling file in the same directory
-      // with ".flow.md" extension. Later, a flow management layer will provide
-      // a real resolver.
-      const dir = frame.path.replace(/\\/g, "/").split("/").slice(0, -1).join("/");
-      const nextPath = dir ? `${dir}/${flowName}.flow.md` : `${flowName}.flow.md`;
-      pushFlowdownSubflow(
-        { workspaceId: frame.workspaceId, path: nextPath },
-        flowName,
-      );
+    async (flowName: string) => {
+      try {
+        const res = await gateway.request("flowdown.resolveFlow", {
+          workspaceId: frame.workspaceId,
+          name: flowName,
+        });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          toast.error(
+            payload?.message ?? `Could not find flow "${flowName}" in the workspace.`,
+          );
+          return;
+        }
+        const { path } = res.payload as { path: string };
+        pushFlowdownSubflow(
+          { workspaceId: frame.workspaceId, path },
+          flowName,
+        );
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : `Failed to resolve flow "${flowName}"`,
+        );
+      }
     },
-    [frame.workspaceId, frame.path, pushFlowdownSubflow],
+    [gateway, frame.workspaceId, pushFlowdownSubflow],
   );
 
   const handleJumpToFrame = useCallback(

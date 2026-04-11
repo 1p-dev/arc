@@ -219,6 +219,10 @@ import {
   workspaceFindByLocalPath,
   migrateJobsToDefaultWorkspace,
 } from "./src/tools/workspace-manager.js";
+import {
+  resolveFlow as flowResolverResolve,
+  invalidateWorkspaceIndex as flowResolverInvalidate,
+} from "../flowdown/lib/resolver.js";
 import { jobsHttpHandler } from "./src/http-handler.js";
 import { handleWorkspaceOAuthCallback, parseSyncError, workspaceRemoteListDir, workspaceRemoteMkdir, workspaceSync } from "./src/tools/workspace-sync.js";
 import { ensureToolsDenied, registerToolDenyHook } from "./src/tool-deny.js";
@@ -1531,6 +1535,66 @@ const teamOrchestration = {
       } catch (e: any) {
         respond(false, { error: "cancel_failed", message: e?.message ?? String(e) });
       }
+    });
+
+    // Resolve a flow name (or workspace-relative path) to a concrete file
+    // using the same registry the engine uses at runtime. This is what the
+    // visualiser calls when the operator clicks a RUN FLOW chip -- without
+    // it the UI was guessing by filesystem convention and breaking for any
+    // non-flat layout.
+    //
+    // Params: { workspaceId: string, name: string }
+    // Response on success: { path, name, filename, modifiedAt, workspaceId }
+    //   where `path` is workspace-relative (e.g. "flows/handle-new-enquiry.flow.md")
+    //   so the UI can pass it straight to openFlowdown / pushFlowdownSubflow.
+    api.registerGatewayMethod("flowdown.resolveFlow", async ({ params, respond }: any) => {
+      const workspaceId = params?.workspaceId as string | undefined;
+      const name = params?.name as string | undefined;
+      if (!workspaceId) return respond(false, { error: "missing_workspace_id" });
+      if (!name) return respond(false, { error: "missing_name" });
+      try {
+        const ws = await workspaceGet(workspaceId);
+        if (!ws?.localPath) {
+          return respond(false, { error: "workspace_not_found", message: `No local path for workspace ${workspaceId}` });
+        }
+        const entry = flowResolverResolve(name, {
+          workspaceLocalPath: ws.localPath,
+          workspaceId,
+        });
+        if (!entry) {
+          return respond(false, {
+            error: "flow_not_found",
+            message: `No flow "${name}" in workspace ${ws.name || workspaceId}. Check that it exists under flows/ and its "# Flow:" header matches.`,
+          });
+        }
+        // Return the path as workspace-relative so the UI can use it with
+        // openFlowdown / pushFlowdownSubflow (which take relative paths).
+        const abs = entry.path.replace(/\\/g, "/");
+        const root = ws.localPath.replace(/\\/g, "/").replace(/\/+$/, "");
+        const relative = abs.startsWith(root + "/")
+          ? abs.slice(root.length + 1)
+          : entry.filename;
+        respond(true, {
+          workspaceId,
+          name: entry.name,
+          filename: entry.filename,
+          path: relative,
+          absolutePath: abs,
+          modifiedAt: entry.modifiedAt,
+        });
+      } catch (e: any) {
+        respond(false, { error: "resolve_failed", message: e?.message ?? String(e) });
+      }
+    });
+
+    // Drop the flow registry cache for a workspace (e.g. after the LLM
+    // writes a new flow file). The resolver already has a 60s TTL so this
+    // is only needed for immediate visibility.
+    api.registerGatewayMethod("flowdown.invalidateFlowIndex", async ({ params, respond }: any) => {
+      const workspaceId = params?.workspaceId as string | undefined;
+      if (!workspaceId) return respond(false, { error: "missing_workspace_id" });
+      flowResolverInvalidate(workspaceId);
+      respond(true, { ok: true });
     });
 
     api.registerGatewayMethod("prompt-config.system-prompt", async ({ params, respond }: any) => {
