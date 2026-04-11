@@ -705,6 +705,102 @@
   color: hsl(var(--foreground));
 }
 
+/* Edit mode affordances in the detail header */
+.fd-detail-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  border: 1px solid hsl(var(--border));
+  background: transparent;
+  color: hsl(var(--muted-foreground));
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background 0.15s,
+    color 0.15s,
+    border-color 0.15s;
+}
+
+.fd-detail-btn:not(:disabled):hover {
+  background: hsl(var(--muted));
+  color: hsl(var(--foreground));
+}
+
+.fd-detail-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.fd-detail-btn-primary {
+  background: hsl(var(--primary) / 0.12);
+  border-color: hsl(var(--primary) / 0.4);
+  color: hsl(var(--primary));
+}
+
+.fd-detail-btn-primary:not(:disabled):hover {
+  background: hsl(var(--primary) / 0.18);
+}
+
+.fd-detail-btn:first-of-type {
+  margin-left: auto;
+}
+
+/* Textarea editor inside the detail body */
+.fd-detail-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fd-detail-textarea {
+  width: 100%;
+  min-height: 320px;
+  padding: 10px 12px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 6px;
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  font-family:
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  resize: vertical;
+  tab-size: 2;
+}
+
+.fd-detail-textarea:focus {
+  outline: none;
+  border-color: hsl(var(--primary));
+  box-shadow: 0 0 0 2px hsl(var(--primary) / 0.2);
+}
+
+.fd-detail-textarea:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.fd-detail-editor-hint {
+  font-size: 10px;
+  color: hsl(var(--muted-foreground));
+  text-align: right;
+}
+
+.fd-detail-error {
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid hsl(var(--destructive) / 0.4);
+  background: hsl(var(--destructive) / 0.08);
+  color: hsl(var(--destructive));
+  font-size: 11px;
+  line-height: 1.5;
+}
+
 .fd-detail-body {
   flex: 1;
   overflow-y: auto;

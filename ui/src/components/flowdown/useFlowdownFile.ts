@@ -43,6 +43,9 @@ function decodeText(base64: string): string {
 interface UseFlowdownFileResult {
   parsedFlow: ParsedFlow | null;
   flowView: FlowView | null;
+  /** Raw file content as last loaded. Used for in-place line splicing
+   *  when the operator edits a step body in the detail panel. */
+  rawContent: string | null;
   loading: boolean;
   error: string | null;
   /** Diff between the previous parsedFlow and the current one. Null on first load. */
@@ -58,6 +61,7 @@ export function useFlowdownFile(
   const api = useJobsApi();
 
   const [parsedFlow, setParsedFlow] = useState<ParsedFlow | null>(null);
+  const [rawContent, setRawContent] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [diff, setDiff] = useState<FlowDiff | null>(null);
@@ -105,6 +109,7 @@ export function useFlowdownFile(
         const nextDiff = diffFlow(prev, nextFlow);
         prevFlowRef.current = nextFlow;
         setParsedFlow(nextFlow);
+        setRawContent(text);
         setDiff(nextDiff.hasChanges ? nextDiff : null);
         hasLoadedOnce.current = true;
         setLoading(false);
@@ -138,5 +143,5 @@ export function useFlowdownFile(
     [parsedFlow],
   );
 
-  return { parsedFlow, flowView, loading, error, diff, refresh };
+  return { parsedFlow, flowView, rawContent, loading, error, diff, refresh };
 }

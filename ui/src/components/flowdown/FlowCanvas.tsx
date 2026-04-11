@@ -348,40 +348,42 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
       if (!layout || !wrapRef.current) return;
       const pos = layout.positions.get(stepName);
       if (!pos) return;
+      const wrap = wrapRef.current;
 
-      // Defer one rAF so that if the detail panel was just opened via
-      // onSelectStep, React has mounted the .fd-detail element and we can
-      // read its actual width from the DOM. Without this, the calculation
-      // uses the pre-selection layout (panel missing).
-      requestAnimationFrame(() => {
-        const wrap = wrapRef.current;
-        if (!wrap) return;
+      // Fixed constants for the visible viewport rectangle. These match
+      // the layout: the detail panel is a 360px right-docked overlay that
+      // FlowdownPane mounts on selection; the breadcrumbs toolbar floats
+      // at the top of the pane with ~48px vertical footprint.
+      //
+      // Using constants instead of querying the DOM keeps this function
+      // synchronous (no rAF), avoids stale-layout races, and makes the
+      // maths obvious. Since single-click always selects a step, the
+      // detail panel is always about to be visible, so this is safe.
+      const DETAIL_PANEL_WIDTH = 360;
+      const TOOLBAR_TOP_INSET = 48;
 
-        // The detail panel is a right-docked absolute overlay but it lives
-        // as a SIBLING of the canvas wrap (inside the FlowdownPane root),
-        // not inside the wrap itself. Query from the shared parent so we
-        // actually find it.
-        const paneRoot = wrap.parentElement;
-        const panelEl =
-          paneRoot?.querySelector<HTMLElement>(".fd-detail") ?? null;
-        const panelWidth =
-          panelEl && panelEl.offsetParent !== null ? panelEl.offsetWidth : 0;
+      const z = targetZoom ?? Math.max(liveViewRef.current.zoom, 0.9);
+      const vw = wrap.clientWidth;
+      const vh = wrap.clientHeight;
 
-        const z = targetZoom ?? Math.max(liveViewRef.current.zoom, 0.9);
-        const vw = wrap.clientWidth;
-        const vh = wrap.clientHeight;
-        const visibleWidth = Math.max(100, vw - panelWidth);
+      // Visible area after subtracting the right-docked detail panel and
+      // the top toolbar strip.
+      const visibleLeft = 0;
+      const visibleRight = Math.max(visibleLeft + 100, vw - DETAIL_PANEL_WIDTH);
+      const visibleTop = TOOLBAR_TOP_INSET;
+      const visibleBottom = vh;
 
-        const cx = pos.x + pos.w / 2;
-        const cy = pos.y + pos.h / 2;
+      const visibleCentreX = (visibleLeft + visibleRight) / 2;
+      const visibleCentreY = (visibleTop + visibleBottom) / 2;
 
-        // Centre the card in the visible area (left portion of the wrap,
-        // excluding the detail panel on the right).
-        const targetPanX = visibleWidth / 2 - cx * z;
-        const targetPanY = vh / 2 - cy * z;
+      const cx = pos.x + pos.w / 2;
+      const cy = pos.y + pos.h / 2;
 
-        commitView(targetPanX, targetPanY, z, true);
-      });
+      // panX/panY such that (cx*z + panX, cy*z + panY) == (visibleCentreX, visibleCentreY)
+      const targetPanX = visibleCentreX - cx * z;
+      const targetPanY = visibleCentreY - cy * z;
+
+      commitView(targetPanX, targetPanY, z, true);
     },
     [layout, commitView],
   );

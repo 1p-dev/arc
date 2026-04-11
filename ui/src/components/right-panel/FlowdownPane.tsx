@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import { useGateway } from "@/gateway/hooks";
+import { useJobsApi } from "@/gateway/jobsApi";
 import { FlowCanvas, type FlowCanvasHandle } from "@/components/flowdown/FlowCanvas";
 import { FlowDetailPanel } from "@/components/flowdown/FlowDetailPanel";
 import { FlowBreadcrumbs } from "@/components/flowdown/FlowBreadcrumbs";
@@ -43,13 +44,14 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
   } = useRightPanel();
 
   const gateway = useGateway();
+  const jobsApi = useJobsApi();
   const canvasRef = useRef<FlowCanvasHandle>(null);
   const [zoom, setZoom] = useState(1);
   const [assumptionsOpen, setAssumptionsOpen] = useState(false);
   const [questionsOpen, setQuestionsOpen] = useState(true);
   const [fileRevision, setFileRevision] = useState(0);
 
-  const { parsedFlow, flowView, loading, error, diff, refresh } = useFlowdownFile(
+  const { parsedFlow, flowView, rawContent, loading, error, diff, refresh } = useFlowdownFile(
     frame.workspaceId,
     frame.path,
   );
@@ -329,6 +331,51 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
     [handleSelectStep],
   );
 
+  // ---- Save a step body edit ----
+  //
+  // Splices the new body into the raw file between the step's lineStart
+  // and lineEnd (1-based, inclusive in the parser's shape), uploads via
+  // workspace.files.upload, and relies on the usual orchestration-event
+  // refresh loop to re-parse and re-render.
+  //
+  // We intentionally do NOT re-download the file at save time to
+  // serialise against operator edits -- if the LLM edited the file
+  // mid-edit the splice still writes the operator's intent (the splice
+  // is line-anchored to the parsed shape we had). The subsequent refresh
+  // will show the merged result and, if there's a conflict, the diff
+  // flash will highlight it so the operator sees something changed.
+  const handleSaveStepBody = useCallback(
+    async (stepName: string, newBody: string) => {
+      if (!parsedFlow) throw new Error("Flow not loaded yet");
+      if (rawContent == null) throw new Error("File content not loaded yet");
+      const step = parsedFlow.steps.find((s) => s.name === stepName);
+      if (!step) throw new Error(`Step "${stepName}" not found in parsed flow`);
+
+      // parser line numbers are 1-based. lineStart is the first body line
+      // AFTER the ### header, lineEnd is the last body line (inclusive).
+      const lines = rawContent.replace(/\r\n/g, "\n").split("\n");
+      const bodyLinesBefore = lines.slice(0, step.lineStart - 1);
+      const bodyLinesAfter = lines.slice(step.lineEnd);
+      const newBodyLines = newBody.split("\n");
+      const nextLines = [...bodyLinesBefore, ...newBodyLines, ...bodyLinesAfter];
+      const nextContent = nextLines.join("\n");
+
+      // Upload as base64 so binary characters (BOM, unicode) survive
+      const contentBase64 = btoa(unescape(encodeURIComponent(nextContent)));
+      await jobsApi.uploadNamedWorkspaceFile(
+        frame.workspaceId,
+        frame.path,
+        contentBase64,
+        true,
+      );
+      // The orchestration event stream will fire workspace.files.updated
+      // shortly -- useFlowdownFile picks it up, re-parses, and the
+      // detail panel re-renders with the new body via React's normal
+      // prop-change path.
+    },
+    [parsedFlow, rawContent, jobsApi, frame.workspaceId, frame.path],
+  );
+
   // ---- Step names set for keyword highlighting in the detail panel ----
   const stepNames = useMemo(() => {
     const s = new Set<string>();
@@ -530,6 +577,7 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
               onClose={handleDetailClose}
               onGotoClick={handleDetailGoto}
               onRunFlowClick={handleRunFlow}
+              onSaveStepBody={handleSaveStepBody}
             />
           )}
         </>
