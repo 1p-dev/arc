@@ -130,6 +130,48 @@ import { createSkillsRefreshTool } from "./src/tools/skills-refresh.js";
 import { createSkillsPromoteTool } from "./src/tools/skills-promote.js";
 import { createFlowdownLintTool, handleFlowdownLint } from "./src/tools/flowdown-lint.js";
 import { createFlowdownCheckCapabilitiesTool, handleFlowdownCheckCapabilities } from "./src/tools/flowdown-check-capabilities.js";
+import { createFlowStateTool } from "./src/tools/flow-state.js";
+import { createFlowdownRunTool } from "./src/tools/flowdown-run.js";
+import { FlowEngine, type DispatchAdapter, type TimerAdapter, type FlowRegistryAdapter, type WorkspaceAdapter } from "../flowdown/lib/engine.js";
+import { formatDispatchContext } from "../flowdown/lib/dispatch.js";
+import {
+  applyTransition as flowApplyTransition,
+  createRun as flowCreateRun,
+  getActiveRuns as flowGetActiveRuns,
+  getChildRunIds as flowGetChildRunIds,
+  getRun as flowGetRun,
+  getRunTree as flowGetRunTree,
+  listEvents as flowListEvents,
+  listRuns as flowListRuns,
+  appendEvent as flowAppendEvent,
+  newId as flowNewId,
+} from "./src/flowRegistry.js";
+import { setFlowEngine } from "./src/flowEngineSingleton.js";
+
+/**
+ * Load the flowdown-executor skill text once per process. This is the
+ * system-prompt body the engine injects into every flow-run subagent
+ * session so the agent knows the runId/dispatchId contract and the
+ * flow_state tool surface.
+ */
+let __flowdownExecutorPrompt: string | null = null;
+function getFlowdownExecutorSystemPrompt(): string {
+  if (__flowdownExecutorPrompt != null) return __flowdownExecutorPrompt;
+  const skillPath = nodePath.join(
+    os.homedir(),
+    ".openclaw",
+    "skills",
+    "flowdown-executor",
+    "SKILL.md",
+  );
+  try {
+    const raw = fsSync.readFileSync(skillPath, "utf-8");
+    __flowdownExecutorPrompt = raw.replace(/^---[\s\S]*?---\s*/m, "");
+  } catch {
+    __flowdownExecutorPrompt = "";
+  }
+  return __flowdownExecutorPrompt;
+}
 import { createDebugJobTraceTool } from "./src/tools/debug-job-trace.js";
 import { createUserPromptTool } from "./src/tools/user-prompt.js";
 import { createVaultResolveTool } from "./src/tools/vault-resolve.js";
@@ -1091,6 +1133,81 @@ const teamOrchestration = {
     api.registerTool((ctx: any) => createFlowdownLintTool(ctx.workspaceDir));
     api.registerTool((ctx: any) => createFlowdownCheckCapabilitiesTool(ctx.workspaceDir));
 
+    // --- Flowdown execution engine ---
+    // Build one FlowEngine per process. All tools / gateway handlers resolve
+    // it via getFlowEngine().
+    if (!(globalThis as any).__flowEngine) {
+      const registryAdapter: FlowRegistryAdapter = {
+        getRun: flowGetRun,
+        createRun: flowCreateRun,
+        applyTransition: flowApplyTransition,
+        getActiveRuns: flowGetActiveRuns,
+        getChildRunIds: flowGetChildRunIds,
+        appendEvent: flowAppendEvent,
+      };
+      const workspaceAdapter: WorkspaceAdapter = {
+        async getWorkspaceLocalPath(workspaceId: string) {
+          const ws = await workspaceGet(workspaceId);
+          return ws?.localPath ?? null;
+        },
+      };
+      const flowTimers = new Map<string, NodeJS.Timeout>();
+      const timerAdapter: TimerAdapter = {
+        schedule(runId: string, wakeAtMs: number) {
+          const existing = flowTimers.get(runId);
+          if (existing) clearTimeout(existing);
+          const delay = Math.max(0, wakeAtMs - Date.now());
+          const handle = setTimeout(() => {
+            flowTimers.delete(runId);
+            const engine = (globalThis as any).__flowEngine as FlowEngine | undefined;
+            if (!engine) return;
+            engine.handleTimerWake(runId).catch((err) => {
+              api.logger.warn(`[flowdown] timer wake failed for ${runId}: ${err}`);
+            });
+          }, delay);
+          handle.unref?.();
+          flowTimers.set(runId, handle);
+        },
+        cancel(runId: string) {
+          const existing = flowTimers.get(runId);
+          if (existing) {
+            clearTimeout(existing);
+            flowTimers.delete(runId);
+          }
+        },
+      };
+      const dispatcher: DispatchAdapter = {
+        async dispatch(ctx, run) {
+          const prompt = formatDispatchContext(ctx);
+          try {
+            await api.runtime.subagent.run({
+              sessionKey: run.sessionId,
+              message: prompt,
+              extraSystemPrompt: getFlowdownExecutorSystemPrompt(),
+              deliver: true,
+            });
+          } catch (err) {
+            api.logger.error(`[flowdown] dispatch failed for run ${run.id}: ${err}`);
+          }
+        },
+      };
+      const engine = new FlowEngine({
+        registry: registryAdapter,
+        workspace: workspaceAdapter,
+        dispatcher,
+        timer: timerAdapter,
+        createSessionId: (agentId: string) => `flowdown:run:${agentId}:${flowNewId()}`,
+      });
+      (globalThis as any).__flowEngine = engine;
+      setFlowEngine(engine);
+      api.logger.info("[flowdown] engine initialised");
+    } else {
+      setFlowEngine((globalThis as any).__flowEngine as FlowEngine);
+    }
+
+    api.registerTool((_ctx: any) => createFlowStateTool());
+    api.registerTool((ctx: any) => createFlowdownRunTool(ctx.workspaceDir, ctx.agentId));
+
     // --- User prompt (interactive UI input) ---
     api.registerTool((_ctx: any) => createUserPromptTool());
     api.registerTool((_ctx: any) => createVaultResolveTool());
@@ -1351,6 +1468,70 @@ const teamOrchestration = {
     // --- Flowdown linting (UI) ---
     api.registerGatewayMethod("flowdown.lint", handleFlowdownLint);
     api.registerGatewayMethod("flowdown.checkCapabilities", handleFlowdownCheckCapabilities);
+
+    // --- Flowdown engine (UI + tools) ---
+    api.registerGatewayMethod("flowdown.startRun", async ({ params, respond }: any) => {
+      try {
+        const engine = (globalThis as any).__flowEngine as FlowEngine;
+        const run = await engine.startRun({
+          workspaceId: params?.workspaceId,
+          flowName: params?.flowName,
+          inputs: params?.inputs ?? {},
+          agentId: params?.agentId ?? "main",
+          triggeredBy: params?.triggeredBy ?? { kind: "ui" },
+          mode: params?.mode ?? "live",
+        });
+        respond(true, { runId: run.id, status: run.status });
+      } catch (e: any) {
+        respond(false, { error: "start_failed", message: e?.message ?? String(e) });
+      }
+    });
+    api.registerGatewayMethod("flowdown.getRun", async ({ params, respond }: any) => {
+      const run = flowGetRun(params?.runId);
+      if (!run) return respond(false, { error: "not_found" });
+      respond(true, { run });
+    });
+    api.registerGatewayMethod("flowdown.getRunEvents", async ({ params, respond }: any) => {
+      const events = flowListEvents({
+        runId: params?.runId,
+        limit: typeof params?.limit === "number" ? params.limit : undefined,
+      });
+      respond(true, { events });
+    });
+    api.registerGatewayMethod("flowdown.getRunTree", async ({ params, respond }: any) => {
+      const tree = flowGetRunTree(params?.runId);
+      respond(true, tree);
+    });
+    api.registerGatewayMethod("flowdown.listRuns", async ({ params, respond }: any) => {
+      const runs = flowListRuns({
+        workspaceId: params?.workspaceId,
+        status: params?.status,
+        limit: typeof params?.limit === "number" ? params.limit : undefined,
+      });
+      respond(true, { runs });
+    });
+    api.registerGatewayMethod("flowdown.respondToWait", async ({ params, respond }: any) => {
+      try {
+        const engine = (globalThis as any).__flowEngine as FlowEngine;
+        const run = await engine.respondToWait({
+          runId: params?.runId,
+          dispatchId: params?.dispatchId,
+          answer: params?.answer ?? "",
+        });
+        respond(true, { run });
+      } catch (e: any) {
+        respond(false, { error: "respond_failed", message: e?.message ?? String(e) });
+      }
+    });
+    api.registerGatewayMethod("flowdown.cancelRun", async ({ params, respond }: any) => {
+      try {
+        const engine = (globalThis as any).__flowEngine as FlowEngine;
+        await engine.cancelRun(params?.runId, params?.reason ?? "cancelled_by_operator");
+        respond(true, { cancelled: true });
+      } catch (e: any) {
+        respond(false, { error: "cancel_failed", message: e?.message ?? String(e) });
+      }
+    });
 
     api.registerGatewayMethod("prompt-config.system-prompt", async ({ params, respond }: any) => {
       const agentId = params?.agentId;

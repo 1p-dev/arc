@@ -1,0 +1,529 @@
+/**
+ * Flowdown execution engine -- registry layer.
+ *
+ * Owns CRUD on the `flow_runs` and `flow_events` tables, plus the
+ * transactional `applyTransition` helper that is the ONLY safe way to
+ * mutate a run. Every engine entry point must go through this helper.
+ *
+ * See planning/flowdown/BUILD-PLAN-ENGINE.md for the contract.
+ */
+
+import { randomUUID } from "crypto";
+import { getDb } from "./db.js";
+import type { SQLInputValue } from "node:sqlite";
+import { emitFlowRunUpdated, emitFlowRunCancelled } from "./events/publishers.js";
+import type {
+  FlowRun,
+  FlowRunStatus,
+  FlowStepState,
+  FlowWaitState,
+  FlowRunTrigger,
+  FlowEvent,
+  FlowEventKind,
+} from "../../flowdown/lib/types.js";
+
+// ---------------------------------------------------------------------------
+// Small helpers
+// ---------------------------------------------------------------------------
+
+function sql(value: unknown): SQLInputValue {
+  return (value === undefined ? null : value) as SQLInputValue;
+}
+
+function toIso(d: Date | number | string): string {
+  if (typeof d === "string") return d;
+  if (typeof d === "number") return new Date(d).toISOString();
+  return d.toISOString();
+}
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+function nowMs(): number {
+  return Date.now();
+}
+
+/**
+ * ULID-like id generator. Node has no built-in ULID and we do not want
+ * another dependency. This is a time-prefixed random id that sorts by
+ * insertion time and is collision-resistant enough for our volume.
+ */
+export function newId(): string {
+  const ts = Date.now().toString(36).padStart(10, "0");
+  const rand = randomUUID().replace(/-/g, "").slice(0, 16);
+  return `${ts}${rand}`;
+}
+
+// ---------------------------------------------------------------------------
+// Row <-> object converters
+// ---------------------------------------------------------------------------
+
+function rowToRun(row: Record<string, unknown>): FlowRun {
+  return {
+    id: row.id as string,
+    flowName: row.flowName as string,
+    flowPath: row.flowPath as string,
+    status: row.status as FlowRunStatus,
+    parentRunId: (row.parentRunId as string) ?? null,
+    callerStep: (row.callerStep as string) ?? null,
+    depth: Number(row.depth ?? 0),
+    currentStep: (row.currentStep as string) ?? null,
+    activeDispatchId: (row.activeDispatchId as string) ?? null,
+    currentAttempt: Number(row.currentAttempt ?? 0),
+    inputs: JSON.parse((row.inputs as string) || "{}") as Record<string, unknown>,
+    steps: JSON.parse((row.steps as string) || "{}") as Record<string, FlowStepState>,
+    waitState: row.waitState ? (JSON.parse(row.waitState as string) as FlowWaitState) : null,
+    triggeredBy: JSON.parse((row.triggeredBy as string) || "{}") as FlowRunTrigger,
+    agentId: row.agentId as string,
+    sessionId: row.sessionId as string,
+    workspaceId: row.workspaceId as string,
+    mode: ((row.mode as string) || "live") as FlowRun["mode"],
+    startedAt: row.startedAt as string,
+    updatedAt: row.updatedAt as string,
+    completedAt: (row.completedAt as string) ?? null,
+    output: row.output ? JSON.parse(row.output as string) : undefined,
+    terminalReason: (row.terminalReason as string) || undefined,
+    eventCount: Number(row.eventCount ?? 0),
+    errorCount: Number(row.errorCount ?? 0),
+    retryCount: Number(row.retryCount ?? 0),
+  };
+}
+
+function rowToEvent(row: Record<string, unknown>): FlowEvent {
+  return {
+    id: row.id as string,
+    runId: row.runId as string,
+    parentRunId: (row.parentRunId as string) ?? null,
+    dispatchId: (row.dispatchId as string) ?? null,
+    ts: Number(row.ts),
+    kind: row.kind as FlowEventKind,
+    step: (row.step as string) ?? null,
+    attemptNo: row.attemptNo == null ? null : Number(row.attemptNo),
+    payload: row.payload ? JSON.parse(row.payload as string) : {},
+    triggeredBy: (row.triggeredBy as string) ?? null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Read queries
+// ---------------------------------------------------------------------------
+
+export function getRun(runId: string): FlowRun | null {
+  const db = getDb();
+  const row = db
+    .prepare("SELECT * FROM flow_runs WHERE id = ?")
+    .get(runId) as Record<string, unknown> | undefined;
+  return row ? rowToRun(row) : null;
+}
+
+export function getRunBySession(sessionId: string): FlowRun | null {
+  const db = getDb();
+  const row = db
+    .prepare("SELECT * FROM flow_runs WHERE sessionId = ?")
+    .get(sessionId) as Record<string, unknown> | undefined;
+  return row ? rowToRun(row) : null;
+}
+
+export interface ListRunsParams {
+  workspaceId?: string;
+  flowName?: string;
+  status?: FlowRunStatus;
+  limit?: number;
+}
+
+export function listRuns(params: ListRunsParams = {}): FlowRun[] {
+  const db = getDb();
+  const clauses: string[] = [];
+  const args: SQLInputValue[] = [];
+  if (params.workspaceId) { clauses.push("workspaceId = ?"); args.push(params.workspaceId); }
+  if (params.flowName)    { clauses.push("flowName = ?");    args.push(params.flowName); }
+  if (params.status)      { clauses.push("status = ?");      args.push(params.status); }
+  const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+  const limit = Math.min(Math.max(params.limit ?? 50, 1), 500);
+  const rows = db
+    .prepare(`SELECT * FROM flow_runs ${where} ORDER BY startedAt DESC LIMIT ${limit}`)
+    .all(...args) as Record<string, unknown>[];
+  return rows.map(rowToRun);
+}
+
+export function getActiveRuns(workspaceId?: string): FlowRun[] {
+  const db = getDb();
+  const active = ["running", "suspended", "awaiting_child"];
+  const placeholders = active.map(() => "?").join(",");
+  const args: SQLInputValue[] = [...active];
+  let sqlStr = `SELECT * FROM flow_runs WHERE status IN (${placeholders})`;
+  if (workspaceId) {
+    sqlStr += " AND workspaceId = ?";
+    args.push(workspaceId);
+  }
+  sqlStr += " ORDER BY startedAt ASC";
+  const rows = db.prepare(sqlStr).all(...args) as Record<string, unknown>[];
+  return rows.map(rowToRun);
+}
+
+export function getChildRunIds(parentRunId: string): string[] {
+  const db = getDb();
+  const rows = db
+    .prepare("SELECT id FROM flow_runs WHERE parentRunId = ? ORDER BY startedAt ASC")
+    .all(parentRunId) as Record<string, unknown>[];
+  return rows.map((r) => r.id as string);
+}
+
+export interface ListEventsParams {
+  runId: string;
+  since?: number;
+  kinds?: FlowEventKind[];
+  limit?: number;
+}
+
+export function listEvents(params: ListEventsParams): FlowEvent[] {
+  const db = getDb();
+  const clauses: string[] = ["runId = ?"];
+  const args: SQLInputValue[] = [params.runId];
+  if (params.since != null) { clauses.push("ts >= ?"); args.push(params.since); }
+  if (params.kinds && params.kinds.length > 0) {
+    const placeholders = params.kinds.map(() => "?").join(",");
+    clauses.push(`kind IN (${placeholders})`);
+    args.push(...params.kinds);
+  }
+  const limit = Math.min(Math.max(params.limit ?? 1000, 1), 10_000);
+  const rows = db
+    .prepare(`SELECT * FROM flow_events WHERE ${clauses.join(" AND ")} ORDER BY ts ASC LIMIT ${limit}`)
+    .all(...args) as Record<string, unknown>[];
+  return rows.map(rowToEvent);
+}
+
+export function getRunTree(rootRunId: string): { runs: FlowRun[]; events: FlowEvent[] } {
+  const db = getDb();
+  // BFS through parentRunId relationships
+  const collected: FlowRun[] = [];
+  const queue = [rootRunId];
+  const seen = new Set<string>();
+  while (queue.length > 0) {
+    const id = queue.shift()!;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const run = getRun(id);
+    if (!run) continue;
+    collected.push(run);
+    const children = db
+      .prepare("SELECT id FROM flow_runs WHERE parentRunId = ?")
+      .all(id) as Record<string, unknown>[];
+    for (const child of children) queue.push(child.id as string);
+  }
+  // Merge events from all runs in the tree, ordered by ts
+  const ids = collected.map((r) => r.id);
+  if (ids.length === 0) return { runs: [], events: [] };
+  const placeholders = ids.map(() => "?").join(",");
+  const eventRows = db
+    .prepare(`SELECT * FROM flow_events WHERE runId IN (${placeholders}) ORDER BY ts ASC`)
+    .all(...ids) as Record<string, unknown>[];
+  return { runs: collected, events: eventRows.map(rowToEvent) };
+}
+
+// ---------------------------------------------------------------------------
+// Insert run
+// ---------------------------------------------------------------------------
+
+export interface CreateRunParams {
+  flowName: string;
+  flowPath: string;
+  inputs: Record<string, unknown>;
+  triggeredBy: FlowRunTrigger;
+  agentId: string;
+  sessionId: string;
+  workspaceId: string;
+  parentRunId?: string | null;
+  callerStep?: string | null;
+  depth?: number;
+  mode?: "live" | "dry-run";
+}
+
+export function createRun(params: CreateRunParams): FlowRun {
+  const db = getDb();
+  const id = newId();
+  const now = nowIso();
+  const run: FlowRun = {
+    id,
+    flowName: params.flowName,
+    flowPath: params.flowPath,
+    status: "running",
+    parentRunId: params.parentRunId ?? null,
+    callerStep: params.callerStep ?? null,
+    depth: params.depth ?? 0,
+    currentStep: null,
+    activeDispatchId: null,
+    currentAttempt: 0,
+    inputs: params.inputs ?? {},
+    steps: {},
+    waitState: null,
+    triggeredBy: params.triggeredBy,
+    agentId: params.agentId,
+    sessionId: params.sessionId,
+    workspaceId: params.workspaceId,
+    mode: params.mode ?? "live",
+    startedAt: now,
+    updatedAt: now,
+    completedAt: null,
+    output: undefined,
+    terminalReason: undefined,
+    eventCount: 0,
+    errorCount: 0,
+    retryCount: 0,
+  };
+  db.prepare(
+    `INSERT INTO flow_runs (
+      id, flowName, flowPath, status,
+      parentRunId, callerStep, depth,
+      currentStep, activeDispatchId, currentAttempt,
+      inputs, steps, waitState,
+      triggeredBy, agentId, sessionId, workspaceId, mode,
+      startedAt, updatedAt, completedAt,
+      output, terminalReason,
+      eventCount, errorCount, retryCount
+    ) VALUES (
+      ?, ?, ?, ?,
+      ?, ?, ?,
+      ?, ?, ?,
+      ?, ?, ?,
+      ?, ?, ?, ?, ?,
+      ?, ?, ?,
+      ?, ?,
+      ?, ?, ?
+    )`,
+  ).run(
+    sql(run.id), sql(run.flowName), sql(run.flowPath), sql(run.status),
+    sql(run.parentRunId), sql(run.callerStep), sql(run.depth),
+    sql(run.currentStep), sql(run.activeDispatchId), sql(run.currentAttempt),
+    JSON.stringify(run.inputs), JSON.stringify(run.steps), sql(null),
+    JSON.stringify(run.triggeredBy), sql(run.agentId), sql(run.sessionId), sql(run.workspaceId), sql(run.mode),
+    sql(run.startedAt), sql(run.updatedAt), sql(run.completedAt),
+    sql(null), sql(null),
+    sql(run.eventCount), sql(run.errorCount), sql(run.retryCount),
+  );
+  return run;
+}
+
+// ---------------------------------------------------------------------------
+// Transactional transition
+// ---------------------------------------------------------------------------
+
+/** A single event to append as part of one transition. */
+export interface PendingEvent {
+  kind: FlowEventKind;
+  step?: string | null;
+  attemptNo?: number | null;
+  dispatchId?: string | null;
+  payload?: unknown;
+  triggeredBy?: string | null;
+}
+
+/**
+ * A planned transition: the mutated run snapshot plus the audit events to
+ * append as part of the same SQLite transaction.
+ *
+ * This is what `stateMachine` functions return and what `applyTransition`
+ * writes atomically.
+ */
+export interface PlannedTransition {
+  runAfter: FlowRun;
+  events: PendingEvent[];
+  /** If true, also emit flow.run.cancelled (otherwise flow.run.updated). */
+  cancelled?: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Per-run mutex
+// ---------------------------------------------------------------------------
+
+const runLocks = new Map<string, Promise<unknown>>();
+
+async function withRunLock<T>(runId: string, fn: () => Promise<T>): Promise<T> {
+  const previous = runLocks.get(runId) ?? Promise.resolve();
+  let release!: () => void;
+  const next = new Promise<void>((resolve) => { release = resolve; });
+  runLocks.set(runId, previous.then(() => next));
+  try {
+    await previous;
+    return await fn();
+  } finally {
+    release();
+    if (runLocks.get(runId) === previous.then(() => next)) {
+      runLocks.delete(runId);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// applyTransition -- the ONLY way to mutate a run
+// ---------------------------------------------------------------------------
+
+/**
+ * Apply a planned transition to a run under the per-run mutex, in one
+ * SQLite transaction. Writes events first, then the snapshot, then emits
+ * the domain event. Returns the post-transition snapshot.
+ *
+ * The caller is responsible for:
+ *   - producing `runAfter` from the latest state (stateMachine.ts does this)
+ *   - listing the events that describe the transition
+ *   - NOT writing to flow_runs / flow_events directly
+ */
+export async function applyTransition(
+  runId: string,
+  plan: (current: FlowRun) => PlannedTransition,
+): Promise<FlowRun> {
+  return withRunLock(runId, async () => {
+    const db = getDb();
+
+    // Reload latest snapshot under the lock, inside the transaction
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const row = db
+        .prepare("SELECT * FROM flow_runs WHERE id = ?")
+        .get(runId) as Record<string, unknown> | undefined;
+      if (!row) {
+        db.exec("ROLLBACK");
+        throw new Error(`flow run not found: ${runId}`);
+      }
+      const current = rowToRun(row);
+
+      const transition = plan(current);
+      const after = transition.runAfter;
+
+      // Append events
+      if (transition.events.length > 0) {
+        const ts = nowMs();
+        const insert = db.prepare(
+          `INSERT INTO flow_events (
+            id, runId, parentRunId, dispatchId, ts, kind, step, attemptNo, payload, triggeredBy
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        );
+        for (const ev of transition.events) {
+          insert.run(
+            sql(newId()),
+            sql(after.id),
+            sql(after.parentRunId),
+            sql(ev.dispatchId ?? after.activeDispatchId ?? null),
+            sql(ts),
+            sql(ev.kind),
+            sql(ev.step ?? null),
+            sql(ev.attemptNo ?? null),
+            JSON.stringify(ev.payload ?? {}),
+            sql(ev.triggeredBy ?? "engine"),
+          );
+        }
+        after.eventCount = current.eventCount + transition.events.length;
+      }
+
+      // Update snapshot
+      after.updatedAt = nowIso();
+      db.prepare(
+        `UPDATE flow_runs SET
+          status            = ?,
+          currentStep       = ?,
+          activeDispatchId  = ?,
+          currentAttempt    = ?,
+          steps             = ?,
+          waitState         = ?,
+          updatedAt         = ?,
+          completedAt       = ?,
+          output            = ?,
+          terminalReason    = ?,
+          eventCount        = ?,
+          errorCount        = ?,
+          retryCount        = ?
+        WHERE id = ?`,
+      ).run(
+        sql(after.status),
+        sql(after.currentStep),
+        sql(after.activeDispatchId),
+        sql(after.currentAttempt),
+        JSON.stringify(after.steps),
+        after.waitState ? JSON.stringify(after.waitState) : null,
+        sql(after.updatedAt),
+        sql(after.completedAt),
+        after.output === undefined ? null : JSON.stringify(after.output),
+        sql(after.terminalReason ?? null),
+        sql(after.eventCount),
+        sql(after.errorCount),
+        sql(after.retryCount),
+        sql(after.id),
+      );
+
+      db.exec("COMMIT");
+
+      // Emit coarse invalidation event OUTSIDE the transaction
+      if (transition.cancelled) {
+        emitFlowRunCancelled(after.id, after.workspaceId, {
+          status: after.status,
+          flowName: after.flowName,
+        });
+      } else {
+        emitFlowRunUpdated(after.id, after.workspaceId, {
+          status: after.status,
+          currentStep: after.currentStep,
+          flowName: after.flowName,
+        });
+      }
+
+      return after;
+    } catch (err) {
+      try { db.exec("ROLLBACK"); } catch { /* ignore */ }
+      throw err;
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Direct event append (used during run_started before the run exists in
+// applyTransition form, and for engine_log that does not mutate state)
+// ---------------------------------------------------------------------------
+
+export function appendEvent(
+  runId: string,
+  kind: FlowEventKind,
+  opts: {
+    parentRunId?: string | null;
+    dispatchId?: string | null;
+    step?: string | null;
+    attemptNo?: number | null;
+    payload?: unknown;
+    triggeredBy?: string | null;
+  } = {},
+): FlowEvent {
+  const db = getDb();
+  const id = newId();
+  const ts = nowMs();
+  db.prepare(
+    `INSERT INTO flow_events (
+      id, runId, parentRunId, dispatchId, ts, kind, step, attemptNo, payload, triggeredBy
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    sql(id),
+    sql(runId),
+    sql(opts.parentRunId ?? null),
+    sql(opts.dispatchId ?? null),
+    sql(ts),
+    sql(kind),
+    sql(opts.step ?? null),
+    sql(opts.attemptNo ?? null),
+    JSON.stringify(opts.payload ?? {}),
+    sql(opts.triggeredBy ?? "engine"),
+  );
+  // Bump eventCount on the run (best-effort; outside a transaction, but
+  // harmless -- the counter is advisory).
+  db.prepare("UPDATE flow_runs SET eventCount = eventCount + 1 WHERE id = ?").run(runId);
+  return {
+    id,
+    runId,
+    parentRunId: opts.parentRunId ?? null,
+    dispatchId: opts.dispatchId ?? null,
+    ts,
+    kind,
+    step: opts.step ?? null,
+    attemptNo: opts.attemptNo ?? null,
+    payload: opts.payload ?? {},
+    triggeredBy: opts.triggeredBy ?? "engine",
+  };
+}
