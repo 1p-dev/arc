@@ -39,7 +39,8 @@ export interface KeywordEntry {
   target?: string;  // GOTO: step name; RUN FLOW/SKILL: target name
   handler?: string;
   time?: string | null;
-  maxCount?: number | null;
+  maxCount?: number | null;   // RETRY: "up to N times" -> N
+  delayMs?: number | null;    // RETRY: inter-attempt delay in ms (v1.6). null if no delay clause.
   question?: string;
 }
 

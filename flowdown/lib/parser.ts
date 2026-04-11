@@ -278,8 +278,18 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
 
     // ---- RETRY (line start) ----
     if (/^RETRY\b/i.test(trimmed)) {
-      const cM = trimmed.match(/(\d+)/);
-      kw.RETRY.push({ ...base, text: rawTrimmed, maxCount: cM ? parseInt(cM[1], 10) : null, uppercase: /^RETRY\b/.test(trimmed), bold: isBold('RETRY') });
+      // Count: prefer `(\d+) times?` pattern, fall back to first number on the line
+      const countMatch = trimmed.match(/(\d+)\s*times?/i) ?? trimmed.match(/(\d+)/);
+      const maxCount = countMatch ? parseInt(countMatch[1], 10) : null;
+      const delayMs = extractRetryDelay(trimmed);
+      kw.RETRY.push({
+        ...base,
+        text: rawTrimmed,
+        maxCount,
+        delayMs,
+        uppercase: /^RETRY\b/.test(trimmed),
+        bold: isBold('RETRY'),
+      });
     }
 
     // ---- STOP / RETURN (anywhere, but not on ON ERROR / ON TIMEOUT lines) ----
@@ -319,4 +329,32 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
 
 export function toKebabCase(str: string): string {
   return str.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+/**
+ * Extract an optional inter-attempt delay from a RETRY clause body (v1.6).
+ * Recognised forms:
+ *   - `with a 10-minute gap` / `with a 1 hour delay` / `with a 30-second gap`
+ *   - `30 seconds apart` / `10 minutes apart`
+ * Units: seconds, minutes, hours.
+ * Returns the delay in milliseconds, or null if no delay clause is present.
+ */
+function extractRetryDelay(text: string): number | null {
+  // "with a <N> <unit> gap|delay"
+  const withMatch = text.match(/with\s+a?\s*(\d+)[\s-]*(second|minute|hour)s?\s+(?:gap|delay)/i);
+  if (withMatch) return retryUnitToMs(parseInt(withMatch[1], 10), withMatch[2]);
+
+  // "<N> <unit>s apart"
+  const apartMatch = text.match(/(\d+)[\s-]*(second|minute|hour)s?\s+apart/i);
+  if (apartMatch) return retryUnitToMs(parseInt(apartMatch[1], 10), apartMatch[2]);
+
+  return null;
+}
+
+function retryUnitToMs(n: number, unit: string): number {
+  const u = unit.toLowerCase();
+  if (u === 'second') return n * 1_000;
+  if (u === 'minute') return n * 60_000;
+  if (u === 'hour')   return n * 3_600_000;
+  return 0;
 }
