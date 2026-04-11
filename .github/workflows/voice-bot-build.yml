@@ -4,8 +4,7 @@ on:
   push:
     tags:
       - 'v*'
-    paths:
-      - 'voice-bot/**'
+      - 'voice-v*'
   workflow_dispatch:
     inputs:
       tag:
@@ -37,24 +36,30 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Resolve version tag
+        id: version
+        run: |
+          TAG="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
+          CLEAN_TAG="${TAG#voice-}"
+          VERSION="${CLEAN_TAG#v}"
+          case "$CLEAN_TAG" in
+            *-*) STABLE=false ;;
+            *)   STABLE=true ;;
+          esac
+          echo "version=${VERSION:-0.0.0}" >> "$GITHUB_OUTPUT"
+          echo "stable=$STABLE" >> "$GITHUB_OUTPUT"
+
       - name: Extract metadata
         id: meta
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}}
-            type=raw,value=latest,enable=${{ !contains(github.ref, '-') }}
+            type=semver,pattern={{version}},value=v${{ steps.version.outputs.version }}
+            type=semver,pattern={{major}}.{{minor}},value=v${{ steps.version.outputs.version }}
+            type=semver,pattern={{major}},value=v${{ steps.version.outputs.version }}
+            type=raw,value=latest,enable=${{ steps.version.outputs.stable == 'true' }}
             type=raw,value=${{ github.event.inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' }}
-
-      - name: Resolve version tag
-        id: version
-        run: |
-          TAG="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
-          VERSION="${TAG#v}"
-          echo "version=${VERSION:-0.0.0}" >> "$GITHUB_OUTPUT"
 
       - name: Build and push Docker image
         uses: docker/build-push-action@v5
