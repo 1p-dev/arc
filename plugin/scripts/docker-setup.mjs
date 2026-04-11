@@ -94,10 +94,18 @@ function migrateConfig() {
       if (typeof entry !== "string") continue;
       const trimmed = entry.trim();
       if (!trimmed) continue;
-      const mapped =
-        trimmed === "/app/extensions/whatsapp" || trimmed === "/data/state/extensions/whatsapp"
-          ? "/app/dist/extensions/whatsapp"
-          : trimmed;
+      let mapped = trimmed;
+      if (trimmed === "/app/extensions/whatsapp" || trimmed === "/data/state/extensions/whatsapp") {
+        mapped = "/app/dist/extensions/whatsapp";
+      } else if (
+        trimmed === "/home/node/.openclaw/patches/team-orchestration-plugin" ||
+        trimmed === "/home/node/.openclaw/patches/team-orchestration"
+      ) {
+        // Pre-Docker era installs had the plugin deployed via the patches/
+        // directory on the PVC. The Docker image bundles it at /app/team-orchestration
+        // instead. Remap so existing tenants pick up the bundled plugin on next boot.
+        mapped = "/app/team-orchestration";
+      }
       if (mapped !== trimmed) {
         pathsChanged = true;
       }

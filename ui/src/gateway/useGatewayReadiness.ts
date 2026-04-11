@@ -85,16 +85,28 @@ export function useGatewayReadiness(): GatewayReadiness {
     const methods = gw.features?.methods ?? [];
     const pluginDetected = methods.includes("job.list");
     setHasPlugin(pluginDetected);
+    console.debug(
+      "[useGatewayReadiness] runCheck",
+      { id, pluginDetected, methodsCount: methods.length, cachedHasModels: hasModels },
+    );
 
     // Credential detection: call the plugin's onboard.status RPC.
+    const t0 = Date.now();
     try {
       const res = await gw.request("onboard.status", {});
-      if (id !== checkIdRef.current) return; // stale
-
+      if (id !== checkIdRef.current) {
+        console.debug("[useGatewayReadiness] stale check", { id, current: checkIdRef.current });
+        return;
+      }
 
       if (res.ok) {
         const payload = res.payload as { hasCredentials?: boolean };
         const result = payload?.hasCredentials === true;
+        console.debug("[useGatewayReadiness] onboard.status ok", {
+          id,
+          durationMs: Date.now() - t0,
+          hasCredentials: result,
+        });
         setHasModels(result);
         saveReadinessCache(result, pluginDetected);
       } else {
@@ -102,10 +114,24 @@ export function useGatewayReadiness(): GatewayReadiness {
         // whatever value we already have. Don't assume credentials exist
         // and don't poison the cache, otherwise onboarding gets skipped
         // on a fresh install when the plugin is still starting up.
+        console.warn("[useGatewayReadiness] onboard.status !ok -- keeping previous hasModels", {
+          id,
+          durationMs: Date.now() - t0,
+          error: (res as { error?: unknown }).error,
+          currentHasModels: hasModels,
+        });
       }
-    } catch {
+    } catch (err) {
       if (id !== checkIdRef.current) return;
-      // RPC failed entirely -- keep current state, don't assume configured.
+      // RPC failed entirely (timeout, disconnect) -- keep current state, don't
+      // assume configured. Surface the error to the console so operators can
+      // see gateway readiness failures without having to attach a debugger.
+      console.error("[useGatewayReadiness] onboard.status threw -- keeping previous hasModels", {
+        id,
+        durationMs: Date.now() - t0,
+        error: err instanceof Error ? err.message : String(err),
+        currentHasModels: hasModels,
+      });
     } finally {
       if (id === checkIdRef.current) {
         setLoading(false);

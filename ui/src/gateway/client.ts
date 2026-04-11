@@ -172,8 +172,22 @@ export class GatewayClient {
       }
 
       const id = crypto.randomUUID();
+      const t0 = Date.now();
+      const ws = this.ws;
       const timer = setTimeout(() => {
         this.pending.delete(id);
+        // Surface diagnostic state so operators can tell WHY a request timed
+        // out (stuck socket, half-open TCP, event-loop block, etc.). The
+        // 'Checking gateway' UI stall was very hard to trace without this.
+        console.error("[gw.request] timed out", {
+          method,
+          id,
+          durationMs: Date.now() - t0,
+          readyState: ws?.readyState,
+          bufferedAmount: ws?.bufferedAmount,
+          pendingCount: this.pending.size,
+          status: this._status,
+        });
         reject(new Error(`Request ${method} timed out`));
       }, REQUEST_TIMEOUT_MS);
 
@@ -438,6 +452,12 @@ export class GatewayClient {
     const timeout = this._policy.tickIntervalMs * 2;
     this.tickTimer = setTimeout(() => {
       // No tick received in time -- connection is dead
+      console.warn("[gw.tick] no tick within timeout; closing socket", {
+        timeoutMs: timeout,
+        readyState: this.ws?.readyState,
+        pendingCount: this.pending.size,
+        status: this._status,
+      });
       if (this.ws) {
         this.ws.close();
       }

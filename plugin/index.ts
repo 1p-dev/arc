@@ -2605,13 +2605,22 @@ const teamOrchestration = {
     });
 
     api.registerGatewayMethod("onboard.status", async ({ respond }: any) => {
+      const t0 = Date.now();
       try {
         const result = checkOnboardStatus(stateDir);
+        const elapsed = Date.now() - t0;
+        if (elapsed > 500) {
+          api.logger.warn(
+            `[onboard.status] slow: ${elapsed}ms hasCredentials=${result?.hasCredentials} sources=${result?.sources?.length ?? 0}`,
+          );
+        }
         respond(true, result);
       } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        api.logger.error(`[onboard.status] failed after ${Date.now() - t0}ms: ${msg}`);
         respond(false, undefined, {
           code: "onboard_status_error",
-          message: error instanceof Error ? error.message : String(error),
+          message: msg,
         });
       }
     });
