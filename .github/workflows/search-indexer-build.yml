@@ -39,7 +39,10 @@ jobs:
       - name: Resolve version tag
         id: version
         run: |
-          TAG="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
+          TAG="${{ github.event.inputs.tag }}"
+          if [[ -z "$TAG" ]]; then
+            TAG="$GITHUB_REF_NAME"
+          fi
           CLEAN_TAG="${TAG#search-}"
           VERSION="${CLEAN_TAG#v}"
           case "$CLEAN_TAG" in
@@ -59,7 +62,6 @@ jobs:
             type=semver,pattern={{major}}.{{minor}},value=v${{ steps.version.outputs.version }}
             type=semver,pattern={{major}},value=v${{ steps.version.outputs.version }}
             type=raw,value=latest,enable=${{ steps.version.outputs.stable == 'true' }}
-            type=raw,value=${{ github.event.inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' }}
 
       - name: Build and push Docker image
         uses: docker/build-push-action@v5
