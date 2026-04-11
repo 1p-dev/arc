@@ -89,7 +89,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
             <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center">
               <Radio className="w-5 h-5 text-primary-foreground" />
             </div>
-            <span className="text-lg font-semibold tracking-tight">Agency</span>
+            <span className="text-lg font-semibold tracking-tight">Easy</span>
           </div>
 
           <div className="space-y-6 max-w-sm">
