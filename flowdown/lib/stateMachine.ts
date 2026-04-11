@@ -869,14 +869,18 @@ export function planChildCompletion(
     throw new Error("planChildCompletion: parent is not awaiting a child");
   }
 
-  // Inject the child's result
+  // Inject the child's result. Strip the runFlowInputs marker that was
+  // stashed on the way in -- it is a request-side field and if it stays
+  // on latestResult the parent's next resolveNextAction call will try to
+  // respawn the same child.
   const stepState = after.steps[callerStep] ?? {
     name: callerStep,
     status: "running" as const,
     attempts: after.currentAttempt,
   };
   const existing = (stepState.latestResult ?? {}) as Record<string, unknown>;
-  stepState.latestResult = { ...existing, runFlowResult: childOutput };
+  const { runFlowInputs: _runFlowInputs, ...existingWithoutInputs } = existing;
+  stepState.latestResult = { ...existingWithoutInputs, runFlowResult: childOutput };
   after.steps[callerStep] = stepState;
   after.waitState = null;
 

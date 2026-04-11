@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
+    "test:unit": "vitest run --dir unit",
     "test:smoke": "vitest run --dir smoke",
     "test:agent": "vitest run --dir agent",
     "test:e2e": "vitest run --dir e2e",
