@@ -23,6 +23,8 @@ import {
   type SearchQueryResult,
 } from "../events/search-indexer.js";
 import { searchSkills, type SearchableSkill } from "../skills-sync.js";
+import { searchFlows, type SearchableFlow } from "../flowSearch.js";
+import { workspaceGetDefault } from "./workspace-manager.js";
 import {
   type FoldSearchResult,
 } from "./fold-client.js";
@@ -34,6 +36,7 @@ import {
 const DEFAULT_TIMEOUT_MS = 2000;
 const DEFAULT_FTS5_LIMIT = 5;
 const DEFAULT_SKILLS_LIMIT = 2;
+const DEFAULT_FLOWS_LIMIT = 2;
 const DEFAULT_FOLD_LIMIT = 5;
 
 /** How many results to fetch from Fold before banding trims them */
@@ -70,6 +73,7 @@ type ContextSearchParams = {
     fold?: number;
     fts5?: number;
     skills?: number;
+    flows?: number;
   };
   action?: "sources" | "sync" | "set_defaults";
   sourceIds?: string[];
@@ -95,7 +99,7 @@ export function createContextSearchTool(
     name: "context_search",
     label: "Context Search",
     description:
-      "Unified search across all sources: Fold (semantic), FTS5 (jobs, tasks, sessions, messages, files, agents, skills), and skill matching. One call, all sources, parallel execution.",
+      "Unified search across all sources: Fold (semantic), FTS5 (jobs, tasks, sessions, messages, files, agents, skills), skill matching, and Flowdown flow matching. One call, all sources, parallel execution.",
     parameters: {
       type: "object",
       properties: {
@@ -107,7 +111,7 @@ export function createContextSearchTool(
         keywords: {
           type: "string",
           description:
-            "Keywords for text search (FTS5, skills). If omitted, falls back to query. If provided without query, semantic sources are skipped.",
+            "Keywords for text search (FTS5, skills, flows). If omitted, falls back to query. If provided without query, semantic sources are skipped.",
         },
         sources: {
           type: "array",
@@ -154,6 +158,10 @@ export function createContextSearchTool(
             skills: {
               type: "number",
               description: "Max skill results (0 = skip). Default: 2.",
+            },
+            flows: {
+              type: "number",
+              description: "Max Flowdown flow results (0 = skip). Default: 2. Workspace-local only.",
             },
           },
           description: "Per-provider result limit overrides.",
@@ -217,6 +225,9 @@ async function handleSources(agentId: string): Promise<string> {
   );
   lines.push(
     "  skills    | Stemmed skill matching by capability description",
+  );
+  lines.push(
+    "  flows     | Stemmed Flowdown flow matching (workspace-local *.flow.md)",
   );
   lines.push("");
   lines.push("Dynamic (semantic/vector):");
@@ -324,6 +335,8 @@ async function handleSearch(
     params.providers?.fts5 ?? DEFAULT_FTS5_LIMIT;
   const skillsLimit =
     params.providers?.skills ?? DEFAULT_SKILLS_LIMIT;
+  const flowsLimit =
+    params.providers?.flows ?? DEFAULT_FLOWS_LIMIT;
   const foldLimit =
     params.providers?.fold ?? DEFAULT_FOLD_LIMIT;
 
@@ -371,6 +384,16 @@ async function handleSearch(
     });
   } else if (hasTimeFilter && skillsLimit > 0 && keywords) {
     skipped.push("skills (no timestamp support)");
+  }
+
+  // -- Flows (keyword, stemmed, workspace-local) -- same time-filter caveat --
+  if (flowsLimit > 0 && keywords && workspaceDir && !hasTimeFilter) {
+    searches.push({
+      label: "flows",
+      promise: searchFlowsProvider(keywords, flowsLimit, workspaceDir),
+    });
+  } else if (hasTimeFilter && flowsLimit > 0 && keywords && workspaceDir) {
+    skipped.push("flows (no timestamp support)");
   }
 
   // -- Fold sources (semantic) -----------------------------------------------
@@ -490,6 +513,39 @@ async function searchSkillsProvider(
     path: `${s.name} -> ${s.path}`,
     snippet: truncate(s.description, 120),
   }));
+}
+
+async function searchFlowsProvider(
+  keywords: string,
+  limit: number,
+  workspaceDir: string,
+): Promise<UnifiedResult[]> {
+  // Also search the default workspace's flows as a shared/global library.
+  // Agent-local hits get a boost inside searchFlows().
+  let globalWorkspacePath: string | undefined;
+  try {
+    const defaultWs = await workspaceGetDefault();
+    if (defaultWs?.localPath) globalWorkspacePath = defaultWs.localPath;
+  } catch {
+    // best effort -- a missing default workspace just means no global flows
+  }
+
+  const results = searchFlows(
+    keywords,
+    { agentWorkspacePath: workspaceDir, globalWorkspacePath },
+    limit,
+  );
+
+  return results.map((f: SearchableFlow) => {
+    const scope = f.isAgentLocal ? "agent" : "global";
+    const fallbackSnippet = `(flow with ${f.stepNames.length} steps; run via flowdown_run)`;
+    return {
+      provider: "flows",
+      type: "flow",
+      path: `${f.name} [${scope}] -> ${f.path}`,
+      snippet: truncate(f.description || fallbackSnippet, 120),
+    };
+  });
 }
 
 async function searchFoldSource(
