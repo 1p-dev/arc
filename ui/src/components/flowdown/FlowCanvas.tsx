@@ -181,9 +181,15 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
     downTarget: HTMLElement | null;
   } | null>(null);
 
-  // Click tracking for single-vs-double-click discrimination
-  const lastClickRef = useRef<{ time: number; target: string | null }>({ time: 0, target: null });
-  const focusedStepRef = useRef<string | null>(null);
+  // Click behaviour (v1.6 UX pass):
+  //   - Single click on a card: select + centre + zoom to FOCUS_ZOOM
+  //   - Single click on empty canvas: deselect
+  //   - Fit-all is available via the Fit button in the toolbar
+  //
+  // No double-click detection -- dropping it means single click fires
+  // immediately (no setTimeout delay), so the primary interaction feels
+  // snappy. The tradeoff is that double-click background no longer fits;
+  // operators use the toolbar Fit button instead.
 
   // Resolve a target element to the step name it belongs to (or null for bg)
   const stepNameFromTarget = (target: HTMLElement | null): string | null => {
@@ -199,33 +205,16 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
       if (target && target.closest("[data-goto], [data-runflow]")) return;
 
       const stepName = stepNameFromTarget(target);
-      const now = Date.now();
-      const isDouble =
-        now - lastClickRef.current.time < DOUBLE_CLICK_MS &&
-        lastClickRef.current.target === stepName;
 
-      if (isDouble) {
-        lastClickRef.current = { time: 0, target: null };
-        if (stepName) {
-          onSelectStep(stepName);
-          if (focusedStepRef.current === stepName) {
-            zoomToFit();
-            focusedStepRef.current = null;
-          } else {
-            panToStep(stepName, FOCUS_ZOOM);
-            focusedStepRef.current = stepName;
-          }
-        } else {
-          zoomToFit();
-          focusedStepRef.current = null;
-        }
-        return;
+      if (stepName) {
+        onSelectStep(stepName);
+        panToStep(stepName, FOCUS_ZOOM);
+      } else {
+        // Click empty canvas: deselect only, no zoom change
+        onSelectStep(null);
       }
-
-      lastClickRef.current = { time: now, target: stepName };
-      onSelectStep(stepName);
     },
-    // panToStep and zoomToFit are defined below but stable via useCallback
+    // panToStep is stable via useCallback
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [onSelectStep],
   );
@@ -363,19 +352,20 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
       // Defer one rAF so that if the detail panel was just opened via
       // onSelectStep, React has mounted the .fd-detail element and we can
       // read its actual width from the DOM. Without this, the calculation
-      // uses the pre-selection layout (panel missing) and the card ends
-      // up visually offset to the right -- half behind the detail panel
-      // when it mounts.
+      // uses the pre-selection layout (panel missing).
       requestAnimationFrame(() => {
         const wrap = wrapRef.current;
         if (!wrap) return;
 
-        // The detail panel is a right-docked absolute overlay inside the
-        // canvas wrap. Its width must be subtracted from the visible area
-        // so the card lands in the centre of what the operator actually
-        // sees, not the raw clientWidth which extends behind the panel.
-        const panelEl = wrap.querySelector<HTMLElement>(".fd-detail");
-        const panelWidth = panelEl ? panelEl.offsetWidth : 0;
+        // The detail panel is a right-docked absolute overlay but it lives
+        // as a SIBLING of the canvas wrap (inside the FlowdownPane root),
+        // not inside the wrap itself. Query from the shared parent so we
+        // actually find it.
+        const paneRoot = wrap.parentElement;
+        const panelEl =
+          paneRoot?.querySelector<HTMLElement>(".fd-detail") ?? null;
+        const panelWidth =
+          panelEl && panelEl.offsetParent !== null ? panelEl.offsetWidth : 0;
 
         const z = targetZoom ?? Math.max(liveViewRef.current.zoom, 0.9);
         const vw = wrap.clientWidth;
