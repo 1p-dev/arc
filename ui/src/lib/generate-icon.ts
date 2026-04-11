@@ -18,7 +18,7 @@ function svgToDataUrl(svg: string): string {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
-function svgToPngBlob(svg: string, size: number): Promise<Blob> {
+function svgToPngDataUrl(svg: string, size: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const canvas = document.createElement("canvas");
     canvas.width = size;
@@ -29,10 +29,7 @@ function svgToPngBlob(svg: string, size: number): Promise<Blob> {
     const img = new Image(size, size);
     img.onload = () => {
       ctx.drawImage(img, 0, 0, size, size);
-      canvas.toBlob((blob) => {
-        if (blob) resolve(blob);
-        else reject(new Error("toBlob failed"));
-      }, "image/png");
+      resolve(canvas.toDataURL("image/png"));
     };
     img.onerror = () => reject(new Error("SVG load failed"));
     img.src = svgToDataUrl(svg);
@@ -54,17 +51,13 @@ function setLinkHref(rel: string, href: string, type?: string): void {
   el.href = href;
 }
 
-function revokeBlob(url: string | undefined): void {
-  if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
-}
-
-let _prevManifest: string | undefined;
-let _prevApple: string | undefined;
-
 /**
  * Regenerate all app icons (favicon, apple-touch-icon, PWA manifest) to
  * reflect the current site identity.  Called from SiteSettingsContext whenever
  * the site name or description changes.
+ *
+ * Uses data: URLs throughout instead of blob: URLs so that Safari's
+ * "Add to Home Screen" icon grabber can resolve them (it cannot read blob:).
  */
 export async function updateAppIcons(
   siteName: string,
@@ -74,21 +67,18 @@ export async function updateAppIcons(
   const svg = generateIconSvg(letter);
   const svgUrl = svgToDataUrl(svg);
 
-  // 1. Favicon (SVG data URL — universal modern-browser support)
+  // 1. Favicon (SVG data URL - universal modern-browser support)
   setLinkHref("icon", svgUrl, "image/svg+xml");
 
-  // 2. PNG icons for apple-touch-icon + PWA manifest
+  // 2. PNG data URLs for apple-touch-icon + PWA manifest
   try {
     const [png180, png192, png512] = await Promise.all([
-      svgToPngBlob(svg, 180),
-      svgToPngBlob(svg, 192),
-      svgToPngBlob(svg, 512),
+      svgToPngDataUrl(svg, 180),
+      svgToPngDataUrl(svg, 192),
+      svgToPngDataUrl(svg, 512),
     ]);
 
-    const appleUrl = URL.createObjectURL(png180);
-    revokeBlob(_prevApple);
-    _prevApple = appleUrl;
-    setLinkHref("apple-touch-icon", appleUrl);
+    setLinkHref("apple-touch-icon", png180);
 
     // Update iOS PWA title meta
     const meta = document.querySelector<HTMLMetaElement>(
@@ -96,10 +86,7 @@ export async function updateAppIcons(
     );
     if (meta) meta.content = siteName || "Agency";
 
-    // 3. Dynamic manifest with blob-URL icons
-    const icon192Url = URL.createObjectURL(png192);
-    const icon512Url = URL.createObjectURL(png512);
-
+    // 3. Dynamic manifest with data-URL icons
     const manifest = {
       name: `${siteName || "Agency"} Agent`,
       short_name: siteName || "Agency",
@@ -110,9 +97,9 @@ export async function updateAppIcons(
       theme_color: "#0099ff",
       icons: [
         { src: svgUrl, sizes: "any", type: "image/svg+xml", purpose: "any" },
-        { src: icon192Url, sizes: "192x192", type: "image/png" },
-        { src: icon512Url, sizes: "512x512", type: "image/png" },
-        { src: appleUrl, sizes: "180x180", type: "image/png" },
+        { src: png192, sizes: "192x192", type: "image/png" },
+        { src: png512, sizes: "512x512", type: "image/png" },
+        { src: png180, sizes: "180x180", type: "image/png" },
       ],
     };
 
@@ -120,8 +107,6 @@ export async function updateAppIcons(
       type: "application/manifest+json",
     });
     const manifestUrl = URL.createObjectURL(blob);
-    revokeBlob(_prevManifest);
-    _prevManifest = manifestUrl;
     setLinkHref("manifest", manifestUrl);
   } catch {
     // PNG generation can fail in non-browser contexts; favicon still works.
