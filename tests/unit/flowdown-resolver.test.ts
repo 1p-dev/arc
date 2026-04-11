@@ -133,25 +133,104 @@ describe("resolveFlow -- by workspace-relative path", () => {
 });
 
 describe("resolveFlow -- absolute paths", () => {
-  it("rejects an absolute path when allowAbsolute is false", () => {
+  it("accepts an absolute path to an existing .flow.md", () => {
     const p = writeFlow("abs.flow.md", MINIMAL_FLOW);
 
     const entry = resolveFlow(p, {
       workspaceLocalPath: tmpRoot,
       workspaceId: WORKSPACE_ID,
-    });
-    expect(entry).toBeNull();
-  });
-
-  it("accepts an absolute path when allowAbsolute is true", () => {
-    const p = writeFlow("abs.flow.md", MINIMAL_FLOW);
-
-    const entry = resolveFlow(p, {
-      workspaceLocalPath: tmpRoot,
-      workspaceId: WORKSPACE_ID,
-      allowAbsolute: true,
     });
     expect(entry).not.toBeNull();
     expect(entry!.path).toBe(p);
+  });
+
+  it("accepts an absolute path to a file outside the workspace", () => {
+    // The engine only reads prose -- there is no sandbox. Absolute paths
+    // are trusted if the file exists.
+    const outside = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flowdown-outside-"));
+    try {
+      const p = nodePath.join(outside, "elsewhere.flow.md");
+      nodeFs.writeFileSync(p, MINIMAL_FLOW, "utf-8");
+
+      const entry = resolveFlow(p, {
+        workspaceLocalPath: tmpRoot,
+        workspaceId: WORKSPACE_ID,
+      });
+      expect(entry).not.toBeNull();
+      expect(entry!.path).toBe(p);
+    } finally {
+      nodeFs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("returns null for an absolute path that does not exist", () => {
+    const entry = resolveFlow(
+      nodePath.join(tmpRoot, "does-not-exist.flow.md"),
+      {
+        workspaceLocalPath: tmpRoot,
+        workspaceId: WORKSPACE_ID,
+      },
+    );
+    expect(entry).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Workspace-relative paths outside flows/  (new in this revision)
+// ---------------------------------------------------------------------------
+
+describe("resolveFlow -- workspace-relative paths outside flows/", () => {
+  it("resolves a path verbatim under the workspace root", () => {
+    // The historical failure case: a flow file living somewhere other
+    // than flows/ (e.g. planning/examples/, a cloned repo, etc.)
+    const examplesDir = nodePath.join(tmpRoot, "planning", "examples");
+    nodeFs.mkdirSync(examplesDir, { recursive: true });
+    const p = nodePath.join(examplesDir, "urgent.flow.md");
+    nodeFs.writeFileSync(
+      p,
+      MINIMAL_FLOW.replace("# Flow: minimal", "# Flow: urgent"),
+      "utf-8",
+    );
+
+    const entry = resolveFlow("planning/examples/urgent.flow.md", {
+      workspaceLocalPath: tmpRoot,
+      workspaceId: WORKSPACE_ID,
+    });
+
+    expect(entry).not.toBeNull();
+    expect(entry!.name).toBe("urgent");
+    expect(entry!.path).toBe(p);
+  });
+
+  it("still resolves a short-hand path under flows/ via the fallback", () => {
+    writeFlow("subdir/nested.flow.md", MINIMAL_FLOW);
+
+    // Not prefixed with flows/ -- the fallback should find it.
+    const entry = resolveFlow("subdir/nested.flow.md", {
+      workspaceLocalPath: tmpRoot,
+      workspaceId: WORKSPACE_ID,
+    });
+
+    expect(entry).not.toBeNull();
+    expect(entry!.path).toContain(nodePath.join("flows", "subdir", "nested.flow.md"));
+  });
+
+  it("refuses a workspace-relative path that escapes the workspace via ..", () => {
+    // Defence in depth: `..`-traversal on a workspace-relative input
+    // must not resolve to a file outside the workspace root.
+    const outside = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flowdown-escape-"));
+    try {
+      const p = nodePath.join(outside, "escape.flow.md");
+      nodeFs.writeFileSync(p, MINIMAL_FLOW, "utf-8");
+
+      const rel = nodePath.relative(tmpRoot, p).replace(/\\/g, "/");
+      const entry = resolveFlow(rel, {
+        workspaceLocalPath: tmpRoot,
+        workspaceId: WORKSPACE_ID,
+      });
+      expect(entry).toBeNull();
+    } finally {
+      nodeFs.rmSync(outside, { recursive: true, force: true });
+    }
   });
 });

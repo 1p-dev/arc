@@ -33,39 +33,70 @@ const INDEX_TTL_MS = 60_000;
 /**
  * Resolve a flow by name within a workspace. Returns null if not found.
  *
- * Path resolution:
- *   - A flow name -> look up in the workspace's flows/ index
- *   - A relative path -> resolved against <workspace>/flows/
- *   - An absolute path -> NOT accepted in production for security;
- *     caller must opt in via `allowAbsolute`
+ * Resolution precedence:
+ *   1. **Absolute path** -> if it exists and ends in .flow.md, use it.
+ *      Accepted unconditionally; the caller is explicitly pointing at a
+ *      file and the engine only reads it as prose, so there is no
+ *      sandbox to escape.
+ *   2. **Workspace-relative path** (contains `/` or `\` or ends in
+ *      `.flow.md`) -> tried in two locations, in order:
+ *      a. `<workspace>/<path>` -- verbatim, so flows stored anywhere in
+ *         the workspace (examples, planning dirs, repos/...) can be run
+ *         directly without needing to be copied into `flows/`.
+ *      b. `<workspace>/flows/<path>` -- historical location; kept so
+ *         short-hand like `subdir/myflow.flow.md` still works.
+ *      The verbatim candidate must stay inside the workspace root
+ *      (defence against `..` traversal). The flows/ candidate must stay
+ *      inside `flows/`.
+ *   3. **Flat name** (no slash, no extension) -> look up in the
+ *      workspace's `flows/` index. This is the canonical "run my flow
+ *      by its declared name" path.
  */
 export function resolveFlow(
   nameOrPath: string,
   opts: {
     workspaceLocalPath: string;
     workspaceId: string;
-    allowAbsolute?: boolean;
   },
 ): FlowIndexEntry | null {
-  // Absolute path? Opt-in only.
+  // 1. Absolute path -- use directly if it exists.
   if (nodePath.isAbsolute(nameOrPath)) {
-    if (!opts.allowAbsolute) return null;
-    if (!nodeFs.existsSync(nameOrPath)) return null;
-    return entryForFile(nameOrPath, opts.workspaceId);
-  }
-
-  // Workspace-relative path?
-  if (nameOrPath.endsWith(".flow.md") || nameOrPath.includes("/") || nameOrPath.includes("\\")) {
-    const flowsDir = nodePath.join(opts.workspaceLocalPath, "flows");
-    const full = nodePath.join(flowsDir, nameOrPath);
-    // Make sure we are still inside flows/
-    if (!full.startsWith(flowsDir)) return null;
-    const withExt = full.endsWith(".flow.md") ? full : `${full}.flow.md`;
+    const withExt = nameOrPath.endsWith(".flow.md") ? nameOrPath : `${nameOrPath}.flow.md`;
     if (!nodeFs.existsSync(withExt)) return null;
     return entryForFile(withExt, opts.workspaceId);
   }
 
-  // Flat name: look up the workspace index
+  // 2. Workspace-relative path.
+  const looksLikePath = nameOrPath.endsWith(".flow.md")
+    || nameOrPath.includes("/")
+    || nameOrPath.includes("\\");
+  if (looksLikePath) {
+    const wsRoot = nodePath.resolve(opts.workspaceLocalPath);
+
+    // 2a. Try verbatim under the workspace root.
+    const verbatim = nodePath.resolve(wsRoot, nameOrPath);
+    // Containment: must stay inside the workspace root.
+    if (verbatim === wsRoot || verbatim.startsWith(wsRoot + nodePath.sep)) {
+      const withExt = verbatim.endsWith(".flow.md") ? verbatim : `${verbatim}.flow.md`;
+      if (nodeFs.existsSync(withExt)) {
+        return entryForFile(withExt, opts.workspaceId);
+      }
+    }
+
+    // 2b. Fall back to <workspace>/flows/<path> for short-hand.
+    const flowsDir = nodePath.resolve(wsRoot, "flows");
+    const underFlows = nodePath.resolve(flowsDir, nameOrPath);
+    if (underFlows === flowsDir || underFlows.startsWith(flowsDir + nodePath.sep)) {
+      const withExt = underFlows.endsWith(".flow.md") ? underFlows : `${underFlows}.flow.md`;
+      if (nodeFs.existsSync(withExt)) {
+        return entryForFile(withExt, opts.workspaceId);
+      }
+    }
+
+    return null;
+  }
+
+  // 3. Flat name: look up the workspace index.
   const idx = getOrBuildIndex(opts.workspaceId, opts.workspaceLocalPath);
   return idx.nameToEntry.get(nameOrPath) ?? null;
 }
