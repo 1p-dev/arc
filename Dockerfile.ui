@@ -16,6 +16,15 @@ RUN --mount=type=cache,target=/root/.npm \
     npm ci --legacy-peer-deps
 
 COPY ui/ ./
+
+# The UI imports from `@flowdown/*` which is a Vite + tsconfig alias
+# that resolves to `../flowdown/lib`. In the repo the two directories
+# sit side-by-side so Vite builds locally without extra setup. Inside
+# the Docker build context we only copy the UI folder, so the sibling
+# directory does not exist and the build fails with ENOENT on parser.js.
+# Copy flowdown/lib up one level so the alias resolves to a real path.
+COPY flowdown/lib /build/flowdown/lib
+
 ARG VITE_API_URL=""
 ARG VITE_AUTH_MODE=""
 ARG VITE_SITE_URL=""
