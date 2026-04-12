@@ -394,7 +394,7 @@ CHECKERS.Y3 = (flow) => {
       inAdvisory = false;
       count++;
     }
-    if (count > 15)
+    if (count > 30)
       errs.push(warn('Y3', `"${s.name}": ${count} lines - consider breaking into a sub-flow`, s.name, undefined, 'Extract part of this step into a separate flow and call it with RUN FLOW:'));
   }
   return errs;

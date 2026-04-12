@@ -170,7 +170,7 @@ Follow these when writing or editing flows. The linter will reject flows that br
 8. **No infinite loops.** Any backward GOTO must have a bounded exit (counter, retry, condition).
 9. **Keywords are UPPERCASE and bold.** `**IF**`, not `if` or `IF` or `**if**`.
 10. **Natural language uses normal sentence case.** Not everything is a keyword.
-11. **Steps longer than 15 lines** are a sign you should break into a sub-flow.
+11. **Steps longer than 30 lines** are a sign you should break into a sub-flow.
 
 ---
 
@@ -311,7 +311,7 @@ When the operator asks for a new flow or changes to an existing one:
 
 A flow can call another flow with `**RUN FLOW:** \`flow-name\``. The called flow runs to completion and returns control. Use sub-flows when:
 
-- A step is longer than ~15 lines (break it out)
+- A step is longer than ~30 lines (break it out)
 - The same process appears in multiple parent flows (extract it)
 - Branches diverge significantly (each branch becomes its own flow)
 
