@@ -150,11 +150,17 @@ The work follows a defined sequence of steps where ordering matters, error handl
 | **Human interaction** | Messages to operator inbox | ASK OPERATOR with structured WAIT + TIMEOUT |
 | **Cost model** | Coordinator session + worker sessions | One dispatch per step (expensive per transition, cheap within a step) |
 
-**Action (existing flow):** if a flow already exists (found in Step 0), call `flowdown_run`. Done.
+**Action (existing flow):** if a flow already exists (found in Step 0), execute it. You have two modes:
+
+- **`flow_step`** (inline) -- you walk through the flow step by step in this session. The tool briefs you on each step with body, hints, notes, error handling, and scope guidance. You do the work, report back, get the next step. Fast, cheap, context carries across steps. Use this when the flow is straightforward and you can handle it here.
+
+- **`flowdown_run`** (engine) -- the engine spawns a dedicated executor session and drives the flow. You wait for it. Use this when the flow has WAITs, operator gates, sub-flows, delayed retries, or needs an immutable audit trail.
+
+Read the flow. You can judge which mode fits. When in doubt, start with `flow_step` -- if you hit something that needs the engine, the tool tells you and you can switch.
 
 **Action (new flow needed):** read the `flowdown` skill. It covers authoring, visualisation, the 13 primitives, linter rules, and the full workflow for building a flow with the operator. Write the `.flow.md` file, open it in the visualiser, iterate with the operator.
 
-**When to ask the operator first:** always. Flows are reusable artefacts that codify process. The operator should confirm the trigger, inputs, steps, and error handling before you commit them to a file. The `flowdown` skill's authoring workflow starts with "clarify intent" for exactly this reason.
+**When to ask the operator first:** always for new flows. Flows are reusable artefacts that codify process. The operator should confirm the trigger, inputs, steps, and error handling before you commit them to a file. For executing an existing flow the operator asked you to run, just run it.
 
 ---
 
@@ -244,7 +250,7 @@ Operator says "do X"
   [Step 0] Search for existing flows, skills, preferences
          |
          v
-  Existing flow matches? ----yes----> flowdown_run --> done
+  Existing flow matches? ----yes----> flow_step (inline) or flowdown_run (engine) --> done
          |
          no
          v
@@ -272,7 +278,8 @@ Operator says "do X"
 |---|---|
 | JOB path | `job-coordinator` (how the coordinator works), `job-worker` (how workers execute) |
 | FLOW path (authoring) | `flowdown` (authoring, visualisation, primitives, linter) |
-| FLOW path (executing) | `flowdown-executor` (engine dispatch contract) |
+| FLOW path (inline execution) | `flow_step` tool (step-by-step in your session) |
+| FLOW path (engine execution) | `flowdown_run` tool + `flowdown-executor` (engine dispatch contract) |
 | Delegating to a specialist | `skill-catalogue` --> `skills_search` tool |
 | Operator interaction | `user-prompt` (structured input forms) |
 
@@ -284,5 +291,5 @@ Operator says "do X"
 - **Default to JOB for everything.** Jobs have overhead -- coordinator sessions, worker sessions, context burn. Most work is INLINE.
 - **Default to INLINE for everything.** Under-orchestrating complex work leads to missed steps, lost context, and bad results. Be honest about complexity.
 - **Create a flow for a one-off task.** Flows are for repeatable processes. A one-off is INLINE or JOB.
-- **Hand-execute a flow.** If a `.flow.md` exists and the operator wants it run, call `flowdown_run`. Reading the file and doing the steps yourself bypasses the audit log, retry budgets, wait states, and the visualiser.
+- **Hand-execute a flow without a tool.** If a `.flow.md` exists and the operator wants it run, use `flow_step` (inline) or `flowdown_run` (engine). Reading the file and doing the steps yourself without either tool bypasses all tracking, error handling, and branching resolution.
 - **Ask the operator to classify for you.** Make a recommendation. Present it. Let them override if they disagree. "Should I create a job or a flow?" puts the burden on them -- "I recommend a job because X; shall I proceed?" gives them a decision to make.

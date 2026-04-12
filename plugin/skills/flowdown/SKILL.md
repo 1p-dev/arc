@@ -21,26 +21,83 @@ This skill tells you: how to author flows, how to open them in the visualiser, h
 
 ## Authoring vs executing -- READ THIS FIRST
 
-There are two very different things you can do with a flow file, and mixing them up is the single biggest failure mode:
+There are three very different things you can do with a flow file:
 
 1. **Authoring** -- you are *writing* or *editing* a `.flow.md` file. Use the rest of this skill.
-2. **Executing** -- the operator wants the flow to actually *run*. **You do NOT read the file and follow the steps yourself.** You hand it to the Flowdown execution engine via the `flowdown_run` tool:
+2. **Executing inline** -- the flow is straightforward and you can handle it step by step in this session.
+3. **Executing via engine** -- the flow needs suspension, operator interaction, sub-flows, or a full audit trail.
 
-   ```
-   flowdown_run({ flowName: "<name or relative path>", inputs: { ... } })
-   ```
+Mixing these up is the single biggest failure mode. Never improvise -- always use one of the two execution tools.
 
-   The engine owns control flow, retries, waits, sub-flows, error handlers, and the audit log. It spawns a dedicated executor session that receives each step one at a time via the engine's dispatch channel. When you call `flowdown_run`, you are done with the flow — wait for the tool to return and report the final status to the operator.
+### Inline execution (`flow_step`)
+
+Use `flow_step` when you read the flow and judge that it is straightforward: no WAITs, no ASK OPERATOR, no sub-flows, no delayed retries. The tool walks you through step by step while you stay in your current session:
+
+```
+flow_step({ action: "start", flowName: "email-triage", inputs: { ... } })
+→ returns step briefing: body, hints, notes, error handler, scope guidance
+
+(you do the work)
+
+flow_step({ action: "complete", runId: "...", result: "Found 3 emails" })
+→ returns next step briefing
+
+(you do the work)
+
+flow_step({ action: "complete", runId: "...", result: "All processed" })
+→ { status: "completed" }
+```
+
+The engine still owns control flow -- it resolves IF/ELSE/GOTO/RETRY and tells you what is next. You stay focused because each briefing includes:
+- **body**: what to do
+- **hints/notes/skills**: advisory context for doing it well
+- **onError**: what to do if it fails
+- **branches**: the branch map if the step has IF/ELSE
+- **scope**: what NOT to do yet ("do not start the next step; complete this one first")
+- **previousResults**: what earlier steps produced, so you have full context
+
+If you hit a step that needs suspension (WAIT, ASK OPERATOR, sub-flow), `flow_step` tells you: `{ escalate: true, reason: "..." }`. At that point, switch to `flowdown_run` for the remainder.
+
+**Inline is right when:**
+- The flow is short and linear (or has light branching)
+- You can complete it in this conversation
+- Speed matters -- the operator is watching and wants to see progress
+- Context from earlier steps helps later steps (you keep it all in session)
+- No compliance or audit requirements that demand an immutable event log
+
+### Engine execution (`flowdown_run`)
+
+Use `flowdown_run` when the flow needs features that require a dedicated session:
+
+```
+flowdown_run({ flowName: "client-onboarding", inputs: { ... } })
+```
+
+The engine spawns a dedicated executor session, dispatches each step via `subagent.run`, and drives the run to completion. You wait for it to finish (up to ~60s) or poll with `flowdown.getRun`.
+
+**Engine is right when:**
+- The flow has **WAIT** steps (waiting for external events, hours/days)
+- The flow has **ASK OPERATOR** gates (structured human input with timeouts)
+- The flow uses **RUN FLOW** or **RUN JOB** (sub-flow/sub-job management)
+- The flow has **RETRY with delays** (timer-based retry gaps)
+- An immutable audit trail is required (compliance, legal, regulated processes)
+- The flow will outlive this session (long-running, may need crash recovery)
+
+After `flowdown_run` returns, you can inspect state via the gateway: `flowdown.getRun`, `flowdown.getRunEvents`, `flowdown.getRunTree`. If the run is still active after the tool's synchronous wait window (~60s), poll `flowdown.getRun` rather than spawning another run.
+
+### How to decide
+
+Read the flow. You are an intelligent agent -- you can judge whether a 3-step email flow needs the full engine or whether you can handle it inline. The decision factors are above, but they are guidance, not hard rules. Consider the operator's context too: are they watching and want fast results? Or is this a background process that should be auditable?
+
+When in doubt, start with `flow_step`. If you hit something that needs the engine, the tool will tell you and you can switch. This is the cheapest path that still handles edge cases.
+
+**Never execute a flow without a tool.** Reading a flow file and improvising the steps without `flow_step` or `flowdown_run` bypasses all tracking, error handling, and branching resolution. Always use one of the two tools.
 
 **Execution triggers (any one is enough):**
 - "run this flow", "execute flow X", "run X.flow.md"
 - "kick off the <name> flow", "start the <name> playbook"
 - The operator opens a flow in the visualiser and asks you to "try it" / "fire it" / "let's run it"
 - A skill or job you are doing tells you to invoke a flow
-
-**Never execute a flow by reading it.** Reading a flow and doing the steps yourself bypasses the audit log, retry budget, wait-state handling, operator-response cards, and sub-flow spawning. It also silently desyncs the visualiser from reality because no `step_dispatched` / `step_completed` events are recorded. If you cannot call `flowdown_run` for some reason (tool missing, workspace unknown), say so — do not fall back to hand-executing.
-
-After `flowdown_run` returns, you can inspect state via the gateway: `flowdown.getRun`, `flowdown.getRunEvents`, `flowdown.getRunTree`. If the run is still active after the tool's synchronous wait window (~60s), poll `flowdown.getRun` rather than spawning another run.
 
 ---
 
