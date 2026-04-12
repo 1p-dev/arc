@@ -374,14 +374,19 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
       const visibleBottom = vh;
 
       const visibleCentreX = (visibleLeft + visibleRight) / 2;
-      const visibleCentreY = (visibleTop + visibleBottom) / 2;
+      // Place the card's TOP EDGE in the upper third of the visible
+      // viewport. This reads more naturally than dead-centre because
+      // the operator sees the card title + body starting near the top
+      // with room below for context (connectors, the next step, etc).
+      const visibleHeight = visibleBottom - visibleTop;
+      const targetY = visibleTop + visibleHeight / 3;
 
       const cx = pos.x + pos.w / 2;
-      const cy = pos.y + pos.h / 2;
 
-      // panX/panY such that (cx*z + panX, cy*z + panY) == (visibleCentreX, visibleCentreY)
+      // panX: card centre → horizontal centre of visible area
+      // panY: card TOP edge → upper-third of visible area
       const targetPanX = visibleCentreX - cx * z;
-      const targetPanY = visibleCentreY - cy * z;
+      const targetPanY = targetY - pos.y * z;
 
       commitView(targetPanX, targetPanY, z, true);
     },

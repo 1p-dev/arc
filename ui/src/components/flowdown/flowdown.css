@@ -154,7 +154,7 @@
   position: absolute;
   z-index: 10;
   cursor: pointer;
-  width: 280px;
+  width: 560px;
   opacity: 0;
   animation: fc-fade 0.3s ease forwards;
 }
@@ -1060,7 +1060,7 @@
   position: absolute;
   top: 58px;
   right: 12px;
-  width: 280px;
+  width: 560px;
   max-height: calc(100% - 120px);
   background: hsl(var(--card));
   border: 1px solid hsl(var(--border));
