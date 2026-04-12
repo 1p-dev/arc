@@ -132,6 +132,7 @@ import { createFlowdownLintTool, handleFlowdownLint } from "./src/tools/flowdown
 import { createFlowdownCheckCapabilitiesTool, handleFlowdownCheckCapabilities } from "./src/tools/flowdown-check-capabilities.js";
 import { createFlowStateTool } from "./src/tools/flow-state.js";
 import { createFlowdownRunTool } from "./src/tools/flowdown-run.js";
+import { createFlowStepTool } from "./src/tools/flow-step.js";
 import { FlowEngine, type DispatchAdapter, type TimerAdapter, type FlowRegistryAdapter, type WorkspaceAdapter } from "../flowdown/lib/engine.js";
 import { formatDispatchContext } from "../flowdown/lib/dispatch.js";
 import {
@@ -1208,6 +1209,7 @@ const teamOrchestration = {
 
     api.registerTool((_ctx: any) => createFlowStateTool());
     api.registerTool((ctx: any) => createFlowdownRunTool(ctx.workspaceDir, ctx.agentId));
+    api.registerTool((ctx: any) => createFlowStepTool(ctx.workspaceDir, ctx.agentId));
 
     // --- User prompt (interactive UI input) ---
     api.registerTool((_ctx: any) => createUserPromptTool());

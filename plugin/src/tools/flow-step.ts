@@ -30,12 +30,13 @@
  */
 
 import { randomUUID } from "crypto";
+import * as nodeFs from "node:fs";
+import * as nodePath from "node:path";
 import { parseFlow } from "../../../flowdown/lib/parser.js";
-import { buildBranchMap, resolveNextAction } from "../../../flowdown/lib/stateMachine.js";
+import { resolveFlow } from "../../../flowdown/lib/resolver.js";
+import { buildBranchMap } from "../../../flowdown/lib/stateMachine.js";
 import { workspaceFindByLocalPath } from "./workspace-manager.js";
 import type { ParsedFlow, FlowStep, FlowBranchInfo } from "../../../flowdown/lib/types.js";
-import * as path from "path";
-import * as fs from "fs/promises";
 
 // ---------------------------------------------------------------------------
 // Tool schema
@@ -163,19 +164,22 @@ async function handleStart(
 
   const inputs = (params.inputs as Record<string, unknown> | undefined) ?? {};
 
-  // Resolve the flow file in the workspace
+  // Resolve the flow file in the workspace via the canonical resolver
   const workspace = await workspaceFindByLocalPath(workspaceDir);
   if (!workspace) {
     return err("workspace_not_found", `No workspace registered for ${workspaceDir}`);
   }
 
-  const flowPath = await resolveFlowPath(workspace.localPath, flowName);
-  if (!flowPath) {
+  const entry = resolveFlow(flowName, {
+    workspaceLocalPath: workspace.localPath,
+    workspaceId: workspace.id,
+  });
+  if (!entry) {
     return err("flow_not_found", `Could not find flow "${flowName}" in workspace.`);
   }
 
-  const content = await fs.readFile(flowPath, "utf-8");
-  const flow = parseFlow(content, path.basename(flowPath));
+  const content = nodeFs.readFileSync(entry.path, "utf-8");
+  const flow = parseFlow(content, nodePath.basename(entry.path));
 
   if (!flow.steps.length) {
     return err("empty_flow", "Flow has no steps.");
@@ -567,58 +571,6 @@ function resolveNext(
   // Default: advance to next step
   const nextIndex = run.currentStepIndex + 1;
   return nextIndex < run.flow.steps.length ? nextIndex : null;
-}
-
-// ---------------------------------------------------------------------------
-// Flow path resolution (simplified version of resolver.ts)
-// ---------------------------------------------------------------------------
-
-async function resolveFlowPath(
-  workspaceLocalPath: string,
-  flowName: string,
-): Promise<string | null> {
-  // Try as-is (absolute or workspace-relative)
-  const asIs = path.isAbsolute(flowName)
-    ? flowName
-    : path.join(workspaceLocalPath, flowName);
-  if (await fileExists(asIs)) return asIs;
-
-  // Try under flows/
-  const inFlows = path.join(workspaceLocalPath, "flows", flowName);
-  if (await fileExists(inFlows)) return inFlows;
-
-  // Try with .flow.md extension
-  const withExt = path.join(workspaceLocalPath, "flows", `${flowName}.flow.md`);
-  if (await fileExists(withExt)) return withExt;
-
-  // Try matching by flow name in flows/ directory
-  const flowsDir = path.join(workspaceLocalPath, "flows");
-  try {
-    const entries = await fs.readdir(flowsDir, { recursive: true });
-    for (const entry of entries) {
-      if (typeof entry === "string" && entry.endsWith(".flow.md")) {
-        const fullPath = path.join(flowsDir, entry);
-        const content = await fs.readFile(fullPath, "utf-8");
-        const nameMatch = content.match(/^#\s+Flow:\s*(.+)$/m);
-        if (nameMatch && nameMatch[1].trim().toLowerCase() === flowName.toLowerCase()) {
-          return fullPath;
-        }
-      }
-    }
-  } catch {
-    // flows/ directory doesn't exist
-  }
-
-  return null;
-}
-
-async function fileExists(p: string): Promise<boolean> {
-  try {
-    await fs.access(p);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 // ---------------------------------------------------------------------------
