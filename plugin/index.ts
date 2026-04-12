@@ -1183,17 +1183,13 @@ const teamOrchestration = {
       const dispatcher: DispatchAdapter = {
         async dispatch(ctx, run) {
           const prompt = formatDispatchContext(ctx);
-          try {
-            await api.runtime.subagent.run({
-              sessionKey: run.sessionId,
-              message: prompt,
-              extraSystemPrompt: getFlowdownExecutorSystemPrompt(),
-              deliver: true,
-              idempotencyKey: ctx.dispatchId,
-            });
-          } catch (err) {
-            api.logger.error(`[flowdown] dispatch failed for run ${run.id}: ${err}`);
-          }
+          await api.runtime.subagent.run({
+            sessionKey: run.sessionId,
+            message: prompt,
+            extraSystemPrompt: getFlowdownExecutorSystemPrompt(),
+            deliver: true,
+            idempotencyKey: ctx.dispatchId,
+          });
         },
       };
       const engine = new FlowEngine({

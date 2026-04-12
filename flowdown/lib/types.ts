@@ -272,7 +272,8 @@ export type FlowEventKind =
   | "timeout_fired"
   | "step_timed_out"
   | "tool_invoked"
-  | "engine_log";
+  | "engine_log"
+  | "dispatch_failed";
 
 export interface FlowEvent {
   id: string;
