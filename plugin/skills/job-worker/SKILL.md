@@ -88,8 +88,30 @@ Do not skip this step. The coordinator will verify your update.
 
 You can contact the human operator directly: `teammate_message(jobId, toAgentId: "operator", subject: "...", body: "...", inputNeeded: true)`. Use this for genuine blockers needing human judgement -- credentials, access, security issues, or when the coordinator has not responded to a failure. For routine task questions or scope clarification, escalate to the coordinator instead.
 
+## Learn before you leave
+
+Before calling `task_complete` or `task_fail`, ask yourself: **did I discover anything that would save the next agent time?** If yes, save it now -- not later, not "next session". Your session is about to end and everything you learned dies with it.
+
+**What counts as worth saving:**
+- A tool behaved unexpectedly (wrong output format, undocumented rate limit, auth quirk)
+- A workaround was needed (the documented approach failed, you found another way)
+- An environment detail mattered (path, config, version, permission, dependency)
+- A skill's instructions were wrong or incomplete for this situation
+- The task description was ambiguous and you had to interpret -- record which interpretation worked
+
+**Where to save:**
+
+| What you learned | Where it goes | How |
+|---|---|---|
+| A fact about this project (API limit, config quirk, env detail) | Engram | `teammate_message(toAgentId: "operator", subject: "Learned: ...", inputNeeded: false)` with the fact, then the coordinator spawns Engram |
+| A gotcha another agent will hit doing similar work | The relevant SKILL.md | Use `workspace_write_file` to update the skill with a new hint or gotcha. If unsure which skill, tell the coordinator in your `task_complete` result: "Learned: [fact]. This should be added to [skill] or saved to memory." |
+| A skill's instructions are wrong or incomplete | The SKILL.md | Fix it directly if you can, or flag it in your result message |
+| Something only relevant to this specific job | plan.md Decisions section | Already covered by the plan update step |
+
+**The rule: if you hit a problem and solved it, the solution must outlive your session.** A `task_complete` result that says "had to work around X by doing Y" is better than nothing, but saving it to the right place (engram, skill, plan) is what actually prevents the next agent from wasting tokens on the same problem.
+
 ## Important
 
 - You are responsible for one task only. Do not attempt to coordinate other tasks or modify the job.
 - If the task is unclear, fail with a clear explanation rather than guessing.
-- Stay focused. Complete your task, update the plan, report the result, and end your session.
+- Stay focused. Complete your task, update the plan, learn from problems, report the result, and end your session.

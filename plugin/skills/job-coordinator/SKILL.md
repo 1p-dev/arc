@@ -203,11 +203,25 @@ At natural checkpoints (phase completion, operator decision, significant failure
 - Job-specific context that would help a resumed coordinator ("phase 2 depends on the API key the operator provided in message #3")
 - Anything the operator explicitly asks to be remembered
 
+### Learn from problems (critical)
+
+When a task fails, when a worker reports a workaround, when you discover something unexpected about the environment -- **save it immediately, do not defer.**
+
+**From worker results:** when a worker's `task_complete` or `task_fail` message mentions a problem and how it was resolved, this is a learning signal. Extract the lesson and save it:
+
+- If it is project-specific (env config, API quirk, deployment detail) → spawn Engram with the fact
+- If it would help any agent doing similar work in future → update the relevant skill. Read `skill-learning` if needed. A one-line hint added to a SKILL.md is worth more than a hundred engram entries -- it loads automatically for every agent that needs it.
+- If it reveals a gap in a flow's error handling → flag it for the operator or update the flow
+
+**From your own experience:** if you had to retry a task with different parameters, if agent selection was wrong the first time, if a workspace path was unexpected -- save the pattern. The goal is that the next coordinator running a similar job does not repeat your mistakes.
+
+**The test:** before ending any phase, ask: "If I started this job again from scratch tomorrow, what would I wish I already knew?" That is what to save.
+
 ### What NOT to remember
 
 - Routine task completions (the plan tracks these)
-- Transient errors that were retried successfully
-- Information already in the workspace files
+- Transient errors that were retried successfully on the first attempt
+- Information already in the workspace files or plan.md
 
 ### On resume
 

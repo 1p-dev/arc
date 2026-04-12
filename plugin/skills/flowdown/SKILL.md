@@ -495,9 +495,30 @@ If the user has a linter command available, run it and fix any errors before ope
 
 ---
 
+## Improve flows from execution feedback
+
+Flows are living documents. When a flow is executed and problems surface, the flow should be updated -- not left for the next executor to hit the same issue.
+
+**After a run completes or fails**, check the audit log (`flowdown.getRunEvents`) for `engine_log` entries where the executor reported problems. These are the feedback loop. Common patterns:
+
+- **Step prose assumed something about a tool that was wrong** → add a `> Hint:` with the correct behaviour, or rephrase the step body
+- **ON ERROR handler fired but the recovery was inadequate** → strengthen the error handler
+- **A step was ambiguous and the executor guessed** → clarify the prose or add a `> **Notes:**` block
+- **A step took much longer than expected** → consider splitting it or adding a `> Hint:` about the expected approach
+- **The same failure keeps recurring across runs** → the flow has a structural problem, not an execution problem. Fix the flow.
+
+**When to update vs when to save to memory:**
+- If the lesson applies to THIS flow → update the `.flow.md` file directly (add hints, fix prose, improve error handlers)
+- If the lesson applies to a tool or skill used by many flows → update the skill or save to engram
+- If the lesson is about the platform or environment → save to engram
+
+The goal: every flow gets better with each execution. The executor's audit log entries feed back into the authoring cycle.
+
+---
+
 ## Reference
 
 - Full specification: `planning/flowdown/FLOW-SPEC.md` in the agency-agent repo (v1.6)
 - Engine + registry design: `planning/flowdown/BUILD-PLAN-ENGINE.md`
-- Example flows: `planning/flowdown/examples/` — four complete working flows to study
+- Example flows: `planning/flowdown/examples/` -- four complete working flows to study
 - Visualiser prototype: `planning/flowdown/ui-prototype/explorer-v6.html`
