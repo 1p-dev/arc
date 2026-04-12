@@ -186,11 +186,21 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
       // Plugin or config may not be available -- continue gracefully.
     }
 
+    const httpBase = gw.httpBaseUrl;
+
     const agents: AgentEntry[] = (payload.agents ?? []).map((row) => ({
       id: row.id,
       name: row.name ?? row.identity?.name,
       isDefault: row.id === payload.defaultId,
-      identity: row.identity,
+      identity: row.identity
+        ? {
+            ...row.identity,
+            avatarUrl:
+              row.identity.avatarUrl?.startsWith("/") && httpBase
+                ? `${httpBase}${row.identity.avatarUrl}`
+                : row.identity.avatarUrl,
+          }
+        : row.identity,
       model: row.model ?? agentModelMap.get(row.id) ?? readLocalModel(row.id),
       profile: profileMap.get(row.id),
       sessions: { count: 0 },
