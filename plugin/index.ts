@@ -1189,6 +1189,7 @@ const teamOrchestration = {
               message: prompt,
               extraSystemPrompt: getFlowdownExecutorSystemPrompt(),
               deliver: true,
+              idempotencyKey: ctx.dispatchId,
             });
           } catch (err) {
             api.logger.error(`[flowdown] dispatch failed for run ${run.id}: ${err}`);
