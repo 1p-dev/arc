@@ -156,7 +156,40 @@ The difference: **STOP** = went wrong or aborted. **RETURN** = done, here's the 
 
 ---
 
-## Step cost -- the most important design constraint
+## What vs how -- the most important authoring principle
+
+**Flows say WHAT to do, not HOW to do it.** A step should describe the desired outcome ("check all inboxes for unread emails from Frank") not the implementation (`gog gmail search 'is:unread' --account frank@...`). The executor has tools, skills, and judgement -- let it pick the method. Embedding shell commands, API calls, or tool-specific syntax in step prose makes the flow brittle and couples it to implementation details that change independently.
+
+If the executor genuinely needs a nudge about implementation, use the advisory lines -- that is what they are for:
+
+- `> Hint:` -- one or two sentences of step-specific tribal knowledge. "Use the REST endpoint, not GraphQL -- it rate-limits on lookups."
+- `> **Notes:**` -- a paragraph or two of detail too long for a hint but too narrow to be a reusable skill. Scoped to THIS step.
+- `> Skills:` -- name skills the executor should read before acting. The knowledge lives in the skill, not in the flow.
+
+The heuristic: the step body is the **contract** (what must happen). Hints and notes are **advice** (how to do it well). If you removed all the hints, the flow should still be correct -- just potentially less efficient.
+
+**Good:**
+```markdown
+### Fetch unread emails
+Check all configured inboxes for unread emails from Frank.
+Merge results into a single list tagged by source.
+
+> Hint: iCloud and operator-slug use IMAP; Gmail uses the gog CLI.
+> Skills: `email-triage`
+```
+
+**Brittle:**
+```markdown
+### Fetch unread emails
+gog gmail search 'is:unread category:primary' --max 5 --account <operator-email> --json
+python3 ~/.openclaw/workspaces/main/skills/imap/scripts/imap_client.py search --account icloud ...
+```
+
+The first version survives a tool migration. The second breaks the moment a path or flag changes.
+
+---
+
+## Step cost -- the second most important design constraint
 
 **Every step transition is expensive.** Each one triggers a fresh LLM dispatch: a new `dispatchId`, a full context reload (flow file + inputs + all previous results), and 3-10 seconds of LLM latency. This is not like a function call in code -- it is closer to spawning a new process.
 
