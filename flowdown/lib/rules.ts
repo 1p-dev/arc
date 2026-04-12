@@ -39,6 +39,7 @@ export const RULES: Rule[] = [
   { code: 'C3', severity: 'warning', pass: 1, description: 'ASK OPERATOR needs operator channel' },
   { code: 'C4', severity: 'warning', pass: 2, description: 'Implicit capability needs' },
   { code: 'C5', severity: 'warning', pass: 2, description: 'Executable with declared capabilities' },
+  { code: 'C6', severity: 'error', pass: 1, description: 'Requires entries have descriptions' },
 
   // Questions (ambiguity)
   { code: 'Q1', severity: 'warning', pass: 2, description: 'Ambiguous references' },

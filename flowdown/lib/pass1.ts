@@ -43,6 +43,10 @@ function warn(code: string, message: string, step?: string | null, line?: number
   return { rule: code, status: 'warning', message, step: step ?? null, line: line ?? null, fix: fix ?? null };
 }
 
+function error(code: string, message: string, step?: string | null, line?: number, fix?: string): LintResult {
+  return { rule: code, status: 'error', message, step: step ?? null, line: line ?? null, fix: fix ?? null };
+}
+
 // ---------------------------------------------------------------------------
 // Checker registry
 // ---------------------------------------------------------------------------
@@ -313,6 +317,19 @@ CHECKERS.C3 = (flow) => {
     }
   }
   return [];
+};
+
+CHECKERS.C6 = (flow) => {
+  // Every entry in ## Requires must have a non-empty description after the
+  // dash. Entries without descriptions are parsed (so C2/C3 don't false-
+  // positive) but flagged here as a hard error.
+  const errs: LintResult[] = [];
+  for (const r of flow.requires) {
+    if (!r.description) {
+      errs.push(error('C6', `Requires entry \`${r.id}\` is missing a description -- format must be \`- \\\`${r.id}\\\` - what this capability is for\``, null, r.line, `Add a description after the dash: \`- \\\`${r.id}\\\` - <what this capability does>\``));
+    }
+  }
+  return errs;
 };
 
 // ---- Style ----

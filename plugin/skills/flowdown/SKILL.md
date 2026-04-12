@@ -83,6 +83,17 @@ When and how this flow is activated. e.g. "When a new email arrives in the share
 
 (Optional - omit if the flow takes no inputs.)
 
+## Requires
+- `skill:send-email` - SMTP email sending for welcome messages
+- `tool:crm` - read and write client records in the CRM
+- `channel:operator` - human escalation when automation fails
+
+(Optional - omit if the flow needs no external capabilities.
+ Format is STRICT: each entry MUST be `- \`kind:name\` - description`.
+ The description after the dash is NOT optional -- the parser silently
+ skips entries without one, which causes false-positive lint warnings.
+ kind is one of: skill, tool, channel, service, api.)
+
 ## Steps
 
 ### Step Name

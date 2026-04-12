@@ -57,17 +57,33 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
   // --- Requires (capabilities) ---
   // Format: `- \`kind:name\` - description`
   // kind: skill | tool | channel | api | service | ...
+  //
+  // The parser accepts entries WITH or WITHOUT a description so they
+  // always land in flow.requires (preventing C2/C3 false positives).
+  // A missing description is caught by linter rule C6 as a hard error
+  // rather than silently dropped by the parser.
   const requires: FlowRequirement[] = [];
   const requiresSec = findSection(/^Requires$/i);
   if (requiresSec) {
     for (let i = requiresSec.start + 1; i <= requiresSec.end; i++) {
-      const m = lines[i].match(/^-\s+`([^`]+)`\s*[-\u2013\u2014]\s*(.*)/);
-      if (m) {
-        const id = m[1].trim();
+      // Try with description first: `- \`kind:name\` - description text`
+      const mWithDesc = lines[i].match(/^-\s+`([^`]+)`\s*[-\u2013\u2014]\s+(.*)/);
+      if (mWithDesc) {
+        const id = mWithDesc[1].trim();
         const colonIdx = id.indexOf(':');
         const kind = colonIdx >= 0 ? id.slice(0, colonIdx).trim() : '';
         const name = colonIdx >= 0 ? id.slice(colonIdx + 1).trim() : id;
-        requires.push({ id, kind, name, description: m[2].trim(), line: i + 1 });
+        requires.push({ id, kind, name, description: mWithDesc[2].trim(), line: i + 1 });
+        continue;
+      }
+      // Fallback: no description, just the backticked id: `- \`kind:name\``
+      const mBare = lines[i].match(/^-\s+`([^`]+)`\s*$/);
+      if (mBare) {
+        const id = mBare[1].trim();
+        const colonIdx = id.indexOf(':');
+        const kind = colonIdx >= 0 ? id.slice(0, colonIdx).trim() : '';
+        const name = colonIdx >= 0 ? id.slice(colonIdx + 1).trim() : id;
+        requires.push({ id, kind, name, description: '', line: i + 1 });
       }
     }
   }
