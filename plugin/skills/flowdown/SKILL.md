@@ -156,6 +156,46 @@ The difference: **STOP** = went wrong or aborted. **RETURN** = done, here's the 
 
 ---
 
+## Step cost -- the most important design constraint
+
+**Every step transition is expensive.** Each one triggers a fresh LLM dispatch: a new `dispatchId`, a full context reload (flow file + inputs + all previous results), and 3-10 seconds of LLM latency. This is not like a function call in code -- it is closer to spawning a new process.
+
+**Steps are phase boundaries, not loop bodies.** Design your flow so that each step represents a meaningful phase of work (fetch, process, summarise), not a single iteration of a loop. A step that says "for each email: verify sender, parse request, execute, reply" costs one dispatch. Five steps with GOTOs looping back to the start costs 5x per item -- for 15 items that is 75 dispatches and potentially 15-30 minutes of wall-clock time for work that could finish in 2-3 minutes in a single step.
+
+**The rule:** if you find yourself writing a backward `**GOTO**` that creates a for-each loop across multiple steps, collapse those steps into one. The LLM inside that step can still branch, call tools, and iterate -- it just does so within a single dispatch instead of paying the engine overhead per iteration.
+
+**Good pattern -- batch iteration inside one step:**
+```markdown
+### Process all emails
+For each email in the fetched list:
+1. Verify the sender is Frank (skip if not)
+2. Parse the actionable request
+3. Execute it using available tools
+4. Reply with the result
+
+Collect all outcomes into a results list.
+
+> **ON ERROR:** Log the failed email, skip it, continue with the rest.
+```
+
+**Expensive pattern -- GOTO loop across steps:**
+```markdown
+### Process next email          ← dispatched once per email
+Pick the next email from the list.
+**GOTO** Verify sender
+
+### Verify sender               ← dispatched once per email
+**IF** not Frank → **GOTO** Process next email
+
+### Execute request             ← dispatched once per email
+...
+**GOTO** Process next email     ← backward GOTO = loop = N × 4 dispatches
+```
+
+The first pattern processes 15 emails in one dispatch. The second takes 60+.
+
+---
+
 ## Authoring rules
 
 Follow these when writing or editing flows. The linter will reject flows that break them.
@@ -170,7 +210,7 @@ Follow these when writing or editing flows. The linter will reject flows that br
 8. **No infinite loops.** Any backward GOTO must have a bounded exit (counter, retry, condition).
 9. **Keywords are UPPERCASE and bold.** `**IF**`, not `if` or `IF` or `**if**`.
 10. **Natural language uses normal sentence case.** Not everything is a keyword.
-11. **Steps longer than 30 lines** are a sign you should break into a sub-flow.
+11. **Steps longer than 30 lines** are a sign you should break into a sub-flow -- but a long step that batches iteration is better than a short step that loops via GOTO.
 
 ---
 
