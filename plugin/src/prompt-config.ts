@@ -135,9 +135,9 @@ const COMMON_HINTS = [
  * it gets dropped.
  */
 export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
-  main: ["job-triage", "cron-scheduling", "web-tools", "google-workspace", ...COMMON_HINTS],
-  coordinator: ["job-triage", "job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
-  general: ["job-triage", "google-workspace", "web-tools", "sidecar", ...COMMON_HINTS],
+  main: ["work-router", "cron-scheduling", "web-tools", "google-workspace", ...COMMON_HINTS],
+  coordinator: ["work-router", "job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
+  general: ["work-router", "google-workspace", "web-tools", "sidecar", ...COMMON_HINTS],
   coder: ["git-workspace", "frontend-design", "website-builder", ...COMMON_HINTS],
   writer: ["british-writing-style", "literature-review", "fact-checker", "synthesize", ...COMMON_HINTS],
   designer: ["frontend-design", "laws-of-ux", "website-builder", ...COMMON_HINTS],
@@ -146,7 +146,7 @@ export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
   debugger: ["job-debugger", ...COMMON_HINTS],
 };
 
-const DEFAULT_HINTS = ["job-triage", "google-workspace", "web-tools", ...COMMON_HINTS];
+const DEFAULT_HINTS = ["work-router", "google-workspace", "web-tools", ...COMMON_HINTS];
 
 /** Skills force-loaded for all active agents (not passthrough). */
 const COMMON_FORCE = ["agent-core", "agent-security"];
@@ -154,7 +154,7 @@ const COMMON_FORCE = ["agent-core", "agent-security"];
 /** Default force-loaded skills per agent role/id. */
 export const ROLE_FORCE_DEFAULTS: Record<string, string[]> = {
   main: [...COMMON_FORCE],
-  coordinator: [...COMMON_FORCE, "job-triage", "job-coordinator"],
+  coordinator: [...COMMON_FORCE, "work-router", "job-coordinator"],
   coder: [...COMMON_FORCE, "job-worker-code"],
   writer: [...COMMON_FORCE, "job-worker-writing"],
   designer: [...COMMON_FORCE, "job-worker-creative"],

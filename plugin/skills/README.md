@@ -16,7 +16,7 @@ These appear in the system prompt XML list as normal. They cover routing, orches
 
 | Skill | Why it's core |
 |-------|--------------|
-| `job-triage` | Mandatory routing for every request |
+| `work-router` | Mandatory routing for every work request (replaces `work-router`) |
 | `job-worker` | Generic task execution |
 | `google-workspace` | Router for 20+ GWS sub-skills |
 | `fold-search` | Memory/codebase search |
@@ -39,7 +39,7 @@ User: "Send an email to John"
     |
     v
 Agent scans prompt skills:
-  - job-triage: yes, mandatory --> reads it
+  - work-router: yes, mandatory --> reads it
   - Triage says: QUICK, do inline
   - google-workspace: yes, matches --> reads it
   - GWS router points to gws-gmail-send --> reads it
@@ -49,7 +49,7 @@ User: "Write a literature review on X"
     |
     v
 Agent scans prompt skills:
-  - job-triage: mandatory --> reads it
+  - work-router: mandatory --> reads it
   - Nothing else matches
   - skill-catalogue: "capabilities beyond what's listed" --> reads it
   - Catalogue says: use skills_search tool

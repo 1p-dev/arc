@@ -9,9 +9,13 @@ disable-model-invocation: true
 
 # Flowdown
 
+## Objective
+
+You are here because the operator needs a **repeatable, auditable process** -- not a one-off task, but something that will run the same way every time with explicit error handling, decision branches, and an audit trail. Your objective is to help them build that process as a Flowdown flow, or to execute an existing one correctly.
+
 Flowdown is a markdown-based language for writing strict, executable processes that LLMs follow more exactly. Flow files live in the workspace as `.flow.md` files and the operator sees them rendered as an interactive flowchart in the right-panel Flowdown visualiser.
 
-This skill tells you: how to author flows, how to open them in the visualiser, how to edit them live, how to steer the operator's attention with `panel_command`, **and — critically — how to execute a flow correctly by handing it to the engine instead of running it in your head.**
+This skill tells you: how to author flows, how to open them in the visualiser, how to edit them live, how to steer the operator's attention with `panel_command`, **and -- critically -- how to execute a flow correctly by handing it to the engine instead of running it in your head.**
 
 ---
 
@@ -60,7 +64,7 @@ A flow is **not a suggestion** — it is a strict program. When an agent execute
 Three things a flow is not:
 - A **skill** teaches how to do something (knowledge)
 - A **plan** describes what to achieve (goals)
-- A **flow** prescribes exactly what to do, in what order, handling every outcome (process)
+- A **flow** prescribes exactly what to do (but not how), in what order, handling every outcome (process)
 
 Flows can call other flows (`RUN FLOW:`), skills (`RUN SKILL:`), and jobs (`RUN JOB:`).
 

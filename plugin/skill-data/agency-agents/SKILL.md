@@ -23,7 +23,7 @@ The platform ships with 10 built-in agent profiles. New agents can be created at
 | `sysadmin` | Rex - Sysadmin | worker | sysadmin | job-worker-sysadmin, toolbox |
 | `general` | Sam - General | worker | general | web-tools |
 | `debugger` | Debugger | worker | debugging | job-debugger |
-| `coordinator` | Coordinator | coordinator | orchestration | job-triage |
+| `coordinator` | Coordinator | coordinator | orchestration | work-router |
 | `passthrough` | Passthrough | passthrough | utility | (none) |
 
 Profiles are defined in `plugin/src/agent-registry.ts`. Runtime-created agents are stored in a separate Map and persisted to `~/.openclaw/agents/<id>/profile.json`.

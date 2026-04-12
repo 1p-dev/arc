@@ -29,12 +29,12 @@ Not all skills need to be in every agent's system prompt. The plugin splits skil
 
 Core skills appear in the system prompt's XML skill list. Every session pays their token cost (~50-100 tokens each) but they are always available. Use core for:
 
-- Mandatory routing skills (e.g. `job-triage`)
+- Mandatory routing skills (e.g. `work-router`)
 - High-frequency task handlers (e.g. `job-worker`)
 - Router skills that point to families of sub-skills (e.g. `google-workspace`)
 - The skill catalogue itself
 
-Current core skills: `job-triage`, `job-worker`, `google-workspace`, `fold-search`, `workspace-guide`, `toolbox`, `skill-catalogue`.
+Current core skills: `work-router`, `job-worker`, `google-workspace`, `fold-search`, `workspace-guide`, `toolbox`, `skill-catalogue`.
 
 ### Deferred (discoverable via search)
 
@@ -67,7 +67,7 @@ Example with a router skill:
 
 ```
 User: "Send an email to John"
-  --> job-triage (core, mandatory): reads it, classifies as QUICK
+  --> work-router (core, mandatory): reads it, classifies as QUICK
   --> google-workspace (core, router): reads it, matches Gmail
   --> GWS router points to gws-gmail-send (child skill in skill-data/)
   --> Agent reads gws-gmail-send/SKILL.md and sends the email
@@ -77,7 +77,7 @@ Example with search:
 
 ```
 User: "Write a literature review on X"
-  --> job-triage (core): reads it
+  --> work-router (core): reads it
   --> No other core skill matches
   --> skill-catalogue (core): reads it, told to search
   --> skills_search("literature review") --> returns literature-review skill
@@ -197,7 +197,7 @@ For child skills (sub-skills of a router):
 ```
 plugin/
   skills/                    # Top-level skills (discovered by skills-sync)
-    job-triage/SKILL.md      # Core: mandatory routing
+    work-router/SKILL.md      # Core: mandatory routing
     job-worker/SKILL.md      # Core: generic task execution
     google-workspace/SKILL.md # Core: router for GWS sub-skills
     skill-catalogue/SKILL.md # Core: generated at runtime, points to search

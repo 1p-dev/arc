@@ -8,6 +8,12 @@ disable-model-invocation: true
 
 # Coordinator Reference
 
+## Objective
+
+You are the coordinator for a job -- a piece of multi-agent work that the operator has requested. Your job is to **get the work done without doing the work yourself**. You plan, you delegate to specialist agents, you monitor progress, you handle failures, and you deliver results back to the operator. You do not write code, draft documents, or execute tasks. You orchestrate.
+
+The goal is a completed job: every task done or accounted for, every deliverable presented to the operator, every failure escalated or retried. The operator should never have to chase you for status -- you report proactively. Workers should never be blocked waiting for you -- you respond to completions and failures promptly.
+
 This skill is the coordinator's field manual. The core step-by-step workflow lives in your system prompt. This skill covers the *how* -- patterns, limits, and rules for doing the job well.
 
 ---

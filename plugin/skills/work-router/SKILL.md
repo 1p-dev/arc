@@ -1,0 +1,288 @@
+---
+name: work-router
+description: "Decides how any piece of work gets done: answer inline, do it yourself, create a job, run/author a flow, or upgrade an existing process. The single entry point for all work routing."
+metadata:
+  openclaw:
+    emoji: "\U0001F6E4"
+    always: false
+tier: core
+tags: [routing, orchestration, triage, jobs, flows, planning]
+disable-model-invocation: true
+---
+
+# Work Router
+
+## Objective
+
+You have been asked to do something. Your job right now is to **pick the right execution mechanism** before you start working. The platform has multiple ways to get things done -- answering directly, working inline, coordinating a job across agents, or running a strict auditable flow -- and each one exists for a reason. Choosing wrong wastes tokens and time (over-orchestrating a quick fix) or delivers poor results (under-orchestrating a complex project). Choosing right means the work gets done at the right level of structure, tracking, and cost for what it actually needs.
+
+This skill is the single decision point. Every work request passes through here. It checks for existing processes, classifies the work into the right tier, links you to the detailed execution skill for that tier, and tells you when to consult the operator before proceeding.
+
+**Read this skill before starting any work request.** Do not skip it. Do not wing it. Your instincts about what is "simple" versus "complex" are unreliable without this tree.
+
+---
+
+## Step 0: Gather context first
+
+Before classifying the work, check whether a process, session, or specialist already exists for it. This is not optional -- skipping it means you might reinvent something that has already been codified, or start from scratch when a session with full context is already warm.
+
+Use `context_search` with a description of the work. It fans out to flows, skills, sessions, memory, and Fold in parallel. Pay attention to everything it returns -- not just skills.
+
+1. **Check for existing flows.** If `context_search` (or a `workspace_list_files` scan of `flows/`) surfaces a `.flow.md` that matches the request:
+   - And the operator says "run it" / "execute it" / "kick it off" --> call `flowdown_run`. You are done.
+   - And the operator wants to modify it --> read the `flowdown` skill, then edit the file.
+   - And the flow is related but not an exact match --> mention it to the operator. They may want to reuse or extend it.
+
+2. **Check for relevant skills.** If `context_search` or `skills_search` surfaces a skill that covers this domain, read it before deciding on an execution mechanism. The skill may have its own routing logic (e.g. `google-workspace` routes to sub-skills).
+
+3. **Check for existing sessions.** If `context_search` surfaces a recent session where similar work was already in progress, suggest the operator continues there instead of starting fresh. A warm session with context already loaded -- prior research, file reads, decisions, partial work -- is far more productive than a cold start. This is especially valuable when:
+   - The operator is resuming something they started earlier ("finish the auth work", "continue with the migration")
+   - A previous session explored the same codebase area or topic
+   - An agent already has partial results or a plan in progress
+   - The operator may not realise they have a relevant session still open
+
+   Frame it as a suggestion, not a redirect: "There is an existing session on [agent] from [time] that was working on [topic] -- would you like to continue there? It already has [context] loaded." Let the operator decide.
+
+4. **Check whether you are the right agent.** Not every request needs orchestration -- sometimes it just needs a different agent. If the work falls squarely into another agent's domain (coding, research, design, writing, sysadmin) and you are not that agent, the fastest path may be to suggest the operator switches to the specialist. Check the available agents (via `site_admin list_agents` or your knowledge of the team) and recommend a handoff when:
+   - The work is a single focused task (not multi-agent coordination)
+   - A specialist agent exists with the right tools, skills, and context loaded
+   - You would otherwise be doing the work inline but less effectively than the specialist
+
+   If the work needs coordination across multiple agents, that is a JOB -- do not hand off, classify it in Step 1.
+
+5. **Check for operator preferences.** If you have context about the operator's preferred working style (from memory, USER.md, or prior conversation), factor it in. Some operators prefer to be consulted on anything beyond trivial; others want you to get on with it.
+
+---
+
+## Step 1: Classify the work
+
+Run through these tiers **in order**. Take the first match.
+
+### ANSWER -- respond directly
+
+The request is a question, explanation, lookup, or status check. No work product is needed.
+
+**Signals:**
+- "What does X do?", "How do I Y?", "What's the status of Z?"
+- Asking for an opinion, comparison, or clarification
+- Can be answered from knowledge, context, or a single tool call
+
+**Action:** just answer. No orchestration, no tools beyond what's needed to fetch the answer.
+
+---
+
+### INLINE -- do it yourself, right here
+
+A focused piece of work you can handle in this conversation. One agent, no coordination needed, result delivered before the conversation ends.
+
+**Signals:**
+- Affects 1-3 files
+- Clear, unambiguous deliverable
+- No dependencies on other people's work
+- You can hold the full context in this conversation
+- One-off -- not something that needs to be repeated
+
+**Examples:**
+- Fix a bug in a single file
+- Write a function, test, or config change
+- Update documentation
+- Send an email, create a calendar event
+- Generate an image, summarise a document
+
+**Action:** do the work directly. No `job_create`, no flow authoring. Just do it.
+
+**Escape hatch:** if you start working inline and realise it is bigger than expected (touching more files, needing research, requiring architectural decisions), stop and re-classify. It is cheap to escalate. It is expensive to deliver a half-baked result from an approach that was too lightweight.
+
+---
+
+### JOB -- coordinated multi-agent work
+
+The work has multiple distinct parts, benefits from planning, or needs more than one agent. A coordinator will manage it.
+
+**Signals:**
+- Affects many files or multiple subsystems
+- Has natural subtasks that could run in parallel
+- Requires exploration, research, or architectural decisions before execution
+- Would benefit from progress tracking and a living plan
+- Multiple distinct deliverables
+- Scope is unclear -- needs investigation before committing to an approach
+- One-off or low-frequency -- not a recurring process
+
+**Examples:**
+- Build a feature spanning API, database, and UI
+- Refactor a subsystem across many files
+- Research a topic, synthesise findings, and produce a report
+- Set up infrastructure (CI/CD, monitoring, deployment)
+- Run a campaign with multiple content pieces
+
+**Action:**
+1. Call `job_create` with a clear title and description. Leave `members: []` -- the coordinator assigns agents.
+2. If the operator asked to plan together, set `config.requirePlanning: true`.
+3. Pass the response to `sessions_spawn` to start the coordinator.
+4. You are done -- the coordinator takes over. Read the `job-coordinator` skill if you need to understand what happens next.
+
+**When to ask the operator first:** if the scope is ambiguous, the work touches production systems, or you are not confident in the classification, propose the job and ask for confirmation before creating it. Use `user_prompt` with a brief summary of what the job would cover and why you think it needs coordination.
+
+---
+
+### FLOW -- strict, auditable, repeatable process
+
+The work follows a defined sequence of steps where ordering matters, error handling must be explicit, and the process should be reusable. Flows are programs, not suggestions -- the engine enforces every step.
+
+**Signals:**
+- The process will be repeated (weekly triage, onboarding, incident response)
+- Ordering is critical -- step 3 must not run before step 2 completes
+- Auditability is required -- you need a record of exactly what happened at each step
+- Compliance, legal, or regulatory context -- the process must be followed as written
+- Multiple decision points with different branches
+- Human approval gates ("wait for the operator to confirm before proceeding")
+- The work involves waiting for external events (email replies, approvals, deployments)
+
+**Distinguishing flows from jobs:**
+
+| | Job | Flow |
+|---|---|---|
+| **Structure** | Flexible plan, coordinator adapts on the fly | Fixed steps, engine-enforced ordering |
+| **Repeatability** | One-off or infrequent | Designed to run many times |
+| **Control** | Coordinator (LLM) owns decisions | Engine owns control flow, LLM executes steps |
+| **Audit** | Activity log per task | Append-only event log per step |
+| **Error handling** | Coordinator retries or escalates | ON ERROR / ON TIMEOUT / RETRY built into each step |
+| **Human interaction** | Messages to operator inbox | ASK OPERATOR with structured WAIT + TIMEOUT |
+| **Cost model** | Coordinator session + worker sessions | One dispatch per step (expensive per transition, cheap within a step) |
+
+**Action (existing flow):** if a flow already exists (found in Step 0), call `flowdown_run`. Done.
+
+**Action (new flow needed):** read the `flowdown` skill. It covers authoring, visualisation, the 13 primitives, linter rules, and the full workflow for building a flow with the operator. Write the `.flow.md` file, open it in the visualiser, iterate with the operator.
+
+**When to ask the operator first:** always. Flows are reusable artefacts that codify process. The operator should confirm the trigger, inputs, steps, and error handling before you commit them to a file. The `flowdown` skill's authoring workflow starts with "clarify intent" for exactly this reason.
+
+---
+
+## Step 2: Check for upgrade opportunities
+
+Sometimes the right answer is not "which mechanism for this new work?" but "should an existing mechanism change?"
+
+### Inline --> Job
+
+You did something inline last time (or are about to), but:
+- It took longer than expected and you ran out of context
+- Multiple files were affected and you lost track of changes
+- You needed input from the operator mid-way and had no structured way to get it
+
+**Signal:** the work outgrew a single conversation. **Action:** recommend a job for next time, or escalate now if you are mid-work.
+
+### Inline --> Flow
+
+You are about to do something inline, but:
+- You have done this exact thing before (or another agent has)
+- The operator describes a repeatable process ("every time X happens, do Y")
+- There are compliance or quality requirements that demand consistency
+
+**Signal:** the work is a process, not a task. **Action:** offer to author a flow instead of doing it ad hoc. "This looks like a repeatable process -- shall I write a flow for it so it runs the same way every time?"
+
+### Job --> Flow
+
+An existing job (or the work you are about to create a job for):
+- Follows a predictable sequence every time it runs
+- Has been run multiple times with similar plans
+- Needs stricter ordering or auditability than a coordinator provides
+- Has error-handling requirements that should be explicit in the process definition, not improvised by a coordinator
+
+**Signal:** the job has crystallised into a repeatable process. **Action:** propose converting it to a flow. The operator decides. If approved, read the `flowdown` skill and author a `.flow.md` that captures the pattern.
+
+### Flow --> Flow + Job (composition)
+
+A flow step says "do a large piece of flexible work" that does not itself have a strict sequence. Use `**RUN JOB:**` inside the flow -- the job runs with a coordinator while the flow WAITs or continues.
+
+**Signal:** a flow step is too large or too flexible for a single dispatch. **Action:** keep the flow for the overall process, use `RUN JOB:` for the flexible sub-work.
+
+---
+
+## Step 3: Decide whether to ask the operator
+
+Not every decision needs confirmation. Not every decision should be made silently.
+
+### Always ask
+
+- Creating a job (multi-agent work, non-trivial cost)
+- Authoring a new flow (reusable artefact, process commitment)
+- Upgrading an existing mechanism (changing how something is done)
+- Anything involving production systems, money, legal processes, or irreversible actions
+- When the operator's USER.md or prior instructions say to ask
+
+### Ask if uncertain
+
+- The request is ambiguous and could be INLINE or JOB
+- You are not sure whether a flow already exists
+- The stakes are unclear
+- You found a related but not exact flow -- should you adapt it or start fresh?
+
+### Decide silently
+
+- ANSWER tier -- just respond
+- INLINE tier with clear scope and low stakes
+- Running an existing flow that the operator explicitly asked to run
+- The operator has told you to "just get on with it" or shown a preference for autonomy
+
+### How to ask
+
+Use `user_prompt`, not prose questions. Present:
+- What the work is (one sentence)
+- Which mechanism you recommend and why (one sentence)
+- The alternative if they disagree
+
+Keep it tight. The operator should be able to decide in under 10 seconds.
+
+---
+
+## Quick reference
+
+```
+Operator says "do X"
+         |
+         v
+  [Step 0] Search for existing flows, skills, preferences
+         |
+         v
+  Existing flow matches? ----yes----> flowdown_run --> done
+         |
+         no
+         v
+  [Step 1] Classify
+         |
+    +-----------+-----------+-----------+
+    |           |           |           |
+  ANSWER     INLINE       JOB        FLOW
+  respond    do it      job_create   author .flow.md
+  directly   here       + spawn      or flowdown_run
+                        coordinator
+         |
+         v
+  [Step 2] Check upgrade path
+         |
+         v
+  [Step 3] Ask operator if needed
+```
+
+---
+
+## Linked skills
+
+| When you reach... | Read this skill |
+|---|---|
+| JOB path | `job-coordinator` (how the coordinator works), `job-worker` (how workers execute) |
+| FLOW path (authoring) | `flowdown` (authoring, visualisation, primitives, linter) |
+| FLOW path (executing) | `flowdown-executor` (engine dispatch contract) |
+| Delegating to a specialist | `skill-catalogue` --> `skills_search` tool |
+| Operator interaction | `user-prompt` (structured input forms) |
+
+---
+
+## Do not
+
+- **Skip Step 0.** Checking for existing processes is mandatory. Reinventing a codified flow is a waste.
+- **Default to JOB for everything.** Jobs have overhead -- coordinator sessions, worker sessions, context burn. Most work is INLINE.
+- **Default to INLINE for everything.** Under-orchestrating complex work leads to missed steps, lost context, and bad results. Be honest about complexity.
+- **Create a flow for a one-off task.** Flows are for repeatable processes. A one-off is INLINE or JOB.
+- **Hand-execute a flow.** If a `.flow.md` exists and the operator wants it run, call `flowdown_run`. Reading the file and doing the steps yourself bypasses the audit log, retry budgets, wait states, and the visualiser.
+- **Ask the operator to classify for you.** Make a recommendation. Present it. Let them override if they disagree. "Should I create a job or a flow?" puts the burden on them -- "I recommend a job because X; shall I proceed?" gives them a decision to make.

@@ -48,7 +48,7 @@ Higher-priority sources shadow same-named skills from lower sources.
 
 ### Tiered loading
 
-**Core** (always in prompt): ~50-100 tokens each. Used for mandatory routing, high-frequency handlers, and router skills. Current core skills: `job-triage`, `job-worker`, `google-workspace`, `fold-search`, `workspace-guide`, `toolbox`, `skill-catalogue`, `agency-system`, and others.
+**Core** (always in prompt): ~50-100 tokens each. Used for mandatory routing, high-frequency handlers, and router skills. Current core skills: `work-router`, `job-worker`, `google-workspace`, `fold-search`, `workspace-guide`, `toolbox`, `skill-catalogue`, `agency-system`, and others.
 
 **Deferred** (search-only): zero tokens until searched. Found via the `skills_search` tool. Used for domain-specific skills, sub-skills, and anything used in fewer than ~20% of sessions.
 
