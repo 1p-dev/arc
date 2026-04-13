@@ -158,6 +158,7 @@ import { createFlowdownRunTool } from "./src/tools/flowdown-run.js";
 import { createFlowdownRunScriptTool } from "./src/tools/flowdown-run-script.js";
 import { createFlowStepTool } from "./src/tools/flow-step.js";
 import { FlowEngine, type DispatchAdapter, type TimerAdapter, type FlowRegistryAdapter, type WorkspaceAdapter } from "../flowdown/lib/engine.js";
+import { recoverRuns } from "../flowdown/lib/recovery.js";
 import { formatDispatchContext } from "../flowdown/lib/dispatch.js";
 import {
   applyTransition as flowApplyTransition,
@@ -1245,6 +1246,29 @@ const teamOrchestration = {
       (globalThis as any).__flowEngine = engine;
       setFlowEngine(engine);
       api.logger.info("[flowdown] engine initialised");
+
+      // Sweep non-terminal runs left over from a previous gateway
+      // process. Runs idle > 10 min are reaped; fresher ones are
+      // re-armed (timer wakes, operator-timeout waits, parent-resume
+      // notifications) or re-dispatched (running).
+      (async () => {
+        try {
+          const report = await recoverRuns({
+            engine,
+            registry: registryAdapter,
+            timer: timerAdapter,
+            log: (msg) => api.logger.info(msg),
+          });
+          api.logger.info(
+            `[flowdown] recovery done: scanned=${report.scanned} reaped=${report.reaped} `
+            + `redispatched=${report.redispatched} timersRearmed=${report.timersRearmed} `
+            + `childNotifications=${report.childNotifications} errors=${report.errors.length}`,
+          );
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          api.logger.error(`[flowdown] recovery failed: ${msg}`);
+        }
+      })();
     } else {
       setFlowEngine((globalThis as any).__flowEngine as FlowEngine);
     }
