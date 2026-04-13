@@ -6248,6 +6248,10 @@ function setupOperatorChannel(api: OpenClawPluginApi): void {
       pluginId: api.id,
       pluginName: api.name,
       pluginRoot: api.rootDir ?? api.source,
+      log: {
+        info: (msg: string) => api.logger.info(`[operator-channel/telegram] ${msg}`),
+        warn: (msg: string) => api.logger.warn(`[operator-channel/telegram] ${msg}`),
+      },
     }),
   );
 
@@ -6265,7 +6269,15 @@ function setupOperatorChannel(api: OpenClawPluginApi): void {
         const channel = typeof event?.channel === "string" ? event.channel : "";
         if (!channel) return { handled: false };
         const adapter = opGetAdapter(channel);
-        if (!adapter || !adapter.enabled()) return { handled: false };
+        if (!adapter || !adapter.enabled()) {
+          api.logger.info(
+            `[operator-channel] inbound_claim: no adapter for channel='${channel}' (skip)`,
+          );
+          return { handled: false };
+        }
+        api.logger.info(
+          `[operator-channel] inbound_claim: channel=${channel} chat=${event?.conversationId ?? "?"} -> delegating to adapter`,
+        );
 
         const result = await adapter.onInbound({
           channel,
