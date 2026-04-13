@@ -7,6 +7,7 @@
 
 import { simpleParser, type ParsedMail } from "mailparser";
 import { resolveThreadRoot, unbracket } from "../outbound/threading.js";
+import { stripQuotedText } from "./quote-strip.js";
 import type { NormalisedInboundEmail } from "../types.js";
 
 export type RawInboundSource =
@@ -49,7 +50,7 @@ export function mapParsed(
     date: parsed.date ?? new Date(),
     bodyText: parsed.text ?? "",
     bodyHtml: parsed.html === false ? null : (parsed.html ?? null),
-    strippedBodyText: parsed.text ?? "",
+    strippedBodyText: stripQuotedText(parsed.text ?? ""),
     attachments: (parsed.attachments ?? []).map((a) => ({
       filename: a.filename ?? "unnamed",
       contentType: a.contentType ?? "application/octet-stream",
