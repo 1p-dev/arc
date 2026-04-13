@@ -1,0 +1,170 @@
+// Host-wiring runtime.
+//
+// The OpenClaw channel plugin SDK (openclaw/plugin-sdk/core,
+// channel-contract, channel-config-helpers, etc.) expects a `ChannelPlugin`
+// object with ~30 adapter slots (setup, pairing, threading, security,
+// outbound, directory, gateway methods, doctor, agent prompt, ...). The host
+// gateway constructs those adapters, wires them together, and drives the
+// lifecycle.
+//
+// This module is the LAYER BELOW that. It exposes a single
+// `EmailChannelRuntime` that ties our pure modules together:
+//
+//   IMAP monitor → normalise → pipeline → operator alerts → accepted dispatch
+//   outbound send() → SMTP transport with threading
+//
+// Two consumers:
+//   1. The SDK adapter (lives in channel.ts; built in a dedicated pass with
+//      the gateway running, see SPEC step 5b second-half).
+//   2. Tests and alternative runners (e.g. MailHog integration test in step 7).
+//
+// Keeping the wiring here means both consumers share the same lifecycle and
+// the same contract: bounces surface to the operator, every reject is visible.
+
+import { resolveAccount } from "./accounts.js";
+import { ImapMonitor, type ImapClientFactory } from "./inbound/imap-monitor.js";
+import { DedupeCache } from "./inbound/dedupe.js";
+import { RateLimiter } from "./inbound/filtering.js";
+import {
+  runInboundPipeline,
+  type InboundOutcome,
+  type PipelineContext,
+} from "./inbound/pipeline.js";
+import { createNodemailerTransport, type SmtpTransport } from "./outbound/smtp-adapter.js";
+import { sendEmail, type OutboundSendInput, type OutboundSendOutcome } from "./outbound/send.js";
+import { JsonFileThreadStore, type ThreadStore } from "./thread-store.js";
+import type {
+  EmailChannelConfig,
+  ResolvedEmailAccount,
+} from "./types.js";
+import type { OperatorAlertEmitter } from "./operator-alerts.js";
+
+export type AcceptedEmailDispatcher = (outcome: Extract<InboundOutcome, { outcome: "accept" | "autoreply" }>) => Promise<void> | void;
+
+export type EmailChannelRuntimeOptions = {
+  channelConfig: EmailChannelConfig;
+  agentIdFor: (accountId: string, peer: { kind: string; id: string }) => string;
+  alerts: OperatorAlertEmitter;
+  /** Called when the pipeline accepts a message. Default is a no-op; host wiring supplies dispatch into openclaw's inbound-envelope. */
+  dispatch?: AcceptedEmailDispatcher;
+  /** Override for tests. */
+  imapClientFactory?: ImapClientFactory;
+  /** Override for tests. */
+  transportFor?: (account: ResolvedEmailAccount) => SmtpTransport;
+  /** Override for tests. */
+  threadStoreFor?: (account: ResolvedEmailAccount) => ThreadStore;
+  /** Where to keep per-account thread stores on disk. */
+  stateDir?: string;
+  /** Optional error hook for monitor failures. */
+  onMonitorError?: (err: Error, accountId: string) => void;
+};
+
+type AccountRuntime = {
+  account: ResolvedEmailAccount;
+  monitor: ImapMonitor | null;
+  pipeline: PipelineContext;
+  transport: SmtpTransport;
+  threadStore: ThreadStore;
+};
+
+export class EmailChannelRuntime {
+  private accounts = new Map<string, AccountRuntime>();
+  private started = false;
+
+  constructor(private readonly opts: EmailChannelRuntimeOptions) {}
+
+  listAccountIds(): string[] {
+    return Object.keys(this.opts.channelConfig.accounts);
+  }
+
+  async start(): Promise<void> {
+    if (this.started) return;
+    this.started = true;
+    for (const accountId of this.listAccountIds()) {
+      await this.bringUpAccount(accountId);
+    }
+  }
+
+  async stop(): Promise<void> {
+    this.started = false;
+    for (const rt of this.accounts.values()) {
+      if (rt.monitor) {
+        await rt.monitor.stop();
+      }
+      await rt.transport.close().catch(() => undefined);
+    }
+    this.accounts.clear();
+  }
+
+  async send(accountId: string, msg: OutboundSendInput): Promise<OutboundSendOutcome> {
+    const rt = this.accounts.get(accountId);
+    if (!rt) throw new Error(`email account not started: ${accountId}`);
+    return sendEmail(
+      { account: rt.account, transport: rt.transport, threadStore: rt.threadStore },
+      msg,
+    );
+  }
+
+  /** For tests / integration: feed raw bytes directly into the pipeline. */
+  async ingestRaw(accountId: string, raw: Buffer | string, source: "imap" | "webhook" = "imap"): Promise<InboundOutcome> {
+    const rt = this.accounts.get(accountId);
+    if (!rt) throw new Error(`email account not started: ${accountId}`);
+    const outcome = await runInboundPipeline(rt.pipeline, { source, accountId, raw });
+    if (outcome.outcome === "accept" || outcome.outcome === "autoreply") {
+      await this.opts.dispatch?.(outcome);
+    }
+    return outcome;
+  }
+
+  private async bringUpAccount(accountId: string): Promise<void> {
+    const account = await resolveAccount(this.opts.channelConfig, accountId);
+    const transport = this.opts.transportFor?.(account) ?? createNodemailerTransport(account);
+    const threadStore =
+      this.opts.threadStoreFor?.(account) ??
+      new JsonFileThreadStore(this.defaultThreadStorePath(accountId));
+
+    const pipeline: PipelineContext = {
+      account,
+      agentId: this.opts.agentIdFor(accountId, { kind: "dm", id: account.address }),
+      dedupe: new DedupeCache(10_000),
+      rateLimiter: new RateLimiter(
+        account.filters.rateLimit.perSender,
+        account.filters.rateLimit.perDomain,
+      ),
+      alerts: this.opts.alerts,
+    };
+
+    let monitor: ImapMonitor | null = null;
+    if (account.inbound.mode === "imap") {
+      monitor = new ImapMonitor(
+        account,
+        async (bytes, acct) => {
+          try {
+            const outcome = await runInboundPipeline(pipeline, {
+              source: "imap",
+              accountId: acct.accountId,
+              raw: bytes.raw,
+            });
+            if (outcome.outcome === "accept" || outcome.outcome === "autoreply") {
+              await this.opts.dispatch?.(outcome);
+            }
+          } catch (err) {
+            this.opts.onMonitorError?.(err as Error, accountId);
+          }
+        },
+        {
+          onError: (err) => this.opts.onMonitorError?.(err, accountId),
+        },
+        this.opts.imapClientFactory,
+      );
+    }
+
+    this.accounts.set(accountId, { account, monitor, pipeline, transport, threadStore });
+    if (monitor) await monitor.start();
+  }
+
+  private defaultThreadStorePath(accountId: string): string {
+    const base = this.opts.stateDir ?? "./.state/email-channel";
+    return `${base}/threads-${accountId}.json`;
+  }
+}

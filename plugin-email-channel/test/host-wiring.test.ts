@@ -1,0 +1,269 @@
+// End-to-end exercise of the host runtime with fake IMAP client + fake SMTP
+// transport + in-memory thread store + in-memory operator alert emitter.
+//
+// Asserts the SPEC contract: accepted messages dispatch, bounces never
+// dispatch (go to operator only), outbound threading works across sends.
+
+import { describe, expect, it } from "vitest";
+import { EventEmitter } from "node:events";
+import { EmailChannelRuntime, type AcceptedEmailDispatcher } from "../src/host-wiring.js";
+import { InMemoryAlertEmitter } from "../src/operator-alerts.js";
+import { InMemoryThreadStore } from "../src/thread-store.js";
+import type { ImapClient, ImapClientFactory } from "../src/inbound/imap-monitor.js";
+import type { SmtpSendInput, SmtpSendResult, SmtpTransport } from "../src/outbound/smtp-adapter.js";
+import type { EmailChannelConfig } from "../src/types.js";
+
+class FakeImap extends EventEmitter implements ImapClient {
+  private batches: Array<Array<{ uid: number; raw: string; internalDate: Date; seq: number }>> = [];
+  private idleResolver: (() => void) | null = null;
+
+  queue(batch: Array<{ uid: number; raw: string }>) {
+    this.batches.push(batch.map((b, i) => ({ ...b, internalDate: new Date(), seq: i + 1 })));
+  }
+  async connect() {}
+  async close() {
+    this.idleResolver?.();
+    this.idleResolver = null;
+  }
+  async mailboxOpen() {
+    return {};
+  }
+  async fetchOne() {
+    return undefined;
+  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  async *fetch(): AsyncIterable<any> {
+    const batch = this.batches.shift() ?? [];
+    for (const m of batch) {
+      yield {
+        uid: m.uid,
+        seq: m.seq,
+        source: Buffer.from(m.raw),
+        internalDate: m.internalDate,
+      };
+    }
+  }
+  async idle() {
+    await new Promise<void>((resolve) => {
+      this.idleResolver = resolve;
+    });
+  }
+  async noop() {}
+}
+
+function fakeTransport(): SmtpTransport & { sent: SmtpSendInput[] } {
+  const sent: SmtpSendInput[] = [];
+  return {
+    sent,
+    async send(input): Promise<SmtpSendResult> {
+      sent.push(input);
+      return {
+        messageId: input.headers["Message-ID"] ?? "",
+        accepted: input.to.map((t) => t.address),
+        rejected: [],
+        response: "250 OK",
+      };
+    },
+    async probe() {},
+    async close() {},
+  };
+}
+
+function baseConfig(): EmailChannelConfig {
+  return {
+    defaultAccount: "support",
+    accounts: {
+      support: {
+        address: "support@example.com",
+        displayName: "Support",
+        inbound: {
+          mode: "imap",
+          imap: {
+            host: "imap.example.com",
+            port: 993,
+            secure: true,
+            user: "support@example.com",
+            pass: { type: "env", name: "EMAIL_PASS" },
+            pollIntervalMs: 50,
+            useIdle: false,
+            folder: "INBOX",
+            processExisting: true,
+          },
+        },
+        outbound: {
+          smtp: {
+            host: "smtp.example.com",
+            port: 465,
+            secure: true,
+            user: "support@example.com",
+            pass: { type: "env", name: "EMAIL_PASS" },
+          },
+          replyToMode: "thread",
+          from: "Support <support@example.com>",
+        },
+        quoteStrip: true,
+        filters: {
+          requireDmarc: "none",
+          rejectAutoSubmitted: true,
+          rejectListUnsubscribe: false,
+          allowFrom: [],
+          blockSubject: [],
+          blockBody: [],
+          attachment: { maxSizeMb: 25, blockExt: [] },
+          rateLimit: {},
+        },
+        bounce: { surfaceToOperator: true, markTaskFailed: true, retainDays: 30 },
+        preserveSubaddress: false,
+      },
+    },
+  };
+}
+
+async function withEnv(pass: string, fn: () => Promise<void>): Promise<void> {
+  const original = process.env.EMAIL_PASS;
+  process.env.EMAIL_PASS = pass;
+  try {
+    await fn();
+  } finally {
+    if (original === undefined) delete process.env.EMAIL_PASS;
+    else process.env.EMAIL_PASS = original;
+  }
+}
+
+describe("EmailChannelRuntime — end-to-end", () => {
+  it("sends outbound and threads a reply in the chain", async () => {
+    await withEnv("pw", async () => {
+      const transport = fakeTransport();
+      const alerts = new InMemoryAlertEmitter();
+      const rt = new EmailChannelRuntime({
+        channelConfig: baseConfig(),
+        agentIdFor: () => "main",
+        alerts,
+        transportFor: () => transport,
+        threadStoreFor: () => new InMemoryThreadStore(),
+      });
+      await rt.start();
+
+      const first = await rt.send("support", {
+        sessionKey: "s1",
+        to: [{ address: "vip@customer.com" }],
+        subject: "Hello",
+        body: "one",
+      });
+      await rt.send("support", {
+        sessionKey: "s1",
+        to: [{ address: "vip@customer.com" }],
+        subject: "Re: Hello",
+        body: "two",
+      });
+      await rt.stop();
+
+      expect(transport.sent).toHaveLength(2);
+      expect(transport.sent[1]!.headers["In-Reply-To"]).toBe(first.messageId);
+    });
+  });
+
+  it("ingests inbound bytes through the pipeline and dispatches accepted messages", async () => {
+    await withEnv("pw", async () => {
+      const dispatched: Array<{ sessionKey: string; outcome: string }> = [];
+      const dispatch: AcceptedEmailDispatcher = async (o) => {
+        dispatched.push({ sessionKey: o.sessionKey, outcome: o.outcome });
+      };
+      const rt = new EmailChannelRuntime({
+        channelConfig: baseConfig(),
+        agentIdFor: () => "main",
+        alerts: new InMemoryAlertEmitter(),
+        dispatch,
+        transportFor: () => fakeTransport(),
+        threadStoreFor: () => new InMemoryThreadStore(),
+      });
+      await rt.start();
+
+      const raw = `From: alice@customer.com\nTo: support@example.com\nMessage-ID: <m1@h>\nSubject: Q\n\nHello`;
+      const outcome = await rt.ingestRaw("support", raw);
+      await rt.stop();
+
+      expect(outcome.outcome).toBe("accept");
+      if (outcome.outcome === "accept") {
+        expect(outcome.sessionKey).toBe("agent:main:email:dm:alice@customer.com");
+      }
+      expect(dispatched).toEqual([{ sessionKey: "agent:main:email:dm:alice@customer.com", outcome: "accept" }]);
+    });
+  });
+
+  it("routes bounces to operator inbox and does NOT dispatch to agent", async () => {
+    await withEnv("pw", async () => {
+      const dispatched: Array<unknown> = [];
+      const alerts = new InMemoryAlertEmitter();
+      const rt = new EmailChannelRuntime({
+        channelConfig: baseConfig(),
+        agentIdFor: () => "main",
+        alerts,
+        dispatch: async (o) => {
+          dispatched.push(o);
+        },
+        transportFor: () => fakeTransport(),
+        threadStoreFor: () => new InMemoryThreadStore(),
+      });
+      await rt.start();
+
+      const raw = [
+        "From: mailer-daemon@relay.example.com",
+        "To: support@example.com",
+        "Message-ID: <bounce1@h>",
+        "Subject: Undeliverable",
+        "Content-Type: text/plain",
+        "",
+        "Your message could not be delivered.",
+        "",
+        "Original-Message-ID: <orig@example.com>",
+        "Diagnostic-Code: smtp; 550 user unknown",
+      ].join("\n");
+      const outcome = await rt.ingestRaw("support", raw);
+      await rt.stop();
+
+      expect(outcome.outcome).toBe("bounce");
+      expect(dispatched).toHaveLength(0);
+      expect(alerts.alerts).toHaveLength(1);
+      expect(alerts.alerts[0]!.kind).toBe("bounce");
+      expect(alerts.alerts[0]!.originalOutboundMessageId).toBe("orig@example.com");
+    });
+  });
+
+  it("monitor path delivers accepted messages through dispatch", async () => {
+    await withEnv("pw", async () => {
+      const dispatched: Array<{ sessionKey: string }> = [];
+      const fake = new FakeImap();
+      fake.queue([
+        { uid: 1, raw: `From: alice@customer.com\nTo: s@x.com\nMessage-ID: <a@h>\nSubject: a\n\nbody a` },
+        { uid: 2, raw: `From: bob@customer.com\nTo: s@x.com\nMessage-ID: <b@h>\nSubject: b\n\nbody b` },
+      ]);
+      const factory: ImapClientFactory = () => fake;
+
+      const rt = new EmailChannelRuntime({
+        channelConfig: baseConfig(),
+        agentIdFor: () => "main",
+        alerts: new InMemoryAlertEmitter(),
+        dispatch: async (o) => {
+          dispatched.push({ sessionKey: o.sessionKey });
+        },
+        transportFor: () => fakeTransport(),
+        threadStoreFor: () => new InMemoryThreadStore(),
+        imapClientFactory: factory,
+      });
+
+      await rt.start();
+      // Give the poll loop a moment to drain
+      const deadline = Date.now() + 1000;
+      while (dispatched.length < 2 && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      await rt.stop();
+
+      expect(dispatched.map((d) => d.sessionKey)).toEqual([
+        "agent:main:email:dm:alice@customer.com",
+        "agent:main:email:dm:bob@customer.com",
+      ]);
+    });
+  });
+});
