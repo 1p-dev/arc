@@ -6311,7 +6311,7 @@ function setupOperatorChannel(api: OpenClawPluginApi): void {
         return { handled: false };
       }
     },
-    { priority: 100 },
+    { name: "operator-channel-inbound-claim", priority: 100 },
   );
 
   // -- timeout sweep ------------------------------------------------------
