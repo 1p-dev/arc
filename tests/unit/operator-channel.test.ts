@@ -123,8 +123,8 @@ describe("operator-channel: formatForChannel", () => {
   });
 });
 
-describe("operator-channel: quote-reply footer on external channels", () => {
-  it("appends the reply instruction on Telegram outbound (italicised, tightened)", async () => {
+describe("operator-channel: prompt footer on external channels", () => {
+  it("appends a soft reply hint on Telegram outbound", async () => {
     configureOperator({ telegram: { chat_id: "5551212" } }, { default: ["telegram"] });
     let sentText: string | null = null;
     setOperatorOutboundSender(async ({ text }) => {
@@ -138,16 +138,14 @@ describe("operator-channel: quote-reply footer on external channels", () => {
     });
 
     expect(sentText).not.toBeNull();
-    expect(sentText!).toContain("REPLY TO THIS MESSAGE");
-    expect(sentText!).toContain("tap and hold");
-    // Italic markers preserved on Telegram (markdown-native). The first
-    // sentence is wrapped in underscores; the second sentence is plain.
-    expect(sentText!).toContain("_⚠️ REPLY TO THIS MESSAGE");
-    expect(sentText!).toContain("to the right request._");
-    expect(sentText!).toContain("A plain follow-up message won't be matched.");
-    // Trimmed -- the "end up in the wrong conversation" clause was removed
-    expect(sentText!).not.toContain("wrong conversation");
-    // Still includes the token + question
+    expect(sentText!).toContain("Reply here to answer");
+    expect(sentText!).toContain("channel's Reply feature");
+    // Italic markers preserved on Telegram (markdown-native).
+    expect(sentText!).toContain("_Reply here to answer.");
+    // The old demanding footer is gone.
+    expect(sentText!).not.toContain("REPLY TO THIS MESSAGE");
+    expect(sentText!).not.toContain("tap and hold");
+    // Still includes the token + question.
     expect(sentText!).toContain("approve?");
     expect(sentText!).toMatch(/#OP-[A-Za-z0-9_-]{6,}/);
   });
@@ -173,7 +171,7 @@ describe("operator-channel: quote-reply footer on external channels", () => {
     expect(sentText).toBeNull();
   });
 
-  it("appends the footer on every require-quote-reply channel", async () => {
+  it("appends the footer on every external channel", async () => {
     configureOperator(
       {
         telegram: { chat_id: "5551212" },
@@ -193,9 +191,9 @@ describe("operator-channel: quote-reply footer on external channels", () => {
       source: { kind: "agent", agentId: "main" },
     });
 
-    expect(byChannel.telegram).toContain("REPLY TO THIS MESSAGE");
-    expect(byChannel.whatsapp).toContain("REPLY TO THIS MESSAGE");
-    expect(byChannel.slack).toContain("REPLY TO THIS MESSAGE");
+    expect(byChannel.telegram).toContain("Reply here to answer");
+    expect(byChannel.whatsapp).toContain("Reply here to answer");
+    expect(byChannel.slack).toContain("Reply here to answer");
   });
 });
 

@@ -258,15 +258,15 @@ export function stripToken(text: string): string {
 const MARKDOWN_NATIVE_CHANNELS = new Set(["in-app", "telegram"]);
 
 /**
- * Channels on which the operator's reply MUST be sent via the channel's
- * quote-reply / thread-reply mechanism so the incoming payload carries the
- * outbound message context (and thus the `#OP-<token>`). A plain follow-up
- * message without the quote can't be matched back to a pending request on
- * these channels today -- the `inbound_claim` hook only fires for bound
- * conversations. The in-app inbox uses its own reply field and needs no
- * instruction.
+ * Channels where an outbound prompt appends a short hint about how to
+ * disambiguate replies when multiple requests are pending. Binding +
+ * latest-pending matching handles the common single-pending case with no
+ * ceremony -- this hint only matters when the operator needs to answer
+ * an older prompt specifically.
+ *
+ * The in-app inbox uses its own reply UI and needs no instruction.
  */
-const REQUIRES_QUOTE_REPLY = new Set([
+const PROMPT_FOOTER_CHANNELS = new Set([
   "telegram",
   "whatsapp",
   "slack",
@@ -277,19 +277,18 @@ const REQUIRES_QUOTE_REPLY = new Set([
 ]);
 
 /**
- * Footer appended to outbound prompts on channels that require the
- * operator to use quote-reply. Kept as a single module-level constant so
- * it's easy to tune copy without hunting across the codebase.
+ * Outbound prompt footer. Kept tight -- just enough to orient operators
+ * with multiple pending prompts. Plain replies resolve the most recent
+ * request automatically; use the channel's reply feature to answer a
+ * specific earlier one.
  *
- * Markdown here survives on channels in MARKDOWN_NATIVE_CHANNELS
- * (Telegram renders `_italic_` via its HTML parse mode, in-app renders
- * via the React layer). On pessimistic-strip channels the markers are
- * removed and the text still reads clean.
+ * Markdown survives on channels in MARKDOWN_NATIVE_CHANNELS (Telegram
+ * renders `_italic_` via HTML parse mode, in-app renders via React).
+ * Stripped channels lose the markers but the text reads fine.
  */
-const QUOTE_REPLY_FOOTER =
-  "\n\n—\n\n"
-  + "_⚠️ REPLY TO THIS MESSAGE (tap and hold → Reply) so your answer routes to the right request._\n\n"
-  + "A plain follow-up message won't be matched.";
+const PROMPT_FOOTER =
+  "\n\n—\n"
+  + "_Reply here to answer. To answer an older prompt specifically, use your channel's Reply feature on that message._";
 
 /** Turn escaped `\n` / `\t` sequences into their literal characters. */
 function normaliseEscapes(text: string): string {
@@ -494,8 +493,8 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     // newlines normalised everywhere, and a quote-reply instruction footer
     // appended on channels where a plain follow-up message can't be matched
     // back to this request.
-    const withFooter = REQUIRES_QUOTE_REPLY.has(channelId)
-      ? `${text}${QUOTE_REPLY_FOOTER}`
+    const withFooter = PROMPT_FOOTER_CHANNELS.has(channelId)
+      ? `${text}${PROMPT_FOOTER}`
       : text;
     const channelText = formatForChannel(withFooter, channelId);
     let channelOk = false;
