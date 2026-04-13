@@ -35,7 +35,10 @@ afterEach(() => {
 });
 
 function writeFlow(filename: string, content: string): void {
-  nodeFs.writeFileSync(nodePath.join(flowsDir, filename), content, "utf-8");
+  const stem = filename.replace(/\.flow\.md$/i, "");
+  const dir = nodePath.join(flowsDir, stem);
+  nodeFs.mkdirSync(dir, { recursive: true });
+  nodeFs.writeFileSync(nodePath.join(dir, "FLOW.md"), content, "utf-8");
 }
 
 const URGENT_FLOW = `# Flow: urgent-request-routing
@@ -191,7 +194,7 @@ describe("searchFlows -- ranking", () => {
     expect(results[0].description).toContain("urgent");
     expect(results[0].trigger).toContain("urgent");
     expect(results[0].stepNames).toEqual(["Classify", "Route"]);
-    expect(results[0].path.endsWith("urgent.flow.md")).toBe(true);
+    expect(results[0].path.endsWith(nodePath.join("urgent", "FLOW.md"))).toBe(true);
     expect(results[0].isAgentLocal).toBe(true);
   });
 });
@@ -219,7 +222,10 @@ describe("searchFlows -- agent-local vs global", () => {
   });
 
   function writeAt(root: string, filename: string, content: string): void {
-    nodeFs.writeFileSync(nodePath.join(root, "flows", filename), content, "utf-8");
+    const stem = filename.replace(/\.flow\.md$/i, "");
+    const dir = nodePath.join(root, "flows", stem);
+    nodeFs.mkdirSync(dir, { recursive: true });
+    nodeFs.writeFileSync(nodePath.join(dir, "FLOW.md"), content, "utf-8");
   }
 
   it("merges hits from both scopes", () => {

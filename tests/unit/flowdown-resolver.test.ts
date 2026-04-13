@@ -1,10 +1,9 @@
 /**
  * Unit tests for the Flowdown flow resolver.
  *
- * Resolver is workspace-local only in v1: it reads `.flow.md` files
- * from `<workspaceLocalPath>/flows/` and exposes flow names, relative
- * paths, and optional absolute paths (for tests only). These tests use
- * a temp directory as the workspace root.
+ * V2 layout: every flow is a directory `flows/<name>/` containing a
+ * `FLOW.md` file. The directory name is the canonical flow name.
+ * Flat `.flow.md` files are not supported.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
@@ -34,11 +33,16 @@ afterEach(() => {
   }
 });
 
-function writeFlow(relative: string, body: string): string {
-  const full = nodePath.join(flowsDir, relative);
-  nodeFs.mkdirSync(nodePath.dirname(full), { recursive: true });
-  nodeFs.writeFileSync(full, body, "utf-8");
-  return full;
+/**
+ * Create `flows/<flowName>/FLOW.md` under the workspace with `body`.
+ * Returns the absolute path to the FLOW.md file.
+ */
+function writeFlow(flowName: string, body: string, baseDir = flowsDir): string {
+  const dir = nodePath.join(baseDir, flowName);
+  nodeFs.mkdirSync(dir, { recursive: true });
+  const file = nodePath.join(dir, "FLOW.md");
+  nodeFs.writeFileSync(file, body, "utf-8");
+  return file;
 }
 
 const MINIMAL_FLOW = `# Flow: minimal
@@ -53,8 +57,8 @@ Do the thing.
 `;
 
 describe("resolveFlow -- by flow name", () => {
-  it("finds a flat .flow.md by its declared name", () => {
-    writeFlow("minimal.flow.md", MINIMAL_FLOW);
+  it("finds a flow by its declared name (directory layout)", () => {
+    writeFlow("minimal", MINIMAL_FLOW);
 
     const entry = resolveFlow("minimal", {
       workspaceLocalPath: tmpRoot,
@@ -64,13 +68,19 @@ describe("resolveFlow -- by flow name", () => {
     expect(entry).not.toBeNull();
     expect(entry!.name).toBe("minimal");
     expect(entry!.workspaceId).toBe(WORKSPACE_ID);
-    expect(entry!.path).toContain("minimal.flow.md");
+    expect(entry!.path).toContain(nodePath.join("minimal", "FLOW.md"));
+    expect(entry!.dir).toContain(nodePath.join("flows", "minimal"));
   });
 
   it("finds a nested flow via its declared name", () => {
+    // Sub-organising flows into sub-folders of flows/ still works; the
+    // resolver walks recursively until it finds a FLOW.md.
+    const subdir = nodePath.join(flowsDir, "subdir");
+    nodeFs.mkdirSync(subdir, { recursive: true });
     writeFlow(
-      "subdir/nested.flow.md",
+      "nested-one",
       MINIMAL_FLOW.replace("# Flow: minimal", "# Flow: nested-one"),
+      subdir,
     );
 
     const entry = resolveFlow("nested-one", {
@@ -80,11 +90,11 @@ describe("resolveFlow -- by flow name", () => {
 
     expect(entry).not.toBeNull();
     expect(entry!.name).toBe("nested-one");
-    expect(entry!.path).toContain(nodePath.join("subdir", "nested.flow.md"));
+    expect(entry!.path).toContain(nodePath.join("subdir", "nested-one", "FLOW.md"));
   });
 
   it("returns null for an unknown name", () => {
-    writeFlow("minimal.flow.md", MINIMAL_FLOW);
+    writeFlow("minimal", MINIMAL_FLOW);
 
     const entry = resolveFlow("nope", {
       workspaceLocalPath: tmpRoot,
@@ -96,35 +106,46 @@ describe("resolveFlow -- by flow name", () => {
 });
 
 describe("resolveFlow -- by workspace-relative path", () => {
-  it("resolves a workspace-relative path with explicit extension", () => {
-    writeFlow("minimal.flow.md", MINIMAL_FLOW);
+  it("resolves a workspace-relative path pointing at a flow directory", () => {
+    writeFlow("minimal", MINIMAL_FLOW);
 
-    const entry = resolveFlow("minimal.flow.md", {
+    const entry = resolveFlow("flows/minimal", {
       workspaceLocalPath: tmpRoot,
       workspaceId: WORKSPACE_ID,
     });
 
     expect(entry).not.toBeNull();
-    expect(entry!.path).toContain("minimal.flow.md");
+    expect(entry!.path).toContain("FLOW.md");
   });
 
-  it("resolves a subdirectory path", () => {
-    writeFlow(
-      "nested/target.flow.md",
-      MINIMAL_FLOW.replace("# Flow: minimal", "# Flow: target"),
-    );
+  it("resolves a workspace-relative path pointing at FLOW.md directly", () => {
+    writeFlow("minimal", MINIMAL_FLOW);
 
-    const entry = resolveFlow("nested/target.flow.md", {
+    const entry = resolveFlow("flows/minimal/FLOW.md", {
       workspaceLocalPath: tmpRoot,
       workspaceId: WORKSPACE_ID,
     });
 
     expect(entry).not.toBeNull();
-    expect(entry!.name).toBe("target");
+    expect(entry!.path).toContain("FLOW.md");
+  });
+
+  it("resolves a short-hand path under flows/ via the fallback", () => {
+    const subdir = nodePath.join(flowsDir, "subdir");
+    nodeFs.mkdirSync(subdir, { recursive: true });
+    writeFlow("nested", MINIMAL_FLOW, subdir);
+
+    const entry = resolveFlow("subdir/nested", {
+      workspaceLocalPath: tmpRoot,
+      workspaceId: WORKSPACE_ID,
+    });
+
+    expect(entry).not.toBeNull();
+    expect(entry!.path).toContain(nodePath.join("flows", "subdir", "nested", "FLOW.md"));
   });
 
   it("returns null if the path does not exist", () => {
-    const entry = resolveFlow("missing/file.flow.md", {
+    const entry = resolveFlow("missing/file", {
       workspaceLocalPath: tmpRoot,
       workspaceId: WORKSPACE_ID,
     });
@@ -133,8 +154,20 @@ describe("resolveFlow -- by workspace-relative path", () => {
 });
 
 describe("resolveFlow -- absolute paths", () => {
-  it("accepts an absolute path to an existing .flow.md", () => {
-    const p = writeFlow("abs.flow.md", MINIMAL_FLOW);
+  it("accepts an absolute path to a flow directory", () => {
+    const p = writeFlow("abs", MINIMAL_FLOW);
+    const dir = nodePath.dirname(p);
+
+    const entry = resolveFlow(dir, {
+      workspaceLocalPath: tmpRoot,
+      workspaceId: WORKSPACE_ID,
+    });
+    expect(entry).not.toBeNull();
+    expect(entry!.path).toBe(p);
+  });
+
+  it("accepts an absolute path to FLOW.md", () => {
+    const p = writeFlow("abs2", MINIMAL_FLOW);
 
     const entry = resolveFlow(p, {
       workspaceLocalPath: tmpRoot,
@@ -144,12 +177,12 @@ describe("resolveFlow -- absolute paths", () => {
     expect(entry!.path).toBe(p);
   });
 
-  it("accepts an absolute path to a file outside the workspace", () => {
-    // The engine only reads prose -- there is no sandbox. Absolute paths
-    // are trusted if the file exists.
+  it("accepts an absolute path outside the workspace", () => {
     const outside = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flowdown-outside-"));
     try {
-      const p = nodePath.join(outside, "elsewhere.flow.md");
+      const dir = nodePath.join(outside, "elsewhere");
+      nodeFs.mkdirSync(dir, { recursive: true });
+      const p = nodePath.join(dir, "FLOW.md");
       nodeFs.writeFileSync(p, MINIMAL_FLOW, "utf-8");
 
       const entry = resolveFlow(p, {
@@ -165,7 +198,7 @@ describe("resolveFlow -- absolute paths", () => {
 
   it("returns null for an absolute path that does not exist", () => {
     const entry = resolveFlow(
-      nodePath.join(tmpRoot, "does-not-exist.flow.md"),
+      nodePath.join(tmpRoot, "does-not-exist"),
       {
         workspaceLocalPath: tmpRoot,
         workspaceId: WORKSPACE_ID,
@@ -175,24 +208,20 @@ describe("resolveFlow -- absolute paths", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Workspace-relative paths outside flows/  (new in this revision)
-// ---------------------------------------------------------------------------
-
 describe("resolveFlow -- workspace-relative paths outside flows/", () => {
-  it("resolves a path verbatim under the workspace root", () => {
-    // The historical failure case: a flow file living somewhere other
-    // than flows/ (e.g. planning/examples/, a cloned repo, etc.)
-    const examplesDir = nodePath.join(tmpRoot, "planning", "examples");
-    nodeFs.mkdirSync(examplesDir, { recursive: true });
-    const p = nodePath.join(examplesDir, "urgent.flow.md");
+  it("resolves a flow directory that lives outside flows/", () => {
+    // A flow directory in planning/examples/ should still be directly
+    // runnable by path without needing to live under flows/.
+    const dir = nodePath.join(tmpRoot, "planning", "examples", "urgent");
+    nodeFs.mkdirSync(dir, { recursive: true });
+    const p = nodePath.join(dir, "FLOW.md");
     nodeFs.writeFileSync(
       p,
       MINIMAL_FLOW.replace("# Flow: minimal", "# Flow: urgent"),
       "utf-8",
     );
 
-    const entry = resolveFlow("planning/examples/urgent.flow.md", {
+    const entry = resolveFlow("planning/examples/urgent", {
       workspaceLocalPath: tmpRoot,
       workspaceId: WORKSPACE_ID,
     });
@@ -202,28 +231,15 @@ describe("resolveFlow -- workspace-relative paths outside flows/", () => {
     expect(entry!.path).toBe(p);
   });
 
-  it("still resolves a short-hand path under flows/ via the fallback", () => {
-    writeFlow("subdir/nested.flow.md", MINIMAL_FLOW);
-
-    // Not prefixed with flows/ -- the fallback should find it.
-    const entry = resolveFlow("subdir/nested.flow.md", {
-      workspaceLocalPath: tmpRoot,
-      workspaceId: WORKSPACE_ID,
-    });
-
-    expect(entry).not.toBeNull();
-    expect(entry!.path).toContain(nodePath.join("flows", "subdir", "nested.flow.md"));
-  });
-
   it("refuses a workspace-relative path that escapes the workspace via ..", () => {
-    // Defence in depth: `..`-traversal on a workspace-relative input
-    // must not resolve to a file outside the workspace root.
     const outside = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flowdown-escape-"));
     try {
-      const p = nodePath.join(outside, "escape.flow.md");
+      const dir = nodePath.join(outside, "escape");
+      nodeFs.mkdirSync(dir, { recursive: true });
+      const p = nodePath.join(dir, "FLOW.md");
       nodeFs.writeFileSync(p, MINIMAL_FLOW, "utf-8");
 
-      const rel = nodePath.relative(tmpRoot, p).replace(/\\/g, "/");
+      const rel = nodePath.relative(tmpRoot, dir).replace(/\\/g, "/");
       const entry = resolveFlow(rel, {
         workspaceLocalPath: tmpRoot,
         workspaceId: WORKSPACE_ID,

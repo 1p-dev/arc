@@ -10,6 +10,8 @@ export const RULES: Rule[] = [
   { code: 'S6', severity: 'error', pass: 1, description: 'Sequential numbering' },
   { code: 'S7', severity: 'error', pass: 1, description: 'Step names' },
   { code: 'S8', severity: 'warning', pass: 1, description: 'Filename matches' },
+  { code: 'S9', severity: 'error', pass: 1, description: 'Flow body is FLOW.md' },
+  { code: 'S10', severity: 'error', pass: 1, description: 'Flow name matches directory' },
 
   // Error coverage
   { code: 'E1', severity: 'error', pass: 1, description: 'Error coverage' },
@@ -26,12 +28,15 @@ export const RULES: Rule[] = [
   { code: 'L5', severity: 'error', pass: 2, description: 'No infinite loops' },
   { code: 'L6', severity: 'error', pass: 2, description: 'Every branch terminates' },
   { code: 'L7', severity: 'error', pass: 2, description: 'Flow terminates' },
+  { code: 'L8', severity: 'error', pass: 1, description: 'No suspension keyword inside iteration prose' },
+  { code: 'L9', severity: 'error', pass: 2, description: 'Suspension keywords sit at step boundaries' },
 
   // Reference
   { code: 'R1', severity: 'error', pass: 1, description: 'Flow references valid' },
   { code: 'R2', severity: 'warning', pass: 1, description: 'Skill references valid' },
   { code: 'R3', severity: 'warning', pass: 1, description: 'All inputs used' },
   { code: 'R4', severity: 'error', pass: 1, description: 'No circular flow references' },
+  { code: 'R5', severity: 'error', pass: 1, description: 'RUN SCRIPT targets exist' },
 
   // Capability (requirements)
   { code: 'C1', severity: 'warning', pass: 1, description: 'Declared requirements are used' },

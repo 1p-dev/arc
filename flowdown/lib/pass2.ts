@@ -31,6 +31,21 @@ L6: Every branch terminates. Follow each IF/ELSE IF/ELSE path through
 L7: Flow terminates. Considering all possible paths through the flow,
     does every path eventually reach STOP or RETURN?
 
+L9: Suspension keywords sit at step boundaries. The engine can only
+    suspend a run between steps, not inside a step body. So ASK OPERATOR,
+    WAIT, and "RETRY with a ... gap" must sit at a real step boundary --
+    they must not be reachable only after iterating over multiple items
+    inside the same step. For each such keyword, trace the prose that
+    precedes it inside the step: is it reached linearly (fine), or is it
+    reached after a for-each / "for every" / "process each" loop (fail)?
+    If fail: the step needs to be decomposed into a sentinel loop pattern
+    (one step pops an item from stepScratchpad, another handles it with
+    the suspension keyword at the real boundary, GOTO back to the popper).
+    Pass 1 rule L8 catches the obvious cases by keyword scan; you catch
+    the ones that hide behind rephrased prose ("go through the list and
+    for anything risky, ASK OPERATOR"). If L8 already flagged the step,
+    still evaluate L9 -- confirming or disagreeing is useful signal.
+
 C4: Implicit capability needs. Scan each step for actions that require
     tools, skills, or external systems NOT declared in the ## Requires
     section. For example, "check the CRM for an existing record" implies

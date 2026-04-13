@@ -1,11 +1,10 @@
 /**
  * Flowdown execution engine -- flow resolver.
  *
- * V1 is strictly workspace-local: a run only sees flows in its own
- * workspace's `flows/` directory. Sub-flows resolve against the parent's
- * workspace. No cross-workspace pool.
- *
- * See planning/flowdown/BUILD-PLAN-ENGINE.md (Flow discovery section).
+ * V2 layout: every flow is a directory under the workspace's `flows/`
+ * tree. The flow body lives at `<dir>/FLOW.md` and the directory name
+ * (kebab-case) is the canonical flow name. Scripts colocate under
+ * `<dir>/scripts/`. Flat `.flow.md` files are not supported.
  */
 
 import * as nodeFs from "node:fs";
@@ -14,9 +13,10 @@ import { parseFlow } from "./parser.js";
 
 export interface FlowIndexEntry {
   name: string;
-  path: string;          // absolute path on disk
+  path: string;          // absolute path to FLOW.md on disk
+  dir: string;           // absolute path to the flow directory
   workspaceId: string;
-  filename: string;
+  filename: string;      // always "FLOW.md" in v2
   modifiedAt: number;
 }
 
@@ -30,27 +30,21 @@ interface WorkspaceFlowIndex {
 const cache = new Map<string, WorkspaceFlowIndex>();
 const INDEX_TTL_MS = 60_000;
 
+const FLOW_FILENAME = "FLOW.md";
+
 /**
  * Resolve a flow by name within a workspace. Returns null if not found.
  *
  * Resolution precedence:
- *   1. **Absolute path** -> if it exists and ends in .flow.md, use it.
- *      Accepted unconditionally; the caller is explicitly pointing at a
- *      file and the engine only reads it as prose, so there is no
- *      sandbox to escape.
- *   2. **Workspace-relative path** (contains `/` or `\` or ends in
- *      `.flow.md`) -> tried in two locations, in order:
- *      a. `<workspace>/<path>` -- verbatim, so flows stored anywhere in
- *         the workspace (examples, planning dirs, repos/...) can be run
- *         directly without needing to be copied into `flows/`.
- *      b. `<workspace>/flows/<path>` -- historical location; kept so
- *         short-hand like `subdir/myflow.flow.md` still works.
- *      The verbatim candidate must stay inside the workspace root
- *      (defence against `..` traversal). The flows/ candidate must stay
- *      inside `flows/`.
- *   3. **Flat name** (no slash, no extension) -> look up in the
- *      workspace's `flows/` index. This is the canonical "run my flow
- *      by its declared name" path.
+ *   1. **Absolute path** -> if it exists, use it. Accepts either a path
+ *      to a `FLOW.md` file or a path to a flow directory (in which case
+ *      we resolve to `<dir>/FLOW.md`).
+ *   2. **Workspace-relative path** (contains `/`/`\` or names `FLOW.md`)
+ *      -> tried under the workspace root verbatim and under
+ *      `<workspace>/flows/<path>`. Same semantics as (1) -- directory
+ *      or FLOW.md file both accepted.
+ *   3. **Flat name** (no slash) -> look up in the workspace's flow
+ *      index built from `flows/<name>/FLOW.md` directories.
  */
 export function resolveFlow(
   nameOrPath: string,
@@ -59,38 +53,33 @@ export function resolveFlow(
     workspaceId: string;
   },
 ): FlowIndexEntry | null {
-  // 1. Absolute path -- use directly if it exists.
+  // 1. Absolute path.
   if (nodePath.isAbsolute(nameOrPath)) {
-    const withExt = nameOrPath.endsWith(".flow.md") ? nameOrPath : `${nameOrPath}.flow.md`;
-    if (!nodeFs.existsSync(withExt)) return null;
-    return entryForFile(withExt, opts.workspaceId);
+    const resolved = resolveFlowFileOrDir(nameOrPath);
+    if (!resolved) return null;
+    return entryForFile(resolved, opts.workspaceId);
   }
 
   // 2. Workspace-relative path.
-  const looksLikePath = nameOrPath.endsWith(".flow.md")
+  const looksLikePath = nameOrPath.endsWith(FLOW_FILENAME)
     || nameOrPath.includes("/")
     || nameOrPath.includes("\\");
   if (looksLikePath) {
     const wsRoot = nodePath.resolve(opts.workspaceLocalPath);
 
-    // 2a. Try verbatim under the workspace root.
+    // 2a. Verbatim under the workspace root.
     const verbatim = nodePath.resolve(wsRoot, nameOrPath);
-    // Containment: must stay inside the workspace root.
     if (verbatim === wsRoot || verbatim.startsWith(wsRoot + nodePath.sep)) {
-      const withExt = verbatim.endsWith(".flow.md") ? verbatim : `${verbatim}.flow.md`;
-      if (nodeFs.existsSync(withExt)) {
-        return entryForFile(withExt, opts.workspaceId);
-      }
+      const resolved = resolveFlowFileOrDir(verbatim);
+      if (resolved) return entryForFile(resolved, opts.workspaceId);
     }
 
-    // 2b. Fall back to <workspace>/flows/<path> for short-hand.
+    // 2b. Under <workspace>/flows/<path>.
     const flowsDir = nodePath.resolve(wsRoot, "flows");
     const underFlows = nodePath.resolve(flowsDir, nameOrPath);
     if (underFlows === flowsDir || underFlows.startsWith(flowsDir + nodePath.sep)) {
-      const withExt = underFlows.endsWith(".flow.md") ? underFlows : `${underFlows}.flow.md`;
-      if (nodeFs.existsSync(withExt)) {
-        return entryForFile(withExt, opts.workspaceId);
-      }
+      const resolved = resolveFlowFileOrDir(underFlows);
+      if (resolved) return entryForFile(resolved, opts.workspaceId);
     }
 
     return null;
@@ -142,6 +131,27 @@ function buildIndex(
   };
 }
 
+/**
+ * Given a path that may be a directory or a FLOW.md file, return the
+ * absolute path to the FLOW.md file if one exists, else null.
+ */
+function resolveFlowFileOrDir(candidate: string): string | null {
+  let stat: nodeFs.Stats;
+  try {
+    stat = nodeFs.statSync(candidate);
+  } catch {
+    return null;
+  }
+  if (stat.isDirectory()) {
+    const flowFile = nodePath.join(candidate, FLOW_FILENAME);
+    return nodeFs.existsSync(flowFile) ? flowFile : null;
+  }
+  if (stat.isFile() && nodePath.basename(candidate) === FLOW_FILENAME) {
+    return candidate;
+  }
+  return null;
+}
+
 function entryForFile(file: string, workspaceId: string): FlowIndexEntry | null {
   try {
     const content = nodeFs.readFileSync(file, "utf-8");
@@ -151,6 +161,7 @@ function entryForFile(file: string, workspaceId: string): FlowIndexEntry | null 
     return {
       name: flow.name,
       path: file,
+      dir: nodePath.dirname(file),
       workspaceId,
       filename: nodePath.basename(file),
       modifiedAt: stat.mtimeMs,
@@ -160,13 +171,27 @@ function entryForFile(file: string, workspaceId: string): FlowIndexEntry | null 
   }
 }
 
-function walkFlowFiles(dir: string): string[] {
-  try {
-    const entries = nodeFs.readdirSync(dir, { recursive: true }) as string[];
-    return entries
-      .filter((e) => e.endsWith(".flow.md"))
-      .map((e) => nodePath.join(dir, e));
-  } catch {
-    return [];
+/**
+ * Walk `flows/` and return every `FLOW.md` inside it.
+ */
+function walkFlowFiles(flowsDir: string): string[] {
+  const out: string[] = [];
+  function visit(dir: string) {
+    let entries: nodeFs.Dirent[];
+    try {
+      entries = nodeFs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const full = nodePath.join(dir, e.name);
+      if (e.isFile() && e.name === FLOW_FILENAME) {
+        out.push(full);
+      } else if (e.isDirectory() && !e.name.startsWith(".") && e.name !== "scripts") {
+        visit(full);
+      }
+    }
   }
+  visit(flowsDir);
+  return out;
 }

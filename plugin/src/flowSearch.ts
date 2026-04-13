@@ -1,7 +1,7 @@
 /**
  * Flowdown flow search provider for context_search.
  *
- * Builds per-directory in-memory indices of `.flow.md` files and scores
+ * Builds per-directory in-memory indices of `FLOW.md` files and scores
  * queries against name / description / trigger / step names using the
  * same Snowball-stemmed keyword approach that skills-sync uses.
  *
@@ -115,14 +115,25 @@ function tokenise(text: string): string[] {
 // ---------------------------------------------------------------------------
 
 function walkFlowFiles(dir: string): string[] {
-  try {
-    const entries = nodeFs.readdirSync(dir, { recursive: true }) as string[];
-    return entries
-      .filter((e) => e.endsWith(".flow.md"))
-      .map((e) => nodePath.join(dir, e));
-  } catch {
-    return [];
+  const out: string[] = [];
+  function visit(current: string) {
+    let entries: nodeFs.Dirent[];
+    try {
+      entries = nodeFs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const full = nodePath.join(current, e.name);
+      if (e.isFile() && e.name === "FLOW.md") {
+        out.push(full);
+      } else if (e.isDirectory() && !e.name.startsWith(".") && e.name !== "scripts") {
+        visit(full);
+      }
+    }
   }
+  visit(dir);
+  return out;
 }
 
 function entryForFile(file: string, isAgentLocal: boolean): SearchableFlow | null {

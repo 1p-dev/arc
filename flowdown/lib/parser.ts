@@ -233,7 +233,7 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
   const kw: StepKeywords = {
     IF: [], ELSE: [], ELSE_IF: [], GOTO: [], RETRY: [],
     STOP: [], RETURN: [], WAIT: [],
-    RUN_FLOW: [], RUN_SKILL: [], RUN_JOB: [],
+    RUN_FLOW: [], RUN_SKILL: [], RUN_JOB: [], RUN_SCRIPT: [],
     ASK_OPERATOR: [], ON_ERROR: [], ON_TIMEOUT: [],
   };
 
@@ -332,6 +332,19 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
     const rjM = trimmed.match(/RUN\s+JOB:\s*(.*)/i);
     if (rjM) kw.RUN_JOB.push({ ...base, text: rawTrimmed, uppercase: /RUN\s+JOB:/.test(trimmed), bold: isBold('RUN JOB:') });
 
+    // RUN SCRIPT: `name` [ (timeout 5m) ]
+    const rscM = trimmed.match(/RUN\s+SCRIPT:\s*(\S+)(?:\s*\(([^)]+)\))?/i);
+    if (rscM) {
+      kw.RUN_SCRIPT.push({
+        ...base,
+        text: rawTrimmed,
+        target: stripBt(rscM[1]),
+        timeoutMs: extractScriptTimeout(rscM[2]),
+        uppercase: /RUN\s+SCRIPT:/.test(trimmed),
+        bold: isBold('RUN SCRIPT:'),
+      });
+    }
+
     const aoM = trimmed.match(/ASK\s+OPERATOR:\s*(.*)/i);
     if (aoM) kw.ASK_OPERATOR.push({ ...base, text: rawTrimmed, question: aoM[1], uppercase: /ASK\s+OPERATOR:/.test(trimmed), bold: isBold('ASK OPERATOR:') });
   }
@@ -373,4 +386,22 @@ function retryUnitToMs(n: number, unit: string): number {
   if (u === 'minute') return n * 60_000;
   if (u === 'hour')   return n * 3_600_000;
   return 0;
+}
+
+/**
+ * Extract an optional timeout from a RUN SCRIPT modifier block.
+ * Recognised forms: `timeout 30s`, `timeout 5m`, `timeout 2h`, `timeout 500ms`.
+ * Returns milliseconds or null when no timeout clause is present.
+ */
+function extractScriptTimeout(modifier: string | undefined): number | null {
+  if (!modifier) return null;
+  const m = modifier.match(/timeout\s+(\d+)\s*(ms|s|m|h)\b/i);
+  if (!m) return null;
+  const n = parseInt(m[1], 10);
+  const u = m[2].toLowerCase();
+  if (u === 'ms') return n;
+  if (u === 's')  return n * 1_000;
+  if (u === 'm')  return n * 60_000;
+  if (u === 'h')  return n * 3_600_000;
+  return null;
 }

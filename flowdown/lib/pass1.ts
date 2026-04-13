@@ -92,11 +92,35 @@ CHECKERS.S7 = (flow) => {
   return errs;
 };
 
-CHECKERS.S8 = (flow) => {
-  if (!flow.filename || !flow.name) return [];
-  const expected = toKebabCase(flow.name) + '.flow.md';
-  const actual = path.basename(flow.filename);
-  return actual === expected ? [] : [warn('S8', `Filename "${actual}" should be "${expected}"`, undefined, undefined, `Rename file to "${expected}"`)];
+CHECKERS.S8 = () => [];  // Superseded by S9 + S10 in the directory layout.
+
+CHECKERS.S9 = (_flow, options) => {
+  if (!options.filePath) return [];
+  const actual = path.basename(options.filePath);
+  if (actual === 'FLOW.md') return [];
+  return [fail(
+    'S9',
+    `Flow body must be named FLOW.md (got "${actual}"). Move the file into a directory and rename to FLOW.md.`,
+    null,
+    undefined,
+    `mkdir <kebab-flow-name> && mv "${actual}" <kebab-flow-name>/FLOW.md`,
+  )];
+};
+
+CHECKERS.S10 = (flow, options) => {
+  if (!options.filePath || !flow.name) return [];
+  const base = path.basename(options.filePath);
+  if (base !== 'FLOW.md') return [];  // S9 will fire; suppress the derived check.
+  const dir = path.basename(path.dirname(options.filePath));
+  const expected = toKebabCase(flow.name);
+  if (dir === expected) return [];
+  return [fail(
+    'S10',
+    `Flow name "${flow.name}" (kebab: "${expected}") does not match enclosing directory "${dir}".`,
+    null,
+    undefined,
+    `Rename the directory to "${expected}" or change the "# Flow: ..." header to match "${dir}".`,
+  )];
 };
 
 // ---- Error coverage ----
@@ -190,6 +214,56 @@ CHECKERS.L3 = (flow) => {
   return errs;
 };
 
+// L8: a suspension keyword inside iteration prose is an engine-guard
+// escape hatch. `ASK OPERATOR`, `WAIT`, and `RETRY with a gap` only take
+// effect at step boundaries. If the surrounding body describes a
+// per-item loop, resume after suspension will re-dispatch the step from
+// the top with no automatic "continue where you left off" -- the author
+// must either decompose into a sentinel loop or accept that on resume
+// the loop restarts. We flag it so the choice is deliberate.
+const ITERATION_PATTERNS: RegExp[] = [
+  /\bfor\s+each\b/i,
+  /\bfor\s+every\b/i,
+  /\beach\s+(?:of\s+the\s+)?(?:email|item|row|record|entry|result|message|user|client|lead|ticket|issue|request|response|file|line|chunk)\b/i,
+  /\bevery\s+(?:email|item|row|record|entry|result|message|user|client|lead|ticket|issue|request|response|file|line|chunk)\b/i,
+  /\biterate\s+(?:over|through)\b/i,
+  /\bprocess\s+(?:all|each|every)\b/i,
+  /\bloop\s+(?:over|through)\b/i,
+  /\bwalk\s+(?:the\s+)?(?:list|array|collection)\b/i,
+];
+
+function hasIterationProse(body: string): boolean {
+  return ITERATION_PATTERNS.some(p => p.test(body));
+}
+
+CHECKERS.L8 = (flow) => {
+  const errs: LintResult[] = [];
+  for (const s of flow.steps) {
+    if (!hasIterationProse(s.body)) continue;
+
+    const suspensions: { label: string; line: number }[] = [];
+    for (const k of s.keywords.ASK_OPERATOR) suspensions.push({ label: 'ASK OPERATOR', line: k.line });
+    for (const k of s.keywords.WAIT) suspensions.push({ label: 'WAIT', line: k.line });
+    for (const k of s.keywords.RETRY) {
+      if ((k as { delayMs?: number | null }).delayMs != null) {
+        suspensions.push({ label: 'RETRY with a gap', line: k.line });
+      }
+    }
+    if (suspensions.length === 0) continue;
+
+    for (const sus of suspensions) {
+      errs.push(fail(
+        'L8',
+        `"${s.name}": ${sus.label} inside iteration prose. The engine only suspends at step boundaries -- on resume this step re-dispatches from the top, not mid-loop.`,
+        s.name,
+        sus.line,
+        'Decompose into a sentinel loop: one step pops the next item from stepScratchpad, handles it (with the suspension keyword at a real boundary), GOTOs back. See flowdown skill "Step cost and engine guards".',
+      ));
+    }
+  }
+  return errs;
+};
+
 CHECKERS.L4 = (flow) => {
   if (flow.steps.length <= 1) return [];
   const { edges } = buildFlowGraph(flow.steps);
@@ -210,15 +284,54 @@ CHECKERS.R1 = (flow, options) => {
   const errs: LintResult[] = [];
   for (const s of flow.steps) {
     for (const rf of s.keywords.RUN_FLOW) {
-      const target = rf.target + '.flow.md';
-      if (!fileExistsRecursive(dir, target as string))
-        errs.push(fail('R1', `RUN FLOW: ${rf.target} - file "${target}" not found in flows directory`, s.name, rf.line));
+      // V2: RUN FLOW: <name> resolves to <flowsRoot>/<name>/FLOW.md
+      // (recursive search, since flows can be sub-organised).
+      if (!flowDirExistsRecursive(dir, rf.target as string)) {
+        errs.push(fail(
+          'R1',
+          `RUN FLOW: ${rf.target} - no directory "${rf.target}/" containing FLOW.md found in flows directory`,
+          s.name,
+          rf.line,
+        ));
+      }
     }
   }
   return errs;
 };
 
 CHECKERS.R2 = () => [];
+
+const SCRIPT_EXTS = ['.sh', '.py', '.ts', '.js', '.mjs'];
+
+CHECKERS.R5 = (flow, options) => {
+  if (!options.filePath) return [];
+  const flowDir = path.dirname(options.filePath);
+  const scriptsDir = path.join(flowDir, 'scripts');
+  const errs: LintResult[] = [];
+  for (const s of flow.steps) {
+    for (const rs of s.keywords.RUN_SCRIPT) {
+      const target = (rs.target as string) || '';
+      if (!target) {
+        errs.push(fail('R5', `"${s.name}": RUN SCRIPT is missing a script name`, s.name, rs.line));
+        continue;
+      }
+      const found = SCRIPT_EXTS.some(ext => {
+        try { return fs.existsSync(path.join(scriptsDir, `${target}${ext}`)); }
+        catch { return false; }
+      });
+      if (!found) {
+        errs.push(fail(
+          'R5',
+          `"${s.name}": RUN SCRIPT "${target}" -- no matching file in ${path.relative(flowDir, scriptsDir)}/ (looked for ${SCRIPT_EXTS.map(e => target + e).join(', ')})`,
+          s.name,
+          rs.line,
+          `Create ${path.relative(flowDir, scriptsDir)}/${target}.sh (or .py/.ts/.js/.mjs) with the script body`,
+        ));
+      }
+    }
+  }
+  return errs;
+};
 
 CHECKERS.R3 = (flow) => {
   if (flow.inputs.length === 0) return [];
@@ -337,7 +450,7 @@ CHECKERS.C6 = (flow) => {
 CHECKERS.Y1 = (flow) => {
   const errs: LintResult[] = [];
   const KW_TYPES = ['IF', 'ELSE', 'ELSE_IF', 'GOTO', 'RETRY', 'STOP', 'RETURN', 'WAIT',
-    'RUN_FLOW', 'RUN_SKILL', 'RUN_JOB', 'ASK_OPERATOR', 'ON_ERROR', 'ON_TIMEOUT'] as const;
+    'RUN_FLOW', 'RUN_SKILL', 'RUN_JOB', 'RUN_SCRIPT', 'ASK_OPERATOR', 'ON_ERROR', 'ON_TIMEOUT'] as const;
   for (const s of flow.steps) {
     for (const type of KW_TYPES) {
       for (const kw of s.keywords[type]) {
@@ -411,4 +524,33 @@ function fileExistsRecursive(dir: string, filename: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * True iff `flowsRoot` (or any sub-folder inside it) contains a directory
+ * named `flowName` with a `FLOW.md` inside.
+ */
+function flowDirExistsRecursive(flowsRoot: string, flowName: string): boolean {
+  let found = false;
+  function visit(current: string) {
+    if (found) return;
+    let entries: fs.Dirent[];
+    try { entries = fs.readdirSync(current, { withFileTypes: true }); }
+    catch { return; }
+    for (const e of entries) {
+      if (found) return;
+      if (e.isDirectory()) {
+        const full = path.join(current, e.name);
+        if (e.name === flowName && fs.existsSync(path.join(full, 'FLOW.md'))) {
+          found = true;
+          return;
+        }
+        if (!e.name.startsWith('.') && e.name !== 'scripts') {
+          visit(full);
+        }
+      }
+    }
+  }
+  visit(flowsRoot);
+  return found;
 }

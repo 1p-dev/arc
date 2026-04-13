@@ -65,11 +65,22 @@ Options:
 function findFlowFiles(target: string): string[] {
   const stat = fs.statSync(target, { throwIfNoEntry: false });
   if (!stat) return [];
-  if (stat.isFile()) return target.endsWith('.flow.md') ? [target] : [];
+  if (stat.isFile()) {
+    // Accept any file named FLOW.md, plus legacy `<name>.flow.md`
+    // so the linter can still flag legacy files via S9.
+    const base = path.basename(target);
+    return base === 'FLOW.md' || base.endsWith('.flow.md') ? [target] : [];
+  }
   if (stat.isDirectory()) {
+    // Treat a directory as "a flow directory" if it has FLOW.md directly,
+    // otherwise recurse to find FLOW.md files (and legacy .flow.md files).
+    const directFlow = path.join(target, 'FLOW.md');
+    if (fs.existsSync(directFlow)) return [directFlow];
     try {
       const entries = fs.readdirSync(target, { recursive: true }) as string[];
-      return entries.filter(e => e.endsWith('.flow.md')).map(e => path.join(target, e));
+      return entries
+        .filter(e => path.basename(e) === 'FLOW.md' || e.endsWith('.flow.md'))
+        .map(e => path.join(target, e));
     } catch { return []; }
   }
   return [];
@@ -94,7 +105,7 @@ async function lintFile(filePath: string, opts: CLIOptions, allFlows: ParsedFlow
   const flow = parseFlow(content, filename);
 
   const flowsDir = opts.flowsDir || path.dirname(filePath);
-  const pass1Results = runPass1(flow, { flowsDir, allFlows: allFlows ?? undefined });
+  const pass1Results = runPass1(flow, { flowsDir, allFlows: allFlows ?? undefined, filePath });
 
   let pass2Results: LintResult[] | null = null;
   if (!opts.structuralOnly) {

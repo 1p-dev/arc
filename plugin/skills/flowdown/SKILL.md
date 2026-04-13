@@ -208,12 +208,117 @@ The difference: **STOP** = went wrong or aborted. **RETURN** = done, here's the 
 - **`**RUN FLOW:** \`flow-name\``** — execute another flow, wait for it, continue
 - **`**RUN SKILL:** \`skill-name\``** — use a reusable skill (e.g. `send-email`)
 - **`**RUN JOB:** "description"`** — spawn an async job
+- **`**RUN SCRIPT:** \`script-name\``** — invoke a script colocated with this flow in `scripts/`. Optionally `(timeout 5m)`.
 - **`**ASK OPERATOR:** "question"`** — request human input, always pair with `**WAIT**` + `**ON TIMEOUT:**`
 
 ### Error handling
 
 - **`> **ON ERROR:** handler`** — what to do if a step fails. Blockquoted, appears at the end of a step.
 - **`- **ON TIMEOUT:** after N hours/minutes, action`** — what to do when a WAIT expires. List item directly under the WAIT. Must include a specific time limit.
+
+---
+
+## Flow layout on disk
+
+Every flow is a **directory** under the workspace's `flows/` tree.
+The directory name is the flow's canonical name (kebab-case). The flow
+body is always named `FLOW.md` (mirroring the `SKILL.md` convention
+for skills). Scripts, if any, live under a `scripts/` sub-directory
+inside the flow.
+
+```
+flows/
+  email-assistant/
+    FLOW.md
+    scripts/
+      fetch-imap-unread.sh
+      classify-email.py
+    README.md          # optional author notes
+  hello-test/
+    FLOW.md
+```
+
+Rules the linter enforces:
+
+- **S9**: the body file inside a flow directory must be named exactly
+  `FLOW.md`. A legacy `<name>.flow.md` is an error.
+- **S10**: the `# Flow: <name>` heading inside `FLOW.md` must match the
+  enclosing directory name (kebab-case).
+- **R5**: every `**RUN SCRIPT:** \`X\`` must resolve to a file named
+  `X.{sh,py,ts,js,mjs}` inside the flow's own `scripts/` directory.
+
+`**RUN FLOW:** \`name\`` callers do not change -- they reference the
+flow by name, the resolver finds the directory.
+
+---
+
+## When to write a script, when to write prose
+
+Flows can call colocated scripts with `**RUN SCRIPT:** \`name\``. Use a
+script when the work is **deterministic, repeatable, and purely
+computational** -- things where the LLM has no useful judgement to add
+and reproducibility matters:
+
+- Parsing a fixed JSON or CSV shape
+- Computing a date window, a hash, a regex extraction
+- Hitting a specific HTTP endpoint with known auth
+- Running an `imapclient` / `sqlite3` / `curl` command with specific flags
+- Shaping or filtering a list of known structure
+
+Use **prose** (no script) when the work needs the LLM's judgement:
+
+- Classifying an email's intent or tone
+- Deciding whether to proceed with a destructive action
+- Summarising a conversation or composing a reply
+- Anything a human reading the outcome would call "a judgement call"
+
+**Two rules of thumb:**
+
+1. **If two different runs with the same inputs should produce the
+   exact same output, it's a script.** If the LLM might phrase things
+   differently, draw different conclusions, or notice different
+   nuances -- it's prose.
+2. **Don't script around the LLM's weaknesses.** If the executor
+   struggles with a tool, improve the tool's interface or teach a
+   skill -- don't write a script that papers over the gap.
+
+When you (the authoring agent) are drafting a new flow and you see a
+step that is obviously deterministic, propose writing a colocated
+script for it. You have filesystem access to the workspace's flow
+directory -- create `scripts/<name>.{sh,py,ts}`, implement it, and
+reference it from the flow with `**RUN SCRIPT:**`. No separate tool
+registration is needed; the runtime discovers scripts by colocation.
+
+### Script contract
+
+Scripts read a JSON dispatch context on stdin and write a single JSON
+object to stdout:
+
+```json
+// stdin (from runner to script)
+{
+  "runId": "r_...",
+  "dispatchId": "d_...",
+  "stepName": "Fetch unread",
+  "inputs": { ... },
+  "previousResults": { "<step name>": <result>, ... },
+  "stepScratchpad": { ... } | null,
+  "flowDir": "/abs/path/to/flows/this-flow",
+  "scriptsDir": "/abs/path/to/flows/this-flow/scripts"
+}
+
+// stdout (from script to runner)
+{ "ok": true,  "result": <any JSON>           }
+{ "ok": false, "error":  "explanation of why" }
+```
+
+Stderr is captured into the audit log (first 50 lines) as `[stderr]`
+engine-log entries. stdout log lines are captured the same way as
+`[stdout]`. Default timeout is 60 seconds; override per call via
+`**RUN SCRIPT:** \`name\` (timeout 5m)`.
+
+Supported extensions: `.sh`, `.py`, `.ts`, `.js`, `.mjs`. The runner
+picks by file extension -- no shebang required. First match wins.
 
 ---
 
