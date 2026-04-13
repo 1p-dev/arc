@@ -357,7 +357,7 @@ Follow these when writing or editing flows. The linter will reject flows that br
 9. **Keywords are UPPERCASE and bold.** `**IF**`, not `if` or `IF` or `**if**`.
 10. **Natural language uses normal sentence case.** Not everything is a keyword.
 11. **Steps longer than 30 lines** are a sign you should break into a sub-flow, unless the length comes from batched iteration prose that has no need for per-iteration engine guards.
-12. **If a keyword (`ASK OPERATOR`, `WAIT`, `RETRY with a gap`) belongs inside a per-item loop, use a sentinel loop, not a batched step.** Those keywords only take effect at step boundaries; inside a batched for-each they are silently ignored.
+12. **If a suspension keyword (`ASK OPERATOR`, `WAIT`, `RETRY with a gap`) belongs inside a per-item loop, use a sentinel loop, not a batched step.** The engine can only suspend at step boundaries. If the executor calls `flow_state({action: "wait"})` from inside a batched for-each, the engine *will* suspend -- but on resume it re-dispatches the **same step from the top** with `operatorResponse` populated. There is no free "continue where you left off" inside a step body: the LLM has to rebuild loop state from `stepScratchpad` by hand, and a batched step's prose doesn't describe that reconstruction. In practice this means losing per-iteration state, double-processing items already handled, or skipping the one that triggered the wait. A sentinel loop avoids the problem by making each iteration its own step boundary.
 
 ---
 
