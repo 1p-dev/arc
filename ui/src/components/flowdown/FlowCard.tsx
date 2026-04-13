@@ -44,6 +44,13 @@ interface FlowCardProps {
   /** Lowercased step names in the flow -- lets the highlighter mark
    *  GOTO chips as clickable when the target exists. */
   stepNames: Set<string>;
+  /** This card is a GOTO hub target -- draw a coloured stripe + count badge. */
+  hubBadge?: { colour: string; count: number; revealed: boolean };
+  /** Lowercased step-name -> hub colour. Inline GOTO chips targeting one of
+   *  these hubs get the matching coloured background. */
+  hubColours?: Map<string, string>;
+  /** Toggle-reveal a hub's hidden paths. */
+  onHubClick?: (targetId: string) => void;
   style?: React.CSSProperties;
   onInnerClick?: (
     target:
@@ -52,8 +59,19 @@ interface FlowCardProps {
   ) => void;
 }
 
-function FlowCardImpl({ card, selected, flash, stepNames, style, onInnerClick }: FlowCardProps) {
-  const html = highlight(card.text, { stepNames });
+function FlowCardImpl({
+  card,
+  selected,
+  flash,
+  stepNames,
+  hubBadge,
+  hubColours,
+  onHubClick,
+  style,
+  onInnerClick,
+}: FlowCardProps) {
+  const html = highlight(card.text, { stepNames, hubColours });
+  const isExit = /\*\*RETURN\*\*|\*\*STOP\*\*/i.test(card.text);
   const rootRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
 
@@ -115,6 +133,7 @@ function FlowCardImpl({ card, selected, flash, stepNames, style, onInnerClick }:
         "fc",
         "fc--rough",
         selected && "fc--selected",
+        isExit && "fc--exit",
         flash === "added" && "fc--flash-added",
         flash === "changed" && "fc--flash-changed",
         flash === "removed" && "fc--flash-removed",
@@ -126,6 +145,16 @@ function FlowCardImpl({ card, selected, flash, stepNames, style, onInnerClick }:
       data-step-name={card.stepName}
     >
       <svg ref={svgRef} className="fc-rough-border" xmlns={SVG_NS} />
+      {hubBadge && (
+        <span
+          className="fc-hub-badge"
+          style={{ background: hubBadge.colour, borderColor: hubBadge.colour }}
+          data-revealed={hubBadge.revealed ? "true" : "false"}
+          title={`${hubBadge.count} incoming GOTOs${hubBadge.revealed ? " (showing -- click card to hide)" : " (hidden -- click card to show)"}`}
+        >
+          ← {hubBadge.count}
+        </span>
+      )}
       <div
         className="fc-body"
         onClick={handleInnerClick}

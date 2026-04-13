@@ -135,6 +135,66 @@
   z-index: 1;
 }
 
+/* Exit card (contains RETURN / STOP) -- dark flat header so the operator
+   can see at a glance where a branch exits the flow. */
+.fc--exit {
+  background: linear-gradient(rgba(15, 23, 42, 0.06), rgba(15, 23, 42, 0.06)), hsl(var(--card));
+}
+
+/* Hub badge (this card is the destination of many GOTOs) */
+.fc-hub-badge {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  z-index: 3;
+  min-width: 26px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 2px solid;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+  transition: transform 0.1s, box-shadow 0.15s;
+}
+.fc-hub-badge:hover { transform: scale(1.08); }
+.fc-hub-badge[data-revealed="true"] {
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.9), 0 2px 10px rgba(0, 0, 0, 0.25);
+}
+
+/* Outgoing hub chips (this card targets a hub) */
+.fc-hub-out {
+  position: relative;
+  z-index: 2;
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.fc-hub-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1.5px solid;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: opacity 0.15s;
+}
+.fc-hub-chip:hover { opacity: 0.85; }
+
 @keyframes fc-fade {
   from { opacity: 0; transform: translateY(4px); }
   to   { opacity: 1; transform: translateY(0); }
@@ -233,7 +293,7 @@
 .fk-if, .fk-else, .fk-retry       { color: #e8a032; background: rgba(232, 160, 50, 0.15); }
 .fk-goto                          { color: #4f6ef7; background: rgba(79, 110, 247, 0.15); }
 .fk-stop                          { color: #d94a4a; background: rgba(217, 74, 74, 0.12); }
-.fk-return                        { color: #16a34a; background: rgba(22, 163, 74, 0.12); }
+.fk-return                        { color: #ffffff; background: #0f172a; }
 .fk-wait                          { color: #d94a4a; background: rgba(217, 74, 74, 0.1); }
 .fk-runflow                       { color: #7c5cbf; background: rgba(124, 92, 191, 0.15); }
 .fk-runskill                      { color: #0ea5c8; background: rgba(14, 165, 200, 0.15); }

@@ -16,6 +16,10 @@
 export interface HighlightContext {
   /** Lowercased step names in the current flow, used to mark GOTO chips clickable. */
   stepNames: Set<string>;
+  /** Lowercased step name -> hub colour. GOTO chips targeting a hub get a
+   *  matching coloured pill so the operator can visually link sources to
+   *  the common destination. */
+  hubColours?: Map<string, string>;
 }
 
 export function escapeHtml(s: string): string {
@@ -107,9 +111,15 @@ export function highlight(text: string, ctx: HighlightContext): string {
   // GOTO <step name> -- target runs to end of line or sentence punctuation
   h = h.replace(/\*\*(GOTO)\*\*\s+(.+?)(?=$|<|\.\s|\.$|,\s)/gi, (_m, _kw, rawTarget) => {
     const target = rawTarget.replace(/\.$/, "").trim();
-    const exists = ctx.stepNames.has(target.toLowerCase());
+    const lower = target.toLowerCase();
+    const exists = ctx.stepNames.has(lower);
+    const hubColour = ctx.hubColours?.get(lower);
     const escTarget = escapeHtml(target);
-    return `<span class="fk fk-goto${exists ? " fk-clickable" : ""}" data-goto="${escTarget}">GOTO ${escTarget}</span>`;
+    const styleAttr = hubColour
+      ? ` style="background:${hubColour};color:#fff;border-color:${hubColour}"`
+      : "";
+    const hubClass = hubColour ? " fk-hub" : "";
+    return `<span class="fk fk-goto${hubClass}${exists ? " fk-clickable" : ""}" data-goto="${escTarget}"${styleAttr}>GOTO ${escTarget}</span>`;
   });
 
   // RUN FLOW: `name`

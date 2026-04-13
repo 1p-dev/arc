@@ -139,7 +139,8 @@ export function buildVisualGraph(flow: ParsedFlow): FlowGraph {
   // ---- Pass 1: extract cards per step ----
   for (const step of flow.steps) {
     const rawCards = extractCardsForStep(step);
-    const stepCards = collapseSimpleIfs(rawCards);
+    const afterIfs = collapseSimpleIfs(rawCards);
+    const stepCards = inlineHandlers(afterIfs);
     cards.push(...stepCards);
 
     const group: FlowStepGroup = {
@@ -344,6 +345,39 @@ function collapseSimpleIfs(cards: FlowCard[]): FlowCard[] {
     ifCard.text = `${ifCard.text}\n→ ${bodyText}`;
     drop.add(child.id);
   }
+  if (drop.size === 0) return cards;
+  return cards.filter((c) => !drop.has(c.id));
+}
+
+/**
+ * Inline `error` and `timeout` handler cards into the step entry card.
+ *
+ * ON ERROR / ON TIMEOUT handlers are always attached to a specific action
+ * (usually the step entry). Rendering them as separate cards with a dashed
+ * connector visually widens every step that has error-handling -- the top
+ * row of a flow with error handlers can end up 4+ cards wide. Since the
+ * handler is always a short blockquote attached to one action, it reads
+ * better inlined into the source card's text.
+ *
+ * GOTOs inside the handler still resolve correctly: `findCardForLine` maps
+ * handler lines back to the source card once the handler card is gone.
+ */
+function inlineHandlers(cards: FlowCard[]): FlowCard[] {
+  if (cards.length === 0) return cards;
+  const drop = new Set<string>();
+
+  // Step entry = first non-handler card. Handlers attach to it.
+  const entry = cards.find((c) => c.kind !== 'error' && c.kind !== 'timeout');
+  if (!entry) return cards;
+
+  for (const card of cards) {
+    if (card.kind !== 'error' && card.kind !== 'timeout') continue;
+    // Inline the handler's text onto the entry with a visual separator.
+    const body = card.text.replace(/^>\s*/gm, '').trim();
+    entry.text = `${entry.text}\n↳ ${body}`;
+    drop.add(card.id);
+  }
+
   if (drop.size === 0) return cards;
   return cards.filter((c) => !drop.has(c.id));
 }

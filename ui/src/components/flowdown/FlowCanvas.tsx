@@ -67,6 +67,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
 
   const [zoom, setZoom] = useState(1);
   const [measurements, setMeasurements] = useState<Map<string, number>>(new Map());
+  const [revealedHubs, setRevealedHubs] = useState<Set<string>>(() => new Set());
 
   const liveViewRef = useRef({ panX: 0, panY: 0, zoom: 1 });
 
@@ -77,6 +78,84 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
     if (graph) for (const g of graph.stepGroups) s.add(g.stepName.toLowerCase());
     return s;
   }, [graph]);
+
+  // ---- Hub detection ----
+  //
+  // A "hub" is a card with many incoming GOTOs. Drawing them all as lines
+  // turns the canvas into spaghetti. Instead we hide those goto lines by
+  // default and show a coloured numbered badge on each source card pointing
+  // to the hub, plus the same colour on the hub card. Clicking either
+  // reveals the hidden paths.
+  const HUB_THRESHOLD = 4;
+  const HUB_COLOURS = useMemo(
+    () => [
+      "#0ea5a0", // teal
+      "#c026d3", // fuchsia
+      "#059669", // emerald
+      "#f59e0b", // amber (warm)
+      "#7c3aed", // violet
+      "#db2777", // pink
+      "#0284c7", // sky
+      "#65a30d", // lime
+    ],
+    [],
+  );
+  const hubs = useMemo(() => {
+    const result = new Map<string, { index: number; colour: string; stepName: string; count: number }>();
+    if (!graph) return result;
+    const incoming = new Map<string, string[]>();
+    for (const line of graph.lines) {
+      if (line.kind !== "goto-forward" && line.kind !== "goto-backward") continue;
+      if (!incoming.has(line.to)) incoming.set(line.to, []);
+      incoming.get(line.to)!.push(line.from);
+    }
+    const cardById = new Map(graph.cards.map((c) => [c.id, c]));
+    const ordered = [...incoming.entries()]
+      .filter(([, srcs]) => srcs.length >= HUB_THRESHOLD)
+      .sort((a, b) => b[1].length - a[1].length);
+    ordered.forEach(([targetId, sourceIds], i) => {
+      const target = cardById.get(targetId);
+      result.set(targetId, {
+        index: i + 1,
+        colour: HUB_COLOURS[i % HUB_COLOURS.length],
+        stepName: target?.stepName ?? `Hub ${i + 1}`,
+        count: sourceIds.length,
+      });
+    });
+    return result;
+  }, [graph, HUB_COLOURS]);
+
+  // Lowercased step-name -> hub colour. Passed to highlight() so inline
+  // GOTO chips pointing at a hub get the matching coloured background.
+  const hubColours = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const hub of hubs.values()) {
+      m.set(hub.stepName.toLowerCase(), hub.colour);
+    }
+    return m;
+  }, [hubs]);
+
+  // Lines to actually draw: strip hub-targeted goto lines unless the hub
+  // has been revealed (clicked).
+  const visibleLines = useMemo(() => {
+    if (!layout) return [];
+    if (hubs.size === 0) return layout.lines;
+    return layout.lines.filter((ll) => {
+      const k = ll.line.kind;
+      if (k !== "goto-forward" && k !== "goto-backward") return true;
+      if (!hubs.has(ll.line.to)) return true;
+      return revealedHubs.has(ll.line.to);
+    });
+  }, [layout, hubs, revealedHubs]);
+
+  const toggleHub = useCallback((targetId: string) => {
+    setRevealedHubs((prev) => {
+      const next = new Set(prev);
+      if (next.has(targetId)) next.delete(targetId);
+      else next.add(targetId);
+      return next;
+    });
+  }, []);
 
   // ---- Measurement pass ----
   useLayoutEffect(() => {
@@ -202,6 +281,9 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
       if (cardId) {
         onSelectCard(cardId);
         panToCard(cardId, FOCUS_ZOOM);
+        // If this card is a GOTO hub, reveal/hide its incoming lines so the
+        // operator can see where everything comes from.
+        if (hubs.has(cardId)) toggleHub(cardId);
       } else {
         onSelectCard(null);
       }
@@ -382,7 +464,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
       <div ref={canvasRef} className="fd-canvas">
         {/* Pencil-style lines + arrows (rough.js) */}
         <FlowLinesLayer
-          lines={layout.lines}
+          lines={visibleLines}
           width={Math.max(4000, layout.bounds.maxX + 400)}
           height={Math.max(4000, layout.bounds.maxY + 400)}
         />
@@ -395,6 +477,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
           if (recentlyChanged?.added.has(card.id)) flash = "added";
           else if (recentlyChanged?.changed.has(card.id)) flash = "changed";
           else if (recentlyChanged?.removed.has(card.id)) flash = "removed";
+          const asHub = hubs.get(card.id);
           return (
             <FlowCard
               key={card.id}
@@ -402,6 +485,17 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
               selected={selectedCardId === card.id}
               flash={flash}
               stepNames={stepNames}
+              hubBadge={
+                asHub
+                  ? {
+                      colour: asHub.colour,
+                      count: asHub.count,
+                      revealed: revealedHubs.has(card.id),
+                    }
+                  : undefined
+              }
+              hubColours={hubColours}
+              onHubClick={toggleHub}
               style={{
                 left: `${pos.x}px`,
                 top: `${pos.y}px`,

@@ -88,6 +88,16 @@ interface InitialHydration {
   activeId: string | null;
 }
 
+/**
+ * Is this path a Flowdown flow file? Matches both naming conventions:
+ *   - Legacy single-file flows: `flows/email-assistant.flow.md`
+ *   - Current per-directory flows: `flows/email-assistant/FLOW.md`
+ */
+function isFlowFilePath(path: string | undefined | null): boolean {
+  if (!path) return false;
+  return /\.flow\.md$|(?:^|[\\/])FLOW\.md$/i.test(path);
+}
+
 function toArtifactUpsert(
   input: ArtifactUpsertInput,
   runId: string,
@@ -501,7 +511,7 @@ function ChatArtifactWorkspaceView({
       if (!workspaceId || !rawPath) return;
       const effectivePath = basePath ? `${basePath}/${rawPath}` : rawPath;
       // Auto-route .flow.md files to the Flowdown visualiser
-      if (/\.flow\.md$/i.test(effectivePath)) {
+      if (isFlowFilePath(effectivePath)) {
         openFlowdown({ workspaceId, path: effectivePath });
       } else {
         const mode = (info.args?.mode as "standard" | "wide") || "standard";
@@ -558,7 +568,7 @@ function ChatArtifactWorkspaceView({
   // a page refresh.
   const handleWorkspaceOpen = useCallback((target: WorkspaceOpenTarget) => {
     if (target.preview && target.workspaceId && target.path) {
-      if (/\.flow\.md$/i.test(target.path)) {
+      if (isFlowFilePath(target.path)) {
         openFlowdown({ workspaceId: target.workspaceId, path: target.path });
       } else {
         openPreview({ workspaceId: target.workspaceId, path: target.path }, target.preview);
