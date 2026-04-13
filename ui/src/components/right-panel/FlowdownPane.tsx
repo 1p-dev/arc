@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Loader2, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronUp, Info, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import { useGateway } from "@/gateway/hooks";
 import { useJobsApi } from "@/gateway/jobsApi";
@@ -50,6 +50,7 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
   const [zoom, setZoom] = useState(1);
   const [assumptionsOpen, setAssumptionsOpen] = useState(false);
   const [questionsOpen, setQuestionsOpen] = useState(true);
+  const [flowInfoOpen, setFlowInfoOpen] = useState(false);
   const [fileRevision, setFileRevision] = useState(0);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
 
@@ -395,7 +396,32 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
 
       {flowGraph && parsedFlow && (
         <>
+          {!flowInfoOpen && (
+            <button
+              type="button"
+              className="fd-flow-info-toggle"
+              data-state={capabilities && !capabilities.ready ? "warn" : "info"}
+              onClick={() => setFlowInfoOpen(true)}
+              aria-label="Show flow info"
+              title={capabilities && !capabilities.ready
+                ? `${capabilities.missing} capability${capabilities.missing === 1 ? "" : "ies"} missing`
+                : parsedFlow.name}
+            >
+              {capabilities && !capabilities.ready
+                ? <AlertTriangle className="h-5 w-5" />
+                : <Info className="h-5 w-5" />}
+            </button>
+          )}
+          {flowInfoOpen && (
           <div className="fd-flow-info">
+            <button
+              type="button"
+              className="fd-flow-info-close"
+              onClick={() => setFlowInfoOpen(false)}
+              aria-label="Collapse flow info"
+            >
+              <X className="h-4 w-4" />
+            </button>
             <h2>{parsedFlow.name}</h2>
             {parsedFlow.description && <p>{parsedFlow.description}</p>}
             {parsedFlow.trigger && (
@@ -471,6 +497,7 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
               </div>
             )}
           </div>
+          )}
 
           {q1Questions.length > 0 && questionsOpen && (
             <div className="fd-questions">
