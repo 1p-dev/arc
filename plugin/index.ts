@@ -6002,27 +6002,11 @@ function setupOperatorChannel(api: OpenClawPluginApi): void {
   });
 
   // -- outbound sender --------------------------------------------------
-  // OpenClaw doesn't expose a unified "send" from its plugin-sdk -- only
-  // per-channel SDKs. Rather than vendor a large switch, we dump diagnostic
-  // info on first call so we can tell what's available at runtime, then pick
-  // the cleanest route.
-  let diagLogged = false;
-  function logRuntimeDiag() {
-    if (diagLogged) return;
-    diagLogged = true;
-    try {
-      const runtime = (api as any)?.runtime;
-      const rkeys = runtime ? Object.keys(runtime) : [];
-      const ckeys = runtime?.channel ? Object.keys(runtime.channel) : [];
-      api.logger.info(`[operator-channel] runtime keys: ${rkeys.join(",")}; channels: ${ckeys.join(",")}`);
-    } catch (err) {
-      api.logger.warn(`[operator-channel] diag failed: ${(err as Error).message}`);
-    }
-  }
+  // OpenClaw doesn't export a unified send from its plugin-sdk -- only
+  // per-channel SDKs. We route to whichever `sendMessage<Channel>(to, text,
+  // opts?)` function is exposed on `api.runtime.channel.<id>`.
 
   setOperatorOutboundSender(async ({ channel, target, text, request }) => {
-    logRuntimeDiag();
-
     // Pick the most likely "to" field. Each channel plugin defines its own
     // target shape, but conventionally one of these is the destination.
     // `label` is UI-only and never a target.
@@ -6040,53 +6024,47 @@ function setupOperatorChannel(api: OpenClawPluginApi): void {
     const idempotencyKey = `op_${request.id}_${channel}`;
 
     // Per-channel send via the plugin runtime surface. OpenClaw exposes
-    // per-channel SDK methods on `api.runtime.channel.<id>`; the function
-    // names follow `sendMessage<Channel>(...)`. We cover the common channels
-    // explicitly and fall back to a generic RPC for anything else.
+    // per-channel SDK methods on `api.runtime.channel.<id>` with the shape
+    // `sendMessage<Channel>(to, text, opts?)`. Channel ids and function
+    // names were verified from a live mai build:
+    //   telegram:  sendMessageTelegram
+    //   slack:     sendMessageSlack
+    //   discord:   sendMessageDiscord
+    //   signal:    sendMessageSignal
+    //   whatsapp:  sendMessageWhatsApp  (capital A)
+    //   imessage:  sendMessageIMessage  (capital I)
+    //   line:      sendMessageLine
+    //   matrix:    thread-bindings only, no send function
+    //   email:     not a runtime channel on this build
+    const CHANNEL_SEND_FN: Record<string, string> = {
+      telegram: "sendMessageTelegram",
+      slack:    "sendMessageSlack",
+      discord:  "sendMessageDiscord",
+      signal:   "sendMessageSignal",
+      whatsapp: "sendMessageWhatsApp",
+      imessage: "sendMessageIMessage",
+      line:     "sendMessageLine",
+    };
     const runtime = (api as any)?.runtime;
     const channelRuntime = runtime?.channel?.[channel];
 
     try {
-      if (channel === "telegram" && channelRuntime?.sendMessageTelegram) {
-        await channelRuntime.sendMessageTelegram({ to, text, accountId, idempotencyKey });
-        return { ok: true };
+      const fnName = CHANNEL_SEND_FN[channel];
+      const sendFn = fnName ? channelRuntime?.[fnName] : undefined;
+      if (typeof sendFn !== "function") {
+        if (!channelRuntime) {
+          return { ok: false, error: `channel '${channel}' not available on this gateway build` };
+        }
+        return {
+          ok: false,
+          error: fnName
+            ? `'${fnName}' not exposed on api.runtime.channel.${channel}`
+            : `channel '${channel}' has no supported send function`,
+        };
       }
-      if (channel === "slack" && channelRuntime?.sendMessageSlack) {
-        await channelRuntime.sendMessageSlack({ to, text, accountId, idempotencyKey });
-        return { ok: true };
-      }
-      if (channel === "whatsapp" && channelRuntime?.sendMessageWhatsapp) {
-        await channelRuntime.sendMessageWhatsapp({ to, text, accountId, idempotencyKey });
-        return { ok: true };
-      }
-      if (channel === "signal" && channelRuntime?.sendMessageSignal) {
-        await channelRuntime.sendMessageSignal({ to, text, accountId, idempotencyKey });
-        return { ok: true };
-      }
-      if (channel === "discord" && channelRuntime?.sendMessageDiscord) {
-        await channelRuntime.sendMessageDiscord({ to, text, accountId, idempotencyKey });
-        return { ok: true };
-      }
-      if (channel === "matrix" && channelRuntime?.sendMessageMatrix) {
-        await channelRuntime.sendMessageMatrix({ to, text, accountId, idempotencyKey });
-        return { ok: true };
-      }
-      if (channel === "imessage" && channelRuntime?.sendMessageImessage) {
-        await channelRuntime.sendMessageImessage({ to, text, accountId, idempotencyKey });
-        return { ok: true };
-      }
-      // Last-resort probe: if the runtime has a generic send function, try it.
-      const genericSend = channelRuntime?.send ?? channelRuntime?.sendMessage;
-      if (typeof genericSend === "function") {
-        await genericSend({ to, text, accountId, idempotencyKey });
-        return { ok: true };
-      }
-      return {
-        ok: false,
-        error: channelRuntime
-          ? `no_send_fn_on_channel_runtime (keys: ${Object.keys(channelRuntime).join(",")})`
-          : `channel_runtime_not_available`,
-      };
+      // Plugin-sdk send functions are positional: (to, text, opts?).
+      await sendFn(to, text, { accountId, idempotencyKey });
+      return { ok: true };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }

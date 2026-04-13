@@ -29,24 +29,20 @@ type ChannelSpec = {
   fields: Array<{ key: string; label: string; placeholder: string; optional?: boolean }>;
 };
 
+// Channels listed here are supported by the OpenClaw plugin runtime shipped
+// with this gateway build. To add a new channel, verify the runtime exposes
+// `api.runtime.channel.<id>.sendMessage<Channel>(to, text, opts?)` and add
+// both here and to CHANNEL_SEND_FN in plugin/index.ts.
 const CHANNEL_CATALOGUE: ChannelSpec[] = [
-  { id: "in-app",    label: "In-app bell",   blurb: "Always on. Notifications appear in the bell icon and on this page.", fields: [] },
-  { id: "telegram",  label: "Telegram",      blurb: "DM the operator on Telegram. Needs their chat id.",                  fields: [{ key: "chat_id", label: "Chat ID",    placeholder: "e.g. 123456789 (ask @userinfobot on Telegram)" }, { key: "account", label: "Bot account", placeholder: "optional — which bot to send from", optional: true }] },
-  { id: "slack",     label: "Slack",         blurb: "DM via a configured Slack workspace.",                                fields: [{ key: "user_id", label: "Slack user ID", placeholder: "e.g. U01ABC" }, { key: "account", label: "Workspace", placeholder: "optional — which Slack account", optional: true }] },
-  { id: "whatsapp",  label: "WhatsApp",      blurb: "DM over WhatsApp. Run the whatsapp-connect skill first.",             fields: [{ key: "jid", label: "JID", placeholder: "e.g. 447700900456@c.us" }, { key: "account", label: "Account", placeholder: "optional", optional: true }] },
-  { id: "signal",    label: "Signal",        blurb: "DM over Signal.",                                                     fields: [{ key: "to", label: "Phone or UUID", placeholder: "e.g. +447700900456" }] },
-  { id: "email",     label: "Email",         blurb: "Send notifications to an email address. Replies need mail receive.", fields: [{ key: "address", label: "Email address", placeholder: "me@example.com" }] },
-  { id: "discord",   label: "Discord",       blurb: "DM over Discord.",                                                    fields: [{ key: "user_id", label: "Discord user ID", placeholder: "e.g. 123456789012345678" }, { key: "account", label: "Account", placeholder: "optional", optional: true }] },
-  { id: "matrix",    label: "Matrix",        blurb: "DM over a Matrix server.",                                            fields: [{ key: "to", label: "Matrix handle", placeholder: "@you:server.org" }] },
-  { id: "google-chat", label: "Google Chat", blurb: "Send to a Google Chat space or user.",                                fields: [{ key: "to", label: "Target", placeholder: "space id or user id" }] },
-  { id: "teams",     label: "Microsoft Teams", blurb: "DM via Teams.",                                                     fields: [{ key: "user_id", label: "Teams user ID", placeholder: "GUID" }] },
-  { id: "line",      label: "LINE",          blurb: "DM over LINE.",                                                       fields: [{ key: "user_id", label: "LINE user ID", placeholder: "User id" }] },
-  { id: "imessage",  label: "iMessage",      blurb: "DM over iMessage.",                                                   fields: [{ key: "to", label: "Phone or Apple ID", placeholder: "+447700... or icloud email" }] },
-  { id: "feishu",    label: "Feishu",        blurb: "DM over Feishu / Lark.",                                              fields: [{ key: "user_id", label: "User ID", placeholder: "ou_..." }] },
-  { id: "bluebubbles", label: "BlueBubbles", blurb: "DM through a BlueBubbles relay.",                                     fields: [{ key: "to", label: "Contact handle", placeholder: "Phone / email" }] },
-  { id: "nostr",     label: "Nostr",         blurb: "DM over Nostr.",                                                      fields: [{ key: "to", label: "npub", placeholder: "npub1..." }] },
-  { id: "mattermost", label: "Mattermost",   blurb: "DM via Mattermost.",                                                  fields: [{ key: "user_id", label: "User ID", placeholder: "Mattermost user id" }, { key: "account", label: "Account", placeholder: "optional", optional: true }] },
-  { id: "irc",       label: "IRC",           blurb: "Send to an IRC nick or channel.",                                     fields: [{ key: "to", label: "Nick or channel", placeholder: "#room or nick" }] },
+  { id: "in-app",    label: "In-app bell", blurb: "Always on. Notifications appear in the bell icon and on this page.",      fields: [] },
+  { id: "telegram",  label: "Telegram",    blurb: "DM the operator on Telegram. Needs their chat id.",                        fields: [{ key: "chat_id", label: "Chat ID",        placeholder: "e.g. 123456789 (ask @userinfobot on Telegram)" }, { key: "account", label: "Bot account",      placeholder: "optional — which bot to send from", optional: true }] },
+  { id: "slack",     label: "Slack",       blurb: "DM via a configured Slack workspace.",                                     fields: [{ key: "user_id", label: "Slack user ID",  placeholder: "e.g. U01ABC" },                                 { key: "account", label: "Workspace",       placeholder: "optional — which Slack account", optional: true }] },
+  { id: "whatsapp",  label: "WhatsApp",    blurb: "DM over WhatsApp. Run the whatsapp-connect skill first.",                  fields: [{ key: "jid",     label: "JID",             placeholder: "e.g. 447700900456@c.us" },                       { key: "account", label: "Account",         placeholder: "optional", optional: true }] },
+  { id: "signal",    label: "Signal",      blurb: "DM over Signal.",                                                          fields: [{ key: "to",      label: "Phone or UUID",   placeholder: "e.g. +447700900456" }] },
+  { id: "discord",   label: "Discord",     blurb: "DM over Discord.",                                                         fields: [{ key: "user_id", label: "Discord user ID", placeholder: "e.g. 123456789012345678" },                      { key: "account", label: "Account",         placeholder: "optional", optional: true }] },
+  { id: "email",     label: "Email",       blurb: "Not supported on this gateway build -- no email sender is installed.",     fields: [{ key: "address", label: "Email address",  placeholder: "me@example.com" }] },
+  { id: "imessage",  label: "iMessage",    blurb: "DM over iMessage (macOS bridge required).",                                fields: [{ key: "to",      label: "Phone or Apple ID", placeholder: "+447700... or icloud email" }] },
+  { id: "line",      label: "LINE",        blurb: "DM over LINE.",                                                            fields: [{ key: "user_id", label: "LINE user ID",    placeholder: "User id" }] },
 ];
 
 const CATALOGUE_BY_ID: Record<string, ChannelSpec> = Object.fromEntries(CHANNEL_CATALOGUE.map((c) => [c.id, c]));
