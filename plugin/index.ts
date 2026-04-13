@@ -6348,6 +6348,85 @@ function setupOperatorChannel(api: OpenClawPluginApi): void {
     { name: "operator-channel-inbound-claim", priority: 100 },
   );
 
+  // -- message_received hook (fire-and-forget safety net) -----------------
+  // OpenClaw's inbound_claim only fires for conversations that its plugin-
+  // dispatch layer has successfully resolved against the loaded-plugin
+  // registry. That resolution is failing for us in production even though
+  // the plugin is loaded and the hook is registered -- symptom: OpenClaw
+  // sends "The bound plugin Job Orchestration is not currently loaded" and
+  // falls through to the main agent. Investigation ongoing.
+  //
+  // Until that's root-caused, register a message_received hook too. It
+  // runs fire-and-forget on every inbound, CAN'T claim/swallow the
+  // message, but CAN wake our waiting flow. The main agent will still see
+  // the reply and may respond briefly; the flow advances regardless.
+  //
+  // The hook short-circuits on the same path the adapter uses, so once
+  // the binding dispatch is fixed we can keep or drop this cheaply.
+  api.registerHook(
+    "message_received",
+    async (event: any) => {
+      try {
+        const channel = typeof event?.channel === "string" ? event.channel : "";
+        if (!channel) return;
+        const adapter = opGetAdapter(channel);
+        if (!adapter || !adapter.enabled()) return;
+
+        const result = await adapter.onInbound({
+          channel,
+          content: typeof event.content === "string" ? event.content : "",
+          accountId: typeof event.accountId === "string" ? event.accountId : undefined,
+          conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
+          senderId: typeof event.senderId === "string" ? event.senderId : undefined,
+          messageId: typeof event.messageId === "string" ? event.messageId : undefined,
+          replyToMessageId:
+            typeof event?.metadata?.replyToMessageId === "string"
+              ? event.metadata.replyToMessageId
+              : undefined,
+          isGroup: !!event?.isGroup,
+          raw: event,
+        });
+
+        if (!result.matched) return;
+
+        const matchedRequest = opGetRequest(result.requestId);
+        await opRespondToRequest({
+          requestId: result.requestId,
+          answer: result.answer,
+          via: channel,
+          from: {
+            conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
+            senderId: result.senderRef ?? (typeof event.senderId === "string" ? event.senderId : undefined),
+          },
+        });
+
+        if (matchedRequest && adapter.acknowledgeInbound) {
+          try {
+            await adapter.acknowledgeInbound({
+              request: matchedRequest,
+              event: {
+                channel,
+                content: typeof event.content === "string" ? event.content : "",
+                accountId: typeof event.accountId === "string" ? event.accountId : undefined,
+                conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
+                senderId: typeof event.senderId === "string" ? event.senderId : undefined,
+              },
+            });
+          } catch (err) {
+            api.logger.warn(
+              `[operator-channel] message_received ack failed: ${(err as Error).message}`,
+            );
+          }
+        }
+      } catch (err) {
+        api.logger.warn(
+          `[operator-channel] message_received error: ${(err as Error).message}`,
+        );
+      }
+    },
+    { name: "operator-channel-message-received", priority: 100 },
+  );
+
   // -- timeout sweep ------------------------------------------------------
   if (!(globalThis as any).__operatorTimeoutSweep) {
     (globalThis as any).__operatorTimeoutSweep = true;
