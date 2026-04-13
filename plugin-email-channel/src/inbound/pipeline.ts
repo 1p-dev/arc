@@ -1,0 +1,152 @@
+// Inbound pipeline orchestrator.
+//
+// Drives raw bytes through the full inbound sequence:
+//   normalise → bounce classifier (early-exits to operator inbox for bounces)
+//     → dedupe → security → filter → session-key derivation → accepted envelope.
+//
+// Contract:
+// - Bounces NEVER reach the agent. They're emitted as OperatorAlert and the
+//   pipeline returns a BounceOutcome so the caller (channel.ts in step 5)
+//   can mark any linked task as failed.
+// - Filter and security rejects ALSO emit operator alerts for visibility
+//   but never silently drop (SPEC decision 5: no silent drops).
+// - Accepted messages return a ready-to-dispatch envelope with session key
+//   and peer so the channel layer can hand them into openclaw's existing
+//   debounce + route-resolution + queue pipeline.
+
+import { classifyBounce } from "./bounce-classifier.js";
+import { DedupeCache, hashBody } from "./dedupe.js";
+import { runFilters, type RateLimiter } from "./filtering.js";
+import { normaliseInbound, type RawInboundSource } from "./normalise.js";
+import { canonicaliseSenders } from "../security/sender-canonical.js";
+import { buildSessionKey, derivePeer, type SessionPeer } from "../route/session-key.js";
+import type { NormalisedInboundEmail, ResolvedEmailAccount } from "../types.js";
+import type { OperatorAlertEmitter } from "../operator-alerts.js";
+
+export type AcceptedInbound = {
+  outcome: "accept";
+  message: NormalisedInboundEmail;
+  peer: SessionPeer;
+  sessionKey: string;
+};
+
+export type RejectedInbound = {
+  outcome: "reject";
+  message: NormalisedInboundEmail;
+  stage: "dedupe" | "filter" | "security";
+  reason: string;
+};
+
+export type BounceOutcome = {
+  outcome: "bounce";
+  message: NormalisedInboundEmail;
+  originalOutboundMessageId: string | null;
+  diagnosticCode: string | null;
+};
+
+export type AutoReplyOutcome = {
+  outcome: "autoreply";
+  message: NormalisedInboundEmail;
+  peer: SessionPeer;
+  sessionKey: string;
+};
+
+export type InboundOutcome =
+  | AcceptedInbound
+  | RejectedInbound
+  | BounceOutcome
+  | AutoReplyOutcome;
+
+export type PipelineContext = {
+  account: ResolvedEmailAccount;
+  agentId: string;
+  dedupe: DedupeCache;
+  rateLimiter: RateLimiter;
+  alerts: OperatorAlertEmitter;
+};
+
+export async function runInboundPipeline(
+  ctx: PipelineContext,
+  input: RawInboundSource,
+): Promise<InboundOutcome> {
+  const message = await normaliseInbound(input);
+  return processMessage(ctx, message);
+}
+
+/** Version that takes an already-normalised message, for tests. */
+export async function processMessage(
+  ctx: PipelineContext,
+  message: NormalisedInboundEmail,
+): Promise<InboundOutcome> {
+  const senders = canonicaliseSenders({
+    from: message.from.address ? { address: message.from.address, name: message.from.name } : null,
+    headers: message.headers,
+  });
+
+  // 1. Bounce classification — EARLY EXIT.
+  const bounce = classifyBounce(message);
+  if (bounce.kind === "bounce") {
+    await ctx.alerts.emit({
+      kind: "bounce",
+      accountId: ctx.account.accountId,
+      inboundMessageId: message.messageId,
+      subject: message.subject,
+      sender: senders.primary || "unknown",
+      originalOutboundMessageId: bounce.originalMessageId,
+      reason: bounce.diagnosticCode ?? "delivery failed (no diagnostic code)",
+      details: bounce.diagnosticCode ? { diagnosticCode: bounce.diagnosticCode } : undefined,
+      markTaskFailed: ctx.account.bounce.markTaskFailed,
+      occurredAt: new Date(),
+    });
+    return {
+      outcome: "bounce",
+      message,
+      originalOutboundMessageId: bounce.originalMessageId,
+      diagnosticCode: bounce.diagnosticCode,
+    };
+  }
+
+  // 2. Dedupe (after bounce so duplicated NDRs still surface once).
+  const bodyHash = hashBody(message.bodyText);
+  if (!ctx.dedupe.record(message.messageId, bodyHash)) {
+    return {
+      outcome: "reject",
+      message,
+      stage: "dedupe",
+      reason: "duplicate message (already seen)",
+    };
+  }
+
+  // 3. Filter pipeline (includes security checks).
+  const filterResult = runFilters(message, ctx.account.filters, ctx.rateLimiter);
+  if (filterResult.outcome === "reject") {
+    await ctx.alerts.emit({
+      kind: filterResult.stage === "sender" || filterResult.stage === "dmarc" ? "security-reject" : "filter-reject",
+      accountId: ctx.account.accountId,
+      inboundMessageId: message.messageId,
+      subject: message.subject,
+      sender: senders.primary || "unknown",
+      reason: filterResult.reason,
+      details: { stage: filterResult.stage },
+      occurredAt: new Date(),
+    });
+    return {
+      outcome: "reject",
+      message,
+      stage: filterResult.stage === "sender" || filterResult.stage === "dmarc" ? "security" : "filter",
+      reason: filterResult.reason,
+    };
+  }
+
+  // 4. Route to session key.
+  const peer = derivePeer(message, ctx.account);
+  const sessionKey = buildSessionKey(peer, { agentId: ctx.agentId });
+
+  // 5. Auto-reply classification is informational — still routed, callers
+  // may choose to elide agent run for autoreplies.
+  if (bounce.kind === "autoreply") {
+    return { outcome: "autoreply", message, peer, sessionKey };
+  }
+
+  return { outcome: "accept", message, peer, sessionKey };
+}
