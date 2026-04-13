@@ -357,7 +357,7 @@ The first version survives a tool migration. The second breaks the moment a path
 
 ## Step cost and engine guards -- the second authoring constraint
 
-Every step transition is a fresh LLM dispatch: a new `dispatchId`, a new user-turn message carrying the step body + flow file + previous results, and a few seconds of latency. The executor session is reused across dispatches so the assistant's prior turns stay in context -- it is one new turn, not a cold start. But each dispatch is still the only point the engine can enforce anything. Between dispatches the executor is free prose; at a dispatch the engine chooses the branch, resolves `GOTO`, suspends on `WAIT` / `ASK OPERATOR`, schedules retry delays, and writes one audit row.
+Every step transition is a fresh LLM dispatch: a new `dispatchId`, a new user-turn message, and a few seconds of latency. The executor session is reused across dispatches so the assistant's prior turns stay in context, and the engine now trims redundant context on same-step and new-step re-dispatches (the flow file, inputs, and prior results are dropped from turns 2+; a periodic refresh every 20 turns or 20 KB of prompt text re-posts the whole universe). So a step transition is cheap in tokens, not just in latency. Each dispatch is still the only point the engine can enforce anything. Between dispatches the executor is free prose; at a dispatch the engine chooses the branch, resolves `GOTO`, suspends on `WAIT` / `ASK OPERATOR`, schedules retry delays, and writes one audit row.
 
 That means every step body is a trade-off between two real costs:
 

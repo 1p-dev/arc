@@ -293,6 +293,45 @@ export interface FlowEvent {
 }
 
 /**
+ * How much of the dispatch context to serialise.
+ *
+ * - `full`: first dispatch of a run, a periodic refresh, or a recovery
+ *   dispatch into a cold session. Carries the flow file, inputs,
+ *   previousResults, scratchpad, everything.
+ * - `same-step`: the engine is re-dispatching the same step (retry,
+ *   timer wake, operator response). The LLM's session already has the
+ *   flow file, inputs, and previousResults as prior turns. We send a
+ *   short continuation with only what changed (operator response,
+ *   latest failure, scratchpad).
+ * - `new-step`: the engine moved on to a different step. The LLM's
+ *   session has the flow file + inputs from earlier turns but hasn't
+ *   seen this step's body before. We send the new step body + branch
+ *   map + previousResults; drop the flow file + inputs.
+ */
+export type FlowDispatchKind = "full" | "same-step" | "new-step";
+
+/**
+ * Reason the dispatcher picked "full" -- surfaced to the LLM in the
+ * header so the context message is self-describing.
+ */
+export type FlowFullDispatchReason = "first" | "refresh" | "recovery";
+
+/**
+ * Optional extra header metadata surfaced by the engine on a dispatch.
+ */
+export interface FlowDispatchMeta {
+  kind: FlowDispatchKind;
+  /** Only set when kind === "full". */
+  fullReason?: FlowFullDispatchReason;
+  /** Cumulative same-step re-dispatch count since the last full refresh. 0 for full/new-step. */
+  sameStepSeq?: number;
+  /** Why the same-step re-dispatch happened: "operator replied" | "retry" | "timer fired" | "resumed". */
+  sameStepReason?: string;
+  /** On new-step: the previous step name. */
+  previousStep?: string;
+}
+
+/**
  * Dispatch context sent to the agent executing a step.
  * Constructed by dispatch.ts on every fresh dispatchId.
  */
@@ -316,6 +355,8 @@ export interface FlowDispatchContext {
   parentRunId?: string | null;
   callerStep?: string | null;
   depth?: number;
+  /** Trim/full decision from the engine; null means "full/first" (back-compat default). */
+  meta?: FlowDispatchMeta;
 }
 
 export interface FlowBranchInfo {
