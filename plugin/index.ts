@@ -6243,6 +6243,9 @@ function setupOperatorChannel(api: OpenClawPluginApi): void {
   // token/etc.). Registered before the inbound_claim hook so the router
   // can find them. See planning/operator-channel-return-paths/README.md.
   opRegisterAdapter(inAppAdapter);
+  api.logger.info(
+    `[operator-channel] registering telegram adapter with pluginId='${api.id}' pluginName='${api.name}' pluginRoot='${api.rootDir ?? api.source}'`,
+  );
   opRegisterAdapter(
     createTelegramAdapter({
       pluginId: api.id,
@@ -6251,6 +6254,13 @@ function setupOperatorChannel(api: OpenClawPluginApi): void {
       log: {
         info: (msg: string) => api.logger.info(`[operator-channel/telegram] ${msg}`),
         warn: (msg: string) => api.logger.warn(`[operator-channel/telegram] ${msg}`),
+      },
+      sendAck: async ({ chatId, accountId, text, idempotencyKey }) => {
+        const sendFn = (api as any)?.runtime?.channel?.telegram?.sendMessageTelegram;
+        if (typeof sendFn !== "function") {
+          throw new Error("sendMessageTelegram not available on runtime");
+        }
+        await sendFn(chatId, text, { accountId, idempotencyKey });
       },
     }),
   );
@@ -6296,6 +6306,8 @@ function setupOperatorChannel(api: OpenClawPluginApi): void {
 
         if (!result.matched) return { handled: false };
 
+        const matchedRequest = opGetRequest(result.requestId);
+
         await opRespondToRequest({
           requestId: result.requestId,
           answer: result.answer,
@@ -6305,6 +6317,28 @@ function setupOperatorChannel(api: OpenClawPluginApi): void {
             senderId: result.senderRef ?? (typeof event.senderId === "string" ? event.senderId : undefined),
           },
         });
+
+        // Best-effort: send a short ack back on the same channel so the
+        // operator sees their reply landed. Failures are swallowed.
+        if (matchedRequest && adapter.acknowledgeInbound) {
+          try {
+            await adapter.acknowledgeInbound({
+              request: matchedRequest,
+              event: {
+                channel,
+                content: typeof event.content === "string" ? event.content : "",
+                accountId: typeof event.accountId === "string" ? event.accountId : undefined,
+                conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
+                senderId: typeof event.senderId === "string" ? event.senderId : undefined,
+              },
+            });
+          } catch (err) {
+            api.logger.warn(
+              `[operator-channel] acknowledgeInbound failed: ${(err as Error).message}`,
+            );
+          }
+        }
+
         return { handled: true };
       } catch (err) {
         api.logger.warn(`[operator-channel] inbound_claim error: ${(err as Error).message}`);

@@ -132,4 +132,16 @@ export interface OperatorChannelReturnAdapter {
     request: OperatorRequest;
     reason: AdapterCancelReason;
   }): Promise<void>;
+
+  /**
+   * Send a short confirmation back to the operator on the same channel
+   * they replied from, so they know the reply was received and routed.
+   * Called by the router immediately after a successful inbound match.
+   * Best-effort -- the operator's flow is already advancing; the ack is
+   * UX. Failures are logged, never thrown.
+   */
+  acknowledgeInbound?(params: {
+    request: OperatorRequest;
+    event: OperatorChannelInboundEvent;
+  }): Promise<void>;
 }
