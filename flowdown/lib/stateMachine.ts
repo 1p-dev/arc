@@ -808,6 +808,35 @@ export function planTimerWake(run: FlowRun, flow: ParsedFlow): PlannedTransition
  * The dispatch.ts context builder picks up `operatorResponse` from
  * `run.waitState.response` BEFORE we clear waitState -- nothing lost.
  */
+/**
+ * Coerce whatever the LLM stored as a scratchpad into a plain object so
+ * that layering (e.g. __operatorResponse on resume) doesn't shred a
+ * string or array via spread. Accepts:
+ *   - object -> used as-is
+ *   - JSON string that parses to an object -> parsed
+ *   - anything else (number, array, string, null, undefined) -> wrapped
+ *     under `_prev` so the executor can still see the previous value
+ *     without losing it.
+ */
+function coerceScratchpadToObject(raw: unknown): Record<string, unknown> {
+  if (raw == null) return {};
+  if (typeof raw === "object" && !Array.isArray(raw)) {
+    return raw as Record<string, unknown>;
+  }
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+      return { _prev: parsed };
+    } catch {
+      return { _prev: raw };
+    }
+  }
+  return { _prev: raw };
+}
+
 export function planOperatorResponse(
   run: FlowRun,
   flow: ParsedFlow,
@@ -828,8 +857,14 @@ export function planOperatorResponse(
   // Store the response on the step state so it is visible to the next
   // dispatch context via operatorResponse.
   if (after.steps[stepName]) {
-    const scratch = (after.steps[stepName].scratchpad ?? {}) as Record<string, unknown>;
-    // Do not overwrite scratchpad -- just layer operatorResponse alongside.
+    // Normalise the existing scratchpad to a plain object before spreading.
+    // If the LLM passed a JSON string (or null, or an array) into
+    // flow_state({scratchpad: ...}), a raw spread would produce garbage
+    // (char-indexed map for strings, integer-indexed for arrays). Parse
+    // strings that look like JSON objects; wrap anything else under a
+    // `_prev` key so it stays visible but doesn't shred.
+    const raw = after.steps[stepName].scratchpad;
+    const scratch = coerceScratchpadToObject(raw);
     after.steps[stepName].scratchpad = { ...scratch, __operatorResponse: response };
     after.steps[stepName].status = "running";
     after.steps[stepName].activeDispatchId = dispatchId;

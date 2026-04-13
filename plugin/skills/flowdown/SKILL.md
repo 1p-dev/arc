@@ -368,61 +368,65 @@ That means every step body is a trade-off between two real costs:
 
 ### When batching is right
 
-The body is a for-each over uniform items, no item can trigger `ASK OPERATOR` / `WAIT` / `RETRY with a gap`, and a single `> **ON ERROR:**` that skips the failed item is sufficient audit. Example: classify 50 inbound emails as spam/not-spam, collect the verdicts.
+The body is a for-each over uniform items, no item can trigger `ASK OPERATOR` / `WAIT` / `RETRY with a gap`, and a single `> **ON ERROR:**` that skips the failed item is sufficient audit.
 
 ```markdown
-### Classify all emails
-For each email in the fetched list, decide spam vs not-spam using the
-`spam-heuristics` skill. Collect results.
+### Classify all items
+For each item in the fetched list, produce a verdict using the
+configured rules. Collect results.
 
-> **ON ERROR:** Log the failed email, skip it, continue with the rest.
+> **ON ERROR:** Log the failed item, skip it, continue with the rest.
 ```
 
-One dispatch. Fast. Opaque per-item -- but that's fine here.
+One dispatch. Fast. Opaque per-item -- acceptable when no iteration needs a guard.
 
 ### When a sentinel loop is right
 
-Any iteration may need real suspension (operator approval, delayed retry, timed wait), or per-item audit matters (one `step_completed` row per email). Example: the email-assistant flow, where a destructive request must suspend the run on `ASK OPERATOR`.
-
-The pattern: one "pop and classify" step, one "handle" step per branch, one `GOTO` back to the top. `stepScratchpad` carries the queue across the loop. The engine guards every iteration.
+Any iteration may need real suspension (operator approval, delayed retry, timed wait), or per-item audit matters (one `step_completed` row per item). The pattern: one "collect" step, one "pop and classify" step that `GOTO`s back to itself, one "handle" step per branch, a "summarise" terminal. `stepScratchpad` carries the queue across the loop. The engine guards every iteration.
 
 ```markdown
-### Collect unread
-Fetch unread emails from all inboxes. Merge into one list.
+### Collect items
+Fetch the items to process. Merge into one list.
 
 **IF** the list is empty
-- **RETURN** "No emails to process"
+- **RETURN** "Nothing to process"
 
-Store the list in stepScratchpad as `queue`. Initialise `outcomes: []`.
+Return the merged list in the step's result as `queue`.
 
-> **ON ERROR:** Log which inbox failed and continue with the rest.
+> **ON ERROR:** Fail this step; On Flow Error handles it.
 
-### Classify next email
-Pop the next email from `queue` in stepScratchpad.
+### Classify next item
+On first entry read the queue from previousResults["Collect items"]
+and store it in stepScratchpad. On every later entry, pop the next
+item from stepScratchpad and leave the remaining queue in scratchpad.
 
 **IF** the queue is empty
 - **GOTO** Summarise results
 
-Classify it: skip (not from Frank or no actionable request), safe, or destructive.
+Classify the popped item: skip, safe, or needs-approval.
 
-**IF** destructive
-- **ASK OPERATOR:** "Frank asks: [summary]. External action. Proceed?"
+**IF** needs-approval
+- **ASK OPERATOR:** "<concise question about this one item>"
 - **WAIT** for operator response
-  - **ON TIMEOUT:** after 2 hours, append a "timed out" outcome and **GOTO** Classify next email
+  - **ON TIMEOUT:** after N hours, append a "timed out" outcome to stepScratchpad and **GOTO** Classify next item
 
 **IF** skip
-- Append a "skipped" outcome and **GOTO** Classify next email
+- Append a "skipped" outcome to stepScratchpad and **GOTO** Classify next item
 
-**GOTO** Handle email
+Return the current item to the handler.
+**GOTO** Handle item
 
-> **ON ERROR:** Append a "classify failed" outcome and **GOTO** Classify next email
+> **ON ERROR:** Append a "classify failed" outcome to stepScratchpad and **GOTO** Classify next item
 
-### Handle email
-Execute the request from the current email (the one just classified). Reply to Frank with the result. Append the outcome to `outcomes` in stepScratchpad.
+### Handle item
+Execute the action for the item just classified. Append the outcome to
+`outcomes` in stepScratchpad of "Classify next item" via returning the
+outcome in this step's result so the next classify iteration can pick
+it up from previousResults.
 
-**GOTO** Classify next email
+**GOTO** Classify next item
 
-> **ON ERROR:** Append a "handle failed" outcome and **GOTO** Classify next email
+> **ON ERROR:** Record a "handle failed" outcome and **GOTO** Classify next item
 
 ### Summarise results
 Compile `outcomes` into a human summary.
@@ -432,9 +436,13 @@ Compile `outcomes` into a human summary.
 
 Notes on the pattern:
 
-- **`stepScratchpad` is step-local.** It survives a `WAIT` + wake and a retry re-dispatch of the *same* step, and it is cleared when the step reaches any terminal status. It does **not** leak to the next step. That's why the queue lives on `Classify next email` -- the step that reads and shrinks it -- and not on `Collect unread`.
-- **Carry the queue forward explicitly.** `Collect unread` must write the queue into its `result`, and `Classify next email` reads it from `previousResults["Collect unread"]` on first entry, then thereafter from its own scratchpad. The executor skill handles the scratchpad protocol; you just describe the intent in prose.
-- **Every `GOTO` inside a branch counts as a real backward jump.** The linter's L5 rule allows this because the queue shrinks on each pass -- name the exit condition (`queue is empty → GOTO Summarise`) explicitly.
+- **`stepScratchpad` is step-local.** It survives a `WAIT` + wake and a retry re-dispatch of the *same* step, and it is cleared when the step reaches any terminal status. It does **not** leak to the next step. The queue lives on the "Classify next item" step -- the step that reads and shrinks it -- not on "Collect items".
+- **Hand state over exactly once at the step boundary.** The collect step writes the queue into its `result`. The first dispatch of "Classify next item" reads that queue from `previousResults["Collect items"]` and moves it into its own `stepScratchpad`. From then on every iteration of the classify step reads *only* from its scratchpad.
+- **Do not echo the queue back into `result` on each iteration.** An iteration's `result` should be *only* the per-item outcome (the verdict for this one item, the handle step's return value, etc.). Echoing the queue in `result` makes `previousResults[stepName]` carry a growing list that every subsequent dispatch has to ship.
+- **What goes in each slot:**
+  - `stepScratchpad` (survives within a step, cleared when the step terminates) -- queue, accumulated outcomes, phase marker, any state you need across waits and retries *within this step*.
+  - `result` (survives the whole run as `previousResults[stepName]`, visible to other steps) -- the step's **output** as other steps see it. For a sentinel iteration that's the verdict for one item; for the summary step that's the final report. Never the work-in-progress state.
+- **Every `GOTO` inside a branch counts as a real backward jump.** The linter's L5 rule allows this because the queue shrinks on each pass -- name the exit condition (`queue empty → GOTO Summarise`) explicitly.
 
 ### How to choose
 
