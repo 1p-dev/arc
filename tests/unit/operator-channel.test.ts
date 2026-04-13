@@ -1,0 +1,321 @@
+/**
+ * Unit tests for the operator-channel registry.
+ *
+ * Uses an in-memory SQLite via setDbPathForTests. Injects stub outbound
+ * sender, config reader, and source callbacks so the tests don't depend on
+ * OpenClaw's runtime.
+ */
+
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import * as nodeFs from "node:fs";
+import * as nodePath from "node:path";
+import * as nodeOs from "node:os";
+import { setDbPathForTests, closeDb } from "../../plugin/src/db.js";
+import {
+  askOperator,
+  respondToOperatorRequest,
+  cancelOperatorRequest,
+  cancelPromptsForFlowRun,
+  getOperatorRequest,
+  getOperatorRequestByToken,
+  listOperatorRequests,
+  timeoutPastDeadline,
+  extractTokenFromText,
+  stripToken,
+  setOperatorConfigReader,
+  setOperatorOutboundSender,
+  registerOperatorSourceCallback,
+  type OperatorConfig,
+} from "../../plugin/src/operatorChannel.js";
+
+let tmpDb: string;
+
+beforeEach(() => {
+  const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "operator-channel-"));
+  tmpDb = nodePath.join(dir, "test.db");
+  setDbPathForTests(tmpDb);
+});
+
+afterEach(() => {
+  closeDb();
+  setDbPathForTests(null);
+  setOperatorConfigReader(null);
+  setOperatorOutboundSender(null);
+  try {
+    nodeFs.rmSync(nodePath.dirname(tmpDb), { recursive: true, force: true });
+  } catch { /* ignore */ }
+});
+
+function configureOperator(channels: Record<string, Record<string, string>>, routing: OperatorConfig["routing"] = {}): void {
+  // Tests use a single target per channel -- wrap into the canonical array form.
+  const normalised: Record<string, Record<string, string>[]> = {};
+  for (const [id, target] of Object.entries(channels)) {
+    normalised[id] = [target];
+  }
+  setOperatorConfigReader(() => ({ channels: normalised, routing }));
+}
+
+describe("operator-channel: token helpers", () => {
+  it("extracts tokens in the #OP-<token> format", () => {
+    expect(extractTokenFromText("yes send it #OP-abc123")).toBe("abc123");
+    expect(extractTokenFromText("no token here")).toBeNull();
+    // Too short (< 6 chars) -- rejected.
+    expect(extractTokenFromText("#OP-xy")).toBeNull();
+  });
+
+  it("strips the token and trims the remainder", () => {
+    expect(stripToken("yes send it #OP-abc123")).toBe("yes send it");
+    expect(stripToken("#OP-abc123 approve")).toBe("approve");
+  });
+});
+
+describe("operator-channel: askOperator + in-app mirroring", () => {
+  it("always includes in-app in the notified channel list", async () => {
+    configureOperator({}, { default: [] });
+    const result = await askOperator({
+      question: "approve?",
+      source: { kind: "agent", agentId: "test" },
+    });
+    expect(result.notifiedChannels).toContain("in-app");
+  });
+
+  it("fans out to external channels via the sender", async () => {
+    const sent: Array<{ channel: string; text: string; target: Record<string, string> }> = [];
+    setOperatorOutboundSender(async ({ channel, target, text }) => {
+      sent.push({ channel, target, text });
+      return { ok: true };
+    });
+    configureOperator(
+      { telegram: { chat_id: "123" } },
+      { default: ["telegram"] },
+    );
+
+    const result = await askOperator({
+      question: "ship it?",
+      source: { kind: "flow", runId: "r1", dispatchId: "d1", stepName: "s1" },
+    });
+
+    expect(result.notifiedChannels).toContain("telegram");
+    expect(result.notifiedChannels).toContain("in-app");
+    expect(sent).toHaveLength(1);
+    expect(sent[0].channel).toBe("telegram");
+    expect(sent[0].target).toEqual({ chat_id: "123" });
+    expect(sent[0].text).toContain("ship it?");
+    expect(sent[0].text).toMatch(/#OP-[A-Za-z0-9_-]+/);
+  });
+
+  it("records failure when a channel has no configured target", async () => {
+    configureOperator({}, { default: ["telegram"] });
+    const result = await askOperator({
+      question: "hi",
+      source: { kind: "agent", agentId: "test" },
+    });
+    expect(result.failedChannels).toEqual([{ channel: "telegram", error: "no_target_configured" }]);
+  });
+
+  it("fans out to every target on a channel that has multiple", async () => {
+    const sent: Array<{ channel: string; target: Record<string, string> }> = [];
+    setOperatorOutboundSender(async ({ channel, target }) => {
+      sent.push({ channel, target });
+      return { ok: true };
+    });
+    // Two Telegram targets, one labelled. Route to telegram only.
+    setOperatorConfigReader(() => ({
+      channels: {
+        telegram: [
+          { chat_id: "111", label: "personal" },
+          { chat_id: "222", label: "work" },
+        ],
+      },
+      routing: { default: ["telegram"] },
+    }));
+
+    const result = await askOperator({
+      question: "multi",
+      source: { kind: "agent", agentId: "test" },
+    });
+
+    expect(sent).toHaveLength(2);
+    expect(sent.map((s) => s.target.chat_id).sort()).toEqual(["111", "222"]);
+    expect(result.notifiedChannels).toContain("telegram");
+    expect(result.failedChannels).toEqual([]);
+  });
+
+  it("records per-target failures with their label", async () => {
+    const sent: Array<{ target: Record<string, string> }> = [];
+    setOperatorOutboundSender(async ({ target }) => {
+      sent.push({ target });
+      if (target.chat_id === "222") return { ok: false, error: "bad_chat_id" };
+      return { ok: true };
+    });
+    setOperatorConfigReader(() => ({
+      channels: {
+        telegram: [
+          { chat_id: "111", label: "personal" },
+          { chat_id: "222", label: "work" },
+        ],
+      },
+      routing: { default: ["telegram"] },
+    }));
+
+    const result = await askOperator({
+      question: "partial-fail",
+      source: { kind: "agent", agentId: "test" },
+    });
+
+    // One target ok -> channel is notified. The bad one is in failed list.
+    expect(result.notifiedChannels).toContain("telegram");
+    expect(result.failedChannels).toEqual([
+      { channel: "telegram[work]", error: "bad_chat_id" },
+    ]);
+  });
+
+  it("uses the urgency-tier routing when set", async () => {
+    configureOperator({}, { default: ["in-app"], critical: ["in-app"] });
+    const result = await askOperator({
+      question: "URGENT",
+      urgency: "critical",
+      source: { kind: "agent", agentId: "test" },
+    });
+    expect(result.notifiedChannels).toContain("in-app");
+  });
+});
+
+describe("operator-channel: reply routing + source callbacks", () => {
+  it("fires the source-specific callback when respondToOperatorRequest is called", async () => {
+    configureOperator({}, {});
+    const seen: Array<{ source: unknown; answer?: string }> = [];
+    registerOperatorSourceCallback("flow", async (source, request) => {
+      seen.push({ source, answer: request.answer });
+      return { handled: true };
+    });
+
+    const { requestId } = await askOperator({
+      question: "approve?",
+      source: { kind: "flow", runId: "r1", dispatchId: "d1", stepName: "s1" },
+    });
+
+    const result = await respondToOperatorRequest({
+      requestId,
+      answer: "yes",
+      via: "in-app",
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.sourceHandled).toBe(true);
+    expect(seen).toHaveLength(1);
+    expect(seen[0].answer).toBe("yes");
+
+    const after = getOperatorRequest(requestId);
+    expect(after?.status).toBe("answered");
+    expect(after?.answer).toBe("yes");
+    expect(after?.answeredVia).toBe("in-app");
+  });
+
+  it("routes by token when no requestId is provided", async () => {
+    configureOperator({}, {});
+    const { token } = await askOperator({
+      question: "approve?",
+      source: { kind: "agent", agentId: "test" },
+    });
+    const result = await respondToOperatorRequest({
+      token,
+      answer: "ok",
+      via: "telegram",
+    });
+    expect(result.ok).toBe(true);
+    const looked = getOperatorRequestByToken(token);
+    expect(looked?.answer).toBe("ok");
+  });
+
+  it("rejects double-answer", async () => {
+    configureOperator({}, {});
+    const { requestId } = await askOperator({
+      question: "approve?",
+      source: { kind: "agent", agentId: "test" },
+    });
+    await respondToOperatorRequest({ requestId, answer: "yes", via: "in-app" });
+    const second = await respondToOperatorRequest({ requestId, answer: "no", via: "in-app" });
+    expect(second.ok).toBe(false);
+    expect(second.error).toBe("already_answered");
+  });
+});
+
+describe("operator-channel: cancel + timeout", () => {
+  it("cancels a pending request", async () => {
+    configureOperator({}, {});
+    const { requestId } = await askOperator({
+      question: "cancel me",
+      source: { kind: "agent", agentId: "test" },
+    });
+    const result = await cancelOperatorRequest({ requestId, reason: "test_cancel" });
+    expect(result.ok).toBe(true);
+    const after = getOperatorRequest(requestId);
+    expect(after?.status).toBe("cancelled");
+    expect(after?.cancelReason).toBe("test_cancel");
+  });
+
+  it("cancelPromptsForFlowRun cancels only matching-run requests", async () => {
+    configureOperator({}, {});
+    const a = await askOperator({
+      question: "a",
+      source: { kind: "flow", runId: "R1", dispatchId: "d", stepName: "s" },
+    });
+    const b = await askOperator({
+      question: "b",
+      source: { kind: "flow", runId: "R2", dispatchId: "d", stepName: "s" },
+    });
+    const c = await askOperator({
+      question: "c",
+      source: { kind: "agent", agentId: "x" },
+    });
+
+    const result = await cancelPromptsForFlowRun("R1", "run_cancelled");
+    expect(result.cancelled).toBe(1);
+    expect(getOperatorRequest(a.requestId)?.status).toBe("cancelled");
+    expect(getOperatorRequest(b.requestId)?.status).toBe("pending");
+    expect(getOperatorRequest(c.requestId)?.status).toBe("pending");
+  });
+
+  it("timeoutPastDeadline marks expired pending requests as timed_out", async () => {
+    configureOperator({}, {});
+    const { requestId } = await askOperator({
+      question: "quick",
+      source: { kind: "agent", agentId: "test" },
+      timeoutMs: 1,
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    const result = await timeoutPastDeadline();
+    expect(result.timedOut).toBeGreaterThanOrEqual(1);
+    const after = getOperatorRequest(requestId);
+    expect(after?.status).toBe("timed_out");
+  });
+
+  it("does not expire a request that has no deadline", async () => {
+    configureOperator({}, {});
+    const { requestId } = await askOperator({
+      question: "forever",
+      source: { kind: "agent", agentId: "test" },
+    });
+    const result = await timeoutPastDeadline();
+    expect(result.timedOut).toBe(0);
+    expect(getOperatorRequest(requestId)?.status).toBe("pending");
+  });
+});
+
+describe("operator-channel: queries", () => {
+  it("listOperatorRequests filters by status", async () => {
+    configureOperator({}, {});
+    const a = await askOperator({ question: "a", source: { kind: "agent", agentId: "x" } });
+    await askOperator({ question: "b", source: { kind: "agent", agentId: "x" } });
+    await respondToOperatorRequest({ requestId: a.requestId, answer: "ok", via: "in-app" });
+
+    const pending = listOperatorRequests({ status: "pending" });
+    const answered = listOperatorRequests({ status: "answered" });
+    const all = listOperatorRequests({});
+
+    expect(pending).toHaveLength(1);
+    expect(answered).toHaveLength(1);
+    expect(all).toHaveLength(2);
+  });
+});

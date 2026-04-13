@@ -1,0 +1,545 @@
+/**
+ * Operator channel -- unified registry for asking the human operator a question
+ * (and waiting for a reply) or notifying them, across any configured channel
+ * (Telegram, Slack, in-app bell, etc.).
+ *
+ * This module owns:
+ *   - the operator_requests table
+ *   - token generation + correlation
+ *   - the reply router (source.kind -> callback)
+ *   - the outbound fan-out (delegates to an injected sender)
+ *
+ * OpenClaw wiring (gateway.send for outbound, inbound_claim for replies) is
+ * done in plugin/index.ts; this module stays pure and testable.
+ */
+
+import { randomBytes } from "node:crypto";
+import { getDb, sqlParams } from "./db.js";
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+export type Urgency = "critical" | "normal" | "fyi";
+
+export type OperatorRequestStatus =
+  | "pending"
+  | "answered"
+  | "timed_out"
+  | "cancelled";
+
+export type OperatorRequestSource =
+  | { kind: "flow"; runId: string; dispatchId: string; stepName: string }
+  | { kind: "agent"; agentId: string; sessionKey?: string }
+  | { kind: "job"; jobId: string; runId?: string }
+  | { kind: "cron"; cronId: string }
+  | { kind: "webhook"; webhookId: string };
+
+export type OperatorRequest = {
+  id: string;
+  token: string;
+  question: string;
+  context?: string;
+  source: OperatorRequestSource;
+  urgency: Urgency;
+  channels: string[];
+  status: OperatorRequestStatus;
+  answer?: string;
+  answeredAt?: string;
+  answeredVia?: string;
+  answeredFrom?: { conversationId?: string; senderId?: string };
+  createdAt: string;
+  deadline?: string;
+  timedOutAt?: string;
+  cancelledAt?: string;
+  cancelReason?: string;
+};
+
+/**
+ * Per-target fields the operator has configured (e.g. `{chat_id: "123"}` for
+ * Telegram, `{address: "me@example.com"}` for email). `label` is an optional
+ * human tag shown in the UI so the operator can tell multiple targets apart.
+ */
+export type OperatorChannelTarget = Record<string, string>;
+
+/**
+ * Per-channel target list. Each channel id maps to one OR MORE targets.
+ * e.g. `{ telegram: [{chat_id:"123", label:"personal"}, {chat_id:"456", label:"work"}] }`.
+ *
+ * Legacy single-object shape is accepted on read for back-compat and
+ * normalised to a one-element array.
+ */
+export type OperatorChannelTargets = Record<string, OperatorChannelTarget[]>;
+
+export type OperatorRouting = Partial<Record<"default" | Urgency, string[]>>;
+
+export type OperatorConfig = {
+  channels: OperatorChannelTargets;
+  routing: OperatorRouting;
+};
+
+/**
+ * Normalise whatever shape the config file has on disk (legacy single-object
+ * per channel, or new array) into the canonical array-per-channel form.
+ */
+export function normaliseChannelTargets(raw: unknown): OperatorChannelTargets {
+  if (!raw || typeof raw !== "object") return {};
+  const out: OperatorChannelTargets = {};
+  for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (Array.isArray(value)) {
+      out[id] = value.filter((v): v is OperatorChannelTarget => v !== null && typeof v === "object")
+                     .map((v) => stringify(v));
+    } else if (value && typeof value === "object") {
+      out[id] = [stringify(value as Record<string, unknown>)];
+    }
+  }
+  return out;
+}
+
+function stringify(obj: Record<string, unknown>): OperatorChannelTarget {
+  const out: OperatorChannelTarget = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (typeof v === "string") out[k] = v;
+    else if (v != null) out[k] = String(v);
+  }
+  return out;
+}
+
+/**
+ * The outbound sender is injected so this module doesn't depend on OpenClaw's
+ * gateway.send directly. plugin/index.ts wires it at init.
+ */
+export type OperatorOutboundSender = (params: {
+  channel: string;
+  target: OperatorChannelTarget;
+  text: string;
+  request: OperatorRequest;
+}) => Promise<{ ok: boolean; error?: string }>;
+
+export type OperatorSourceCallback = (
+  source: OperatorRequestSource,
+  request: OperatorRequest,
+) => Promise<{ handled: boolean; error?: string }>;
+
+// ---------------------------------------------------------------------------
+// Module state (injected)
+// ---------------------------------------------------------------------------
+
+let _sender: OperatorOutboundSender | null = null;
+let _configReader: (() => OperatorConfig) | null = null;
+const _sourceCallbacks = new Map<string, OperatorSourceCallback>();
+
+export function setOperatorOutboundSender(sender: OperatorOutboundSender | null): void {
+  _sender = sender;
+}
+
+export function setOperatorConfigReader(reader: (() => OperatorConfig) | null): void {
+  _configReader = reader;
+}
+
+export function registerOperatorSourceCallback(
+  kind: OperatorRequestSource["kind"],
+  cb: OperatorSourceCallback,
+): void {
+  _sourceCallbacks.set(kind, cb);
+}
+
+function readConfig(): OperatorConfig {
+  if (_configReader) return _configReader();
+  return { channels: {}, routing: {} };
+}
+
+// ---------------------------------------------------------------------------
+// Token + id helpers
+// ---------------------------------------------------------------------------
+
+/** URL-safe 8-char token -- included in outbound text as #OP-<token>. */
+function generateToken(): string {
+  return randomBytes(6).toString("base64url").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 8);
+}
+
+function generateRequestId(): string {
+  // Prefix for quick grep / log inspection.
+  return `op_${Date.now().toString(36)}_${randomBytes(4).toString("hex")}`;
+}
+
+const TOKEN_REGEX = /#OP-([A-Za-z0-9_-]{6,})/;
+
+export function extractTokenFromText(text: string): string | null {
+  const match = text.match(TOKEN_REGEX);
+  return match ? match[1] : null;
+}
+
+export function stripToken(text: string): string {
+  return text.replace(TOKEN_REGEX, "").trim();
+}
+
+// ---------------------------------------------------------------------------
+// Channel resolution
+// ---------------------------------------------------------------------------
+
+function resolveChannelList(urgency: Urgency, override?: string[]): string[] {
+  if (override && override.length > 0) {
+    return withInAppMirror(override);
+  }
+  const { routing } = readConfig();
+  const urgencyList = routing[urgency];
+  const defaultList = routing.default;
+  const list = (urgencyList && urgencyList.length > 0 ? urgencyList : defaultList) ?? [];
+  return withInAppMirror(list);
+}
+
+/** In-app is always included (audit + fallback). */
+function withInAppMirror(list: string[]): string[] {
+  if (list.includes("in-app")) return list;
+  return [...list, "in-app"];
+}
+
+// ---------------------------------------------------------------------------
+// DB row mapping
+// ---------------------------------------------------------------------------
+
+type Row = {
+  id: string;
+  token: string;
+  question: string;
+  context: string | null;
+  source: string;
+  urgency: string;
+  channels: string;
+  status: string;
+  answer: string | null;
+  answeredAt: string | null;
+  answeredVia: string | null;
+  answeredFrom: string | null;
+  createdAt: string;
+  deadline: string | null;
+  timedOutAt: string | null;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+};
+
+function rowToRequest(row: Row): OperatorRequest {
+  return {
+    id: row.id,
+    token: row.token,
+    question: row.question,
+    context: row.context ?? undefined,
+    source: JSON.parse(row.source) as OperatorRequestSource,
+    urgency: row.urgency as Urgency,
+    channels: JSON.parse(row.channels),
+    status: row.status as OperatorRequestStatus,
+    answer: row.answer ?? undefined,
+    answeredAt: row.answeredAt ?? undefined,
+    answeredVia: row.answeredVia ?? undefined,
+    answeredFrom: row.answeredFrom ? JSON.parse(row.answeredFrom) : undefined,
+    createdAt: row.createdAt,
+    deadline: row.deadline ?? undefined,
+    timedOutAt: row.timedOutAt ?? undefined,
+    cancelledAt: row.cancelledAt ?? undefined,
+    cancelReason: row.cancelReason ?? undefined,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// askOperator
+// ---------------------------------------------------------------------------
+
+export type AskOperatorParams = {
+  question: string;
+  context?: string;
+  source: OperatorRequestSource;
+  urgency?: Urgency;
+  timeoutMs?: number;
+  channels?: string[];
+};
+
+export type AskOperatorResult = {
+  requestId: string;
+  token: string;
+  notifiedChannels: string[];
+  failedChannels: Array<{ channel: string; error: string }>;
+};
+
+export async function askOperator(params: AskOperatorParams): Promise<AskOperatorResult> {
+  const urgency = params.urgency ?? "normal";
+  const channels = resolveChannelList(urgency, params.channels);
+  const now = new Date();
+  const createdAt = now.toISOString();
+  const deadline = params.timeoutMs ? new Date(now.getTime() + params.timeoutMs).toISOString() : null;
+
+  const id = generateRequestId();
+  const token = generateToken();
+
+  const request: OperatorRequest = {
+    id,
+    token,
+    question: params.question,
+    context: params.context,
+    source: params.source,
+    urgency,
+    channels,
+    status: "pending",
+    createdAt,
+    deadline: deadline ?? undefined,
+  };
+
+  const db = getDb();
+  db.prepare(
+    `INSERT INTO operator_requests (id, token, question, context, source, urgency, channels, status, createdAt, deadline)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+  ).run(
+    ...sqlParams(
+      id,
+      token,
+      params.question,
+      params.context ?? null,
+      JSON.stringify(params.source),
+      urgency,
+      JSON.stringify(channels),
+      createdAt,
+      deadline,
+    ),
+  );
+
+  // Fan out to configured channels. In-app always "succeeds" because the
+  // inbox UI reads from operator_requests directly; no outbound needed.
+  const notified: string[] = [];
+  const failed: Array<{ channel: string; error: string }> = [];
+  const config = readConfig();
+  const text = `${params.question}\n\n#OP-${token}`;
+
+  for (const channelId of channels) {
+    if (channelId === "in-app") {
+      notified.push(channelId);
+      continue;
+    }
+    const targets = config.channels[channelId];
+    if (!targets || targets.length === 0) {
+      failed.push({ channel: channelId, error: "no_target_configured" });
+      continue;
+    }
+    if (!_sender) {
+      failed.push({ channel: channelId, error: "sender_not_wired" });
+      continue;
+    }
+    // Fan out to every configured target on this channel. Any success counts
+    // the channel as notified; a failure on any individual target is recorded
+    // with its label so the operator can tell which one broke.
+    let channelOk = false;
+    for (let i = 0; i < targets.length; i++) {
+      const target = targets[i];
+      const tag = target.label ? `${channelId}[${target.label}]` : targets.length > 1 ? `${channelId}[#${i}]` : channelId;
+      try {
+        const result = await _sender({ channel: channelId, target, text, request });
+        if (result.ok) channelOk = true;
+        else failed.push({ channel: tag, error: result.error ?? "send_failed" });
+      } catch (err) {
+        failed.push({ channel: tag, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    if (channelOk) notified.push(channelId);
+  }
+
+  return { requestId: id, token, notifiedChannels: notified, failedChannels: failed };
+}
+
+// ---------------------------------------------------------------------------
+// respondToOperatorRequest
+// ---------------------------------------------------------------------------
+
+export type RespondParams = {
+  requestId?: string;
+  token?: string;
+  answer: string;
+  via: string;
+  from?: { conversationId?: string; senderId?: string };
+};
+
+export type RespondResult = {
+  ok: boolean;
+  sourceHandled: boolean;
+  error?: string;
+  request?: OperatorRequest;
+};
+
+export async function respondToOperatorRequest(params: RespondParams): Promise<RespondResult> {
+  if (!params.requestId && !params.token) {
+    return { ok: false, sourceHandled: false, error: "missing_identifier" };
+  }
+
+  const db = getDb();
+  const row = params.requestId
+    ? (db
+        .prepare("SELECT * FROM operator_requests WHERE id = ?")
+        .get(...sqlParams(params.requestId)) as Row | undefined)
+    : (db
+        .prepare("SELECT * FROM operator_requests WHERE token = ?")
+        .get(...sqlParams(params.token!)) as Row | undefined);
+
+  if (!row) return { ok: false, sourceHandled: false, error: "not_found" };
+
+  const existing = rowToRequest(row);
+  if (existing.status !== "pending") {
+    return { ok: false, sourceHandled: false, error: `already_${existing.status}`, request: existing };
+  }
+
+  const answeredAt = new Date().toISOString();
+  db.prepare(
+    `UPDATE operator_requests
+     SET status = 'answered', answer = ?, answeredAt = ?, answeredVia = ?, answeredFrom = ?
+     WHERE id = ?`,
+  ).run(
+    ...sqlParams(
+      params.answer,
+      answeredAt,
+      params.via,
+      params.from ? JSON.stringify(params.from) : null,
+      existing.id,
+    ),
+  );
+
+  const updated: OperatorRequest = {
+    ...existing,
+    status: "answered",
+    answer: params.answer,
+    answeredAt,
+    answeredVia: params.via,
+    answeredFrom: params.from,
+  };
+
+  // Route to source-specific callback.
+  const cb = _sourceCallbacks.get(updated.source.kind);
+  let sourceHandled = false;
+  if (cb) {
+    try {
+      const result = await cb(updated.source, updated);
+      sourceHandled = result.handled;
+    } catch (err) {
+      return {
+        ok: true,
+        sourceHandled: false,
+        error: `callback_failed: ${err instanceof Error ? err.message : String(err)}`,
+        request: updated,
+      };
+    }
+  }
+
+  return { ok: true, sourceHandled, request: updated };
+}
+
+// ---------------------------------------------------------------------------
+// cancelOperatorRequest
+// ---------------------------------------------------------------------------
+
+export async function cancelOperatorRequest(params: {
+  requestId: string;
+  reason: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const db = getDb();
+  const row = db
+    .prepare("SELECT * FROM operator_requests WHERE id = ?")
+    .get(...sqlParams(params.requestId)) as Row | undefined;
+  if (!row) return { ok: false, error: "not_found" };
+  if (row.status !== "pending") return { ok: false, error: `already_${row.status}` };
+
+  db.prepare(
+    `UPDATE operator_requests
+     SET status = 'cancelled', cancelledAt = ?, cancelReason = ?
+     WHERE id = ?`,
+  ).run(...sqlParams(new Date().toISOString(), params.reason, params.requestId));
+  return { ok: true };
+}
+
+/**
+ * Cancel every pending request whose source is `{kind: "flow", runId}`. Used
+ * when a flow run is cancelled or its operator wait is satisfied via a
+ * different path (e.g. reply arrived in-app, close the mirrored Telegram ask).
+ */
+export async function cancelPromptsForFlowRun(runId: string, reason: string): Promise<{ cancelled: number }> {
+  const db = getDb();
+  const rows = db
+    .prepare("SELECT id, source FROM operator_requests WHERE status = 'pending'")
+    .all() as Array<{ id: string; source: string }>;
+  let count = 0;
+  const cancelledAt = new Date().toISOString();
+  for (const row of rows) {
+    let source: OperatorRequestSource;
+    try { source = JSON.parse(row.source) as OperatorRequestSource; }
+    catch { continue; }
+    if (source.kind !== "flow" || source.runId !== runId) continue;
+    db.prepare(
+      `UPDATE operator_requests
+       SET status = 'cancelled', cancelledAt = ?, cancelReason = ?
+       WHERE id = ? AND status = 'pending'`,
+    ).run(...sqlParams(cancelledAt, reason, row.id));
+    count++;
+  }
+  return { cancelled: count };
+}
+
+// ---------------------------------------------------------------------------
+// Queries
+// ---------------------------------------------------------------------------
+
+export function listOperatorRequests(params: {
+  status?: OperatorRequestStatus;
+  limit?: number;
+} = {}): OperatorRequest[] {
+  const db = getDb();
+  const limit = params.limit ?? 100;
+  const rows = params.status
+    ? (db
+        .prepare("SELECT * FROM operator_requests WHERE status = ? ORDER BY createdAt DESC LIMIT ?")
+        .all(...sqlParams(params.status, limit)) as Row[])
+    : (db
+        .prepare("SELECT * FROM operator_requests ORDER BY createdAt DESC LIMIT ?")
+        .all(...sqlParams(limit)) as Row[]);
+  return rows.map(rowToRequest);
+}
+
+export function getOperatorRequest(requestId: string): OperatorRequest | null {
+  const db = getDb();
+  const row = db
+    .prepare("SELECT * FROM operator_requests WHERE id = ?")
+    .get(...sqlParams(requestId)) as Row | undefined;
+  return row ? rowToRequest(row) : null;
+}
+
+export function getOperatorRequestByToken(token: string): OperatorRequest | null {
+  const db = getDb();
+  const row = db
+    .prepare("SELECT * FROM operator_requests WHERE token = ?")
+    .get(...sqlParams(token)) as Row | undefined;
+  return row ? rowToRequest(row) : null;
+}
+
+// ---------------------------------------------------------------------------
+// Timeout sweep
+// ---------------------------------------------------------------------------
+
+/**
+ * Moves any pending request past its deadline to status='timed_out'. Safe to
+ * call repeatedly; intended to be fired on a timer. Flow-sourced requests use
+ * the Flowdown engine's own timer as the source of truth, but this sweep
+ * handles non-flow sources (agent, cron, job, webhook) and catches any flow
+ * requests whose engine timer missed.
+ */
+export async function timeoutPastDeadline(): Promise<{ timedOut: number }> {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const rows = db
+    .prepare(
+      "SELECT * FROM operator_requests WHERE status = 'pending' AND deadline IS NOT NULL AND deadline <= ?",
+    )
+    .all(...sqlParams(now)) as Row[];
+
+  let count = 0;
+  for (const row of rows) {
+    db.prepare(
+      "UPDATE operator_requests SET status = 'timed_out', timedOutAt = ? WHERE id = ? AND status = 'pending'",
+    ).run(...sqlParams(now, row.id));
+    count++;
+  }
+  return { timedOut: count };
+}

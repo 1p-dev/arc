@@ -1415,7 +1415,92 @@ export function useJobsApi() {
       }
       return res.payload as SessionIndexReindexResult;
     },
+
+    // ----- Operator channel --------------------------------------------------
+    listOperatorRequests: async (params: { status?: OperatorRequest["status"]; limit?: number } = {}): Promise<OperatorRequest[]> => {
+      const res = await gw.request("operator.listRequests", params);
+      if (!res.ok || !res.payload) return [];
+      return ((res.payload as { requests?: OperatorRequest[] }).requests ?? []);
+    },
+
+    getOperatorRequest: async (requestId: string): Promise<OperatorRequest | null> => {
+      const res = await gw.request("operator.getRequest", { requestId });
+      if (!res.ok || !res.payload) return null;
+      return (res.payload as { request?: OperatorRequest }).request ?? null;
+    },
+
+    respondToOperatorRequest: async (params: { requestId?: string; token?: string; answer: string; via?: string }) => {
+      const res = await gw.request("operator.respondToRequest", { via: "in-app", ...params });
+      return res.ok;
+    },
+
+    cancelOperatorRequest: async (params: { requestId: string; reason?: string }) => {
+      const res = await gw.request("operator.cancelRequest", { reason: "dismissed_by_operator", ...params });
+      return res.ok;
+    },
   }), [gw]);
+}
+
+export type OperatorRequest = {
+  id: string;
+  token: string;
+  question: string;
+  context?: string;
+  source: { kind: string; [k: string]: unknown };
+  urgency: "critical" | "normal" | "fyi";
+  channels: string[];
+  status: "pending" | "answered" | "timed_out" | "cancelled";
+  answer?: string;
+  answeredAt?: string;
+  answeredVia?: string;
+  createdAt: string;
+  deadline?: string;
+  timedOutAt?: string;
+  cancelledAt?: string;
+  cancelReason?: string;
+};
+
+export function useOperatorRequests(options: { status?: OperatorRequest["status"]; limit?: number; poll?: boolean; pollIntervalMs?: number } = {}) {
+  const api = useJobsApi();
+  const { status: gwStatus } = useGatewayStatus();
+  const [requests, setRequests] = useState<OperatorRequest[]>([]);
+  const [loading, setLoading] = useState(true);
+  const connected = gwStatus === "connected";
+  const { status = "pending", limit = 50, poll = true, pollIntervalMs = POLL_INTERVAL } = options;
+
+  const refresh = useCallback(() => {
+    if (!connected) return;
+    api.listOperatorRequests({ status, limit })
+      .then((rs) => { setRequests(rs); setLoading(false); })
+      .catch(() => setLoading(false));
+  }, [api, connected, status, limit]);
+
+  useEffect(() => {
+    refresh();
+    if (!poll) return;
+    const id = setInterval(refresh, pollIntervalMs);
+    return () => clearInterval(id);
+  }, [refresh, poll, pollIntervalMs]);
+
+  const respond = useCallback(
+    async (requestId: string, answer: string) => {
+      const ok = await api.respondToOperatorRequest({ requestId, answer, via: "in-app" });
+      if (ok) refresh();
+      return ok;
+    },
+    [api, refresh],
+  );
+
+  const cancel = useCallback(
+    async (requestId: string, reason = "dismissed_by_operator") => {
+      const ok = await api.cancelOperatorRequest({ requestId, reason });
+      if (ok) refresh();
+      return ok;
+    },
+    [api, refresh],
+  );
+
+  return { requests, loading, refresh, respond, cancel };
 }
 
 const POLL_INTERVAL = 10_000;

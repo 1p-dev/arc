@@ -1,0 +1,176 @@
+/**
+ * Tool: operator_channel_config
+ *
+ * Lets an agent configure how the operator wants to be reached: which channels
+ * (Telegram, Slack, etc.) and per-urgency routing. Reads/writes the
+ * `"operator"` section of ~/.openclaw/openclaw.json.
+ *
+ * Operations:
+ *   - get: return current operator config
+ *   - set: merge channel targets and/or routing into the operator section
+ *   - clear: remove a channel
+ *   - test: send a test notification on a single channel
+ */
+
+import * as fs from "fs/promises";
+import * as path from "path";
+import * as os from "os";
+import { askOperator, cancelOperatorRequest, normaliseChannelTargets, type OperatorChannelTarget } from "../operatorChannel.js";
+
+// Operator config lives in its own file because openclaw.json's schema
+// rejects unknown keys and crashes the gateway.
+const CONFIG_PATH = path.join(os.homedir(), ".openclaw", "operator.json");
+
+const OperatorChannelConfigInput = {
+  type: "object",
+  required: ["action"],
+  properties: {
+    action: {
+      type: "string",
+      enum: ["get", "set", "clear", "test"],
+      description:
+        "get: read current config. set: merge channel targets and/or routing. clear: remove a channel. test: send a test notification.",
+    },
+    channels: {
+      type: "object",
+      description:
+        "For action=set. Object mapping channel id (e.g. 'telegram', 'slack') to its target fields, e.g. { telegram: { chat_id: '12345' } }.",
+      additionalProperties: { type: "object" },
+    },
+    routing: {
+      type: "object",
+      description:
+        "For action=set. Per-urgency routing arrays, e.g. { default: ['telegram','in-app'], critical: ['telegram','slack','in-app'] }.",
+      properties: {
+        default:  { type: "array", items: { type: "string" } },
+        critical: { type: "array", items: { type: "string" } },
+        normal:   { type: "array", items: { type: "string" } },
+        fyi:      { type: "array", items: { type: "string" } },
+      },
+    },
+    channel: {
+      type: "string",
+      description: "For action=clear or action=test: the channel id to operate on.",
+    },
+  },
+} as const;
+
+type ConfigShape = { channels: Record<string, OperatorChannelTarget[]>; routing: Record<string, string[]> };
+
+async function readConfig(): Promise<ConfigShape> {
+  try {
+    const parsed = JSON.parse(await fs.readFile(CONFIG_PATH, "utf-8")) as { channels?: unknown; routing?: Record<string, string[]> };
+    return {
+      channels: normaliseChannelTargets(parsed.channels),
+      routing: parsed.routing ?? {},
+    };
+  } catch {
+    return { channels: {}, routing: {} };
+  }
+}
+
+async function writeConfig(c: ConfigShape): Promise<void> {
+  await fs.writeFile(CONFIG_PATH, JSON.stringify(c, null, 2) + "\n", "utf-8");
+}
+
+export function createOperatorChannelConfigTool() {
+  return {
+    name: "operator_channel_config",
+    label: "Configure Operator Channels",
+    description:
+      "Configure how the operator wants to be reached. Set Telegram chat id, Slack user id, email address, etc., and per-urgency routing (which channels get critical alerts vs normal vs fyi). A channel can have multiple targets (e.g. two Telegram chats). In-app is always included as a mirror.",
+    parameters: OperatorChannelConfigInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const action = params.action as "get" | "set" | "clear" | "test";
+
+      const config = await readConfig();
+
+      switch (action) {
+        case "get": {
+          return ok({ channels: config.channels, routing: config.routing });
+        }
+
+        case "set": {
+          // Accepts either a single target object (replaces the existing array
+          // with [obj]) or an explicit array. Routing is merged per tier.
+          const incomingChannels = (params.channels ?? {}) as Record<string, unknown>;
+          const incomingRouting = (params.routing ?? {}) as Record<string, string[]>;
+
+          const merged: Record<string, OperatorChannelTarget[]> = { ...config.channels };
+          for (const [chId, value] of Object.entries(incomingChannels)) {
+            if (value === null) {
+              delete merged[chId];
+            } else if (Array.isArray(value)) {
+              merged[chId] = value
+                .filter((v): v is Record<string, unknown> => v !== null && typeof v === "object")
+                .map(coerceTarget);
+            } else if (value && typeof value === "object") {
+              merged[chId] = [coerceTarget(value as Record<string, unknown>)];
+            }
+          }
+
+          const newRouting = { ...config.routing, ...incomingRouting };
+          const next: ConfigShape = { channels: merged, routing: newRouting };
+          await writeConfig(next);
+          return ok({ ...next, message: "Operator channel config updated." });
+        }
+
+        case "clear": {
+          const channelId = params.channel as string | undefined;
+          if (!channelId) return err("missing_param", "channel is required for action=clear");
+          const newChannels = { ...config.channels };
+          delete newChannels[channelId];
+          const newRouting: Record<string, string[]> = {};
+          for (const [k, v] of Object.entries(config.routing)) {
+            if (Array.isArray(v)) newRouting[k] = v.filter((c) => c !== channelId);
+          }
+          const next: ConfigShape = { channels: newChannels, routing: newRouting };
+          await writeConfig(next);
+          return ok({ removed: channelId, ...next });
+        }
+
+        case "test": {
+          const channelId = params.channel as string | undefined;
+          if (!channelId) return err("missing_param", "channel is required for action=test");
+          const targets = config.channels[channelId];
+          if (channelId !== "in-app" && (!targets || targets.length === 0)) {
+            return err("not_configured", `No targets configured for channel '${channelId}'. Use action=set first.`);
+          }
+          const ts = new Date().toISOString();
+          const { requestId, notifiedChannels, failedChannels } = await askOperator({
+            question: `Test notification from operator_channel_config at ${ts}`,
+            source: { kind: "agent", agentId: "operator_channel_config" },
+            urgency: "fyi",
+            channels: [channelId],
+          });
+          // Test sends are not real questions -- close immediately.
+          await cancelOperatorRequest({ requestId, reason: "test_send" });
+          const ok_ = notifiedChannels.includes(channelId);
+          return ok({
+            channel: channelId,
+            ok: ok_,
+            failed: failedChannels,
+            error: ok_ ? undefined : failedChannels.find((f) => f.channel.startsWith(channelId))?.error ?? "send_failed",
+          });
+        }
+      }
+    },
+  };
+}
+
+function coerceTarget(obj: Record<string, unknown>): OperatorChannelTarget {
+  const out: OperatorChannelTarget = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (typeof v === "string") out[k] = v;
+    else if (v != null) out[k] = String(v);
+  }
+  return out;
+}
+
+function ok(data: unknown) {
+  return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
+}
+
+function err(error: string, message?: string) {
+  return { content: [{ type: "text" as const, text: JSON.stringify({ error, message }) }] };
+}

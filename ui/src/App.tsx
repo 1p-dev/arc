@@ -38,6 +38,7 @@ import WorkspaceSelector from "./pages/WorkspaceSelector";
 import WorkspaceFiles from "./pages/WorkspaceFiles";
 import DebugSessions from "./pages/DebugSessions";
 import CronJobs from "./pages/CronJobs";
+import Communication from "./pages/Communication";
 import LogViewer from "./pages/LogViewer";
 import Backups from "./pages/Backups";
 
@@ -81,6 +82,7 @@ const App = () => (
                     <Route path="/workspaces" element={<WorkspaceSelector />} />
                     <Route path="/workspaces/:workspaceId" element={<WorkspaceFiles />} />
                     <Route path="/cron" element={<CronJobs />} />
+                    <Route path="/manage/communication" element={<Communication />} />
                     <Route path="/debug/sessions" element={<DebugSessions />} />
                     <Route path="/debug/logs" element={<LogViewer />} />
                     <Route path="/backups" element={<Backups />} />

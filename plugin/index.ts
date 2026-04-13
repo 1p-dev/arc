@@ -115,6 +115,28 @@ import { createTaskSubmitPlanTool } from "./src/tools/task-submit-plan.js";
 import { createTeammateBroadcastTool } from "./src/tools/teammate-broadcast.js";
 import { createTeammateInboxTool } from "./src/tools/teammate-inbox.js";
 import { createTeammateMessageTool } from "./src/tools/teammate-message.js";
+import { createOperatorAskTool } from "./src/tools/operator-ask.js";
+import { createOperatorNotifyTool } from "./src/tools/operator-notify.js";
+import { createOperatorChannelConfigTool } from "./src/tools/operator-channel-config.js";
+import {
+  askOperator as opAskOperator,
+  cancelOperatorRequest as opCancelRequest,
+  cancelPromptsForFlowRun as opCancelPromptsForFlowRun,
+  extractTokenFromText as opExtractToken,
+  normaliseChannelTargets as opNormaliseChannelTargets,
+  getOperatorRequest as opGetRequest,
+  getOperatorRequestByToken as opGetRequestByToken,
+  listOperatorRequests as opListRequests,
+  registerOperatorSourceCallback,
+  respondToOperatorRequest as opRespondToRequest,
+  setOperatorConfigReader,
+  setOperatorOutboundSender,
+  stripToken as opStripToken,
+  timeoutPastDeadline as opTimeoutPastDeadline,
+  type OperatorConfig,
+  type OperatorRequestSource,
+  type Urgency,
+} from "./src/operatorChannel.js";
 import { createAgentCreateTool } from "./src/tools/agent-create.js";
 import { createAvatarSetTool } from "./src/tools/avatar-set.js";
 import { createVoiceCredentialSaveTool } from "./src/tools/voice-credential-save.js";
@@ -1081,6 +1103,11 @@ const teamOrchestration = {
     api.registerTool((ctx: any) => createTeammateBroadcastTool(ctx.agentId));
     api.registerTool((ctx: any) => createTeammateInboxTool(ctx.agentId));
 
+    // --- Operator channel: ask / notify / configure ---
+    api.registerTool((ctx: any) => createOperatorAskTool(ctx.agentId, ctx.sessionKey));
+    api.registerTool((ctx: any) => createOperatorNotifyTool(ctx.agentId));
+    api.registerTool((_ctx: any) => createOperatorChannelConfigTool());
+
     api.registerTool((ctx: any) => createTaskSubmitPlanTool(ctx.agentId));
     api.registerTool((ctx: any) => createTaskApprovePlanTool(ctx.agentId));
     api.registerTool((ctx: any) => createTaskRejectPlanTool(ctx.agentId));
@@ -1198,6 +1225,19 @@ const teamOrchestration = {
         workspace: workspaceAdapter,
         dispatcher,
         timer: timerAdapter,
+        operator: {
+          async promptOperator({ runId, dispatchId, stepName, question, timeoutMs }) {
+            await opAskOperator({
+              question,
+              source: { kind: "flow", runId, dispatchId, stepName },
+              urgency: "normal",
+              timeoutMs,
+            });
+          },
+          async cancelPromptsForRun(runId, reason) {
+            await opCancelPromptsForFlowRun(runId, reason);
+          },
+        },
         createSessionId: (agentId: string) => `flowdown:run:${agentId}:${flowNewId()}`,
       });
       (globalThis as any).__flowEngine = engine;
@@ -1690,6 +1730,9 @@ const teamOrchestration = {
       flowResolverInvalidate(workspaceId);
       respond(true, { ok: true });
     });
+
+    // ── Operator channel ────────────────────────────────────────────────
+    setupOperatorChannel(api);
 
     api.registerGatewayMethod("prompt-config.system-prompt", async ({ params, respond }: any) => {
       const agentId = params?.agentId;
@@ -5914,5 +5957,349 @@ const teamOrchestration = {
     });
   },
 };
+
+// ---------------------------------------------------------------------------
+// Operator channel wiring
+// ---------------------------------------------------------------------------
+
+/**
+ * Wires the operator-channel module into OpenClaw:
+ *   - sync config reader from ~/.openclaw/openclaw.json "operator" section
+ *   - outbound sender via openclaw/infra/outbound/message
+ *   - flow source callback -> FlowEngine.respondToWait
+ *   - gateway methods (operator.*)
+ *   - inbound_claim hook -- token-matched replies are routed to the registry
+ *     and swallowed so the agent pipeline never sees them
+ *   - timeout sweep on a 60s timer
+ */
+function coerceTarget(obj: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (typeof v === "string") out[k] = v;
+    else if (v != null) out[k] = String(v);
+  }
+  return out;
+}
+
+function setupOperatorChannel(api: OpenClawPluginApi): void {
+  // OpenClaw's own openclaw.json has a strict Zod schema that rejects unknown
+  // top-level keys; writing `operator` there crashes the gateway on boot. We
+  // keep operator config in its own sibling file.
+  const CONFIG_PATH = path.join(os.homedir(), ".openclaw", "operator.json");
+
+  // -- sync config reader -------------------------------------------------
+  setOperatorConfigReader((): OperatorConfig => {
+    try {
+      const raw = fsSync.readFileSync(CONFIG_PATH, "utf-8");
+      const parsed = JSON.parse(raw) as { channels?: unknown; routing?: Record<string, string[]> };
+      return {
+        channels: opNormaliseChannelTargets(parsed.channels),
+        routing: (parsed.routing ?? {}) as OperatorConfig["routing"],
+      };
+    } catch {
+      return { channels: {}, routing: {} };
+    }
+  });
+
+  // -- outbound sender --------------------------------------------------
+  // OpenClaw doesn't expose a unified "send" from its plugin-sdk -- only
+  // per-channel SDKs. Rather than vendor a large switch, we dump diagnostic
+  // info on first call so we can tell what's available at runtime, then pick
+  // the cleanest route.
+  let diagLogged = false;
+  function logRuntimeDiag() {
+    if (diagLogged) return;
+    diagLogged = true;
+    try {
+      const runtime = (api as any)?.runtime;
+      const rkeys = runtime ? Object.keys(runtime) : [];
+      const ckeys = runtime?.channel ? Object.keys(runtime.channel) : [];
+      api.logger.info(`[operator-channel] runtime keys: ${rkeys.join(",")}; channels: ${ckeys.join(",")}`);
+    } catch (err) {
+      api.logger.warn(`[operator-channel] diag failed: ${(err as Error).message}`);
+    }
+  }
+
+  setOperatorOutboundSender(async ({ channel, target, text, request }) => {
+    logRuntimeDiag();
+
+    // Pick the most likely "to" field. Each channel plugin defines its own
+    // target shape, but conventionally one of these is the destination.
+    // `label` is UI-only and never a target.
+    const to =
+      target.chat_id ??
+      target.user_id ??
+      target.address ??
+      target.jid ??
+      target.phone ??
+      target.to ??
+      Object.entries(target).find(([k, v]) => k !== "label" && k !== "account" && k !== "accountId" && typeof v === "string")?.[1];
+    if (!to) return { ok: false, error: "no_target_field" };
+
+    const accountId = target.account ?? target.accountId ?? undefined;
+    const idempotencyKey = `op_${request.id}_${channel}`;
+
+    // Per-channel send via the plugin runtime surface. OpenClaw exposes
+    // per-channel SDK methods on `api.runtime.channel.<id>`; the function
+    // names follow `sendMessage<Channel>(...)`. We cover the common channels
+    // explicitly and fall back to a generic RPC for anything else.
+    const runtime = (api as any)?.runtime;
+    const channelRuntime = runtime?.channel?.[channel];
+
+    try {
+      if (channel === "telegram" && channelRuntime?.sendMessageTelegram) {
+        await channelRuntime.sendMessageTelegram({ to, text, accountId, idempotencyKey });
+        return { ok: true };
+      }
+      if (channel === "slack" && channelRuntime?.sendMessageSlack) {
+        await channelRuntime.sendMessageSlack({ to, text, accountId, idempotencyKey });
+        return { ok: true };
+      }
+      if (channel === "whatsapp" && channelRuntime?.sendMessageWhatsapp) {
+        await channelRuntime.sendMessageWhatsapp({ to, text, accountId, idempotencyKey });
+        return { ok: true };
+      }
+      if (channel === "signal" && channelRuntime?.sendMessageSignal) {
+        await channelRuntime.sendMessageSignal({ to, text, accountId, idempotencyKey });
+        return { ok: true };
+      }
+      if (channel === "discord" && channelRuntime?.sendMessageDiscord) {
+        await channelRuntime.sendMessageDiscord({ to, text, accountId, idempotencyKey });
+        return { ok: true };
+      }
+      if (channel === "matrix" && channelRuntime?.sendMessageMatrix) {
+        await channelRuntime.sendMessageMatrix({ to, text, accountId, idempotencyKey });
+        return { ok: true };
+      }
+      if (channel === "imessage" && channelRuntime?.sendMessageImessage) {
+        await channelRuntime.sendMessageImessage({ to, text, accountId, idempotencyKey });
+        return { ok: true };
+      }
+      // Last-resort probe: if the runtime has a generic send function, try it.
+      const genericSend = channelRuntime?.send ?? channelRuntime?.sendMessage;
+      if (typeof genericSend === "function") {
+        await genericSend({ to, text, accountId, idempotencyKey });
+        return { ok: true };
+      }
+      return {
+        ok: false,
+        error: channelRuntime
+          ? `no_send_fn_on_channel_runtime (keys: ${Object.keys(channelRuntime).join(",")})`
+          : `channel_runtime_not_available`,
+      };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+
+  // -- flow source callback: route reply to FlowEngine.respondToWait ------
+  registerOperatorSourceCallback("flow", async (source, request) => {
+    if (source.kind !== "flow") return { handled: false };
+    try {
+      const engine = (globalThis as any).__flowEngine as FlowEngine | undefined;
+      if (!engine) return { handled: false, error: "flow_engine_not_initialised" };
+      await engine.respondToWait({
+        runId: source.runId,
+        dispatchId: source.dispatchId,
+        answer: request.answer ?? "",
+      });
+      return { handled: true };
+    } catch (err) {
+      return { handled: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+
+  // Non-flow sources have no auto-resume in v1; the answer sits on the row
+  // and the caller (agent / job / cron / webhook) polls operator.getRequest.
+
+  // -- gateway methods ----------------------------------------------------
+  api.registerGatewayMethod("operator.ask", async ({ params, respond }: any) => {
+    try {
+      const result = await opAskOperator({
+        question: String(params?.question ?? ""),
+        context: params?.context,
+        source: (params?.source as OperatorRequestSource) ?? { kind: "agent", agentId: "ui" },
+        urgency: params?.urgency as Urgency | undefined,
+        timeoutMs: typeof params?.timeoutMs === "number" ? params.timeoutMs : undefined,
+        channels: Array.isArray(params?.channels) ? params.channels : undefined,
+      });
+      respond(true, result);
+    } catch (e: any) {
+      respond(false, { error: "ask_failed", message: e?.message ?? String(e) });
+    }
+  });
+
+  api.registerGatewayMethod("operator.respondToRequest", async ({ params, respond }: any) => {
+    try {
+      const result = await opRespondToRequest({
+        requestId: params?.requestId,
+        token: params?.token,
+        answer: String(params?.answer ?? ""),
+        via: params?.via ?? "in-app",
+        from: params?.from,
+      });
+      respond(result.ok, result);
+    } catch (e: any) {
+      respond(false, { error: "respond_failed", message: e?.message ?? String(e) });
+    }
+  });
+
+  api.registerGatewayMethod("operator.cancelRequest", async ({ params, respond }: any) => {
+    try {
+      const result = await opCancelRequest({
+        requestId: params?.requestId,
+        reason: params?.reason ?? "cancelled_by_operator",
+      });
+      respond(result.ok, result);
+    } catch (e: any) {
+      respond(false, { error: "cancel_failed", message: e?.message ?? String(e) });
+    }
+  });
+
+  api.registerGatewayMethod("operator.listRequests", async ({ params, respond }: any) => {
+    try {
+      const requests = opListRequests({
+        status: params?.status,
+        limit: typeof params?.limit === "number" ? params.limit : undefined,
+      });
+      respond(true, { requests });
+    } catch (e: any) {
+      respond(false, { error: "list_failed", message: e?.message ?? String(e) });
+    }
+  });
+
+  api.registerGatewayMethod("operator.getRequest", async ({ params, respond }: any) => {
+    try {
+      const request = opGetRequest(params?.requestId);
+      if (!request) return respond(false, { error: "not_found" });
+      respond(true, { request });
+    } catch (e: any) {
+      respond(false, { error: "get_failed", message: e?.message ?? String(e) });
+    }
+  });
+
+  api.registerGatewayMethod("operator.getConfig", async ({ respond }: any) => {
+    try {
+      const raw = await fs.readFile(CONFIG_PATH, "utf-8").catch(() => "{}");
+      const parsed = JSON.parse(raw) as { channels?: unknown; routing?: Record<string, any> };
+      respond(true, {
+        channels: opNormaliseChannelTargets(parsed.channels),
+        routing: parsed.routing ?? {},
+      });
+    } catch (e: any) {
+      respond(false, { error: "get_config_failed", message: e?.message ?? String(e) });
+    }
+  });
+
+  // setConfig replaces wholesale per channel id. Clients send either:
+  //   - an array of targets (canonical: `[{chat_id, label}, {chat_id}]`)
+  //   - a single target object (legacy shortcut; wrapped to a one-element array)
+  //   - `null` to disable the channel entirely
+  // Routing is merged per urgency tier.
+  api.registerGatewayMethod("operator.setConfig", async ({ params, respond }: any) => {
+    try {
+      const raw = await fs.readFile(CONFIG_PATH, "utf-8").catch(() => "{}");
+      const existing = JSON.parse(raw) as { channels?: unknown; routing?: Record<string, any> };
+      const mergedChannels = opNormaliseChannelTargets(existing.channels);
+
+      if (params?.channels && typeof params.channels === "object") {
+        for (const [id, value] of Object.entries(params.channels)) {
+          if (value === null) {
+            delete mergedChannels[id];
+          } else if (Array.isArray(value)) {
+            const arr = value.filter((v): v is Record<string, unknown> => v !== null && typeof v === "object");
+            if (arr.length === 0) delete mergedChannels[id];
+            else mergedChannels[id] = arr.map((v) => coerceTarget(v));
+          } else if (value && typeof value === "object") {
+            mergedChannels[id] = [coerceTarget(value as Record<string, unknown>)];
+          }
+        }
+      }
+
+      const mergedRouting: Record<string, string[]> = { ...(existing.routing ?? {}) } as Record<string, string[]>;
+      if (params?.routing && typeof params.routing === "object") {
+        for (const [k, v] of Object.entries(params.routing)) {
+          if (Array.isArray(v)) mergedRouting[k] = v as string[];
+        }
+      }
+
+      const next = { channels: mergedChannels, routing: mergedRouting };
+      await fs.writeFile(CONFIG_PATH, JSON.stringify(next, null, 2) + "\n", "utf-8");
+      respond(true, next);
+    } catch (e: any) {
+      respond(false, { error: "set_config_failed", message: e?.message ?? String(e) });
+    }
+  });
+
+  // testChannel sends a throwaway ask to every target on a single channel and
+  // returns per-target results. The UI can render one pass/fail per target
+  // (tagged `channel[label]` or `channel[#index]`).
+  api.registerGatewayMethod("operator.testChannel", async ({ params, respond }: any) => {
+    try {
+      const channel = String(params?.channel ?? "");
+      if (!channel) return respond(false, { error: "missing_param", message: "channel is required" });
+
+      const ts = new Date().toISOString();
+      const { requestId, notifiedChannels, failedChannels } = await opAskOperator({
+        question: `Test notification from Communication page at ${ts}`,
+        source: { kind: "agent", agentId: "ui" },
+        urgency: "fyi",
+        channels: [channel],
+      });
+      await opCancelRequest({ requestId, reason: "test_send" });
+      const ok_ = notifiedChannels.includes(channel);
+      respond(true, {
+        ok: ok_,
+        notified: notifiedChannels,
+        failed: failedChannels,
+        error: ok_ ? undefined : failedChannels.find((f) => f.channel.startsWith(channel))?.error ?? "send_failed",
+      });
+    } catch (e: any) {
+      respond(false, { error: "test_failed", message: e?.message ?? String(e) });
+    }
+  });
+
+  // -- inbound_claim hook -------------------------------------------------
+  // Scans every inbound channel message for #OP-<token>. If matched and the
+  // request is pending, routes the answer to the registry and swallows the
+  // message so the agent pipeline never sees it.
+  api.registerHook(
+    "inbound_claim",
+    async (event: any) => {
+      try {
+        const text = typeof event?.content === "string" ? event.content : "";
+        if (!text) return { handled: false };
+        const token = opExtractToken(text);
+        if (!token) return { handled: false };
+        const request = opGetRequestByToken(token);
+        if (!request || request.status !== "pending") return { handled: false };
+
+        const answer = opStripToken(text);
+        await opRespondToRequest({
+          token,
+          answer,
+          via: event?.channel ?? "unknown",
+          from: { conversationId: event?.conversationId, senderId: event?.senderId },
+        });
+        return { handled: true };
+      } catch (err) {
+        api.logger.warn(`[operator-channel] inbound_claim error: ${(err as Error).message}`);
+        return { handled: false };
+      }
+    },
+    { priority: 100 },
+  );
+
+  // -- timeout sweep ------------------------------------------------------
+  if (!(globalThis as any).__operatorTimeoutSweep) {
+    (globalThis as any).__operatorTimeoutSweep = true;
+    const sweep = setInterval(async () => {
+      try { await opTimeoutPastDeadline(); } catch { /* ignore */ }
+    }, 60_000);
+    sweep.unref();
+  }
+
+  api.logger.info("[operator-channel] wired (gateway methods + inbound_claim + outbound + flow callback)");
+}
 
 export default teamOrchestration;

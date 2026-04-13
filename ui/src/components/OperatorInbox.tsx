@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bell, Flag, MessageSquare, Play, Volume2, VolumeX, X } from "lucide-react";
+import { Bell, MessageSquare, Volume2, VolumeX, X, Send } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
-import { useJobsApi, useOperatorInbox, type MailboxMessage, type Run } from "@/gateway/jobsApi";
+import { useJobsApi, useOperatorInbox, useOperatorRequests, type MailboxMessage, type OperatorRequest, type Run } from "@/gateway/jobsApi";
 import { cn } from "@/lib/utils";
 
 const SOUND_SETTING_KEY = "agency-agent:operator-inbox-sound";
@@ -113,6 +113,13 @@ export default function OperatorInbox() {
     limit: 20,
     offset: 0,
   });
+  const { requests: pendingRequests, respond: respondToRequest, cancel: cancelRequest } = useOperatorRequests({
+    status: "pending",
+    limit: 50,
+  });
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [sendingReplyId, setSendingReplyId] = useState<string | null>(null);
+  const prevPendingCountRef = useRef(0);
 
   const markRead = useCallback(
     (ids: string[]) => {
@@ -150,7 +157,7 @@ export default function OperatorInbox() {
   const activeMessages = messages.filter(
     (msg) => msg.readBy.length === 0 && !dismissedIdsRef.current.has(msg.id),
   );
-  const effectiveUnread = activeMessages.length;
+  const effectiveUnread = activeMessages.length + pendingRequests.length;
 
   useEffect(() => {
     const nextKnown = new Set(activeMessages.map((msg) => msg.id));
@@ -173,6 +180,37 @@ export default function OperatorInbox() {
     if (!open) setHasFreshUnread(true);
     if (soundEnabled) void playAlertSound();
   }, [messages, open, soundEnabled]);
+
+  // Fire the same bell animation + sound when a new operator_request arrives.
+  useEffect(() => {
+    const prev = prevPendingCountRef.current;
+    prevPendingCountRef.current = pendingRequests.length;
+    if (pendingRequests.length > prev) {
+      if (!open) setHasFreshUnread(true);
+      if (soundEnabled) void playAlertSound();
+    }
+  }, [pendingRequests.length, open, soundEnabled]);
+
+  const submitReply = useCallback(
+    async (request: OperatorRequest) => {
+      const draft = (replyDrafts[request.id] ?? "").trim();
+      if (!draft) return;
+      setSendingReplyId(request.id);
+      try {
+        const ok = await respondToRequest(request.id, draft);
+        if (ok) {
+          setReplyDrafts((prev) => {
+            const next = { ...prev };
+            delete next[request.id];
+            return next;
+          });
+        }
+      } finally {
+        setSendingReplyId(null);
+      }
+    },
+    [replyDrafts, respondToRequest],
+  );
 
   useEffect(() => {
     if (open) setHasFreshUnread(false);
@@ -301,9 +339,64 @@ export default function OperatorInbox() {
           <Switch checked={soundEnabled} onCheckedChange={(checked) => setSoundEnabled(Boolean(checked))} aria-label="Toggle alert sound" />
         </div>
         <div className="h-[min(22rem,calc(100vh-14rem))] overflow-y-auto">
-          {messages.length === 0 ? (
+          {pendingRequests.length > 0 && (
+            <div className="border-b border-border">
+              {pendingRequests.map((req) => {
+                const draft = replyDrafts[req.id] ?? "";
+                const sending = sendingReplyId === req.id;
+                return (
+                  <div key={req.id} className="px-4 py-3 border-b border-border/50 bg-destructive/5">
+                    <div className="flex items-start gap-2 mb-2">
+                      <span className="w-1.5 h-1.5 rounded-full bg-destructive shrink-0 mt-1.5" />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-semibold text-foreground mb-0.5 whitespace-pre-wrap break-words">
+                          {req.question}
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {req.source.kind} · {timeAgo(req.createdAt)}
+                          {req.channels.length > 0 && ` · sent to ${req.channels.join(", ")}`}
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => { void cancelRequest(req.id); }}
+                        className="shrink-0 p-0.5 rounded hover:bg-muted transition-colors"
+                        title="Dismiss"
+                      >
+                        <X className="w-3 h-3 text-muted-foreground" />
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={draft}
+                        onChange={(e) => setReplyDrafts((prev) => ({ ...prev, [req.id]: e.target.value }))}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && !e.shiftKey) {
+                            e.preventDefault();
+                            void submitReply(req);
+                          }
+                        }}
+                        placeholder="Type your reply..."
+                        className="flex-1 rounded-md border border-border bg-card px-2 py-1 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/40"
+                        disabled={sending}
+                      />
+                      <button
+                        onClick={() => { void submitReply(req); }}
+                        disabled={sending || !draft.trim()}
+                        className="shrink-0 inline-flex items-center justify-center rounded-md bg-primary text-primary-foreground px-2 py-1 text-xs disabled:opacity-50 hover:bg-primary/90 transition-colors"
+                        title="Send reply"
+                      >
+                        <Send className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {messages.length === 0 && pendingRequests.length === 0 ? (
             <p className="text-xs text-muted-foreground text-center py-8">No alerts</p>
-          ) : (
+          ) : messages.length === 0 ? null : (
             messages.map((msg) => {
               const isRead = msg.readBy.length > 0;
               return (

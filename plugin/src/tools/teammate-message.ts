@@ -8,7 +8,7 @@ export function createTeammateMessageTool(agentId?: string) {
     name: "teammate_message",
     label: "Send Message",
     description:
-      "Send a private async message to a job team member (or to \"operator\" to alert the human operator). The recipient reads it via teammate_inbox; operator messages appear in the UI bell icon.",
+      "Send a private async message to a job team member. The recipient reads it via teammate_inbox. To reach the human operator, use operator_ask (two-way) or operator_notify (one-way) instead -- those route to every channel the operator has configured.",
     parameters: TeammateMessageInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as {
@@ -19,6 +19,18 @@ export function createTeammateMessageTool(agentId?: string) {
         subject?: string;
       };
 
+      if (input.toAgentId === "operator") {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              error: "use_operator_channel",
+              message: "teammate_message no longer targets the operator. Use operator_ask (two-way, waits for reply) or operator_notify (one-way alert) instead.",
+            }),
+          }],
+        };
+      }
+
       const job = await getJob(input.jobId);
       if (!job) {
         return {
@@ -27,7 +39,7 @@ export function createTeammateMessageTool(agentId?: string) {
       }
 
       const teamAgentIds = new Set([job.team.coordinator.agentId, ...job.team.members.map((member) => member.agentId)]);
-      if (input.toAgentId !== "operator" && !teamAgentIds.has(input.toAgentId)) {
+      if (!teamAgentIds.has(input.toAgentId)) {
         // Fallback: check if the agent has been assigned any tasks in this job
         const tasks = await listTasks(input.jobId);
         const assignedToJob = tasks.some((t) => t.assignedTo === input.toAgentId);
@@ -43,7 +55,7 @@ export function createTeammateMessageTool(agentId?: string) {
         jobId: input.jobId,
         fromAgentId: agentId ?? "unknown",
         toAgentId: input.toAgentId,
-        inputNeeded: input.toAgentId === "operator" ? input.inputNeeded === true : false,
+        inputNeeded: false,
         subject: input.subject,
         body: input.body,
         sentAt: new Date().toISOString(),
