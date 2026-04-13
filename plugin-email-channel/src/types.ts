@@ -24,6 +24,7 @@ export type ResolvedEmailAccount = {
   quoteStrip: boolean;
   filters: EmailFilterConfig;
   bounce: EmailAccountConfig["bounce"];
+  preserveSubaddress?: boolean;
   resolvedSecrets: {
     inboundPass: string;
     outboundPass: string;

@@ -1,11 +1,30 @@
-// Email channel plugin entry — step 1 scaffold.
+// Email channel plugin entry point.
 //
-// A full `defineChannelPluginEntry` default export lands in step 2 once the
-// ChannelPlugin in src/channel.ts is implemented. Until then, this file only
-// re-exports the schema and stub symbols so the plugin manifest validates and
-// downstream code (operator inbox bounce surfacing) can import the types.
+// Default export is the plugin entry the OpenClaw host loads via
+// plugins.load.paths. Named exports expose the schema, types, runtime, and
+// host-binding seam for host code that wants to drive the plugin directly
+// (e.g. wire the operator-inbox alert emitter).
 
-export { emailChannelStub, CHANNEL_ID } from "./src/channel.js";
+import { defineChannelPluginEntry } from "openclaw/plugin-sdk/core";
+import { CHANNEL_ID, emailChannelPlugin } from "./src/channel.js";
+
+export default defineChannelPluginEntry({
+  id: CHANNEL_ID,
+  name: "Email",
+  description:
+    "Email channel plugin — IMAP IDLE inbound, SMTP outbound, non-LLM filter pipeline, bounces routed to operator inbox.",
+  plugin: emailChannelPlugin,
+});
+
+export {
+  CHANNEL_ID,
+  emailChannelPlugin,
+  getEmailChannelRuntime,
+  setEmailChannelBinding,
+  shutdownEmailChannel,
+  type EmailChannelBinding,
+} from "./src/channel.js";
+export { EmailChannelRuntime } from "./src/host-wiring.js";
 export { setEmailRuntime, getEmailRuntime } from "./src/runtime.js";
 export {
   EmailAccountConfigSchema,
@@ -15,6 +34,21 @@ export {
   EmailOutboundConfigSchema,
   SecretRefSchema,
 } from "./src/config-schema.js";
+export {
+  InMemoryAlertEmitter,
+  type OperatorAlert,
+  type OperatorAlertEmitter,
+} from "./src/operator-alerts.js";
+export { sendEmail } from "./src/outbound/send.js";
+export { InMemoryThreadStore, JsonFileThreadStore } from "./src/thread-store.js";
+export type {
+  AcceptedInbound,
+  AutoReplyOutcome,
+  BounceOutcome,
+  InboundOutcome,
+  RejectedInbound,
+} from "./src/inbound/pipeline.js";
+export type { SessionPeer } from "./src/route/session-key.js";
 export type {
   EmailAccountConfig,
   EmailChannelConfig,

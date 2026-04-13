@@ -176,11 +176,18 @@ export class ImapMonitor {
       const src = msg.source;
       const raw = Buffer.isBuffer(src) ? src : typeof src === "string" ? Buffer.from(src) : null;
       if (!raw) continue;
+      const rawInternalDate = msg.internalDate;
+      const receivedAt =
+        rawInternalDate instanceof Date
+          ? rawInternalDate
+          : typeof rawInternalDate === "string"
+            ? new Date(rawInternalDate)
+            : new Date();
       await this.handler(
         {
           uid: msg.uid ?? 0,
           raw,
-          receivedAt: msg.internalDate ?? new Date(),
+          receivedAt,
           seq: msg.seq,
         },
         this.account,
