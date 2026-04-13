@@ -1,0 +1,84 @@
+// Inbound dedupe.
+//
+// Problem we're avoiding (regression from upstream PR #39625): when a mailbox
+// holds N unread messages and we page through with a bounded buffer, naive
+// pruning discards the NEWEST entries, so on the next cycle the oldest get
+// reprocessed and newest get dropped forever.
+//
+// Strategy: keep-newest ring buffer keyed by Message-ID. When we overflow,
+// evict the OLDEST entry, never the newest. Separately maintain a short-lived
+// body-hash set so the same raw content delivered under different Message-IDs
+// (redelivery after MTA quirk) still dedupes.
+
+import { createHash } from "node:crypto";
+
+export type DedupeEntry = {
+  messageId: string;
+  bodyHash: string;
+  seenAt: number;
+};
+
+export class DedupeCache {
+  private readonly order: string[] = [];
+  private readonly byId = new Map<string, DedupeEntry>();
+  private readonly byBodyHash = new Map<string, string>(); // bodyHash -> messageId
+
+  constructor(private readonly capacity: number = 10_000) {
+    if (capacity <= 0) throw new Error("DedupeCache capacity must be > 0");
+  }
+
+  /** Returns true if this message has already been seen. */
+  has(messageId: string, bodyHash?: string): boolean {
+    if (this.byId.has(messageId)) return true;
+    if (bodyHash && this.byBodyHash.has(bodyHash)) return true;
+    return false;
+  }
+
+  /**
+   * Record a message as seen. Returns false if it was already a duplicate
+   * (the cache is unchanged in that case).
+   */
+  record(messageId: string, bodyHash: string): boolean {
+    if (this.has(messageId, bodyHash)) return false;
+    const entry: DedupeEntry = { messageId, bodyHash, seenAt: Date.now() };
+    this.byId.set(messageId, entry);
+    this.byBodyHash.set(bodyHash, messageId);
+    this.order.push(messageId);
+    if (this.order.length > this.capacity) {
+      // Evict OLDEST — keep-newest ring. This is the regression fix.
+      const evictedId = this.order.shift();
+      if (evictedId) {
+        const evicted = this.byId.get(evictedId);
+        this.byId.delete(evictedId);
+        if (evicted) this.byBodyHash.delete(evicted.bodyHash);
+      }
+    }
+    return true;
+  }
+
+  size(): number {
+    return this.order.length;
+  }
+
+  /** For diagnostics / persistence. */
+  snapshot(): DedupeEntry[] {
+    return this.order.map((id) => this.byId.get(id)!).filter(Boolean);
+  }
+
+  /** Restore from a snapshot (e.g. on gateway restart). */
+  restore(entries: DedupeEntry[]): void {
+    this.order.length = 0;
+    this.byId.clear();
+    this.byBodyHash.clear();
+    // Preserve insertion order (callers should pass oldest-first).
+    for (const entry of entries) {
+      this.byId.set(entry.messageId, entry);
+      this.byBodyHash.set(entry.bodyHash, entry.messageId);
+      this.order.push(entry.messageId);
+    }
+  }
+}
+
+export function hashBody(body: string): string {
+  return createHash("sha256").update(body, "utf8").digest("hex");
+}

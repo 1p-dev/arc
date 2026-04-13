@@ -1,0 +1,156 @@
+// Normalise a raw IMAP-fetched or webhook-delivered email into our canonical
+// NormalisedInboundEmail shape. Thin wrapper over mailparser.simpleParser()
+// that extracts just the fields downstream stages care about.
+//
+// Does NOT run filters, bounce classification, or security checks. Those are
+// separate stages in the inbound pipeline. This is pure I/O-free parsing.
+
+import { simpleParser, type ParsedMail } from "mailparser";
+import { resolveThreadRoot, unbracket } from "../outbound/threading.js";
+import type { NormalisedInboundEmail } from "../types.js";
+
+export type RawInboundSource =
+  | { source: "imap"; accountId: string; raw: Buffer | string }
+  | { source: "webhook"; accountId: string; raw: Buffer | string };
+
+export async function normaliseInbound(input: RawInboundSource): Promise<NormalisedInboundEmail> {
+  const parsed = await simpleParser(input.raw);
+  return mapParsed(parsed, input.source, input.accountId);
+}
+
+export function mapParsed(
+  parsed: ParsedMail,
+  source: "imap" | "webhook",
+  accountId: string,
+): NormalisedInboundEmail {
+  const messageId = unbracket(parsed.messageId ?? generatePlaceholderId());
+  const references = toArray(parsed.references).map((r) => unbracket(r));
+  const inReplyToRaw = parsed.inReplyTo ?? null;
+  const inReplyTo = inReplyToRaw ? unbracket(inReplyToRaw) : null;
+
+  const threadRoot = resolveThreadRoot({
+    messageId,
+    inReplyTo,
+    references,
+  });
+
+  const headers = headersToObject(parsed.headers);
+  const authResults = parseAuthenticationResults(headers["authentication-results"] ?? "");
+
+  return {
+    messageId,
+    threadRoot,
+    inReplyTo,
+    references,
+    from: mapFirstAddress(parsed.from),
+    to: mapAllAddresses(parsed.to),
+    cc: mapAllAddresses(parsed.cc),
+    subject: parsed.subject ?? "",
+    date: parsed.date ?? new Date(),
+    bodyText: parsed.text ?? "",
+    bodyHtml: parsed.html === false ? null : (parsed.html ?? null),
+    strippedBodyText: parsed.text ?? "",
+    attachments: (parsed.attachments ?? []).map((a) => ({
+      filename: a.filename ?? "unnamed",
+      contentType: a.contentType ?? "application/octet-stream",
+      sizeBytes: a.size ?? 0,
+      contentId: a.contentId ?? null,
+    })),
+    headers,
+    authResults,
+    raw: { source, accountId },
+  };
+}
+
+function generatePlaceholderId(): string {
+  // Emails without a Message-ID are rare and malformed; we still want a
+  // stable identifier for dedupe purposes. Synthesise one from now + random.
+  return `no-id.${Date.now()}.${Math.random().toString(36).slice(2)}@unknown`;
+}
+
+function toArray(v: string | string[] | undefined): string[] {
+  if (!v) return [];
+  if (Array.isArray(v)) return v;
+  return v.split(/\s+/).filter(Boolean);
+}
+
+type AddrList = { address: string; name: string | null };
+
+function mapFirstAddress(
+  field: ParsedMail["from"],
+): AddrList {
+  if (!field) return { address: "", name: null };
+  const val = Array.isArray(field) ? field[0] : field;
+  const first = val?.value?.[0];
+  return {
+    address: (first?.address ?? "").toLowerCase(),
+    name: first?.name ?? null,
+  };
+}
+
+function mapAllAddresses(field: ParsedMail["to"] | ParsedMail["cc"]): AddrList[] {
+  if (!field) return [];
+  const arr = Array.isArray(field) ? field : [field];
+  const out: AddrList[] = [];
+  for (const item of arr) {
+    for (const entry of item.value ?? []) {
+      if (!entry.address) continue;
+      out.push({ address: entry.address.toLowerCase(), name: entry.name ?? null });
+    }
+  }
+  return out;
+}
+
+function headersToObject(headers: ParsedMail["headers"]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of headers) {
+    out[key.toLowerCase()] = typeof value === "string" ? value : stringify(value);
+  }
+  return out;
+}
+
+function stringify(v: unknown): string {
+  if (v == null) return "";
+  if (typeof v === "string") return v;
+  try {
+    return JSON.stringify(v);
+  } catch {
+    return String(v);
+  }
+}
+
+/**
+ * Parse an RFC 8601 Authentication-Results header for SPF/DKIM/DMARC status.
+ * Accepts the common comma/semicolon-separated form emitted by Gmail, Outlook,
+ * and most MTAs. Non-present mechanisms default to "none".
+ */
+export function parseAuthenticationResults(
+  header: string,
+): NormalisedInboundEmail["authResults"] {
+  const result = { spf: "none", dkim: "none", dmarc: "none" } as NormalisedInboundEmail["authResults"];
+  if (!header) return result;
+  const mechRegex = /(spf|dkim|dmarc)\s*=\s*([a-z]+)/gi;
+  let m: RegExpExecArray | null;
+  while ((m = mechRegex.exec(header)) !== null) {
+    const mech = m[1]!.toLowerCase() as "spf" | "dkim" | "dmarc";
+    const status = m[2]!.toLowerCase();
+    if (mech === "spf" && isSpfStatus(status)) {
+      result.spf = status;
+    } else if (mech === "dkim" && isDkimStatus(status)) {
+      result.dkim = status;
+    } else if (mech === "dmarc" && isDmarcStatus(status)) {
+      result.dmarc = status;
+    }
+  }
+  return result;
+}
+
+function isSpfStatus(s: string): s is NormalisedInboundEmail["authResults"]["spf"] {
+  return s === "pass" || s === "fail" || s === "softfail" || s === "neutral" || s === "none";
+}
+function isDkimStatus(s: string): s is NormalisedInboundEmail["authResults"]["dkim"] {
+  return s === "pass" || s === "fail" || s === "none";
+}
+function isDmarcStatus(s: string): s is NormalisedInboundEmail["authResults"]["dmarc"] {
+  return s === "pass" || s === "fail" || s === "quarantine" || s === "reject" || s === "none";
+}
