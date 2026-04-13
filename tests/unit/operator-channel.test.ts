@@ -112,6 +112,75 @@ describe("operator-channel: formatForChannel", () => {
   });
 });
 
+describe("operator-channel: quote-reply footer on external channels", () => {
+  it("appends the reply instruction on Telegram outbound", async () => {
+    configureOperator({ telegram: { chat_id: "5551212" } }, { default: ["telegram"] });
+    let sentText: string | null = null;
+    setOperatorOutboundSender(async ({ text }) => {
+      sentText = text;
+      return { ok: true };
+    });
+
+    await askOperator({
+      question: "approve?",
+      source: { kind: "agent", agentId: "main" },
+    });
+
+    expect(sentText).not.toBeNull();
+    expect(sentText!).toContain("REPLY TO THIS MESSAGE");
+    expect(sentText!).toContain("tap and hold");
+    // Still includes the token + question
+    expect(sentText!).toContain("approve?");
+    expect(sentText!).toMatch(/#OP-[A-Za-z0-9_-]{6,}/);
+  });
+
+  it("does NOT append the footer for in-app only", async () => {
+    // In-app is handled without the outbound sender (UI reads the DB);
+    // verify that when ONLY in-app is configured the sender is never
+    // called with a footer.
+    configureOperator({}, { default: [] });
+    let sentText: string | null = null;
+    setOperatorOutboundSender(async ({ text }) => {
+      sentText = text;
+      return { ok: true };
+    });
+
+    await askOperator({
+      question: "approve?",
+      source: { kind: "agent", agentId: "main" },
+    });
+
+    // Sender was never called because in-app is always mirrored in the DB,
+    // not pushed via the outbound path. Footer presence is moot.
+    expect(sentText).toBeNull();
+  });
+
+  it("appends the footer on every require-quote-reply channel", async () => {
+    configureOperator(
+      {
+        telegram: { chat_id: "5551212" },
+        whatsapp: { jid: "5551212@c.us" },
+        slack: { user_id: "U123" },
+      },
+      { default: ["telegram", "whatsapp", "slack"] },
+    );
+    const byChannel: Record<string, string> = {};
+    setOperatorOutboundSender(async ({ channel, text }) => {
+      byChannel[channel] = text;
+      return { ok: true };
+    });
+
+    await askOperator({
+      question: "approve?",
+      source: { kind: "agent", agentId: "main" },
+    });
+
+    expect(byChannel.telegram).toContain("REPLY TO THIS MESSAGE");
+    expect(byChannel.whatsapp).toContain("REPLY TO THIS MESSAGE");
+    expect(byChannel.slack).toContain("REPLY TO THIS MESSAGE");
+  });
+});
+
 describe("operator-channel: findLatestPendingForChannelTarget (plain-reply fallback)", () => {
   it("returns the pending request for a configured channel+target", async () => {
     configureOperator({ telegram: { chat_id: "5551212" } }, { default: ["telegram"] });

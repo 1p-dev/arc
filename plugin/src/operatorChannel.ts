@@ -193,6 +193,39 @@ export function stripToken(text: string): string {
 
 const MARKDOWN_NATIVE_CHANNELS = new Set(["in-app"]);
 
+/**
+ * Channels on which the operator's reply MUST be sent via the channel's
+ * quote-reply / thread-reply mechanism so the incoming payload carries the
+ * outbound message context (and thus the `#OP-<token>`). A plain follow-up
+ * message without the quote can't be matched back to a pending request on
+ * these channels today -- the `inbound_claim` hook only fires for bound
+ * conversations. The in-app inbox uses its own reply field and needs no
+ * instruction.
+ */
+const REQUIRES_QUOTE_REPLY = new Set([
+  "telegram",
+  "whatsapp",
+  "slack",
+  "discord",
+  "signal",
+  "imessage",
+  "line",
+]);
+
+/**
+ * Footer appended to outbound prompts on channels that require the
+ * operator to use quote-reply. Kept as a single module-level constant so
+ * it's easy to tune copy without hunting across the codebase.
+ *
+ * No markdown asterisks -- they get stripped per-channel anyway. Clarity
+ * comes from the leading emoji + capitalised verbs + the parenthetical
+ * instruction for how to reply on mobile. One line per idea.
+ */
+const QUOTE_REPLY_FOOTER =
+  "\n\n—\n"
+  + "⚠️ REPLY TO THIS MESSAGE (tap and hold → Reply) so your answer routes to the right request.\n"
+  + "A plain follow-up message won't be matched and may end up in the wrong conversation.";
+
 /** Turn escaped `\n` / `\t` sequences into their literal characters. */
 function normaliseEscapes(text: string): string {
   return text
@@ -392,9 +425,14 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     // Fan out to every configured target on this channel. Any success counts
     // the channel as notified; a failure on any individual target is recorded
     // with its label so the operator can tell which one broke.
-    // Each channel gets its own formatted text (markdown stripped for plain
-    // channels, escaped newlines normalised everywhere).
-    const channelText = formatForChannel(text, channelId);
+    // Per-channel text: markdown stripped for plain channels, escaped
+    // newlines normalised everywhere, and a quote-reply instruction footer
+    // appended on channels where a plain follow-up message can't be matched
+    // back to this request.
+    const withFooter = REQUIRES_QUOTE_REPLY.has(channelId)
+      ? `${text}${QUOTE_REPLY_FOOTER}`
+      : text;
+    const channelText = formatForChannel(withFooter, channelId);
     let channelOk = false;
     for (let i = 0; i < targets.length; i++) {
       const target = targets[i];
