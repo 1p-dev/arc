@@ -481,17 +481,24 @@ function parseArtifactHref(href: string): {
 export interface WorkspaceOpenTarget {
   workspaceId: string;
   path?: string;
+  preview?: "standard" | "wide";
 }
 
 function parseWorkspaceHref(href: string): WorkspaceOpenTarget {
   const raw = href.slice(WORKSPACE_LINK_PREFIX.length);
-  const slashIdx = raw.indexOf("/");
+  const [pathPart, queryPart = ""] = raw.split("?");
+  const params = new URLSearchParams(queryPart);
+  const previewRaw = params.get("preview");
+  const preview = previewRaw === "wide" || previewRaw === "standard" ? previewRaw : undefined;
+
+  const slashIdx = pathPart.indexOf("/");
   if (slashIdx === -1) {
-    return { workspaceId: decodeURIComponent(raw) };
+    return { workspaceId: decodeURIComponent(pathPart), preview };
   }
   return {
-    workspaceId: decodeURIComponent(raw.slice(0, slashIdx)),
-    path: decodeURIComponent(raw.slice(slashIdx + 1)),
+    workspaceId: decodeURIComponent(pathPart.slice(0, slashIdx)),
+    path: decodeURIComponent(pathPart.slice(slashIdx + 1)),
+    preview,
   };
 }
 

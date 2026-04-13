@@ -553,12 +553,25 @@ function ChatArtifactWorkspaceView({
   }, [openTool, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, close, isMobile, nextWorkspaceRequestKey, setWorkspaceTarget, state]);
 
   // Workspace link click: open the workspace panel and navigate to the path.
+  // If the link carries `?preview=standard|wide`, reactivate the preview pane
+  // instead -- this lets the agent emit a "reopen preview" link that survives
+  // a page refresh.
   const handleWorkspaceOpen = useCallback((target: WorkspaceOpenTarget) => {
+    if (target.preview && target.workspaceId && target.path) {
+      if (/\.flow\.md$/i.test(target.path)) {
+        openFlowdown({ workspaceId: target.workspaceId, path: target.path });
+      } else {
+        openPreview({ workspaceId: target.workspaceId, path: target.path }, target.preview);
+      }
+      deferExpandRef.current = !isMobile;
+      if (isMobile) setMobileTab("canvas");
+      return;
+    }
     setWorkspaceTarget({ ...target, requestKey: nextWorkspaceRequestKey() });
     deferExpandRef.current = !isMobile;
     openTool("workspace");
     if (isMobile) setMobileTab("canvas");
-  }, [openTool, isMobile, nextWorkspaceRequestKey, setWorkspaceTarget]);
+  }, [openTool, openPreview, openFlowdown, isMobile, nextWorkspaceRequestKey, setWorkspaceTarget]);
 
   const transformAssistantText = useMemo<TransformAssistantText>(() => {
     return ({ text, runId, done }) => {

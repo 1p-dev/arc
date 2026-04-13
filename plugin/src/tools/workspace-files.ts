@@ -445,6 +445,10 @@ export function createWorkspacePreviewTool() {
         };
         const mimeType = MIME_MAP[ext] || "application/octet-stream";
 
+        const effectiveMode = mode || "standard";
+        const fileName = path.basename(effectivePath);
+        const reopenLink = `[Reopen preview: ${fileName}](workspace://${ws.id}/${effectivePath}?preview=${effectiveMode})`;
+
         return ok({
           action: "preview_file",
           workspaceId: ws.id,
@@ -452,8 +456,10 @@ export function createWorkspacePreviewTool() {
           path: effectivePath,
           mimeType,
           size: stat.size,
-          mode: mode || "standard",
+          mode: effectiveMode,
+          reopenLink,
           message: `Opened preview of "${effectivePath}" in ${ws.name}.`,
+          hint: "Include the reopenLink markdown in your reply so the operator has a clickable button to reactivate this preview if they refresh the page and lose the active panel. A short phrase like 'Click to reopen if the preview disappears:' before the link helps explain what it does.",
         });
       } catch (error) {
         return err("workspace_preview_failed", (error as Error).message);
