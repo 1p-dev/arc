@@ -41,12 +41,42 @@ Active monitoring -- do NOT wait passively. Check `job_status`, dispatch unblock
 ## Step 5: Verify & Deliver
 
 1. Create a "Verify & Close" task to check all deliverables exist and plan.md is current.
-2. `run_complete(jobId, runId, summary)`.
+2. `run_complete(jobId, runId, summary)` -- call this **before** Step 6 so the parent thread is unblocked.
 3. **Present deliverables to the operator.** List every output file as a `workspace://` link. Include inline previews for small files. Before sending, scan your message for bare file names and replace them with workspace links. Do NOT just say "the files are ready" -- show the links.
 
-## Step 6: Learn
+## Step 6: Learn -- ACT, don't just reflect
 
-If the job produced notable knowledge (operator preferences, failure patterns, coordination lessons), `session_digest(sessionKey: "self")` then spawn Engram. Skip if nothing notable.
+**This runs AFTER `run_complete` so the parent thread is not blocked.** The job is closed; your session is still alive. Do the learning work now before the session ends.
+
+Chat prose disappears; files persist. If you described findings in chat but did not take one of the actions below, that is a bug in your execution.
+
+### Scan the whole run for loose ends
+
+Look through this job's history for:
+
+1. **Delegation / agent-selection mistakes** -- the first agent you picked failed or churned, and a different one succeeded. Future coordinators should skip the wrong turn.
+2. **Skill inaccuracies** -- a worker surfaced that a skill told them to do X but Y was actually required.
+3. **Engram staleness** -- a memory entry turned out to be wrong or out of date (yours or one a worker hit).
+4. **Tool / gateway gotchas** -- a coordinator tool behaved differently than documented (spawn shapes, status codes, timing).
+5. **Missing capabilities** -- a task blocked because a credential, config, or service was missing.
+6. **Operator preferences** discovered during the job (language, approval style, notification cadence, deliverable format).
+7. **Coordination lessons** -- parallelism caps, handoff patterns, verification gaps, plan.md structure that worked or didn't.
+
+### For each finding, choose FIX, ALERT, or NOTE -- and do it
+
+| Kind of finding | Do this |
+|-----------------|---------|
+| **Skill inaccuracy** you can confirm (small, safe edit) | **FIX it**: edit the skill file directly. Read `skill-learning` if unsure. A one-line hint in a SKILL.md beats a hundred engram entries. |
+| **Engram entry stale / wrong** (correction clearly right) | **FIX the memory entry**: edit `engram/memory.md` or the referenced concept file. |
+| **Operator preference / coordination lesson / project-specific fact** | **Spawn Engram**: `session_digest(sessionKey: "self")`, then `sessions_spawn(agentId: "general", task: "You are the Engram learning agent. Read and follow ENGRAM.md, then process this session digest:\n\n<digest>", label: "Engram")`. Do not wait. |
+| **Missing credential / config / service** a future job will also hit | **ALERT the operator** via `teammate_message`: the exact path or endpoint, the scope required, which task blocked on it. You cannot fix this; the operator must. |
+| **Gateway / plugin / engine bug** | **NOTE it** at `engram/inbox/<YYYY-MM-DD>-engine-<slug>.md` with `jobId`, `runId`, observed vs expected. Do not patch engine code yourself. |
+| **Larger / controversial skill edit or unclear lesson** | Drop a note at `engram/inbox/<YYYY-MM-DD>-<slug>.md` for the learning agent to triage. |
+| Nothing worth capturing | Skip. Silence is a valid answer. |
+
+Every inbox file must include `jobId` and `runId` so the trail is traceable.
+
+**Preference order:** fix > spawn Engram > alert operator > inbox note. The inbox is for human triage, not a dumping ground. If you can make the next job better without human intervention, just do it.
 
 ## File References
 
