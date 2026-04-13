@@ -6272,7 +6272,7 @@ function setupOperatorChannel(api: OpenClawPluginApi): void {
   // arrives here. We delegate to the per-channel adapter; if it matches,
   // we route via respondToOperatorRequest and swallow the message so the
   // agent pipeline never sees the operator's reply.
-  api.registerHook(
+  api.on(
     "inbound_claim",
     async (event: any) => {
       try {
@@ -6345,7 +6345,7 @@ function setupOperatorChannel(api: OpenClawPluginApi): void {
         return { handled: false };
       }
     },
-    { name: "operator-channel-inbound-claim", priority: 100 },
+    { priority: 100 },
   );
 
   // -- message_received hook (fire-and-forget safety net) -----------------
@@ -6363,7 +6363,7 @@ function setupOperatorChannel(api: OpenClawPluginApi): void {
   //
   // The hook short-circuits on the same path the adapter uses, so once
   // the binding dispatch is fixed we can keep or drop this cheaply.
-  api.registerHook(
+  api.on(
     "message_received",
     async (event: any) => {
       try {
@@ -6424,7 +6424,7 @@ function setupOperatorChannel(api: OpenClawPluginApi): void {
         );
       }
     },
-    { name: "operator-channel-message-received", priority: 100 },
+    { priority: 100 },
   );
 
   // -- timeout sweep ------------------------------------------------------
