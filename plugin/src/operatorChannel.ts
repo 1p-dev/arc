@@ -530,7 +530,15 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
       // through inbound_claim. Best-effort; failures here don't unwind
       // the send.
       const adapter = _channelAdapters.get(channelId);
-      if (adapter?.onOutbound && adapter.enabled() && successfulTarget) {
+      // One-way notifications (operator_notify, expectReply === false)
+      // must NOT bind the conversation. A binding makes every future
+      // plain message on that chat route into the plugin's
+      // inbound_claim, which returns no-match for something that was
+      // never an operator_request -- surfacing OpenClaw's fallback text
+      // ("The bound plugin X did not handle this message") on every
+      // unrelated reply the operator sends. Binding is only meaningful
+      // when we are actively waiting for an operator to answer.
+      if (expectReply && adapter?.onOutbound && adapter.enabled() && successfulTarget) {
         try {
           await adapter.onOutbound({
             request,
