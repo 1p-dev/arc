@@ -1,6 +1,6 @@
 ---
 name: communication
-description: "How agents reach the operator and how the operator reaches agents. Covers operator_ask / operator_notify / operator_channel_config, the unified channel routing across Telegram / Slack / WhatsApp / email / in-app, and how to connect each channel. Read this any time you need to contact the human operator or set up a new messaging channel."
+description: "The unified way to reach the human operator -- ask questions, send notifications, configure channels. When anything in the system (an agent, a flow, a cron job, a webhook) needs the operator, it comes through here. Covers operator_ask / operator_notify / operator_channel_config tools, the /manage/communication UI, routing across Telegram / Slack / WhatsApp / Discord / Signal / iMessage / LINE / in-app, and how replies flow back."
 metadata:
   openclaw:
     emoji: "📨"
@@ -12,17 +12,24 @@ disable-model-invocation: true
 
 # Communication
 
-## Objective
+## What this is for
 
-There is one unified way for anything in the system -- an agent, a Flowdown flow, a cron job, a webhook -- to reach the human operator. This skill tells you how to use it, how it is configured, and which per-channel skill to read when the operator wants to connect a new channel.
+The **operator** is the human who owns this system -- the person agents, flows, and jobs are ultimately working for. Most of the time they're in a chat session with you directly, and normal chat or `user_prompt` is enough. But lots of work runs *without* them watching: scheduled jobs, flows paused on approval, long-running research, webhooks firing overnight. When any of that needs a human decision, a heads-up, or a go/no-go, it needs a way to reach the operator **wherever they actually are** -- their phone, their laptop, their inbox -- not just the chat window they've long since closed.
+
+This skill is that way. It owns three things:
+
+1. **Reaching the operator.** Agents call `operator_ask` to put a question and wait for a reply, or `operator_notify` to send a one-way alert. Flows use the `ASK OPERATOR` primitive (same plumbing underneath).
+2. **Configuring how the operator wants to be reached.** The LLM configures channels (Telegram chat id, Slack user id, etc.) and per-urgency routing via `operator_channel_config`. The operator can also do this themselves in the UI.
+3. **The UI at `/manage/communication`.** A three-tab page under the Manage sidebar section: "What to send where" (routing), "Where to reach you" (channels + targets + test sends), "Recent messages" (history). Everything the tool does, the operator can do from there.
+
+Outcome: whoever is using the system (agent, flow, cron, webhook) has one function call and gets a human answer back regardless of which device the operator is on. Replies on any channel -- Telegram, Slack, email once wired, or the in-app bell -- route back to the original asker and unblock them.
 
 **Read this skill when:**
 
-- You need to ask the operator a question and get a reply
-- You need to send the operator a notification (no reply needed)
-- The operator says "set up Telegram / Slack / WhatsApp / email / ..." or "route my notifications to X"
-- You want to understand where operator replies come from, or why a flow is stuck "waiting for operator"
-- You are debugging a missing message or an undelivered notification
+- You need the operator's input from a place they may not be watching
+- The operator says "send my notifications to Telegram / Slack / ..." or "stop sending me critical alerts over Slack"
+- You're debugging "the flow is stuck waiting for operator" or "why didn't I get that alert"
+- You want to know what the UI actually does so you can point the operator there
 
 **Do not** use `teammate_message(toAgentId: "operator")` -- that path is removed. The tool now rejects it with a pointer back here.
 
@@ -91,7 +98,7 @@ operator_notify({
 
 ### `operator_channel_config({ action, ... })`
 
-Reads and writes the operator's channel configuration in `~/.openclaw/openclaw.json` under `"operator"`. Use this when the operator tells you to set up / change / remove a channel.
+Reads and writes the operator's channel configuration in `~/.openclaw/operator.json`. Use this when the operator tells you to set up / change / remove a channel. (Note: this is a sibling file next to `openclaw.json`, not a section of it -- OpenClaw's own config schema rejects unknown keys.)
 
 Actions:
 - `get` -- return current config (channels + routing)
@@ -103,11 +110,27 @@ Actions:
 operator_channel_config({
   action: "set",
   channels: { telegram: { chat_id: "123456789" } },
-  routing: { default: ["telegram", "in-app"], critical: ["telegram", "slack", "in-app"] },
+  routing: { critical: ["telegram", "slack", "in-app"], normal: ["telegram", "in-app"] },
 })
 ```
 
-There is also an equivalent UI at `/manage/communication` -- the operator can do all of this themselves. Point them there if they prefer.
+**Multiple targets per channel.** A channel can have several contacts -- e.g. two Telegram chats for personal vs work, or multiple emails. Send an array instead of a single object: `{ telegram: [{ chat_id: "111", label: "personal" }, { chat_id: "222", label: "work" }] }`. All targets receive the fan-out; any reply from any of them resolves the request.
+
+---
+
+## The UI -- `/manage/communication`
+
+There is a dedicated page under the Manage sidebar section. Everything `operator_channel_config` does, the operator can do from there:
+
+- **"What to send where"** tab -- three urgency cards (Urgent / Normal / Quiet) with channel chips per tier. Toggle on/off. `+` chip jumps to the channels tab to add another.
+- **"Where to reach you"** tab -- one card per supported channel. Per-channel: toggle on/off, add/remove target rows (with optional labels), click Test to send a real notification and see per-target ok/fail inline.
+- **"Recent messages"** tab -- the last 50 operator asks with status (replied / timed out / cancelled) and which channel carried the answer.
+
+**When to send them to the UI** vs running the tool yourself:
+
+- The operator says "I'll set it up" -> point them at `/manage/communication` and stop. They don't want an agent asking for their chat id one field at a time.
+- The operator says "configure it for me" / "set my Telegram chat to X" / "route critical alerts to Slack" -> use `operator_channel_config` directly.
+- Either way, a pending request shows up in the bell-icon popover too, not just the page.
 
 ---
 
@@ -129,39 +152,41 @@ The capability is satisfied iff the operator has at least one channel configured
 
 ## Connecting individual channels
 
-The operator-channel layer uses OpenClaw's existing channel plugins. Each channel plugin has its own setup (auth, QR codes, account credentials, etc.) -- you do NOT set that up through `operator_channel_config`. You set it up via the channel's own skill or OpenClaw config, and then you point `operator_channel_config` at the credentialled account.
+The operator-channel layer uses OpenClaw's existing channel plugins. Each channel plugin has its own setup (auth tokens, QR codes, bot credentials) -- you do NOT set that up through `operator_channel_config`. You set it up via the channel's own skill or OpenClaw config first, and then you point `operator_channel_config` at the credentialled account.
 
-| Channel | Setup path | Target field to save in operator config |
-|---------|-----------|----------------------------------------|
-| in-app | No setup -- always available | Nothing to configure; enabled implicitly |
-| Telegram | Configure a Telegram bot account in OpenClaw config; ask the operator for their Telegram chat id (they can DM `@userinfobot` to find it) | `{ chat_id: "<numeric id>" }`, optionally `account` |
-| Slack | Configure a Slack account in OpenClaw config | `{ user_id: "U0...", account: "<workspace>" }` |
-| WhatsApp | **Read the `whatsapp-connect` skill** -- it walks through QR setup and policy | `{ jid: "<number>@c.us" }` |
-| Signal | Configure Signal account in OpenClaw config | `{ to: "<phone or UUID>" }` |
-| Email | Requires OpenClaw mail-receive configuration for inbound replies | `{ address: "op@example.com" }` |
-| Discord | Configure Discord account in OpenClaw config | `{ user_id: "...", account: "..." }` |
-| Matrix / Feishu / Google Chat / Teams / LINE / iMessage / BlueBubbles / Nostr / Mattermost / IRC | Each has its own channel plugin config | See the plugin's config schema |
+Supported channels on the current OpenClaw build (others exist in the codebase but the runtime doesn't expose a send function to plugins):
 
-If the operator says "set up X", first ask what they have ready (credentials, account, target id). If a per-channel skill exists for X, read it before touching the config. For anything beyond the list above, look at OpenClaw's `channels.<name>` config section for field shapes.
+| Channel | Channel-plugin setup | Target to save in operator config |
+|---------|---------------------|-----------------------------------|
+| `in-app` | No setup -- always available | Nothing to configure; mirrored automatically on every send |
+| `telegram` | Configure a Telegram bot in OpenClaw config. Ask the operator for their Telegram chat id (DM `@userinfobot` on Telegram to find it). | `{ chat_id: "<numeric id>", label?: "…", account?: "<bot>" }` |
+| `slack` | Configure a Slack workspace account in OpenClaw config | `{ user_id: "U0…", label?: "…", account?: "<workspace>" }` |
+| `whatsapp` | **Read the `whatsapp-connect` skill first** -- it walks through QR setup and security policy | `{ jid: "<number>@c.us", label?: "…", account?: "…" }` |
+| `signal` | Configure Signal account in OpenClaw config | `{ to: "<phone or UUID>", label?: "…" }` |
+| `discord` | Configure Discord account in OpenClaw config | `{ user_id: "…", label?: "…", account?: "…" }` |
+| `imessage` | Requires a macOS/BlueBubbles bridge that exposes the iMessage channel plugin | `{ to: "<phone or Apple ID>", label?: "…" }` |
+| `line` | Configure LINE account in OpenClaw config | `{ user_id: "…", label?: "…" }` |
+
+**Email is not currently supported on this gateway build** -- the Communication page shows it with a "not supported" blurb. Existing email entries in `operator.json` are preserved but will fail at send time with a clear error. If the operator wants email, they need mail-send AND mail-receive wired into OpenClaw first.
+
+If the operator says "set up X", first ask what they have ready (credentials, account, target id). If a per-channel skill exists for X (e.g. `whatsapp-connect`), read it before touching the config.
 
 ---
 
 ## Routing and urgency
 
-Four tiers: `default`, `critical`, `normal`, `fyi`. Each tier is an array of channel ids.
+Three tiers -- labelled **Urgent / Normal / Quiet** in the UI, `critical` / `normal` / `fyi` in the config. Each tier is an array of channel ids. A fourth `default` tier exists as a fallback if a specific tier is empty, but the UI writes directly into the three named tiers and you usually don't need `default`.
 
-- `default` is the fallback when a specific tier is empty.
-- `critical` should include all channels the operator wants to be woken up on.
-- `normal` is for work-day-visibility asks.
-- `fyi` is the quietest tier -- often just in-app.
+- `critical` -- wake-me-up asks. Fan out to every channel the operator wants reachable after hours.
+- `normal` -- working-hours visibility. Most asks land here.
+- `fyi` -- quiet. Often just the in-app bell.
 
-In-app is always silently appended to every tier's list by the outbound layer. You do not need to include it manually; it is there whether you list it or not.
+In-app is always silently appended to every tier's list by the outbound layer. You do not need to include it manually; it is there whether you list it or not. This guarantees an audit trail + a local fallback when an external channel is down.
 
 ```
 operator_channel_config({
   action: "set",
   routing: {
-    default:  ["telegram", "in-app"],
     critical: ["telegram", "slack", "in-app"],
     normal:   ["telegram", "in-app"],
     fyi:      ["in-app"],
@@ -178,7 +203,9 @@ You do not write the reply-matching code. The plugin registers an `inbound_claim
 - You will never see a stray operator reply appear as a normal inbound message in your chat
 - An operator answering a question on Telegram does NOT also trigger your agent on Telegram
 
-If the operator replies via the in-app UI, no token is needed -- the Communication page posts directly to `operator.respondToRequest` with the request id.
+Outbound prompts on Telegram / Slack / WhatsApp / Discord / Signal / iMessage / LINE automatically include a short "reply to this message" instruction so the operator knows to use the platform's quote-reply feature -- that's what carries the token back through the channel's reply-to metadata. A plain unquoted follow-up can't be matched reliably.
+
+If the operator replies via the in-app UI, no token or quote-reply is needed -- the Communication page posts directly to `operator.respondToRequest` with the request id.
 
 ---
 
