@@ -80,12 +80,17 @@ export function layoutVisualGraph(
     };
   }
 
-  // ---- Phase A: Build forward-edge adjacency ----
+  // ---- Phase A: Build forward-edge adjacency (outgoing + incoming) ----
   const forwardEdgesFrom = new Map<string, string[]>();
-  for (const c of graph.cards) forwardEdgesFrom.set(c.id, []);
+  const forwardEdgesTo = new Map<string, string[]>();
+  for (const c of graph.cards) {
+    forwardEdgesFrom.set(c.id, []);
+    forwardEdgesTo.set(c.id, []);
+  }
   for (const e of graph.lines) {
     if (e.kind === "goto-backward") continue; // backward loops don't affect layering
     forwardEdgesFrom.get(e.from)?.push(e.to);
+    forwardEdgesTo.get(e.to)?.push(e.from);
   }
 
   // ---- Phase B: Layer assignment (longest forward path from any root) ----
@@ -113,6 +118,53 @@ export function layoutVisualGraph(
     byLayer.get(l)!.push(c);
   }
   const sortedLayers = Array.from(byLayer.keys()).sort((a, b) => a - b);
+
+  // ---- Phase B.5: Barycentric reordering to reduce edge crossings ----
+  //
+  // Classic Sugiyama-style heuristic: for each layer (alternating top-down /
+  // bottom-up sweeps), reorder nodes by the mean position of their neighbours
+  // in the adjacent layer. After a few sweeps this converges to a layout
+  // with few crossings. Error/timeout docked cards stay at the end of their
+  // layer (they always route to the right regardless of barycenter).
+  const posIndex = new Map<string, number>();
+  for (const l of sortedLayers) {
+    byLayer.get(l)!.forEach((n, i) => posIndex.set(n.id, i));
+  }
+  const SWEEPS = 6;
+  for (let sweep = 0; sweep < SWEEPS; sweep++) {
+    const downSweep = sweep % 2 === 0;
+    const order = downSweep ? sortedLayers : [...sortedLayers].reverse();
+    for (const l of order) {
+      const nodes = byLayer.get(l)!;
+      const main = nodes.filter((n) => n.kind !== "error" && n.kind !== "timeout");
+      const docked = nodes.filter((n) => n.kind === "error" || n.kind === "timeout");
+      const barycenter = new Map<string, number>();
+      for (const node of main) {
+        const neighbours = downSweep
+          ? forwardEdgesTo.get(node.id) ?? []
+          : forwardEdgesFrom.get(node.id) ?? [];
+        if (neighbours.length === 0) {
+          barycenter.set(node.id, posIndex.get(node.id) ?? 0);
+          continue;
+        }
+        let sum = 0;
+        let count = 0;
+        for (const nb of neighbours) {
+          const p = posIndex.get(nb);
+          if (p !== undefined) { sum += p; count++; }
+        }
+        barycenter.set(node.id, count > 0 ? sum / count : posIndex.get(node.id) ?? 0);
+      }
+      main.sort((a, b) => {
+        const diff = (barycenter.get(a.id) ?? 0) - (barycenter.get(b.id) ?? 0);
+        if (diff !== 0) return diff;
+        return (posIndex.get(a.id) ?? 0) - (posIndex.get(b.id) ?? 0);
+      });
+      const merged = [...main, ...docked];
+      byLayer.set(l, merged);
+      merged.forEach((n, i) => posIndex.set(n.id, i));
+    }
+  }
 
   // Column assignment: symmetric around 0 for odd counts, straddling 0 for even.
   // Error/timeout cards are pushed out to +1 column (docked right) so they

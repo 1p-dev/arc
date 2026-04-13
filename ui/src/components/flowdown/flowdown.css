@@ -73,6 +73,7 @@
   left: 0;
   pointer-events: none;
   overflow: visible;
+  z-index: 1;
 }
 
 /* ─────── Step group overlay ─────── */
@@ -153,12 +154,21 @@
     0 8px 28px rgba(0, 0, 0, 0.14) !important;
 }
 
-/* Kind-based subtle accents -- colour only, not shape. Border colour is
-   applied inline from FlowCard (so selected state can override cleanly). */
+/* Kind-based subtle accents -- layered OVER the opaque card background so
+   the tint stays subtle without making the card see-through (lines under
+   the card were visible through the near-transparent rgba fills). */
 .fc--kind-if,
-.fc--kind-else { background: rgba(232, 160, 50, 0.04); }
+.fc--kind-else {
+  background:
+    linear-gradient(rgba(232, 160, 50, 0.06), rgba(232, 160, 50, 0.06)),
+    hsl(var(--card));
+}
 .fc--kind-error,
-.fc--kind-timeout { background: rgba(217, 74, 74, 0.04); }
+.fc--kind-timeout {
+  background:
+    linear-gradient(rgba(217, 74, 74, 0.06), rgba(217, 74, 74, 0.06)),
+    hsl(var(--card));
+}
 
 .fc-kind-label {
   font-size: 9px;

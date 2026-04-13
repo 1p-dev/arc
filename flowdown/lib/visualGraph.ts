@@ -138,7 +138,8 @@ export function buildVisualGraph(flow: ParsedFlow): FlowGraph {
 
   // ---- Pass 1: extract cards per step ----
   for (const step of flow.steps) {
-    const stepCards = extractCardsForStep(step);
+    const rawCards = extractCardsForStep(step);
+    const stepCards = collapseSimpleIfs(rawCards);
     cards.push(...stepCards);
 
     const group: FlowStepGroup = {
@@ -297,6 +298,54 @@ function extractCardsForStep(step: FlowStep): FlowCard[] {
   }
 
   return out;
+}
+
+/**
+ * Collapse "simple" IF cards into their single branch body.
+ *
+ * Pattern: an `if` card with exactly one `branch-item` child and no
+ * following `else` / `else if`. The branch-item text is inlined into the IF
+ * card's text with a leading `→` so keyword highlighting (GOTO, RETURN,
+ * STOP) still renders inline. The branch-item card is then removed, which
+ * also eliminates the short dashed line that used to connect them.
+ *
+ * Multi-branch IFs, IF/ELSE pairs, and multi-action branches are left alone.
+ */
+function collapseSimpleIfs(cards: FlowCard[]): FlowCard[] {
+  const drop = new Set<string>();
+  for (let i = 0; i < cards.length; i++) {
+    const ifCard = cards[i];
+    if (ifCard.kind !== 'if') continue;
+
+    // Find all branch-items that hang off this IF.
+    const children = cards.filter(
+      (c) => c.kind === 'branch-item' && c.parentId === ifCard.id,
+    );
+    if (children.length !== 1) continue;
+    const child = children[0];
+
+    // If the next non-child card is an ELSE / ELSE IF that pairs with this
+    // IF, don't collapse -- the user wants to see both sides.
+    const after = cards.slice(i + 1);
+    const nextPeer = after.find(
+      (c) => c.kind === 'else' || c.kind === 'if',
+    );
+    if (nextPeer && nextPeer.kind === 'else' && nextPeer.line - ifCard.line < 8) {
+      continue;
+    }
+
+    // Skip if the branch body is long (multiple meaningful lines): a compound
+    // action still reads better as its own card.
+    const bodyLines = child.text.split('\n').map((s) => s.trim()).filter(Boolean);
+    if (bodyLines.length > 2) continue;
+
+    // Inline: IF condition \n → body (strip the leading `- ` off the bullet)
+    const bodyText = child.text.replace(/^-\s+/, '').trim();
+    ifCard.text = `${ifCard.text}\n→ ${bodyText}`;
+    drop.add(child.id);
+  }
+  if (drop.size === 0) return cards;
+  return cards.filter((c) => !drop.has(c.id));
 }
 
 function mkCard(
