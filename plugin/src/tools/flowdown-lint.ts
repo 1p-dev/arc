@@ -94,15 +94,44 @@ export const FlowdownLintInput = {
 };
 
 function findFlowFiles(target: string): string[] {
+  // V2 layout: flows are directories containing FLOW.md. Accept:
+  //  - absolute path to a FLOW.md file
+  //  - absolute path to a flow directory (resolve to its FLOW.md)
+  //  - a parent directory containing multiple flow directories (walk)
+  //  - legacy `.flow.md` flat files (kept for UI back-compat during rollout)
+  // The original implementation follows below with the FLOW.md-aware
+  // branches added first.
   try {
     const stat = nodeFs.statSync(target, { throwIfNoEntry: false });
     if (!stat) return [];
-    if (stat.isFile()) return target.endsWith(".flow.md") ? [target] : [];
-    if (stat.isDirectory()) {
-      const entries = nodeFs.readdirSync(target, { recursive: true }) as string[];
-      return entries.filter((e) => e.endsWith(".flow.md")).map((e) => nodePath.join(target, e));
+    if (stat.isFile()) {
+      const base = nodePath.basename(target);
+      if (base === "FLOW.md" || base.endsWith(".flow.md")) return [target];
+      return [];
     }
-  } catch { /* ignore */ }
+    if (stat.isDirectory()) {
+      // Directory with FLOW.md directly? Treat as a single flow.
+      const direct = nodePath.join(target, "FLOW.md");
+      if (nodeFs.existsSync(direct)) return [direct];
+      // Walk for FLOW.md files and legacy .flow.md files.
+      const out: string[] = [];
+      const visit = (dir: string) => {
+        let entries: nodeFs.Dirent[];
+        try { entries = nodeFs.readdirSync(dir, { withFileTypes: true }); }
+        catch { return; }
+        for (const e of entries) {
+          const full = nodePath.join(dir, e.name);
+          if (e.isFile() && (e.name === "FLOW.md" || e.name.endsWith(".flow.md"))) {
+            out.push(full);
+          } else if (e.isDirectory() && !e.name.startsWith(".") && e.name !== "scripts" && e.name !== "node_modules") {
+            visit(full);
+          }
+        }
+      };
+      visit(target);
+      return out;
+    }
+  } catch { /* fall through to legacy behaviour */ }
   return [];
 }
 
@@ -114,7 +143,7 @@ function lintFile(
   const content = nodeFs.readFileSync(filePath, "utf-8");
   const filename = nodePath.basename(filePath);
   const flow = parseFlow(content, filename);
-  const pass1Results = runPass1(flow, { flowsDir, allFlows: allFlows ?? undefined });
+  const pass1Results = runPass1(flow, { flowsDir, allFlows: allFlows ?? undefined, filePath });
   const all = pass1Results;
   return {
     filename,
