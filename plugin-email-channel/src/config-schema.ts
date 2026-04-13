@@ -23,13 +23,13 @@ export const EmailFilterConfigSchema = z.object({
       maxSizeMb: z.number().positive().default(25),
       blockExt: z.array(z.string()).default([".exe", ".bat", ".scr", ".vbs", ".js"]),
     })
-    .default({}),
+    .prefault({}),
   rateLimit: z
     .object({
       perSender: RateBucketSchema.optional(),
       perDomain: RateBucketSchema.optional(),
     })
-    .default({}),
+    .prefault({}),
 });
 
 const ImapInboundSchema = z.object({
@@ -79,14 +79,14 @@ export const EmailAccountConfigSchema = z.object({
   inbound: EmailInboundConfigSchema,
   outbound: EmailOutboundConfigSchema,
   quoteStrip: z.boolean().default(true),
-  filters: EmailFilterConfigSchema.default({}),
+  filters: EmailFilterConfigSchema.prefault({}),
   bounce: z
     .object({
       surfaceToOperator: z.literal(true).default(true),
       markTaskFailed: z.boolean().default(true),
       retainDays: z.number().int().positive().default(30),
     })
-    .default({}),
+    .prefault({}),
   preserveSubaddress: z.boolean().default(false),
 });
 
