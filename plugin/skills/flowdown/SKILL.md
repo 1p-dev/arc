@@ -250,43 +250,95 @@ The first version survives a tool migration. The second breaks the moment a path
 
 ---
 
-## Step cost -- the second most important design constraint
+## Step cost and engine guards -- the second authoring constraint
 
-**Every step transition is expensive.** Each one triggers a fresh LLM dispatch: a new `dispatchId`, a full context reload (flow file + inputs + all previous results), and 3-10 seconds of LLM latency. This is not like a function call in code -- it is closer to spawning a new process.
+Every step transition is a fresh LLM dispatch: a new `dispatchId`, a new user-turn message carrying the step body + flow file + previous results, and a few seconds of latency. The executor session is reused across dispatches so the assistant's prior turns stay in context -- it is one new turn, not a cold start. But each dispatch is still the only point the engine can enforce anything. Between dispatches the executor is free prose; at a dispatch the engine chooses the branch, resolves `GOTO`, suspends on `WAIT` / `ASK OPERATOR`, schedules retry delays, and writes one audit row.
 
-**Steps are phase boundaries, not loop bodies.** Design your flow so that each step represents a meaningful phase of work (fetch, process, summarise), not a single iteration of a loop. A step that says "for each email: verify sender, parse request, execute, reply" costs one dispatch. Five steps with GOTOs looping back to the start costs 5x per item -- for 15 items that is 75 dispatches and potentially 15-30 minutes of wall-clock time for work that could finish in 2-3 minutes in a single step.
+That means every step body is a trade-off between two real costs:
 
-**The rule:** if you find yourself writing a backward `**GOTO**` that creates a for-each loop across multiple steps, collapse those steps into one. The LLM inside that step can still branch, call tools, and iterate -- it just does so within a single dispatch instead of paying the engine overhead per iteration.
+1. **Transition cost.** More steps = more dispatches = more latency and more tokens spent on the dispatch prelude.
+2. **Guard cost.** Fewer steps = fewer checkpoints = no way for the engine to suspend, retry-with-delay, or audit *inside* the step. Whatever happens inside one step body is opaque: the executor runs the whole thing in one turn, and the engine only sees the final `flow_state` call.
 
-**Good pattern -- batch iteration inside one step:**
+**Decision rule:** batch iteration inside a single step when every iteration is routine work with no suspension point. Decompose into a **sentinel loop** (phased steps around a queue in `stepScratchpad`) when any iteration may need an engine guard.
+
+### When batching is right
+
+The body is a for-each over uniform items, no item can trigger `ASK OPERATOR` / `WAIT` / `RETRY with a gap`, and a single `> **ON ERROR:**` that skips the failed item is sufficient audit. Example: classify 50 inbound emails as spam/not-spam, collect the verdicts.
+
 ```markdown
-### Process all emails
-For each email in the fetched list:
-1. Verify the sender is Frank (skip if not)
-2. Parse the actionable request
-3. Execute it using available tools
-4. Reply with the result
-
-Collect all outcomes into a results list.
+### Classify all emails
+For each email in the fetched list, decide spam vs not-spam using the
+`spam-heuristics` skill. Collect results.
 
 > **ON ERROR:** Log the failed email, skip it, continue with the rest.
 ```
 
-**Expensive pattern -- GOTO loop across steps:**
+One dispatch. Fast. Opaque per-item -- but that's fine here.
+
+### When a sentinel loop is right
+
+Any iteration may need real suspension (operator approval, delayed retry, timed wait), or per-item audit matters (one `step_completed` row per email). Example: the email-assistant flow, where a destructive request must suspend the run on `ASK OPERATOR`.
+
+The pattern: one "pop and classify" step, one "handle" step per branch, one `GOTO` back to the top. `stepScratchpad` carries the queue across the loop. The engine guards every iteration.
+
 ```markdown
-### Process next email          ← dispatched once per email
-Pick the next email from the list.
-**GOTO** Verify sender
+### Collect unread
+Fetch unread emails from all inboxes. Merge into one list.
 
-### Verify sender               ← dispatched once per email
-**IF** not Frank → **GOTO** Process next email
+**IF** the list is empty
+- **RETURN** "No emails to process"
 
-### Execute request             ← dispatched once per email
-...
-**GOTO** Process next email     ← backward GOTO = loop = N × 4 dispatches
+Store the list in stepScratchpad as `queue`. Initialise `outcomes: []`.
+
+> **ON ERROR:** Log which inbox failed and continue with the rest.
+
+### Classify next email
+Pop the next email from `queue` in stepScratchpad.
+
+**IF** the queue is empty
+- **GOTO** Summarise results
+
+Classify it: skip (not from Frank or no actionable request), safe, or destructive.
+
+**IF** destructive
+- **ASK OPERATOR:** "Frank asks: [summary]. External action. Proceed?"
+- **WAIT** for operator response
+  - **ON TIMEOUT:** after 2 hours, append a "timed out" outcome and **GOTO** Classify next email
+
+**IF** skip
+- Append a "skipped" outcome and **GOTO** Classify next email
+
+**GOTO** Handle email
+
+> **ON ERROR:** Append a "classify failed" outcome and **GOTO** Classify next email
+
+### Handle email
+Execute the request from the current email (the one just classified). Reply to Frank with the result. Append the outcome to `outcomes` in stepScratchpad.
+
+**GOTO** Classify next email
+
+> **ON ERROR:** Append a "handle failed" outcome and **GOTO** Classify next email
+
+### Summarise results
+Compile `outcomes` into a human summary.
+
+**RETURN** the summary
 ```
 
-The first pattern processes 15 emails in one dispatch. The second takes 60+.
+Notes on the pattern:
+
+- **`stepScratchpad` is step-local.** It survives a `WAIT` + wake and a retry re-dispatch of the *same* step, and it is cleared when the step reaches any terminal status. It does **not** leak to the next step. That's why the queue lives on `Classify next email` -- the step that reads and shrinks it -- and not on `Collect unread`.
+- **Carry the queue forward explicitly.** `Collect unread` must write the queue into its `result`, and `Classify next email` reads it from `previousResults["Collect unread"]` on first entry, then thereafter from its own scratchpad. The executor skill handles the scratchpad protocol; you just describe the intent in prose.
+- **Every `GOTO` inside a branch counts as a real backward jump.** The linter's L5 rule allows this because the queue shrinks on each pass -- name the exit condition (`queue is empty → GOTO Summarise`) explicitly.
+
+### How to choose
+
+Ask, per step body: *would any iteration ever need the engine to suspend, delay, or leave a per-item audit row?*
+
+- **No → batch.** One step, prose for-each, one `ON ERROR`.
+- **Yes → sentinel loop.** Three steps around a `stepScratchpad` queue.
+
+Do not mix patterns inside one step. A batched step with an embedded `ASK OPERATOR` keyword doesn't work: the engine sees only one `flow_state` call at the end of the dispatch, so the operator suspension inside the loop is a no-op. If the keyword appears inside the loop body, the loop must be a sentinel loop.
 
 ---
 
@@ -304,7 +356,8 @@ Follow these when writing or editing flows. The linter will reject flows that br
 8. **No infinite loops.** Any backward GOTO must have a bounded exit (counter, retry, condition).
 9. **Keywords are UPPERCASE and bold.** `**IF**`, not `if` or `IF` or `**if**`.
 10. **Natural language uses normal sentence case.** Not everything is a keyword.
-11. **Steps longer than 30 lines** are a sign you should break into a sub-flow -- but a long step that batches iteration is better than a short step that loops via GOTO.
+11. **Steps longer than 30 lines** are a sign you should break into a sub-flow, unless the length comes from batched iteration prose that has no need for per-iteration engine guards.
+12. **If a keyword (`ASK OPERATOR`, `WAIT`, `RETRY with a gap`) belongs inside a per-item loop, use a sentinel loop, not a batched step.** Those keywords only take effect at step boundaries; inside a batched for-each they are silently ignored.
 
 ---
 
