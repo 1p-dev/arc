@@ -118,21 +118,21 @@ import { createTeammateMessageTool } from "./src/tools/teammate-message.js";
 import { createOperatorAskTool } from "./src/tools/operator-ask.js";
 import { createOperatorNotifyTool } from "./src/tools/operator-notify.js";
 import { createOperatorChannelConfigTool } from "./src/tools/operator-channel-config.js";
+import { inAppAdapter } from "./src/operatorChannels/inApp.js";
+import { createTelegramAdapter } from "./src/operatorChannels/telegram.js";
 import {
   askOperator as opAskOperator,
   cancelOperatorRequest as opCancelRequest,
   cancelPromptsForFlowRun as opCancelPromptsForFlowRun,
-  extractTokenFromText as opExtractToken,
-  findLatestPendingForChannelTarget as opFindLatestPending,
+  registerOperatorChannelAdapter as opRegisterAdapter,
+  getOperatorChannelAdapter as opGetAdapter,
   normaliseChannelTargets as opNormaliseChannelTargets,
   getOperatorRequest as opGetRequest,
-  getOperatorRequestByToken as opGetRequestByToken,
   listOperatorRequests as opListRequests,
   registerOperatorSourceCallback,
   respondToOperatorRequest as opRespondToRequest,
   setOperatorConfigReader,
   setOperatorOutboundSender,
-  stripToken as opStripToken,
   timeoutPastDeadline as opTimeoutPastDeadline,
   type OperatorConfig,
   type OperatorRequestSource,
@@ -6238,54 +6238,62 @@ function setupOperatorChannel(api: OpenClawPluginApi): void {
     }
   });
 
-  // -- inbound_claim hook -------------------------------------------------
-  // Two-stage matching on every inbound channel message:
-  //   1. Scan for #OP-<token>. If matched and pending, claim (token wins).
-  //   2. Fallback: if the channel + conversationId is one the operator has
-  //      configured AND exactly one pending request notified that channel
-  //      within the last 24h, claim that. Lets plain replies (without quote-
-  //      replying the original prompt) resolve a single active request --
-  //      which is how operators actually reply on Telegram, WhatsApp, etc.
-  // Either claim swallows the message so the agent pipeline never sees it.
+  // -- per-channel return adapters ----------------------------------------
+  // Each adapter owns its platform's return path (binding/quote-reply/
+  // token/etc.). Registered before the inbound_claim hook so the router
+  // can find them. See planning/operator-channel-return-paths/README.md.
+  opRegisterAdapter(inAppAdapter);
+  opRegisterAdapter(
+    createTelegramAdapter({
+      pluginId: api.id,
+      pluginName: api.name,
+      pluginRoot: api.rootDir ?? api.source,
+    }),
+  );
+
+  // -- inbound_claim hook (delegating router) -----------------------------
+  // OpenClaw fires inbound_claim only for conversations already bound to
+  // our plugin. The Telegram adapter binds the chat at outbound time (via
+  // createConversationBindingRecord) so subsequent inbound on that chat
+  // arrives here. We delegate to the per-channel adapter; if it matches,
+  // we route via respondToOperatorRequest and swallow the message so the
+  // agent pipeline never sees the operator's reply.
   api.registerHook(
     "inbound_claim",
     async (event: any) => {
       try {
-        const text = typeof event?.content === "string" ? event.content : "";
-        if (!text) return { handled: false };
         const channel = typeof event?.channel === "string" ? event.channel : "";
-        const conversationId = typeof event?.conversationId === "string" ? event.conversationId : "";
+        if (!channel) return { handled: false };
+        const adapter = opGetAdapter(channel);
+        if (!adapter || !adapter.enabled()) return { handled: false };
 
-        // Stage 1: token match (authoritative).
-        const token = opExtractToken(text);
-        if (token) {
-          const request = opGetRequestByToken(token);
-          if (request && request.status === "pending") {
-            await opRespondToRequest({
-              token,
-              answer: opStripToken(text),
-              via: channel || "unknown",
-              from: { conversationId, senderId: event?.senderId },
-            });
-            return { handled: true };
-          }
-        }
+        const result = await adapter.onInbound({
+          channel,
+          content: typeof event.content === "string" ? event.content : "",
+          accountId: typeof event.accountId === "string" ? event.accountId : undefined,
+          conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
+          senderId: typeof event.senderId === "string" ? event.senderId : undefined,
+          messageId: typeof event.messageId === "string" ? event.messageId : undefined,
+          replyToMessageId:
+            typeof event?.metadata?.replyToMessageId === "string"
+              ? event.metadata.replyToMessageId
+              : undefined,
+          isGroup: !!event?.isGroup,
+          raw: event,
+        });
 
-        // Stage 2: sole-pending fallback.
-        if (channel && conversationId) {
-          const latest = opFindLatestPending({ channel, conversationId });
-          if (latest) {
-            await opRespondToRequest({
-              requestId: latest.id,
-              answer: text.trim(),
-              via: channel,
-              from: { conversationId, senderId: event?.senderId },
-            });
-            return { handled: true };
-          }
-        }
+        if (!result.matched) return { handled: false };
 
-        return { handled: false };
+        await opRespondToRequest({
+          requestId: result.requestId,
+          answer: result.answer,
+          via: channel,
+          from: {
+            conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
+            senderId: result.senderRef ?? (typeof event.senderId === "string" ? event.senderId : undefined),
+          },
+        });
+        return { handled: true };
       } catch (err) {
         api.logger.warn(`[operator-channel] inbound_claim error: ${(err as Error).message}`);
         return { handled: false };

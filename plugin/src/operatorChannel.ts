@@ -15,6 +15,7 @@
 
 import { randomBytes } from "node:crypto";
 import { getDb, sqlParams } from "./db.js";
+import type { OperatorChannelReturnAdapter } from "./operatorChannels/contract.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -128,6 +129,7 @@ export type OperatorSourceCallback = (
 let _sender: OperatorOutboundSender | null = null;
 let _configReader: (() => OperatorConfig) | null = null;
 const _sourceCallbacks = new Map<string, OperatorSourceCallback>();
+const _channelAdapters = new Map<string, OperatorChannelReturnAdapter>();
 
 export function setOperatorOutboundSender(sender: OperatorOutboundSender | null): void {
   _sender = sender;
@@ -142,6 +144,62 @@ export function registerOperatorSourceCallback(
   cb: OperatorSourceCallback,
 ): void {
   _sourceCallbacks.set(kind, cb);
+}
+
+// --- per-channel return adapters ---
+
+/**
+ * Register a return-path adapter for a specific channel. The adapter
+ * owns binding / token / sender matching for its platform. See
+ * `operatorChannels/contract.ts` for the interface and
+ * `planning/operator-channel-return-paths/README.md` for the design.
+ *
+ * Registering twice for the same channel id replaces the earlier
+ * adapter -- last registration wins. That is what lets plugin/index.ts
+ * re-register cleanly on every agent-level register() call without
+ * accumulating stale adapters.
+ */
+export function registerOperatorChannelAdapter(
+  adapter: OperatorChannelReturnAdapter,
+): void {
+  _channelAdapters.set(adapter.id, adapter);
+}
+
+export function getOperatorChannelAdapter(
+  channelId: string,
+): OperatorChannelReturnAdapter | null {
+  return _channelAdapters.get(channelId) ?? null;
+}
+
+export function listOperatorChannelAdapters(): OperatorChannelReturnAdapter[] {
+  return Array.from(_channelAdapters.values());
+}
+
+/** Test helper -- drops all registered adapters. */
+export function clearOperatorChannelAdapters(): void {
+  _channelAdapters.clear();
+}
+
+/**
+ * Run adapter.onCancel on every channel the request was notified on.
+ * Best-effort: each adapter's failure is isolated; the others still run.
+ * Called from respondToOperatorRequest (answered), cancelOperatorRequest
+ * (cancelled), and timeoutPastDeadline (timed_out).
+ */
+async function runCancelAdapters(
+  request: OperatorRequest,
+  reason: "answered" | "cancelled" | "timed_out",
+): Promise<void> {
+  for (const channelId of request.channels) {
+    const adapter = _channelAdapters.get(channelId);
+    if (!adapter?.onCancel || !adapter.enabled()) continue;
+    try {
+      await adapter.onCancel({ request, reason });
+    } catch {
+      // Swallow -- cleanup is best-effort; don't let one bad adapter
+      // block the others.
+    }
+  }
 }
 
 function readConfig(): OperatorConfig {
@@ -441,18 +499,41 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
       : text;
     const channelText = formatForChannel(withFooter, channelId);
     let channelOk = false;
+    let successfulTarget: OperatorChannelTarget | null = null;
     for (let i = 0; i < targets.length; i++) {
       const target = targets[i];
       const tag = target.label ? `${channelId}[${target.label}]` : targets.length > 1 ? `${channelId}[#${i}]` : channelId;
       try {
         const result = await _sender({ channel: channelId, target, text: channelText, request });
-        if (result.ok) channelOk = true;
-        else failed.push({ channel: tag, error: result.error ?? "send_failed" });
+        if (result.ok) {
+          channelOk = true;
+          if (!successfulTarget) successfulTarget = target;
+        } else failed.push({ channel: tag, error: result.error ?? "send_failed" });
       } catch (err) {
         failed.push({ channel: tag, error: err instanceof Error ? err.message : String(err) });
       }
     }
-    if (channelOk) notified.push(channelId);
+    if (channelOk) {
+      notified.push(channelId);
+      // After at least one target succeeded on this channel, let the
+      // return-adapter (if any) set up channel-native return plumbing --
+      // e.g. Telegram binds the conversation so future inbound routes
+      // through inbound_claim. Best-effort; failures here don't unwind
+      // the send.
+      const adapter = _channelAdapters.get(channelId);
+      if (adapter?.onOutbound && adapter.enabled() && successfulTarget) {
+        try {
+          await adapter.onOutbound({
+            request,
+            target: successfulTarget,
+            ttlMs: params.timeoutMs,
+          });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          failed.push({ channel: `${channelId}[onOutbound]`, error: msg });
+        }
+      }
+    }
   }
 
   return { requestId: id, token, notifiedChannels: notified, failedChannels: failed };
@@ -522,6 +603,10 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
     answeredFrom: params.from,
   };
 
+  // Let adapters clean up their channel-native return plumbing
+  // (binding, reply-to alias, etc.) now that the request is terminal.
+  await runCancelAdapters(updated, "answered");
+
   // Route to source-specific callback.
   const cb = _sourceCallbacks.get(updated.source.kind);
   let sourceHandled = false;
@@ -562,6 +647,8 @@ export async function cancelOperatorRequest(params: {
      SET status = 'cancelled', cancelledAt = ?, cancelReason = ?
      WHERE id = ?`,
   ).run(...sqlParams(new Date().toISOString(), params.reason, params.requestId));
+
+  await runCancelAdapters(rowToRequest(row), "cancelled");
   return { ok: true };
 }
 
@@ -572,11 +659,13 @@ export async function cancelOperatorRequest(params: {
  */
 export async function cancelPromptsForFlowRun(runId: string, reason: string): Promise<{ cancelled: number }> {
   const db = getDb();
+  // Pull full rows so we can hand them to adapter.onCancel below.
   const rows = db
-    .prepare("SELECT id, source FROM operator_requests WHERE status = 'pending'")
-    .all() as Array<{ id: string; source: string }>;
+    .prepare("SELECT * FROM operator_requests WHERE status = 'pending'")
+    .all() as Row[];
   let count = 0;
   const cancelledAt = new Date().toISOString();
+  const toNotify: OperatorRequest[] = [];
   for (const row of rows) {
     let source: OperatorRequestSource;
     try { source = JSON.parse(row.source) as OperatorRequestSource; }
@@ -588,6 +677,10 @@ export async function cancelPromptsForFlowRun(runId: string, reason: string): Pr
        WHERE id = ? AND status = 'pending'`,
     ).run(...sqlParams(cancelledAt, reason, row.id));
     count++;
+    toNotify.push(rowToRequest(row));
+  }
+  for (const req of toNotify) {
+    await runCancelAdapters(req, "cancelled");
   }
   return { cancelled: count };
 }
@@ -705,11 +798,18 @@ export async function timeoutPastDeadline(): Promise<{ timedOut: number }> {
     .all(...sqlParams(now)) as Row[];
 
   let count = 0;
+  const timedOut: OperatorRequest[] = [];
   for (const row of rows) {
-    db.prepare(
+    const changes = db.prepare(
       "UPDATE operator_requests SET status = 'timed_out', timedOutAt = ? WHERE id = ? AND status = 'pending'",
-    ).run(...sqlParams(now, row.id));
-    count++;
+    ).run(...sqlParams(now, row.id)).changes;
+    if (changes > 0) {
+      count++;
+      timedOut.push(rowToRequest(row));
+    }
+  }
+  for (const req of timedOut) {
+    await runCancelAdapters(req, "timed_out");
   }
   return { timedOut: count };
 }
