@@ -33,6 +33,9 @@ wrapper/obj/
 # Local dev TLS certs
 dev-certs/
 
+# Claude Code local state
+.claude/
+
 # OpenClaw local config (symlinks to plugin/)
 .openclaw/
 .local/

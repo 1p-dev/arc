@@ -32,7 +32,7 @@
     "src",
     "../flowdown/lib/types.ts",
     "../flowdown/lib/parser.ts",
-    "../flowdown/lib/parseBlocks.ts",
+    "../flowdown/lib/visualGraph.ts",
     "../flowdown/lib/diffFlow.ts"
   ]
 }

@@ -1,105 +1,105 @@
-import { memo } from "react";
-import type { Block, StepView, StepType } from "@flowdown/parseBlocks.js";
+import { memo, useEffect, useRef } from "react";
+import rough from "roughjs/bin/rough";
+import type { FlowCard as FlowCardData, FlowCardKind } from "@flowdown/visualGraph.js";
 import { cn } from "@/lib/utils";
-import { highlight, type HighlightContext } from "./highlight";
+import { highlight } from "./highlight";
 
 // ---------------------------------------------------------------------------
-// FlowCard
+// FlowCard -- uniform rectangle renderer for every block in the flow.
 // ---------------------------------------------------------------------------
 //
-// Renders a single flow step card as HTML (not SVG). Positioned absolutely
-// by FlowCanvas. Content is fully block-rendered -- prose, lists, IF/ELSE
-// blocks with coloured borders, and inline keyword chips.
+// Design: one shape, one renderer. Every card is a rectangle with text.
+// `kind` drives subtle border-colour + label styling, nothing else.
+// Keyword chips (GOTO, RUN FLOW, STOP, IF, etc) appear INLINE inside the
+// card text, highlighted by ./highlight.ts. No hierarchical rendering;
+// no block-type-specific layout. The visual differentiation between
+// decisions / actions / handlers comes from what's written in the card
+// and the lines connecting them.
+//
+// Clicking the card is the parent's responsibility (FlowGraphCanvas).
+// Inline chip clicks (GOTO target, RUN FLOW name) are delegated via
+// data attributes the same way they were in the old renderer.
 
-const TYPE_LABEL: Record<StepType, string> = {
-  action: "Action",
-  decision: "Decision",
-  gate: "Gate",
-  subflow: "Sub-flow",
-  skill: "Skill",
-  job: "Job",
-  human: "Human",
-  return: "Complete",
-  stop: "Stop",
+// Pencil border colour per kind. Drawn by rough.js into an SVG overlay so
+// the edge has the same hand-drawn feel as the flow lines.
+const KIND_BORDER: Record<FlowCardKind, string> = {
+  prose:         "#94a3b8",         // slate-400
+  list:          "#94a3b8",
+  if:            "#e8a032",
+  else:          "#e8a032",
+  "branch-item": "rgba(232,160,50,.7)",
+  error:         "#d94a4a",
+  timeout:       "#d94a4a",
 };
 
-const TYPE_COLOUR: Record<StepType, string> = {
-  action: "#4f6ef7",
-  decision: "#e8a032",
-  gate: "#d94a4a",
-  subflow: "#7c5cbf",
-  skill: "#0ea5c8",
-  job: "#64748b",
-  human: "#16a34a",
-  return: "#16a34a",
-  stop: "#d94a4a",
-};
-
-// Inline keyword + markdown highlighter lives in ./highlight.ts for reuse
-// with the detail panel. Re-exported for convenience.
-
-// ---------------------------------------------------------------------------
-// Block renderer
-// ---------------------------------------------------------------------------
-
-function renderBlock(block: Block, ctx: HighlightContext): string {
-  switch (block.type) {
-    case "prose":
-      return `<div class="fb-prose">${highlight(block.text, ctx)}</div>`;
-    case "list":
-      return `<ul class="fb-list">${block.items
-        .map((i) => `<li>${highlight(i, ctx)}</li>`)
-        .join("")}</ul>`;
-    case "if":
-      return `<div class="fb-if"><div class="fb-if-cond"><span class="fk fk-if">IF</span> ${highlight(block.condition, ctx)}</div>${block.children
-        .map((c) => `<div class="fb-if-child">${highlight(c, ctx)}</div>`)
-        .join("")}</div>`;
-    case "elseif":
-      return `<div class="fb-if"><div class="fb-if-cond"><span class="fk fk-else">ELSE IF</span> ${highlight(block.condition, ctx)}</div>${block.children
-        .map((c) => `<div class="fb-if-child">${highlight(c, ctx)}</div>`)
-        .join("")}</div>`;
-    case "else":
-      return `<div class="fb-else"><div class="fb-else-lbl"><span class="fk fk-else">ELSE</span></div>${block.children
-        .map((c) => `<div class="fb-if-child">${highlight(c, ctx)}</div>`)
-        .join("")}</div>`;
-    case "error":
-      return `<div class="fb-error">${highlight(block.text, ctx)}</div>`;
-    default:
-      return "";
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
+const SELECTED_BORDER = "#4f6ef7";
+const SVG_NS = "http://www.w3.org/2000/svg";
 
 export type FlashKind = null | "added" | "changed" | "removed";
 
 interface FlowCardProps {
-  step: StepView;
+  card: FlowCardData;
   selected: boolean;
   flash: FlashKind;
+  /** Lowercased step names in the flow -- lets the highlighter mark
+   *  GOTO chips as clickable when the target exists. */
   stepNames: Set<string>;
-  /** v1.3: lint warnings for this step. When non-null and non-empty, adds
-   *  the warning indicator to the card. */
-  warnings?: Array<{ rule: string; message: string; fix?: string | null }> | null;
   style?: React.CSSProperties;
-  onInnerClick?: (target: { kind: "goto"; stepName: string } | { kind: "runflow"; flowName: string }) => void;
+  onInnerClick?: (
+    target:
+      | { kind: "goto"; stepName: string }
+      | { kind: "runflow"; flowName: string },
+  ) => void;
 }
 
-function FlowCardImpl({ step, selected, flash, stepNames, warnings, style, onInnerClick }: FlowCardProps) {
-  const colour = TYPE_COLOUR[step.type];
-  const typeLabel = TYPE_LABEL[step.type];
+function FlowCardImpl({ card, selected, flash, stepNames, style, onInnerClick }: FlowCardProps) {
+  const html = highlight(card.text, { stepNames });
+  const rootRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
 
-  const blocksHtml = step.blocks
-    .map((b) => renderBlock(b, { stepNames }))
-    .join("");
+  // Rough pencil border. Redrawn whenever the card resizes, is re-selected,
+  // or changes kind. Stable seed from card.id keeps the wobble consistent
+  // across re-renders so the edge doesn't shimmer.
+  useEffect(() => {
+    const root = rootRef.current;
+    const svg = svgRef.current;
+    if (!root || !svg) return;
 
-  // Delegate inner chip clicks (GOTO, RUN FLOW) to the parent so FlowCanvas
-  // can pan/navigate. We listen at the card root and read data attributes.
+    const draw = () => {
+      const w = root.offsetWidth;
+      const h = root.offsetHeight;
+      if (w < 4 || h < 4) return;
+      svg.setAttribute("width", String(w));
+      svg.setAttribute("height", String(h));
+      svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+      while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+      const rc = rough.svg(svg);
+      const stroke = selected ? SELECTED_BORDER : KIND_BORDER[card.kind];
+      const pad = 2;
+      const node = rc.rectangle(pad, pad, w - pad * 2, h - pad * 2, {
+        stroke,
+        strokeWidth: selected ? 2 : 1.4,
+        roughness: 1.2,
+        bowing: 1,
+        fill: undefined,
+        seed: hashSeed(card.id),
+        disableMultiStroke: true,
+      });
+      svg.appendChild(node);
+    };
+
+    draw();
+    const ro = new ResizeObserver(draw);
+    ro.observe(root);
+    return () => ro.disconnect();
+  }, [card.id, card.kind, selected]);
+
   const handleInnerClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!onInnerClick) return;
-    const el = (e.target as HTMLElement).closest<HTMLElement>("[data-goto], [data-runflow]");
+    const el = (e.target as HTMLElement).closest<HTMLElement>(
+      "[data-goto], [data-runflow]",
+    );
     if (!el) return;
     e.stopPropagation();
     const goto = el.getAttribute("data-goto");
@@ -108,85 +108,37 @@ function FlowCardImpl({ step, selected, flash, stepNames, warnings, style, onInn
     else if (runflow) onInnerClick({ kind: "runflow", flowName: runflow });
   };
 
-  const hasWarning = warnings !== undefined && warnings !== null && warnings.length > 0;
-  const warningTooltip = hasWarning
-    ? warnings!.map((w) => `[${w.rule}] ${w.message}`).join("\n")
-    : undefined;
-
   return (
     <div
+      ref={rootRef}
       className={cn(
         "fc",
+        "fc--rough",
         selected && "fc--selected",
-        hasWarning && "fc--has-warning",
         flash === "added" && "fc--flash-added",
         flash === "changed" && "fc--flash-changed",
         flash === "removed" && "fc--flash-removed",
+        `fc--kind-${card.kind}`,
       )}
       style={style}
-      data-step-name={step.name}
-      data-step-type={step.type}
-      title={warningTooltip}
+      data-card-id={card.id}
+      data-card-kind={card.kind}
+      data-step-name={card.stepName}
     >
-      <div className="fc-box">
-        <div className="fc-stripe" style={{ background: colour }} />
-        <div className="fc-inner">
-          <div className="fc-head">
-            <span className="fc-type" style={{ color: colour }}>
-              {typeLabel}
-            </span>
-          </div>
-          <div className="fc-name">{step.name}</div>
-
-          {/* v1.3: context skills chips (advisory - not enforced) */}
-          {step.contextSkills && step.contextSkills.length > 0 && (
-            <div className="fc-skills" title="Advisory context skills - not guaranteed capabilities">
-              {step.contextSkills.map((name) => (
-                <span key={name} className="fk-ctx" title="Advisory context skill - not a guaranteed capability">
-                  {name}
-                </span>
-              ))}
-            </div>
-          )}
-
-          {/* v1.3: hint callout */}
-          {step.hint && (
-            <div className="fc-hint">
-              <span className="fc-hint-icon" aria-hidden="true">💡</span>
-              <span
-                className="fc-hint-text"
-                dangerouslySetInnerHTML={{
-                  __html: highlight(step.hint, { stepNames }),
-                }}
-              />
-            </div>
-          )}
-
-          {/* v1.4: extended notes -- multi-paragraph detail block */}
-          {step.notes && (
-            <details className="fc-notes">
-              <summary className="fc-notes-summary">Notes</summary>
-              <div
-                className="fc-notes-body"
-                dangerouslySetInnerHTML={{
-                  __html: step.notes
-                    .split(/\n\n+/)
-                    .map((p) => `<p>${highlight(p.replace(/\n/g, " "), { stepNames })}</p>`)
-                    .join(""),
-                }}
-              />
-            </details>
-          )}
-
-          <div
-            className="fc-body"
-            onClick={handleInnerClick}
-            dangerouslySetInnerHTML={{ __html: blocksHtml }}
-          />
-        </div>
-      </div>
+      <svg ref={svgRef} className="fc-rough-border" xmlns={SVG_NS} />
+      <div
+        className="fc-body"
+        onClick={handleInnerClick}
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
     </div>
   );
+}
+
+function hashSeed(id: string): number {
+  let h = 5381;
+  for (let i = 0; i < id.length; i++) h = (h * 33) ^ id.charCodeAt(i);
+  return Math.abs(h) % 2_147_483_647;
 }
 
 export const FlowCard = memo(FlowCardImpl);

@@ -15,17 +15,18 @@ import {
   type FlowdownStackFrame,
   type PreviewMode,
 } from "@/components/right-panel/RightPanelContext";
-import type { StepView } from "@flowdown/parseBlocks.js";
-import type { FlowRequirement, FlowAssumption } from "@flowdown/types.js";
+import type { FlowAssumption, FlowStep } from "@flowdown/types.js";
 import "@/components/flowdown/flowdown.css";
 
 // ---------------------------------------------------------------------------
-// FlowdownPane
+// FlowdownPane -- visualiser + lint + detail panel host
 // ---------------------------------------------------------------------------
 //
-// Right-panel tool for rendering .flow.md files as interactive flowcharts.
-// Reads the current top-of-stack frame from RightPanelContext, fetches and
-// parses the file, and hands the parsed view to FlowCanvas.
+// Renders a .flow.md file as a card-and-line graph. The selected step
+// (stored in right-panel context) is the step that the currently-
+// selected CARD belongs to. Card-level selection is a UI-only concern
+// (local state); step-level selection is shared so the LLM, the bus,
+// the engine, etc can all see which step the operator is focused on.
 
 interface FlowdownPaneProps {
   frame: FlowdownStackFrame;
@@ -50,26 +51,24 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
   const [assumptionsOpen, setAssumptionsOpen] = useState(false);
   const [questionsOpen, setQuestionsOpen] = useState(true);
   const [fileRevision, setFileRevision] = useState(0);
+  const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
 
-  const { parsedFlow, flowView, rawContent, loading, error, diff, refresh } = useFlowdownFile(
+  const { parsedFlow, flowGraph, rawContent, loading, error, diff, refresh } = useFlowdownFile(
     frame.workspaceId,
     frame.path,
   );
 
-  // Bump lint/caps revision whenever the file revision advances (i.e. the
-  // orchestration stream signalled a file change and we re-parsed).
+  // ---- Lint + capability check ----
   useEffect(() => {
     if (parsedFlow) setFileRevision((r) => r + 1);
   }, [parsedFlow]);
 
-  // v1.3: fetch lint results + capability report in parallel with the file
-  const { lint, capabilities, error: lintError } = useFlowdownLintAndCaps(
+  const { lint, capabilities } = useFlowdownLintAndCaps(
     frame.workspaceId,
     frame.path,
     fileRevision,
   );
 
-  // Pre-compute warning maps keyed by step name for the canvas + cards
   const lintByStep = useMemo(() => {
     const map = new Map<string, { rule: string; message: string; fix?: string | null }[]>();
     if (!lint) return map;
@@ -96,7 +95,6 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
     return out;
   }, [lint]);
 
-  // Look up availability for a declared requirement id
   const requireAvailability = useMemo(() => {
     const map = new Map<string, boolean>();
     if (!capabilities) return map;
@@ -104,18 +102,13 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
     return map;
   }, [capabilities]);
 
-  // Warnings keyed by requirement id (C1: unused requirement)
   const unusedRequires = useMemo(() => {
     const set = new Set<string>();
-    if (!lint) return set;
+    if (!lint || !parsedFlow) return set;
     for (const r of lint.pass1.results) {
       if (r.rule === "C1" && (r.status === "warning" || r.status === "error")) {
-        // Extract requirement id from message (best effort - message format:
-        // "declared requirement ... never used" or similar)
-        // Simpler: mark any requirement whose name appears in the message
         const msg = r.message.toLowerCase();
-        if (!flowView) continue;
-        for (const req of flowView.requires) {
+        for (const req of parsedFlow.requires) {
           if (msg.includes(req.name.toLowerCase()) || msg.includes(req.id.toLowerCase())) {
             set.add(req.id);
           }
@@ -123,9 +116,9 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
       }
     }
     return set;
-  }, [lint, flowView]);
+  }, [lint, parsedFlow]);
 
-  // Once we have a parsed flow, update the frame's flowName if it differs
+  // Keep the frame's flowName in sync with the parsed flow header
   useEffect(() => {
     if (!parsedFlow?.name) return;
     if (parsedFlow.name === frame.flowName) return;
@@ -134,36 +127,51 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
 
   const stack = flowdownTarget?.stack ?? [frame];
 
-  // ---- Selection handling ----
-  const handleSelectStep = useCallback(
-    (stepName: string | null) => {
-      setFlowdownSelectedStep(stepName);
+  // ---- Selection ----
+  // Clicking a card selects it AND selects its owning step at the context
+  // level. Clicking empty canvas deselects both. Clicking the same card
+  // is a no-op (the canvas handles panning).
+  const handleSelectCard = useCallback(
+    (cardId: string | null) => {
+      setSelectedCardId(cardId);
+      if (!cardId) {
+        setFlowdownSelectedStep(null);
+        return;
+      }
+      const card = flowGraph?.cardById.get(cardId);
+      if (card) setFlowdownSelectedStep(card.stepName);
     },
-    [setFlowdownSelectedStep],
+    [flowGraph, setFlowdownSelectedStep],
   );
 
-  const selectedStepView: StepView | null = useMemo(() => {
-    if (!flowView || !frame.selectedStep) return null;
-    return flowView.steps.find((s) => s.name === frame.selectedStep) ?? null;
-  }, [flowView, frame.selectedStep]);
+  // Resolve the step the detail panel should show. If a card is selected,
+  // use that card's step; else fall back to whatever frame.selectedStep
+  // has (e.g. set by the LLM's focus_step command).
+  const selectedStep: FlowStep | null = useMemo(() => {
+    if (!parsedFlow) return null;
+    const name = selectedCardId
+      ? flowGraph?.cardById.get(selectedCardId)?.stepName
+      : frame.selectedStep;
+    if (!name) return null;
+    return parsedFlow.steps.find((s) => s.name === name) ?? null;
+  }, [parsedFlow, flowGraph, selectedCardId, frame.selectedStep]);
 
-  // ---- Publish visualiser state to the shared context bus ----
-  //
-  // This is what lets the LLM see what the operator is looking at. The
-  // ChatArtifactWorkspace.transformUserMessage hook reads this on every
-  // user turn and includes the lint + capability summary in
-  // extraSystemPrompt so there's no visible/invisible mismatch.
+  // Drop card selection if it points at a step that no longer exists
+  // (e.g. LLM deleted the step).
   useEffect(() => {
-    if (!flowView) return;
+    if (!selectedCardId || !flowGraph) return;
+    if (!flowGraph.cardById.has(selectedCardId)) setSelectedCardId(null);
+  }, [flowGraph, selectedCardId]);
 
-    // Build issuesByStep from the existing lintByStep map. Convert the
-    // per-step lint entries into the bus shape.
+  // ---- Publish state to context bus (LLM visibility) ----
+  useEffect(() => {
+    if (!parsedFlow) return;
+
     const issuesByStep: Record<string, Array<{ rule: string; message: string }>> = {};
     lintByStep.forEach((entries, stepName) => {
       issuesByStep[stepName] = entries.map((e) => ({ rule: e.rule, message: e.message }));
     });
 
-    // Flow-level lint issues (not tied to a specific step)
     const flowLevel: Array<{ rule: string; message: string }> = [];
     if (lint) {
       for (const r of lint.pass1.results) {
@@ -179,11 +187,11 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
     }
 
     flowdownContextBus.publish({
-      flowName: flowView.name || frame.flowName,
+      flowName: parsedFlow.name || frame.flowName,
       flowPath: frame.path,
       workspaceId: frame.workspaceId,
       parentFlows: stack.slice(0, -1).map((f) => f.flowName),
-      selectedStep: frame.selectedStep,
+      selectedStep: selectedStep?.name ?? null,
       capabilities: capabilities
         ? {
             ready: capabilities.ready,
@@ -211,32 +219,20 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
         : null,
     });
   }, [
-    flowView,
+    parsedFlow,
     frame.flowName,
     frame.path,
     frame.workspaceId,
-    frame.selectedStep,
+    selectedStep,
     stack,
     capabilities,
     lint,
     lintByStep,
   ]);
 
-  // Clear the bus when this pane unmounts
-  useEffect(() => {
-    return () => {
-      flowdownContextBus.clear();
-    };
-  }, []);
+  useEffect(() => () => flowdownContextBus.clear(), []);
 
-  // ---- Sub-flow navigation ----
-  //
-  // Uses the engine's flow registry via the flowdown.resolveFlow gateway
-  // method. The registry indexes every .flow.md under <workspace>/flows/ by
-  // its "# Flow:" header, so RUN FLOW chips can reference flows by name
-  // regardless of the sub-directory layout. This is the same registry the
-  // execution engine uses at runtime, so the visualiser and the engine
-  // always agree on what "flow X" resolves to.
+  // ---- Sub-flow navigation via flowdown.resolveFlow ----
   const handleRunFlow = useCallback(
     async (flowName: string) => {
       try {
@@ -246,28 +242,33 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
         });
         if (!res.ok) {
           const payload = res.payload as { message?: string } | undefined;
-          toast.error(
-            payload?.message ?? `Could not find flow "${flowName}" in the workspace.`,
-          );
+          toast.error(payload?.message ?? `Could not find flow "${flowName}" in the workspace.`);
           return;
         }
         const { path } = res.payload as { path: string };
-        pushFlowdownSubflow(
-          { workspaceId: frame.workspaceId, path },
-          flowName,
-        );
+        pushFlowdownSubflow({ workspaceId: frame.workspaceId, path }, flowName);
       } catch (err) {
-        toast.error(
-          err instanceof Error ? err.message : `Failed to resolve flow "${flowName}"`,
-        );
+        toast.error(err instanceof Error ? err.message : `Failed to resolve flow "${flowName}"`);
       }
     },
     [gateway, frame.workspaceId, pushFlowdownSubflow],
   );
 
+  // ---- Navigate to a step by name (GOTO chip click, LLM focus_step) ----
+  const navigateToStep = useCallback(
+    (stepName: string) => {
+      if (!flowGraph) return;
+      const group = flowGraph.stepByName.get(stepName.toLowerCase().trim());
+      if (!group?.entryId) return;
+      setSelectedCardId(group.entryId);
+      setFlowdownSelectedStep(group.stepName);
+      requestAnimationFrame(() => canvasRef.current?.panToCard(group.entryId!));
+    },
+    [flowGraph, setFlowdownSelectedStep],
+  );
+
   const handleJumpToFrame = useCallback(
     (index: number) => {
-      // Pop frames until we reach `index`
       const currentLen = stack.length;
       const pops = currentLen - 1 - index;
       for (let i = 0; i < pops; i++) popFlowdownSubflow();
@@ -275,31 +276,28 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
     [stack.length, popFlowdownSubflow],
   );
 
-  // ---- Keyboard: Escape pops sub-flow or closes detail panel ----
+  // ---- Escape = clear card selection, else pop sub-flow ----
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (frame.selectedStep) {
-        handleSelectStep(null);
+      if (selectedCardId) {
+        handleSelectCard(null);
       } else if (stack.length > 1) {
         popFlowdownSubflow();
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [frame.selectedStep, stack.length, handleSelectStep, popFlowdownSubflow]);
+  }, [selectedCardId, stack.length, handleSelectCard, popFlowdownSubflow]);
 
-  // ---- LLM-originated command bus ----
+  // ---- LLM command bus ----
   useEffect(() => {
     const unsub = panelCommandBus.subscribe((cmd) => {
       if (cmd.kind !== "flowdown") return;
       const canvas = canvasRef.current;
       switch (cmd.type) {
         case "focus_step":
-          handleSelectStep(cmd.stepName);
-          // Small delay so the detail panel mounts before we pan, otherwise
-          // the viewport maths uses a stale size.
-          requestAnimationFrame(() => canvas?.panToStep(cmd.stepName));
+          navigateToStep(cmd.stepName);
           break;
         case "zoom_fit":
           canvas?.zoomToFit();
@@ -314,36 +312,14 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
           canvas?.resetView();
           break;
         case "clear_selection":
-          handleSelectStep(null);
+          handleSelectCard(null);
           break;
       }
     });
     return unsub;
-  }, [handleSelectStep]);
+  }, [navigateToStep, handleSelectCard]);
 
-  // ---- Detail panel close / goto ----
-  const handleDetailClose = useCallback(() => handleSelectStep(null), [handleSelectStep]);
-  const handleDetailGoto = useCallback(
-    (targetStepName: string) => {
-      handleSelectStep(targetStepName);
-      canvasRef.current?.panToStep(targetStepName);
-    },
-    [handleSelectStep],
-  );
-
-  // ---- Save a step body edit ----
-  //
-  // Splices the new body into the raw file between the step's lineStart
-  // and lineEnd (1-based, inclusive in the parser's shape), uploads via
-  // workspace.files.upload, and relies on the usual orchestration-event
-  // refresh loop to re-parse and re-render.
-  //
-  // We intentionally do NOT re-download the file at save time to
-  // serialise against operator edits -- if the LLM edited the file
-  // mid-edit the splice still writes the operator's intent (the splice
-  // is line-anchored to the parsed shape we had). The subsequent refresh
-  // will show the merged result and, if there's a conflict, the diff
-  // flash will highlight it so the operator sees something changed.
+  // ---- Save step body (editor commit) ----
   const handleSaveStepBody = useCallback(
     async (stepName: string, newBody: string) => {
       if (!parsedFlow) throw new Error("Flow not loaded yet");
@@ -351,16 +327,12 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
       const step = parsedFlow.steps.find((s) => s.name === stepName);
       if (!step) throw new Error(`Step "${stepName}" not found in parsed flow`);
 
-      // parser line numbers are 1-based. lineStart is the first body line
-      // AFTER the ### header, lineEnd is the last body line (inclusive).
       const lines = rawContent.replace(/\r\n/g, "\n").split("\n");
-      const bodyLinesBefore = lines.slice(0, step.lineStart - 1);
-      const bodyLinesAfter = lines.slice(step.lineEnd);
-      const newBodyLines = newBody.split("\n");
-      const nextLines = [...bodyLinesBefore, ...newBodyLines, ...bodyLinesAfter];
+      const before = lines.slice(0, step.lineStart - 1);
+      const after = lines.slice(step.lineEnd);
+      const nextLines = [...before, ...newBody.split("\n"), ...after];
       const nextContent = nextLines.join("\n");
 
-      // Upload as base64 so binary characters (BOM, unicode) survive
       const contentBase64 = btoa(unescape(encodeURIComponent(nextContent)));
       await jobsApi.uploadNamedWorkspaceFile(
         frame.workspaceId,
@@ -368,28 +340,27 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
         contentBase64,
         true,
       );
-      // The orchestration event stream will fire workspace.files.updated
-      // shortly -- useFlowdownFile picks it up, re-parses, and the
-      // detail panel re-renders with the new body via React's normal
-      // prop-change path.
     },
     [parsedFlow, rawContent, jobsApi, frame.workspaceId, frame.path],
   );
 
-  // ---- Step names set for keyword highlighting in the detail panel ----
-  const stepNames = useMemo(() => {
-    const s = new Set<string>();
-    if (flowView) for (const step of flowView.steps) s.add(step.name.toLowerCase());
-    return s;
-  }, [flowView]);
-
-  // ---- Diff passthrough for animation ----
+  // ---- Diff → card-id flash mapping ----
   const recentlyChanged = useMemo(() => {
-    if (!diff) return undefined;
-    return { added: diff.added, changed: diff.changed, removed: diff.removed };
-  }, [diff]);
+    if (!diff || !flowGraph) return undefined;
+    // Promote step-level diff to card-level by flashing every card of
+    // added / changed / removed steps.
+    const added = new Set<string>();
+    const changed = new Set<string>();
+    const removed = new Set<string>();
+    for (const g of flowGraph.stepGroups) {
+      const byName = g.stepName;
+      if (diff.added.has(byName)) g.cardIds.forEach((id) => added.add(id));
+      else if (diff.changed.has(byName)) g.cardIds.forEach((id) => changed.add(id));
+      else if (diff.removed.has(byName)) g.cardIds.forEach((id) => removed.add(id));
+    }
+    return { added, changed, removed };
+  }, [diff, flowGraph]);
 
-  // ---- Render ----
   return (
     <div className="relative h-full min-h-0 w-full" data-flowdown-pane>
       <FlowBreadcrumbs
@@ -406,13 +377,13 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
         isWide={mode === "wide"}
       />
 
-      {loading && !flowView && (
+      {loading && !flowGraph && (
         <div className="fd-overlay">
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
       )}
 
-      {error && !flowView && (
+      {error && !flowGraph && (
         <div className="fd-overlay">
           <div className="fd-error">
             <strong>Failed to load flow.</strong>
@@ -422,18 +393,17 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
         </div>
       )}
 
-      {flowView && (
+      {flowGraph && parsedFlow && (
         <>
           <div className="fd-flow-info">
-            <h2>{flowView.name}</h2>
-            {flowView.description && <p>{flowView.description}</p>}
-            {flowView.trigger && (
+            <h2>{parsedFlow.name}</h2>
+            {parsedFlow.description && <p>{parsedFlow.description}</p>}
+            {parsedFlow.trigger && (
               <div className="fd-flow-info-trigger">
-                <b>Trigger:</b> {flowView.trigger}
+                <b>Trigger:</b> {parsedFlow.trigger}
               </div>
             )}
 
-            {/* v1.3: READY / NOT READY badge from capability check */}
             {capabilities && (
               <div
                 className="fd-ready"
@@ -448,12 +418,11 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
               </div>
             )}
 
-            {/* v1.3: Requires badges */}
-            {flowView.requires.length > 0 && (
+            {parsedFlow.requires.length > 0 && (
               <div className="fd-requires">
                 <div className="fd-requires-label">Requires</div>
                 <div className="fd-requires-list">
-                  {flowView.requires.map((req) => {
+                  {parsedFlow.requires.map((req) => {
                     const available = requireAvailability.get(req.id);
                     const unused = unusedRequires.has(req.id);
                     return (
@@ -467,9 +436,7 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
                           req.description,
                           available === true ? "Available" : available === false ? "Not available" : "Availability unknown",
                           unused ? "Declared but never used (C1)" : null,
-                        ]
-                          .filter(Boolean)
-                          .join("\n")}
+                        ].filter(Boolean).join("\n")}
                       >
                         <span className="fd-req-kind">{req.kind}:</span>
                         {req.name}
@@ -482,19 +449,18 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
               </div>
             )}
 
-            {/* v1.3: Assumptions panel */}
-            {flowView.assumptions.length > 0 && (
+            {parsedFlow.assumptions.length > 0 && (
               <div className="fd-assumptions">
                 <div
                   className="fd-assumptions-header"
                   onClick={() => setAssumptionsOpen((o) => !o)}
                 >
                   {assumptionsOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronUp className="h-3 w-3" />}
-                  Assumptions ({flowView.assumptions.length})
+                  Assumptions ({parsedFlow.assumptions.length})
                 </div>
                 {assumptionsOpen && (
                   <div className="fd-assumptions-list">
-                    {flowView.assumptions.map((a: FlowAssumption) => (
+                    {parsedFlow.assumptions.map((a: FlowAssumption) => (
                       <div key={a.term} className="fd-assumption">
                         <span className="fd-assumption-term">{a.term}</span>
                         <span className="fd-assumption-meaning">→ {a.meaning}</span>
@@ -506,7 +472,6 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
             )}
           </div>
 
-          {/* v1.3: Questions side panel (Q1 lint warnings) */}
           {q1Questions.length > 0 && questionsOpen && (
             <div className="fd-questions">
               <div className="fd-questions-head">
@@ -527,10 +492,7 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
                   <div key={`${q.step}-${i}`} className="fd-question">
                     <div
                       className="fd-question-step"
-                      onClick={() => {
-                        handleSelectStep(q.step);
-                        canvasRef.current?.panToStep(q.step);
-                      }}
+                      onClick={() => navigateToStep(q.step)}
                       title="Go to step"
                     >
                       {q.step}
@@ -546,11 +508,7 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
               type="button"
               className="fd-questions fd-questions-pill"
               onClick={() => setQuestionsOpen(true)}
-              style={{
-                width: "auto",
-                padding: 0,
-                cursor: "pointer",
-              }}
+              style={{ width: "auto", padding: 0, cursor: "pointer" }}
               title="Show questions"
             >
               <div className="fd-questions-head" style={{ borderBottom: "none" }}>
@@ -561,22 +519,19 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
 
           <FlowCanvas
             ref={canvasRef}
-            view={flowView}
-            selectedStep={frame.selectedStep}
-            onSelectStep={handleSelectStep}
+            graph={flowGraph}
+            selectedCardId={selectedCardId}
+            onSelectCard={handleSelectCard}
             onRunFlow={handleRunFlow}
+            onNavigateStep={navigateToStep}
             onZoomChange={setZoom}
             recentlyChanged={recentlyChanged}
-            warningSteps={lintByStep}
           />
 
-          {selectedStepView && (
+          {selectedStep && (
             <FlowDetailPanel
-              step={selectedStepView}
-              stepNames={stepNames}
-              onClose={handleDetailClose}
-              onGotoClick={handleDetailGoto}
-              onRunFlowClick={handleRunFlow}
+              step={selectedStep}
+              onClose={() => handleSelectCard(null)}
               onSaveStepBody={handleSaveStepBody}
             />
           )}
