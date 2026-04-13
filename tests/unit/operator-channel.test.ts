@@ -77,19 +77,23 @@ describe("operator-channel: formatForChannel", () => {
     expect(formatForChannel(input, "telegram")).toBe("line one\nline two\n\nline three");
   });
 
-  it("strips markdown bold/italic/code/links for plain channels", () => {
+  it("leaves markdown intact for markdown-native channels (telegram, in-app)", () => {
     const input = "Email from **Frank** asks `foo`. See [link](https://x.com)";
-    expect(formatForChannel(input, "telegram"))
-      .toBe("Email from Frank asks foo. See link (https://x.com)");
+    // Telegram: sendMessageTelegram auto-converts markdown to HTML via
+    // parse_mode. Passing through gets us bold/italic/code/links for free.
+    expect(formatForChannel(input, "telegram")).toBe(input);
+    // In-app: React layer renders markdown.
+    expect(formatForChannel(input, "in-app")).toBe(input);
+  });
+
+  it("strips markdown for pessimistic-strip channels (slack, whatsapp, etc.)", () => {
+    const input = "Email from **Frank** asks `foo`. See [link](https://x.com)";
     expect(formatForChannel(input, "slack"))
       .toBe("Email from Frank asks foo. See link (https://x.com)");
     expect(formatForChannel(input, "whatsapp"))
       .toBe("Email from Frank asks foo. See link (https://x.com)");
-  });
-
-  it("leaves markdown intact for in-app (the UI renders it)", () => {
-    const input = "Hello **Frank**, see `foo`.";
-    expect(formatForChannel(input, "in-app")).toBe("Hello **Frank**, see `foo`.");
+    expect(formatForChannel(input, "discord"))
+      .toBe("Email from Frank asks foo. See link (https://x.com)");
   });
 
   it("normalises newlines even for in-app", () => {
@@ -106,14 +110,21 @@ describe("operator-channel: formatForChannel", () => {
     expect(formatForChannel(input, "telegram")).toBe("approve?\n\n#OP-abc123");
   });
 
-  it("handles fenced code blocks by keeping the body", () => {
+  it("handles fenced code blocks by keeping the body (non-native channel)", () => {
     const input = "Run this:\\n```\\nls -la\\n```";
-    expect(formatForChannel(input, "telegram")).toBe("Run this:\nls -la");
+    // Slack strips the fence but keeps the body.
+    expect(formatForChannel(input, "slack")).toBe("Run this:\nls -la");
+  });
+
+  it("preserves fenced code blocks on markdown-native channels", () => {
+    const input = "Run this:\\n```\\nls -la\\n```";
+    expect(formatForChannel(input, "telegram"))
+      .toBe("Run this:\n```\nls -la\n```");
   });
 });
 
 describe("operator-channel: quote-reply footer on external channels", () => {
-  it("appends the reply instruction on Telegram outbound", async () => {
+  it("appends the reply instruction on Telegram outbound (italicised, tightened)", async () => {
     configureOperator({ telegram: { chat_id: "5551212" } }, { default: ["telegram"] });
     let sentText: string | null = null;
     setOperatorOutboundSender(async ({ text }) => {
@@ -129,6 +140,13 @@ describe("operator-channel: quote-reply footer on external channels", () => {
     expect(sentText).not.toBeNull();
     expect(sentText!).toContain("REPLY TO THIS MESSAGE");
     expect(sentText!).toContain("tap and hold");
+    // Italic markers preserved on Telegram (markdown-native). The first
+    // sentence is wrapped in underscores; the second sentence is plain.
+    expect(sentText!).toContain("_⚠️ REPLY TO THIS MESSAGE");
+    expect(sentText!).toContain("to the right request._");
+    expect(sentText!).toContain("A plain follow-up message won't be matched.");
+    // Trimmed -- the "end up in the wrong conversation" clause was removed
+    expect(sentText!).not.toContain("wrong conversation");
     // Still includes the token + question
     expect(sentText!).toContain("approve?");
     expect(sentText!).toMatch(/#OP-[A-Za-z0-9_-]{6,}/);
@@ -288,15 +306,16 @@ describe("operator-channel: findLatestPendingForChannelTarget (plain-reply fallb
     expect(found).toBeNull();
   });
 
-  it("handles the exact bug case from the live flow", () => {
-    // The flow dispatched:
-    //   'Email from Frank (sent to iCloud, subject: "test") requests two things:\n\n1. **Explain how flows/jobs work** — ...'
-    // Before the fix, Telegram received literal \n and literal ** markers.
+  it("normalises escaped newlines but keeps markdown on telegram", () => {
+    // The LLM writes JSON-escaped text with markdown. Telegram's send
+    // function renders markdown via parse_mode: HTML, so we pass markdown
+    // through -- but escaped-newline sequences still need to be real
+    // newlines or Telegram will show them literally.
     const input = 'Email from Frank:\\n\\n1. **Explain flows** — walkthrough\\n2. **Email sam** — external action';
     const got = formatForChannel(input, "telegram");
     expect(got).not.toContain("\\n");
-    expect(got).not.toContain("**");
-    expect(got).toBe("Email from Frank:\n\n1. Explain flows — walkthrough\n2. Email sam — external action");
+    expect(got).toContain("**"); // kept for Telegram's HTML renderer
+    expect(got).toBe("Email from Frank:\n\n1. **Explain flows** — walkthrough\n2. **Email sam** — external action");
   });
 });
 

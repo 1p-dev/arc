@@ -191,7 +191,13 @@ export function stripToken(text: string): string {
 // v2 can add MarkdownV2 / mrkdwn / HTML native formatters per channel -- the
 // plumbing is here.
 
-const MARKDOWN_NATIVE_CHANNELS = new Set(["in-app"]);
+// Channels that render markdown natively. Telegram's sendMessageTelegram
+// auto-converts markdown to HTML via renderTelegramHtmlText + parse_mode:
+// HTML -- so passing markdown through untouched gets us bold/italic/code
+// for free. The in-app inbox renders markdown via the React layer. Other
+// channels (Slack, WhatsApp, Discord, etc.) use different dialects and
+// are handled pessimistically (strip) until each gets its own renderer.
+const MARKDOWN_NATIVE_CHANNELS = new Set(["in-app", "telegram"]);
 
 /**
  * Channels on which the operator's reply MUST be sent via the channel's
@@ -217,14 +223,15 @@ const REQUIRES_QUOTE_REPLY = new Set([
  * operator to use quote-reply. Kept as a single module-level constant so
  * it's easy to tune copy without hunting across the codebase.
  *
- * No markdown asterisks -- they get stripped per-channel anyway. Clarity
- * comes from the leading emoji + capitalised verbs + the parenthetical
- * instruction for how to reply on mobile. One line per idea.
+ * Markdown here survives on channels in MARKDOWN_NATIVE_CHANNELS
+ * (Telegram renders `_italic_` via its HTML parse mode, in-app renders
+ * via the React layer). On pessimistic-strip channels the markers are
+ * removed and the text still reads clean.
  */
 const QUOTE_REPLY_FOOTER =
-  "\n\n—\n"
-  + "⚠️ REPLY TO THIS MESSAGE (tap and hold → Reply) so your answer routes to the right request.\n"
-  + "A plain follow-up message won't be matched and may end up in the wrong conversation.";
+  "\n\n—\n\n"
+  + "_⚠️ REPLY TO THIS MESSAGE (tap and hold → Reply) so your answer routes to the right request._\n\n"
+  + "A plain follow-up message won't be matched.";
 
 /** Turn escaped `\n` / `\t` sequences into their literal characters. */
 function normaliseEscapes(text: string): string {
