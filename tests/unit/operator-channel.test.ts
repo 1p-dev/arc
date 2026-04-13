@@ -171,6 +171,32 @@ describe("operator-channel: prompt footer on external channels", () => {
     expect(sentText).toBeNull();
   });
 
+  it("omits the footer when expectReply is false (one-way notify)", async () => {
+    // operator_notify passes expectReply: false. The text should ship
+    // without any "reply to this message" instruction -- there's nothing
+    // to reply to.
+    configureOperator({ telegram: { chat_id: "5551212" } }, { default: ["telegram"] });
+    let sentText: string | null = null;
+    setOperatorOutboundSender(async ({ text }) => {
+      sentText = text;
+      return { ok: true };
+    });
+
+    await askOperator({
+      question: "Daily report uploaded.",
+      source: { kind: "agent", agentId: "main" },
+      expectReply: false,
+    });
+
+    expect(sentText).not.toBeNull();
+    expect(sentText!).not.toContain("REPLY TO THIS MESSAGE");
+    expect(sentText!).not.toContain("tap and hold");
+    // Body + token still present -- the token is kept for audit, even though
+    // we don't expect a reply.
+    expect(sentText!).toContain("Daily report uploaded.");
+    expect(sentText!).toMatch(/#OP-[A-Za-z0-9_-]{6,}/);
+  });
+
   it("appends the footer on every external channel", async () => {
     configureOperator(
       {

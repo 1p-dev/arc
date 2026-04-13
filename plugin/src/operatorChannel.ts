@@ -415,6 +415,12 @@ export type AskOperatorParams = {
   urgency?: Urgency;
   timeoutMs?: number;
   channels?: string[];
+  /**
+   * Whether this ask expects a reply. Default `true`. When `false`
+   * (one-way notification), the quote-reply footer is NOT appended to
+   * external channels -- there's nothing to reply to.
+   */
+  expectReply?: boolean;
 };
 
 export type AskOperatorResult = {
@@ -493,7 +499,11 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     // newlines normalised everywhere, and a quote-reply instruction footer
     // appended on channels where a plain follow-up message can't be matched
     // back to this request.
-    const withFooter = PROMPT_FOOTER_CHANNELS.has(channelId)
+    // Footer is only meaningful when we actually want a reply. One-way
+    // notifications (operator_notify) pass expectReply: false so the text
+    // reads as an alert, not an approval ask with a dangling instruction.
+    const expectReply = params.expectReply !== false;
+    const withFooter = expectReply && PROMPT_FOOTER_CHANNELS.has(channelId)
       ? `${text}${PROMPT_FOOTER}`
       : text;
     const channelText = formatForChannel(withFooter, channelId);

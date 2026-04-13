@@ -142,6 +142,7 @@ export function createOperatorChannelConfigTool() {
             source: { kind: "agent", agentId: "operator_channel_config" },
             urgency: "fyi",
             channels: [channelId],
+            expectReply: false,
           });
           // Test sends are not real questions -- close immediately.
           await cancelOperatorRequest({ requestId, reason: "test_send" });

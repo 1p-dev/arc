@@ -6224,6 +6224,7 @@ function setupOperatorChannel(api: OpenClawPluginApi): void {
         source: { kind: "agent", agentId: "ui" },
         urgency: "fyi",
         channels: [channel],
+        expectReply: false,
       });
       await opCancelRequest({ requestId, reason: "test_send" });
       const ok_ = notifiedChannels.includes(channel);

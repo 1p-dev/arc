@@ -38,6 +38,9 @@ export function createOperatorNotifyTool(agentId?: string) {
         question: input.message,
         source: { kind: "agent", agentId: agentId ?? "unknown" },
         urgency: input.urgency ?? "normal",
+        // One-way alert -- no reply expected, so suppress the
+        // "reply to this message" footer on external channels.
+        expectReply: false,
       });
 
       // Close immediately -- notifications don't wait for a reply. The row
