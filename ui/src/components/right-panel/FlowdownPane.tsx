@@ -408,8 +408,8 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
                 : parsedFlow.name}
             >
               {capabilities && !capabilities.ready
-                ? <AlertTriangle className="h-5 w-5" />
-                : <Info className="h-5 w-5" />}
+                ? <AlertTriangle className="h-4 w-4" />
+                : <Info className="h-4 w-4" />}
             </button>
           )}
           {flowInfoOpen && (

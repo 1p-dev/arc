@@ -9,14 +9,7 @@ import {
   useState,
 } from "react";
 import type { FlowGraph } from "@flowdown/visualGraph.js";
-import {
-  CARD_WIDTH,
-  useVisualGraphLayout,
-  type CardPosition,
-  type LayoutLine,
-  type LayoutResult,
-  type StepGroupBox,
-} from "./useVisualGraphLayout";
+import { useVisualGraphLayout, type CardPosition } from "./useVisualGraphLayout";
 import { FlowCard, type FlashKind } from "./FlowCard";
 import { FlowLinesLayer } from "./FlowLinesLayer";
 import "./flowdown.css";
@@ -106,11 +99,22 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
   }, [graph, measurements, layout]);
 
   // ---- Transform writer (direct DOM for 60fps pan) ----
+  //
+  // Also drives the parallax dot-field background: the wrap exposes two CSS
+  // custom properties that the ::before pseudo-element uses as its
+  // background-position. We translate the dots at 1/5 the foreground speed
+  // so the grid drifts slowly beneath the graph, giving a perspective feel.
+  const PARALLAX_FACTOR = 0.2;
   const applyTransform = useCallback(() => {
     const el = canvasRef.current;
     if (!el) return;
     const { panX, panY, zoom: z } = liveViewRef.current;
     el.style.transform = `translate(${panX}px, ${panY}px) scale(${z})`;
+    const wrap = wrapRef.current;
+    if (wrap) {
+      wrap.style.setProperty("--fd-bg-x", `${panX * PARALLAX_FACTOR}px`);
+      wrap.style.setProperty("--fd-bg-y", `${panY * PARALLAX_FACTOR}px`);
+    }
   }, []);
 
   useEffect(() => {
@@ -261,15 +265,59 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
       const wrap = wrapRef.current;
       const DETAIL_PANEL_WIDTH = 360;
       const TOOLBAR_TOP_INSET = 48;
+      const EDGE_PAD = 40;
       const z = targetZoom ?? Math.max(liveViewRef.current.zoom, 0.9);
       const vw = wrap.clientWidth;
       const vh = wrap.clientHeight;
-      const visibleRight = Math.max(100, vw - DETAIL_PANEL_WIDTH);
-      const visibleCentreX = visibleRight / 2;
+      const visibleWidth = Math.max(100, vw - DETAIL_PANEL_WIDTH);
+      const visibleCentreX = visibleWidth / 2;
       const visibleTop = TOOLBAR_TOP_INSET;
       const targetY = visibleTop + (vh - visibleTop) / 3;
-      const cx = pos.x + pos.w / 2;
-      commitView(visibleCentreX - cx * z, targetY - pos.y * z, z, true);
+
+      // Horizontal anchor: prefer keeping connected cards (parents, children,
+      // branch targets) in view -- they carry the flow context. Row siblings
+      // are a secondary nice-to-have: only used if the card has no connections.
+      // Anchor pans to the centre of the chosen context; clamp at the end so
+      // the focused card is always fully visible.
+      let ctxMinX = pos.x;
+      let ctxMaxX = pos.x + pos.w;
+      const includeCard = (p: CardPosition) => {
+        if (p.x < ctxMinX) ctxMinX = p.x;
+        if (p.x + p.w > ctxMaxX) ctxMaxX = p.x + p.w;
+      };
+      let hasConnections = false;
+      if (graph) {
+        for (const line of graph.lines) {
+          const otherId =
+            line.from === cardId ? line.to :
+            line.to === cardId ? line.from :
+            null;
+          if (!otherId) continue;
+          const other = layout.positions.get(otherId);
+          if (other) {
+            includeCard(other);
+            hasConnections = true;
+          }
+        }
+      }
+      if (!hasConnections) {
+        for (const p of layout.positions.values()) {
+          if (Math.abs(p.y - pos.y) < 2) includeCard(p);
+        }
+      }
+      const ctxCx = (ctxMinX + ctxMaxX) / 2;
+      let panX = visibleCentreX - ctxCx * z;
+
+      // Clamp so the focused card sits fully inside the visible band.
+      const cardLeft = pos.x * z + panX;
+      const cardRight = (pos.x + pos.w) * z + panX;
+      if (cardLeft < EDGE_PAD) {
+        panX = EDGE_PAD - pos.x * z;
+      } else if (cardRight > visibleWidth - EDGE_PAD) {
+        panX = visibleWidth - EDGE_PAD - (pos.x + pos.w) * z;
+      }
+
+      commitView(panX, targetY - pos.y * z, z, true);
     },
     [layout, commitView],
   );
@@ -332,11 +380,6 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
       onWheel={onWheel}
     >
       <div ref={canvasRef} className="fd-canvas">
-        {/* Step group boxes (behind everything) */}
-        {layout.stepGroups.map((g) => (
-          <StepGroupBoxView key={g.stepName} box={g} />
-        ))}
-
         {/* Pencil-style lines + arrows (rough.js) */}
         <FlowLinesLayer
           lines={layout.lines}
@@ -372,26 +415,6 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
     </div>
   );
 });
-
-// ---------------------------------------------------------------------------
-// Step group box (dashed rect with step label)
-// ---------------------------------------------------------------------------
-
-function StepGroupBoxView({ box }: { box: StepGroupBox }) {
-  return (
-    <div
-      className="fd-step-group"
-      style={{
-        left: `${box.x}px`,
-        top: `${box.y}px`,
-        width: `${box.w}px`,
-        height: `${box.h}px`,
-      }}
-    >
-      <div className="fd-step-group-label">{box.stepName}</div>
-    </div>
-  );
-}
 
 function cssEscape(v: string): string {
   if (typeof (window as any).CSS !== "undefined" && typeof (window as any).CSS.escape === "function") {

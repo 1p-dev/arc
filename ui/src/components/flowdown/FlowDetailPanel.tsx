@@ -123,7 +123,7 @@ function FlowDetailPanelImpl({ step, onClose, onSaveStepBody }: FlowDetailPanelP
   };
 
   return (
-    <div className="fd-detail" data-closed="false">
+    <div className="fd-detail" data-closed="false" data-editing={editing ? "true" : "false"}>
       <div className="fd-detail-head">
         <span className="fd-detail-type">STEP</span>
 
