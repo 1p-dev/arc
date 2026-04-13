@@ -25,6 +25,8 @@ import {
   setOperatorConfigReader,
   setOperatorOutboundSender,
   registerOperatorSourceCallback,
+  formatForChannel,
+  findLatestPendingForChannelTarget,
   type OperatorConfig,
 } from "../../plugin/src/operatorChannel.js";
 
@@ -66,6 +68,166 @@ describe("operator-channel: token helpers", () => {
   it("strips the token and trims the remainder", () => {
     expect(stripToken("yes send it #OP-abc123")).toBe("yes send it");
     expect(stripToken("#OP-abc123 approve")).toBe("approve");
+  });
+});
+
+describe("operator-channel: formatForChannel", () => {
+  it("normalises escaped newlines to real newlines", () => {
+    const input = "line one\\nline two\\n\\nline three";
+    expect(formatForChannel(input, "telegram")).toBe("line one\nline two\n\nline three");
+  });
+
+  it("strips markdown bold/italic/code/links for plain channels", () => {
+    const input = "Email from **Frank** asks `foo`. See [link](https://x.com)";
+    expect(formatForChannel(input, "telegram"))
+      .toBe("Email from Frank asks foo. See link (https://x.com)");
+    expect(formatForChannel(input, "slack"))
+      .toBe("Email from Frank asks foo. See link (https://x.com)");
+    expect(formatForChannel(input, "whatsapp"))
+      .toBe("Email from Frank asks foo. See link (https://x.com)");
+  });
+
+  it("leaves markdown intact for in-app (the UI renders it)", () => {
+    const input = "Hello **Frank**, see `foo`.";
+    expect(formatForChannel(input, "in-app")).toBe("Hello **Frank**, see `foo`.");
+  });
+
+  it("normalises newlines even for in-app", () => {
+    const input = "one\\ntwo";
+    expect(formatForChannel(input, "in-app")).toBe("one\ntwo");
+  });
+
+  it("collapses 3+ consecutive newlines to a double newline", () => {
+    expect(formatForChannel("a\\n\\n\\n\\nb", "telegram")).toBe("a\n\nb");
+  });
+
+  it("preserves the #OP-token trailer", () => {
+    const input = "approve?\\n\\n#OP-abc123";
+    expect(formatForChannel(input, "telegram")).toBe("approve?\n\n#OP-abc123");
+  });
+
+  it("handles fenced code blocks by keeping the body", () => {
+    const input = "Run this:\\n```\\nls -la\\n```";
+    expect(formatForChannel(input, "telegram")).toBe("Run this:\nls -la");
+  });
+});
+
+describe("operator-channel: findLatestPendingForChannelTarget (plain-reply fallback)", () => {
+  it("returns the pending request for a configured channel+target", async () => {
+    configureOperator({ telegram: { chat_id: "5551212" } }, { default: ["telegram"] });
+    const { requestId } = await askOperator({
+      question: "approve?",
+      source: { kind: "agent", agentId: "main" },
+    });
+
+    const found = findLatestPendingForChannelTarget({
+      channel: "telegram",
+      conversationId: "5551212",
+    });
+    expect(found?.id).toBe(requestId);
+  });
+
+  it("returns null when conversationId does not match any configured target", async () => {
+    configureOperator({ telegram: { chat_id: "5551212" } }, { default: ["telegram"] });
+    await askOperator({
+      question: "approve?",
+      source: { kind: "agent", agentId: "main" },
+    });
+
+    const found = findLatestPendingForChannelTarget({
+      channel: "telegram",
+      conversationId: "9999999",
+    });
+    expect(found).toBeNull();
+  });
+
+  it("returns null when the channel is not configured at all", async () => {
+    configureOperator({ telegram: { chat_id: "5551212" } }, { default: ["telegram"] });
+    await askOperator({
+      question: "approve?",
+      source: { kind: "agent", agentId: "main" },
+    });
+
+    const found = findLatestPendingForChannelTarget({
+      channel: "whatsapp",
+      conversationId: "5551212",
+    });
+    expect(found).toBeNull();
+  });
+
+  it("returns the MOST RECENT pending request when multiple match", async () => {
+    // This is the key semantic: the operator just saw prompt B on their
+    // screen (it was the last one we sent). A plain reply resolves B, not A.
+    configureOperator({ telegram: { chat_id: "5551212" } }, { default: ["telegram"] });
+    await askOperator({
+      question: "approve A?",
+      source: { kind: "agent", agentId: "main" },
+    });
+    // Ensure B is chronologically later (askOperator uses Date.now()).
+    await new Promise((r) => setTimeout(r, 5));
+    const { requestId: bId } = await askOperator({
+      question: "approve B?",
+      source: { kind: "agent", agentId: "main" },
+    });
+
+    const found = findLatestPendingForChannelTarget({
+      channel: "telegram",
+      conversationId: "5551212",
+    });
+    expect(found?.id).toBe(bId);
+  });
+
+  it("ignores already-answered requests and falls back to the next-latest pending", async () => {
+    configureOperator({ telegram: { chat_id: "5551212" } }, { default: ["telegram"] });
+    const { requestId: aId } = await askOperator({
+      question: "approve A?",
+      source: { kind: "agent", agentId: "main" },
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    const { requestId: bId } = await askOperator({
+      question: "approve B?",
+      source: { kind: "agent", agentId: "main" },
+    });
+
+    // Answer the latest; the fallback must now pick the earlier one.
+    await respondToOperatorRequest({
+      requestId: bId,
+      answer: "yes",
+      via: "in-app",
+    });
+
+    const found = findLatestPendingForChannelTarget({
+      channel: "telegram",
+      conversationId: "5551212",
+    });
+    expect(found?.id).toBe(aId);
+  });
+
+  it("respects maxAgeMs -- old requests do not match", async () => {
+    configureOperator({ telegram: { chat_id: "5551212" } }, { default: ["telegram"] });
+    await askOperator({
+      question: "approve?",
+      source: { kind: "agent", agentId: "main" },
+    });
+
+    // Age cutoff of 0 means nothing within "last 0ms" -- no match.
+    const found = findLatestPendingForChannelTarget({
+      channel: "telegram",
+      conversationId: "5551212",
+      maxAgeMs: 0,
+    });
+    expect(found).toBeNull();
+  });
+
+  it("handles the exact bug case from the live flow", () => {
+    // The flow dispatched:
+    //   'Email from Frank (sent to iCloud, subject: "test") requests two things:\n\n1. **Explain how flows/jobs work** — ...'
+    // Before the fix, Telegram received literal \n and literal ** markers.
+    const input = 'Email from Frank:\\n\\n1. **Explain flows** — walkthrough\\n2. **Email sam** — external action';
+    const got = formatForChannel(input, "telegram");
+    expect(got).not.toContain("\\n");
+    expect(got).not.toContain("**");
+    expect(got).toBe("Email from Frank:\n\n1. Explain flows — walkthrough\n2. Email sam — external action");
   });
 });
 

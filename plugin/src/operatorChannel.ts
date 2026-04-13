@@ -175,6 +175,72 @@ export function stripToken(text: string): string {
 }
 
 // ---------------------------------------------------------------------------
+// Per-channel formatting
+// ---------------------------------------------------------------------------
+//
+// Callers (flow engine, agents, etc.) write prose with markdown + escaped
+// newlines (the LLM emits JSON-escaped strings). Each destination channel
+// needs its own treatment so the operator sees clean text on the other end.
+//
+// v1 policy:
+//   - in-app  -> markdown intact (the UI renders it)
+//   - telegram / slack / discord / signal / whatsapp / imessage / line
+//               -> plain text: strip **bold**, __italic__, `code`, markdown
+//                  links, HTML tags, and normalise escaped newlines.
+//
+// v2 can add MarkdownV2 / mrkdwn / HTML native formatters per channel -- the
+// plumbing is here.
+
+const MARKDOWN_NATIVE_CHANNELS = new Set(["in-app"]);
+
+/** Turn escaped `\n` / `\t` sequences into their literal characters. */
+function normaliseEscapes(text: string): string {
+  return text
+    .replace(/\\r\\n/g, "\n")
+    .replace(/\\n/g, "\n")
+    .replace(/\\t/g, "\t");
+}
+
+/** Strip the common markdown decorations while keeping the prose intact. */
+function stripMarkdown(text: string): string {
+  return text
+    // ```fenced code``` -> body
+    .replace(/```[a-zA-Z0-9_-]*\n?([\s\S]*?)```/g, "$1")
+    // **bold** / __bold__
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    // *italic* / _italic_  -- only when balanced and not adjacent to word chars
+    .replace(/(^|[^*\w])\*([^*\n]+)\*(?=$|[^*\w])/g, "$1$2")
+    .replace(/(^|[^_\w])_([^_\n]+)_(?=$|[^_\w])/g, "$1$2")
+    // `inline code` -> code
+    .replace(/`([^`\n]+)`/g, "$1")
+    // [text](url) -> text (url)
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1 ($2)")
+    // simple html tags
+    .replace(/<\/?[a-zA-Z][^>]*>/g, "");
+}
+
+/** Collapse runs of 3+ newlines so output stays tight. */
+function tightenWhitespace(text: string): string {
+  return text.replace(/\n{3,}/g, "\n\n").replace(/[ \t]+\n/g, "\n").trimEnd();
+}
+
+/**
+ * Format text for a specific channel. Always normalises escaped newlines;
+ * strips markdown for channels that do not render it natively.
+ *
+ * Exported for tests and for callers that need to format the exact same
+ * text the dispatcher would.
+ */
+export function formatForChannel(text: string, channelId: string): string {
+  const normalised = normaliseEscapes(text);
+  const stripped = MARKDOWN_NATIVE_CHANNELS.has(channelId)
+    ? normalised
+    : stripMarkdown(normalised);
+  return tightenWhitespace(stripped);
+}
+
+// ---------------------------------------------------------------------------
 // Channel resolution
 // ---------------------------------------------------------------------------
 
@@ -326,12 +392,15 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     // Fan out to every configured target on this channel. Any success counts
     // the channel as notified; a failure on any individual target is recorded
     // with its label so the operator can tell which one broke.
+    // Each channel gets its own formatted text (markdown stripped for plain
+    // channels, escaped newlines normalised everywhere).
+    const channelText = formatForChannel(text, channelId);
     let channelOk = false;
     for (let i = 0; i < targets.length; i++) {
       const target = targets[i];
       const tag = target.label ? `${channelId}[${target.label}]` : targets.length > 1 ? `${channelId}[#${i}]` : channelId;
       try {
-        const result = await _sender({ channel: channelId, target, text, request });
+        const result = await _sender({ channel: channelId, target, text: channelText, request });
         if (result.ok) channelOk = true;
         else failed.push({ channel: tag, error: result.error ?? "send_failed" });
       } catch (err) {
@@ -512,6 +581,62 @@ export function getOperatorRequestByToken(token: string): OperatorRequest | null
     .prepare("SELECT * FROM operator_requests WHERE token = ?")
     .get(...sqlParams(token)) as Row | undefined;
   return row ? rowToRequest(row) : null;
+}
+
+/**
+ * Fallback reply matcher for channels where a "reply" is just a plain
+ * follow-up message (not a Telegram quote-reply, not an email threaded
+ * reply).
+ *
+ * Rationale: every outbound operator prompt ends with `#OP-<token>`. The
+ * LAST prompt we sent to a given (channel, conversationId) is the one
+ * the operator is looking at on their screen. If they send any message
+ * back without quoting, treat it as the answer to that latest prompt.
+ * This mirrors how humans actually reply on Telegram / WhatsApp / etc.
+ *
+ * Guards:
+ *   - Channel must be configured by the operator
+ *   - `conversationId` must match one of the configured targets on that
+ *     channel (so a message from a stranger can't claim a request)
+ *   - Request must still be pending
+ *   - Request must be within `maxAgeMs` (default 24h) -- a plain message
+ *     two weeks later isn't a reply
+ */
+export function findLatestPendingForChannelTarget(params: {
+  channel: string;
+  conversationId: string;
+  maxAgeMs?: number;
+}): OperatorRequest | null {
+  if (!params.channel || !params.conversationId) return null;
+
+  const config = readConfig();
+  const configuredTargets = config.channels[params.channel];
+  if (!configuredTargets || configuredTargets.length === 0) return null;
+
+  const targetMatch = configuredTargets.some((t) => {
+    const candidates = [t.chat_id, t.user_id, t.address, t.jid, t.phone, t.to]
+      .filter((v): v is string => typeof v === "string");
+    return candidates.includes(params.conversationId);
+  });
+  if (!targetMatch) return null;
+
+  const db = getDb();
+  const ageCutoff = Date.now() - (params.maxAgeMs ?? 24 * 60 * 60 * 1000);
+  const rows = db
+    .prepare(
+      "SELECT * FROM operator_requests WHERE status = 'pending' ORDER BY createdAt DESC LIMIT 50",
+    )
+    .all() as Row[];
+
+  for (const row of rows) {
+    const req = rowToRequest(row);
+    const createdMs = Date.parse(req.createdAt);
+    if (Number.isFinite(createdMs) && createdMs < ageCutoff) continue;
+    if (!req.channels.includes(params.channel)) continue;
+    return req; // first match is the most recent (rows are ORDER BY createdAt DESC)
+  }
+
+  return null;
 }
 
 // ---------------------------------------------------------------------------

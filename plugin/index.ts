@@ -123,6 +123,7 @@ import {
   cancelOperatorRequest as opCancelRequest,
   cancelPromptsForFlowRun as opCancelPromptsForFlowRun,
   extractTokenFromText as opExtractToken,
+  findLatestPendingForChannelTarget as opFindLatestPending,
   normaliseChannelTargets as opNormaliseChannelTargets,
   getOperatorRequest as opGetRequest,
   getOperatorRequestByToken as opGetRequestByToken,
@@ -6238,28 +6239,53 @@ function setupOperatorChannel(api: OpenClawPluginApi): void {
   });
 
   // -- inbound_claim hook -------------------------------------------------
-  // Scans every inbound channel message for #OP-<token>. If matched and the
-  // request is pending, routes the answer to the registry and swallows the
-  // message so the agent pipeline never sees it.
+  // Two-stage matching on every inbound channel message:
+  //   1. Scan for #OP-<token>. If matched and pending, claim (token wins).
+  //   2. Fallback: if the channel + conversationId is one the operator has
+  //      configured AND exactly one pending request notified that channel
+  //      within the last 24h, claim that. Lets plain replies (without quote-
+  //      replying the original prompt) resolve a single active request --
+  //      which is how operators actually reply on Telegram, WhatsApp, etc.
+  // Either claim swallows the message so the agent pipeline never sees it.
   api.registerHook(
     "inbound_claim",
     async (event: any) => {
       try {
         const text = typeof event?.content === "string" ? event.content : "";
         if (!text) return { handled: false };
-        const token = opExtractToken(text);
-        if (!token) return { handled: false };
-        const request = opGetRequestByToken(token);
-        if (!request || request.status !== "pending") return { handled: false };
+        const channel = typeof event?.channel === "string" ? event.channel : "";
+        const conversationId = typeof event?.conversationId === "string" ? event.conversationId : "";
 
-        const answer = opStripToken(text);
-        await opRespondToRequest({
-          token,
-          answer,
-          via: event?.channel ?? "unknown",
-          from: { conversationId: event?.conversationId, senderId: event?.senderId },
-        });
-        return { handled: true };
+        // Stage 1: token match (authoritative).
+        const token = opExtractToken(text);
+        if (token) {
+          const request = opGetRequestByToken(token);
+          if (request && request.status === "pending") {
+            await opRespondToRequest({
+              token,
+              answer: opStripToken(text),
+              via: channel || "unknown",
+              from: { conversationId, senderId: event?.senderId },
+            });
+            return { handled: true };
+          }
+        }
+
+        // Stage 2: sole-pending fallback.
+        if (channel && conversationId) {
+          const latest = opFindLatestPending({ channel, conversationId });
+          if (latest) {
+            await opRespondToRequest({
+              requestId: latest.id,
+              answer: text.trim(),
+              via: channel,
+              from: { conversationId, senderId: event?.senderId },
+            });
+            return { handled: true };
+          }
+        }
+
+        return { handled: false };
       } catch (err) {
         api.logger.warn(`[operator-channel] inbound_claim error: ${(err as Error).message}`);
         return { handled: false };
