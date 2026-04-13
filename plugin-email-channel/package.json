@@ -1,0 +1,34 @@
+{
+  "name": "@g1/email-channel",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Email channel plugin for OpenClaw (IMAP inbound, SMTP outbound, agency-agent / G1 fork).",
+  "type": "module",
+  "main": "./index.ts",
+  "dependencies": {
+    "imapflow": "^1.0.180",
+    "mailparser": "^3.7.2",
+    "nodemailer": "^6.9.16",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@types/mailparser": "^3.4.5",
+    "@types/node": "^22",
+    "@types/nodemailer": "^6.4.17",
+    "openclaw": "*"
+  },
+  "openclaw": {
+    "extensions": [
+      "./index.ts"
+    ],
+    "channel": {
+      "id": "email",
+      "label": "Email",
+      "selectionLabel": "Email (IMAP + SMTP)",
+      "docsPath": "/channels/email",
+      "docsLabel": "email",
+      "blurb": "Receive and send email as a first-class OpenClaw channel. IMAP IDLE inbound, SMTP outbound, non-LLM filter pipeline, bounce surfacing to operator inbox.",
+      "order": 95
+    }
+  }
+}
