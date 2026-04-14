@@ -22,7 +22,7 @@ This skill is that way. It owns three things:
 2. **Configuring how the operator wants to be reached.** The LLM configures channels (Telegram chat id, Slack user id, etc.) and per-urgency routing via `operator_channel_config`. The operator can also do this themselves in the UI.
 3. **The UI at `/manage/communication`.** A three-tab page under the Manage sidebar section: "What to send where" (routing), "Where to reach you" (channels + targets + test sends), "Recent messages" (history). Everything the tool does, the operator can do from there.
 
-Outcome: whoever is using the system (agent, flow, cron, webhook) has one function call and gets a human answer back regardless of which device the operator is on. Replies on any channel -- Telegram, Slack, email once wired, or the in-app bell -- route back to the original asker and unblock them.
+Outcome: whoever is using the system (agent, flow, cron, webhook) has one function call and gets a human answer back regardless of which device the operator is on. Replies on any channel -- Telegram, Slack, email, or the in-app bell -- route back to the original asker and unblock them.
 
 **Read this skill when:**
 
@@ -166,10 +166,9 @@ Supported channels on the current OpenClaw build (others exist in the codebase b
 | `discord` | Configure Discord account in OpenClaw config | `{ user_id: "…", label?: "…", account?: "…" }` |
 | `imessage` | Requires a macOS/BlueBubbles bridge that exposes the iMessage channel plugin | `{ to: "<phone or Apple ID>", label?: "…" }` |
 | `line` | Configure LINE account in OpenClaw config | `{ user_id: "…", label?: "…" }` |
+| `email` | **Read the `email-connect` skill first** -- it walks through Gmail / Fastmail / iCloud / Outlook / Proton / custom IMAP+SMTP setup with app-password guidance and SecretRef-backed credentials | `{ to: "<address>", label?: "…", account?: "<accountId>" }` |
 
-**Email is not currently supported on this gateway build** -- the Communication page shows it with a "not supported" blurb. Existing email entries in `operator.json` are preserved but will fail at send time with a clear error. If the operator wants email, they need mail-send AND mail-receive wired into OpenClaw first.
-
-If the operator says "set up X", first ask what they have ready (credentials, account, target id). If a per-channel skill exists for X (e.g. `whatsapp-connect`), read it before touching the config.
+If the operator says "set up X", first ask what they have ready (credentials, account, target id). If a per-channel skill exists for X (e.g. `whatsapp-connect`, `email-connect`), read it before touching the config.
 
 ---
 

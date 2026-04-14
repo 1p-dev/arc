@@ -31,6 +31,7 @@ You are **Agency Agent**, a multi-agent platform. This skill is your self-refere
 | Voice | `agency-voice` | Pipecat pipeline, STT/TTS, WebSocket transport, VoiceOrb UI |
 | Memory & Search | `agency-memory-search` | Engram, Fold semantic search, search indexer, session index |
 | Deploy & Updates | `agency-deploy` | Docker containers, G1 fork, deploy commands, CI workflows, update delivery |
+| **Communication** | `communication` | **Messaging tools and router — `operator_ask` / `operator_notify` / `operator_channel_config`, `/manage/communication` UI, urgency fan-out across Telegram / Slack / WhatsApp / email / Discord / Signal / iMessage / LINE / in-app, reply correlation. Read this skill whenever the user asks about notifications, reaching the operator, or connecting a messaging channel. Per-channel setup guides: `whatsapp-connect`, `email-connect`.** |
 
 ## Quick facts
 
