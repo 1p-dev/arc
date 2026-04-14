@@ -616,15 +616,22 @@ function buildFts5Path(hit: Record<string, unknown>, docType: string): string {
     }
     case "session": {
       const agentId = (hit.agent_id as string) ?? "";
+      const sessionKey = (hit.session_key as string) ?? "";
       const sessionTitle = (hit.session_title as string) ?? title;
-      return agentId ? `session ${agentId}` : `session ${sessionTitle.slice(0, 40)}`;
+      const ref = sessionKey ? `session:${sessionKey}` : "session";
+      const label = agentId || sessionTitle.slice(0, 40);
+      return label ? `${ref} (${label})` : ref;
     }
     case "session_message": {
       const agentId = (hit.agent_id as string) ?? "";
+      const sessionKey = (hit.session_key as string) ?? "";
       const role = (hit.message_role as string) ?? "";
-      const sessionTitle = (hit.session_title as string) ?? "";
-      const parts = [agentId, role, sessionTitle].filter(Boolean);
-      return parts.length > 0 ? parts.join(" | ") : "message";
+      const idx = hit.message_index;
+      const ref = sessionKey
+        ? `session:${sessionKey}${idx != null ? `#${idx}` : ""}`
+        : "message";
+      const labels = [agentId, role].filter(Boolean).join("|");
+      return labels ? `${ref} (${labels})` : ref;
     }
     case "workspace_file": {
       const wsPath = (hit.workspace_path as string) ?? "";
@@ -662,13 +669,21 @@ function buildFts5Snippet(hit: Record<string, unknown>, docType: string): string
     case "session":
       return truncate(hlSessionTitle || sessionTitle || title || hlBody, 120);
     case "session_message": {
-      // Use body content but skip if it's just tool metadata / UUIDs
+      // Skip tool result messages -- intermediate computation, not knowledge
+      const role = (hit.message_role as string) ?? "";
+      if (/^tool/i.test(role)) return "";
+
       const content = hlBody || body;
       if (!content || content.length < 10) return "";
-      // Skip results that are mostly tool result noise
-      if (/^toolResult\s#/i.test(content.trim())) return "";
-      if (/^(assistant|user)\s#\d+\s\(agent:/i.test(content.trim())) return "";
-      return truncate(content, 120);
+
+      const trimmed = content.trim();
+      // Skip tool result noise patterns
+      if (/^toolResult\s#/i.test(trimmed)) return "";
+      if (/^(assistant|user)\s#\d+\s\(agent:/i.test(trimmed)) return "";
+      // Skip framing/injection prefixes (chat context, subagent context, timestamps)
+      if (/^\[(Chat messages|Subagent Context|Current message|Sat|Sun|Mon|Tue|Wed|Thu|Fri)\b/i.test(trimmed)) return "";
+
+      return truncate(trimmed, 120);
     }
     case "workspace_file":
       return truncate(title || hlBody || body, 120);
@@ -859,10 +874,26 @@ function formatError(message: string): string {
 
 function deduplicateResults(results: UnifiedResult[]): UnifiedResult[] {
   const seen = new Map<string, UnifiedResult>();
+  const snippetSeen = new Map<string, UnifiedResult>();
 
   for (const r of results) {
     // Normalise path for dedup (strip line ranges)
     const normPath = r.path.replace(/:\d+(-\d+)?$/, "").trim();
+    // Normalise snippet for content-based dedup (first 60 chars, lowercase, no whitespace variance)
+    const snippetKey = r.snippet
+      ? r.snippet.toLowerCase().replace(/\s+/g, " ").trim().slice(0, 60)
+      : "";
+
+    // Snippet-based dedup: catches the "same content embedded in N different docs" case
+    if (snippetKey && snippetKey.length >= 30) {
+      const dup = snippetSeen.get(snippetKey);
+      if (dup) {
+        // Drop this result -- same content already seen from another path
+        continue;
+      }
+      snippetSeen.set(snippetKey, r);
+    }
+
     if (!normPath) {
       // No path to dedup on -- keep as is
       seen.set(`__nopath_${seen.size}`, r);
