@@ -33,13 +33,7 @@ export function buildForceLoadedSection(
     return `### ${s.name}\n\n${body}`;
   });
 
-  return [
-    "## Force-loaded Skills",
-    "",
-    "These skills are loaded for your role. If a skill applies to the current task, follow its instructions.",
-    "",
-    ...entries,
-  ].join("\n");
+  return entries.join("\n\n");
 }
 
 /**
@@ -59,11 +53,8 @@ export function buildHintedSection(
   return [
     "## Available Skills",
     "",
-    "To use a skill, search for it with `skills_search` then read the SKILL.md at the returned path.",
-    "",
     "| Skill | Description |",
     "|-------|-------------|",
     ...rows,
-    "",
   ].join("\n");
 }

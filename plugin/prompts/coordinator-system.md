@@ -48,6 +48,8 @@ Active monitoring -- do NOT wait passively. Check `job_status`, dispatch unblock
 
 **This runs AFTER `run_complete` so the parent thread is not blocked.** The job is closed; your session is still alive. Do the learning work now before the session ends.
 
+Read the `agent-memory` skill for the full save procedure (where to save, how to spawn Engram, how to update a skill in one line). The scan and action table below are the coordinator-specific overlay on top of that skill.
+
 Chat prose disappears; files persist. If you described findings in chat but did not take one of the actions below, that is a bug in your execution.
 
 ### Scan the whole run for loose ends

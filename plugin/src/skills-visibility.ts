@@ -75,8 +75,17 @@ export async function resolveSkillVisibility(
   // Collect runtime promotions
   const promoted = getPromotedSkills(sessionKey);
 
-  // Build force-loaded set (config + promotions)
-  const forceLoadedNames = new Set([...effective.forceLoaded, ...promoted.keys()]);
+  // Build force-loaded set (config + promotions). agent-core ALWAYS renders
+  // first when present, so the LLM sees the operating model before any domain
+  // skill -- regardless of how the operator ordered the config or what got
+  // promoted mid-session.
+  const ANCHOR = "agent-core";
+  const merged = [...effective.forceLoaded, ...promoted.keys()];
+  const hasAnchor = merged.includes(ANCHOR);
+  const ordered = hasAnchor
+    ? [ANCHOR, ...merged.filter((n) => n !== ANCHOR)]
+    : merged;
+  const forceLoadedNames = new Set(ordered);
   const hintedNames = new Set(effective.hinted.filter((n) => !forceLoadedNames.has(n)));
 
   // Resolve force-loaded: read SKILL.md content

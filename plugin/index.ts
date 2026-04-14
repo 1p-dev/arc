@@ -62,6 +62,7 @@ import {
   readPromptConfig,
   writePromptConfig,
   writePromptConfigIfMissing,
+  enforceCustomModeOnDisk,
   getDefaultConfig,
   DEFAULT_CONFIGS,
   buildSmartDefault,
@@ -149,8 +150,13 @@ import { createDebugSessionListTool } from "./src/tools/debug-session-list.js";
 import { createDebugSessionReadTool } from "./src/tools/debug-session-read.js";
 import { createSessionDigestTool } from "./src/tools/session-digest.js";
 import { createSkillsSearchTool } from "./src/tools/skills-search.js";
+import { createToolsSearchTool } from "./src/tools/tools-search.js";
+import { createSaveMemoryTool } from "./src/tools/save-memory.js";
+import { recordPluginTool } from "./src/tool-registry.js";
+import { recordToolFailure, buildFailuresWarning, detectToolFailure } from "./src/turn-failures.js";
 import { createSkillsRefreshTool } from "./src/tools/skills-refresh.js";
 import { createSkillsPromoteTool } from "./src/tools/skills-promote.js";
+import { createSkillsLoadTool } from "./src/tools/skills-load.js";
 import { createFlowdownLintTool, handleFlowdownLint } from "./src/tools/flowdown-lint.js";
 import { createFlowdownCheckCapabilitiesTool, handleFlowdownCheckCapabilities } from "./src/tools/flowdown-check-capabilities.js";
 import { createFlowStateTool } from "./src/tools/flow-state.js";
@@ -908,6 +914,27 @@ const teamOrchestration = {
     // Ensure orchestration skills are deployed and enabled
     ensureOrchestrationSkills(api.logger).catch(() => {});
 
+    // ── Boot-time enforcement: every active agent's prompt-config.json must
+    // have basePrompt.mode = "custom" (or "none" for passthrough). The plugin
+    // hook owns the system prompt; OpenClaw's built-in base prompt is bypassed
+    // wholesale via custom mode. Guarded by globalThis so it runs once per boot.
+    if (!(globalThis as any).__promptModeEnforced) {
+      (globalThis as any).__promptModeEnforced = true;
+      const agents = (api.config?.agents?.list ?? []) as Array<{ id: string; workspace?: string }>;
+      const targets = agents
+        .filter((a) => typeof a.workspace === "string" && a.workspace.length > 0)
+        .map((a) => ({ id: a.id, workspace: a.workspace as string }));
+      enforceCustomModeOnDisk(targets)
+        .then((rewritten) => {
+          if (rewritten.length === 0) {
+            api.logger.info(`[prompt-mode] all ${targets.length} agent configs already use custom mode`);
+          } else {
+            api.logger.info(`[prompt-mode] coerced ${rewritten.length} agent config(s) to custom: ${rewritten.join(", ")}`);
+          }
+        })
+        .catch((err) => api.logger.warn(`[prompt-mode] enforcement failed: ${err instanceof Error ? err.message : String(err)}`));
+    }
+
     // Gate: RPCs that depend on agent profiles await this promise.
     let resolveProfilesReady: () => void;
     const profilesReady = new Promise<void>((r) => { resolveProfilesReady = r; });
@@ -1087,6 +1114,23 @@ const teamOrchestration = {
       api.registerService(createOrchestrationService());
     }
 
+    // --- Wrap api.registerTool so every plugin tool definition lands in
+    // the tool-registry (used by tools_search and context_search "tool"
+    // source). The wrapper invokes the factory with a stub ctx to extract
+    // name/description/parameters; if the factory needs real ctx and throws,
+    // we silently skip registry insertion (the tool still registers normally).
+    {
+      const origRegisterTool = (api as any).registerTool.bind(api);
+      const stubCtx: any = { agentId: "__registry_probe__", sessionKey: "", workspaceDir: "" };
+      (api as any).registerTool = (factory: any, ...rest: any[]) => {
+        try {
+          const def = typeof factory === "function" ? factory(stubCtx) : factory;
+          if (def && typeof def === "object") recordPluginTool(def);
+        } catch { /* factory needs real ctx -- skip registry capture */ }
+        return origRegisterTool(factory, ...rest);
+      };
+    }
+
     // --- Agent tools ---
     api.registerTool((_ctx: any) => createJobCloseTool());
     api.registerTool((ctx: any) => createJobCreateTool(ctx.agentId, ctx.sessionKey, ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
@@ -1161,8 +1205,15 @@ const teamOrchestration = {
 
     // --- Skills search & refresh ---
     api.registerTool((ctx: any) => createSkillsSearchTool(ctx.workspaceDir));
+    api.registerTool((ctx: any) => createSkillsLoadTool(ctx.workspaceDir));
     api.registerTool((ctx: any) => createSkillsPromoteTool());
     api.registerTool((_ctx: any) => createSkillsRefreshTool(api.logger));
+
+    // --- Tools search (live tool catalogue) ---
+    api.registerTool((_ctx: any) => createToolsSearchTool());
+
+    // --- Save memory (step 3 low-friction save) ---
+    api.registerTool((ctx: any) => createSaveMemoryTool(ctx.workspaceDir, ctx.sessionKey));
 
     // --- Flowdown linting ---
     api.registerTool((ctx: any) => createFlowdownLintTool(ctx.workspaceDir));
@@ -1589,8 +1640,25 @@ const teamOrchestration = {
       return cachedWorkspaces;
     }
 
-    api.on("after_tool_call", async (event: any, _ctx: any) => {
+    api.on("after_tool_call", async (event: any, ctx: any) => {
       const tn = event?.toolName;
+
+      // Record tool-call failures into the per-session failure tracker so the
+      // next prompt build can remind the agent to save the fix to a skill.
+      // detectToolFailure() handles all the heuristics (explicit error flags,
+      // non-zero exit codes, shell-style error markers in text output).
+      try {
+        const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "";
+        if (sessionKey && tn) {
+          const failureMessage = detectToolFailure({
+            isError: event?.isError,
+            error: event?.error,
+            result: event?.result ?? event?.output ?? event?.toolResult,
+          });
+          if (failureMessage) recordToolFailure(sessionKey, tn, failureMessage);
+        }
+      } catch { /* never break the hook chain on failure tracking */ }
+
       if (tn === "write" || tn === "edit" || tn === "apply_diff" || tn === "patch" || (typeof tn === "string" && /write|edit|file/i.test(tn))) {
         api.logger.info(`[after_tool_call] toolName=${tn} params_keys=${Object.keys(event?.params ?? {}).join(",")}`);
       }
@@ -2018,8 +2086,30 @@ const teamOrchestration = {
           toolMediaCache.set(sessionKey, existing);
           setTimeout(() => toolMediaCache.delete(sessionKey), 60_000);
         }
+
+        // NOTE: we deliberately do NOT inject instruction-style hints into
+        // tool result content. Frontier models (Claude, GPT-4, etc.) are
+        // trained to distrust instructions appearing in tool outputs --
+        // that's prompt-injection defense (a malicious web page returned by
+        // web_fetch should not be able to hijack the agent). Our legitimate
+        // "save the fix" hints get filtered by the same mechanism, so
+        // injecting them here at best wastes tokens and at worst makes the
+        // model MORE skeptical of the tool result.
+        //
+        // The trusted channel for step-3 enforcement is the system prompt.
+        // buildFailuresWarning() (in before_prompt_build) is where the
+        // reminder lives. It's prepended above agent-core on every turn
+        // until save_memory is called.
+
         return;
       }
+
+      // Note: we do NOT mutate assistant messages to "scold" the agent for
+      // skipping save_memory -- those mutations are visible to the user and
+      // leak internal enforcement into the UI. The system-prompt warning
+      // (buildFailuresWarning, prepended in before_prompt_build) is the
+      // agent-only channel for that signal, and it escalates each turn until
+      // save_memory is called.
 
       if (msg.role !== "assistant") return;
       const content = msg.content;
@@ -2156,57 +2246,35 @@ const teamOrchestration = {
       const sourceInstructions = await loadSourceInstructions(workspaceDir, sessionKey);
       const voiceContext = buildVoiceSessionContext(sessionKey, isFirstTurn);
 
-      // Resolve OpenClaw docs path (bundled in the openclaw package install)
-      const openclawDocsPath = (() => {
+      // Agency Agent identity and platform knowledge are in the
+      // `system-knowledge` skill (hinted on main by default) and referenced from
+      // `agent-core` (force-loaded). Only environment-specific paths are injected
+      // here -- the skill points at this block as the source of truth for them.
+      const systemPaths = (() => {
         const { existsSync } = require("fs") as typeof import("fs");
+        let openclawDocs = "https://docs.openclaw.ai";
         try {
           const pkgPath = require.resolve("openclaw/package.json");
-          const docsDir = nodePath.join(nodePath.dirname(pkgPath), "docs");
-          if (existsSync(docsDir)) return docsDir;
+          const local = nodePath.join(nodePath.dirname(pkgPath), "docs");
+          if (existsSync(local)) openclawDocs = local;
         } catch { /* ignore */ }
-        // Fallback: common global install path
-        const fallback = nodePath.join(os.homedir(), ".npm-global", "lib", "node_modules", "openclaw", "docs");
-        if (existsSync(fallback)) return fallback;
-        // Docker: docs sit next to the gateway entry point at /app/docs
-        const cwdDocs = nodePath.join(process.cwd(), "docs");
-        if (existsSync(cwdDocs)) return cwdDocs;
-        return "https://docs.openclaw.ai";
+        if (openclawDocs.startsWith("https://")) {
+          const fallback = nodePath.join(os.homedir(), ".npm-global", "lib", "node_modules", "openclaw", "docs");
+          if (existsSync(fallback)) openclawDocs = fallback;
+          const cwdDocs = nodePath.join(process.cwd(), "docs");
+          if (existsSync(cwdDocs)) openclawDocs = cwdDocs;
+        }
+        const skillsRoot = nodePath.join(os.homedir(), ".openclaw", "skills");
+        const workspacesRoot = nodePath.join(os.homedir(), ".openclaw", "workspaces");
+        const servicesFile = nodePath.join(os.homedir(), ".openclaw", "services.json");
+        return [
+          "## System paths",
+          `- OpenClaw docs: \`${openclawDocs}\``,
+          `- Skills root: \`${skillsRoot}\``,
+          `- Workspaces root: \`${workspacesRoot}\``,
+          `- Service registry: \`${servicesFile}\``,
+        ].join("\n");
       })();
-
-      // --- Agency Agent identity and platform context.
-      // Prepended to the system prompt so the LLM sees this first. The G1 fork
-      // strips OpenClaw's built-in identity/docs/CLI/self-update sections; this
-      // block replaces them with Agency Agent-specific context.
-      const identityBlock = [
-        "## Agency Agent",
-        "",
-        "You are Agency Agent, a multi-agent platform for orchestrating work across specialised AI agents. As an agent you might be part of, or coordinate jobs, delegate tasks to workers, manage workspaces, and communicate with the operator (the human using the system).",
-        "",
-        "Before each tool call, briefly narrate what you're about to do and why. During multi-step operations, report progress after each step -- never go silent for long waits.",
-        "",
-        "### Underlying platform",
-        "",
-        "Agency Agent is built on top of OpenClaw, an open-source agent framework. OpenClaw provides the gateway (WebSocket protocol v3), agent session management, LLM routing, tool execution, and the plugin system. We extend it heavily with a custom plugin, React UI, voice bot, and search indexer.",
-        "",
-        "### Documentation",
-        "",
-        `OpenClaw (base framework) docs: ${openclawDocsPath}`,
-        "Mirror: https://docs.openclaw.ai",
-        "Source: https://github.com/openclaw/openclaw",
-        "Community: https://discord.com/invite/clawd",
-        "Skills marketplace: https://clawhub.com",
-        "For OpenClaw base behaviour (config schema, built-in tools, channels): consult local docs first (use the `read` tool on the path above).",
-        "For Agency Agent features (orchestration, workspaces, skills, models, voice, memory, deployment): read the `agency-system` skill instead -- the OpenClaw docs do not cover our extensions.",
-        "",
-        "### Configuration and restart",
-        "",
-        "Use `config.schema.lookup` (dot path) to inspect config before changes. Allowed actions: `config.get`, `config.patch` (partial merge + restart). Do NOT use `gateway stop`, `gateway start`, `update.run`, or `config.apply` -- only `config.patch` and gateway restart. Only make config changes when the operator explicitly asks.",
-        "",
-        "### System reference",
-        "",
-        "When you need to understand how any part of the platform works, read the `agency-system` skill.",
-        "",
-      ].join("\n");
 
       // Config-driven prompt suppression (replaces hardcoded passthrough check).
       if (shouldSuppressBasePrompt(promptConfig)) {
@@ -2259,21 +2327,104 @@ const teamOrchestration = {
         ? buildImageIntentDirective(latestUserText)
         : "";
 
+      // --- Bootstrap files (rendered ourselves under custom mode) ----------
+      // Read each enabled bootstrap file from the workspace and concatenate
+      // them with simple `## <filename>` headers. No `# Project Context`
+      // wrapper, no `## Workspace Files (injected)` preamble. Force-disabled
+      // files (SOUL.md / IDENTITY.md / TOOLS.md) are skipped regardless of
+      // config, matching the legacy bootstrap-strip patches.
+      // Strip HTML comments + the leading H1-that-matches-filename so we can
+      // detect "content-empty" files (templates that are only dev comments).
+      const hasMeaningfulContent = (filename: string, raw: string): boolean => {
+        const noComments = raw.replace(/<!--[\s\S]*?-->/g, "");
+        const baseName = filename.replace(/\.md$/i, "");
+        const noTitleH1 = noComments.replace(new RegExp(`^#\\s+${baseName}\\b.*$`, "mi"), "");
+        return noTitleH1.trim().length > 0;
+      };
+      const bootstrapBlock = await (async () => {
+        const parts: string[] = [];
+        for (const filename of TOGGLEABLE_BOOTSTRAP_FILES) {
+          if ((FORCE_DISABLED_FILES as readonly string[]).includes(filename)) continue;
+          if (!isBootstrapFileEnabled(promptConfig, filename)) continue;
+          try {
+            const content = await fs.readFile(nodePath.join(workspaceDir, filename), "utf-8");
+            const trimmed = content.trim();
+            if (trimmed && hasMeaningfulContent(filename, trimmed)) {
+              parts.push(`## ${filename}\n\n${trimmed}`);
+            }
+          } catch { /* missing -- skip */ }
+        }
+        for (const custom of getEnabledCustomFiles(promptConfig)) {
+          try {
+            const content = await fs.readFile(nodePath.join(workspaceDir, custom), "utf-8");
+            const trimmed = content.trim();
+            if (trimmed && hasMeaningfulContent(nodePath.basename(custom), trimmed)) {
+              parts.push(`## ${custom}\n\n${trimmed}`);
+            }
+          } catch { /* missing -- skip */ }
+        }
+        return parts.join("\n\n");
+      })();
+
+      // --- Compact runtime footer (replaces OpenClaw's verbose ## Runtime).
+      // One line. Full status is available via oc_session_status / /status.
+      const runtimeFooter = (() => {
+        const source = sessionKey ? (sessionKey.includes(":aa:") ? "webchat" : sessionKey.includes(":voice:") ? "voice" : sessionKey.includes(":subagent:") ? "subagent" : "channel") : "unknown";
+        const tz = process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+        const now = new Date().toISOString();
+        return `## Runtime\nagent=\`${agentId}\` | ws=\`${workspaceDir}\` | channel=\`${source}\` | tz=\`${tz}\` | now=\`${now}\``;
+      })();
+
+      // Whether to build a complete custom systemPrompt (the new default) or
+      // fall back to legacy appendSystemContext (kept as a safety net while
+      // the cutover is verified -- only triggers if mode somehow isn't custom).
+      const useCustomBuilder = promptConfig.basePrompt.mode === "custom";
+
+      // Recent tool failures from after_tool_call hook -- prepended above the
+      // skills section so the agent sees the "save the fix" reminder before
+      // anything else when it reads the prompt.
+      const failuresWarning = buildFailuresWarning(sessionKey);
+
+      const buildSystemPrompt = (jobContextText?: string): string => {
+        // Order matters. failuresWarning at the very top so step-3 reminders
+        // never get buried. Then agent-core (force-loaded) defines the
+        // operating model BEFORE personality, user profile, or memory.
+        // No identity line -- system-knowledge skill (hinted) covers that.
+        const sections = [
+          failuresWarning,
+          customPrepend,
+          skillsPrompt,        // agent-core is anchored first inside; loads before anything else
+          systemPaths,
+          bootstrapBlock,      // ROLE.md, USER.md, AGENTS.md, memory dumps
+          sourceInstructions,  // channel instructions (WEBCHAT.md / VOICE.md)
+          voiceContext,
+          updatesDirective,
+          preloadDirective,
+          imageIntentDirective,
+          jobContextText,
+          runtimeFooter,
+          customAppend,
+        ];
+        return sections.filter(Boolean).join("\n\n");
+      };
+
       // Non-orchestration agents only get skills + custom text (no job context).
       if (!isOrchestrationAgent(agentId)) {
+        if (useCustomBuilder) {
+          return { systemPrompt: buildSystemPrompt() };
+        }
         const combined = [
           customPrepend,
           sourceInstructions,
           voiceContext,
           updatesDirective,
           skillsPrompt,
+          systemPaths,
           preloadDirective,
           imageIntentDirective,
           customAppend,
         ].filter(Boolean).join("\n\n");
-        return combined
-          ? { prependSystemContext: identityBlock, appendSystemContext: combined }
-          : { prependSystemContext: identityBlock };
+        return combined ? { appendSystemContext: combined } : {};
       }
 
       // Inner function collects the job-context result (preserves all early returns).
@@ -2415,12 +2566,16 @@ const teamOrchestration = {
       // Job context is gated by promptConfig.plugin.jobContext
       const jobContext = promptConfig.plugin.jobContext ? await buildJobContext() : undefined;
 
-      // Merge skills + job context + channel instructions + custom text for orchestration agents.
-      const parts = [customPrepend, sourceInstructions, voiceContext, updatesDirective, skillsPrompt, preloadDirective, jobContext?.appendSystemContext, customAppend].filter(Boolean);
-      if (parts.length > 0) {
-        return { prependSystemContext: identityBlock, appendSystemContext: parts.join("\n\n") };
+      if (useCustomBuilder) {
+        return { systemPrompt: buildSystemPrompt(jobContext?.appendSystemContext) };
       }
-      return { prependSystemContext: identityBlock };
+
+      // Legacy fallback: merge skills + job context + channel instructions + custom text.
+      const parts = [customPrepend, sourceInstructions, voiceContext, updatesDirective, skillsPrompt, systemPaths, preloadDirective, jobContext?.appendSystemContext, customAppend].filter(Boolean);
+      if (parts.length > 0) {
+        return { appendSystemContext: parts.join("\n\n") };
+      }
+      return {};
     });
 
     const stateDir = api.runtime.state.resolveStateDir();

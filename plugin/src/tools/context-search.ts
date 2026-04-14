@@ -23,6 +23,7 @@ import {
   type SearchQueryResult,
 } from "../events/search-indexer.js";
 import { searchSkills, type SearchableSkill } from "../skills-sync.js";
+import { searchTools } from "../tool-registry.js";
 import { searchFlows, type SearchableFlow } from "../flowSearch.js";
 import { workspaceGetDefault } from "./workspace-manager.js";
 import {
@@ -38,6 +39,7 @@ const DEFAULT_FTS5_LIMIT = 5;
 const DEFAULT_SKILLS_LIMIT = 2;
 const DEFAULT_FLOWS_LIMIT = 2;
 const DEFAULT_FOLD_LIMIT = 5;
+const DEFAULT_TOOLS_LIMIT = 2;
 
 /** How many results to fetch from Fold before banding trims them */
 const FOLD_RAW_FETCH = 10;
@@ -335,6 +337,8 @@ async function handleSearch(
     params.providers?.fts5 ?? DEFAULT_FTS5_LIMIT;
   const skillsLimit =
     params.providers?.skills ?? DEFAULT_SKILLS_LIMIT;
+  const toolsLimit =
+    params.providers?.tools ?? DEFAULT_TOOLS_LIMIT;
   const flowsLimit =
     params.providers?.flows ?? DEFAULT_FLOWS_LIMIT;
   const foldLimit =
@@ -384,6 +388,16 @@ async function handleSearch(
     });
   } else if (hasTimeFilter && skillsLimit > 0 && keywords) {
     skipped.push("skills (no timestamp support)");
+  }
+
+  // -- Tools (live registry, keyword) -- no timestamps, skip when time-filtered
+  if (toolsLimit > 0 && keywords && !hasTimeFilter) {
+    searches.push({
+      label: "tools",
+      promise: searchToolsProvider(keywords, toolsLimit),
+    });
+  } else if (hasTimeFilter && toolsLimit > 0 && keywords) {
+    skipped.push("tools (no timestamp support)");
   }
 
   // -- Flows (keyword, stemmed, workspace-local) -- same time-filter caveat --
@@ -512,6 +526,19 @@ async function searchSkillsProvider(
     provider: "skills",
     path: `${s.name} -> ${s.path}`,
     snippet: truncate(s.description, 120),
+  }));
+}
+
+async function searchToolsProvider(
+  keywords: string,
+  limit: number,
+): Promise<UnifiedResult[]> {
+  const results = searchTools(keywords, limit);
+  return results.map((t) => ({
+    provider: "tools",
+    type: t.source, // "plugin" | "openclaw"
+    path: t.name,
+    snippet: truncate(t.description, 120),
   }));
 }
 

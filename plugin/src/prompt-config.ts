@@ -135,7 +135,7 @@ const COMMON_HINTS = [
  * it gets dropped.
  */
 export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
-  main: ["work-router", "cron-scheduling", "web-tools", "google-workspace", ...COMMON_HINTS],
+  main: ["work-router", "system-knowledge", "cron-scheduling", "web-tools", "google-workspace", ...COMMON_HINTS],
   coordinator: ["work-router", "job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
   general: ["work-router", "google-workspace", "web-tools", "sidecar", ...COMMON_HINTS],
   coder: ["git-workspace", "frontend-design", "website-builder", ...COMMON_HINTS],
@@ -191,14 +191,40 @@ function migrateConfig(config: any): PromptConfig {
   return config;
 }
 
+/**
+ * Coerce the loaded config so basePrompt.mode is always "custom".
+ *
+ * Custom mode is the only supported mode for active agents -- it gives the
+ * plugin's before_prompt_build hook full control over the system prompt and
+ * keeps OpenClaw from emitting its built-in base prompt sections.
+ *
+ * Passthrough agents keep "none" (suppresses prompt entirely). Everything else
+ * is coerced to "custom" with empty customText (the hook builds the prompt).
+ */
+export function coerceToCustomMode(config: PromptConfig): { config: PromptConfig; changed: boolean } {
+  const mode = config.basePrompt?.mode;
+  if (mode === "custom" || mode === "none") return { config, changed: false };
+  return {
+    config: {
+      ...config,
+      basePrompt: {
+        mode: "custom",
+        customText: config.basePrompt?.customText, // preserve any prior custom text
+      },
+    },
+    changed: true,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Role defaults
 // ---------------------------------------------------------------------------
 
-function defaultActiveConfig(mode: "full" | "minimal"): PromptConfig {
+function defaultActiveConfig(_mode: "full" | "minimal"): PromptConfig {
+  // Mode parameter retained for legacy call sites; all active agents now use "custom".
   return {
     version: 2,
-    basePrompt: { mode },
+    basePrompt: { mode: "custom" },
     bootstrap: {
       // Only toggleable files appear in config. Always-loaded files are excluded (always on).
       // SOUL.md, IDENTITY.md, and TOOLS.md are off by default (force-disabled in bootstrap hook).
@@ -286,13 +312,43 @@ export async function buildSmartDefault(
 // Read / Write
 // ---------------------------------------------------------------------------
 
+/**
+ * Boot-time enforcement: scan the given workspace directories and ensure each
+ * prompt-config.json has basePrompt.mode = "custom" (or "none" for passthrough).
+ * Persists changes to disk so subsequent reads do not need re-coercion.
+ *
+ * Returns the list of agent ids whose config was rewritten.
+ */
+export async function enforceCustomModeOnDisk(workspaceDirs: Array<{ id: string; workspace: string }>): Promise<string[]> {
+  const rewritten: string[] = [];
+  for (const { id, workspace } of workspaceDirs) {
+    const filePath = path.join(workspace, CONFIG_FILENAME);
+    try {
+      const raw = await fs.readFile(filePath, "utf-8");
+      const parsed = JSON.parse(raw);
+      if (!parsed || (parsed.version !== 1 && parsed.version !== 2)) continue;
+      const migrated = migrateConfig(parsed);
+      const { config: coerced, changed } = coerceToCustomMode(migrated);
+      if (changed) {
+        await fs.writeFile(filePath, JSON.stringify(coerced, null, 2) + "\n", "utf-8");
+        configCache.delete(workspace);
+        rewritten.push(id);
+      }
+    } catch {
+      // Missing file or unreadable -- skip silently.
+    }
+  }
+  return rewritten;
+}
+
 /** Read prompt-config.json from a workspace directory. Returns null if missing or invalid. */
 export async function readPromptConfig(workspaceDir: string): Promise<PromptConfig | null> {
   try {
     const raw = await fs.readFile(path.join(workspaceDir, CONFIG_FILENAME), "utf-8");
     const parsed = JSON.parse(raw);
     if (parsed && (parsed.version === 1 || parsed.version === 2)) {
-      return migrateConfig(parsed);
+      const migrated = migrateConfig(parsed);
+      return coerceToCustomMode(migrated).config;
     }
     return null;
   } catch {

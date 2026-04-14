@@ -152,15 +152,10 @@ function PreviewPanel({ sections }: { sections: PromptPreviewSection[] }) {
 // Main component
 // ---------------------------------------------------------------------------
 
-const BASE_PROMPT_MODES = [
-  { value: "full", label: "Full", desc: "Standard OpenClaw system prompt" },
-  { value: "minimal", label: "Minimal", desc: "Bare minimum prompt" },
-  { value: "none", label: "None", desc: "No system prompt (passthrough)" },
-  { value: "custom", label: "Custom", desc: "Your own system prompt" },
-] as const;
-
 // Bootstrap files list is now fetched from the backend (availableFiles),
 // which only returns files that actually exist in the agent's workspace.
+// Base prompt mode is always "custom" -- the picker was removed; the plugin's
+// before_prompt_build hook is the single source of truth for system prompt content.
 
 export function PromptConfigEditor({
   agentId,
@@ -293,33 +288,21 @@ export function PromptConfigEditor({
         )}
       </div>
 
-      {/* 1. Base System Prompt */}
+      {/* 1. Base System Prompt -- mode is fixed to "custom"; only customText is editable. */}
       <Section title="Base System Prompt">
         <div className="space-y-2">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {BASE_PROMPT_MODES.map((mode) => (
-              <button
-                key={mode.value}
-                onClick={() => updateDraft((d) => { d.basePrompt.mode = mode.value; })}
-                className={`px-3 py-2 rounded-lg text-left text-sm border transition-colors ${
-                  draft.basePrompt.mode === mode.value
-                    ? "border-primary bg-primary/5 text-foreground"
-                    : "border-border text-muted-foreground hover:bg-accent/50"
-                }`}
-              >
-                <div className="font-medium">{mode.label}</div>
-                <div className="text-xs">{mode.desc}</div>
-              </button>
-            ))}
-          </div>
-          {draft.basePrompt.mode === "custom" && (
-            <textarea
-              value={draft.basePrompt.customText ?? ""}
-              onChange={(e) => updateDraft((d) => { d.basePrompt.customText = e.target.value; })}
-              placeholder="Enter custom system prompt..."
-              className="w-full h-32 px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground resize-y font-mono"
-            />
-          )}
+          <p className="text-xs text-muted-foreground">
+            Agency Agent uses a custom system prompt built by the plugin. Leave blank to use the default builder, or override below.
+          </p>
+          <textarea
+            value={draft.basePrompt.customText ?? ""}
+            onChange={(e) => updateDraft((d) => {
+              d.basePrompt.mode = "custom";
+              d.basePrompt.customText = e.target.value;
+            })}
+            placeholder="Leave blank to use the plugin-built default, or enter custom system prompt text..."
+            className="w-full h-32 px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground resize-y font-mono"
+          />
         </div>
       </Section>
 

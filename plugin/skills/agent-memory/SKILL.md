@@ -1,6 +1,6 @@
 ---
 name: agent-memory
-description: Memory management, Fold semantic search, Engram save/spawn procedures, and memory maintenance. Read this when you need to save, search, or maintain memory.
+description: How to save things so they persist across sessions. Step 3 of the agent loop -- read this whenever something went wrong or you learned something worth keeping. Triggers, where to save (engram / skill / flow), Engram spawn patterns, maintenance.
 metadata:
   openclaw:
     emoji: "\U0001F9E0"
@@ -8,91 +8,118 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Agent Memory
+# Agent memory -- the save side
 
-Memory is how you persist knowledge across sessions. Without it you are stateless. This skill covers the full lifecycle: loading, searching, saving, and maintaining memory.
+You are stateless across sessions. Memory is the only way knowledge persists. This skill is **step 3 of the agent loop**: read it whenever any save trigger fires.
 
-## Loading memory
+For finding context (search, Fold, context_search, engram reads), see the **Search** section of `agent-core` -- that's the read side. This skill is purely about persisting what you learned.
 
-At session start, read `engram/memory.md`. This is your core memory file -- it contains facts, preferences, decisions, project context, and your Fold projects table.
+---
 
-After context compaction (when the system trims older messages), re-read this file and `engram/memory.md` immediately before continuing work.
+## When to save (triggers)
 
-## Searching
+Anything on this list is mandatory to save. No exceptions, no "it was just a small thing".
 
-### Fold (semantic code search)
+**Mistakes -- the highest-value learning the system gets:**
 
-The Fold projects table in `engram/memory.md` has instance URLs, tokens, and project UUIDs. When a task references a project in that table, always search it.
+- You forgot a required ID (workspace, job, task, agent, session) and had to look it up
+- A tool call had the wrong shape, missing param, wrong field name, or bad enum
+- You used a skill out of order, skipped a required step, or mis-applied its rules
+- You misread an API contract -- wrong endpoint, auth, field name, response shape
+- A tool behaved differently than expected (rate limit, auth failure, timeout, surprising output)
+- A flow step failed because a precondition was not met
+- The operator corrected you, even mildly ("actually use X", "no, the field is Y")
+- You searched, did not find, then found the answer somewhere obvious afterwards
+- You re-discovered something you (or another agent) had already learned
+- A workaround was needed because the obvious approach failed
 
-**Simple search** (quick semantic lookup):
-```bash
-curl -s -X POST "<FOLD_URL>/projects/<PROJECT_ID>/search" \
-  -H "Authorization: Bearer <TOKEN>" \
-  -H "Content-Type: application/json" \
-  -d '{"query": "your search", "limit": 5}' | jq '.results[]'
-```
+**New knowledge worth keeping:**
 
-Fire these in parallel when searching multiple projects. Speed matters more than caution -- a few redundant searches cost nothing compared to a wrong answer from guessing.
+- A fact about the user, project, or system that wasn't in memory yet
+- A preference the operator stated ("always do X like this", "I prefer Y")
+- A decision the operator made between options (record what won AND why)
+- A reusable workflow or technique you discovered
+- A new external resource (API, dashboard, repo, contact) that other sessions will need
 
-**Complex search** (date ranges, source filters, file patterns):
-Load the `fold-search` skill first -- it documents all available API filters and options.
+If you noticed any of these, **save now**. Not at the end of the conversation. Now.
 
-### context_search (unified)
+---
 
-If the `context_search` tool is available, prefer it -- it fans out to Fold, FTS5, and skills in parallel. One call covers all backends.
+## Where to save
 
-### search_query (full-text keyword search)
+Pick the destination by who the lesson would help. Saving in the wrong place is worse than not saving (clutters memory, hides learning):
 
-Use `search_query` for past conversations, sessions, chat messages, job history, and operational state that Fold does not index. Filter by type (e.g. `type: "session_message"`) or agent.
+| The lesson would help... | Save here |
+|---|---|
+| You only in this conversation | Just remember it (no file save needed) |
+| You in future sessions on this project | `engram/memory.md` Core section, or spawn Engram |
+| Any agent using a specific API/tool/skill | **Update that skill's SKILL.md** (read `skill-learning`) |
+| Any agent doing similar work | New skill (read `skill-learning`) |
+| A broken flow | Edit the `.flow.md` (add the precondition, hint, or error handler) |
+| The user, as a notification | Don't save -- send them a message |
 
-### When to search
+**Rules of preference:**
 
-- Before answering anything that depends on past context
-- When the user mentions a project in your Fold table
-- When you are unsure or half-remembering something -- search, do not guess
+1. **A one-line skill update beats a memory entry every time.** Skill content loads automatically for every agent reading the skill; memory only helps if someone searches the right phrase.
+2. **If the same mistake has happened twice, the skill is wrong.** Fix the skill -- do not add another memory entry papering over it.
+3. **Never say "I'll remember that" without saving.** If you didn't write it or spawn Engram, you didn't remember it.
 
-## Saving
+---
 
-### Quick save (important fact, needs to stick right now)
+## How to save
 
-Write it directly into the Core section of `engram/memory.md`.
+### Quick save (one important fact, needs to stick now)
 
-### Full save (end of conversation, or user says "remember this/everything")
+Write directly into the Core section of `engram/memory.md`. One line, prefixed with the date. No ceremony.
 
-1. Call `session_digest(sessionKey: "self")` to get a clean transcript
+### Skill update (any agent would benefit)
+
+Read the `skill-learning` skill. It covers: which skill to update, where in the SKILL.md the hint should land, how to phrase it so it triggers correctly, when to create a new skill instead.
+
+### Full save (end of conversation, or "remember everything" / "remember this")
+
+1. Get a clean transcript:
+   ```
+   session_digest(sessionKey: "self")
+   ```
 2. Spawn Engram with the digest:
    ```
-   sessions_spawn(task: "You are now the Engram learning agent. Read and follow ENGRAM.md, then process the following session digest:\n\n<paste digest here>", label: "Engram")
+   sessions_spawn({
+     task: "You are now the Engram learning agent. Read and follow ENGRAM.md, then process this session digest:\n\n<paste digest>",
+     label: "Engram"
+   })
    ```
 
-### Single fact (user says "remember [specific thing]")
+### Single fact (operator says "remember [specific thing]")
 
 ```
-sessions_spawn(task: "You are now the Engram learning agent. Read and follow ENGRAM.md, then process the following:\n\nRemember: <the fact>", label: "Engram")
+sessions_spawn({
+  task: "You are now the Engram learning agent. Read and follow ENGRAM.md, then process the following:\n\nRemember: <the fact>",
+  label: "Engram"
+})
 ```
 
-### Rules
+### Workspace-local memory file
 
-1. **Never guess.** If memory and Fold both return nothing, say you do not know.
-2. **Save when asked.** When the user says "remember", save immediately. No exceptions.
-3. **Save proactively.** Decisions, preferences, corrections -- write them to engram/memory.md Core section.
-4. **Never say "I'll remember that" without saving.** If you did not write it or spawn Engram, you did not remember it.
+For bigger structured notes that don't belong in the Core section yet, write a file under `engram/inbox/` -- the next Engram run triages them.
 
-## Fold projects table
+---
 
-Maintain a `## Fold projects` table in `engram/memory.md`. This is your index of every project and workspace the user asks about. When you discover a new project (via `project_list` or conversation), add it. Keep it current.
+## Maintenance
 
-## Memory maintenance
+Periodically (every few days), spawn Engram with `Sleep` during a heartbeat. This triggers a full memory review: dead-link cleanup, tier promotion/demotion, concept health check.
 
-Periodically (every few days), spawn Engram with "Sleep" during a heartbeat. This triggers a full memory review: dead link cleanup, tier promotion/demotion, concept health check.
+Keep the `## Fold projects` table in `engram/memory.md` current. Whenever you discover a new project (via `project_list` or conversation), add it.
+
+---
 
 ## Workers
 
-Workers should spawn Engram when a task ends (unless completely routine). Worth recording:
+Workers should spawn Engram when a task ends, unless the task was completely routine. Worth recording:
 
-- Tool use: which tools worked, workarounds found, parameter quirks
+- Tool use: which tools worked, workarounds, parameter quirks
 - Failure patterns: what went wrong, root cause, how to avoid next time
 - Operator preferences: style, tone, format, domain-specific instructions
 - Domain knowledge: facts and constraints that generalise beyond this task
 
-Not worth recording: routine completions, task-specific details that would not help future work.
+Not worth recording: routine completions, task-specific details that wouldn't help future work.
