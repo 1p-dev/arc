@@ -12,7 +12,14 @@ const RateBucketSchema = z.object({
 });
 
 export const EmailFilterConfigSchema = z.object({
-  requireDmarc: z.enum(["pass", "none", "quarantine", "reject"]).default("none"),
+  // DMARC enforcement tiers, in increasing strictness:
+  //   off         - accept everything (opt-out; only use for triage)
+  //   not-fail    - reject only explicit DMARC=fail; default. Blocks
+  //                 forged mail from domains that DO publish DMARC
+  //                 without breaking small senders who don't.
+  //   quarantine  - require pass or quarantine
+  //   strict      - require pass only
+  requireDmarc: z.enum(["off", "not-fail", "quarantine", "strict"]).default("not-fail"),
   rejectAutoSubmitted: z.boolean().default(true),
   rejectListUnsubscribe: z.boolean().default(false),
   allowFrom: z.array(z.string()).default([]),

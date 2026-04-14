@@ -36,7 +36,7 @@ function makeAccount(): ResolvedEmailAccount {
     },
     quoteStrip: true,
     filters: {
-      requireDmarc: "none",
+      requireDmarc: "off",
       rejectAutoSubmitted: true,
       rejectListUnsubscribe: false,
       allowFrom: [],

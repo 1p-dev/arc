@@ -39,7 +39,7 @@ function makeAccount(overrides: Partial<ResolvedEmailAccount["inbound"]> = {}): 
     },
     quoteStrip: true,
     filters: {
-      requireDmarc: "none",
+      requireDmarc: "off",
       rejectAutoSubmitted: true,
       rejectListUnsubscribe: false,
       allowFrom: [],

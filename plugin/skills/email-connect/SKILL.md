@@ -82,7 +82,7 @@ gateway({ action: "config.patch", path: "channels.email.accounts.<accountLabel>"
   },
   quoteStrip: true,
   filters: {
-    requireDmarc: "none",
+    requireDmarc: "not-fail",
     rejectAutoSubmitted: true,
     rejectListUnsubscribe: true,
     allowFrom: ["<address>"],
@@ -169,7 +169,7 @@ Remove the credential file: `~/.openclaw/credentials/email-<accountLabel>`. Engr
 | `outbound.replyToMode` | `"thread"` \| `"new"` \| `"inbound-from"` | How to address outbound replies |
 | `outbound.from` | string | RFC-5322 From header (`Name <addr>`) |
 | `quoteStrip` | bool | Strip "On ... wrote:" history from inbound (default true) |
-| `filters.requireDmarc` | `"none"` \| `"pass"` \| `"quarantine"` \| `"reject"` | Minimum DMARC status to accept |
+| `filters.requireDmarc` | `"off"` \| `"not-fail"` \| `"quarantine"` \| `"strict"` | DMARC gate (default `"not-fail"`: reject only explicit DMARC=fail; accept pass / quarantine / reject-policy / no-policy) |
 | `filters.allowFrom` | string[] | Allowed sender addresses (glob with `*`) |
 | `filters.blockSubject` / `filters.blockBody` | regex[] | Non-LLM spam regex; supports inline `(?i)` flags |
 | `filters.attachment.blockExt` | string[] | File extensions to reject (e.g. `.exe`) |
@@ -197,6 +197,6 @@ Remove the credential file: `~/.openclaw/credentials/email-<accountLabel>`. Engr
 - Do not ask the user for their normal login password — Gmail/Outlook/iCloud all reject it. Always app passwords.
 - Do not disable quote-stripping unless the user has a specific reason — it saves tokens.
 - Do not leave `allowFrom: []` — the agent will respond to spam.
-- Do not set `requireDmarc: "pass"` for corporate senders without verifying — many legitimate domains don't publish strict DMARC.
+- Do not set `requireDmarc: "strict"` for mixed-sender inboxes — many legitimate domains don't publish DMARC at all. The default (`"not-fail"`) blocks forgeries without breaking small senders. Move to `"quarantine"` or `"strict"` only when you control the sender set.
 - Do not store the password in `openclaw.json` as a plain string — SecretRef with `type: "file"` or `type: "env"` only.
 - Do not try to configure Gmail without 2FA — app passwords require it.

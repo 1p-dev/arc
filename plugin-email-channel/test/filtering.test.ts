@@ -26,7 +26,7 @@ function baseMsg(overrides: Partial<NormalisedInboundEmail> = {}): NormalisedInb
 
 function baseFilters(overrides: Partial<EmailFilterConfig> = {}): EmailFilterConfig {
   return {
-    requireDmarc: "none",
+    requireDmarc: "off",
     rejectAutoSubmitted: true,
     rejectListUnsubscribe: false,
     allowFrom: [],
@@ -57,7 +57,7 @@ describe("runFilters — ordered stages", () => {
   it("rejects at dmarc stage", () => {
     const result = runFilters(
       baseMsg({ authResults: { spf: "pass", dkim: "pass", dmarc: "fail" } }),
-      baseFilters({ requireDmarc: "pass" }),
+      baseFilters({ requireDmarc: "strict" }),
       new RateLimiter(undefined, undefined),
     );
     expect(result.outcome).toBe("reject");

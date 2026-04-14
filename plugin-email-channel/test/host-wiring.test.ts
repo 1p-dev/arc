@@ -103,7 +103,7 @@ function baseConfig(): EmailChannelConfig {
         },
         quoteStrip: true,
         filters: {
-          requireDmarc: "none",
+          requireDmarc: "off",
           rejectAutoSubmitted: true,
           rejectListUnsubscribe: false,
           allowFrom: [],
