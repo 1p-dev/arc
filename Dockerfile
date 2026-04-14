@@ -120,6 +120,21 @@ RUN cd /app/team-orchestration \
     && echo 'const plugin = require("./dist/index.js"); module.exports = plugin;' > index.js \
     && sed -i 's/"entry": "index.ts"/"entry": "index.js"/' openclaw.plugin.json
 
+# Copy email channel plugin (directory name must match manifest id "email")
+COPY --chown=node:node plugin-email-channel /app/email
+
+# Build the email channel bundle. imapflow / mailparser / nodemailer are kept
+# external (dynamic-require + iconv-lite tables don't bundle cleanly) so we
+# retain production node_modules for them after build.
+RUN cd /app/email \
+    && NODE_ENV=development npm ci \
+    && node scripts/build.mjs \
+    && rm -rf src/ index.ts test/ scripts/ docs/ tsconfig.json vitest.config.ts zod-repro*.mjs \
+    && printf 'export * from "./dist/index.js";\nexport { default } from "./dist/index.js";\n' > index.js \
+    && sed -i 's/"entry": "index.ts"/"entry": "index.js"/' openclaw.plugin.json \
+    && sed -i 's|"main": "./index.ts"|"main": "./index.js"|' package.json \
+    && npm prune --omit=dev
+
 # Stamp build info (resolved from .git in the git-info stage)
 COPY --from=git-info /tmp/build-info.json /app/team-orchestration/build-info.json
 
@@ -152,7 +167,7 @@ ENV PATH="/data/tools/bin:/data/tools/pip/bin:/data/tools/npm/bin:${PATH}"
 # start-up from 26-112s to <2s.
 RUN mkdir -p /app/node_modules/.cache/jiti \
     && mkdir -p /home/node/.openclaw \
-    && echo '{"gateway":{"mode":"local"},"agents":{"list":[]},"plugins":{"allow":["team-orchestration"],"load":{"paths":["/app/team-orchestration"]}}}' > /home/node/.openclaw/openclaw.json \
+    && echo '{"gateway":{"mode":"local"},"agents":{"list":[]},"plugins":{"allow":["team-orchestration","email"],"load":{"paths":["/app/team-orchestration","/app/email"]}}}' > /home/node/.openclaw/openclaw.json \
     && chown -R node:node /home/node/.openclaw /app/node_modules/.cache
 # Start gateway, wait for warm-up to complete (/tmp/gateway-ready), then kill it.
 # The gateway runs the plugin register() which triggers loadModelCatalog() via

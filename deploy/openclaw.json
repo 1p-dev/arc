@@ -22,7 +22,7 @@
   },
   "plugins": {
     "load": {
-      "paths": ["/app/team-orchestration"]
+      "paths": ["/app/team-orchestration", "/app/email"]
     }
   },
   "agents": {
