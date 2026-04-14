@@ -6,7 +6,7 @@ metadata:
     emoji: "📨"
     always: false
 tier: core
-tags: [communication, operator, messaging, channels, telegram, slack, whatsapp, routing, notifications]
+tags: [communication, operator, messaging, channels, telegram, slack, whatsapp, email, email-connect, discord, signal, imessage, line, in-app, smtp, imap, routing, notifications, notify, alerts, ask, reply, inbox, contact, reach, fan-out, urgency]
 disable-model-invocation: true
 ---
 
