@@ -153,7 +153,7 @@ import { createSkillsSearchTool } from "./src/tools/skills-search.js";
 import { createToolsSearchTool } from "./src/tools/tools-search.js";
 import { createSaveMemoryTool } from "./src/tools/save-memory.js";
 import { recordPluginTool } from "./src/tool-registry.js";
-import { recordToolFailure, buildFailuresWarning, detectToolFailure } from "./src/turn-failures.js";
+import { recordToolFailure, buildFailuresWarning, detectToolFailure, TOOL_FAILURE_INLINE_HINT, TOOL_SUCCESS_AFTER_FAILURE_HINT, hasUnresolvedFailures } from "./src/turn-failures.js";
 import { createSkillsRefreshTool } from "./src/tools/skills-refresh.js";
 import { createSkillsPromoteTool } from "./src/tools/skills-promote.js";
 import { createSkillsLoadTool } from "./src/tools/skills-load.js";
@@ -2087,19 +2087,49 @@ const teamOrchestration = {
           setTimeout(() => toolMediaCache.delete(sessionKey), 60_000);
         }
 
-        // NOTE: we deliberately do NOT inject instruction-style hints into
-        // tool result content. Frontier models (Claude, GPT-4, etc.) are
-        // trained to distrust instructions appearing in tool outputs --
-        // that's prompt-injection defense (a malicious web page returned by
-        // web_fetch should not be able to hijack the agent). Our legitimate
-        // "save the fix" hints get filtered by the same mechanism, so
-        // injecting them here at best wastes tokens and at worst makes the
-        // model MORE skeptical of the tool result.
-        //
-        // The trusted channel for step-3 enforcement is the system prompt.
-        // buildFailuresWarning() (in before_prompt_build) is where the
-        // reminder lives. It's prepended above agent-core on every turn
-        // until save_memory is called.
+        // Prepend a leading hint to tool results when relevant. Frontier
+        // models may down-weight these as potential prompt-injection, but
+        // they can still prime the next thought toward saving — belt +
+        // braces alongside the trusted system-prompt warning.
+        //   - failure                       → TOOL_FAILURE_INLINE_HINT
+        //   - success after recorded failure → TOOL_SUCCESS_AFTER_FAILURE_HINT
+        //     (the "fix worked" moment where the agent is most likely to
+        //     skip the save and deliver the answer)
+        try {
+          const isFailure = detectToolFailure({
+            isError: (msg as any).isError,
+            error: (msg as any).error,
+            result: msg.content,
+          });
+          let prefix: string | null = null;
+          if (isFailure) {
+            prefix = TOOL_FAILURE_INLINE_HINT;
+          } else if (hasUnresolvedFailures(sessionKey)) {
+            prefix = TOOL_SUCCESS_AFTER_FAILURE_HINT;
+          }
+          if (prefix) {
+            const c = msg.content;
+            let newContent: unknown = c;
+            if (typeof c === "string") {
+              newContent = prefix + c;
+            } else if (Array.isArray(c)) {
+              const arr = c as any[];
+              const firstTextIdx = arr.findIndex(
+                (b) => b && typeof b === "object" && (b.type === "text" || typeof b.text === "string"),
+              );
+              if (firstTextIdx >= 0) {
+                newContent = arr.map((b, i) => i === firstTextIdx
+                  ? { ...b, text: prefix + (b.text ?? "") }
+                  : b);
+              } else {
+                newContent = [{ type: "text", text: prefix.trimEnd() }, ...arr];
+              }
+            }
+            if (newContent !== c) {
+              return { message: { ...msg, content: newContent } };
+            }
+          }
+        } catch { /* never break the hook chain on hint injection */ }
 
         return;
       }

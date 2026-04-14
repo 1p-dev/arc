@@ -38,37 +38,32 @@ function prune(records: FailureRecord[]): FailureRecord[] {
 }
 
 /**
- * Hint prepended (leading) to a failed tool result. Put at the TOP so the
- * LLM reads it before the error text and forms its next move around it.
- * Explicitly names `save_memory` -- a single-purpose tool -- so the LLM
- * has a concrete action to take rather than a rule to follow.
+ * Hint prepended to a failed tool result. Frontier models are trained to
+ * be skeptical of instructions in tool outputs (prompt-injection defense),
+ * so this won't force compliance on its own — but it may still prime the
+ * agent's next thought toward saving, and the trusted system-prompt warning
+ * (buildFailuresWarning) picks up from here.
+ *
+ * Points the agent at the `agent-memory` skill so it gets the decision tree
+ * (skill update preferred, engram fallback), not a raw tool-call instruction.
  */
 export const TOOL_FAILURE_INLINE_HINT =
-  "⚠ **STOP. The tool call below failed.**\n" +
+  "⚠ **The tool call below failed.**\n" +
   "\n" +
-  "Your NEXT tool call MUST be `save_memory` with one sentence describing what you just learned about the failure. Example:\n" +
-  "\n" +
-  "```\n" +
-  "save_memory({ lesson: \"exec: SSH + nested curl breaks one-liner quoting; use heredoc (cat <<EOF ... EOF) instead\", kind: \"mistake\" })\n" +
-  "```\n" +
-  "\n" +
-  "After `save_memory`, you may retry or move on. Before `save_memory`, you may not. The error output follows this notice.\n" +
+  "Read the `agent-memory` skill and save the lesson before your next user-facing message. The best place is almost always a one-line update to the skill that documents this tool or area — that reaches every agent, not just your future sessions. `save_memory` is the project-local fallback. The error output follows this notice.\n" +
   "\n---\n";
 
 /**
  * Hint prepended to a successful tool result when the session has a recorded
- * failure (i.e. the agent has been retrying and this one worked). This is
- * the moment the agent is most likely to skip straight to delivering the
- * answer without saving -- this hint explicitly catches that.
+ * failure — i.e. the agent has been retrying and this one worked. The
+ * "workaround found" moment is where agents are most likely to skip straight
+ * to delivering an answer without saving; this hint catches that specific
+ * moment. Same caveat about prompt-injection defense applies.
  */
 export const TOOL_SUCCESS_AFTER_FAILURE_HINT =
-  "⚠ **This tool call succeeded AFTER a previous failure in this session.** You just figured out the workaround. Before you respond to the user, **call `save_memory`** with a one-line lesson so the fix persists:\n" +
+  "⚠ **This tool call succeeded AFTER a previous failure in this session.** You just figured out the workaround — that IS the learning.\n" +
   "\n" +
-  "```\n" +
-  "save_memory({ lesson: \"<tool>: <what was wrong, what fixed it>\", kind: \"mistake\" })\n" +
-  "```\n" +
-  "\n" +
-  "The workaround IS the learning. Save first, deliver second. This is the most expensive save to skip -- the next agent will hit the same wall unless you record what you just found.\n" +
+  "Before you respond to the user: read the `agent-memory` skill and save it. A one-line update to the skill that owns this tool / API / area is the most valuable save — it loads automatically for every agent reading that skill. Skip `save_memory` here unless the lesson is genuinely project-local.\n" +
   "\n---\n";
 
 /**
@@ -189,18 +184,17 @@ export function buildFailuresWarning(sessionKey: string): string {
   );
 
   return [
-    "## ⚠ MANDATORY: save before your next user-facing message",
+    "## ⚠ MANDATORY: save the fix before your next user-facing message",
     "",
-    "Tool call(s) failed in the last few minutes and no save has been recorded. Before you send another message to the user, **call `save_memory`** with a one-line lesson describing what went wrong and the fix.",
+    "Tool call(s) failed in the last few minutes and no save has been recorded. Before you send another message to the user, **read the `agent-memory` skill and save the lesson**.",
     "",
     "Failed:",
     ...lines,
     "",
-    "Example:",
-    "```",
-    "save_memory({ lesson: \"<tool>: <what failed, what fixes it>\", kind: \"mistake\" })",
-    "```",
+    "**First choice: update the skill that owns this tool / API / area.** A one-line hint inside the right SKILL.md loads automatically for every agent that reads that skill -- it reaches the whole fleet, not just your future sessions. For tool failures, the lesson almost always belongs in a skill.",
     "",
-    "This warning will clear on its own after you call `save_memory`. If the lesson is big enough to deserve a skill update, read `agent-memory` and do that AFTER the quick save. Do not try to skip the save -- the system will keep showing this warning until it is done.",
+    "Fallbacks: `save_memory` (quick one-line entry into `engram/memory.md` -- use only for project-local facts you alone need to remember), or edit the relevant `.flow.md` if a flow itself is broken. `agent-memory` has the decision tree and the file-level how-to.",
+    "",
+    "This warning clears once any save is recorded. Do not skip -- the warning will keep showing until the lesson is persisted.",
   ].join("\n");
 }

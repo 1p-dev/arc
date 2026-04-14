@@ -68,7 +68,7 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string)
     name: "save_memory",
     label: "Save Memory",
     description:
-      "Append a one-line lesson to engram/memory.md Core section. Call this the moment any tool fails, a skill is corrected, or the operator teaches you something. Low-friction save -- for richer updates (skill edits, Engram spawn) read the `agent-memory` skill.",
+      "Fallback save: appends a one-line project-local lesson to engram/memory.md Core section. Use ONLY when the lesson is specific to this workspace/operator and would not help other agents. For anything about a tool, API, skill's rules, or a common pattern -- update the relevant skill instead (read the `agent-memory` skill for the how-to). Skill updates reach every agent reading that skill; engram memory only helps your future sessions in this project. When in doubt, prefer the skill update.",
     parameters: {
       type: "object",
       required: ["lesson"],
@@ -109,7 +109,7 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string)
           saved: true,
           path: memoryPath,
           entry,
-          message: `Saved to engram/memory.md Core section. Now you can continue the task -- the lesson persists for future sessions.`,
+          message: `Saved to engram/memory.md Core section. Reminder: this only helps your future sessions in this project. If the lesson is about a tool, API, skill rules, or a common pattern, update the relevant skill too -- that reaches every agent reading it (see the 'agent-memory' skill for how).`,
         });
       } catch (error) {
         return err("save_failed", (error as Error).message);
