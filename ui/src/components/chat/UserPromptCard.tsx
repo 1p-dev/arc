@@ -98,14 +98,35 @@ function ChoiceFieldRenderer({
   onChange: (v: string) => void;
   disabled: boolean;
 }) {
-  const [customValue, setCustomValue] = useState("");
-  const isCustomSelected = value === "__custom__";
+  const optionValues = (field.options ?? []).map((o) => o.value);
+  // Custom is active whenever the current value is non-empty and doesn't match
+  // a predefined option, OR it's the empty-draft sentinel (user clicked the
+  // custom radio before typing anything).
+  const isCustomSelected =
+    value === "__custom__" || (value !== "" && !optionValues.includes(value));
+  const [customValue, setCustomValue] = useState(
+    isCustomSelected && value !== "__custom__" ? value : "",
+  );
+  // RadioGroup needs a value that matches one of its items to highlight.
+  // Use the sentinel whenever custom is selected so the row stays highlighted
+  // even while the typed text is being edited.
+  const radioValue = isCustomSelected ? "__custom__" : value;
+
+  const handleRadioChange = (v: string) => {
+    if (v === "__custom__") {
+      // Push the typed draft (or the sentinel as a placeholder) so the parent
+      // always knows custom is active.
+      onChange(customValue || "__custom__");
+    } else {
+      onChange(v);
+    }
+  };
 
   return (
     <div className="space-y-1">
       <RadioGroup
-        value={value}
-        onValueChange={onChange}
+        value={radioValue}
+        onValueChange={handleRadioChange}
         disabled={disabled}
         className="space-y-1"
       >
@@ -145,10 +166,16 @@ function ChoiceFieldRenderer({
                 placeholder="Other..."
                 value={customValue}
                 onChange={(e) => {
-                  setCustomValue(e.target.value);
-                  if (!isCustomSelected) onChange("__custom__");
+                  const next = e.target.value;
+                  setCustomValue(next);
+                  // Push the typed text as the answer. Fall back to the
+                  // sentinel so the custom radio stays selected when the
+                  // user clears the input.
+                  onChange(next || "__custom__");
                 }}
-                onFocus={() => onChange("__custom__")}
+                onFocus={() => {
+                  if (!isCustomSelected) onChange(customValue || "__custom__");
+                }}
                 disabled={disabled}
                 className="h-7 text-sm"
               />
@@ -460,7 +487,10 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
       const resolvedAnswers: Record<string, unknown> = {};
       for (const f of fields) {
         if (skippedFields.has(f.id)) continue; // omit skipped fields
-        const raw = answers[f.id];
+        let raw = answers[f.id];
+        // Choice field: if user picked "Other..." but typed nothing, drop the
+        // internal sentinel so the LLM never sees "__custom__".
+        if (f.type === "choice" && raw === "__custom__") raw = "";
         if (f.type === "secret" && typeof raw === "string" && raw && gatewayHttpBaseUrl) {
           // POST to vault, swap plaintext for token
           const token = await storeSecret(gatewayHttpBaseUrl, raw);
