@@ -228,14 +228,14 @@ export function resolveNextAction(
   if (!step) return { kind: "terminal" };
 
   // 1. Did the LLM pack runFlowInputs into its result? Then spawn a child.
-  if (
-    completeResult
-    && typeof completeResult === "object"
-    && "runFlowInputs" in (completeResult as Record<string, unknown>)
-  ) {
+  // Tolerate a JSON string result -- some LLMs return JSON as a string
+  // instead of as an object; parse it before the shape check so we don't
+  // miss a sub-flow spawn because of how the result was serialised.
+  const resultObj = asObjectResult(completeResult);
+  if (resultObj && "runFlowInputs" in resultObj) {
     const runFlowTarget = firstRunFlowTarget(step);
     if (runFlowTarget) {
-      const inputs = (completeResult as Record<string, unknown>).runFlowInputs as Record<string, unknown>;
+      const inputs = resultObj.runFlowInputs as Record<string, unknown>;
       return {
         kind: "spawnChild",
         childFlowName: runFlowTarget,
@@ -818,6 +818,30 @@ export function planTimerWake(run: FlowRun, flow: ParsedFlow): PlannedTransition
  *     under `_prev` so the executor can still see the previous value
  *     without losing it.
  */
+/**
+ * Normalise a `result` value into a plain object so downstream shape
+ * checks (`runFlowInputs`, keyed reads) behave the same whether the LLM
+ * returned an object or a JSON string. Non-object, non-string values
+ * return null so callers can tell the result is not keyed.
+ */
+function asObjectResult(result: unknown): Record<string, unknown> | null {
+  if (result == null) return null;
+  if (typeof result === "object" && !Array.isArray(result)) {
+    return result as Record<string, unknown>;
+  }
+  if (typeof result === "string") {
+    try {
+      const parsed = JSON.parse(result);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      // Not JSON -- treat as an opaque scalar.
+    }
+  }
+  return null;
+}
+
 function coerceScratchpadToObject(raw: unknown): Record<string, unknown> {
   if (raw == null) return {};
   if (typeof raw === "object" && !Array.isArray(raw)) {
