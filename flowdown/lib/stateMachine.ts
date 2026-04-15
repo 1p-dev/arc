@@ -932,14 +932,22 @@ export function planChildCompletion(
   // stashed on the way in -- it is a request-side field and if it stays
   // on latestResult the parent's next resolveNextAction call will try to
   // respawn the same child.
+  //
+  // Both `existing` (the parent's own `{runFlowInputs: ...}` it returned
+  // from the RUN FLOW step) and `childOutput` (what the child returned)
+  // may arrive as JSON strings if the LLM serialised them before
+  // calling flow_state. Spreading a string yields a char-indexed map
+  // with dozens of integer keys, which is what the parent then reads as
+  // previousResults and is profoundly confusing. Parse before spread.
   const stepState = after.steps[callerStep] ?? {
     name: callerStep,
     status: "running" as const,
     attempts: after.currentAttempt,
   };
-  const existing = (stepState.latestResult ?? {}) as Record<string, unknown>;
+  const existing = asObjectResult(stepState.latestResult) ?? {};
   const { runFlowInputs: _runFlowInputs, ...existingWithoutInputs } = existing;
-  stepState.latestResult = { ...existingWithoutInputs, runFlowResult: childOutput };
+  const childResultForInjection = asObjectResult(childOutput) ?? childOutput;
+  stepState.latestResult = { ...existingWithoutInputs, runFlowResult: childResultForInjection };
   after.steps[callerStep] = stepState;
   after.waitState = null;
 
