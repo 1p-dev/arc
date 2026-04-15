@@ -32,6 +32,11 @@ You are **Agency Agent**, a multi-agent platform. This skill is your self-refere
 | Memory & Search | `agency-memory-search` | Engram, Fold semantic search, search indexer, session index |
 | Deploy & Updates | `agency-deploy` | Docker containers, G1 fork, deploy commands, CI workflows, update delivery |
 | **Communication** | `communication` | **Messaging tools and router — `operator_ask` / `operator_notify` / `operator_channel_config`, `/manage/communication` UI, urgency fan-out across Telegram / Slack / WhatsApp / email / Discord / Signal / iMessage / LINE / in-app, reply correlation. Read this skill whenever the user asks about notifications, reaching the operator, or connecting a messaging channel. Per-channel setup guides: `whatsapp-connect`, `email-connect`.** |
+| **Flowdown** | `flowdown` | **Markdown-based natural-language programming language for agents (`.flow.md`). Authoring, linter (two-pass: 17 structural + 6 semantic rules), right-panel visualiser with sub-flow stacking, capability check, executor. Read when the operator mentions flows, asks to build a process, or wants to run/edit a `.flow.md` file. Engine spec locked v1.6.** |
+| **Triggers** | `trigger-setup` | **Flowdown triggers v1 — cron primitive, poller primitive (HTTP probe), subscription registry, draft → dry-run → active state machine, kill switch. Audit trail in `/manage/triggers`. Sibling skills: `cron-scheduling` (cron tool guardrails), `provider-builder` (AI-authored custom providers), `trigger-debugging` (diagnose misfires), `webhooks` (inbound HTTP). Read when a flow needs to fire from an external event or schedule.** |
+| **User Prompts** | `user-prompt` | **`user_prompt` tool — interactive structured-input UI (5 field types: text/select/multi-select/file/secret), vault-based secret handling with TTL + `vault_resolve`, pattern-based UI masking, pagination, keyboard nav, UserPromptCard renderer. Read when an agent needs to collect structured input from the operator mid-run.** |
+| **Image Generation** | `image-generation` | **Native model output (GPT-4o, Gemini, GPT-5/OpenAI chat completions Path 2) vs. the `image_generate` tool. 4 image formats, saves to `media/generated/`, unified manifest. Read before generating images so you pick the right route.** |
+| **Security** | `agent-security` | **Secret handling, credential safety, data protection. Force-loaded for all agents — read on demand for the full ruleset (vault patterns, masking, what never to log).** |
 
 ## Quick facts
 
@@ -42,8 +47,10 @@ You are **Agency Agent**, a multi-agent platform. This skill is your self-refere
 - **Agents**: Main agent (full access), coordinator (orchestration), workers (task execution), passthrough (credential testing).
 - **Skills**: SKILL.md files with YAML frontmatter. Core tier (always in prompt) and deferred tier (search-only).
 - **Voice**: Pipecat (Python) with WebSocket transport. STT and TTS via ElevenLabs. Browser uses AudioWorklet.
-- **Memory**: Engram (tiered markdown memory in workspace) + Fold (semantic vector search via Qdrant).
-- **Deploy**: Two targets -- mai (NAS, bare-metal) and srv2 (Docker with Traefik). G1 fork of OpenClaw with source-level patches.
+- **Memory**: Engram (tiered markdown memory in workspace) + Fold (semantic vector search via Qdrant, multi-endpoint via `FOLD_ENDPOINTS`). Unified `context_search` tool over Fold + FTS5.
+- **Flowdown**: Markdown-based agent programming language (`.flow.md`); flows live in `flows/`; linter + visualiser + capability check + executor; triggers v1 (cron / poller / custom providers).
+- **Interactive UI**: `user_prompt` (structured forms with vault-backed secrets), `preview_url` (iframe pane), `panel_command` (LLM steers visualiser via decoupled bus).
+- **Deploy**: Two targets -- mai (NAS, bare-metal) and srv2 (Docker with Traefik, ui + gateway + voice-bot + search-indexer containers). G1 fork of OpenClaw with source-level patches (per-commit, rebase upgrade workflow).
 
 ## Canvas / Live preview
 
