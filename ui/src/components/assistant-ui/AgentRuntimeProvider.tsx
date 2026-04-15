@@ -540,6 +540,37 @@ export function AgentRuntimeProvider({
     }
   }, [agentName, effectiveKey, gateway, sendMessage, setChatActive]);
 
+  // Streaming audio chunk: upload + send as its own message, but skip the global
+  // upload-progress UI churn (one indicator every chunk would be unusable).
+  const handleSendAudioChunk = useCallback(async (blob: Blob, meta: { seq: number; isFinal: boolean }) => {
+    if (!chatActiveFiredRef.current) {
+      chatActiveFiredRef.current = true;
+      setChatActive(true);
+      onChatStartedRef.current?.(effectiveKey);
+    }
+    const base64 = await blobToBase64(blob);
+    const mimeType = blob.type || "audio/webm";
+    const ext = mimeType.includes("mp4") ? "m4a" : "webm";
+    const finalTag = meta.isFinal ? "-final" : "";
+    const fileName = `chunk-${String(meta.seq).padStart(4, "0")}${finalTag}-${new Date().toISOString().replace(/[:.]/g, "-")}.${ext}`;
+    const ref = await uploadChatAttachment(gateway, agentName, {
+      fileName,
+      mimeType,
+      file: blob,
+    });
+    const url = await buildSignedWorkspaceFileUrl(gateway, ref, { fileName: ref.fileName });
+    const attachment: RpcAttachment = {
+      mimeType,
+      content: base64,
+      fileName: ref.fileName,
+      workspaceId: ref.workspaceId,
+      path: ref.path,
+      size: ref.size,
+      url,
+    };
+    await sendMessage(appendAttachmentManifest("", [ref]), undefined, [attachment], "");
+  }, [agentName, effectiveKey, gateway, sendMessage, setChatActive]);
+
   const chatComposerCtx = useMemo<ChatComposerCtx>(() => ({
     sessionKey: effectiveKey,
     queuedMessages,
@@ -575,7 +606,7 @@ export function AgentRuntimeProvider({
   ]);
 
   return (
-    <AudioRecordingProvider onSendAudio={handleSendAudio}>
+    <AudioRecordingProvider onSendAudio={handleSendAudio} onSendAudioChunk={handleSendAudioChunk}>
       <VoiceSendProvider value={voiceSendRef}>
       <ChatUploadProgressContext.Provider value={uploadProgress}>
       <ChatComposerContext.Provider value={chatComposerCtx}>

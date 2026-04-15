@@ -14,6 +14,14 @@ export interface VoiceSettings {
   ttsInstructions: string;
   ttsSpeed: number;
   ttsCredentialId: string;
+  /** Chunked streaming mode for the chat mic: emits audio every N seconds without stop/restart UX. */
+  streamingEnabled: boolean;
+  /** Chunk duration in seconds when streaming is enabled. */
+  streamingChunkSec: number;
+  /** Drop chunks whose peak RMS is below the threshold (basic VAD). */
+  vadEnabled: boolean;
+  /** Peak-RMS threshold in 0..1 (normalised analyser amplitude). Below this, the chunk is treated as silence. */
+  vadThreshold: number;
 }
 
 const STORAGE_KEY = "aa:voice-settings";
@@ -33,6 +41,10 @@ export const defaultVoiceSettings: VoiceSettings = {
   ttsInstructions: "",
   ttsSpeed: 1.0,
   ttsCredentialId: "",
+  streamingEnabled: false,
+  streamingChunkSec: 5,
+  vadEnabled: false,
+  vadThreshold: 0.05,
 };
 
 function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
@@ -48,6 +60,14 @@ function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
 
   if (patched.ttsProvider === "elevenlabs" && !patched.ttsVoiceId.trim()) {
     patched.ttsVoiceId = DEFAULT_ELEVENLABS_VOICE_ID;
+  }
+
+  if (!Number.isFinite(patched.streamingChunkSec) || patched.streamingChunkSec < 1) {
+    patched.streamingChunkSec = defaultVoiceSettings.streamingChunkSec;
+  }
+
+  if (!Number.isFinite(patched.vadThreshold) || patched.vadThreshold < 0 || patched.vadThreshold > 1) {
+    patched.vadThreshold = defaultVoiceSettings.vadThreshold;
   }
 
   return patched;

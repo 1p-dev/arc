@@ -5,7 +5,7 @@ import type {
   ToolCallContentPartComponent,
 } from "@assistant-ui/react";
 import { useAui, useAuiState } from "@assistant-ui/store";
-import { Activity, ArrowUp, AudioLines, Bell, Brain, Check, CheckCircle, ChevronDown, ChevronRight, Clock, Copy, Download, FileText, Folder, GitFork, GripVertical, Image, Loader2, Mic, MoreHorizontal, Paperclip, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Square, Terminal, Trash2, Wrench, X } from "lucide-react";
+import { Activity, ArrowUp, AudioLines, Bell, Brain, Check, CheckCircle, ChevronDown, ChevronRight, Clock, Copy, Download, FileText, Folder, GitFork, GripVertical, Image, Loader2, Mic, MoreHorizontal, Paperclip, Pause, Pencil, Play, Plus, Radio, RefreshCw, RotateCcw, Square, Terminal, Trash2, Wrench, X } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -51,6 +51,7 @@ import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import { Progress } from "@/components/ui/progress";
 import { useAudioRecorder } from "@/hooks/useAudioRecorder";
 import { useAudioRecording } from "@/contexts/AudioRecordingContext";
+import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { cn } from "@/lib/utils";
 import { describeChatAttachmentUploadError } from "@/lib/chat-attachment-store";
 import { useChatComposer, useChatUploadProgress, useMessageWindow } from "@/components/assistant-ui/AgentRuntimeProvider";
@@ -1987,6 +1988,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
   const composerRef = useRef<HTMLFormElement>(null);
   const [recorderState, recorderControls] = useAudioRecorder();
   const audioCtx = useAudioRecording();
+  const { settings: voiceSettings, update: updateVoiceSettings } = useVoiceSettings();
   const voiceEnabled = useVoiceEnabled();
   const aui = useAui();
   const uploadProgress = useChatUploadProgress();
@@ -2030,7 +2032,21 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
     // start() transitions phase: idle -> warming -> recording
     // The UI reacts to phase changes automatically
     try {
-      await recorderControls.start();
+      if (voiceSettings.streamingEnabled) {
+        const chunkMs = Math.max(1, voiceSettings.streamingChunkSec) * 1000;
+        await recorderControls.start({
+          chunkMs,
+          vadThreshold: voiceSettings.vadEnabled ? voiceSettings.vadThreshold : undefined,
+          onChunk: (blob, meta) => {
+            // Fire-and-forget: each chunk uploads + sends as its own message.
+            audioCtx.sendAudioChunk(blob, meta).catch((err) => {
+              toast.error(describeChatAttachmentUploadError(err));
+            });
+          },
+        });
+      } else {
+        await recorderControls.start();
+      }
     } catch (err) {
       recorderControls.setIdle();
       const msg = err instanceof DOMException && err.name === "NotAllowedError"
@@ -2038,7 +2054,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
         : `Could not start recording: ${err instanceof Error ? err.message : String(err)}`;
       toast.error(msg);
     }
-  }, [recorderControls]);
+  }, [recorderControls, voiceSettings.streamingEnabled, voiceSettings.streamingChunkSec, voiceSettings.vadEnabled, voiceSettings.vadThreshold, audioCtx]);
 
   const handleRecordingComplete = useCallback(async (blob: Blob) => {
     recorderControls.setSending();
@@ -2167,6 +2183,41 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
                   ? <Loader2 className="w-4 h-4 animate-spin" />
                   : <Mic className="w-4 h-4" />}
               </button>
+              <button
+                type="button"
+                onClick={() => updateVoiceSettings({ streamingEnabled: !voiceSettings.streamingEnabled })}
+                title={voiceSettings.streamingEnabled
+                  ? `Streaming on (${voiceSettings.streamingChunkSec}s chunks). Click to disable.`
+                  : "Enable streaming chunks"}
+                aria-pressed={voiceSettings.streamingEnabled}
+                className={cn(
+                  "shrink-0 w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer",
+                  voiceSettings.streamingEnabled
+                    ? "bg-purple-500/15 text-purple-500 hover:bg-purple-500/25"
+                    : "hover:bg-accent text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Radio className="w-4 h-4" />
+              </button>
+              {voiceSettings.streamingEnabled && (
+                <input
+                  type="number"
+                  min={1}
+                  max={60}
+                  step={1}
+                  value={voiceSettings.streamingChunkSec}
+                  onChange={(event) => {
+                    const parsed = Number.parseInt(event.target.value, 10);
+                    if (Number.isFinite(parsed) && parsed >= 1) {
+                      updateVoiceSettings({ streamingChunkSec: parsed });
+                    }
+                  }}
+                  title="Streaming chunk duration (seconds)"
+                  aria-label="Streaming chunk duration in seconds"
+                  className="shrink-0 h-8 w-12 rounded-md border border-input bg-background !px-0 text-xs text-foreground tabular-nums text-center outline-none focus:ring-1 focus:ring-ring [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  style={{ paddingLeft: 0, paddingRight: 0 }}
+                />
+              )}
               <SendOrCancel />
             </div>
           </div>

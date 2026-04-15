@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
 import { useConnectedModels } from "@/monitors/hooks";
@@ -233,6 +234,80 @@ export function VoiceConfigurationForm({
             <p className="text-[10px] text-muted-foreground">ElevenLabs range: 0.7 -- 1.2</p>
           </div>
         </div>
+      </div>
+
+      <Separator />
+
+      <div className="space-y-3">
+        <div>
+          <h2 className="text-sm font-medium text-foreground">Advanced</h2>
+          <p className="text-xs text-muted-foreground">Experimental composer behaviour. The agent must be configured to handle bursty input.</p>
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-0.5 min-w-0">
+            <Label htmlFor="streaming-enabled" className="cursor-pointer">Stream mic in chunks</Label>
+            <p className="text-xs text-muted-foreground">When enabled, tapping the mic in the composer streams audio in fixed-size chunks instead of one recording on stop.</p>
+          </div>
+          <Switch
+            id="streaming-enabled"
+            checked={value.streamingEnabled}
+            onCheckedChange={(streamingEnabled) => onChange({ streamingEnabled })}
+          />
+        </div>
+        {value.streamingEnabled && (
+          <>
+            <div className="space-y-2">
+              <Label htmlFor="streaming-chunk-sec">Chunk duration (seconds)</Label>
+              <Input
+                id="streaming-chunk-sec"
+                type="number"
+                min={1}
+                max={60}
+                step={1}
+                value={value.streamingChunkSec}
+                onChange={(event) => {
+                  const parsed = Number.parseInt(event.target.value, 10);
+                  if (Number.isFinite(parsed) && parsed >= 1) {
+                    onChange({ streamingChunkSec: parsed });
+                  }
+                }}
+              />
+              <p className="text-[10px] text-muted-foreground">Each chunk is uploaded and transcribed independently. Smaller = lower latency, more requests.</p>
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <div className="space-y-0.5 min-w-0">
+                <Label htmlFor="vad-enabled" className="cursor-pointer">Drop silent chunks (VAD)</Label>
+                <p className="text-xs text-muted-foreground">Skip uploading chunks whose peak amplitude never crosses the threshold. Manual stop still always sends the final chunk.</p>
+              </div>
+              <Switch
+                id="vad-enabled"
+                checked={value.vadEnabled}
+                onCheckedChange={(vadEnabled) => onChange({ vadEnabled })}
+              />
+            </div>
+            {value.vadEnabled && (
+              <div className="space-y-2">
+                <Label htmlFor="vad-threshold">Silence threshold ({value.vadThreshold.toFixed(3)})</Label>
+                <input
+                  id="vad-threshold"
+                  type="range"
+                  min={0.01}
+                  max={0.2}
+                  step={0.005}
+                  value={value.vadThreshold}
+                  onChange={(event) => onChange({ vadThreshold: parseFloat(event.target.value) })}
+                  className="w-full accent-primary"
+                />
+                <div className="relative h-3 text-[10px] text-muted-foreground">
+                  <span className="absolute -translate-x-0" style={{ left: "0%" }}>0.01 sensitive</span>
+                  <span className="absolute -translate-x-1/2" style={{ left: `${((0.05 - 0.01) / (0.2 - 0.01)) * 100}%` }}>0.05 default</span>
+                  <span className="absolute -translate-x-full" style={{ left: "100%" }}>0.2 strict</span>
+                </div>
+                <p className="text-[10px] text-muted-foreground">A chunk passes only after ~100ms of audio above this level, so single clicks/taps don't trigger it. Raise this if quiet background noise still gets through.</p>
+              </div>
+            )}
+          </>
+        )}
       </div>
     </div>
   );

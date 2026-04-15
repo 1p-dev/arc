@@ -103,6 +103,14 @@ export function AudioRecorder({ state, controls, onComplete, onCancel }: AudioRe
         <span className="text-sm font-mono text-foreground tabular-nums min-w-[3ch]">
           {formatTime(state.elapsed)}
         </span>
+        {state.streaming && (
+          <span
+            className="text-[10px] uppercase tracking-wider font-medium text-purple-500 px-1.5 py-0.5 rounded bg-purple-500/10"
+            title="Streaming chunks to chat"
+          >
+            Stream
+          </span>
+        )}
       </div>
 
       {/* Live waveform */}
