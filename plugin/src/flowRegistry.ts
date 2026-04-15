@@ -128,7 +128,8 @@ export function getRunBySession(sessionId: string): FlowRun | null {
 export interface ListRunsParams {
   workspaceId?: string;
   flowName?: string;
-  status?: FlowRunStatus;
+  /** Single status or list of statuses (OR'd together). */
+  status?: FlowRunStatus | FlowRunStatus[];
   limit?: number;
 }
 
@@ -138,7 +139,17 @@ export function listRuns(params: ListRunsParams = {}): FlowRun[] {
   const args: SQLInputValue[] = [];
   if (params.workspaceId) { clauses.push("workspaceId = ?"); args.push(params.workspaceId); }
   if (params.flowName)    { clauses.push("flowName = ?");    args.push(params.flowName); }
-  if (params.status)      { clauses.push("status = ?");      args.push(params.status); }
+  if (params.status) {
+    const statuses = Array.isArray(params.status) ? params.status : [params.status];
+    if (statuses.length === 1) {
+      clauses.push("status = ?");
+      args.push(statuses[0]);
+    } else if (statuses.length > 1) {
+      const placeholders = statuses.map(() => "?").join(",");
+      clauses.push(`status IN (${placeholders})`);
+      args.push(...statuses);
+    }
+  }
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
   const limit = Math.min(Math.max(params.limit ?? 50, 1), 500);
   const rows = db
