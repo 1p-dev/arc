@@ -1,0 +1,834 @@
+#!/usr/bin/env bash
+# sandbox-agent.sh -- per-agent Linux sandbox + shared workspace lifecycle.
+#
+# MODEL (Phase 1: plain Unix)
+#   Each agent gets an unprivileged Linux user, SSH keypair, and a workspace
+#   under its home. SSH lands in a normal login shell as the agent user.
+#   Isolation between agents in the same pod is by uid + mode-700 homes.
+#   Isolation between tenants is by pod boundary (K8s). No bwrap, no
+#   namespaces, no special capabilities -- works in default-capability
+#   containers.
+#
+#   Shares are named directories whose visibility depends on Linux group
+#   membership. Two groups per share: oc-wsrw-<name> (read-write) and
+#   oc-wsro-<name> (read-only, enforced via POSIX ACL).
+#
+# SURFACE
+#   agent create <id>                  provision OS (+ openclaw.json entry)
+#       [--name "Display Name"]
+#       [--emoji "<emoji>"]
+#       [--tool-profile <coding|research|...>]
+#       [--admin]                      grant this agent admin rights to run
+#                                      sandbox-agent (for Mai / coordinator)
+#       [--no-register]                skip writing openclaw.json (OS only)
+#       [--config PATH]                explicit openclaw.json path
+#                                      (default: autodetect from $OPENCLAW_CONFIG
+#                                       or ~operator/.openclaw/openclaw.json
+#                                       or ~node/.openclaw/openclaw.json)
+#   agent delete <id>                  reverse; also removes openclaw.json entry
+#   agent list
+#   agent info <id>
+#
+#   share create <name>
+#   share delete <name>
+#   share list
+#   share info <name>
+#   share grant <name> <agent-id> --mode rw|ro
+#   share revoke <name> <agent-id>
+#
+#   pkg update                    apt-get update
+#   pkg install <package>...      apt-get install -y (pod-wide)
+#   pkg remove <package>...       apt-get remove -y
+#
+#   admin enable  <agent-id>      grant NOPASSWD sudoers to run sandbox-agent
+#   admin disable <agent-id>      revoke it
+#
+#   check  [--gateway-user <name>]
+#   repair [--prune]
+#
+# ENVIRONMENT
+#   SANDBOX_UID_MIN     default 20000
+#   SANDBOX_UID_MAX     default 20999
+#   SANDBOX_GID_MIN     default 21000
+#   SANDBOX_GID_MAX     default 21999
+#   SANDBOX_SHARES_ROOT default /var/sandbox/shares
+#   SANDBOX_KEY_DIR     default $HOME/.openclaw/sandbox-keys
+#   GATEWAY_USER        gateway uid check target; default $USER
+#
+# IDEMPOTENCE
+#   create/grant are safe to re-run. delete/revoke are no-ops when absent.
+#   check never mutates. repair creates missing; --prune also removes orphans.
+
+set -euo pipefail
+
+SANDBOX_UID_MIN="${SANDBOX_UID_MIN:-20000}"
+SANDBOX_UID_MAX="${SANDBOX_UID_MAX:-20999}"
+SANDBOX_GID_MIN="${SANDBOX_GID_MIN:-21000}"
+SANDBOX_GID_MAX="${SANDBOX_GID_MAX:-21999}"
+SANDBOX_SHARES_ROOT="${SANDBOX_SHARES_ROOT:-/var/sandbox/shares}"
+SANDBOX_KEY_DIR="${SANDBOX_KEY_DIR:-$HOME/.openclaw/sandbox-keys}"
+GATEWAY_USER_DEFAULT="${GATEWAY_USER:-$USER}"
+SSHD_DROPIN_DIR="/etc/ssh/sshd_config.d"
+AUTH_KEYS_DIR="/etc/ssh/authorized_keys"
+
+die()  { echo "error: $*" >&2; exit 1; }
+warn() { echo "warn: $*" >&2; }
+
+validate_id() {
+  [[ "$1" =~ ^[a-z][a-z0-9-]{2,31}$ ]] \
+    || die "invalid identifier '$1' (must match ^[a-z][a-z0-9-]{2,31}\$)"
+}
+
+user_name_for()    { echo "oc-$1"; }
+rw_group_for()     { echo "oc-wsrw-$1"; }
+ro_group_for()     { echo "oc-wsro-$1"; }
+sshd_dropin_for()  { echo "$SSHD_DROPIN_DIR/51-sandbox-oc-$1.conf"; }
+share_dir_for()    { echo "$SANDBOX_SHARES_ROOT/$1"; }
+
+require_sudo() {
+  if [ "$(id -u)" -ne 0 ] && ! sudo -n true 2>/dev/null; then
+    die "needs root or passwordless sudo"
+  fi
+  command -v setfacl >/dev/null 2>&1 || die "acl not installed (apt install acl)"
+}
+
+reload_sshd() {
+  # Containers without systemd: fall back to pkill -HUP
+  if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet ssh 2>/dev/null; then
+    sudo systemctl reload ssh
+  elif command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet sshd 2>/dev/null; then
+    sudo systemctl reload sshd
+  else
+    sudo pkill -HUP sshd 2>/dev/null || true
+  fi
+}
+
+allocate_uid() {
+  local uid
+  for (( uid=SANDBOX_UID_MIN; uid<=SANDBOX_UID_MAX; uid++ )); do
+    if ! getent passwd "$uid" >/dev/null 2>&1; then echo "$uid"; return 0; fi
+  done
+  die "uid pool exhausted ($SANDBOX_UID_MIN..$SANDBOX_UID_MAX)"
+}
+
+allocate_gid() {
+  local gid
+  for (( gid=SANDBOX_GID_MIN; gid<=SANDBOX_GID_MAX; gid++ )); do
+    if ! getent group "$gid" >/dev/null 2>&1; then echo "$gid"; return 0; fi
+  done
+  die "gid pool exhausted ($SANDBOX_GID_MIN..$SANDBOX_GID_MAX)"
+}
+
+# ── agent ────────────────────────────────────────────────────────────
+
+# Detect openclaw.json path in priority order.
+detect_openclaw_config() {
+  if [ -n "${OPENCLAW_CONFIG:-}" ] && [ -f "$OPENCLAW_CONFIG" ]; then
+    echo "$OPENCLAW_CONFIG"; return 0
+  fi
+  for home in /home/operator /home/node /root; do
+    local candidate="$home/.openclaw/openclaw.json"
+    [ -f "$candidate" ] && { echo "$candidate"; return 0; }
+  done
+  # Fall back to current user's home
+  [ -f "$HOME/.openclaw/openclaw.json" ] && { echo "$HOME/.openclaw/openclaw.json"; return 0; }
+  return 1
+}
+
+# Write (or replace) the agent entry in openclaw.json. Python ensures JSON
+# correctness. The caller has already validated id/name/etc.
+write_openclaw_entry() {
+  local config_path="$1" agent_id="$2" display_name="$3" emoji="$4" tool_profile="$5"
+  local user; user=$(user_name_for "$agent_id")
+  # openclaw.json lives under the gateway user's home; workspace + agentDir
+  # are conventions under the same home.
+  local gw_home; gw_home=$(dirname "$(dirname "$config_path")")
+  local ws_path="$gw_home/.openclaw/workspaces/$agent_id"
+  local ad_path="$gw_home/.openclaw/agents/$agent_id"
+  local identity_file="$gw_home/.openclaw/sandbox-keys/$agent_id"
+
+  sudo -u "$(stat -c %U "$config_path")" python3 - "$config_path" "$agent_id" "$display_name" \
+      "$emoji" "$tool_profile" "$user" "$ws_path" "$ad_path" "$identity_file" <<'PY'
+import json, sys
+from pathlib import Path
+cfg_path, agent_id, display_name, emoji, tool_profile, user, ws_path, ad_path, identity_file = sys.argv[1:10]
+p = Path(cfg_path)
+c = json.loads(p.read_text())
+c.setdefault("agents", {}).setdefault("list", [])
+# Remove any existing entry for this id (idempotent)
+c["agents"]["list"] = [a for a in c["agents"]["list"] if a.get("id") != agent_id]
+entry = {
+    "id": agent_id,
+    "name": display_name or agent_id,
+    "workspace": ws_path,
+    "agentDir": ad_path,
+    "identity": {"name": display_name or agent_id, "emoji": emoji},
+    "tools": {"profile": tool_profile},
+    "sandbox": {
+        "mode": "all",
+        "scope": "agent",
+        "backend": "ssh",
+        "workspaceAccess": "rw",
+        "ssh": {
+            "target": f"{user}@localhost:22",
+            "identityFile": identity_file,
+            "workspaceRoot": f"/home/{user}/workspace",
+            "strictHostKeyChecking": False,
+        },
+    },
+}
+c["agents"]["list"].append(entry)
+p.write_text(json.dumps(c, indent=2) + "\n")
+print(json.dumps(entry))
+PY
+}
+
+cmd_agent_create() {
+  local agent_id="$1"; shift
+  validate_id "$agent_id"
+  require_sudo
+
+  local display_name=""
+  local emoji="\U0001F916"   # 🤖
+  local tool_profile="coding"
+  local make_admin=0
+  local no_register=0
+  local config_path=""
+
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --name)          display_name="$2"; shift 2 ;;
+      --emoji)         emoji="$2"; shift 2 ;;
+      --tool-profile)  tool_profile="$2"; shift 2 ;;
+      --admin)         make_admin=1; shift ;;
+      --no-register)   no_register=1; shift ;;
+      --config)        config_path="$2"; shift 2 ;;
+      *) die "unknown flag: $1" ;;
+    esac
+  done
+
+  local user; user=$(user_name_for "$agent_id")
+  local home_dir="/home/$user"
+  local workspace="$home_dir/workspace"
+  local sshd_cfg; sshd_cfg=$(sshd_dropin_for "$agent_id")
+
+  # All steps below are idempotent; no early-return. This guarantees
+  # that `repair` can fix any single missing artifact regardless of
+  # which other artifacts happen to exist.
+
+  # 1. User
+  if ! getent passwd "$user" >/dev/null 2>&1; then
+    local uid; uid=$(allocate_uid)
+    sudo useradd -u "$uid" -s /bin/bash -d "$home_dir" -M "$user"
+  fi
+  local uid; uid=$(id -u "$user")
+  local gid; gid=$(id -g "$user")
+
+  # 2. Home + workspace, mode 700
+  sudo install -d -m 700 -o "$user" -g "$user" "$home_dir"
+  sudo install -d -m 700 -o "$user" -g "$user" "$workspace"
+
+  # 3. SSH key on gateway side
+  mkdir -p "$SANDBOX_KEY_DIR" && chmod 700 "$SANDBOX_KEY_DIR"
+  if [ ! -f "$SANDBOX_KEY_DIR/$agent_id" ]; then
+    ssh-keygen -t ed25519 -N "" -f "$SANDBOX_KEY_DIR/$agent_id" -C "$user" -q
+  fi
+  sudo install -d -m 755 -o root -g root "$AUTH_KEYS_DIR"
+  sudo install -m 644 -o root -g root \
+    "$SANDBOX_KEY_DIR/$agent_id.pub" "$AUTH_KEYS_DIR/$user"
+
+  # 4. sshd drop-in (lock down forwarding, but keep a normal login shell)
+  sudo tee "$sshd_cfg" >/dev/null <<EOF
+Match User $user
+    AuthorizedKeysFile $AUTH_KEYS_DIR/%u
+    X11Forwarding no
+    AllowTcpForwarding no
+    AllowAgentForwarding no
+    PermitTunnel no
+    PermitUserRC no
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no
+EOF
+  if ! sudo sshd -t 2>/dev/null; then
+    sudo rm -f "$sshd_cfg"
+    die "sshd config validation failed; rolled back"
+  fi
+  reload_sshd
+
+  # Optional: grant admin rights (sudoers rule to run sandbox-agent)
+  if [ "$make_admin" -eq 1 ]; then
+    cmd_admin_enable "$agent_id" >/dev/null
+  fi
+
+  # Optional: write openclaw.json entry (default: yes). This is the step
+  # that prevents the "forgot a sandbox field" class of bug -- the entry
+  # is always complete because the CLI builds it, not the caller.
+  local config_status="skipped"
+  if [ "$no_register" -ne 1 ]; then
+    [ -z "$config_path" ] && config_path=$(detect_openclaw_config || true)
+    if [ -n "$config_path" ] && [ -f "$config_path" ]; then
+      write_openclaw_entry "$config_path" "$agent_id" "$display_name" "$emoji" "$tool_profile" >/dev/null
+      config_status="written:$config_path"
+    else
+      config_status="skipped-no-config-found"
+    fi
+  fi
+
+  # Emit the full picture including admin + config status
+  local info; info=$(_emit_agent_info "$agent_id")
+  python3 -c '
+import json, sys
+info = json.loads(sys.argv[1])
+info["admin"] = sys.argv[2] == "1"
+info["configStatus"] = sys.argv[3]
+print(json.dumps(info, indent=2))
+' "$info" "$make_admin" "$config_status"
+}
+
+cmd_agent_delete() {
+  local agent_id="$1"; shift || true
+  validate_id "$agent_id"
+  require_sudo
+
+  local no_unregister=0
+  local config_path=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --no-unregister) no_unregister=1; shift ;;
+      --config)        config_path="$2"; shift 2 ;;
+      *) die "unknown flag: $1" ;;
+    esac
+  done
+
+  local user; user=$(user_name_for "$agent_id")
+  local home_dir="/home/$user"
+  local sshd_cfg; sshd_cfg=$(sshd_dropin_for "$agent_id")
+
+  # Also revoke admin rights if present (idempotent)
+  cmd_admin_disable "$agent_id" >/dev/null 2>&1 || true
+
+  if [ -f "$sshd_cfg" ]; then
+    sudo rm -f "$sshd_cfg"
+    sudo sshd -t && reload_sshd
+  fi
+  sudo rm -f "$AUTH_KEYS_DIR/$user"
+
+  if getent passwd "$user" >/dev/null 2>&1; then
+    sudo userdel "$user" 2>/dev/null || true
+  fi
+  sudo rm -rf "$home_dir"
+  rm -f "$SANDBOX_KEY_DIR/$agent_id" "$SANDBOX_KEY_DIR/$agent_id.pub"
+
+  # Remove from openclaw.json too (idempotent)
+  local config_status="skipped"
+  if [ "$no_unregister" -ne 1 ]; then
+    [ -z "$config_path" ] && config_path=$(detect_openclaw_config || true)
+    if [ -n "$config_path" ] && [ -f "$config_path" ]; then
+      sudo -u "$(stat -c %U "$config_path")" python3 -c '
+import json, sys
+from pathlib import Path
+p = Path(sys.argv[1])
+c = json.loads(p.read_text())
+before = len(c.get("agents",{}).get("list",[]))
+c["agents"]["list"] = [a for a in c["agents"]["list"] if a.get("id") != sys.argv[2]]
+after = len(c["agents"]["list"])
+p.write_text(json.dumps(c, indent=2) + "\n")
+print(f"removed {before-after} entry")
+' "$config_path" "$agent_id" >/dev/null
+      config_status="removed:$config_path"
+    fi
+  fi
+
+  printf '{"agentId":"%s","user":"%s","deleted":true,"configStatus":"%s"}\n' \
+    "$agent_id" "$user" "$config_status"
+}
+
+cmd_agent_list() {
+  local first=1
+  printf "["
+  while IFS=: read -r name _ uid _ _ home _; do
+    if [ "$uid" -ge "$SANDBOX_UID_MIN" ] && [ "$uid" -le "$SANDBOX_UID_MAX" ] \
+       && [[ "$name" == oc-* ]] && [[ "$name" != oc-ws* ]]; then
+      [ "$first" -eq 0 ] && printf ","
+      local agent_id="${name#oc-}"
+      printf '{"agentId":"%s","user":"%s","uid":%s,"home":"%s"}' \
+        "$agent_id" "$name" "$uid" "$home"
+      first=0
+    fi
+  done < <(getent passwd)
+  printf "]\n"
+}
+
+_emit_agent_info() {
+  local agent_id="$1"
+  local user; user=$(user_name_for "$agent_id")
+  local row; row=$(getent passwd "$user" 2>/dev/null || echo "")
+  if [ -z "$row" ]; then
+    echo "{\"agentId\":\"$agent_id\",\"present\":false}"; return 0
+  fi
+  local uid; uid=$(echo "$row" | cut -d: -f3)
+  local sshd_cfg; sshd_cfg=$(sshd_dropin_for "$agent_id")
+
+  local rw_shares=() ro_shares=()
+  for grp in $(id -Gn "$user" 2>/dev/null || true); do
+    case "$grp" in
+      oc-wsrw-*) rw_shares+=("${grp#oc-wsrw-}") ;;
+      oc-wsro-*) ro_shares+=("${grp#oc-wsro-}") ;;
+    esac
+  done
+  local rw_json="[]" ro_json="[]"
+  [ "${#rw_shares[@]}" -gt 0 ] && { rw_json=$(printf '"%s",' "${rw_shares[@]}"); rw_json="[${rw_json%,}]"; }
+  [ "${#ro_shares[@]}" -gt 0 ] && { ro_json=$(printf '"%s",' "${ro_shares[@]}"); ro_json="[${ro_json%,}]"; }
+
+  cat <<EOF
+{
+  "agentId": "$agent_id",
+  "user": "$user",
+  "uid": $uid,
+  "home": "/home/$user",
+  "workspace": "/home/$user/workspace",
+  "identityFile": "$SANDBOX_KEY_DIR/$agent_id",
+  "sshTarget": "$user@localhost:22",
+  "sshdConfigPresent": $([ -f "$sshd_cfg" ] && echo true || echo false),
+  "shares": { "rw": $rw_json, "ro": $ro_json },
+  "present": true
+}
+EOF
+}
+
+cmd_agent_info() { validate_id "$1"; _emit_agent_info "$1"; }
+
+# ── share ────────────────────────────────────────────────────────────
+
+cmd_share_create() {
+  local name="$1"
+  validate_id "$name"
+  require_sudo
+
+  local rw_grp; rw_grp=$(rw_group_for "$name")
+  local ro_grp; ro_grp=$(ro_group_for "$name")
+  local share_dir; share_dir=$(share_dir_for "$name")
+
+  if ! getent group "$rw_grp" >/dev/null 2>&1; then
+    local gid; gid=$(allocate_gid); sudo groupadd -g "$gid" "$rw_grp"
+  fi
+  if ! getent group "$ro_grp" >/dev/null 2>&1; then
+    local gid; gid=$(allocate_gid); sudo groupadd -g "$gid" "$ro_grp"
+  fi
+  local rw_gid; rw_gid=$(getent group "$rw_grp" | cut -d: -f3)
+  local ro_gid; ro_gid=$(getent group "$ro_grp" | cut -d: -f3)
+
+  sudo install -d -m 755 -o root -g root "$SANDBOX_SHARES_ROOT"
+  if [ ! -d "$share_dir" ]; then
+    sudo install -d -m 2770 -o root -g "$rw_gid" "$share_dir"
+  else
+    sudo chown "root:$rw_gid" "$share_dir"
+    sudo chmod 2770 "$share_dir"
+  fi
+
+  sudo setfacl -R -m    "g:$ro_gid:rX" "$share_dir"
+  sudo setfacl -R -d -m "g:$ro_gid:rX" "$share_dir"
+  sudo setfacl -R -d -m "g:$rw_gid:rwX" "$share_dir"
+
+  _emit_share_info "$name"
+}
+
+cmd_share_delete() {
+  local name="$1"
+  validate_id "$name"
+  require_sudo
+
+  local rw_grp; rw_grp=$(rw_group_for "$name")
+  local ro_grp; ro_grp=$(ro_group_for "$name")
+  local share_dir; share_dir=$(share_dir_for "$name")
+
+  sudo rm -rf "$share_dir"
+  getent group "$rw_grp" >/dev/null 2>&1 && sudo groupdel "$rw_grp"
+  getent group "$ro_grp" >/dev/null 2>&1 && sudo groupdel "$ro_grp"
+
+  echo "{\"share\":\"$name\",\"deleted\":true}"
+}
+
+cmd_share_list() {
+  local first=1
+  printf "["
+  while IFS=: read -r grp _ gid _; do
+    if [[ "$grp" == oc-wsrw-* ]] && [ "$gid" -ge "$SANDBOX_GID_MIN" ] && [ "$gid" -le "$SANDBOX_GID_MAX" ]; then
+      local name="${grp#oc-wsrw-}"
+      [ "$first" -eq 0 ] && printf ","
+      _emit_share_row "$name"
+      first=0
+    fi
+  done < <(getent group)
+  printf "]\n"
+}
+
+_emit_share_row() {
+  local name="$1"
+  local rw_grp; rw_grp=$(rw_group_for "$name")
+  local ro_grp; ro_grp=$(ro_group_for "$name")
+  local rw_members; rw_members=$(getent group "$rw_grp" 2>/dev/null | cut -d: -f4)
+  local ro_members; ro_members=$(getent group "$ro_grp" 2>/dev/null | cut -d: -f4)
+  local rw_json ro_json
+  rw_json=$(_members_to_agents_json "$rw_members")
+  ro_json=$(_members_to_agents_json "$ro_members")
+  local share_dir; share_dir=$(share_dir_for "$name")
+  printf '{"name":"%s","dir":"%s","present":%s,"rwAgents":%s,"roAgents":%s}' \
+    "$name" "$share_dir" "$([ -d "$share_dir" ] && echo true || echo false)" "$rw_json" "$ro_json"
+}
+
+_members_to_agents_json() {
+  local csv="$1"
+  [ -z "$csv" ] && { echo "[]"; return; }
+  local out="["; local first=1
+  IFS=',' read -ra arr <<< "$csv"
+  for m in "${arr[@]}"; do
+    [[ "$m" == oc-* ]] || continue
+    [ "$first" -eq 0 ] && out+=","
+    out+="\"${m#oc-}\""; first=0
+  done
+  out+="]"; echo "$out"
+}
+
+_emit_share_info() { _emit_share_row "$1"; echo; }
+cmd_share_info()   { validate_id "$1"; _emit_share_info "$1"; }
+
+cmd_share_grant() {
+  local name="$1" agent_id="$2" mode="$3"
+  validate_id "$name"; validate_id "$agent_id"
+  [ "$mode" = "rw" ] || [ "$mode" = "ro" ] || die "mode must be rw or ro"
+  require_sudo
+
+  local user; user=$(user_name_for "$agent_id")
+  getent passwd "$user" >/dev/null 2>&1 || die "agent '$agent_id' not found"
+  local rw_grp; rw_grp=$(rw_group_for "$name")
+  local ro_grp; ro_grp=$(ro_group_for "$name")
+  getent group "$rw_grp" >/dev/null 2>&1 || die "share '$name' not found"
+
+  local target_grp other_grp
+  if [ "$mode" = "rw" ]; then target_grp="$rw_grp"; other_grp="$ro_grp"
+  else                        target_grp="$ro_grp"; other_grp="$rw_grp"; fi
+
+  if id -Gn "$user" | tr ' ' '\n' | grep -qx "$other_grp"; then
+    sudo gpasswd -d "$user" "$other_grp" >/dev/null 2>&1 || true
+  fi
+  sudo gpasswd -a "$user" "$target_grp" >/dev/null
+
+  echo "{\"share\":\"$name\",\"agentId\":\"$agent_id\",\"mode\":\"$mode\",\"granted\":true}"
+}
+
+cmd_share_revoke() {
+  local name="$1" agent_id="$2"
+  validate_id "$name"; validate_id "$agent_id"
+  require_sudo
+
+  local user; user=$(user_name_for "$agent_id")
+  sudo gpasswd -d "$user" "$(rw_group_for "$name")" >/dev/null 2>&1 || true
+  sudo gpasswd -d "$user" "$(ro_group_for "$name")" >/dev/null 2>&1 || true
+
+  echo "{\"share\":\"$name\",\"agentId\":\"$agent_id\",\"revoked\":true}"
+}
+
+# ── pkg (apt wrapper, with validated names) ──────────────────────────
+
+validate_pkg_name() {
+  # Debian package names: lowercase letters, digits, '+', '-', '.'
+  # Must start with an alphanumeric. Bounded length prevents abuse.
+  [[ "$1" =~ ^[a-z0-9][a-z0-9+.-]{1,63}$ ]] \
+    || die "invalid package name '$1'"
+}
+
+cmd_pkg_update() {
+  require_sudo
+  sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
+  echo "{\"updated\":true}"
+}
+
+cmd_pkg_install() {
+  [ $# -ge 1 ] || die "usage: pkg install <package>..."
+  require_sudo
+  local pkg
+  for pkg in "$@"; do validate_pkg_name "$pkg"; done
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$@" >/dev/null
+  local body; body=$(printf '"%s",' "$@"); body="[${body%,}]"
+  echo "{\"installed\":$body}"
+}
+
+cmd_pkg_remove() {
+  [ $# -ge 1 ] || die "usage: pkg remove <package>..."
+  require_sudo
+  local pkg
+  for pkg in "$@"; do validate_pkg_name "$pkg"; done
+  sudo DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq "$@" >/dev/null
+  local body; body=$(printf '"%s",' "$@"); body="[${body%,}]"
+  echo "{\"removed\":$body}"
+}
+
+# ── admin (grant/revoke sudoers for the main agent to run this CLI) ──
+
+cmd_admin_enable() {
+  local agent_id="$1"
+  validate_id "$agent_id"
+  require_sudo
+  local user; user=$(user_name_for "$agent_id")
+  getent passwd "$user" >/dev/null 2>&1 || die "agent '$agent_id' not found (create it first)"
+
+  local rule="/etc/sudoers.d/52-sandbox-admin-$user"
+  local self; self=$(readlink -f "$0" 2>/dev/null || echo "/usr/local/bin/sandbox-agent")
+  sudo tee "$rule" >/dev/null <<EOF
+# Admin agent sandbox management (sandbox-agent CLI + apt via the same)
+Defaults:$user env_keep += "DEBIAN_FRONTEND"
+$user ALL=(root) NOPASSWD: $self
+EOF
+  sudo chmod 440 "$rule"
+  if ! sudo visudo -cf "$rule" >/dev/null; then
+    sudo rm -f "$rule"
+    die "sudoers validation failed; rolled back"
+  fi
+  echo "{\"agentId\":\"$agent_id\",\"user\":\"$user\",\"adminEnabled\":true,\"sudoersFile\":\"$rule\"}"
+}
+
+cmd_admin_disable() {
+  local agent_id="$1"
+  validate_id "$agent_id"
+  require_sudo
+  local user; user=$(user_name_for "$agent_id")
+  sudo rm -f "/etc/sudoers.d/52-sandbox-admin-$user"
+  echo "{\"agentId\":\"$agent_id\",\"adminEnabled\":false}"
+}
+
+# ── check ────────────────────────────────────────────────────────────
+
+_issue() {
+  printf '{"severity":"%s","type":"%s","resource":"%s","problem":"%s","fixable":%s}' \
+    "$1" "$2" "$3" "$4" "$5"
+}
+
+cmd_check() {
+  local gateway_user="$GATEWAY_USER_DEFAULT"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --gateway-user) gateway_user="$2"; shift 2 ;;
+      *) die "unknown flag: $1" ;;
+    esac
+  done
+
+  local issues=()
+
+  # Global prerequisites
+  command -v setfacl >/dev/null 2>&1 \
+    || issues+=("$(_issue error global setfacl "acl not installed" false)")
+  sudo sshd -t 2>/dev/null \
+    || issues+=("$(_issue error global sshd "sshd -t failed" false)")
+
+  # Gateway-user home must be mode 700 (protects IP from agents)
+  local gw_home; gw_home=$(getent passwd "$gateway_user" 2>/dev/null | cut -d: -f6 || true)
+  if [ -n "$gw_home" ] && [ -d "$gw_home" ]; then
+    local mode; mode=$(stat -c %a "$gw_home" 2>/dev/null || echo "?")
+    if [ "$mode" != "700" ]; then
+      issues+=("$(_issue error gateway "$gateway_user" "gateway home '$gw_home' is mode $mode (want 700; agents could read plugin source/config)" true)")
+    fi
+  fi
+
+  # Per-agent
+  while IFS=: read -r name _ uid _ _ home _; do
+    if [ "$uid" -ge "$SANDBOX_UID_MIN" ] && [ "$uid" -le "$SANDBOX_UID_MAX" ] \
+       && [[ "$name" == oc-* ]] && [[ "$name" != oc-ws* ]]; then
+      local agent_id="${name#oc-}"
+      local sshd_cfg; sshd_cfg=$(sshd_dropin_for "$agent_id")
+
+      # Only inspect agents we actually manage
+      [ -f "$sshd_cfg" ] || [ -f "$AUTH_KEYS_DIR/$name" ] || continue
+
+      [ -f "$sshd_cfg" ]            || issues+=("$(_issue error agent "$agent_id" "sshd drop-in missing"       true)")
+      [ -f "$AUTH_KEYS_DIR/$name" ] || issues+=("$(_issue error agent "$agent_id" "authorized_keys missing"    true)")
+      sudo test -d "$home"          || issues+=("$(_issue error agent "$agent_id" "home dir missing"           true)")
+      sudo test -d "$home/workspace" || issues+=("$(_issue warn agent "$agent_id" "workspace missing"          true)")
+      [ -f "$SANDBOX_KEY_DIR/$agent_id" ] || issues+=("$(_issue warn agent "$agent_id" "gateway identity file missing" false)")
+    fi
+  done < <(getent passwd)
+
+  # Per-share
+  while IFS=: read -r grp _ gid _; do
+    if [[ "$grp" == oc-wsrw-* ]] && [ "$gid" -ge "$SANDBOX_GID_MIN" ] && [ "$gid" -le "$SANDBOX_GID_MAX" ]; then
+      local name="${grp#oc-wsrw-}"
+      local share_dir; share_dir=$(share_dir_for "$name")
+      local ro_grp; ro_grp=$(ro_group_for "$name")
+      [ -d "$share_dir" ] || issues+=("$(_issue error share "$name" "share dir missing" true)")
+      getent group "$ro_grp" >/dev/null 2>&1 || issues+=("$(_issue error share "$name" "ro group missing" true)")
+      if [ -d "$share_dir" ]; then
+        local mode; mode=$(stat -c %a "$share_dir")
+        [ "$mode" = "2770" ] || issues+=("$(_issue warn share "$name" "dir mode $mode (want 2770)" true)")
+      fi
+    fi
+  done < <(getent group)
+
+  # Orphans
+  if [ -d "$AUTH_KEYS_DIR" ]; then
+    for k in "$AUTH_KEYS_DIR"/oc-*; do
+      [ -e "$k" ] || continue
+      local n; n=$(basename "$k")
+      getent passwd "$n" >/dev/null 2>&1 || issues+=("$(_issue warn orphan authkey:"$n" "authorized_keys without matching user" true)")
+    done
+  fi
+  for f in "$SSHD_DROPIN_DIR"/51-sandbox-oc-*.conf; do
+    [ -e "$f" ] || continue
+    local n; n=$(basename "$f" .conf | sed 's/^51-sandbox-//')
+    getent passwd "$n" >/dev/null 2>&1 || issues+=("$(_issue warn orphan sshd-dropin:"$n" "sshd drop-in without matching user" true)")
+  done
+
+  local n=${#issues[@]}
+  local body; body=$(printf "%s," "${issues[@]}"); body="${body%,}"
+  printf '{"issues":[%s],"count":%d,"status":"%s"}\n' "$body" "$n" \
+    "$([ "$n" -eq 0 ] && echo ok || echo issues)"
+}
+
+cmd_repair() {
+  local prune=0
+  while [ $# -gt 0 ]; do
+    case "$1" in --prune) prune=1; shift ;; *) die "unknown flag: $1" ;; esac
+  done
+
+  local check_out; check_out=$(cmd_check)
+
+  local fixed=() skipped=()
+  local actions
+  actions=$(echo "$check_out" | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+for issue in data["issues"]:
+    parts = [issue["severity"], issue["type"], issue["resource"], str(issue["fixable"]), issue["problem"]]
+    print("\t".join(parts))
+')
+
+  while IFS=$'\t' read -r severity itype resource fixable problem; do
+    [ -z "$severity" ] && continue
+    if [ "$fixable" != "True" ] && [ "$fixable" != "true" ]; then
+      skipped+=("{\"resource\":\"$resource\",\"reason\":\"not fixable: $problem\"}")
+      continue
+    fi
+    case "$itype" in
+      agent)
+        if cmd_agent_create "$resource" >/dev/null 2>&1; then
+          fixed+=("{\"resource\":\"agent:$resource\",\"action\":\"recreate\"}")
+        else
+          skipped+=("{\"resource\":\"agent:$resource\",\"reason\":\"recreate failed\"}")
+        fi
+        ;;
+      share)
+        if cmd_share_create "$resource" >/dev/null 2>&1; then
+          fixed+=("{\"resource\":\"share:$resource\",\"action\":\"recreate\"}")
+        else
+          skipped+=("{\"resource\":\"share:$resource\",\"reason\":\"recreate failed\"}")
+        fi
+        ;;
+      gateway)
+        local gw_home; gw_home=$(getent passwd "$resource" 2>/dev/null | cut -d: -f6 || true)
+        if [ -n "$gw_home" ] && [ -d "$gw_home" ]; then
+          sudo chmod 700 "$gw_home"
+          fixed+=("{\"resource\":\"gateway:$resource\",\"action\":\"chmod 700 $gw_home\"}")
+        else
+          skipped+=("{\"resource\":\"gateway:$resource\",\"reason\":\"gateway home not found\"}")
+        fi
+        ;;
+      orphan)
+        if [ "$prune" -ne 1 ]; then
+          skipped+=("{\"resource\":\"$resource\",\"reason\":\"orphan (pass --prune to remove)\"}")
+          continue
+        fi
+        local kind; kind="${resource%%:*}"
+        local name; name="${resource#*:}"
+        case "$kind" in
+          authkey)       sudo rm -f "$AUTH_KEYS_DIR/$name" ;;
+          sshd-dropin)   sudo rm -f "$SSHD_DROPIN_DIR/51-sandbox-$name.conf"
+                         sudo sshd -t && reload_sshd ;;
+        esac
+        fixed+=("{\"resource\":\"$resource\",\"action\":\"pruned\"}")
+        ;;
+      global) skipped+=("{\"resource\":\"global:$resource\",\"reason\":\"global issue requires operator: $problem\"}") ;;
+    esac
+  done <<< "$actions"
+
+  local fixed_body; fixed_body=$(printf "%s," "${fixed[@]}"); fixed_body="${fixed_body%,}"
+  local skip_body;  skip_body=$(printf  "%s," "${skipped[@]}"); skip_body="${skip_body%,}"
+  printf '{"fixed":[%s],"skipped":[%s],"fixedCount":%d,"skippedCount":%d}\n' \
+    "$fixed_body" "$skip_body" "${#fixed[@]}" "${#skipped[@]}"
+}
+
+# ── dispatch ─────────────────────────────────────────────────────────
+
+usage() {
+  cat <<EOF
+Usage:
+  $(basename "$0") agent create <id>
+  $(basename "$0") agent delete <id>
+  $(basename "$0") agent list
+  $(basename "$0") agent info <id>
+
+  $(basename "$0") share create <name>
+  $(basename "$0") share delete <name>
+  $(basename "$0") share list
+  $(basename "$0") share info <name>
+  $(basename "$0") share grant <name> <agent-id> --mode rw|ro
+  $(basename "$0") share revoke <name> <agent-id>
+
+  $(basename "$0") pkg update
+  $(basename "$0") pkg install <package>...
+  $(basename "$0") pkg remove <package>...
+
+  $(basename "$0") admin enable <agent-id>
+  $(basename "$0") admin disable <agent-id>
+
+  $(basename "$0") check [--gateway-user <name>]
+  $(basename "$0") repair [--prune]
+EOF
+}
+
+main() {
+  local group="${1:-}"; shift || true
+  case "$group" in
+    agent)
+      local sub="${1:-}"; shift || true
+      case "$sub" in
+        create) [ $# -ge 1 ] || { usage; exit 2; }; cmd_agent_create "$@" ;;
+        delete) [ $# -ge 1 ] || { usage; exit 2; }; cmd_agent_delete "$@" ;;
+        list)   cmd_agent_list ;;
+        info)   [ $# -eq 1 ] || { usage; exit 2; }; cmd_agent_info "$1" ;;
+        *) usage; exit 2 ;;
+      esac ;;
+    share)
+      local sub="${1:-}"; shift || true
+      case "$sub" in
+        create) [ $# -eq 1 ] || { usage; exit 2; }; cmd_share_create "$1" ;;
+        delete) [ $# -eq 1 ] || { usage; exit 2; }; cmd_share_delete "$1" ;;
+        list)   cmd_share_list ;;
+        info)   [ $# -eq 1 ] || { usage; exit 2; }; cmd_share_info "$1" ;;
+        grant)
+          [ $# -eq 4 ] && [ "$3" = "--mode" ] || { usage; exit 2; }
+          cmd_share_grant "$1" "$2" "$4" ;;
+        revoke) [ $# -eq 2 ] || { usage; exit 2; }; cmd_share_revoke "$1" "$2" ;;
+        *) usage; exit 2 ;;
+      esac ;;
+    pkg)
+      local sub="${1:-}"; shift || true
+      case "$sub" in
+        update)  cmd_pkg_update ;;
+        install) cmd_pkg_install "$@" ;;
+        remove)  cmd_pkg_remove "$@" ;;
+        *) usage; exit 2 ;;
+      esac ;;
+    admin)
+      local sub="${1:-}"; shift || true
+      case "$sub" in
+        enable)  [ $# -eq 1 ] || { usage; exit 2; }; cmd_admin_enable "$1" ;;
+        disable) [ $# -eq 1 ] || { usage; exit 2; }; cmd_admin_disable "$1" ;;
+        *) usage; exit 2 ;;
+      esac ;;
+    check)  cmd_check "$@" ;;
+    repair) cmd_repair "$@" ;;
+    -h|--help|help|"") usage; [ -z "$group" ] && exit 2 || exit 0 ;;
+    *) usage; exit 2 ;;
+  esac
+}
+
+main "$@"

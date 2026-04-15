@@ -7,6 +7,19 @@ chown -R node:node /home/node/.openclaw /data 2>/dev/null || true
 mkdir -p /data/tools/bin /data/tools/pip /data/tools/npm
 chown -R node:node /data/tools
 
+# ── IP protection: gateway home must be mode 700 so agents (as their
+#    own uid) cannot read openclaw.json, plugin source, session state.
+#    Volume mounts can reset mode; reapply here.
+chmod 700 /home/node
+
+# ── Start sshd for sandbox agents (loopback-only, listens on 127.0.0.1:22) ──
+if command -v sshd >/dev/null 2>&1; then
+  mkdir -p /run/sshd
+  /usr/sbin/sshd -e 2>&1 | sed 's/^/[sshd] /' &
+  SSHD_PID=$!
+  echo "sshd started (pid $SSHD_PID, 127.0.0.1:22)"
+fi
+
 # ── Pre-flight setup (config, auth, templates -- runs as node) ──────
 su -s /bin/sh node -c "node /app/team-orchestration/scripts/docker-setup.mjs"
 

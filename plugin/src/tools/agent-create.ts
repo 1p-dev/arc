@@ -1,7 +1,89 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import * as os from "os";
+import { execFile as execFileCb } from "child_process";
+import { promisify } from "util";
 import { AgentCreateInput } from "../tool-schemas.js";
+
+const execFile = promisify(execFileCb);
+
+const SANDBOX_AGENT_CLI = "/usr/local/bin/sandbox-agent";
+
+/**
+ * Provision OS-level sandbox for an agent via the sandbox-agent CLI.
+ * Does NOT write openclaw.json (we do that ourselves with a sandbox block).
+ * Returns the uid/user/identityFile/etc. needed to build the sandbox config.
+ */
+async function provisionSandbox(params: {
+  agentId: string;
+  name: string;
+  emoji: string;
+  toolProfile: string;
+  admin: boolean;
+}): Promise<{
+  user: string;
+  uid: number;
+  identityFile: string;
+  sshTarget: string;
+  workspaceRoot: string;
+}> {
+  try {
+    await fs.access(SANDBOX_AGENT_CLI);
+  } catch {
+    throw new Error(
+      `sandbox-agent CLI not found at ${SANDBOX_AGENT_CLI}. Install the sandbox runtime on this pod before creating sandboxed agents. See planning/sandbox-agent-runtime/README.md.`,
+    );
+  }
+
+  const args = [
+    "-n",
+    SANDBOX_AGENT_CLI,
+    "agent",
+    "create",
+    params.agentId,
+    "--name",
+    params.name,
+    "--emoji",
+    params.emoji,
+    "--tool-profile",
+    params.toolProfile,
+    "--no-register", // plugin writes openclaw.json itself, atomically with workspace setup
+  ];
+  if (params.admin) args.push("--admin");
+
+  try {
+    const { stdout } = await execFile("sudo", args, { timeout: 30_000 });
+    const info = JSON.parse(stdout.trim());
+    if (!info.present || !info.user) {
+      throw new Error(`sandbox-agent returned unexpected result: ${stdout}`);
+    }
+    return {
+      user: info.user,
+      uid: info.uid,
+      identityFile: info.identityFile,
+      sshTarget: info.sshTarget,
+      workspaceRoot: `/home/${info.user}/workspace`,
+    };
+  } catch (err: any) {
+    const message = err?.stderr || err?.message || String(err);
+    throw new Error(`sandbox-agent provisioning failed: ${message}`);
+  }
+}
+
+/**
+ * Roll back OS-level sandbox provisioning. Called when subsequent steps
+ * in agent creation fail. Idempotent -- safe if the sandbox is already gone.
+ */
+async function rollbackSandbox(agentId: string): Promise<void> {
+  try {
+    await execFile("sudo", ["-n", SANDBOX_AGENT_CLI, "agent", "delete", agentId, "--no-unregister"], {
+      timeout: 15_000,
+    });
+  } catch {
+    // Best-effort rollback; a failure here is logged but not re-thrown.
+  }
+}
+
 import { bootstrapAgentWorkspace } from "../agent-workspace-bootstrap.js";
 import { avatarAssetsDir, WORKER_PLUGIN_TOOLS } from "../agent-provision.js";
 import { ensureNamedWorkspaceForLocalPath } from "./workspace-manager.js";
@@ -81,7 +163,18 @@ export function createAgentCreateTool() {
       "Provision a new agent with workspace and bootstrap files.",
     parameters: AgentCreateInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { agentId, name, domain, description, strengths, skills, preloadSkills } = params as {
+      const {
+        agentId,
+        name,
+        domain,
+        description,
+        strengths,
+        skills,
+        preloadSkills,
+        sandbox,
+        admin,
+        emoji: emojiOverride,
+      } = params as {
         agentId: string;
         name: string;
         domain: string;
@@ -89,7 +182,24 @@ export function createAgentCreateTool() {
         strengths?: string;
         skills?: string[];
         preloadSkills?: string[];
+        sandbox?: boolean;
+        admin?: boolean;
+        emoji?: string;
       };
+
+      if (admin && !sandbox) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "admin_requires_sandbox",
+                message: "admin=true requires sandbox=true -- admin rights are meaningless without a sandbox user.",
+              }),
+            },
+          ],
+        };
+      }
 
       // Validate agent ID
       const normalised = agentId.toLowerCase().replace(/[^a-z0-9-]/g, "-");
@@ -131,13 +241,77 @@ export function createAgentCreateTool() {
       if (!config.agents) config.agents = {};
       if (!Array.isArray(config.agents.list)) config.agents.list = [];
 
-      const skillList = skills?.length
-        ? skills
-        : ["job-worker", `job-worker-${domain}`];
+      // Skill allow-list.
+      // Sandboxed agents get ONLY sandbox-base (the non-negotiable guardrails)
+      // plus whatever the caller explicitly passes. They do NOT get agent-core,
+      // work-router, engram, or any discovery skills -- those would reveal
+      // internal architecture to the customer-facing LLM.
+      const skillList = sandbox
+        ? (skills?.length ? ["sandbox-base", ...skills] : ["sandbox-base"])
+        : (skills?.length ? skills : ["job-worker", `job-worker-${domain}`]);
 
-      const emoji = DOMAIN_EMOJI[domain] || "📋";
+      const emoji = emojiOverride || DOMAIN_EMOJI[domain] || "📋";
+
+      // Tool allow-list.
+      // Sandboxed agents get a tight "customer-facing" allow-list: enough to
+      // do their subject-specific work, nothing that reveals internals or
+      // reaches platform primitives.
+      const sandboxedToolsAlsoAllow: string[] = [
+        "user_prompt",        // talk to the user
+        "oc_message",         // send messages
+        "web_fetch",          // read the public internet
+        "web_search",         // search the public internet
+        "workspace_read_file",
+        "workspace_write_file",
+        "workspace_list_files",
+        "workspace_preview",
+        "workspace_show",
+        "serve_file",         // deliver content back to the user
+      ];
+      const standardToolsAlsoAllow: string[] = [
+        "web_search",
+        "web_fetch",
+        "browser",
+        "oc_message",
+        "oc_agents_list",
+        ...WORKER_PLUGIN_TOOLS,
+      ];
+
+      // If sandboxed, provision the OS layer FIRST. This creates the Unix
+      // user, SSH key, sshd drop-in. On any subsequent failure we roll back.
+      let sandboxInfo:
+        | Awaited<ReturnType<typeof provisionSandbox>>
+        | null = null;
+      if (sandbox) {
+        try {
+          sandboxInfo = await provisionSandbox({
+            agentId: normalised,
+            name,
+            emoji,
+            toolProfile: "coding",
+            admin: !!admin,
+          });
+        } catch (err: any) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error: "sandbox_provision_failed",
+                  message: err?.message || String(err),
+                }),
+              },
+            ],
+          };
+        }
+      }
 
       const resolvedPreloadSkills = preloadSkills ?? [`job-worker-${domain}`];
+
+      // Any failure between here and the config write should roll back
+      // the OS sandbox provisioning (if we did it) so we don't leave an
+      // orphaned oc-<id> user + sshd drop-in around.
+      try {
 
       // --- b) Register in the capability registry ---
       registerAgent({
@@ -216,20 +390,41 @@ export function createAgentCreateTool() {
 
       // --- g) Write config LAST -- this triggers gateway restart via file watcher,
       // so everything above must complete before this point ---
-      config.agents.list.push({
+      const agentEntry: Record<string, unknown> = {
         id: normalised,
         name,
         workspace,
         agentDir: agDir,
         skills: skillList,
-        tools: { profile: "coding", alsoAllow: ["web_search", "web_fetch", "browser", "oc_message", "oc_agents_list", ...WORKER_PLUGIN_TOOLS] },
-        subagents: { allowAgents: ["*"] },
+        tools: sandbox
+          ? { profile: "research", alsoAllow: sandboxedToolsAlsoAllow }
+          : { profile: "coding", alsoAllow: standardToolsAlsoAllow },
+        // Sandboxed agents cannot spawn other agents (no orchestration
+        // surface exposed to public-facing LLMs).
+        subagents: sandbox ? { allowAgents: [] } : { allowAgents: ["*"] },
         identity: {
           name,
           emoji,
           avatar: AVATAR_FILENAME,
         },
-      });
+      };
+
+      if (sandboxInfo) {
+        agentEntry.sandbox = {
+          mode: "all",
+          scope: "agent",
+          backend: "ssh",
+          workspaceAccess: "rw",
+          ssh: {
+            target: sandboxInfo.sshTarget,
+            identityFile: sandboxInfo.identityFile,
+            workspaceRoot: sandboxInfo.workspaceRoot,
+            strictHostKeyChecking: false,
+          },
+        };
+      }
+
+      config.agents.list.push(agentEntry);
 
       await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");
 
@@ -243,10 +438,34 @@ export function createAgentCreateTool() {
             created: true,
             skills: skillList,
             filesWritten: result.filesWritten,
-            message: `Agent '${normalised}' created with ${result.filesWritten.length} workspace files and Engram. Gateway restart required for the agent to become active.`,
+            sandboxed: !!sandboxInfo,
+            sandboxUser: sandboxInfo?.user,
+            sandboxUid: sandboxInfo?.uid,
+            admin: !!(sandbox && admin),
+            message: sandboxInfo
+              ? `Agent '${normalised}' created as sandboxed user ${sandboxInfo.user} (uid ${sandboxInfo.uid}) with ${result.filesWritten.length} workspace files + Engram + DB registration. Gateway will auto-reload.`
+              : `Agent '${normalised}' created with ${result.filesWritten.length} workspace files and Engram. Gateway restart required for the agent to become active.`,
           }, null, 2),
         }],
       };
+
+      } catch (err: any) {
+        // Rollback OS sandbox if we provisioned it, so we don't leave an
+        // orphaned oc-<id> user around. (No-op if sandbox was not requested.)
+        if (sandboxInfo) {
+          await rollbackSandbox(normalised);
+        }
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              error: "agent_create_failed",
+              message: err?.message || String(err),
+              rolledBackSandbox: !!sandboxInfo,
+            }),
+          }],
+        };
+      }
     },
   };
 }
