@@ -38,6 +38,9 @@ export const RULES: Rule[] = [
   { code: 'R4', severity: 'error', pass: 1, description: 'No circular flow references' },
   { code: 'R5', severity: 'error', pass: 1, description: 'RUN SCRIPT targets exist' },
 
+  // Triggers (v2 -- structured ## Trigger blocks)
+  { code: 'T1', severity: 'warning', pass: 1, description: 'Structured trigger block parses' },
+
   // Capability (requirements)
   { code: 'C1', severity: 'warning', pass: 1, description: 'Declared requirements are used' },
   { code: 'C2', severity: 'warning', pass: 1, description: 'RUN SKILL declared in Requires' },

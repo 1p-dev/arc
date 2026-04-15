@@ -4,6 +4,28 @@ export interface FlowInput {
 }
 
 /**
+ * A structured trigger declaration parsed out of a flow's `## Trigger`
+ * section. Authors embed a fenced `json` code block inside the section
+ * containing an array of objects; everything else in the section stays
+ * prose for humans.
+ *
+ * The base shape is deliberately permissive -- the engine validates
+ * primitive-specific fields (cron.schedule, webhook.signatureHeader,
+ * poller.probe, etc.) separately when the subscription is registered.
+ * The parser only guarantees that `type` is present and understood.
+ */
+export type TriggerKind = "manual" | "cron" | "webhook" | "poller";
+
+export interface TriggerDeclaration {
+  /** The primitive kind. Unknown kinds fall through to T1 warnings. */
+  type: TriggerKind | string;
+  /** 1-based line in the source file where the declaration starts. */
+  line: number;
+  /** Raw JSON object as authored, for primitive-specific validation. */
+  raw: Record<string, unknown>;
+}
+
+/**
  * A declared capability the flow needs in order to run.
  * `id` is the full identifier (e.g. "skill:send-email").
  * `kind` is the prefix before the colon ("skill", "tool", "channel", ...).
@@ -87,6 +109,14 @@ export interface ParsedFlow {
   name: string;
   description: string;
   trigger: string;
+  /**
+   * Structured triggers parsed from a fenced `json` block inside
+   * `## Trigger`. Empty when the section is prose-only or the block
+   * is absent. A parse failure surfaces as `triggerParseError` and
+   * the linter's T1 rule.
+   */
+  triggers: TriggerDeclaration[];
+  triggerParseError?: { message: string; line: number };
   inputs: FlowInput[];
   requires: FlowRequirement[];
   assumptions: FlowAssumption[];

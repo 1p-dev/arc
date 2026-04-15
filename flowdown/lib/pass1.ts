@@ -432,6 +432,21 @@ CHECKERS.C3 = (flow) => {
   return [];
 };
 
+// T1: structured `## Trigger` block parses cleanly. Absence of a block
+// (prose-only triggers) is fine; an unclosed fence or invalid JSON is
+// a warning because legacy prose triggers still lint-pass and the
+// runtime just falls back to manual invocation.
+CHECKERS.T1 = (flow) => {
+  if (!flow.triggerParseError) return [];
+  return [warn(
+    'T1',
+    `## Trigger block did not parse: ${flow.triggerParseError.message}`,
+    null,
+    flow.triggerParseError.line,
+    'Wrap the trigger declarations in a fenced ```json block containing a JSON array of {type: "...", ...} objects',
+  )];
+};
+
 CHECKERS.C6 = (flow) => {
   // Every entry in ## Requires must have a non-empty description after the
   // dash. Entries without descriptions are parsed (so C2/C3 don't false-

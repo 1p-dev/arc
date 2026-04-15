@@ -165,6 +165,7 @@ import { createFlowdownRunScriptTool } from "./src/tools/flowdown-run-script.js"
 import { createFlowStepTool } from "./src/tools/flow-step.js";
 import { FlowEngine, type DispatchAdapter, type TimerAdapter, type FlowRegistryAdapter, type WorkspaceAdapter } from "../flowdown/lib/engine.js";
 import { recoverRuns } from "../flowdown/lib/recovery.js";
+import { bootstrapTriggers } from "./src/triggerBoot.js";
 import { formatDispatchContext } from "../flowdown/lib/dispatch.js";
 import {
   applyTransition as flowApplyTransition,
@@ -1318,6 +1319,23 @@ const teamOrchestration = {
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           api.logger.error(`[flowdown] recovery failed: ${msg}`);
+        }
+
+        // Scan flows for structured `## Trigger` declarations and
+        // register them with the trigger subsystem. V1 wires cron
+        // only; webhook and poller primitives land in later steps.
+        try {
+          const report = await bootstrapTriggers({
+            engine,
+            log: (msg) => api.logger.info(msg),
+          });
+          api.logger.info(
+            `[flowdown] triggers registered=${report.registered} `
+            + `cronScheduled=${report.cronScheduled} errors=${report.errors.length}`,
+          );
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          api.logger.error(`[flowdown] trigger bootstrap failed: ${msg}`);
         }
       })();
     } else {

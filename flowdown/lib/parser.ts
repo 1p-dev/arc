@@ -1,4 +1,4 @@
-import type { ParsedFlow, FlowStep, FlowInput, FlowRequirement, FlowAssumption, StepKeywords, BodyLine, KeywordEntry } from './types.js';
+import type { ParsedFlow, FlowStep, FlowInput, FlowRequirement, FlowAssumption, StepKeywords, BodyLine, KeywordEntry, TriggerDeclaration } from './types.js';
 
 // ---------------------------------------------------------------------------
 // Main parser
@@ -42,7 +42,13 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
     sec ? lines.slice(sec.start + 1, sec.end + 1).join('\n').trim() : '';
 
   // --- Trigger ---
-  const trigger = sectionBody(findSection(/^Trigger$/i));
+  const triggerSec = findSection(/^Trigger$/i);
+  const trigger = sectionBody(triggerSec);
+  const triggerParsed = triggerSec
+    ? parseTriggerBlock(lines, triggerSec.start + 1, triggerSec.end)
+    : { triggers: [] };
+  const triggers = triggerParsed.triggers;
+  const triggerParseError = triggerParsed.error;
 
   // --- Inputs ---
   const inputs: FlowInput[] = [];
@@ -220,9 +226,92 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
   const onFlowError = sectionBody(findSection(/^On\s+Flow\s+Error$/i));
 
   return {
-    name, description, trigger, inputs, requires, assumptions, steps, onFlowError,
+    name, description, trigger, triggers, triggerParseError,
+    inputs, requires, assumptions, steps, onFlowError,
     filename: filename || '', lineCount: lines.length,
   };
+}
+
+/**
+ * Extract structured trigger declarations from the `## Trigger` section.
+ * The contract: authors may place a fenced ```json code block inside
+ * `## Trigger` containing an array of objects, each with at minimum
+ * `{ "type": "<kind>" }`. Everything outside the block stays prose.
+ *
+ * Returns either a list of declarations or an error pointing at the
+ * line where parsing failed. Prose-only sections return `{ triggers: [] }`.
+ */
+function parseTriggerBlock(
+  lines: string[],
+  startLine: number,  // inclusive, 0-based, line AFTER the `## Trigger` heading
+  endLine: number,    // inclusive
+): { triggers: TriggerDeclaration[]; error?: { message: string; line: number } } {
+  // Find the first fenced `json` code block. We accept ```json or ``` json
+  // (some editors inject a space) and ignore case.
+  let fenceStart = -1;
+  for (let i = startLine; i <= endLine; i++) {
+    if (/^\s*```+\s*json\s*$/i.test(lines[i] ?? '')) {
+      fenceStart = i;
+      break;
+    }
+  }
+  if (fenceStart < 0) return { triggers: [] };
+
+  // Find matching closing fence.
+  let fenceEnd = -1;
+  for (let i = fenceStart + 1; i <= endLine; i++) {
+    if (/^\s*```+\s*$/.test(lines[i] ?? '')) {
+      fenceEnd = i;
+      break;
+    }
+  }
+  if (fenceEnd < 0) {
+    return {
+      triggers: [],
+      error: { message: 'fenced ```json block is not closed', line: fenceStart + 1 },
+    };
+  }
+
+  const jsonText = lines.slice(fenceStart + 1, fenceEnd).join('\n');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return {
+      triggers: [],
+      error: { message: `invalid JSON in ## Trigger: ${msg}`, line: fenceStart + 1 },
+    };
+  }
+
+  if (!Array.isArray(parsed)) {
+    return {
+      triggers: [],
+      error: { message: 'expected a JSON array of trigger declarations', line: fenceStart + 1 },
+    };
+  }
+
+  const triggers: TriggerDeclaration[] = [];
+  for (let i = 0; i < parsed.length; i++) {
+    const item = parsed[i];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return {
+        triggers: [],
+        error: { message: `trigger #${i + 1}: expected an object with a "type" field`, line: fenceStart + 1 },
+      };
+    }
+    const rec = item as Record<string, unknown>;
+    const type = typeof rec.type === 'string' ? rec.type : '';
+    if (!type) {
+      return {
+        triggers: [],
+        error: { message: `trigger #${i + 1}: missing required "type" field`, line: fenceStart + 1 },
+      };
+    }
+    triggers.push({ type, line: fenceStart + 1, raw: rec });
+  }
+
+  return { triggers };
 }
 
 // ---------------------------------------------------------------------------

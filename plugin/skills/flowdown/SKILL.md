@@ -137,7 +137,26 @@ Every flow file follows this exact structure. The linter enforces every section:
 > One-line description of what this flow does.
 
 ## Trigger
-When and how this flow is activated. e.g. "When a new email arrives in the shared inbox."
+When and how this flow is activated. Prose for humans.
+
+For flows that need to fire automatically (not just "run manually"),
+add a fenced JSON block of trigger declarations at the end of this
+section:
+
+```json
+[
+  { "type": "cron", "schedule": "0 9 * * MON-FRI", "timezone": "Europe/London" }
+]
+```
+
+Supported types today: `manual`, `cron`. (`webhook` and `poller`
+ship in later releases; see `planning/flowdown-triggers/`.)
+
+Every declaration must have a `type`. The runtime parses this block
+at flow-load time, validates it, and subscribes the flow to the
+relevant primitive. Invalid JSON or a missing `type` field is a
+lint warning (T1). Prose-only `## Trigger` sections remain
+supported but fire only on manual invocation.
 
 ## Inputs
 - `input_name` - description of what this input is
