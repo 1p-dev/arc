@@ -8,7 +8,7 @@
 # Global ARG -- must be before the first FROM to be usable in FROM instructions.
 # Pin to a specific commit tag (g1-<short-sha>) for reproducible builds.
 # Update OPENCLAW_COMMIT when upgrading the fork -- see SETUP.md.
-ARG OPENCLAW_COMMIT=009a14c
+ARG OPENCLAW_COMMIT=b10a78f
 
 # ============================================
 # Stage 0: Resolve git commit hash + version
@@ -146,10 +146,32 @@ RUN chmod +x /app/deploy/start.sh
 # The gateway-anthropic-oauth-urls.mjs patch runs as a postinstall hook in the fork.
 # Only the plugin dist patches (if any) need runtime application.
 
+# ── Sandbox agent runtime ───────────────────────────────────────────
+# Supports per-agent Linux users with their own SSH keys and workspaces,
+# plus shared workspaces via Linux groups. See
+# planning/sandbox-agent-runtime/README.md for the design, and
+# plugin/skills/sandbox-admin/SKILL.md for the main-agent surface.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    openssh-server acl sudo \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /run/sshd /var/sandbox/shares /etc/ssh/authorized_keys \
+    && chmod 755 /var/sandbox /etc/ssh/authorized_keys \
+    && ssh-keygen -A
+
+# sshd listens on loopback only -- agents are gateway-internal, not exposed.
+RUN printf 'ListenAddress 127.0.0.1\nPasswordAuthentication no\nPermitRootLogin no\nUsePAM no\nInclude /etc/ssh/sshd_config.d/*.conf\n' \
+    > /etc/ssh/sshd_config.d/50-sandbox.conf
+
+# Management CLI (root-owned, world-executable, ~11KB)
+COPY plugin/scripts/sandbox-agent.sh /usr/local/bin/sandbox-agent
+RUN chmod 755 /usr/local/bin/sandbox-agent \
+    && chown root:root /usr/local/bin/sandbox-agent
+
 # Create data directories (including persistent toolbox)
 RUN mkdir -p /data/state /data/tools/bin /data/tools/pip /data/tools/npm \
     /home/node/.openclaw/jobs \
-    && chown -R node:node /data /home/node/.openclaw
+    && chown -R node:node /data /home/node/.openclaw \
+    && chmod 700 /home/node
 
 ENV OPENCLAW_STATE_DIR=/data/state
 ENV HOME=/home/node
