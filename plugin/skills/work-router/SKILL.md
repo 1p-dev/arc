@@ -158,9 +158,17 @@ The work follows a defined sequence of steps where ordering matters, error handl
 
 Read the flow. You can judge which mode fits. When in doubt, start with `flow_step` -- if you hit something that needs the engine, the tool tells you and you can switch.
 
-**Action (new flow needed):** read the `flowdown` skill. It covers authoring, visualisation, the 13 primitives, linter rules, and the full workflow for building a flow with the operator. Write the `.flow.md` file, open it in the visualiser, iterate with the operator.
+**Action (new flow needed):** read the `flowdown` skill. It covers authoring, visualisation, the 13 primitives, linter rules, and the full workflow for building a flow with the operator. Write the `FLOW.md` file, open it in the visualiser, iterate with the operator.
 
 **When to ask the operator first:** always for new flows. Flows are reusable artefacts that codify process. The operator should confirm the trigger, inputs, steps, and error handling before you commit them to a file. For executing an existing flow the operator asked you to run, just run it.
+
+**Triggers (automation):** if the flow needs to fire automatically on a schedule, when external data changes, or when a webhook arrives, wire a trigger. This is a separate concern from the flow body:
+
+- **Operator asks about scheduling / polling / automation / "run this every X"** --> read `trigger-setup` (operator-facing: environment wiring, stock cron / poller recipes, state-hash idioms, credential scoping, approval flow).
+- **Stock cron or HTTP-poller probe doesn't cover the source** (a custom API, IMAP, a polled SQL query, anything needing bespoke probing logic) --> read `provider-builder` and author a shared provider under `trigger-providers/`. Security rules there are mandatory; do not skip.
+- **A trigger is firing wrong / too often / not at all** --> read `trigger-debugging` (6-step diagnosis checklist).
+
+Triggers live in the flow's own `## Trigger` section as a fenced JSON block; do not invent a separate registry.
 
 ---
 
@@ -280,6 +288,9 @@ Operator says "do X"
 | FLOW path (authoring) | `flowdown` (authoring, visualisation, primitives, linter) |
 | FLOW path (inline execution) | `flow_step` tool (step-by-step in your session) |
 | FLOW path (engine execution) | `flowdown_run` tool + `flowdown-executor` (engine dispatch contract) |
+| FLOW triggers (wiring cron / poller) | `trigger-setup` (operator-facing: environment wiring, state-hash idioms, approval flow, recipes) |
+| FLOW triggers (authoring a custom provider) | `provider-builder` (AI-facing: provider directory layout, probe contract, 11 security rules) |
+| FLOW triggers (a trigger isn't behaving) | `trigger-debugging` (6-step diagnosis: state, primitive, state-hash, flow start, overfire, incident) |
 | Delegating to a specialist | `skill-catalogue` --> `skills_search` tool |
 | Operator interaction | `user-prompt` (structured input forms) |
 
