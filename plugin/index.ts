@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { SessionManager } from "@mariozechner/pi-coding-agent";
 import * as fs from "fs/promises";
 import fsSync from "node:fs";
 import * as nodePath from "path";
@@ -210,6 +211,7 @@ import { createUserPromptTool } from "./src/tools/user-prompt.js";
 import { createVaultResolveTool } from "./src/tools/vault-resolve.js";
 import {
   setStateDir,
+  getStateDir,
   persistPreloadSkills,
   listSessionKeys,
   loadSessionStore,
@@ -364,6 +366,84 @@ function persistGatewayWarmupState(state: GatewayWarmupState): void {
   } catch {
     // best effort
   }
+}
+
+type ChatAppendRole = "user" | "assistant";
+
+function buildAppendedTranscriptMessage(params: {
+  role: ChatAppendRole;
+  message: string;
+  timestamp: number;
+  idempotencyKey?: string;
+}) {
+  return {
+    role: params.role,
+    content: params.message,
+    timestamp: params.timestamp,
+    ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
+  };
+}
+
+async function ensureAppendableSession(sessionKey: string): Promise<{
+  agentId: string;
+  sessionId: string;
+  filePath: string;
+  created: boolean;
+}> {
+  const store = await loadSessionStore();
+  const meta = store[sessionKey];
+  const agentId =
+    (meta as { __agentDir?: string } | undefined)?.__agentDir
+    ?? parseAgentIdFromKey(sessionKey)
+    ?? "main";
+  const created = !meta;
+  const sessionId =
+    typeof meta?.sessionId === "string" && meta.sessionId.trim().length > 0
+      ? meta.sessionId
+      : randomUUID();
+
+  let filePath = meta ? await resolveSessionFile(meta, sessionKey) : null;
+  const sessionsDir = nodePath.join(getStateDir(), "agents", agentId, "sessions");
+  await fs.mkdir(sessionsDir, { recursive: true });
+
+  if (!filePath) {
+    filePath = nodePath.join(sessionsDir, `${sessionId}.jsonl`);
+  }
+
+  try {
+    await fs.access(filePath);
+  } catch {
+    await fs.writeFile(filePath, "", "utf-8");
+  }
+
+  const sessionsJsonPath = nodePath.join(sessionsDir, "sessions.json");
+  let sessionsJson: Record<string, Record<string, unknown>> = {};
+  try {
+    const raw = await fs.readFile(sessionsJsonPath, "utf-8");
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") {
+      sessionsJson = parsed as Record<string, Record<string, unknown>>;
+    }
+  } catch {
+    // First session for this agent or unreadable store; recreate below.
+  }
+
+  const baseEntry = {
+    ...((meta && typeof meta === "object") ? meta as Record<string, unknown> : {}),
+    ...((sessionsJson[sessionKey] && typeof sessionsJson[sessionKey] === "object")
+      ? sessionsJson[sessionKey]
+      : {}),
+  };
+  delete baseEntry.__agentDir;
+  sessionsJson[sessionKey] = {
+    ...baseEntry,
+    sessionId,
+    sessionFile: filePath,
+    updatedAt: Date.now(),
+  };
+  await fs.writeFile(sessionsJsonPath, `${JSON.stringify(sessionsJson, null, 2)}\n`, "utf-8");
+
+  return { agentId, sessionId, filePath, created };
 }
 
 function ensureGatewayWarmup(api: OpenClawPluginApi): Promise<void> {
@@ -5961,6 +6041,74 @@ const teamOrchestration = {
     });
 
     // --- Chat fork: copy transcript up to a seq cutoff into a new session ---
+
+    api.registerGatewayMethod("chat.appendMessage", async ({ params, respond }: any) => {
+      const p = (params ?? {}) as {
+        sessionKey?: string;
+        message?: string;
+        role?: string;
+        displayText?: string;
+        idempotencyKey?: string;
+      };
+      const sessionKey = typeof p.sessionKey === "string" ? p.sessionKey.trim() : "";
+      const message = typeof p.message === "string" ? p.message : "";
+      const displayText =
+        typeof p.displayText === "string" && p.displayText.trim().length > 0
+          ? p.displayText.trim()
+          : message;
+      const role =
+        p.role === "assistant"
+          ? "assistant"
+          : p.role === undefined || p.role === "user"
+            ? "user"
+            : null;
+      const idempotencyKey =
+        typeof p.idempotencyKey === "string" && p.idempotencyKey.trim().length > 0
+          ? p.idempotencyKey.trim()
+          : undefined;
+
+      if (!sessionKey || !message.trim() || !role) {
+        respond(false, {
+          error: "invalid_params",
+          message: "sessionKey, message, and role ('user' or 'assistant') are required",
+        });
+        return;
+      }
+
+      try {
+        const { agentId, sessionId, filePath, created } = await ensureAppendableSession(sessionKey);
+        const timestamp = Date.now();
+        const messageId = SessionManager.open(filePath).appendMessage(
+          buildAppendedTranscriptMessage({
+            role,
+            message,
+            timestamp,
+            idempotencyKey,
+          }),
+        );
+
+        sessionIndexOnStart({ sessionKey, sessionId, agentId });
+        sessionIndexOnMessage({
+          sessionKey,
+          text: displayText,
+          role,
+          agentId,
+        });
+        emitSessionIndexUpdated(sessionKey, { action: "append_message", agentId, role });
+
+        respond(true, {
+          ok: true,
+          messageId,
+          sessionId,
+          createdSession: created,
+        });
+      } catch (err: any) {
+        respond(false, {
+          error: "append_failed",
+          message: err?.message ?? "Failed to append message to session transcript",
+        });
+      }
+    });
 
     api.registerGatewayMethod("chat.fork", async ({ params, respond }: any) => {
       const p = (params ?? {}) as {

@@ -190,6 +190,7 @@ export function AgentRuntimeProvider({
   onChatStartedRef.current = onChatStarted;
   const [uploadProgress, setUploadProgress] = useState<ChatUploadProgressState>(idleUploadProgress);
   const uploadAbortRef = useRef<AbortController | null>(null);
+  const audioChunkSendChainRef = useRef<Promise<void>>(Promise.resolve());
 
   const effectiveKey = useMemo(
     () => sessionKey ?? `agent:${agentName}:aa:${crypto.randomUUID()}`,
@@ -540,36 +541,46 @@ export function AgentRuntimeProvider({
     }
   }, [agentName, effectiveKey, gateway, sendMessage, setChatActive]);
 
-  // Streaming audio chunk: upload + send as its own message, but skip the global
-  // upload-progress UI churn (one indicator every chunk would be unusable).
+  // Streaming audio chunk: upload + append to the session transcript without
+  // starting a new turn. Skip the global upload-progress UI churn because one
+  // indicator per chunk would be unusable.
   const handleSendAudioChunk = useCallback(async (blob: Blob, meta: { seq: number; isFinal: boolean }) => {
     if (!chatActiveFiredRef.current) {
       chatActiveFiredRef.current = true;
       setChatActive(true);
       onChatStartedRef.current?.(effectiveKey);
     }
-    const base64 = await blobToBase64(blob);
-    const mimeType = blob.type || "audio/webm";
-    const ext = mimeType.includes("mp4") ? "m4a" : "webm";
-    const finalTag = meta.isFinal ? "-final" : "";
-    const fileName = `chunk-${String(meta.seq).padStart(4, "0")}${finalTag}-${new Date().toISOString().replace(/[:.]/g, "-")}.${ext}`;
-    const ref = await uploadChatAttachment(gateway, agentName, {
-      fileName,
-      mimeType,
-      file: blob,
-    });
-    const url = await buildSignedWorkspaceFileUrl(gateway, ref, { fileName: ref.fileName });
-    const attachment: RpcAttachment = {
-      mimeType,
-      content: base64,
-      fileName: ref.fileName,
-      workspaceId: ref.workspaceId,
-      path: ref.path,
-      size: ref.size,
-      url,
+    const appendChunk = async () => {
+      const mimeType = blob.type || "audio/webm";
+      const ext = mimeType.includes("mp4") ? "m4a" : "webm";
+      const finalTag = meta.isFinal ? "-final" : "";
+      const fileName = `chunk-${String(meta.seq).padStart(4, "0")}${finalTag}-${new Date().toISOString().replace(/[:.]/g, "-")}.${ext}`;
+      const ref = await uploadChatAttachment(gateway, agentName, {
+        fileName,
+        mimeType,
+        file: blob,
+      });
+
+      const res = await gateway.request("chat.appendMessage", {
+        sessionKey: effectiveKey,
+        role: "user",
+        message: appendAttachmentManifest("", [ref]),
+        displayText: "Voice note",
+        idempotencyKey: `audio-chunk:${fileName}`,
+      });
+      if (!res.ok) {
+        const errMsg =
+          (res.error as { message?: string } | undefined)?.message
+          ?? (res.payload as { message?: string } | undefined)?.message
+          ?? "Failed to append audio chunk to the session transcript";
+        throw new Error(errMsg);
+      }
     };
-    await sendMessage(appendAttachmentManifest("", [ref]), undefined, [attachment], "");
-  }, [agentName, effectiveKey, gateway, sendMessage, setChatActive]);
+
+    const next = audioChunkSendChainRef.current.then(appendChunk, appendChunk);
+    audioChunkSendChainRef.current = next.catch(() => {});
+    return next;
+  }, [agentName, effectiveKey, gateway, setChatActive]);
 
   const chatComposerCtx = useMemo<ChatComposerCtx>(() => ({
     sessionKey: effectiveKey,
