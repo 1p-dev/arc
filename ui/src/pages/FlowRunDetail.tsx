@@ -1,0 +1,465 @@
+// Flow run detail (/manage/flows/:runId).
+//
+// Shows the run's visualiser (reusing FlowCanvas + FlowCard) with a live
+// state overlay, plus a right rail with run metadata, a collapsible
+// scratchpad / inputs, and the event timeline. Refetches on any
+// flow.run.updated / flow.run.cancelled event so live runs animate.
+
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, ChevronDown, ChevronRight, RefreshCw, X } from "lucide-react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import PageShell from "@/components/PageShell";
+import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
+import { GatewayContext } from "@/gateway/store";
+import { getOrchestrationEventStream } from "@/gateway/orchestrationEvents";
+import { useFlowdownFile } from "@/components/flowdown/useFlowdownFile";
+import { FlowCanvas } from "@/components/flowdown/FlowCanvas";
+import { cancelFlowRun, type FlowRun, type FlowRunStatus } from "@/hooks/useFlowRuns";
+import type { FlowEvent, FlowStepState } from "@flowdown/types.js";
+
+const STATUS_CLASS: Record<FlowRunStatus, string> = {
+  running:        "bg-sky-500/15 text-sky-600 border-sky-500/30",
+  suspended:      "bg-amber-500/15 text-amber-700 border-amber-500/30",
+  awaiting_child: "bg-violet-500/15 text-violet-600 border-violet-500/30",
+  completed:      "bg-emerald-500/12 text-emerald-700 border-emerald-500/30",
+  failed:         "bg-rose-500/12 text-rose-600 border-rose-500/30",
+  stopped:        "bg-slate-500/15 text-slate-700 border-slate-500/30",
+  cancelled:      "bg-slate-500/12 text-slate-500 border-slate-500/30",
+};
+
+const ACTIVE_STATUSES: FlowRunStatus[] = ["running", "suspended", "awaiting_child"];
+
+function formatFlowLocation(flowPath: string, flowName: string): string {
+  const m = flowPath.match(/\/workspaces\/([^/]+)\/flows\/([^/]+)\/FLOW\.md$/i);
+  if (m) {
+    const [, workspace, dir] = m;
+    return dir.toLowerCase() === flowName.toLowerCase() ? workspace : `${workspace} / ${dir}`;
+  }
+  return flowPath
+    .replace(/^\/home\/[^/]+/, "~")
+    .replace(/^~\/\.openclaw\/workspaces\//, "./")
+    .replace(/\/flows\//, "/")
+    .replace(/\/FLOW\.md$/i, "");
+}
+
+/**
+ * `run.flowPath` is absolute on-disk (`.../workspaces/<ws>/flows/<dir>/FLOW.md`).
+ * `useFlowdownFile` takes a workspace-relative path and prepends the
+ * workspace root itself. Strip everything up to and including the workspace
+ * segment so what's passed in is just `flows/<dir>/FLOW.md`.
+ */
+function toWorkspaceRelative(flowPath: string): string {
+  const m = flowPath.match(/\/workspaces\/[^/]+\/(.+)$/i);
+  return m ? m[1] : flowPath;
+}
+
+function formatTime(msOrIso: number | string): string {
+  const d = typeof msOrIso === "number" ? new Date(msOrIso) : new Date(msOrIso);
+  return d.toLocaleString();
+}
+
+function formatDuration(startIso: string, endIso: string | null): string {
+  const start = new Date(startIso).getTime();
+  const end = endIso ? new Date(endIso).getTime() : Date.now();
+  const ms = Math.max(0, end - start);
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  if (m < 60) return rem === 0 ? `${m}m` : `${m}m ${rem}s`;
+  const h = Math.floor(m / 60);
+  const remM = m % 60;
+  return remM === 0 ? `${h}h` : `${h}h ${remM}m`;
+}
+
+const STEP_STATUS_DOT: Record<string, string> = {
+  pending:   "bg-slate-300",
+  running:   "bg-sky-500 animate-pulse",
+  completed: "bg-emerald-500",
+  failed:    "bg-rose-500",
+  skipped:   "bg-slate-400",
+  waiting:   "bg-amber-500 animate-pulse",
+};
+
+const EVENT_KIND_COLOUR: Record<string, string> = {
+  step_dispatched:   "text-sky-600",
+  step_completed:    "text-emerald-600",
+  step_failed:       "text-rose-600",
+  step_retried:      "text-amber-700",
+  run_started:       "text-sky-600",
+  run_completed:     "text-emerald-600",
+  run_failed:        "text-rose-600",
+  run_cancelled:     "text-slate-500",
+  run_stopped:       "text-slate-600",
+  wait_started:      "text-amber-700",
+  wait_woken:        "text-emerald-600",
+  wait_timed_out:    "text-rose-600",
+  operator_prompted: "text-violet-600",
+  operator_answered: "text-violet-600",
+  goto_followed:     "text-indigo-600",
+  branch_taken:      "text-amber-700",
+};
+
+export default function FlowRunDetail() {
+  const { runId } = useParams<{ runId: string }>();
+  const navigate = useNavigate();
+  const gw = useContext(GatewayContext);
+
+  const [run, setRun] = useState<FlowRun | null>(null);
+  const [events, setEvents] = useState<FlowEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [inputsOpen, setInputsOpen] = useState(false);
+  const [scratchOpen, setScratchOpen] = useState(false);
+
+  const fetchId = useRef(0);
+  const load = useMemo(
+    () => async () => {
+      if (!runId || gw.status !== "connected") return;
+      const id = ++fetchId.current;
+      setLoading(true);
+      setError(null);
+      try {
+        const [runRes, evRes] = await Promise.all([
+          gw.request("flowdown.getRun", { runId }),
+          gw.request("flowdown.getRunEvents", { runId, limit: 500 }),
+        ]);
+        if (fetchId.current !== id) return;
+        if (runRes.ok && runRes.payload) {
+          const p = runRes.payload as { run?: FlowRun };
+          setRun(p.run ?? null);
+        } else {
+          setError("Run not found");
+        }
+        if (evRes.ok && evRes.payload) {
+          const p = evRes.payload as { events?: FlowEvent[] };
+          setEvents(p.events ?? []);
+        }
+      } catch (e) {
+        if (fetchId.current === id) {
+          setError(e instanceof Error ? e.message : String(e));
+        }
+      } finally {
+        if (fetchId.current === id) setLoading(false);
+      }
+    },
+    [gw, runId],
+  );
+
+  useEffect(() => { void load(); }, [load]);
+
+  // Live refresh: only refetch when an event for THIS run lands.
+  useEffect(() => {
+    if (!runId || gw.status !== "connected") return;
+    const stream = getOrchestrationEventStream(gw);
+    const unsub = stream.subscribe((ev) => {
+      if ((ev.type === "flow.run.updated" || ev.type === "flow.run.cancelled")
+          && ev.runId === runId) {
+        void load();
+      }
+    });
+    return unsub;
+  }, [gw, runId, load]);
+
+  // Load the source flow file so we can render the visualiser with state.
+  const flowFile = useFlowdownFile(
+    run?.workspaceId ?? "",
+    run?.flowPath ? toWorkspaceRelative(run.flowPath) : "",
+  );
+
+  usePageSubtitle(run?.flowName ?? "Flow run");
+
+  const onCancel = async () => {
+    if (!run) return;
+    setBusy(true);
+    const res = await cancelFlowRun(gw, run.id, "Cancelled from detail page");
+    setBusy(false);
+    if (res.ok) {
+      toast.success("Run cancelled");
+      setCancelOpen(false);
+      void load();
+    } else {
+      toast.error(res.error ?? "Failed to cancel run");
+    }
+  };
+
+  // Build a set of card ids corresponding to the active / recently-active
+  // step so FlowCanvas can flash them. Cards whose stepName matches the
+  // current step get flashed.
+  const recentlyChanged = useMemo(() => {
+    const changed = new Set<string>();
+    const added = new Set<string>();
+    const removed = new Set<string>();
+    if (!run || !flowFile.flowGraph) return { added, changed, removed };
+    const active = run.currentStep?.toLowerCase();
+    if (!active) return { added, changed, removed };
+    for (const card of flowFile.flowGraph.cards) {
+      if (card.stepName.toLowerCase() === active) changed.add(card.id);
+    }
+    return { added, changed, removed };
+  }, [run, flowFile.flowGraph]);
+
+  if (!runId) {
+    return (
+      <PageShell><div className="py-16 text-center text-muted-foreground">Missing run id.</div></PageShell>
+    );
+  }
+
+  return (
+    <PageShell
+      padding="p-0"
+      stickyHeader={
+        <div className="py-3 pr-4 pl-2 flex items-center gap-2 flex-wrap">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => navigate("/manage/flows")}
+            aria-label="Back to flows"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Button>
+          <div className="mr-auto">
+            <div className="text-base font-semibold">{run?.flowName ?? runId}</div>
+            <div className="text-xs text-muted-foreground truncate max-w-[60vw]">
+              {run ? formatFlowLocation(run.flowPath, run.flowName) : "\u00A0"}
+            </div>
+          </div>
+          {run && (
+            <Badge variant="outline" className={STATUS_CLASS[run.status]}>
+              {run.status.replace(/_/g, " ")}
+            </Badge>
+          )}
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={() => void load()}
+            disabled={loading}
+            aria-label="Refresh"
+          >
+            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+          </Button>
+          {run && ACTIVE_STATUSES.includes(run.status) && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setCancelOpen(true)}
+              className="text-rose-600 border-rose-500/40"
+            >
+              <X className="h-4 w-4 mr-1" />
+              Cancel
+            </Button>
+          )}
+        </div>
+      }
+    >
+      {error && (
+        <div className="m-4 rounded-md border border-rose-500/40 bg-rose-500/8 px-3 py-2 text-sm text-rose-700">
+          {error}
+        </div>
+      )}
+
+      {run && (
+        <div className="grid grid-cols-[1fr_360px] gap-0 h-[calc(100vh-120px)]">
+          {/* Left: visualiser */}
+          <div className="relative border-r overflow-hidden bg-muted/10">
+            {flowFile.loading && !flowFile.flowGraph && (
+              <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
+                Loading flow…
+              </div>
+            )}
+            {flowFile.error && (
+              <div className="absolute inset-0 flex items-center justify-center text-sm text-rose-700">
+                {flowFile.error}
+              </div>
+            )}
+            {flowFile.flowGraph && (
+              <FlowCanvas
+                graph={flowFile.flowGraph}
+                selectedCardId={null}
+                onSelectCard={() => {}}
+                onRunFlow={() => {}}
+                onNavigateStep={() => {}}
+                recentlyChanged={recentlyChanged}
+              />
+            )}
+          </div>
+
+          {/* Right rail: metadata + events */}
+          <div className="overflow-y-auto">
+            <Section title="Run">
+              <Row label="Started" value={formatTime(run.startedAt)} />
+              <Row label="Duration" value={formatDuration(run.startedAt, run.completedAt)} />
+              {run.completedAt && <Row label="Ended" value={formatTime(run.completedAt)} />}
+              <Row label="Current step" value={run.currentStep ?? "—"} />
+              <Row label="Workspace" value={run.workspaceId} mono />
+              <Row label="Triggered by" value={`${run.triggeredBy.kind}: ${run.triggeredBy.ref}`} />
+              <Row label="Mode" value={run.mode} />
+              {run.terminalReason && <Row label="Reason" value={run.terminalReason} />}
+              <Row label="Events" value={String(run.eventCount)} />
+              {run.errorCount > 0 && <Row label="Errors" value={String(run.errorCount)} />}
+              {run.retryCount > 0 && <Row label="Retries" value={String(run.retryCount)} />}
+            </Section>
+
+            {Object.keys(run.steps).length > 0 && (
+              <Section title="Steps">
+                <div className="space-y-1.5">
+                  {Object.entries(run.steps).map(([name, step]) => (
+                    <StepRow key={name} name={name} step={step} isCurrent={run.currentStep === name} />
+                  ))}
+                </div>
+              </Section>
+            )}
+
+            <Section title="Inputs">
+              <Collapsible
+                open={inputsOpen}
+                onToggle={() => setInputsOpen((v) => !v)}
+                label={`${Object.keys(run.inputs).length} key${Object.keys(run.inputs).length === 1 ? "" : "s"}`}
+                body={
+                  Object.keys(run.inputs).length === 0
+                    ? <div className="text-xs text-muted-foreground">No inputs.</div>
+                    : <pre className="text-xs font-mono whitespace-pre-wrap break-words">{JSON.stringify(run.inputs, null, 2)}</pre>
+                }
+              />
+            </Section>
+
+            {run.currentStep && run.steps[run.currentStep]?.scratchpad !== undefined && (
+              <Section title="Scratchpad">
+                <Collapsible
+                  open={scratchOpen}
+                  onToggle={() => setScratchOpen((v) => !v)}
+                  label={`current step (${run.currentStep})`}
+                  body={
+                    <pre className="text-xs font-mono whitespace-pre-wrap break-words">
+                      {JSON.stringify(run.steps[run.currentStep].scratchpad, null, 2)}
+                    </pre>
+                  }
+                />
+              </Section>
+            )}
+
+            <Section title={`Events (${events.length})`}>
+              <div className="space-y-1">
+                {events.length === 0 && (
+                  <div className="text-xs text-muted-foreground">No events yet.</div>
+                )}
+                {events.slice().reverse().map((ev) => (
+                  <div key={ev.id} className="text-xs flex items-baseline gap-2">
+                    <span className="text-muted-foreground tabular-nums w-[56px] shrink-0">
+                      {new Date(ev.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+                    </span>
+                    <span className={`font-medium ${EVENT_KIND_COLOUR[ev.kind] ?? "text-foreground"}`}>
+                      {ev.kind.replace(/_/g, " ")}
+                    </span>
+                    {ev.step && (
+                      <span className="text-muted-foreground truncate">{ev.step}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </Section>
+          </div>
+        </div>
+      )}
+
+      <AlertDialog open={cancelOpen} onOpenChange={setCancelOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Cancel this flow run?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Cancellation cascades to any child runs.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>Keep running</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => void onCancel()}
+              disabled={busy}
+              className="bg-rose-600 hover:bg-rose-700"
+            >
+              Cancel run
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </PageShell>
+  );
+}
+
+// ---------- small helpers ----------
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="border-b px-4 py-3">
+      <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mb-2">
+        {title}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function Row({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+  return (
+    <div className="flex gap-3 text-sm py-0.5">
+      <div className="w-24 shrink-0 text-muted-foreground text-xs pt-0.5">{label}</div>
+      <div className={`flex-1 ${mono ? "font-mono text-xs break-all" : ""}`}>{value}</div>
+    </div>
+  );
+}
+
+function StepRow({
+  name,
+  step,
+  isCurrent,
+}: {
+  name: string;
+  step: FlowStepState;
+  isCurrent: boolean;
+}) {
+  return (
+    <div className={`flex items-center gap-2 text-xs ${isCurrent ? "font-semibold" : ""}`}>
+      <span className={`inline-block w-2 h-2 rounded-full ${STEP_STATUS_DOT[step.status] ?? "bg-slate-300"}`} />
+      <span className="truncate flex-1">{name}</span>
+      <span className="text-muted-foreground">{step.status}</span>
+      {step.attempts > 1 && (
+        <span className="text-amber-700">×{step.attempts}</span>
+      )}
+    </div>
+  );
+}
+
+function Collapsible({
+  open,
+  onToggle,
+  label,
+  body,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  label: string;
+  body: React.ReactNode;
+}) {
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={onToggle}
+        className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+      >
+        {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+        {label}
+      </button>
+      {open && <div className="mt-2 rounded bg-muted/40 p-2 max-h-[320px] overflow-auto">{body}</div>}
+    </div>
+  );
+}

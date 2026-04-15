@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, Archive, BarChart3, Bot, Bug, CheckSquare, ChevronDown, ChevronLeft, Clock, FileText, GitFork, HardDrive, List, Loader2, LogOut, Menu, MessageSquare, MoreHorizontal, PanelLeft, Pencil, Pin, Search, Settings, Sparkles, Trash2, Wrench, X, Phone } from "lucide-react";
+import { Activity, Archive, BarChart3, Bot, Bug, CheckSquare, ChevronDown, ChevronLeft, Clock, FileText, GitFork, HardDrive, List, Loader2, LogOut, Menu, MessageSquare, MoreHorizontal, PanelLeft, Pencil, Pin, Search, Settings, Sparkles, Trash2, Workflow, Wrench, X, Phone } from "lucide-react";
+import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useSession } from "@/contexts/SessionContext";
@@ -504,6 +505,7 @@ const navItems: NavGroup[] = [
 
 const manageNavItems: NavItem[] = [
   { to: "/workspaces", label: "Workspaces", icon: HardDrive },
+  { to: "/manage/flows", label: "Flows", icon: Workflow },
   { to: "/cron", label: "Scheduled Jobs", icon: Clock },
   { to: "/manage/communication", label: "Communication", icon: MessageSquare },
   { to: "/usage", label: "Usage", icon: BarChart3 },
@@ -528,6 +530,7 @@ const SIDEBAR_MAX_WIDTH = Math.round(SIDEBAR_DEFAULT_WIDTH * 1.2); // +20%
 
 export default function Sidebar() {
   const { overrideHidden, previewActive, requestHide, requestShow } = useSidebarCollapse();
+  const activeFlowRunCount = useActiveFlowRunCount();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(() => {
@@ -711,6 +714,7 @@ export default function Sidebar() {
         </button>
         {manageMenuOpen && (!collapsed || mobileOpen) && manageNavItems.map((item) => {
           const isActive = location.pathname === item.to || location.pathname.startsWith(item.to + "/");
+          const showFlowBadge = item.to === "/manage/flows" && activeFlowRunCount > 0;
           return (
             <NavLink
               key={item.to}
@@ -720,7 +724,12 @@ export default function Sidebar() {
               }`}
             >
               <item.icon className="w-4 h-4 shrink-0" />
-              <span>{item.label}</span>
+              <span className="flex-1">{item.label}</span>
+              {showFlowBadge && (
+                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-sky-500/15 text-sky-600 text-[10px] font-semibold tabular-nums">
+                  {activeFlowRunCount}
+                </span>
+              )}
             </NavLink>
           );
         })}
