@@ -28,9 +28,14 @@ const MAX_PER_SESSION = 5;
 
 interface FailureStore {
   map: Map<string, FailureRecord[]>;
+  /** Sessions where the success-after-failure hint has already been shown
+   *  for the current failure cluster. Reset on each new recorded failure. */
+  hintShown: Set<string>;
 }
 
-const store: FailureStore = ((globalThis as any).__turnFailures ??= { map: new Map() });
+const store: FailureStore = ((globalThis as any).__turnFailures ??= { map: new Map(), hintShown: new Set() });
+// Migration safety: older globalThis value may not have the hintShown set.
+if (!(store as any).hintShown) (store as any).hintShown = new Set();
 
 function prune(records: FailureRecord[]): FailureRecord[] {
   const cutoff = Date.now() - FAILURE_TTL_MS;
@@ -146,11 +151,30 @@ export function recordToolFailure(sessionKey: string, toolName: string, error: u
     recordedAt: Date.now(),
   });
   store.map.set(sessionKey, existing);
+  // New failure → re-arm the success-hint so the next success triggers it again.
+  store.hintShown.delete(sessionKey);
 }
 
 /** Does this session have any unresolved recent failures? */
 export function hasUnresolvedFailures(sessionKey: string): boolean {
   return getRecentFailures(sessionKey).length > 0;
+}
+
+/**
+ * Should the "tool succeeded after a previous failure" hint fire for this
+ * session right now? Yes only if (a) there's an unresolved failure and
+ * (b) the hint has not already been shown for this failure cluster.
+ *
+ * Caller must invoke this exactly once per candidate tool_result — it also
+ * marks the hint as shown, so subsequent successes stay quiet until a new
+ * failure arms it again via recordToolFailure().
+ */
+export function consumeSuccessHint(sessionKey: string): boolean {
+  if (!sessionKey) return false;
+  if (!hasUnresolvedFailures(sessionKey)) return false;
+  if (store.hintShown.has(sessionKey)) return false;
+  store.hintShown.add(sessionKey);
+  return true;
 }
 
 /** Get pruned recent failures for a session (does not clear -- caller decides). */
@@ -169,6 +193,7 @@ export function getRecentFailures(sessionKey: string): FailureRecord[] {
 /** Clear failures for a session (call after the agent has had a chance to act). */
 export function clearFailures(sessionKey: string): void {
   store.map.delete(sessionKey);
+  store.hintShown.delete(sessionKey);
 }
 
 /**

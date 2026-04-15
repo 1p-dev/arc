@@ -1,6 +1,7 @@
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { Pencil, X, Loader2, Check, ChevronLeft, ChevronRight, ChevronDown, Clock, FolderOpen, FolderPlus, Camera, Upload, Plus, Search, Shield, Save, Trash2, AlertTriangle, PanelLeft, PanelLeftClose, Link } from "lucide-react";
 import { useContext, useState, useCallback, useEffect, useMemo, useRef } from "react";
+import { createPortal } from "react-dom";
 import PageShell from "@/components/PageShell";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { toast } from "sonner";
@@ -2250,24 +2251,45 @@ function SecurityGroupLabel({
   const [open, setOpen] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
 
   // Close on outside click
   useEffect(() => {
     if (!open) return;
     const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false);
-        setShowCreate(false);
-        onNewGroupNameChange("");
-      }
+      const target = e.target as Node;
+      if (ref.current?.contains(target)) return;
+      if (popRef.current?.contains(target)) return;
+      setOpen(false);
+      setShowCreate(false);
+      onNewGroupNameChange("");
     };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
   }, [open, onNewGroupNameChange]);
 
+  // Track button position so the portal stays anchored on scroll/resize
+  useEffect(() => {
+    if (!open || !btnRef.current) return;
+    const update = () => {
+      const r = btnRef.current?.getBoundingClientRect();
+      if (r) setPos({ top: r.bottom + 4, left: r.left });
+    };
+    update();
+    window.addEventListener("scroll", update, true);
+    window.addEventListener("resize", update);
+    return () => {
+      window.removeEventListener("scroll", update, true);
+      window.removeEventListener("resize", update);
+    };
+  }, [open]);
+
   return (
     <div className="relative" ref={ref}>
       <button
+        ref={btnRef}
         type="button"
         onClick={() => setOpen(!open)}
         disabled={saving}
@@ -2282,8 +2304,12 @@ function SecurityGroupLabel({
         <ChevronDown className={`w-3 h-3 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
 
-      {open && (
-        <div className="absolute left-0 top-full mt-1 z-50 w-52 rounded-lg border border-border bg-popover shadow-lg">
+      {open && pos && createPortal(
+        <div
+          ref={popRef}
+          style={{ position: "fixed", top: pos.top, left: pos.left }}
+          className="z-50 w-52 rounded-lg border border-border bg-popover shadow-lg"
+        >
           <div className="py-1">
             <button
               type="button"
@@ -2348,7 +2374,8 @@ function SecurityGroupLabel({
               </div>
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
@@ -2375,19 +2402,39 @@ function AgentTagsEditor({
   const [showCreate, setShowCreate] = useState(false);
   const [newTag, setNewTag] = useState("");
   const ref = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
 
   // Close on outside click
   useEffect(() => {
     if (!open) return;
     const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false);
-        setShowCreate(false);
-        setNewTag("");
-      }
+      const target = e.target as Node;
+      if (ref.current?.contains(target)) return;
+      if (popRef.current?.contains(target)) return;
+      setOpen(false);
+      setShowCreate(false);
+      setNewTag("");
     };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
+  }, [open]);
+
+  // Track button position so the portal stays anchored on scroll/resize
+  useEffect(() => {
+    if (!open || !btnRef.current) return;
+    const update = () => {
+      const r = btnRef.current?.getBoundingClientRect();
+      if (r) setPos({ top: r.bottom + 4, left: r.left });
+    };
+    update();
+    window.addEventListener("scroll", update, true);
+    window.addEventListener("resize", update);
+    return () => {
+      window.removeEventListener("scroll", update, true);
+      window.removeEventListener("resize", update);
+    };
   }, [open]);
 
   const handleCreateAndAdd = () => {
@@ -2421,6 +2468,7 @@ function AgentTagsEditor({
       {/* Add button + dropdown */}
       <div className="relative">
         <button
+          ref={btnRef}
           type="button"
           onClick={() => setOpen(!open)}
           disabled={saving}
@@ -2430,8 +2478,12 @@ function AgentTagsEditor({
           Tag
         </button>
 
-        {open && (
-          <div className="absolute left-0 top-full mt-1 z-50 w-52 rounded-lg border border-border bg-popover shadow-lg">
+        {open && pos && createPortal(
+          <div
+            ref={popRef}
+            style={{ position: "fixed", top: pos.top, left: pos.left }}
+            className="z-50 w-52 rounded-lg border border-border bg-popover shadow-lg"
+          >
             <div className="py-1 max-h-48 overflow-auto">
               {allTags.length === 0 && (
                 <p className="px-3 py-2 text-xs text-muted-foreground">No tags yet</p>
@@ -2494,7 +2546,8 @@ function AgentTagsEditor({
                 </div>
               )}
             </div>
-          </div>
+          </div>,
+          document.body
         )}
       </div>
     </div>

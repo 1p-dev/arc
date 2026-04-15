@@ -154,7 +154,7 @@ import { createSkillsSearchTool } from "./src/tools/skills-search.js";
 import { createToolsSearchTool } from "./src/tools/tools-search.js";
 import { createSaveMemoryTool } from "./src/tools/save-memory.js";
 import { recordPluginTool } from "./src/tool-registry.js";
-import { recordToolFailure, buildFailuresWarning, detectToolFailure, TOOL_FAILURE_INLINE_HINT, TOOL_SUCCESS_AFTER_FAILURE_HINT, hasUnresolvedFailures } from "./src/turn-failures.js";
+import { recordToolFailure, detectToolFailure, TOOL_FAILURE_INLINE_HINT, TOOL_SUCCESS_AFTER_FAILURE_HINT, consumeSuccessHint } from "./src/turn-failures.js";
 import { createSkillsRefreshTool } from "./src/tools/skills-refresh.js";
 import { createSkillsPromoteTool } from "./src/tools/skills-promote.js";
 import { createSkillsLoadTool } from "./src/tools/skills-load.js";
@@ -369,6 +369,16 @@ function persistGatewayWarmupState(state: GatewayWarmupState): void {
 }
 
 type ChatAppendRole = "user" | "assistant";
+type ChatAttachmentManifestRef = {
+  workspaceId: string;
+  path: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+};
+
+const CHAT_ATTACHMENT_MANIFEST_START = "<chat-attachments>";
+const CHAT_ATTACHMENT_MANIFEST_END = "</chat-attachments>";
 
 function buildAppendedTranscriptMessage(params: {
   role: ChatAppendRole;
@@ -444,6 +454,118 @@ async function ensureAppendableSession(sessionKey: string): Promise<{
   await fs.writeFile(sessionsJsonPath, `${JSON.stringify(sessionsJson, null, 2)}\n`, "utf-8");
 
   return { agentId, sessionId, filePath, created };
+}
+
+function appendAttachmentManifestToText(text: string, refs: readonly ChatAttachmentManifestRef[]): string {
+  if (refs.length === 0) return text;
+  const manifest = `${CHAT_ATTACHMENT_MANIFEST_START}${JSON.stringify(refs)}${CHAT_ATTACHMENT_MANIFEST_END}`;
+  return text.trim().length > 0 ? `${text}\n\n${manifest}` : manifest;
+}
+
+function extractAttachmentManifestFromText(text: string): {
+  text: string;
+  attachments: ChatAttachmentManifestRef[];
+} {
+  const attachments: ChatAttachmentManifestRef[] = [];
+  let remaining = text;
+
+  while (true) {
+    const start = remaining.indexOf(CHAT_ATTACHMENT_MANIFEST_START);
+    const end = remaining.indexOf(CHAT_ATTACHMENT_MANIFEST_END);
+    if (start === -1 || end === -1 || end < start) break;
+
+    const before = remaining.slice(0, start).replace(/\s+$/, "");
+    const after = remaining.slice(end + CHAT_ATTACHMENT_MANIFEST_END.length).replace(/^\s+/, "");
+    const body = remaining
+      .slice(start + CHAT_ATTACHMENT_MANIFEST_START.length, end)
+      .trim();
+    try {
+      const parsed = JSON.parse(body);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          const ref = item as Partial<ChatAttachmentManifestRef>;
+          if (
+            typeof ref.workspaceId === "string"
+            && typeof ref.path === "string"
+            && typeof ref.fileName === "string"
+            && typeof ref.mimeType === "string"
+            && typeof ref.size === "number"
+          ) {
+            attachments.push({
+              workspaceId: ref.workspaceId,
+              path: ref.path,
+              fileName: ref.fileName,
+              mimeType: ref.mimeType,
+              size: ref.size,
+            });
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed manifests and keep parsing remaining text.
+    }
+    remaining = [before, after].filter(Boolean).join("\n\n");
+  }
+
+  if (attachments.length === 0) return { text, attachments: [] };
+  return { text: remaining, attachments };
+}
+
+async function transcribeAudioAttachmentRefs(
+  refs: readonly ChatAttachmentManifestRef[],
+  logger?: { info?: (msg: string) => void; warn?: (msg: string) => void },
+): Promise<string[]> {
+  const groqKey = process.env.GROQ_API_KEY;
+  if (!groqKey) return [];
+
+  const transcripts: string[] = [];
+  for (const ref of refs) {
+    if (!ref.mimeType.startsWith("audio/")) continue;
+    try {
+      const workspace = await workspaceGet(ref.workspaceId);
+      if (!workspace?.localPath) continue;
+
+      const workspaceRoot = nodePath.resolve(workspace.localPath);
+      const absolute = nodePath.resolve(workspaceRoot, ref.path);
+      const inWorkspace =
+        absolute === workspaceRoot
+        || absolute.startsWith(`${workspaceRoot}${nodePath.sep}`);
+      if (!inWorkspace) {
+        logger?.warn?.(`chat.appendMessage: rejected out-of-workspace audio path (${ref.path})`);
+        continue;
+      }
+
+      const audioBuffer = await fs.readFile(absolute);
+      const audioBlob = new Blob([audioBuffer], { type: ref.mimeType || "audio/webm" });
+      const form = new FormData();
+      form.append("file", audioBlob, ref.fileName || "recording.webm");
+      form.append("model", "whisper-large-v3-turbo");
+
+      const response = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${groqKey}` },
+        body: form,
+      });
+      if (!response.ok) {
+        const errorText = await response.text().catch(() => "unknown");
+        logger?.warn?.(
+          `chat.appendMessage: audio transcription failed (${response.status}): ${errorText.slice(0, 200)}`,
+        );
+        continue;
+      }
+
+      const payload = (await response.json()) as { text?: string };
+      const transcript = typeof payload.text === "string" ? payload.text.trim() : "";
+      if (!transcript) continue;
+      transcripts.push(transcript);
+      logger?.info?.(
+        `chat.appendMessage: transcribed audio attachment ${ref.fileName} -> ${transcript.length} chars`,
+      );
+    } catch (error) {
+      logger?.warn?.(`chat.appendMessage: audio transcription error: ${String(error)}`);
+    }
+  }
+  return transcripts;
 }
 
 function ensureGatewayWarmup(api: OpenClawPluginApi): Promise<void> {
@@ -2280,7 +2402,10 @@ const teamOrchestration = {
           let prefix: string | null = null;
           if (isFailure) {
             prefix = TOOL_FAILURE_INLINE_HINT;
-          } else if (hasUnresolvedFailures(sessionKey)) {
+          } else if (consumeSuccessHint(sessionKey)) {
+            // Fires ONCE per failure cluster: the first success after a
+            // recorded failure. Subsequent successes stay quiet until the
+            // next failure re-arms the hint.
             prefix = TOOL_SUCCESS_AFTER_FAILURE_HINT;
           }
           if (prefix) {
@@ -2589,18 +2714,19 @@ const teamOrchestration = {
       // the cutover is verified -- only triggers if mode somehow isn't custom).
       const useCustomBuilder = promptConfig.basePrompt.mode === "custom";
 
-      // Recent tool failures from after_tool_call hook -- prepended above the
-      // skills section so the agent sees the "save the fix" reminder before
-      // anything else when it reads the prompt.
-      const failuresWarning = buildFailuresWarning(sessionKey);
+      // NOTE: buildFailuresWarning is NOT included in the systemPrompt. A
+      // per-session warning that flips with failure state would invalidate
+      // the Anthropic prompt cache every turn it changed, which is both
+      // expensive and slow. Step-3 enforcement lives in the tool-result
+      // inline hints (TOOL_FAILURE_INLINE_HINT + TOOL_SUCCESS_AFTER_FAILURE_HINT)
+      // -- those are part of message history, not the cached system prefix,
+      // so they cost nothing in cache churn.
 
       const buildSystemPrompt = (jobContextText?: string): string => {
-        // Order matters. failuresWarning at the very top so step-3 reminders
-        // never get buried. Then agent-core (force-loaded) defines the
-        // operating model BEFORE personality, user profile, or memory.
-        // No identity line -- system-knowledge skill (hinted) covers that.
+        // Stable ordering. agent-core (force-loaded) defines the operating
+        // model before personality, user profile, or memory. No identity
+        // line -- system-knowledge skill (hinted) covers that.
         const sections = [
-          failuresWarning,
           customPrepend,
           skillsPrompt,        // agent-core is anchored first inside; loads before anything else
           systemPaths,
@@ -6076,12 +6202,33 @@ const teamOrchestration = {
       }
 
       try {
+        let finalMessage = message;
+        let effectiveDisplayText = displayText;
+        if (role === "user") {
+          const extracted = extractAttachmentManifestFromText(message);
+          if (extracted.attachments.length > 0) {
+            const transcripts = await transcribeAudioAttachmentRefs(extracted.attachments, api.logger);
+            if (transcripts.length > 0) {
+              const cleanedText = extracted.text
+                .replace(/^\[Audio message\]\s*/i, "")
+                .replace(/^voice note\s*/i, "")
+                .trim();
+              const transcriptText = transcripts.join("\n\n");
+              const resolvedText = cleanedText
+                ? `${transcriptText}\n\n${cleanedText}`
+                : transcriptText;
+              finalMessage = appendAttachmentManifestToText(resolvedText, extracted.attachments);
+              effectiveDisplayText = resolvedText;
+            }
+          }
+        }
+
         const { agentId, sessionId, filePath, created } = await ensureAppendableSession(sessionKey);
         const timestamp = Date.now();
         const messageId = SessionManager.open(filePath).appendMessage(
           buildAppendedTranscriptMessage({
             role,
-            message,
+            message: finalMessage,
             timestamp,
             idempotencyKey,
           }),
@@ -6090,7 +6237,7 @@ const teamOrchestration = {
         sessionIndexOnStart({ sessionKey, sessionId, agentId });
         sessionIndexOnMessage({
           sessionKey,
-          text: displayText,
+          text: effectiveDisplayText,
           role,
           agentId,
         });
