@@ -58,6 +58,37 @@ Use `context_search` with a description of the work. It fans out to flows, skill
 
 Run through these tiers **in order**. Take the first match.
 
+### META -- modify the platform itself
+
+The request is to change *how the agent platform works*, not to produce a deliverable. Skills, agents, flows-as-artefacts, triggers, memory entries, credentials -- all live behind dedicated meta-skills with their own workflows (often interactive co-design with the operator). Routing here first is mandatory; otherwise you will freelance instead of using the proper workshop.
+
+**Signals:**
+- "setup / set up / build / create / make / design / write / install / sync / package / test a skill"
+- "create / register / configure / edit an agent"
+- "author / write / edit a flow", "set up a trigger / cron / schedule"
+- "remember this", "save this to memory", "update memory"
+- "store / save a credential / API key / secret"
+- Any verb pointing at the platform's own primitives (skills, agents, flows, triggers, memory, credentials, providers)
+
+**Action:** route to the meta-skill, then let *that* skill drive the work (most of them are interactive workshops).
+
+| Domain | Read this skill |
+|---|---|
+| Skills (interactive co-design / training mode) | `skill-learning` |
+| Skills (search / install / test / sync / package mechanics) | `universal-skills-manager` |
+| Agents | `agent-ops` (then `site_admin` tools) |
+| Flows (authoring) | `flowdown` |
+| Flows (running an existing one) | re-classify as INLINE/JOB/FLOW below |
+| Triggers / cron / scheduling | `trigger-setup` (or `provider-builder` for custom probes) |
+| Memory (engram, save_memory, skill updates) | `agent-memory` |
+| Credentials / secrets / API keys | `agent-security` (collection via `user_prompt` `type: "secret"`) |
+
+**Critical -- never bake credentials into a skill, agent prompt, or flow body.** Always collect via `user_prompt` `type: "secret"` and reference the vault token. See `agent-security`.
+
+**When to ask the operator first:** for skill / agent / flow authoring, propose the workshop first ("I'll walk through this with you -- ready?") and let them green-light. For one-shot mechanics (run an install, refresh the index), just do it.
+
+---
+
 ### ANSWER -- respond directly
 
 The request is a question, explanation, lookup, or status check. No work product is needed.
@@ -150,7 +181,9 @@ The work follows a defined sequence of steps where ordering matters, error handl
 | **Human interaction** | Messages to operator inbox | ASK OPERATOR with structured WAIT + TIMEOUT |
 | **Cost model** | Coordinator session + worker sessions | One dispatch per step (expensive per transition, cheap within a step) |
 
-**Action (existing flow):** if a flow already exists (found in Step 0), execute it. You have two modes:
+**Action (execute an existing flow).** This tier covers running flows, not authoring them. If no matching flow exists, the operator wants a *new* flow -- that's authoring, route to META instead.
+
+You have two execution modes:
 
 - **`flow_step`** (inline) -- you walk through the flow step by step in this session. The tool briefs you on each step with body, hints, notes, error handling, and scope guidance. You do the work, report back, get the next step. Fast, cheap, context carries across steps. Use this when the flow is straightforward and you can handle it here.
 
@@ -158,17 +191,9 @@ The work follows a defined sequence of steps where ordering matters, error handl
 
 Read the flow. You can judge which mode fits. When in doubt, start with `flow_step` -- if you hit something that needs the engine, the tool tells you and you can switch.
 
-**Action (new flow needed):** read the `flowdown` skill. It covers authoring, visualisation, the 13 primitives, linter rules, and the full workflow for building a flow with the operator. Write the `FLOW.md` file, open it in the visualiser, iterate with the operator.
+**A trigger is misbehaving** (firing wrong / too often / not at all) --> read `trigger-debugging` (6-step diagnosis). This is a runtime concern, not a setup concern -- new trigger setup belongs in META.
 
-**When to ask the operator first:** always for new flows. Flows are reusable artefacts that codify process. The operator should confirm the trigger, inputs, steps, and error handling before you commit them to a file. For executing an existing flow the operator asked you to run, just run it.
-
-**Triggers (automation):** if the flow needs to fire automatically on a schedule, when external data changes, or when a webhook arrives, wire a trigger. This is a separate concern from the flow body:
-
-- **Operator asks about scheduling / polling / automation / "run this every X"** --> read `trigger-setup` (operator-facing: environment wiring, stock cron / poller recipes, state-hash idioms, credential scoping, approval flow).
-- **Stock cron or HTTP-poller probe doesn't cover the source** (a custom API, IMAP, a polled SQL query, anything needing bespoke probing logic) --> read `provider-builder` and author a shared provider under `trigger-providers/`. Security rules there are mandatory; do not skip.
-- **A trigger is firing wrong / too often / not at all** --> read `trigger-debugging` (6-step diagnosis checklist).
-
-Triggers live in the flow's own `## Trigger` section as a fenced JSON block; do not invent a separate registry.
+**Authoring or modifying flows / triggers / providers --> META.** Anything that produces a new `.flow.md`, edits an existing one, wires a new trigger, or builds a custom provider is platform self-modification. Re-classify.
 
 ---
 
@@ -219,7 +244,7 @@ Not every decision needs confirmation. Not every decision should be made silentl
 ### Always ask
 
 - Creating a job (multi-agent work, non-trivial cost)
-- Authoring a new flow (reusable artefact, process commitment)
+- Any META work that produces a new platform artefact (skill, flow, agent, trigger, provider) -- the meta-skill itself runs the workshop, but the operator should green-light starting it
 - Upgrading an existing mechanism (changing how something is done)
 - Anything involving production systems, money, legal processes, or irreversible actions
 - When the operator's USER.md or prior instructions say to ask
@@ -264,12 +289,13 @@ Operator says "do X"
          v
   [Step 1] Classify
          |
-    +-----------+-----------+-----------+
-    |           |           |           |
-  ANSWER     INLINE       JOB        FLOW
-  respond    do it      job_create   author .flow.md
-  directly   here       + spawn      or flowdown_run
-                        coordinator
+    +--------+--------+--------+--------+--------+
+    |        |        |        |        |        |
+   META   ANSWER   INLINE     JOB      FLOW
+   route  respond   do it   job_create  flow_step
+   to     directly  here    + spawn    or flowdown_run
+   meta-                    coordinator (execute only --
+   skill                                authoring is META)
          |
          v
   [Step 2] Check upgrade path
@@ -284,13 +310,16 @@ Operator says "do X"
 
 | When you reach... | Read this skill |
 |---|---|
+| META path (skills) | `skill-learning` (interactive co-design), `universal-skills-manager` (mechanics) |
+| META path (flows -- authoring) | `flowdown` (authoring, visualisation, primitives, linter) |
+| META path (triggers -- setup) | `trigger-setup`, or `provider-builder` for custom probes |
+| META path (agents) | `agent-ops` |
+| META path (memory) | `agent-memory` |
+| META path (credentials) | `agent-security` |
 | JOB path | `job-coordinator` (how the coordinator works), `job-worker` (how workers execute) |
-| FLOW path (authoring) | `flowdown` (authoring, visualisation, primitives, linter) |
 | FLOW path (inline execution) | `flow_step` tool (step-by-step in your session) |
 | FLOW path (engine execution) | `flowdown_run` tool + `flowdown-executor` (engine dispatch contract) |
-| FLOW triggers (wiring cron / poller) | `trigger-setup` (operator-facing: environment wiring, state-hash idioms, approval flow, recipes) |
-| FLOW triggers (authoring a custom provider) | `provider-builder` (AI-facing: provider directory layout, probe contract, 11 security rules) |
-| FLOW triggers (a trigger isn't behaving) | `trigger-debugging` (6-step diagnosis: state, primitive, state-hash, flow start, overfire, incident) |
+| FLOW path (a trigger isn't behaving) | `trigger-debugging` (6-step diagnosis: state, primitive, state-hash, flow start, overfire, incident) |
 | Delegating to a specialist | `skill-catalogue` --> `skills_search` tool |
 | Operator interaction | `user-prompt` (structured input forms) |
 
