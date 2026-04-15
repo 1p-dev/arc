@@ -165,7 +165,7 @@ import { createFlowdownRunScriptTool } from "./src/tools/flowdown-run-script.js"
 import { createFlowStepTool } from "./src/tools/flow-step.js";
 import { FlowEngine, type DispatchAdapter, type TimerAdapter, type FlowRegistryAdapter, type WorkspaceAdapter } from "../flowdown/lib/engine.js";
 import { recoverRuns } from "../flowdown/lib/recovery.js";
-import { bootstrapTriggers } from "./src/triggerBoot.js";
+import { bootstrapTriggers, getTriggerRegistry, getCronScheduler, getPollScheduler } from "./src/triggerBoot.js";
 import { formatDispatchContext } from "../flowdown/lib/dispatch.js";
 import {
   applyTransition as flowApplyTransition,
@@ -1331,7 +1331,8 @@ const teamOrchestration = {
           });
           api.logger.info(
             `[flowdown] triggers registered=${report.registered} `
-            + `cronScheduled=${report.cronScheduled} errors=${report.errors.length}`,
+            + `cronScheduled=${report.cronScheduled} pollerScheduled=${report.pollerScheduled} `
+            + `errors=${report.errors.length}`,
           );
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
@@ -1781,6 +1782,83 @@ const teamOrchestration = {
         respond(true, { cancelled: true });
       } catch (e: any) {
         respond(false, { error: "cancel_failed", message: e?.message ?? String(e) });
+      }
+    });
+
+    // --- Triggers (subscription registry + kill switch) ---
+
+    api.registerGatewayMethod("flowdown.triggers.list", async ({ respond }: any) => {
+      const reg = getTriggerRegistry();
+      if (!reg) return respond(true, { subscriptions: [] });
+      const cron = getCronScheduler();
+      const subs = reg.listSubscriptions().map((s) => ({
+        id: s.id,
+        flowName: s.flowName,
+        flowPath: s.flowPath,
+        workspaceId: s.workspaceId,
+        type: s.declaration.type,
+        state: s.state,
+        registeredAt: s.registeredAt,
+        lastFiredAt: s.lastFiredAt,
+        lastRunId: s.lastRunId,
+        lastError: s.lastError,
+        fireCount: s.fireCount,
+        nextFireAt: s.declaration.type === "cron" ? (cron?.nextFireAt(s.id) ?? null) : null,
+        declaration: s.declaration.raw,
+      }));
+      respond(true, { subscriptions: subs });
+    });
+
+    api.registerGatewayMethod("flowdown.triggers.setState", async ({ params, respond }: any) => {
+      const reg = getTriggerRegistry();
+      if (!reg) return respond(false, { error: "triggers_not_ready" });
+      const id = params?.id as string | undefined;
+      const state = params?.state as string | undefined;
+      if (!id || !state) return respond(false, { error: "missing_params" });
+      if (state !== "active" && state !== "draft" && state !== "disabled") {
+        return respond(false, { error: "invalid_state", message: `state must be active|draft|disabled (got "${state}")` });
+      }
+      const applied = reg.setState(id, state);
+      if (!applied) return respond(false, { error: "subscription_not_found" });
+      respond(true, { id, state: applied });
+    });
+
+    api.registerGatewayMethod("flowdown.triggers.killAll", async ({ respond }: any) => {
+      // Incident-response kill switch: disables every subscription
+      // system-wide. Flows themselves are untouched; the operator can
+      // re-enable individual subs via setState once the incident is
+      // resolved. Re-bootstrapping (restart or config change) will
+      // also re-register at their declared states.
+      const reg = getTriggerRegistry();
+      const cron = getCronScheduler();
+      const poll = getPollScheduler();
+      if (!reg) return respond(true, { disabled: 0 });
+      const before = reg.listSubscriptions().length;
+      reg.disableAll();
+      cron?.cancelAll();
+      poll?.cancelAll();
+      respond(true, { disabled: before });
+    });
+
+    api.registerGatewayMethod("flowdown.triggers.testFire", async ({ params, respond }: any) => {
+      // Force-fire a subscription regardless of its state. Useful for
+      // the UI "test fire" action. Still goes through the registry's
+      // fire callback so the audit trail records it.
+      const reg = getTriggerRegistry();
+      if (!reg) return respond(false, { error: "triggers_not_ready" });
+      const id = params?.id as string | undefined;
+      if (!id) return respond(false, { error: "missing_id" });
+      const sub = reg.getSubscription(id);
+      if (!sub) return respond(false, { error: "subscription_not_found" });
+      // Temporarily elevate to active for the call if the sub is
+      // draft/disabled -- the operator explicitly asked to fire it.
+      const prev = sub.state;
+      if (prev !== "active") reg.setState(id, "active");
+      try {
+        const outcome = await reg.fire(id, { payload: { testFire: true, manual: true } });
+        respond(true, { outcome });
+      } finally {
+        if (prev !== "active") reg.setState(id, prev);
       }
     });
 
