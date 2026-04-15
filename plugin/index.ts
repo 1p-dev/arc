@@ -2469,7 +2469,10 @@ const teamOrchestration = {
       };
       const bootstrapBlock = await (async () => {
         const parts: string[] = [];
-        for (const filename of TOGGLEABLE_BOOTSTRAP_FILES) {
+        // STANDARD = ALWAYS_LOADED (BOOTSTRAP.md, for onboarding) + TOGGLEABLE
+        // (AGENTS.md, ROLE.md, USER.md, etc.). isBootstrapFileEnabled returns
+        // true unconditionally for ALWAYS_LOADED so the user can't disable them.
+        for (const filename of STANDARD_BOOTSTRAP_FILES) {
           if ((FORCE_DISABLED_FILES as readonly string[]).includes(filename)) continue;
           if (!isBootstrapFileEnabled(promptConfig, filename)) continue;
           try {
