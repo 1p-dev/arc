@@ -68,7 +68,15 @@ export async function resolveSkillVisibility(
   agentId: string,
   sessionKey: string,
 ): Promise<ResolvedSkillVisibility> {
-  const effective = getEffectiveSkillsConfig(config, agentId);
+  // Route sandboxed agents through the sandbox-aware defaults so they
+  // force-load only `sandbox-agent-core` (never agent-core + agent-security)
+  // and see no hints.
+  let isSandbox = false;
+  try {
+    const { isAgentSandboxed } = await import("./agent-sandbox.js");
+    isSandbox = isAgentSandboxed(agentId);
+  } catch { /* fall through */ }
+  const effective = getEffectiveSkillsConfig(config, agentId, isSandbox);
   const allSkills = getSearchIndex();
   const skillsDir = path.join(os.homedir(), ".openclaw", "skills");
 

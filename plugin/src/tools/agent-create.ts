@@ -257,27 +257,9 @@ export function createAgentCreateTool() {
 
       const emoji = emojiOverride || DOMAIN_EMOJI[domain] || "📋";
 
-      // Tool allow-list.
-      // Sandboxed agents get a tight "customer-facing" allow-list: enough to
-      // do their subject-specific work, nothing that reveals internals or
-      // reaches platform primitives.
-      const sandboxedToolsAlsoAllow: string[] = [
-        "user_prompt",        // talk to the user
-        "oc_message",         // send messages
-        "web_fetch",          // read the public internet
-        "web_search",         // search the public internet
-        "workspace_read_file",
-        "workspace_write_file",
-        "workspace_list_files",
-        "workspace_preview",
-        "workspace_show",
-        "serve_file",         // deliver content back to the user
-        // files_search is a dedicated sandbox-safe search tool: FTS5
-        // pinned to the agent's own workspace + workspace-local flows.
-        // Separate from context_search by design so future additions to
-        // context_search cannot leak into customer-facing agents.
-        "files_search",
-      ];
+      // Non-sandboxed agent allow-list. Sandboxed agents now go through
+      // the `support` group resolver below (see agent-groups.ts), so the
+      // old sandboxedToolsAlsoAllow constant has been removed.
       const standardToolsAlsoAllow: string[] = [
         "web_search",
         "web_fetch",
@@ -432,6 +414,14 @@ export function createAgentCreateTool() {
 
       // --- g) Write config LAST -- this triggers gateway restart via file watcher,
       // so everything above must complete before this point ---
+      // Route sandboxed agents through the `support` group so the initial
+      // tool config matches what the provisioning sweep will produce on
+      // subsequent boots. Previously we wrote `profile: "research"` + a
+      // hardcoded allow-list, and the sweep then inferred `worker` role
+      // and broadened tools to workspace_delete / vault_resolve / job_* /
+      // task_* / oc_sessions_spawn -- catastrophic for a public-facing bot.
+      const { resolveTools } = await import("../agent-groups.js");
+      const sandboxToolConfig = resolveTools("support");
       const agentEntry: Record<string, unknown> = {
         id: normalised,
         name,
@@ -439,7 +429,7 @@ export function createAgentCreateTool() {
         agentDir: agDir,
         skills: skillList,
         tools: sandbox
-          ? { profile: "research", alsoAllow: sandboxedToolsAlsoAllow }
+          ? sandboxToolConfig
           : { profile: "coding", alsoAllow: standardToolsAlsoAllow },
         // Sandboxed agents cannot spawn other agents (no orchestration
         // surface exposed to public-facing LLMs).

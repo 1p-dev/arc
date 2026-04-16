@@ -37,8 +37,16 @@ export const WORKER_PLUGIN_TOOLS = (() => {
   return cfg.alsoAllow ?? [];
 })();
 
-/** Map a role to its default group. Used when no operator override is set. */
-function defaultGroupForRole(role: AgentRole, isDefault: boolean): ToolGroup {
+/**
+ * Map a role to its default group. Sandbox takes absolute precedence:
+ * a sandboxed agent is ALWAYS the support group, regardless of role
+ * inference. This is the single most load-bearing check in the sweep --
+ * without it, the worker inference rewrites a sandboxed agent's tool
+ * set on every boot, broadening its surface to things like
+ * workspace_delete / vault_resolve / oc_sessions_spawn.
+ */
+function defaultGroupForRole(role: AgentRole, isDefault: boolean, isSandbox: boolean): ToolGroup {
+  if (isSandbox) return "support";
   if (isDefault) return "main";
   if (role === "coordinator") return "coordinator";
   if (role === "passthrough") return "passthrough";
@@ -48,15 +56,16 @@ function defaultGroupForRole(role: AgentRole, isDefault: boolean): ToolGroup {
 /**
  * Resolve the effective tool config for an agent by layering operator
  * overrides on top of the group template. Falls back to the role default
- * when no operator config exists.
+ * when no operator config exists. `isSandbox` pins the group to `support`.
  */
 function resolveAgentTools(
   agentId: string,
   role: AgentRole,
   isDefault: boolean,
+  isSandbox: boolean = false,
 ): ResolvedToolConfig {
   const stored = getAgentToolConfig(agentId);
-  const group: ToolGroup = stored?.group ?? defaultGroupForRole(role, isDefault);
+  const group: ToolGroup = stored?.group ?? defaultGroupForRole(role, isDefault, isSandbox);
   const overrides = stored
     ? { alsoAllow: stored.alsoAllow, deny: stored.deny }
     : undefined;
@@ -491,9 +500,15 @@ export async function ensureCoreAgents(
     if (!agent.id || coreIds.has(agent.id)) continue;
     // Infer role from current tools when no override is stored. This lets
     // the sweep respect pre-existing coordinator configs on agents that
-    // were never touched through the new UI.
+    // were never touched through the new UI. Sandbox flag takes priority
+    // -- a sandboxed agent is always the support group, no matter what
+    // profile or skills the entry currently has. This prevents the worker
+    // inference from broadening a sandboxed agent's tool surface on
+    // every boot (e.g. picking up workspace_delete, vault_resolve,
+    // oc_sessions_spawn -- catastrophic for a public-facing bot).
+    const isSandbox = !!agent.sandbox;
     const storedRole: AgentRole = agent.tools?.profile === "messaging" ? "coordinator" : "worker";
-    const target = resolveAgentTools(agent.id, storedRole, !!agent.default);
+    const target = resolveAgentTools(agent.id, storedRole, !!agent.default, isSandbox);
     const current: ResolvedToolConfig = agent.tools ?? {};
     if (!sameResolvedConfig(current, target)) {
       agent.tools = target;

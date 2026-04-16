@@ -135,7 +135,7 @@ const COMMON_HINTS = [
  * it gets dropped.
  */
 export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
-  main: ["work-router", "system-knowledge", "cron-scheduling", "web-tools", "google-workspace", ...COMMON_HINTS],
+  main: ["create-agent", "work-router", "system-knowledge", "cron-scheduling", "web-tools", "google-workspace", ...COMMON_HINTS],
   coordinator: ["work-router", "job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
   general: ["work-router", "google-workspace", "web-tools", "sidecar", ...COMMON_HINTS],
   coder: ["git-workspace", "frontend-design", "website-builder", ...COMMON_HINTS],
@@ -201,11 +201,18 @@ export function getDefaultForceLoadedSkillsForAgent(
 }
 
 /** Get the effective skills config, falling back to role defaults for empty arrays. */
-export function getEffectiveSkillsConfig(config: PromptConfig, agentId: string): SkillsConfig {
+export function getEffectiveSkillsConfig(config: PromptConfig, agentId: string, isSandbox: boolean = false): SkillsConfig {
   const skills = config.skills ?? { forceLoaded: [], hinted: [] };
+  // Sandboxed agents: force-loaded defaults to ONLY `sandbox-agent-core`
+  // (the kernel prompt), never agent-core or agent-security. Hinted list
+  // is empty -- hints leak platform internals to the customer-facing LLM.
+  const defaultForce = isSandbox
+    ? getDefaultForceLoadedSkillsForAgent(agentId, true)
+    : getDefaultForceLoadedSkills(agentId);
+  const defaultHints = isSandbox ? [] : getDefaultHintedSkills(agentId);
   return {
-    forceLoaded: skills.forceLoaded.length > 0 ? skills.forceLoaded : getDefaultForceLoadedSkills(agentId),
-    hinted: skills.hinted.length > 0 ? skills.hinted : getDefaultHintedSkills(agentId),
+    forceLoaded: skills.forceLoaded.length > 0 ? skills.forceLoaded : defaultForce,
+    hinted: skills.hinted.length > 0 ? skills.hinted : defaultHints,
   };
 }
 
