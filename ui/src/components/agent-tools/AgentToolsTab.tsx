@@ -243,47 +243,49 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
   const profileLabel = groupInfo?.template.profile ?? null;
 
   return (
-    <div className="flex flex-col gap-5 px-6 py-6">
+    <div className="flex flex-col gap-5 rounded-xl border border-border bg-card p-5">
       {/* Header strip: group + stats ---------------------------------- */}
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2">
-          <Select
-            value={effectiveGroup}
-            onValueChange={(v) => setPendingGroup(v)}
-            disabled={saving}
-          >
-            <SelectTrigger className="h-8 min-w-[10rem]">
-              <SelectValue placeholder="Pick a group" />
-            </SelectTrigger>
-            <SelectContent>
-              {catalogue.groups.map((g) => (
-                <SelectItem key={g.id} value={g.id}>
-                  <span className="flex items-center gap-2">
-                    <span>{g.label}</span>
-                    {g.deprecated ? (
-                      <Badge variant="outline" className="text-[10px]">deprecated</Badge>
-                    ) : null}
-                  </span>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {!state.stored ? (
-            <Badge variant="outline" className="text-[10px]">role default</Badge>
-          ) : null}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Select
+          value={effectiveGroup}
+          onValueChange={(v) => setPendingGroup(v)}
+          disabled={saving}
+        >
+          <SelectTrigger className="h-8 w-40">
+            <SelectValue placeholder="Pick a group" />
+          </SelectTrigger>
+          <SelectContent>
+            {catalogue.groups.map((g) => (
+              <SelectItem key={g.id} value={g.id}>
+                <span className="flex items-center gap-2">
+                  <span>{g.label}</span>
+                  {g.deprecated ? (
+                    <Badge variant="outline" className="text-[10px]">deprecated</Badge>
+                  ) : null}
+                </span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
           {profileLabel ? (
-            <span className="text-xs text-muted-foreground">
-              profile <code className="rounded bg-muted px-1 text-[11px]">{profileLabel}</code>
+            <span>
+              profile <code className="rounded bg-muted px-1 py-0.5 text-[11px] text-foreground">{profileLabel}</code>
             </span>
           ) : null}
+          {!state.stored ? (
+            <span className="whitespace-nowrap italic">role default</span>
+          ) : (
+            <span className="whitespace-nowrap italic text-foreground/70">operator override</span>
+          )}
         </div>
 
-        <div className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+        <div className="ml-auto flex items-baseline gap-2 whitespace-nowrap text-xs text-muted-foreground">
           {liveCapture ? (
             <>
-              <span className="font-mono text-foreground">{liveCapture.count}</span>
-              <span>tools loaded</span>
-              <span>· captured {formatAge(liveCapture.capturedAt)}</span>
+              <span className="text-base font-semibold text-foreground tabular-nums">{liveCapture.count}</span>
+              <span>loaded · {formatAge(liveCapture.capturedAt)}</span>
             </>
           ) : (
             <span className="italic">no live capture — send a message to populate</span>
@@ -301,12 +303,17 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
         </div>
       </div>
 
-      {/* Group blurb: one compact line where possible ------------------ */}
+      {/* Group description + notes on separate lines so the relationship
+          reads as "here's what this group is" then "and here's when to
+          use it". Cramming both onto one line with "Use for ..." running
+          in made the role-default pill look like part of the sentence. */}
       {groupInfo ? (
-        <p className="-mt-2 text-xs text-muted-foreground">
-          {groupInfo.description}
-          {groupInfo.notes ? <span className="ml-2 italic opacity-80">{groupInfo.notes}</span> : null}
-        </p>
+        <div className="-mt-2 space-y-0.5">
+          <p className="text-xs text-muted-foreground">{groupInfo.description}</p>
+          {groupInfo.notes ? (
+            <p className="text-xs italic text-muted-foreground/70">{groupInfo.notes}</p>
+          ) : null}
+        </div>
       ) : null}
 
       {/* Overrides: tight two-row block ------------------------------- */}
