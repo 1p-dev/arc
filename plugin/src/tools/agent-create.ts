@@ -167,6 +167,7 @@ export function createAgentCreateTool() {
       const {
         agentId,
         name,
+        title,
         domain,
         description,
         strengths,
@@ -179,6 +180,7 @@ export function createAgentCreateTool() {
       } = params as {
         agentId: string;
         name: string;
+        title?: string;
         domain: string;
         description?: string;
         strengths?: string;
@@ -467,6 +469,17 @@ export function createAgentCreateTool() {
           avatar: AVATAR_FILENAME,
         },
       };
+      // `title` (structural role label like "Coder" / "Writer") lives in
+      // plugin-state.json, NOT openclaw.json -- OpenClaw's strict schema
+      // rejects unknown keys on agent entries. See agent-title.ts.
+      if (title) {
+        try {
+          const { setAgentTitle } = await import("../agent-title.js");
+          await setAgentTitle(normalised, title);
+        } catch {
+          // Non-fatal -- title is a display-only field
+        }
+      }
 
       if (sandboxInfo) {
         agentEntry.sandbox = {

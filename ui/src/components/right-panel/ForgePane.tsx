@@ -38,9 +38,11 @@ export default function ForgePane({ onClose, onForge, forging }: ForgePaneProps)
     );
   }
 
+  // `title` is the structural role (required); `name` is the friendly
+  // personal label (optional -- some operators prefer to skip it).
   const canForge = !!(
     forgeDraft.id.trim() &&
-    forgeDraft.name.trim() &&
+    forgeDraft.title.trim() &&
     forgeDraft.description.trim() &&
     forgeDraft.roleBody.trim()
   );
@@ -67,20 +69,29 @@ export default function ForgePane({ onClose, onForge, forging }: ForgePaneProps)
       {/* Body -- scaffold form. Phase E replaces each row with its
           real affordance (avatar tile, markdown editor, chip list, etc.). */}
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
-        <Field label="Agent ID" hint="Unique kebab-case identifier.">
+        <Field label="Agent ID" hint="Unique kebab-case identifier. Doesn't change after creation.">
           <input
             value={forgeDraft.id}
             onChange={(e) => updateForgeDraft({ id: e.target.value })}
-            placeholder="e.g. rex-the-coder"
+            placeholder="e.g. jake-the-coder"
             className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </Field>
 
-        <Field label="Name">
+        <Field label="Title" hint="Structural role. 'Coder', 'Writer', 'Customer Support'.">
+          <input
+            value={forgeDraft.title}
+            onChange={(e) => updateForgeDraft({ title: e.target.value })}
+            placeholder="e.g. Coder"
+            className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </Field>
+
+        <Field label="Name" hint="Friendly personal label. Optional, freely editable later.">
           <input
             value={forgeDraft.name}
             onChange={(e) => updateForgeDraft({ name: e.target.value })}
-            placeholder="e.g. Rex"
+            placeholder="e.g. Jake"
             className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </Field>
@@ -188,7 +199,7 @@ export default function ForgePane({ onClose, onForge, forging }: ForgePaneProps)
         </button>
         {!canForge && (
           <p className="mt-2 text-[11px] text-muted-foreground text-center">
-            Fill ID, name, purpose, and personality before forging.
+            Fill ID, title, purpose, and personality before forging. Name is optional.
           </p>
         )}
       </div>

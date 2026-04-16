@@ -29,7 +29,10 @@ export interface AgentDraft {
   sourceTemplateId?: string;
   /** Shared fields (both standard and sandbox agents). */
   id: string;
+  /** Friendly personal label (e.g. "Jake"). Editable without affecting routing. */
   name: string;
+  /** Structural role label (e.g. "Coder", "Writer"). Shown alongside `name`. */
+  title: string;
   description: string;
   domain: string;
   emoji?: string;
@@ -52,6 +55,7 @@ export const EMPTY_AGENT_DRAFT: AgentDraft = {
   version: 0,
   id: "",
   name: "",
+  title: "",
   description: "",
   domain: "general",
   roleBody: "",

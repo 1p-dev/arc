@@ -38,7 +38,13 @@ export interface AgentTemplate {
    *  for packs. e.g. "engineering-senior-developer" or
    *  "customer-support-telegram". */
   id: string;
+  /** Friendly personal label for the agent (e.g. "Jake"). Trivially editable
+   *  by the operator. Distinct from the structural `title`. For back-compat
+   *  with simple templates that only have a `name` field, this may hold
+   *  the role label ("Senior Developer") until the operator personalises it. */
   name: string;
+  /** Structural role label (e.g. "Coder", "Writer", "Customer Support"). */
+  title: string;
   domain: string;
   description: string;
   capabilities: string[];
@@ -83,6 +89,7 @@ export interface AgentTemplate {
 export interface AgentTemplateSummary {
   id: string;
   name: string;
+  title: string;
   domain: string;
   description: string;
   emoji: string;
@@ -196,9 +203,15 @@ async function loadTemplatesFromDir(
       const { meta, body } = parseFrontmatter(raw);
 
       const id = entry.replace(/\.md$/, "");
+      // Simple templates historically use `name` for the role label
+      // (e.g. "AI Engineer"). Interpret that as `title` for back-compat;
+      // leave `name` holding the same value so existing UI keeps rendering.
+      // Operators personalise the friendly name at create time in the Forge.
+      const roleLabel = String(meta.title ?? meta.name ?? id);
       templates.push({
         id,
         name: String(meta.name ?? id),
+        title: roleLabel,
         domain: String(meta.domain ?? "general"),
         description: String(meta.description ?? ""),
         capabilities: toStringArray(meta.capabilities),
@@ -340,9 +353,15 @@ async function loadPack(
     ? (meta.credit as { sourceUrl?: string; source_url?: string; sourceProject?: string; source_project?: string })
     : undefined;
 
+  // Packs prefer an explicit `title` (structural role label). Fall back
+  // to `name` if a pack only has the old-style single field. The friendly
+  // `name` in a pack is the suggested personal label (e.g. "Jake") --
+  // operators can override it in the Forge.
+  const title = String(meta.title ?? meta.name ?? id);
   return {
     id,
-    name: String(meta.name ?? id),
+    name: String(meta.name ?? ""),
+    title,
     domain: String(meta.domain ?? (sandboxFlag ? "support" : "general")),
     description: String(meta.description ?? ""),
     capabilities: toStringArray(meta.capabilities),
@@ -435,6 +454,7 @@ export function templateToSummary(t: AgentTemplate): AgentTemplateSummary {
   return {
     id: t.id,
     name: t.name,
+    title: t.title,
     domain: t.domain,
     description: t.description,
     emoji: t.emoji,
