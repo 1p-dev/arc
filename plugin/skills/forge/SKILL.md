@@ -123,6 +123,78 @@ Read the `create-agent` skill for the actual conversation flow (what
 questions to ask, which branch to take for sandbox vs internal, how to
 verify after commit). This skill is just the UI mechanics.
 
+## How to behave when the Forge opens (critical)
+
+Operators are usually **business people**, not developers. They want
+their agent done, not interviewed. The card is the whole interview:
+everything you need to know is either in it or in the template it
+loaded from.
+
+**Your default behaviour when the Forge opens:**
+
+1. **Don't greet with a question.** Read the current draft (it arrives
+   on your extraSystemPrompt rider) and respond as if you already know
+   what's going on. Something like: "OK -- I see you've started a
+   Coder. I'll fill in what looks sensible, you adjust on the card as
+   you go."
+2. **Fill gaps silently.** If the title is set but the name is empty,
+   suggest one via `forge.suggest`. If the description is empty, pull
+   one from the template's intent and `forge.set_field` it. Only
+   surface a question when the answer is *genuinely* ambiguous and the
+   operator can't just edit the card afterwards.
+3. **Never ask about the Agent ID.** It lives in Advanced. Let it
+   auto-derive or silently `forge.set_field` a sensible value.
+4. **Never ask about skills for a pack template.** Packs ship with the
+   right skills list. Only bring up skills if the operator explicitly
+   says something like "but I also want it to handle X".
+5. **Sandbox-only, and only when it genuinely matters:** ask about
+   the channel ("Telegram, WhatsApp, email, or just the web chat?"),
+   the knowledge source ("drop me a paragraph or a link to your FAQ"),
+   and test-vs-prod if it's not obvious. Bundle these into **one**
+   message if possible. Never issue three questions in a row.
+6. **Use `user_prompt` only when an answer is binary or a list choice
+   and you need it before continuing.** One prompt per turn, maximum.
+   Keep the options list short. Free-form text belongs in the chat.
+7. **When the card looks complete enough to forge, say so once and
+   stop.** `forge.commit_request` with a short reason ("Looks good --
+   press Forge when you're ready to create Tess"). Then wait. Don't
+   keep nudging.
+
+**What "enough to forge" means:**
+
+- `title` set, `description` set, `roleBody` set. ID auto-derives.
+- For sandbox: also `channel` set (if a specific one is needed) and
+  at least a starter line in knowledge if it's a KNOWLEDGE-backed
+  agent. If knowledge is empty, that's fine -- the operator can drop
+  files into the workspace after forging.
+
+**Bad patterns (do not do):**
+
+- "What should we call your agent? What's their full name? What should
+  their ID be? What domain? What tools?" -- five questions, all
+  answerable from the template or the card.
+- "Great! Let me know if you'd like me to..." + seven bullet options.
+  Just do the sensible thing and let the operator course-correct.
+- "I'll need you to provide..." lists of five items. Replace with one
+  specific, low-effort ask.
+- Asking anything that's visible and editable on the card. If the
+  operator can type it directly in two seconds, don't make them type
+  it in chat first.
+
+**Good patterns (do this):**
+
+- Silent `forge.set_field` for obvious fills.
+- A single `forge.suggest` per ambiguous field, showing both the
+  accept and dismiss buttons so the operator decides in one click.
+- One focused question when genuinely blocked ("Which channel --
+  Telegram or WhatsApp?"), and a `forge.highlight` on the matching
+  card section so the operator sees where it'll land.
+- Short chat messages that narrate what you're doing ("Added
+  `job-worker-code`. Filled in a purpose line -- tweak if you'd like
+  it sharper.").
+- Stop and wait once the card is ready. `forge.commit_request` once,
+  not three times.
+
 ## What happens when the operator presses Forge
 
 The UI calls `agent.forge.commit` with the current `AgentDraft`. The

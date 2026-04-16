@@ -10,8 +10,8 @@
  * See planning/forge-redesign/README.md for the full design.
  */
 
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
-import { Check, Loader2, Plus, Shuffle, X } from "lucide-react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronDown, ChevronRight, Loader2, Plus, Shuffle, Shield, X } from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import { GatewayContext } from "@/gateway/store";
@@ -251,6 +251,22 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
     updateForgeDraft({ emoji: choice });
   }, [updateForgeDraft]);
 
+  // --- Collapsible sections ---------------------------------------------
+  const [showPersonality, setShowPersonality] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+
+  // Derived: short preview of the ROLE.md body for the collapsed state
+  const personalityPreview = useMemo(() => {
+    const body = forgeDraft?.roleBody ?? "";
+    // Strip leading markdown headings + pick the first meaningful line
+    const lines = body
+      .split("\n")
+      .map((l) => l.replace(/^#+\s*/, "").trim())
+      .filter(Boolean);
+    const first = lines[0] ?? "";
+    return first.length > 90 ? first.slice(0, 90) + "..." : first;
+  }, [forgeDraft?.roleBody]);
+
   if (!forgeDraft) {
     return (
       <div className="flex h-full items-center justify-center bg-background/30 p-6 text-sm text-muted-foreground">
@@ -319,222 +335,268 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
         </div>
       )}
 
-      {/* Body -- scaffold form. Phase E replaces each row with its
-          real affordance (avatar tile, markdown editor, chip list, etc.). */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
-        {/* Avatar tile (emoji-based; operator uploads a real image later via
-            Agent Detail). Soft hand-drawn-feel border for continuity with
-            Flowdown cards. Randomise button cycles through the pool. */}
-        <div className="flex items-center gap-3">
+      {/* Body -- profile-card layout. Headline area (avatar + title + name +
+          purpose) dominates; personality + advanced live in expanders. The
+          idea is the operator sees a tidy card, not a data-entry form. */}
+      <div className="flex-1 overflow-y-auto">
+        {/* Headline: big avatar left, title + name + inline purpose right */}
+        <div className="px-5 pt-5 pb-4 flex items-start gap-4">
           <button
             onClick={randomiseEmoji}
-            className="group relative w-16 h-16 rounded-xl border-2 border-dashed border-border hover:border-primary bg-muted/30 flex items-center justify-center text-3xl transition-colors"
-            title="Click to shuffle the avatar emoji"
+            className={`group relative w-20 h-20 rounded-2xl border-2 border-dashed bg-muted/30 flex items-center justify-center text-4xl transition-all shrink-0 ${
+              highlightedSection === "identity"
+                ? "border-primary animate-pulse"
+                : "border-border hover:border-primary"
+            }`}
+            title="Shuffle the avatar emoji"
           >
             <span className="leading-none select-none">{forgeDraft.emoji || "\u{1F916}"}</span>
             <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-background border border-border flex items-center justify-center text-muted-foreground group-hover:text-primary">
               <Shuffle className="w-2.5 h-2.5" />
             </span>
           </button>
-          <div className="flex-1 text-xs text-muted-foreground leading-relaxed">
-            Click the tile to shuffle. You can replace with a custom avatar image from the agent's detail page after forging.
+
+          <div className="flex-1 min-w-0 space-y-2">
+            <div className={sectionClasses("title")}>
+              <input
+                value={forgeDraft.title}
+                onChange={(e) => updateForgeDraft({ title: e.target.value })}
+                placeholder="Role -- e.g. Coder"
+                aria-label="Role"
+                className="w-full text-xl font-semibold bg-transparent border-0 border-b border-transparent hover:border-border focus:border-primary focus:outline-none px-0 py-0.5 transition-colors placeholder:text-muted-foreground/60"
+              />
+              {renderSuggestion("title")}
+            </div>
+            <div className={sectionClasses("name")}>
+              <input
+                value={forgeDraft.name}
+                onChange={(e) => updateForgeDraft({ name: e.target.value })}
+                placeholder="Give them a name (optional)"
+                aria-label="Name"
+                className="w-full text-sm bg-transparent border-0 border-b border-transparent hover:border-border focus:border-primary focus:outline-none px-0 py-0.5 text-muted-foreground transition-colors placeholder:text-muted-foreground/60"
+              />
+              {renderSuggestion("name")}
+            </div>
           </div>
         </div>
 
-        <div className={sectionClasses("identity")}>
-          <Field label="Agent ID" hint="Unique kebab-case identifier. Doesn't change after creation.">
-            <input
-              value={forgeDraft.id}
-              onChange={(e) => updateForgeDraft({ id: e.target.value })}
-              placeholder="e.g. jake-the-coder"
-              className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-            {renderSuggestion("id")}
-          </Field>
-        </div>
-
-        <div className={sectionClasses("title")}>
-          <Field label="Title" hint="Structural role. 'Coder', 'Writer', 'Customer Support'.">
-            <input
-              value={forgeDraft.title}
-              onChange={(e) => updateForgeDraft({ title: e.target.value })}
-              placeholder="e.g. Coder"
-              className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-            {renderSuggestion("title")}
-          </Field>
-        </div>
-
-        <div className={sectionClasses("name")}>
-          <Field label="Name" hint="Friendly personal label. Optional, freely editable later.">
-            <input
-              value={forgeDraft.name}
-              onChange={(e) => updateForgeDraft({ name: e.target.value })}
-              placeholder="e.g. Jake"
-              className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-            {renderSuggestion("name")}
-          </Field>
-        </div>
-
-        <Field label="Customer-facing" hint="Turns this into a sandboxed agent with restricted tools and a separate memory channel.">
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={forgeDraft.sandbox}
-              onChange={(e) => updateForgeDraft({ sandbox: e.target.checked })}
-              className="accent-primary"
-            />
-            {forgeDraft.sandbox ? "Yes -- external users will message this agent" : "No -- only you/operators use this agent"}
-          </label>
-        </Field>
-
-        <div className={sectionClasses("purpose")}>
-          <Field label="Purpose" hint="One or two sentences on what this agent does.">
-            <textarea
-              value={forgeDraft.description}
-              onChange={(e) => updateForgeDraft({ description: e.target.value })}
-              rows={2}
-              placeholder="What this agent is good at..."
-              className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm resize-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-            {renderSuggestion("description")}
-          </Field>
-        </div>
-
-        <div className={sectionClasses("personality")}>
-          <Field label="Personality (ROLE.md)" hint="The role body written to the new agent's workspace.">
-            <textarea
-              value={forgeDraft.roleBody}
-              onChange={(e) => updateForgeDraft({ roleBody: e.target.value })}
-              rows={8}
-              placeholder="# Role..."
-              className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm font-mono resize-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-            {renderSuggestion("roleBody")}
-          </Field>
-        </div>
-
-        <div className={sectionClasses("skills")}>
-          <Field
-            label={forgeDraft.sandbox ? "Skills (kernel + notebook)" : "Skills (force-loaded)"}
-            hint={
+        {/* Sandbox pill -- single, clear toggle */}
+        <div className="px-5 pb-4">
+          <button
+            onClick={() => updateForgeDraft({ sandbox: !forgeDraft.sandbox })}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs border transition-colors ${
               forgeDraft.sandbox
-                ? "Sandbox kernel + remember channel. Usually leave as-is."
-                : "Force-loaded in every turn. Click a chip to remove."
+                ? "bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200"
+                : "bg-accent/40 border-border text-muted-foreground hover:bg-accent"
+            }`}
+            title={
+              forgeDraft.sandbox
+                ? "Customer-facing agent. Click to switch to internal mode."
+                : "Internal agent (you and your operators). Click if external users will message this agent."
             }
           >
-            <div className="flex flex-wrap gap-1.5 min-h-[32px]">
-              {(forgeDraft.skills.forceLoaded ?? []).map((skill) => (
-                <button
-                  key={skill}
-                  onClick={() => removeSkill(skill)}
-                  className="group inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-accent/70 hover:bg-destructive/10 text-xs font-mono border border-border transition-colors"
-                  title={`Remove ${skill}`}
-                >
-                  <span>{skill}</span>
-                  <X className="w-3 h-3 opacity-40 group-hover:opacity-100 group-hover:text-destructive" />
-                </button>
-              ))}
-              {(forgeDraft.skills.forceLoaded ?? []).length === 0 && (
-                <span className="text-xs text-muted-foreground italic">No skills yet. Add one below or ask main to suggest.</span>
-              )}
-            </div>
-            <div className="mt-2 flex items-center gap-1.5">
-              <input
-                value={newSkill}
-                onChange={(e) => setNewSkill(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    addSkill(newSkill);
-                  }
-                }}
-                placeholder="skill name (e.g. job-worker-code)"
-                className="flex-1 rounded-md border border-input bg-background px-2 py-1 text-xs font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              />
-              <button
-                onClick={() => addSkill(newSkill)}
-                disabled={!newSkill.trim()}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-accent hover:bg-accent/80 text-xs disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                <Plus className="w-3 h-3" />
-                Add
-              </button>
-            </div>
-          </Field>
+            <Shield className="w-3 h-3" />
+            {forgeDraft.sandbox ? "Customer-facing" : "Internal"}
+          </button>
         </div>
 
+        {/* Purpose: single paragraph, always visible */}
+        <div className={`px-5 pb-4 ${sectionClasses("purpose")}`}>
+          <label className="block text-[11px] uppercase tracking-wider text-muted-foreground mb-1">What they do</label>
+          <textarea
+            value={forgeDraft.description}
+            onChange={(e) => updateForgeDraft({ description: e.target.value })}
+            rows={2}
+            placeholder="One or two sentences -- what this agent is good at."
+            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm resize-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+          {renderSuggestion("description")}
+        </div>
+
+        {/* Personality -- collapsed by default, shows first-line preview */}
+        <div className={`border-t border-border ${sectionClasses("personality")}`}>
+          <button
+            onClick={() => setShowPersonality((v) => !v)}
+            className="w-full flex items-center gap-2 px-5 py-3 hover:bg-accent/30 transition-colors"
+          >
+            {showPersonality ? (
+              <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
+            ) : (
+              <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
+            )}
+            <span className="text-sm font-medium flex-1 text-left">Personality</span>
+            {!showPersonality && personalityPreview && (
+              <span className="text-xs text-muted-foreground truncate max-w-[200px]">
+                {personalityPreview}
+              </span>
+            )}
+          </button>
+          {showPersonality && (
+            <div className="px-5 pb-4">
+              <textarea
+                value={forgeDraft.roleBody}
+                onChange={(e) => updateForgeDraft({ roleBody: e.target.value })}
+                rows={12}
+                placeholder="# Role..."
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm font-mono resize-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+              {renderSuggestion("roleBody")}
+            </div>
+          )}
+        </div>
+
+        {/* Sandbox-only: Channel (matters to operators, keep visible) */}
         {forgeDraft.sandbox && (
-          <>
-            <div className={sectionClasses("channel")}>
-              <Field label="Channel" hint="telegram / whatsapp / email / web / none">
-                <input
-                  value={forgeDraft.channel ?? ""}
-                  onChange={(e) => updateForgeDraft({ channel: e.target.value })}
-                  placeholder="telegram"
-                  className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                />
-                {renderSuggestion("channel")}
-              </Field>
-            </div>
+          <div className={`px-5 py-3 border-t border-border ${sectionClasses("channel")}`}>
+            <label className="block text-[11px] uppercase tracking-wider text-muted-foreground mb-1">Channel</label>
+            <input
+              value={forgeDraft.channel ?? ""}
+              onChange={(e) => updateForgeDraft({ channel: e.target.value })}
+              placeholder="telegram, whatsapp, email, web..."
+              className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            {renderSuggestion("channel")}
+          </div>
+        )}
 
-            <div className={sectionClasses("owner")}>
-              <Field label="Owner" hint="Agent that receives SUGGESTIONS from this one.">
-                <input
-                  value={forgeDraft.owner ?? "main"}
-                  onChange={(e) => updateForgeDraft({ owner: e.target.value })}
-                  placeholder="main"
-                  className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                />
-                {renderSuggestion("owner")}
-              </Field>
-            </div>
+        {/* Advanced -- everything technical lives here */}
+        <div className="border-t border-border">
+          <button
+            onClick={() => setShowAdvanced((v) => !v)}
+            className="w-full flex items-center gap-2 px-5 py-3 hover:bg-accent/30 transition-colors"
+          >
+            {showAdvanced ? (
+              <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
+            ) : (
+              <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
+            )}
+            <span className="text-sm font-medium flex-1 text-left">Advanced</span>
+            <span className="text-[11px] text-muted-foreground">
+              ID, skills{forgeDraft.sandbox ? ", knowledge, owner" : ""}
+            </span>
+          </button>
 
-            <div className={sectionClasses("knowledge")}>
-              <Field
-                label="Knowledge"
-                hint="Read-only corpus written to KNOWLEDGE/ on creation. Click a file to remove."
-              >
-                <div className="flex flex-wrap gap-1.5 min-h-[32px]">
-                  {(forgeDraft.knowledge ?? []).map((file) => (
+          {showAdvanced && (
+            <div className="px-5 pb-4 space-y-4 bg-muted/20">
+              <div className={`pt-3 ${sectionClasses("identity")}`}>
+                <label className="block text-[11px] uppercase tracking-wider text-muted-foreground mb-1">
+                  Agent ID
+                </label>
+                <input
+                  value={forgeDraft.id}
+                  onChange={(e) => updateForgeDraft({ id: e.target.value })}
+                  placeholder="auto-derived from role + name"
+                  className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-xs font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+                <p className="mt-1 text-[10px] text-muted-foreground">
+                  Stable routing key. Can't change after creation. Usually leave as-is.
+                </p>
+                {renderSuggestion("id")}
+              </div>
+
+              <div className={sectionClasses("skills")}>
+                <label className="block text-[11px] uppercase tracking-wider text-muted-foreground mb-1">
+                  Skills
+                </label>
+                <div className="flex flex-wrap gap-1.5 min-h-[28px]">
+                  {(forgeDraft.skills.forceLoaded ?? []).map((skill) => (
                     <button
-                      key={file.path}
-                      onClick={() => removeKnowledgeFile(file.path)}
-                      className="group inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 hover:bg-destructive/10 text-xs border border-amber-200 dark:border-amber-800/50 transition-colors"
-                      title={`Remove ${file.path} (${file.content.length} chars)`}
+                      key={skill}
+                      onClick={() => removeSkill(skill)}
+                      className="group inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-accent/70 hover:bg-destructive/10 text-xs font-mono border border-border transition-colors"
+                      title={`Remove ${skill}`}
                     >
-                      <span className="font-mono">{file.path.replace(/^KNOWLEDGE\//, "")}</span>
+                      <span>{skill}</span>
                       <X className="w-3 h-3 opacity-40 group-hover:opacity-100 group-hover:text-destructive" />
                     </button>
                   ))}
-                  {(!forgeDraft.knowledge || forgeDraft.knowledge.length === 0) && (
-                    <span className="text-xs text-muted-foreground italic">
-                      No knowledge yet. Main can add files during the chat, or you can drop them into the workspace after forging.
+                  {(forgeDraft.skills.forceLoaded ?? []).length === 0 && (
+                    <span className="text-[11px] text-muted-foreground italic">
+                      Template defaults apply. Add a skill to override.
                     </span>
                   )}
                 </div>
-              </Field>
-            </div>
+                <div className="mt-2 flex items-center gap-1.5">
+                  <input
+                    value={newSkill}
+                    onChange={(e) => setNewSkill(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        addSkill(newSkill);
+                      }
+                    }}
+                    placeholder="skill name"
+                    className="flex-1 rounded-md border border-input bg-background px-2 py-1 text-xs font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                  <button
+                    onClick={() => addSkill(newSkill)}
+                    disabled={!newSkill.trim()}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-accent hover:bg-accent/80 text-xs disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <Plus className="w-3 h-3" />
+                    Add
+                  </button>
+                </div>
+              </div>
 
-            <div className={sectionClasses("tools")}>
-              <Field
-                label="Tools"
-                hint="Dynamic tools (custom HTTP calls with vaulted credentials). Pack templates ship placeholder definitions; main walks tool-author with you to review and install."
-              >
-                {forgeDraft.tools && forgeDraft.tools.length > 0 ? (
-                  <div className="text-xs text-muted-foreground">
-                    {forgeDraft.tools.length} pending tool definition{forgeDraft.tools.length === 1 ? "" : "s"} from the template -- main will walk you through these during the chat.
+              {forgeDraft.sandbox && (
+                <>
+                  <div className={sectionClasses("owner")}>
+                    <label className="block text-[11px] uppercase tracking-wider text-muted-foreground mb-1">
+                      Owner
+                    </label>
+                    <input
+                      value={forgeDraft.owner ?? "main"}
+                      onChange={(e) => updateForgeDraft({ owner: e.target.value })}
+                      placeholder="main"
+                      className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-xs font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                    <p className="mt-1 text-[10px] text-muted-foreground">
+                      Agent that reviews this one's SUGGESTIONS.
+                    </p>
+                    {renderSuggestion("owner")}
                   </div>
-                ) : (
-                  <div className="text-xs text-muted-foreground italic">
-                    No tools yet. Ask main "design a tool for X" to add one, or leave empty for a read-only agent.
+
+                  <div className={sectionClasses("knowledge")}>
+                    <label className="block text-[11px] uppercase tracking-wider text-muted-foreground mb-1">
+                      Knowledge
+                    </label>
+                    <div className="flex flex-wrap gap-1.5 min-h-[28px]">
+                      {(forgeDraft.knowledge ?? []).map((file) => (
+                        <button
+                          key={file.path}
+                          onClick={() => removeKnowledgeFile(file.path)}
+                          className="group inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 hover:bg-destructive/10 text-xs border border-amber-200 dark:border-amber-800/50 transition-colors"
+                          title={`Remove ${file.path}`}
+                        >
+                          <span className="font-mono">{file.path.replace(/^KNOWLEDGE\//, "")}</span>
+                          <X className="w-3 h-3 opacity-40 group-hover:opacity-100 group-hover:text-destructive" />
+                        </button>
+                      ))}
+                      {(!forgeDraft.knowledge || forgeDraft.knowledge.length === 0) && (
+                        <span className="text-[11px] text-muted-foreground italic">
+                          None. Add after creation via the workspace.
+                        </span>
+                      )}
+                    </div>
                   </div>
-                )}
-              </Field>
+
+                  {forgeDraft.tools && forgeDraft.tools.length > 0 && (
+                    <div className={sectionClasses("tools")}>
+                      <label className="block text-[11px] uppercase tracking-wider text-muted-foreground mb-1">
+                        Tools
+                      </label>
+                      <div className="text-[11px] text-muted-foreground">
+                        {forgeDraft.tools.length} pending tool{forgeDraft.tools.length === 1 ? "" : "s"} -- main walks you through installing these.
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
-          </>
-        )}
+          )}
+        </div>
       </div>
 
       {/* Forge button -- subtle ring when ready so the operator sees it
@@ -569,22 +631,3 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
   );
 }
 
-function Field({
-  label,
-  hint,
-  children,
-}: {
-  label: string;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div>
-      <div className="flex items-baseline justify-between">
-        <label className="text-sm font-medium">{label}</label>
-        {hint && <span className="text-[10px] text-muted-foreground ml-2">{hint}</span>}
-      </div>
-      <div className="mt-1">{children}</div>
-    </div>
-  );
-}

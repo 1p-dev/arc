@@ -943,8 +943,10 @@ function ChatArtifactWorkspaceView({
     return () => clearTimeout(t);
   }, [isMobile, rightPanelVisible]);
 
-  // Preview mode: hide sidebar whenever preview is active, resize for wide
-  const isPreviewActive = state.mode === "active" && (state.tool === "preview" || state.tool === "url-preview" || state.tool === "flowdown");
+  // Preview mode: hide sidebar whenever preview is active, resize for wide.
+  // `forge` belongs here -- opening the Forge card should behave like
+  // Flowdown: sidebar collapses, right panel takes most of the screen.
+  const isPreviewActive = state.mode === "active" && (state.tool === "preview" || state.tool === "url-preview" || state.tool === "flowdown" || state.tool === "forge");
   const isWidePreview = previewMode === "wide" && isPreviewActive;
   useEffect(() => {
     if (isMobile) return;
