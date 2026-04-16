@@ -522,7 +522,39 @@ const PANEL_COMMANDS = new Set([
   "flowdown.open",
   "flowdown.push_subflow",
   "flowdown.pop_subflow",
+  "forge.set_field",
+  "forge.add_skill",
+  "forge.remove_skill",
+  "forge.suggest",
+  "forge.highlight",
+  "forge.commit_request",
   "panel.close",
+]);
+
+const FORGE_DRAFT_FIELDS = new Set([
+  "id",
+  "title",
+  "name",
+  "description",
+  "domain",
+  "roleBody",
+  "emoji",
+  "sandbox",
+  "owner",
+  "channel",
+]);
+
+const FORGE_HIGHLIGHT_SECTIONS = new Set([
+  "identity",
+  "title",
+  "name",
+  "purpose",
+  "personality",
+  "skills",
+  "knowledge",
+  "tools",
+  "channel",
+  "owner",
 ]);
 
 export function createPanelCommandTool() {
@@ -532,9 +564,10 @@ export function createPanelCommandTool() {
     description:
       "Dispatch a command to the operator's right panel UI. Use this to guide the operator's attention - " +
       "for example, after editing a Flowdown flow file you can focus on the specific step you changed so " +
-      "they can see it immediately. Commands are executed immediately in the operator's browser and have " +
+      "they can see it immediately, or while the operator is designing a new agent in the Forge you can set " +
+      "fields and suggest skills for them. Commands are executed immediately in the operator's browser and have " +
       "no side effects on the server. " +
-      "Available commands: " +
+      "Flowdown commands: " +
       "'flowdown.focus_step' (requires stepName - pans and selects a step), " +
       "'flowdown.zoom_fit' (fits the whole graph into view), " +
       "'flowdown.zoom_in' / 'flowdown.zoom_out', " +
@@ -542,7 +575,14 @@ export function createPanelCommandTool() {
       "'flowdown.clear_selection' (deselects the currently selected step), " +
       "'flowdown.open' (requires workspaceId + path to a .flow.md file - opens a flow in the visualiser), " +
       "'flowdown.push_subflow' (requires workspaceId + path - stacks a sub-flow on top of the current), " +
-      "'flowdown.pop_subflow' (returns to the previous sub-flow), " +
+      "'flowdown.pop_subflow' (returns to the previous sub-flow). " +
+      "Forge commands (only meaningful while the Forge pane is open): " +
+      "'forge.set_field' (requires field + value - updates an AgentDraft field directly), " +
+      "'forge.add_skill' / 'forge.remove_skill' (requires skill - adjusts the force-loaded skills list), " +
+      "'forge.suggest' (requires field + value - shows a dimmed suggestion the operator can accept with one click), " +
+      "'forge.highlight' (requires section - pulses a card section to draw attention), " +
+      "'forge.commit_request' (asks the operator to press Forge; optional reason string). " +
+      "Other: " +
       "'panel.close' (closes whatever right-panel tool is active).",
     parameters: PanelCommandInput,
     async execute(_id: string, params: Record<string, unknown>) {
@@ -567,6 +607,27 @@ export function createPanelCommandTool() {
           return err("bad_path", "path must end in .flow.md");
         }
       }
+      if (command === "forge.set_field" || command === "forge.suggest") {
+        const field = params.field as string | undefined;
+        if (!field) return err("missing_field", `${command} requires a field name.`);
+        if (!FORGE_DRAFT_FIELDS.has(field)) {
+          return err("unknown_field", `Unknown forge field: ${field}. Expected one of: ${[...FORGE_DRAFT_FIELDS].join(", ")}.`);
+        }
+        if (typeof params.value === "undefined") {
+          return err("missing_value", `${command} requires a value.`);
+        }
+      }
+      if (command === "forge.add_skill" || command === "forge.remove_skill") {
+        const skill = params.skill as string | undefined;
+        if (!skill) return err("missing_skill", `${command} requires a skill name.`);
+      }
+      if (command === "forge.highlight") {
+        const section = params.section as string | undefined;
+        if (!section) return err("missing_section", "forge.highlight requires a section.");
+        if (!FORGE_HIGHLIGHT_SECTIONS.has(section)) {
+          return err("unknown_section", `Unknown forge section: ${section}.`);
+        }
+      }
 
       return ok({
         action: "panel_command",
@@ -575,6 +636,11 @@ export function createPanelCommandTool() {
         workspaceId: params.workspaceId,
         path: params.path,
         flowName: params.flowName,
+        field: params.field,
+        value: params.value,
+        skill: params.skill,
+        section: params.section,
+        reason: params.reason,
         message: `Dispatched panel command: ${command}.`,
       });
     },

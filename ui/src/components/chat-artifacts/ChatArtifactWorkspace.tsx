@@ -312,7 +312,31 @@ function ChatArtifactWorkspaceView({
   const gw = useContext(GatewayContext);
   const api = useJobsApi();
   const { forkSession, continueSession } = useSession();
-  const { state, openTool, openLauncher, close, hasWorkspace, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, flowdownTarget, previewMode } = useRightPanel();
+  const { state, openTool, openLauncher, close, hasWorkspace, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, flowdownTarget, previewMode, forgeDraft, openForge } = useRightPanel();
+
+  // On mount (per session key), look for a Forge draft stashed by
+  // AgentForge.tsx when the operator handed off from the form. If found,
+  // open the Forge pane pre-filled and clear the stash. Pattern: form →
+  // sessionStorage → this hook → openForge(draft).
+  const forgeDraftLoadedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!sessionKey) return;
+    if (forgeDraftLoadedRef.current === sessionKey) return;
+    forgeDraftLoadedRef.current = sessionKey;
+    try {
+      const key = `forge:draft:${sessionKey}`;
+      const raw = sessionStorage.getItem(key);
+      if (!raw) return;
+      const draft = JSON.parse(raw);
+      openForge(draft);
+      sessionStorage.removeItem(key);
+      deferExpandRef.current = !isMobile;
+      if (isMobile) setMobileTab("canvas");
+    } catch {
+      // Malformed stash -- ignore; operator can still use the form submission's
+      // chat handoff message to drive the conversation.
+    }
+  }, [sessionKey, openForge, isMobile]);
   const { requestHide, requestShow, setPreviewActive } = useSidebarCollapse();
   const [mobileTab, setMobileTab] = useState<"chat" | "canvas">("chat");
   const rightPanelRef = useRef<ImperativePanelHandle | null>(null);
@@ -459,6 +483,11 @@ function ChatArtifactWorkspaceView({
       const workspaceId = info.args?.workspaceId as string | undefined;
       const path = info.args?.path as string | undefined;
       const flowName = info.args?.flowName as string | undefined;
+      const field = info.args?.field as string | undefined;
+      const value = info.args?.value;
+      const skill = info.args?.skill as string | undefined;
+      const section = info.args?.section as string | undefined;
+      const reason = info.args?.reason as string | undefined;
 
       switch (command) {
         case "flowdown.focus_step":
@@ -495,6 +524,24 @@ function ChatArtifactWorkspaceView({
           break;
         case "flowdown.pop_subflow":
           popFlowdownSubflow();
+          break;
+        case "forge.set_field":
+          if (field) panelCommandBus.dispatch({ kind: "forge", type: "set_field", field, value });
+          break;
+        case "forge.add_skill":
+          if (skill) panelCommandBus.dispatch({ kind: "forge", type: "add_skill", skill });
+          break;
+        case "forge.remove_skill":
+          if (skill) panelCommandBus.dispatch({ kind: "forge", type: "remove_skill", skill });
+          break;
+        case "forge.suggest":
+          if (field) panelCommandBus.dispatch({ kind: "forge", type: "suggest", field, value });
+          break;
+        case "forge.highlight":
+          if (section) panelCommandBus.dispatch({ kind: "forge", type: "highlight", section });
+          break;
+        case "forge.commit_request":
+          panelCommandBus.dispatch({ kind: "forge", type: "commit_request", reason });
           break;
         case "panel.close":
           close();
@@ -769,10 +816,55 @@ function ChatArtifactWorkspaceView({
         parts.push(lines.join("\n"));
       }
 
+      // Inject the current AgentDraft when the Forge pane is active.
+      // Pattern copied from Flowdown above: rides silently on
+      // extraSystemPrompt so the LLM sees the latest card state on the
+      // next user turn without per-keystroke token cost.
+      if (state.mode === "active" && state.tool === "forge" && forgeDraft) {
+        const lines: string[] = [];
+        lines.push("The operator is designing a new agent in the Forge pane. Current draft:");
+        lines.push("");
+        lines.push(`- id: ${forgeDraft.id || "(unset)"}`);
+        lines.push(`- title: ${forgeDraft.title || "(unset)"}`);
+        lines.push(`- name: ${forgeDraft.name || "(unset, operator hasn't picked a friendly label)"}`);
+        lines.push(`- domain: ${forgeDraft.domain || "general"}`);
+        lines.push(`- sandbox: ${forgeDraft.sandbox ? "true -- customer-facing" : "false"}`);
+        if (forgeDraft.owner) lines.push(`- owner: ${forgeDraft.owner}`);
+        if (forgeDraft.channel) lines.push(`- channel: ${forgeDraft.channel}`);
+        lines.push(`- description: ${forgeDraft.description || "(unset)"}`);
+        const forced = forgeDraft.skills.forceLoaded ?? [];
+        if (forced.length > 0) {
+          lines.push(`- skills.forceLoaded: ${forced.join(", ")}`);
+        }
+        const hinted = forgeDraft.skills.hinted ?? [];
+        if (hinted.length > 0) {
+          lines.push(`- skills.hinted: ${hinted.join(", ")}`);
+        }
+        if (forgeDraft.knowledge && forgeDraft.knowledge.length > 0) {
+          lines.push(`- knowledge: ${forgeDraft.knowledge.length} file(s) queued`);
+        }
+        lines.push("");
+        lines.push(
+          "Read the `create-agent` skill and guide the operator through anything the card doesn't cover " +
+          "(Fold verify, channel binding, tool authoring if sandboxed). You can update the card directly " +
+          "via `panel_command` with `forge.set_field`, `forge.add_skill`, `forge.remove_skill`, `forge.suggest`, " +
+          "`forge.highlight`, or `forge.commit_request`. The operator presses Forge to commit -- you cannot " +
+          "commit on their behalf."
+        );
+        if (forgeDraft.roleBody) {
+          lines.push("");
+          lines.push("Current ROLE.md body:");
+          lines.push("```markdown");
+          lines.push(forgeDraft.roleBody);
+          lines.push("```");
+        }
+        parts.push(lines.join("\n"));
+      }
+
       if (parts.length === 0) return text;
       return { text, extraSystemPrompt: parts.join("\n\n") };
     };
-  }, [activeArtifact, jobId, state, flowdownTarget]);
+  }, [activeArtifact, jobId, state, flowdownTarget, forgeDraft]);
 
   // Save artifact to workspace and open in preview pane
   const targetWorkspaceId = workspaceTarget?.workspaceId || propsNamedWorkspaceId;

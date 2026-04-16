@@ -18,8 +18,24 @@ export type FlowdownCommand =
   | { type: "reset_view" }
   | { type: "clear_selection" };
 
+/**
+ * Forge commands -- LLM-originated updates to the AgentDraft the operator
+ * is designing in the Forge card. Most modify draft state directly; the
+ * "suggest" variant surfaces a dimmed chip the operator can accept or
+ * dismiss, "highlight" pulses a section to draw attention, and
+ * "commit_request" prompts the operator to press Forge.
+ */
+export type ForgeCommand =
+  | { type: "set_field"; field: string; value: unknown }
+  | { type: "add_skill"; skill: string }
+  | { type: "remove_skill"; skill: string }
+  | { type: "suggest"; field: string; value: unknown }
+  | { type: "highlight"; section: string }
+  | { type: "commit_request"; reason?: string };
+
 export type PanelCommand =
   | ({ kind: "flowdown" } & FlowdownCommand)
+  | ({ kind: "forge" } & ForgeCommand)
   | { kind: "panel"; type: "close" };
 
 type Listener = (command: PanelCommand) => void;

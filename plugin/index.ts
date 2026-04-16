@@ -1151,12 +1151,18 @@ const teamOrchestration = {
         const home = process.env.HOME || process.env.USERPROFILE || "";
         return nodePath.join(home, ".openclaw");
       };
+      api.logger.info(`[anthropic-catalog] registering provider hook`);
       (api as any).registerProvider({
         id: "anthropic",
         label: "Anthropic (curated)",
         augmentModelCatalog: async () => {
+          api.logger.info(`[anthropic-catalog] augmentModelCatalog called`);
           try {
-            return await getCuratedAnthropicCatalog(resolveStateDir());
+            const out = await getCuratedAnthropicCatalog(resolveStateDir());
+            api.logger.info(
+              `[anthropic-catalog] returning ${out.length} curated entries`,
+            );
+            return out;
           } catch (err) {
             api.logger.warn(
               `[anthropic-catalog] augment failed: ${String(err)}`,
@@ -1166,9 +1172,13 @@ const teamOrchestration = {
         },
         suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
           if (ctx.provider !== "anthropic") return undefined;
-          return shouldSuppressAnthropicModel(ctx.modelId)
-            ? { suppress: true }
-            : undefined;
+          const suppress = shouldSuppressAnthropicModel(ctx.modelId);
+          if (suppress) {
+            api.logger.info(
+              `[anthropic-catalog] suppress ${ctx.provider}/${ctx.modelId}`,
+            );
+          }
+          return suppress ? { suppress: true } : undefined;
         },
       });
     }
@@ -4032,6 +4042,165 @@ const teamOrchestration = {
         respond(parsed.error ? false : true, parsed);
       } catch (err: any) {
         respond(false, { error: "create_failed", message: err.message ?? String(err) });
+      }
+    });
+
+    // --- Forge: commit an AgentDraft (Phase G of the Forge redesign) ---
+    // Wraps `agent_create` with the full draft shape coming from the
+    // chat+card UI: id, title, name, domain, description, roleBody,
+    // sandbox flag, owner, channel, skills.forceLoaded, knowledge files,
+    // pending tool definitions, avatar data URL. The RPC replays the
+    // tool's execute() path and then layers on per-draft follow-ups:
+    //   - Overwrite ROLE.md with the draft body
+    //   - Write KNOWLEDGE/ files to the new agent's workspace
+    //   - Persist skills.forceLoaded via prompt-config.json (bypasses
+    //     the role-based default lookup so packs actually stick)
+    //   - Upload the avatar data URL via agent.avatar.upload if set
+    // Pending tool definitions from packs are NOT auto-installed -- they
+    // come back in the response so main can walk `tool-author` with the
+    // operator before wiring them up.
+    api.registerGatewayMethod("agent.forge.commit", async ({ params, respond }: any) => {
+      const draft = (params?.draft ?? {}) as {
+        id?: string;
+        name?: string;
+        title?: string;
+        domain?: string;
+        description?: string;
+        roleBody?: string;
+        emoji?: string;
+        avatarDataUrl?: string;
+        sandbox?: boolean;
+        owner?: string;
+        channel?: string;
+        skills?: { forceLoaded?: string[]; hinted?: string[] };
+        knowledge?: Array<{ path: string; content: string }>;
+        tools?: unknown[];
+      };
+
+      const id = (draft.id ?? "").trim();
+      const title = (draft.title ?? "").trim();
+      const name = (draft.name ?? "").trim();
+      const description = (draft.description ?? "").trim();
+      const roleBody = (draft.roleBody ?? "").trim();
+
+      if (!id || !title || !description || !roleBody) {
+        respond(false, { error: "missing_fields", message: "id, title, description, and roleBody are all required" });
+        return;
+      }
+
+      try {
+        // 1) Create the agent via the standard tool path.
+        const tool = createAgentCreateTool();
+        const createParams: Record<string, unknown> = {
+          agentId: id,
+          // `name` passed to agent_create is the friendly label. Fall back
+          // to the title so OpenClaw's required-name constraint is met when
+          // the operator hasn't picked a friendly name yet.
+          name: name || title,
+          title,
+          domain: draft.domain ?? (draft.sandbox ? "support" : "general"),
+          description,
+          strengths: description,
+        };
+        if (draft.sandbox) createParams.sandbox = true;
+        if (draft.owner) createParams.ownerAgentId = draft.owner;
+        if (draft.emoji) createParams.emoji = draft.emoji;
+        const createResult = await tool.execute("forge-commit", createParams);
+        const createText = (createResult as any).content?.[0]?.text;
+        let parsed: any = {};
+        try { parsed = JSON.parse(createText ?? "{}"); } catch { /* keep empty */ }
+
+        if (parsed.error || !parsed.created) {
+          respond(false, parsed);
+          return;
+        }
+
+        const newAgentId = parsed.agentId as string;
+        const workspaceDir = parsed.workspace as string;
+
+        // 2) Overwrite ROLE.md with the draft body.
+        try {
+          await fs.writeFile(nodePath.join(workspaceDir, "ROLE.md"), roleBody + "\n", "utf-8");
+        } catch (err) {
+          api.logger.warn(`[forge.commit] failed to write ROLE.md for ${newAgentId}: ${err}`);
+        }
+
+        // 3) Write KNOWLEDGE/ files (sandbox packs ship with a seed corpus).
+        //    Paths are relative to the workspace ("KNOWLEDGE/foo.md"). Only
+        //    UTF-8 text for v1; binary assets go through the Files UI later.
+        const knowledge = Array.isArray(draft.knowledge) ? draft.knowledge : [];
+        for (const file of knowledge) {
+          if (!file?.path || typeof file.path !== "string") continue;
+          if (typeof file.content !== "string") continue;
+          // Defensive: refuse absolute or parent-dir-escaping paths
+          const rel = file.path.replace(/^[/\\]+/, "");
+          if (rel.includes("..")) continue;
+          const absPath = nodePath.join(workspaceDir, rel);
+          try {
+            await fs.mkdir(nodePath.dirname(absPath), { recursive: true });
+            await fs.writeFile(absPath, file.content, "utf-8");
+          } catch (err) {
+            api.logger.warn(`[forge.commit] failed to write ${rel} for ${newAgentId}: ${err}`);
+          }
+        }
+
+        // 4) Persist skills.forceLoaded to prompt-config.json. Without this,
+        //    non-sandbox workers get the role-default force-load (based on
+        //    agent id match in ROLE_FORCE_DEFAULTS) -- but a newly-forged
+        //    agent has a unique id so the defaults wouldn't apply. Writing
+        //    the list explicitly makes pack-shipped skill sets stick.
+        const forceLoaded = Array.isArray(draft.skills?.forceLoaded)
+          ? (draft.skills!.forceLoaded as string[]).map(String).filter(Boolean)
+          : [];
+        const hinted = Array.isArray(draft.skills?.hinted)
+          ? (draft.skills!.hinted as string[]).map(String).filter(Boolean)
+          : [];
+        if (forceLoaded.length > 0 || hinted.length > 0) {
+          try {
+            const { readPromptConfig, writePromptConfig, getDefaultConfig } = await import("./src/prompt-config.js");
+            const existing = await readPromptConfig(workspaceDir);
+            const base = existing ?? getDefaultConfig(draft.sandbox ? "sandbox" : "worker");
+            await writePromptConfig(workspaceDir, {
+              ...base,
+              skills: {
+                forceLoaded: forceLoaded.length > 0 ? forceLoaded : (base.skills?.forceLoaded ?? []),
+                hinted: hinted.length > 0 ? hinted : (base.skills?.hinted ?? []),
+              },
+            });
+          } catch (err) {
+            api.logger.warn(`[forge.commit] failed to persist skills for ${newAgentId}: ${err}`);
+          }
+        }
+
+        // 5) Upload the avatar if the operator provided one.
+        if (draft.avatarDataUrl) {
+          try {
+            // Reuse the same path the existing agent.avatar.upload RPC uses:
+            // write the decoded bytes to <workspace>/avatar.png.
+            const match = /^data:([^;]+);base64,(.+)$/.exec(draft.avatarDataUrl);
+            if (match) {
+              const bytes = Buffer.from(match[2], "base64");
+              await fs.writeFile(nodePath.join(workspaceDir, "avatar.png"), bytes);
+            }
+          } catch (err) {
+            api.logger.warn(`[forge.commit] failed to write avatar for ${newAgentId}: ${err}`);
+          }
+        }
+
+        const pendingTools = Array.isArray(draft.tools) ? draft.tools : [];
+
+        respond(true, {
+          agentId: newAgentId,
+          created: true,
+          workspace: workspaceDir,
+          knowledgeWritten: knowledge.length,
+          skillsForceLoaded: forceLoaded,
+          pendingTools,
+          sandbox: !!draft.sandbox,
+          message: `Agent '${newAgentId}' forged${draft.sandbox ? " (sandboxed)" : ""}. ${pendingTools.length > 0 ? `${pendingTools.length} tool definition(s) pending review -- main should walk tool-author before installing.` : "Ready to open."}`,
+        });
+      } catch (err: any) {
+        respond(false, { error: "forge_commit_failed", message: err?.message ?? String(err) });
       }
     });
 
