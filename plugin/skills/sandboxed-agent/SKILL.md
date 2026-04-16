@@ -13,6 +13,18 @@ A **sandboxed agent** is a narrowly-scoped, customer-facing LLM agent that
 runs under Linux-level isolation, has no vault access, no shell, no
 internal search, and cannot spawn sub-agents or modify itself.
 
+**Entry point**: sandboxed agents are created through the Forge like any
+other agent -- either the operator arrives with the "Customer-facing"
+toggle on from the Forge UI (form → chat+card handoff), or they ask in
+chat and you route them through the `create-agent` skill which reads
+*this* skill for the sandboxed-specific lifecycle. In both paths you
+end up with a pre-filled `AgentDraft` where `sandbox: true` and extra
+sections appear (`knowledge`, `tools`, `channel`, `owner`) -- use them
+to shape the design, press Forge to commit.
+
+Read the `create-agent` skill for the general creation flow before
+diving into the sandbox specifics below.
+
 ## Why we sandbox
 
 The threat is **prompt injection**. Any LLM that reads untrusted input
