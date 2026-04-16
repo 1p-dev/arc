@@ -58,6 +58,12 @@ interface InspectSection {
   content: string | null;
 }
 
+interface CapturedTool {
+  name: string;
+  description: string;
+  schema: unknown;
+}
+
 interface CapturedLlmInput {
   content: string;       // systemPrompt
   userPrompt: string;
@@ -65,6 +71,7 @@ interface CapturedLlmInput {
   provider: string;
   model: string;
   imagesCount: number;
+  tools: CapturedTool[];
   capturedAt: number;
 }
 
@@ -114,6 +121,7 @@ function usePromptInspect(agentId: string | undefined): {
             provider: bsp.provider ?? "",
             model: bsp.model ?? "",
             imagesCount: bsp.imagesCount ?? 0,
+            tools: Array.isArray(bsp.tools) ? bsp.tools as CapturedTool[] : [],
             capturedAt: bsp.capturedAt,
           } : null);
         }
@@ -442,6 +450,9 @@ function PromptSummaryCard({
             {capturedInput.userPrompt && (
               <span className="px-2 py-0.5 rounded bg-muted">user: {formatCount(capturedInput.userPrompt.length)}</span>
             )}
+            {capturedInput.tools.length > 0 && (
+              <span className="px-2 py-0.5 rounded bg-muted">{capturedInput.tools.length} tools</span>
+            )}
             <div className="flex-1" />
             <button
               onClick={() => onCopy(capturedInput.content)}
@@ -457,6 +468,122 @@ function PromptSummaryCard({
           <div className="isolate text-sm prose prose-sm dark:prose-invert max-w-none prose-headings:text-sm prose-headings:font-semibold prose-p:text-sm prose-li:text-sm [&>*:last-child]:mb-0">
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{capturedInput.content}</ReactMarkdown>
           </div>
+
+          {/* Captured tool schemas */}
+          {capturedInput.tools.length > 0 && (
+            <CapturedToolsSection tools={capturedInput.tools} onCopy={onCopy} />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Captured tool schemas -- expandable list under the system prompt
+// ---------------------------------------------------------------------------
+
+function estimateSchemaTokens(tool: CapturedTool): number {
+  const descLen = tool.description.length;
+  const schemaLen = tool.schema ? JSON.stringify(tool.schema).length : 0;
+  return Math.ceil((descLen + schemaLen) / 3.5);
+}
+
+function CapturedToolsSection({
+  tools,
+  onCopy,
+}: {
+  tools: CapturedTool[];
+  onCopy: (text: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [expandedTool, setExpandedTool] = useState<string | null>(null);
+
+  const totalTokens = useMemo(
+    () => tools.reduce((sum, t) => sum + estimateSchemaTokens(t), 0),
+    [tools],
+  );
+
+  const sorted = useMemo(
+    () => [...tools].sort((a, b) => a.name.localeCompare(b.name)),
+    [tools],
+  );
+
+  return (
+    <div className="mt-4 pt-4 border-t border-border">
+      <div className="flex items-center gap-2">
+        <button
+          onClick={() => setOpen(!open)}
+          className="flex-1 flex items-center gap-2 text-left"
+        >
+          {open ? (
+            <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
+          ) : (
+            <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
+          )}
+          <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            Tools sent to model
+          </span>
+          <span className="text-[10px] font-mono text-muted-foreground">
+            {tools.length} schemas · ~{formatCount(totalTokens)} tok
+          </span>
+        </button>
+        <button
+          onClick={() => onCopy(JSON.stringify(sorted, null, 2))}
+          className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors"
+          title="Copy all tool schemas as JSON"
+        >
+          <Copy className="w-3 h-3" />
+          Copy
+        </button>
+      </div>
+
+      {open && (
+        <div className="mt-2 space-y-1">
+          {sorted.map((tool) => {
+            const isOpen = expandedTool === tool.name;
+            const toolTokens = estimateSchemaTokens(tool);
+            return (
+              <div
+                key={tool.name}
+                className="border border-border rounded-lg overflow-hidden"
+              >
+                <button
+                  onClick={() => setExpandedTool(isOpen ? null : tool.name)}
+                  className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-accent/50 transition-colors"
+                >
+                  {isOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                  )}
+                  <span className="text-sm font-mono text-foreground">{tool.name}</span>
+                  <span className="flex-1 truncate text-xs text-muted-foreground">
+                    {tool.description.split("\n")[0]}
+                  </span>
+                  <span className="text-[10px] font-mono text-muted-foreground tabular-nums shrink-0">
+                    ~{formatCount(toolTokens)} tok
+                  </span>
+                </button>
+                {isOpen && (
+                  <div className="border-t border-border px-3 py-2 space-y-2 bg-muted/20">
+                    {tool.description && (
+                      <div>
+                        <div className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">Description</div>
+                        <pre className="text-xs font-mono whitespace-pre-wrap text-foreground/90 max-h-48 overflow-y-auto">{tool.description}</pre>
+                      </div>
+                    )}
+                    {tool.schema && (
+                      <div>
+                        <div className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">Schema</div>
+                        <pre className="text-xs font-mono whitespace-pre-wrap text-foreground/90 max-h-64 overflow-y-auto">{JSON.stringify(tool.schema, null, 2)}</pre>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

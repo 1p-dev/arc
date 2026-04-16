@@ -1799,6 +1799,12 @@ const teamOrchestration = {
     // Persisted to .prompt-capture.json in each agent's workspace so it survives restarts.
     const CAPTURE_FILENAME = ".prompt-capture.json";
 
+    interface CapturedTool {
+      name: string;
+      description: string;
+      schema: unknown;
+    }
+
     interface CapturedLlmInput {
       systemPrompt: string;
       userPrompt: string;
@@ -1806,7 +1812,38 @@ const teamOrchestration = {
       provider: string;
       model: string;
       imagesCount: number;
+      tools: CapturedTool[];
       capturedAt: number;
+    }
+
+    /**
+     * Reduce a raw Pi SDK tool definition to the three fields the UI needs.
+     * Pi tools are class instances with closures and runtime state attached; we
+     * only want the name, human description, and JSON parameter schema so the
+     * capture file stays small and serialisable.
+     */
+    function summariseTool(raw: any): CapturedTool | null {
+      if (!raw || typeof raw !== "object") return null;
+      const name = typeof raw.name === "string" ? raw.name : "";
+      if (!name) return null;
+      const description = typeof raw.description === "string" ? raw.description : "";
+      const schema =
+        raw.parameters ??
+        raw.inputSchema ??
+        raw.input_schema ??
+        raw.schema ??
+        null;
+      return { name, description, schema };
+    }
+
+    function summariseTools(raw: unknown): CapturedTool[] {
+      if (!Array.isArray(raw)) return [];
+      const out: CapturedTool[] = [];
+      for (const t of raw) {
+        const s = summariseTool(t);
+        if (s) out.push(s);
+      }
+      return out;
     }
 
     // Use globalThis to share the cache across plugin evaluations -- OpenClaw
@@ -1833,6 +1870,7 @@ const teamOrchestration = {
             provider: parsed.provider ?? "",
             model: parsed.model ?? "",
             imagesCount: parsed.imagesCount ?? 0,
+            tools: Array.isArray(parsed.tools) ? parsed.tools : [],
             capturedAt: parsed.capturedAt,
           };
           llmInputCache.set(agentId, full);
@@ -1920,6 +1958,7 @@ const teamOrchestration = {
           provider: typeof event.provider === "string" ? event.provider : "",
           model: typeof event.model === "string" ? event.model : "",
           imagesCount: typeof event.imagesCount === "number" ? event.imagesCount : 0,
+          tools: summariseTools(event.tools),
           capturedAt: Date.now(),
         };
         llmInputCache.set(agentId, data);
@@ -2150,6 +2189,7 @@ const teamOrchestration = {
         provider: cached.provider,
         model: cached.model,
         imagesCount: cached.imagesCount,
+        tools: cached.tools ?? [],
         capturedAt: cached.capturedAt,
       });
     });
@@ -4252,6 +4292,7 @@ const teamOrchestration = {
         provider: cached.provider,
         model: cached.model,
         imagesCount: cached.imagesCount,
+        tools: cached.tools ?? [],
         capturedAt: cached.capturedAt,
       } : null;
 
