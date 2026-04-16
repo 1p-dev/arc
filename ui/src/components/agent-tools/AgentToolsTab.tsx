@@ -137,6 +137,48 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
     void fetchLiveCount();
   }, [fetchLiveCount]);
 
+  // Unified-chip classification. Must stay above early returns so the hook
+  // count is stable across renders (else React throws "more hooks than
+  // previous render" when the loading-branch first resolves to data).
+  type ToolSource = "override" | "group" | "profile" | "deny" | "missing";
+  type EffectiveChip = { name: string; source: ToolSource; description?: string };
+
+  const effectiveChips = useMemo<EffectiveChip[]>(() => {
+    const overrideSet = new Set(effectiveAllow);
+    const denySet = new Set(effectiveDeny);
+    const groupSet = groupBaselineAllow;
+    const liveSet = new Set(liveCapture?.names ?? []);
+    const chips = new Map<string, EffectiveChip>();
+    const addChip = (name: string, source: ToolSource) => {
+      const prev = chips.get(name);
+      const order: ToolSource[] = ["missing", "profile", "group", "override", "deny"];
+      if (!prev || order.indexOf(source) > order.indexOf(prev.source)) {
+        const info = toolsByName.get(name);
+        chips.set(name, { name, source, ...(info?.description !== undefined && { description: info.description }) });
+      }
+    };
+    for (const n of groupSet) addChip(n, "group");
+    for (const n of overrideSet) addChip(n, "override");
+    for (const n of denySet) addChip(n, "deny");
+    if (liveCapture) {
+      for (const n of liveCapture.names) {
+        if (!groupSet.has(n) && !overrideSet.has(n)) addChip(n, "profile");
+      }
+      for (const [name, chip] of chips) {
+        if (chip.source === "group" || chip.source === "override") {
+          if (!liveSet.has(name)) chips.set(name, { ...chip, source: "missing" });
+        }
+      }
+    }
+    return Array.from(chips.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [effectiveAllow, effectiveDeny, groupBaselineAllow, liveCapture, toolsByName]);
+
+  const counts = useMemo(() => {
+    const byKind: Record<ToolSource, number> = { override: 0, group: 0, profile: 0, deny: 0, missing: 0 };
+    for (const c of effectiveChips) byKind[c.source]++;
+    return byKind;
+  }, [effectiveChips]);
+
   const onSave = async () => {
     if (!dirty || !effectiveGroup) return;
     setSaving(true);
@@ -197,54 +239,6 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
       </div>
     );
   }
-
-  // One unified chip list for the Effective section. Each tool is
-  // classified so the single list carries source info without needing
-  // three separate sub-blocks.
-  type ToolSource = "override" | "group" | "profile" | "deny" | "missing";
-  type EffectiveChip = { name: string; source: ToolSource; description?: string };
-
-  const effectiveChips = useMemo<EffectiveChip[]>(() => {
-    const overrideSet = new Set(effectiveAllow);
-    const denySet = new Set(effectiveDeny);
-    const groupSet = groupBaselineAllow;
-    const liveSet = new Set(liveCapture?.names ?? []);
-
-    const chips = new Map<string, EffectiveChip>();
-    const addChip = (name: string, source: ToolSource) => {
-      const prev = chips.get(name);
-      // Upgrade precedence: deny > override > group > profile > missing.
-      const order: ToolSource[] = ["missing", "profile", "group", "override", "deny"];
-      if (!prev || order.indexOf(source) > order.indexOf(prev.source)) {
-        const info = toolsByName.get(name);
-        chips.set(name, { name, source, ...(info?.description !== undefined && { description: info.description }) });
-      }
-    };
-
-    for (const n of groupSet) addChip(n, "group");
-    for (const n of overrideSet) addChip(n, "override");
-    for (const n of denySet) addChip(n, "deny");
-    // Live-only tools = profile contribution
-    if (liveCapture) {
-      for (const n of liveCapture.names) {
-        if (!groupSet.has(n) && !overrideSet.has(n)) addChip(n, "profile");
-      }
-      // Chips declared in group/override but not in live capture => missing / stale
-      for (const [name, chip] of chips) {
-        if (chip.source === "group" || chip.source === "override") {
-          if (!liveSet.has(name)) chips.set(name, { ...chip, source: "missing" });
-        }
-      }
-    }
-
-    return Array.from(chips.values()).sort((a, b) => a.name.localeCompare(b.name));
-  }, [effectiveAllow, effectiveDeny, groupBaselineAllow, liveCapture, toolsByName]);
-
-  const counts = useMemo(() => {
-    const byKind: Record<ToolSource, number> = { override: 0, group: 0, profile: 0, deny: 0, missing: 0 };
-    for (const c of effectiveChips) byKind[c.source]++;
-    return byKind;
-  }, [effectiveChips]);
 
   const profileLabel = groupInfo?.template.profile ?? null;
 
