@@ -164,28 +164,63 @@ cfg_path, agent_id, display_name, emoji, tool_profile, user, ws_path, ad_path, i
 p = Path(cfg_path)
 c = json.loads(p.read_text())
 c.setdefault("agents", {}).setdefault("list", [])
-# Remove any existing entry for this id (idempotent)
-c["agents"]["list"] = [a for a in c["agents"]["list"] if a.get("id") != agent_id]
-entry = {
-    "id": agent_id,
-    "name": display_name or agent_id,
-    "workspace": ws_path,
-    "agentDir": ad_path,
-    "identity": {"name": display_name or agent_id, "emoji": emoji},
-    "tools": {"profile": tool_profile},
-    "sandbox": {
-        "mode": "all",
-        "scope": "agent",
-        "backend": "ssh",
-        "workspaceAccess": "rw",
-        "ssh": {
-            "target": f"{user}@localhost:22",
-            "identityFile": identity_file,
-            "workspaceRoot": f"/home/{user}/workspace",
-            "strictHostKeyChecking": False,
-        },
+
+# Recreate-preserves-metadata: when a previous entry exists for this agent,
+# we keep its plugin-set fields (name, emoji, skills, tools.alsoAllow,
+# subagents, identity, params, runtime, etc.) and only refresh the fields
+# the OS provisioning cares about (workspace paths, sandbox.ssh block).
+# Without this, running `sandbox-agent agent create <id>` on an agent that
+# was created through the plugin wipes its name / skills / tool allow-list
+# and leaves the gateway with a bare-defaults entry that the sweep then
+# broadens into a worker toolset -- catastrophic for a public-facing bot.
+prev = None
+kept = []
+for a in c["agents"]["list"]:
+    if a.get("id") == agent_id:
+        prev = a
+    else:
+        kept.append(a)
+c["agents"]["list"] = kept
+
+# Start from the previous entry if we have one, otherwise bare.
+entry = dict(prev) if prev else {"id": agent_id}
+entry["id"] = agent_id
+entry["workspace"] = ws_path
+entry["agentDir"] = ad_path
+
+# Name / identity: use CLI args only when the previous entry didn't set
+# them. Caller-supplied --name wins over previous only if previous had
+# no meaningful value.
+if not entry.get("name") or entry.get("name") == agent_id:
+    entry["name"] = display_name or entry.get("name") or agent_id
+prev_identity = entry.get("identity") if isinstance(entry.get("identity"), dict) else {}
+entry["identity"] = {
+    "name": prev_identity.get("name") or entry["name"],
+    "emoji": prev_identity.get("emoji") or emoji,
+    **{k: v for k, v in prev_identity.items() if k not in ("name", "emoji")},
+}
+
+# Tools: only set the profile when the entry has nothing. Preserve any
+# existing profile / alsoAllow / deny the plugin had configured.
+existing_tools = entry.get("tools") if isinstance(entry.get("tools"), dict) else None
+if not existing_tools:
+    entry["tools"] = {"profile": tool_profile}
+
+# Sandbox block is always refreshed -- the OS side may have changed
+# (uid, ssh target, key path).
+entry["sandbox"] = {
+    "mode": "all",
+    "scope": "agent",
+    "backend": "ssh",
+    "workspaceAccess": "rw",
+    "ssh": {
+        "target": f"{user}@localhost:22",
+        "identityFile": identity_file,
+        "workspaceRoot": f"/home/{user}/workspace",
+        "strictHostKeyChecking": False,
     },
 }
+
 c["agents"]["list"].append(entry)
 p.write_text(json.dumps(c, indent=2) + "\n")
 print(json.dumps(entry))
@@ -221,6 +256,22 @@ cmd_agent_create() {
   local workspace="$home_dir/workspace"
   local sshd_cfg; sshd_cfg=$(sshd_dropin_for "$agent_id")
 
+  # Resolve the gateway's key directory. Under sudo the script runs as
+  # root, so `$HOME` expands to `/root` -- keys would land there and the
+  # gateway (running as operator / node) could never find them. Derive
+  # the path from the openclaw.json location the same way
+  # `write_openclaw_entry` does, so the configured `identityFile` matches
+  # where we actually write the key. Fall back to the env var / default
+  # only when we can't detect a config (fresh install).
+  local key_dir="$SANDBOX_KEY_DIR"
+  {
+    local _resolved_config; _resolved_config=$(detect_openclaw_config 2>/dev/null || true)
+    if [ -n "$_resolved_config" ] && [ -f "$_resolved_config" ]; then
+      local _gw_home; _gw_home=$(dirname "$(dirname "$_resolved_config")")
+      key_dir="$_gw_home/.openclaw/sandbox-keys"
+    fi
+  }
+
   # All steps below are idempotent; no early-return. This guarantees
   # that `repair` can fix any single missing artifact regardless of
   # which other artifacts happen to exist.
@@ -237,14 +288,16 @@ cmd_agent_create() {
   sudo install -d -m 700 -o "$user" -g "$user" "$home_dir"
   sudo install -d -m 700 -o "$user" -g "$user" "$workspace"
 
-  # 3. SSH key on gateway side
-  mkdir -p "$SANDBOX_KEY_DIR" && chmod 700 "$SANDBOX_KEY_DIR"
-  if [ ! -f "$SANDBOX_KEY_DIR/$agent_id" ]; then
-    ssh-keygen -t ed25519 -N "" -f "$SANDBOX_KEY_DIR/$agent_id" -C "$user" -q
+  # 3. SSH key on gateway side -- lives in the gateway user's home
+  # (resolved above). Chown to the gateway user so they can read it.
+  local gw_user="${SUDO_USER:-$USER}"
+  sudo install -d -m 700 -o "$gw_user" -g "$gw_user" "$key_dir"
+  if [ ! -f "$key_dir/$agent_id" ]; then
+    sudo -u "$gw_user" ssh-keygen -t ed25519 -N "" -f "$key_dir/$agent_id" -C "$user" -q
   fi
   sudo install -d -m 755 -o root -g root "$AUTH_KEYS_DIR"
   sudo install -m 644 -o root -g root \
-    "$SANDBOX_KEY_DIR/$agent_id.pub" "$AUTH_KEYS_DIR/$user"
+    "$key_dir/$agent_id.pub" "$AUTH_KEYS_DIR/$user"
 
   # 4. sshd drop-in (lock down forwarding, but keep a normal login shell)
   sudo tee "$sshd_cfg" >/dev/null <<EOF
@@ -326,7 +379,18 @@ cmd_agent_delete() {
     sudo userdel "$user" 2>/dev/null || true
   fi
   sudo rm -rf "$home_dir"
-  rm -f "$SANDBOX_KEY_DIR/$agent_id" "$SANDBOX_KEY_DIR/$agent_id.pub"
+  # Remove from whichever sandbox-keys dir actually holds it (gateway
+  # user's home, resolved from openclaw.json). Fall back to the env
+  # default so fresh installs / orphans still get cleaned.
+  local del_key_dir="$SANDBOX_KEY_DIR"
+  {
+    local _rc; _rc=$(detect_openclaw_config 2>/dev/null || true)
+    if [ -n "$_rc" ] && [ -f "$_rc" ]; then
+      del_key_dir="$(dirname "$(dirname "$_rc")")/.openclaw/sandbox-keys"
+    fi
+  }
+  sudo rm -f "$del_key_dir/$agent_id" "$del_key_dir/$agent_id.pub"
+  rm -f "$SANDBOX_KEY_DIR/$agent_id" "$SANDBOX_KEY_DIR/$agent_id.pub" 2>/dev/null || true
 
   # Remove from openclaw.json too (idempotent)
   local config_status="skipped"
@@ -378,6 +442,15 @@ _emit_agent_info() {
   local uid; uid=$(echo "$row" | cut -d: -f3)
   local sshd_cfg; sshd_cfg=$(sshd_dropin_for "$agent_id")
 
+  # Resolve the true key dir (gateway user's home, not root's under sudo).
+  local key_dir="$SANDBOX_KEY_DIR"
+  {
+    local _rc; _rc=$(detect_openclaw_config 2>/dev/null || true)
+    if [ -n "$_rc" ] && [ -f "$_rc" ]; then
+      key_dir="$(dirname "$(dirname "$_rc")")/.openclaw/sandbox-keys"
+    fi
+  }
+
   local rw_shares=() ro_shares=()
   for grp in $(id -Gn "$user" 2>/dev/null || true); do
     case "$grp" in
@@ -396,7 +469,7 @@ _emit_agent_info() {
   "uid": $uid,
   "home": "/home/$user",
   "workspace": "/home/$user/workspace",
-  "identityFile": "$SANDBOX_KEY_DIR/$agent_id",
+  "identityFile": "$key_dir/$agent_id",
   "sshTarget": "$user@localhost:22",
   "sshdConfigPresent": $([ -f "$sshd_cfg" ] && echo true || echo false),
   "shares": { "rw": $rw_json, "ro": $ro_json },
@@ -724,6 +797,16 @@ cmd_check() {
   sudo sshd -t 2>/dev/null \
     || issues+=("$(_issue error global sshd "sshd -t failed" false)")
 
+  # Resolve key dir for agent-identity-file checks (must be gateway user's
+  # home, not root's under sudo).
+  local check_key_dir="$SANDBOX_KEY_DIR"
+  {
+    local _rc; _rc=$(detect_openclaw_config 2>/dev/null || true)
+    if [ -n "$_rc" ] && [ -f "$_rc" ]; then
+      check_key_dir="$(dirname "$(dirname "$_rc")")/.openclaw/sandbox-keys"
+    fi
+  }
+
   # Gateway-user home must be mode 700 (protects IP from agents)
   local gw_home; gw_home=$(getent passwd "$gateway_user" 2>/dev/null | cut -d: -f6 || true)
   if [ -n "$gw_home" ] && [ -d "$gw_home" ]; then
@@ -747,7 +830,7 @@ cmd_check() {
       [ -f "$AUTH_KEYS_DIR/$name" ] || issues+=("$(_issue error agent "$agent_id" "authorized_keys missing"    true)")
       sudo test -d "$home"          || issues+=("$(_issue error agent "$agent_id" "home dir missing"           true)")
       sudo test -d "$home/workspace" || issues+=("$(_issue warn agent "$agent_id" "workspace missing"          true)")
-      [ -f "$SANDBOX_KEY_DIR/$agent_id" ] || issues+=("$(_issue warn agent "$agent_id" "gateway identity file missing" false)")
+      [ -f "$check_key_dir/$agent_id" ] || issues+=("$(_issue warn agent "$agent_id" "gateway identity file missing ($check_key_dir/$agent_id)" false)")
     fi
   done < <(getent passwd)
 

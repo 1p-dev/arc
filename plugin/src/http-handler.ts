@@ -11,7 +11,7 @@ import { listVoiceCredentials, removeVoiceCredential, resolveVoiceCredentials, u
 import { endVoiceSession, getVoiceSession, startVoiceSession } from "./voice-sessions.js";
 import { setAgentVoiceConfig } from "./voice-config.js";
 import { writeWorkspaceFileFromLocalPath } from "./workspace.js";
-import { vaultStore, vaultResolve } from "./vault.js";
+import { vaultStore, vaultResolve, ttlForAgent } from "./vault.js";
 
 const { join, extname, resolve, sep, basename } = path;
 
@@ -1018,7 +1018,14 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
       json(res, 400, { error: "invalid_request", message: "Missing value" });
       return;
     }
-    const ttl = typeof body.ttl === "number" && body.ttl > 0 ? body.ttl * 1000 : undefined;
+    // Pick the TTL. The body may hint a value (UI historically sends 120s)
+    // but owner agents (main + any recorded owner) need a longer window to
+    // cover multi-step setup flows. Use the MAX of the two so neither side
+    // has to know about the other. Non-owner callers keep the 2-min default.
+    const bodyTtl = typeof body.ttl === "number" && body.ttl > 0 ? body.ttl * 1000 : 0;
+    const agentId = typeof body.agentId === "string" ? body.agentId : null;
+    const agentTtl = ttlForAgent(agentId);
+    const ttl = Math.max(bodyTtl, agentTtl);
     const token = vaultStore(value, ttl);
     json(res, 200, { token });
     return;

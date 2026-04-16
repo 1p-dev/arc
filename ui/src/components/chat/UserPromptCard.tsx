@@ -81,6 +81,13 @@ export interface UserPromptCardProps {
   onSubmit: (text: string, displayText: string) => void;
   /** HTTP base URL for the gateway (used for vault POST). */
   gatewayHttpBaseUrl?: string;
+  /**
+   * Id of the agent whose session this prompt belongs to. Sent to the
+   * vault so owner agents (main + any recorded owner) get a longer TTL
+   * on stored secrets -- covers multi-step setup flows where the token
+   * is collected before the agent is ready to use it.
+   */
+  agentId?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -441,11 +448,13 @@ function getInitialAnswers(fields: PromptField[]): AnswerState {
 }
 
 /** POST a secret to the vault and return the token. */
-async function storeSecret(baseUrl: string, value: string): Promise<string> {
+async function storeSecret(baseUrl: string, value: string, agentId?: string): Promise<string> {
   const res = await fetch(`${baseUrl}/__jobs__/vault/store`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ value, ttl: 120 }),
+    // `ttl: 120` is the non-owner floor; the server upgrades to 15 min
+    // when agentId matches an owner-class agent (main + recorded owners).
+    body: JSON.stringify({ value, ttl: 120, agentId }),
   });
   if (!res.ok) throw new Error(`Vault store failed: ${res.status}`);
   const data = await res.json() as { token: string };

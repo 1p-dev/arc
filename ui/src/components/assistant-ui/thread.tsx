@@ -1194,10 +1194,12 @@ const ActivityGroup = ({ parts, isActive, model, usage }: {
 };
 
 /** Wrapper that connects UserPromptCard to the chat sendMessage. */
-const UserPromptCardWrapper = ({ args, result, isRunning }: {
+const UserPromptCardWrapper = ({ args, result, isRunning, agentId }: {
   args: Record<string, unknown>;
   result: unknown;
   isRunning: boolean;
+  /** Passed through to the vault so owner agents get the 15-min TTL. */
+  agentId?: string;
 }) => {
   const { sendMessage } = useChatComposer();
   const gateway = useGateway();
@@ -1223,6 +1225,7 @@ const UserPromptCardWrapper = ({ args, result, isRunning }: {
       isRunning={isRunning}
       onSubmit={handleSubmit}
       gatewayHttpBaseUrl={gateway.httpBaseUrl}
+      agentId={agentId}
     />
   );
 };
@@ -3205,6 +3208,7 @@ const AssistantMessage = () => {
                       args={seg.args}
                       result={seg.result}
                       isRunning={seg.isRunning}
+                      agentId={agentName}
                     />
                   );
                 }

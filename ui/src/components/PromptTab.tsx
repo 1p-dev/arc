@@ -885,8 +885,8 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
         />
       )}
 
-      {/* Bootstrap files -- hidden when base prompt is none/custom (nothing to inject into) */}
-      {draft && (draft.basePrompt.mode === "full" || draft.basePrompt.mode === "minimal") && bootstrapSections.length > 0 && (
+      {/* Bootstrap files -- always shown so admins can pick files to include */}
+      {draft && bootstrapSections.length > 0 && (
         <Section title="Bootstrap files" badge={
           <span className="text-[10px] font-mono text-muted-foreground ml-2">
             ~{formatCount(bootstrapTokens)} tok
@@ -904,7 +904,7 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
       )}
 
       {/* Add custom file */}
-      {draft && (draft.basePrompt.mode === "full" || draft.basePrompt.mode === "minimal") && (
+      {draft && (
         <div className="flex items-center gap-2">
           <input
             type="text"
@@ -925,8 +925,8 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
         </div>
       )}
 
-      {/* Plugin context -- hidden when base prompt is none/custom */}
-      {draft && (draft.basePrompt.mode === "full" || draft.basePrompt.mode === "minimal") && (
+      {/* Plugin context */}
+      {draft && (
         <Section title="Plugin context">
           <div className="space-y-1 border border-border rounded-xl p-3">
             {([
@@ -954,7 +954,7 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
       )}
 
       {/* Skills summary (read-only -- manage via Skills tab) */}
-      {draft && (draft.basePrompt.mode === "full" || draft.basePrompt.mode === "minimal") && (
+      {draft && (
         <Section title="Skills" badge={
           <span className="text-[10px] font-mono text-muted-foreground ml-2">
             ~{formatCount(skillTokens)} tok
