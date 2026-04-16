@@ -50,6 +50,7 @@ export function useMessageWindow() { return useContext(MessageWindowContext); }
 
 interface ChatComposerCtx {
   sessionKey: string;
+  agentName: string;
   queuedMessages: QueuedChatMessagePreview[];
   queuedCount: number;
   isQueuePaused: boolean;
@@ -69,6 +70,7 @@ interface ChatComposerCtx {
 
 const ChatComposerContext = createContext<ChatComposerCtx>({
   sessionKey: "",
+  agentName: "",
   queuedMessages: [],
   queuedCount: 0,
   isQueuePaused: false,
@@ -584,6 +586,7 @@ export function AgentRuntimeProvider({
 
   const chatComposerCtx = useMemo<ChatComposerCtx>(() => ({
     sessionKey: effectiveKey,
+    agentName,
     queuedMessages,
     queuedCount,
     isQueuePaused,
@@ -600,6 +603,7 @@ export function AgentRuntimeProvider({
     sendMessage,
   }), [
     effectiveKey,
+    agentName,
     queuedMessages,
     queuedCount,
     isQueuePaused,

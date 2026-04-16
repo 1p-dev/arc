@@ -3132,6 +3132,7 @@ const AssistantMessage = () => {
   const message = useMessage();
   const artifactStreaming = useContext(ArtifactStreamingContext);
   const { segments, isRunning } = useMessageSegments(message);
+  const { agentName } = useChatComposer();
   const hasAnyContent = segments.length > 0;
 
   const rawThinking = isRunning && !hasAnyContent;
