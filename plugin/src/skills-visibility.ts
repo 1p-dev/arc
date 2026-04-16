@@ -69,8 +69,8 @@ export async function resolveSkillVisibility(
   sessionKey: string,
 ): Promise<ResolvedSkillVisibility> {
   // Route sandboxed agents through the sandbox-aware defaults so they
-  // force-load only `sandbox-agent-core` (never agent-core + agent-security)
-  // and see no hints.
+  // force-load only `sandbox-agent-core` (never the nano-skill stack +
+  // agent-security) and see no hints.
   let isSandbox = false;
   try {
     const { isAgentSandboxed } = await import("./agent-sandbox.js");
@@ -83,16 +83,23 @@ export async function resolveSkillVisibility(
   // Collect runtime promotions
   const promoted = getPromotedSkills(sessionKey);
 
-  // Build force-loaded set (config + promotions). agent-core ALWAYS renders
-  // first when present, so the LLM sees the operating model before any domain
-  // skill -- regardless of how the operator ordered the config or what got
-  // promoted mid-session.
-  const ANCHOR = "agent-core";
+  // Build force-loaded set (config + promotions). `nano-*` skills ALWAYS
+  // render first -- the operating loop, tool naming, boundaries, etc. set
+  // up the agent's operating model before any domain skill. Within the
+  // nano block the order is whatever the config specified (role defaults
+  // put identity and loop first). Promoted nano-skills join the block in
+  // promotion order. Everything else renders after.
   const merged = [...effective.forceLoaded, ...promoted.keys()];
-  const hasAnchor = merged.includes(ANCHOR);
-  const ordered = hasAnchor
-    ? [ANCHOR, ...merged.filter((n) => n !== ANCHOR)]
-    : merged;
+  const seen = new Set<string>();
+  const deduped = merged.filter((n) => {
+    if (seen.has(n)) return false;
+    seen.add(n);
+    return true;
+  });
+  const isNano = (n: string): boolean => n.startsWith("nano-");
+  const nanos = deduped.filter(isNano);
+  const rest = deduped.filter((n) => !isNano(n));
+  const ordered = [...nanos, ...rest];
   const forceLoadedNames = new Set(ordered);
   const hintedNames = new Set(effective.hinted.filter((n) => !forceLoadedNames.has(n)));
 

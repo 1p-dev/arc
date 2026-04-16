@@ -2675,8 +2675,9 @@ const teamOrchestration = {
 
       // Agency Agent identity and platform knowledge are in the
       // `system-knowledge` skill (hinted on main by default) and referenced from
-      // `agent-core` (force-loaded). Only environment-specific paths are injected
-      // here -- the skill points at this block as the source of truth for them.
+      // `nano-identity` (force-loaded on main). Only environment-specific paths
+      // are injected here -- the skill points at this block as the source of
+      // truth for them.
       const systemPaths = (() => {
         const { existsSync } = require("fs") as typeof import("fs");
         let openclawDocs = "https://docs.openclaw.ai";
@@ -2819,12 +2820,13 @@ const teamOrchestration = {
       // so they cost nothing in cache churn.
 
       const buildSystemPrompt = (jobContextText?: string): string => {
-        // Stable ordering. agent-core (force-loaded) defines the operating
-        // model before personality, user profile, or memory. No identity
-        // line -- system-knowledge skill (hinted) covers that.
+        // Stable ordering. The nano-* skills (force-loaded) define the
+        // operating model before personality, user profile, or memory --
+        // `nano-identity` (main only) + `nano-loop` (all active agents)
+        // anchor the block.
         const sections = [
           customPrepend,
-          skillsPrompt,        // agent-core is anchored first inside; loads before anything else
+          skillsPrompt,        // nano-* are anchored first inside; load before anything else
           systemPaths,
           bootstrapBlock,      // ROLE.md, USER.md, AGENTS.md, memory dumps
           sourceInstructions,  // channel instructions (WEBCHAT.md / VOICE.md)

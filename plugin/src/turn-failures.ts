@@ -8,7 +8,7 @@
  * continuing".
  *
  * This is a mechanical safety net for step 3 of the agent loop: even if the
- * agent ignores the prose rule in agent-core, the next system-prompt build
+ * agent ignores the prose rule in `nano-loop`, the next system-prompt build
  * surfaces the failure explicitly. Once the agent acknowledges (any save
  * action would do, but for v1 we just rely on TTL), the entry expires.
  *

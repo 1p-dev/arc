@@ -148,33 +148,88 @@ export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
 
 const DEFAULT_HINTS = ["work-router", "google-workspace", "web-tools", ...COMMON_HINTS];
 
-/** Skills force-loaded for all active agents (not passthrough). */
-const COMMON_FORCE = ["agent-core", "agent-security"];
+/**
+ * Nano-skills: small, focused skills carved from the old monolithic agent-core.
+ * Each is a single rule or pointer. Agents force-load the subset they need.
+ *
+ * Ordering matters -- nano-skills render first in the force-loaded section
+ * (anchored in skills-visibility.ts), and within that block they render in
+ * list order. Put identity and the operating loop first.
+ */
+
+/** Nano-skills that every active agent loads. The baseline operating kit. */
+const NANO_BASELINE = [
+  "nano-loop",          // 1-2-3 search/work/save loop -- central operating principle
+  "nano-tool-naming",   // oc_ prefix rule
+  "nano-narration",     // one-sentence narration before tool calls
+  "nano-good-citizen",  // rate-limit, respect shared systems
+  "nano-boundaries",    // read freely / ask first / never exfiltrate
+];
+
+/** Nano-skills added for agents that touch platform configuration. */
+const NANO_CONFIG = ["nano-config-safety"];
+
+/** Nano-skills added for the main user-facing agent (full operating prompt). */
+const NANO_MAIN_EXTRAS = [
+  "nano-identity",       // you are Easy (platform intro + routing)
+  "nano-config-safety",  // config-change gate
+  "nano-services",       // services.json registry
+  "nano-silent-reply",   // NO_REPLY convention
+  "nano-anti-ai-voice",  // don't sound like AI
+];
+
+/** Nano-skills added for agents whose output is user-facing prose. */
+const NANO_PROSE = ["nano-anti-ai-voice"];
+
+/** Security baseline for all non-sandbox agents. */
+const SECURITY = ["agent-security"];
 
 /**
  * Force-loaded skills for sandboxed agents. `sandbox-agent-core` is the
- * entire kernel prompt -- it replaces agent-core AND the agent-security
- * guardrails. Sandboxed agents explicitly do NOT load agent-core or
- * agent-security; their invariants live in sandbox-agent-core.
+ * entire kernel prompt -- it replaces the nano-skill stack AND the
+ * agent-security guardrails. Sandboxed agents explicitly do NOT inherit
+ * the nano baseline; their invariants live in sandbox-agent-core.
  */
 const SANDBOX_FORCE = ["sandbox-agent-core"];
 
-/** Default force-loaded skills per agent role/id. */
+/**
+ * Default force-loaded skills per agent role/id.
+ *
+ * Ordering within each list is the render order -- nano-skills must come
+ * first (the identity/loop sets up the operating model before anything else),
+ * then agent-security, then role-specific domain skills.
+ */
 export const ROLE_FORCE_DEFAULTS: Record<string, string[]> = {
-  main: [...COMMON_FORCE],
-  coordinator: [...COMMON_FORCE, "work-router", "job-coordinator"],
-  coder: [...COMMON_FORCE, "job-worker-code"],
-  writer: [...COMMON_FORCE, "job-worker-writing"],
-  designer: [...COMMON_FORCE, "job-worker-creative"],
-  researcher: [...COMMON_FORCE, "job-worker-research"],
-  sysadmin: [...COMMON_FORCE, "job-worker-sysadmin"],
-  debugger: [...COMMON_FORCE, "job-debugger"],
-  general: [...COMMON_FORCE],
+  /** Main user-facing agent: the full nano-skill stack (baseline + extras). */
+  main: [
+    "nano-identity",
+    "nano-loop",
+    "nano-tool-naming",
+    "nano-config-safety",
+    "nano-narration",
+    "nano-good-citizen",
+    "nano-boundaries",
+    "nano-services",
+    "nano-silent-reply",
+    "nano-anti-ai-voice",
+    ...SECURITY,
+  ],
+  coordinator: [...NANO_BASELINE, ...NANO_CONFIG, ...SECURITY, "work-router", "job-coordinator"],
+  coder: [...NANO_BASELINE, ...SECURITY, "job-worker-code"],
+  writer: [...NANO_BASELINE, ...NANO_PROSE, ...SECURITY, "job-worker-writing"],
+  designer: [...NANO_BASELINE, ...NANO_PROSE, ...SECURITY, "job-worker-creative"],
+  researcher: [...NANO_BASELINE, ...SECURITY, "job-worker-research"],
+  sysadmin: [...NANO_BASELINE, ...NANO_CONFIG, "nano-services", ...SECURITY, "job-worker-sysadmin"],
+  debugger: [...NANO_BASELINE, ...SECURITY, "job-debugger"],
+  general: [...NANO_BASELINE, ...SECURITY],
   /** Sandboxed agents (any sandbox=true). Keyed by the literal 'sandbox'
    *  pseudo-role so callers can request it when they know the agent is
    *  sandboxed. See getDefaultForceLoadedSkillsForAgent(). */
   sandbox: [...SANDBOX_FORCE],
 };
+
+/** Fallback baseline for any agent id not in ROLE_FORCE_DEFAULTS. */
+const DEFAULT_FORCE = [...NANO_BASELINE, ...SECURITY];
 
 /** Get the default hinted skills for an agent (by id or role). */
 export function getDefaultHintedSkills(agentId: string): string[] {
@@ -183,7 +238,7 @@ export function getDefaultHintedSkills(agentId: string): string[] {
 
 /** Get the default force-loaded skills for an agent (by id or role). */
 export function getDefaultForceLoadedSkills(agentId: string): string[] {
-  return ROLE_FORCE_DEFAULTS[agentId] ?? COMMON_FORCE;
+  return ROLE_FORCE_DEFAULTS[agentId] ?? DEFAULT_FORCE;
 }
 
 /**

@@ -92,7 +92,7 @@ export function createSkillsLoadTool(workspaceDir?: string) {
         skill: {
           type: "string",
           description:
-            "Exact name of the skill to load (e.g. 'frontend-design', 'agent-core'). Use skills_search first if you only know what capability you need.",
+            "Exact name of the skill to load (e.g. 'frontend-design', 'nano-loop'). Use skills_search first if you only know what capability you need.",
         },
       },
     },

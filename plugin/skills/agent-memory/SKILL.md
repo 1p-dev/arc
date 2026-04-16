@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 You are stateless across sessions. Memory is the only way knowledge persists. This skill is **step 3 of the agent loop**: read it whenever any save trigger fires.
 
-For finding context (search, Fold, context_search, engram reads), see the **Search** section of `agent-core` -- that's the read side. This skill is purely about persisting what you learned.
+For finding context (search, Fold, context_search, engram reads), see the `nano-loop` skill -- that's the read side (step 1). This skill is purely about persisting what you learned (step 3).
 
 ---
 
