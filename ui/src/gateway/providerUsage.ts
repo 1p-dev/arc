@@ -23,6 +23,10 @@ const USAGE_CACHE_TTL_MS = 30_000;
 const USAGE_TIMEOUT_MS = 10_000;
 // After a timeout, don't retry for this long (avoids repeatedly hanging the gateway)
 const USAGE_BACKOFF_MS = 120_000;
+// Gateway returns { providers: [] } on the first call while Jiti plugins warm up
+// (see engram/concepts/problems/jiti-warmup-blockage.md). Retry faster than the
+// normal cache TTL so the bars appear once warm-up completes.
+const USAGE_WARMUP_RETRY_MS = 3_000;
 
 let usageCache: { data: ProviderUsageSummary; fetchedAt: number } | null = null;
 let usageInflight: Promise<ProviderUsageSummary | null> | null = null;
@@ -44,8 +48,13 @@ export async function loadProviderUsage(
   }
 
   if (!opts.force && usageCache && Date.now() - usageCache.fetchedAt < USAGE_CACHE_TTL_MS) {
-    dbg("cache hit, age:", Date.now() - usageCache.fetchedAt, "ms");
-    return usageCache.data;
+    const isWarmupSentinel = usageCache.data.providers.length === 0;
+    const cacheAge = Date.now() - usageCache.fetchedAt;
+    if (!isWarmupSentinel || cacheAge < USAGE_WARMUP_RETRY_MS) {
+      dbg("cache hit, age:", cacheAge, "ms", isWarmupSentinel ? "(warm-up sentinel, still fresh)" : "");
+      return usageCache.data;
+    }
+    dbg("cache has warm-up sentinel, refetching after", cacheAge, "ms");
   }
 
   // Back off after a timeout to avoid hammering the gateway

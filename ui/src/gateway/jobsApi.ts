@@ -2009,6 +2009,12 @@ export function useProviderUsage(): {
           }
           setData(payload);
           setLoading(false);
+          if (payload.providers.length === 0) {
+            // Gateway warm-up sentinel; retry once plugins finish compiling.
+            setTimeout(() => {
+              if (id === fetchRef.current) doFetch(true);
+            }, 3_000);
+          }
         },
         (err) => {
           if (id !== fetchRef.current) return;
