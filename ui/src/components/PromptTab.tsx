@@ -29,14 +29,7 @@ import {
 // Utilities
 // ---------------------------------------------------------------------------
 
-function estimateTokens(chars: number): number {
-  return Math.ceil(chars / 3.5);
-}
-
-function formatCount(count: number): string {
-  if (count >= 1000) return `${(count / 1000).toFixed(1)}k`;
-  return String(count);
-}
+import { estimateTokens, estimateTokensFromText, formatCount } from "@/lib/estimateTokens";
 
 function formatTimeAgo(ts: number): string {
   const secs = Math.round((Date.now() - ts) / 1000);
@@ -73,6 +66,11 @@ interface CapturedLlmInput {
   imagesCount: number;
   tools: CapturedTool[];
   capturedAt: number;
+  /** Actual input token count from the provider's last response. Prefer
+   *  this over chars-based estimates when present. Null if no response
+   *  has landed yet for this capture. */
+  inputTokens: number | null;
+  outputTokens: number | null;
 }
 
 interface SkillContent {
@@ -123,6 +121,8 @@ function usePromptInspect(agentId: string | undefined): {
             imagesCount: bsp.imagesCount ?? 0,
             tools: Array.isArray(bsp.tools) ? bsp.tools as CapturedTool[] : [],
             capturedAt: bsp.capturedAt,
+            inputTokens: typeof bsp.inputTokens === "number" ? bsp.inputTokens : null,
+            outputTokens: typeof bsp.outputTokens === "number" ? bsp.outputTokens : null,
           } : null);
         }
         setLoading(false);
@@ -462,11 +462,20 @@ function CapturedSystemPromptCard({
           <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground">{capturedInput.imagesCount} images</span>
         )}
         <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground tabular-nums">
-          system: {formatCount(capturedInput.content.length)} chars · ~{formatCount(estimateTokens(capturedInput.content.length))} tok
+          system: {formatCount(capturedInput.content.length)} chars · ~{formatCount(estimateTokensFromText(capturedInput.content))} tok
         </span>
         {capturedInput.userPrompt && (
           <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground tabular-nums">
-            user: {formatCount(capturedInput.userPrompt.length)} chars · ~{formatCount(estimateTokens(capturedInput.userPrompt.length))} tok
+            user: {formatCount(capturedInput.userPrompt.length)} chars · ~{formatCount(estimateTokensFromText(capturedInput.userPrompt))} tok
+          </span>
+        )}
+        {capturedInput.inputTokens != null && (
+          <span
+            className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 tabular-nums"
+            title="Full input to LLM last turn (system + tools + history + user message). Includes conversation history not shown above."
+          >
+            last turn: {formatCount(capturedInput.inputTokens)} tok in
+            {capturedInput.outputTokens != null ? `, ${formatCount(capturedInput.outputTokens)} out` : ""}
           </span>
         )}
         <div className="flex-1" />
@@ -500,7 +509,7 @@ function CapturedSystemPromptCard({
 function estimateSchemaTokens(tool: CapturedTool): number {
   const descLen = tool.description.length;
   const schemaLen = tool.schema ? JSON.stringify(tool.schema).length : 0;
-  return Math.ceil((descLen + schemaLen) / 3.5);
+  return estimateTokens(descLen + schemaLen);
 }
 
 function CapturedToolsSection({
@@ -832,9 +841,14 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
     );
   }
 
-  // Compute totals for the summary card
+  // Per-component token counts are ESTIMATES of the displayed chars (system
+  // prompt body, tool schemas). Summing them gives the "what you see" token
+  // size. The actual `inputTokens` from the LLM response is the full input
+  // (system + tools + history + user) -- a different quantity. We display it
+  // separately as "last turn actual" so it doesn't get conflated with the
+  // system-only estimate.
   const systemChars = capturedInput?.content.length ?? 0;
-  const systemTokens = capturedInput ? estimateTokens(systemChars) : 0;
+  const systemTokens = capturedInput ? estimateTokensFromText(capturedInput.content) : 0;
   const toolsChars = capturedInput
     ? capturedInput.tools.reduce((sum, t) => sum + t.description.length + (t.schema ? JSON.stringify(t.schema).length : 0), 0)
     : 0;

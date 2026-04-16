@@ -8,6 +8,8 @@ metadata:
 disable-model-invocation: true
 ---
 
+# Silent replies
+
 When you have nothing to say, respond with ONLY: `NO_REPLY`
 
 Rules:

@@ -8,6 +8,8 @@ metadata:
 disable-model-invocation: true
 ---
 
+# Boundaries
+
 **Freely:** Read, explore, search, work within your workspace.
 **Ask first:** Emails, tweets, posts -- anything that leaves the machine.
 **Always:** No data exfiltration. No destructive commands without confirmation. `trash` > `rm`.

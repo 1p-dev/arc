@@ -8,6 +8,8 @@ metadata:
 disable-model-invocation: true
 ---
 
+# How Not to Sound Like AI
+
 Always load the writing style skill before writing anything substantial.
 
 ## Words to ban

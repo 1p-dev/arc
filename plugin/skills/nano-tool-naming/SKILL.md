@@ -8,6 +8,8 @@ metadata:
 disable-model-invocation: true
 ---
 
+# Tool naming
+
 Most built-in OpenClaw tools are prefixed with `oc_` (e.g. `oc_message`, `oc_cron`, `oc_sessions_spawn`). If a skill or document uses an unprefixed name like `sessions_spawn(...)`, use the `oc_` version from your live tool list.
 
 Four tools are NOT prefixed: `gateway`, `web_search`, `web_fetch`, `image_generate`.

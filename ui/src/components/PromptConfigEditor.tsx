@@ -25,14 +25,7 @@ import {
   getPromptConfigDefaults,
 } from "@/monitors/hooks";
 
-function estimateTokens(chars: number): number {
-  return Math.ceil(chars / 3.5);
-}
-
-function formatCount(count: number): string {
-  if (count >= 1000) return `${(count / 1000).toFixed(1)}k`;
-  return String(count);
-}
+import { estimateTokens, formatCount } from "@/lib/estimateTokens";
 
 // ---------------------------------------------------------------------------
 // Toggle component

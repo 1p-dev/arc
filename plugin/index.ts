@@ -2060,11 +2060,16 @@ const teamOrchestration = {
     );
 
     // Patch actual token usage onto the most recent capture for this agent.
-    // Fires after the provider response lands (with usage.input / usage.output
-    // from Anthropic / OpenAI). The session-index hook above already records
-    // usage to SQLite; this hook only updates the per-agent UI capture so the
-    // Prompt Inspector can show ground-truth token counts alongside the
-    // chars-based estimate.
+    // Fires after the provider response lands. OpenClaw forwards usage as
+    // `{ input, output, cacheRead, cacheWrite, totalTokens }`. For display
+    // purposes we want the FULL input context the LLM processed, which with
+    // prompt caching splits into three buckets:
+    //   input       = new/uncached input (often tiny when caching hits)
+    //   cacheRead   = cached context read from prior turns
+    //   cacheWrite  = new context written to the cache this turn
+    // Effective input tokens = input + cacheRead + cacheWrite. That's what
+    // the LLM actually saw and what maps back to the system prompt + history
+    // + user message in size terms (cost differs between buckets).
     api.on(
       "llm_output",
       (event: any, ctx: any) => {
@@ -2072,14 +2077,17 @@ const teamOrchestration = {
         if (!agentId) return;
         const usage = event?.usage;
         if (!usage) return;
-        const input = typeof usage.input === "number" ? usage.input : null;
+        const input = typeof usage.input === "number" ? usage.input : 0;
+        const cacheRead = typeof usage.cacheRead === "number" ? usage.cacheRead : 0;
+        const cacheWrite = typeof usage.cacheWrite === "number" ? usage.cacheWrite : 0;
+        const totalInput = input + cacheRead + cacheWrite;
         const output = typeof usage.output === "number" ? usage.output : null;
-        if (input == null && output == null) return;
+        if (totalInput === 0 && output == null) return;
         const cached = llmInputCache.get(agentId);
         if (!cached) return;
         const updated: CapturedLlmInput = {
           ...cached,
-          inputTokens: input ?? cached.inputTokens ?? null,
+          inputTokens: totalInput > 0 ? totalInput : cached.inputTokens ?? null,
           outputTokens: output ?? cached.outputTokens ?? null,
         };
         llmInputCache.set(agentId, updated);

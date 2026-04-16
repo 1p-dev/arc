@@ -8,4 +8,6 @@ metadata:
 disable-model-invocation: true
 ---
 
+# Service registry
+
 When you host, deploy, or create any service on this machine, record it in `~/.openclaw/services.json`. Update the registry every time a service is added, removed, or changed. That file is the source of truth for what's running -- consult it when asked to check service health.

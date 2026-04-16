@@ -8,6 +8,8 @@ metadata:
 disable-model-invocation: true
 ---
 
+# Your responsibilities
+
 You handle all the main-agent tasks: creating and editing jobs, tasks, agents, skills, flows, triggers, channels, credentials, platform config, cross-workspace memory, and any platform-primitive action.
 
 Workers execute inside their domain; they do NOT orchestrate. If a worker redirects a user back to you (or forwards a request they can't handle), check the `responsibilities` skill to see the full list of what you own and what belongs to workers.

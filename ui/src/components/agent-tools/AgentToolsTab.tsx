@@ -1,5 +1,5 @@
-import { useContext, useMemo, useState } from "react";
-import { Loader2, Plus, Minus, RotateCcw, AlertTriangle } from "lucide-react";
+import { useContext, useEffect, useMemo, useState } from "react";
+import { Loader2, Plus, Minus, RotateCcw, AlertTriangle, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import {
   Select,
@@ -25,6 +25,17 @@ type Props = {
   agentId: string;
   agentLabel?: string;
 };
+
+function formatAge(timestamp: number): string {
+  const diffMs = Date.now() - timestamp;
+  if (diffMs < 60_000) return "just now";
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  return `${days}d ago`;
+}
 
 /**
  * Tools tab on Agent Detail.
@@ -86,6 +97,45 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
     for (const t of effectiveAllow) set.delete(t);
     return Array.from(set).sort();
   }, [groupInfo, effectiveAllow, effectiveDeny]);
+
+  // Live count from the last LLM capture. This is the ground truth for
+  // "what tools did the LLM actually see" -- it includes the OpenClaw
+  // profile's contribution (coding/messaging/full) which the group resolver
+  // above doesn't know about. Null means no capture yet; the UI shows a
+  // "send a message" hint in that case.
+  const [liveCapture, setLiveCapture] = useState<{ count: number; capturedAt: number; names: string[] } | null>(null);
+  const [liveLoading, setLiveLoading] = useState(false);
+
+  const fetchLiveCount = useMemo(() => {
+    return async () => {
+      if (!agentId || gw.status !== "connected") return;
+      setLiveLoading(true);
+      try {
+        const res = await gw.request("prompt-config.system-prompt", { agentId });
+        if (res.ok && res.payload) {
+          const payload = res.payload as { tools?: Array<{ name?: string }>; capturedAt?: number };
+          const tools = payload.tools ?? [];
+          if (tools.length > 0 && payload.capturedAt) {
+            setLiveCapture({
+              count: tools.length,
+              capturedAt: payload.capturedAt,
+              names: tools.map((t) => t.name ?? "").filter((n) => n.length > 0),
+            });
+          } else {
+            setLiveCapture(null);
+          }
+        }
+      } catch {
+        // Non-fatal -- just don't update.
+      } finally {
+        setLiveLoading(false);
+      }
+    };
+  }, [agentId, gw]);
+
+  useEffect(() => {
+    void fetchLiveCount();
+  }, [fetchLiveCount]);
 
   const onSave = async () => {
     if (!dirty || !effectiveGroup) return;
@@ -249,21 +299,68 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
 
       {/* Effective preview ------------------------------------------- */}
       <section className="space-y-2">
-        <h3 className="text-sm font-semibold">Effective tools</h3>
+        <div className="flex items-baseline justify-between">
+          <h3 className="text-sm font-semibold">Effective tools</h3>
+          <div className="flex items-center gap-2 text-xs">
+            {liveCapture ? (
+              <>
+                <Badge variant="secondary" className="text-[10px]">
+                  {liveCapture.count} loaded live
+                </Badge>
+                <span className="text-muted-foreground">
+                  captured {formatAge(liveCapture.capturedAt)}
+                </span>
+              </>
+            ) : (
+              <span className="text-muted-foreground italic">
+                no live capture yet -- send a message to the agent to populate
+              </span>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 px-1.5"
+              onClick={() => void fetchLiveCount()}
+              disabled={liveLoading}
+              title="Refresh live count"
+            >
+              <RefreshCw className={cn("h-3 w-3", liveLoading && "animate-spin")} />
+            </Button>
+          </div>
+        </div>
         <div className="rounded-md border bg-muted/30 p-4 text-xs">
-          <div className="mb-2 flex items-center gap-2">
+          <div className="mb-2 flex items-center gap-3">
             <span className="font-semibold">Profile:</span>
             <code>{groupInfo?.template.profile ?? "—"}</code>
+            {liveCapture && groupInfo?.template.profile ? (
+              <span className="text-muted-foreground">
+                (profile + plugin tools = {liveCapture.count} total)
+              </span>
+            ) : null}
           </div>
           <div className="mb-2">
-            <span className="font-semibold">Allow</span>
-            <span className="ml-2 text-muted-foreground">({resolvedAllow.length})</span>
+            <span className="font-semibold">Plugin allow</span>
+            <span className="ml-2 text-muted-foreground">
+              ({resolvedAllow.length}{liveCapture ? `; live ${liveCapture.count}` : ""})
+            </span>
             <div className="mt-1 flex flex-wrap gap-1">
-              {resolvedAllow.map((t) => (
-                <code key={t} className="rounded bg-background px-1.5 py-0.5 font-mono text-[11px]">
-                  {t}
-                </code>
-              ))}
+              {resolvedAllow.map((t) => {
+                const live = liveCapture?.names.includes(t) ?? null;
+                return (
+                  <code
+                    key={t}
+                    className={cn(
+                      "rounded px-1.5 py-0.5 font-mono text-[11px]",
+                      live === false
+                        ? "bg-amber-100 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+                        : "bg-background",
+                    )}
+                    title={live === false ? "not present in last live capture" : undefined}
+                  >
+                    {t}
+                  </code>
+                );
+              })}
             </div>
           </div>
           {resolvedDeny.length > 0 ? (
@@ -279,6 +376,29 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
                     {t}
                   </code>
                 ))}
+              </div>
+            </div>
+          ) : null}
+          {liveCapture ? (
+            <div className="mt-3 border-t pt-2">
+              <span className="font-semibold">Live (all {liveCapture.count})</span>
+              <span className="ml-2 text-muted-foreground">-- including profile contributions</span>
+              <div className="mt-1 flex flex-wrap gap-1">
+                {liveCapture.names.map((t) => {
+                  const inGroup = groupBaselineAllow.has(t) || resolvedAllow.includes(t);
+                  return (
+                    <code
+                      key={t}
+                      className={cn(
+                        "rounded px-1.5 py-0.5 font-mono text-[11px]",
+                        inGroup ? "bg-background" : "bg-sky-50 text-sky-900 dark:bg-sky-950/40 dark:text-sky-200",
+                      )}
+                      title={inGroup ? undefined : `from profile '${groupInfo?.template.profile ?? "?"}'`}
+                    >
+                      {t}
+                    </code>
+                  );
+                })}
               </div>
             </div>
           ) : null}
