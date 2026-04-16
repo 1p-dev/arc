@@ -358,6 +358,7 @@ export function createAgentCreateTool() {
       if (avatarCopied) result.filesWritten.push(AVATAR_FILENAME);
 
       // --- e) Register as named workspaces (agent working dir + config dir) ---
+      let agentWorkspaceId: string | null = null;
       try {
         const db = getDb();
         const now = new Date().toISOString();
@@ -371,6 +372,7 @@ export function createAgentCreateTool() {
         db.prepare("UPDATE workspaces SET agentId = ?, kind = 'agent', updatedAt = ? WHERE id = ?").run(
           normalised, now, ws.id,
         );
+        agentWorkspaceId = ws.id as string;
 
         // Agent config directory (kind = "files")
         const filesWs = await ensureNamedWorkspaceForLocalPath({
@@ -383,6 +385,31 @@ export function createAgentCreateTool() {
         );
       } catch {
         // Non-fatal: workspace registration failure should not block agent creation
+      }
+
+      // --- e.1) Auto-attach Fold to the agent's working workspace ---
+      // Semantic indexing over the agent's own files (code, KNOWLEDGE/,
+      // past session transcripts). Silently no-ops when Fold is not
+      // configured on this deploy (no FOLD_URL env var). Best-effort:
+      // failure here must not block agent creation -- main can re-run
+      // `fold.attach` later via the `fold-manage` skill.
+      if (agentWorkspaceId) {
+        try {
+          const [{ foldAttach }, { isFoldConfigured }] = await Promise.all([
+            import("./fold-manager.js"),
+            import("./fold-client.js"),
+          ]);
+          if (isFoldConfigured()) {
+            await foldAttach({
+              workspaceId: agentWorkspaceId,
+              name,
+              description: description ?? `Workspace for the ${name} agent`,
+            });
+          }
+        } catch {
+          // Non-fatal: Fold attach failure (server down, network, etc.) is
+          // recoverable later. The agent is otherwise fully provisioned.
+        }
       }
 
       // --- f) Assign to default security group ---

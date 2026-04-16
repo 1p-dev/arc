@@ -1,24 +1,42 @@
 /**
  * Agent template registry.
  *
- * Loads bundled templates from plugin/templates/ and user templates from
- * ~/.openclaw/agent-templates/. Each template is a markdown file with YAML
- * frontmatter containing agent metadata (name, domain, capabilities, etc.).
+ * Loads two forms of agent templates from both bundled and user directories:
  *
- * The markdown body becomes the agent's AGENTS.md content when an agent is
- * created from the template.
+ * 1. **Simple templates** (single markdown file with YAML frontmatter). The
+ *    body becomes ROLE.md. No skills/tools/knowledge ship with the template.
+ *
+ *        plugin/templates/<slug>.md
+ *        ~/.openclaw/agent-templates/<slug>.md
+ *
+ * 2. **Pack templates** (directory with `template.yaml` + `ROLE.md` +
+ *    optional `skills.yaml`, `tools.yaml`, `KNOWLEDGE/`). Richer shape for
+ *    templates that ship with pre-wired skills, dynamic tools, a knowledge
+ *    corpus, sandbox flags, channel bindings, etc.
+ *
+ *        plugin/templates/packs/<slug>/
+ *        ~/.openclaw/agent-templates/packs/<slug>/
+ *
+ * Both forms merge into one `AgentTemplate[]` catalogue. User entries take
+ * precedence over bundled ones on id collision. Packs take precedence over
+ * simple templates on id collision.
+ *
+ * See planning/forge-redesign/README.md for the full format spec.
  */
 
 import * as fs from "fs/promises";
 import * as path from "path";
 import * as os from "os";
+import { parse as parseYaml } from "yaml";
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
 export interface AgentTemplate {
-  /** Filename without extension, e.g. "engineering-senior-developer" */
+  /** Filename without extension for simple templates, or directory name
+   *  for packs. e.g. "engineering-senior-developer" or
+   *  "customer-support-telegram". */
   id: string;
   name: string;
   domain: string;
@@ -30,7 +48,9 @@ export interface AgentTemplate {
   category: string;
   /** "bundled" (from plugin/templates/) or "user" (from ~/.openclaw/agent-templates/) */
   source: "bundled" | "user";
-  /** Raw markdown body (after frontmatter) */
+  /** "simple" (single .md file) or "pack" (directory with template.yaml + friends). */
+  format: "simple" | "pack";
+  /** Raw markdown body -- becomes the new agent's ROLE.md. */
   body: string;
   /** Original template URL */
   sourceUrl?: string;
@@ -38,6 +58,26 @@ export interface AgentTemplate {
   sourceProject?: string;
   /** Credit / licence line */
   credit?: string;
+
+  // ---------------------------------------------------------------------
+  // Pack-only fields (undefined for simple templates)
+  // ---------------------------------------------------------------------
+
+  /** True if this template creates a sandboxed (customer-facing) agent. */
+  sandbox?: boolean;
+  /** Primary channel binding the pack is designed for (telegram / whatsapp / email / web / none). */
+  channel?: string;
+  /** Owner agent id (defaults to "main" when sandbox=true). */
+  owner?: string;
+  /** Skills to force-load / hint on the new agent. */
+  skills?: { forceLoaded?: string[]; hinted?: string[] };
+  /** Dynamic tool definitions bundled with the pack (unparsed YAML array
+   *  -- tool-author walks the operator through installing them). */
+  tools?: unknown[];
+  /** Knowledge files bundled with the pack. Each entry is `{ path, content }`
+   *  where `path` is relative to the new agent's workspace (e.g. "KNOWLEDGE/faq.md")
+   *  and `content` is the file contents verbatim. */
+  knowledge?: Array<{ path: string; content: string }>;
 }
 
 export interface AgentTemplateSummary {
@@ -48,6 +88,8 @@ export interface AgentTemplateSummary {
   emoji: string;
   category: string;
   source: "bundled" | "user";
+  format: "simple" | "pack";
+  sandbox?: boolean;
   sourceUrl?: string;
   sourceProject?: string;
   credit?: string;
@@ -165,6 +207,7 @@ async function loadTemplatesFromDir(
         emoji: String(meta.emoji ?? ""),
         category: String(meta.category ?? "general"),
         source,
+        format: "simple",
         body: body.trim(),
         sourceUrl: meta.source_url ? String(meta.source_url) : undefined,
         sourceProject: meta.source_project ? String(meta.source_project) : undefined,
@@ -179,6 +222,175 @@ async function loadTemplatesFromDir(
 }
 
 // ---------------------------------------------------------------------------
+// Pack loader (directory form under packs/<slug>/)
+// ---------------------------------------------------------------------------
+
+/**
+ * Recursively walk a directory, returning each file's path relative to `root`
+ * and its UTF-8 contents. Used for KNOWLEDGE/ corpus loading. Caps at 256 files
+ * and skips anything that isn't plain text (UTF-8 decode failures are silently
+ * dropped). Safety ignore: dotfiles and dotdirs are skipped.
+ */
+async function walkTextFiles(
+  root: string,
+  relPrefix = "",
+): Promise<Array<{ path: string; content: string }>> {
+  const out: Array<{ path: string; content: string }> = [];
+  let entries: { name: string; isDirectory: () => boolean; isFile: () => boolean }[];
+  try {
+    entries = await fs.readdir(root, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const e of entries) {
+    if (e.name.startsWith(".")) continue;
+    const abs = path.join(root, e.name);
+    const rel = relPrefix ? path.posix.join(relPrefix, e.name) : e.name;
+    if (e.isDirectory()) {
+      const nested = await walkTextFiles(abs, rel);
+      out.push(...nested);
+    } else if (e.isFile()) {
+      try {
+        const content = await fs.readFile(abs, "utf-8");
+        out.push({ path: rel, content });
+      } catch {
+        // skip non-text / unreadable
+      }
+    }
+    if (out.length >= 256) break;
+  }
+  return out;
+}
+
+/**
+ * Load a single pack directory into an `AgentTemplate`. Returns null if the
+ * pack is missing required files or has a malformed `template.yaml`.
+ */
+async function loadPack(
+  packDir: string,
+  id: string,
+  source: "bundled" | "user",
+): Promise<AgentTemplate | null> {
+  // template.yaml -- required
+  let metaRaw: string;
+  try {
+    metaRaw = await fs.readFile(path.join(packDir, "template.yaml"), "utf-8");
+  } catch {
+    return null;
+  }
+  let meta: Record<string, unknown>;
+  try {
+    meta = parseYaml(metaRaw) as Record<string, unknown>;
+    if (!meta || typeof meta !== "object") return null;
+  } catch {
+    return null;
+  }
+
+  // ROLE.md -- optional (some packs might not carry a role body)
+  let body = "";
+  try {
+    body = (await fs.readFile(path.join(packDir, "ROLE.md"), "utf-8")).trim();
+  } catch {
+    // absent is fine
+  }
+
+  // skills.yaml -- optional
+  let skills: AgentTemplate["skills"];
+  try {
+    const skillsRaw = await fs.readFile(path.join(packDir, "skills.yaml"), "utf-8");
+    const parsed = parseYaml(skillsRaw) as Record<string, unknown> | undefined;
+    if (parsed && typeof parsed === "object") {
+      skills = {
+        forceLoaded: toStringArray(parsed.forceLoaded),
+        hinted: toStringArray(parsed.hinted),
+      };
+    }
+  } catch {
+    // absent is fine
+  }
+
+  // tools.yaml -- optional. Leave unparsed so tool-author can review each
+  // definition during the forge conversation.
+  let tools: unknown[] | undefined;
+  try {
+    const toolsRaw = await fs.readFile(path.join(packDir, "tools.yaml"), "utf-8");
+    const parsed = parseYaml(toolsRaw);
+    if (Array.isArray(parsed)) tools = parsed;
+    else if (parsed && typeof parsed === "object" && Array.isArray((parsed as { tools?: unknown[] }).tools)) {
+      tools = (parsed as { tools: unknown[] }).tools;
+    }
+  } catch {
+    // absent is fine
+  }
+
+  // KNOWLEDGE/ -- optional directory, read as UTF-8 text files.
+  const knowledgeDir = path.join(packDir, "KNOWLEDGE");
+  const knowledgeFiles = await walkTextFiles(knowledgeDir).then((files) =>
+    files.map((f) => ({ path: `KNOWLEDGE/${f.path}`, content: f.content })),
+  );
+
+  const sandboxFlag = meta.sandbox === true || meta.sandbox === "true";
+  const category = String(meta.category ?? (sandboxFlag ? "customer-facing" : "general"));
+  const credit = meta.credit
+    ? (typeof meta.credit === "object" && meta.credit !== null
+        ? String((meta.credit as { author?: string }).author ?? "")
+        : String(meta.credit))
+    : undefined;
+  const creditObj = meta.credit && typeof meta.credit === "object" && meta.credit !== null
+    ? (meta.credit as { sourceUrl?: string; source_url?: string; sourceProject?: string; source_project?: string })
+    : undefined;
+
+  return {
+    id,
+    name: String(meta.name ?? id),
+    domain: String(meta.domain ?? (sandboxFlag ? "support" : "general")),
+    description: String(meta.description ?? ""),
+    capabilities: toStringArray(meta.capabilities),
+    strengths: String(meta.strengths ?? meta.description ?? ""),
+    antiPatterns: toStringArray(meta.antiPatterns ?? meta.anti_patterns),
+    emoji: String(meta.emoji ?? ""),
+    category,
+    source,
+    format: "pack",
+    body,
+    sourceUrl: creditObj?.sourceUrl ?? creditObj?.source_url ?? (meta.source_url ? String(meta.source_url) : undefined),
+    sourceProject: creditObj?.sourceProject ?? creditObj?.source_project ?? (meta.source_project ? String(meta.source_project) : undefined),
+    credit,
+    sandbox: sandboxFlag,
+    channel: meta.channel ? String(meta.channel) : undefined,
+    owner: meta.owner ? String(meta.owner) : undefined,
+    skills,
+    tools,
+    knowledge: knowledgeFiles.length > 0 ? knowledgeFiles : undefined,
+  };
+}
+
+/**
+ * Scan `<dir>/packs/<slug>/template.yaml` for all pack templates in a given
+ * bundled or user directory.
+ */
+async function loadPacksFromDir(
+  baseDir: string,
+  source: "bundled" | "user",
+): Promise<AgentTemplate[]> {
+  const packsRoot = path.join(baseDir, "packs");
+  let entries: { name: string; isDirectory: () => boolean }[];
+  try {
+    entries = await fs.readdir(packsRoot, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const out: AgentTemplate[] = [];
+  for (const e of entries) {
+    if (!e.isDirectory()) continue;
+    if (e.name.startsWith(".")) continue;
+    const pack = await loadPack(path.join(packsRoot, e.name), e.name, source);
+    if (pack) out.push(pack);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
 
@@ -187,15 +399,23 @@ let cachedTemplates: AgentTemplate[] | null = null;
 export async function loadTemplates(forceReload = false): Promise<AgentTemplate[]> {
   if (cachedTemplates && !forceReload) return cachedTemplates;
 
-  const [bundled, user] = await Promise.all([
+  // Scan all four sources in parallel. Precedence (later wins on id clash):
+  //   1. bundled simple   (lowest)
+  //   2. bundled pack     (packs beat simple of the same id)
+  //   3. user simple      (user overrides bundled)
+  //   4. user pack        (highest)
+  const [bundledSimple, bundledPacks, userSimple, userPacks] = await Promise.all([
     loadTemplatesFromDir(bundledTemplatesDir(), "bundled"),
+    loadPacksFromDir(bundledTemplatesDir(), "bundled"),
     loadTemplatesFromDir(userTemplatesDir(), "user"),
+    loadPacksFromDir(userTemplatesDir(), "user"),
   ]);
 
-  // User templates override bundled ones with the same ID
   const byId = new Map<string, AgentTemplate>();
-  for (const t of bundled) byId.set(t.id, t);
-  for (const t of user) byId.set(t.id, t);
+  for (const t of bundledSimple) byId.set(t.id, t);
+  for (const t of bundledPacks) byId.set(t.id, t);
+  for (const t of userSimple) byId.set(t.id, t);
+  for (const t of userPacks) byId.set(t.id, t);
 
   cachedTemplates = [...byId.values()].sort((a, b) => {
     const catCmp = a.category.localeCompare(b.category);
@@ -220,6 +440,8 @@ export function templateToSummary(t: AgentTemplate): AgentTemplateSummary {
     emoji: t.emoji,
     category: t.category,
     source: t.source,
+    format: t.format,
+    sandbox: t.sandbox,
     sourceUrl: t.sourceUrl,
     sourceProject: t.sourceProject,
     credit: t.credit,

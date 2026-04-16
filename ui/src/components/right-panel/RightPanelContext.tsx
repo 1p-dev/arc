@@ -1,6 +1,63 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 
-export type RightPanelTool = "artifact" | "workspace" | "search" | "preview" | "url-preview" | "flowdown";
+export type RightPanelTool = "artifact" | "workspace" | "search" | "preview" | "url-preview" | "flowdown" | "forge";
+
+/**
+ * Agent draft -- the state of the right-panel Forge card while the operator
+ * designs a new agent (or edits an existing one). Source of truth lives in
+ * the UI; every edit bumps `version`. When the user sends a chat message,
+ * the current draft (serialised YAML) rides along as `extraSystemPrompt`
+ * so main sees the latest state on its next turn without per-keystroke
+ * token cost. See planning/forge-redesign/README.md.
+ */
+export interface AgentDraftSkills {
+  forceLoaded?: string[];
+  hinted?: string[];
+}
+
+export interface AgentDraftKnowledgeFile {
+  path: string;      // relative to workspace, e.g. "KNOWLEDGE/product-faqs.md"
+  content: string;   // file contents verbatim (text only for v1)
+}
+
+export interface AgentDraft {
+  /** Monotonic counter bumped on every edit. Used by the message rider
+   *  to detect whether a fresh draft needs to be serialised into the
+   *  next extraSystemPrompt. */
+  version: number;
+  /** Template pack this draft was seeded from, if any (empty for "start blank"). */
+  sourceTemplateId?: string;
+  /** Shared fields (both standard and sandbox agents). */
+  id: string;
+  name: string;
+  description: string;
+  domain: string;
+  emoji?: string;
+  roleBody: string;        // becomes the new agent's ROLE.md
+  avatarDataUrl?: string;  // data URL set by the avatar tile; committed via avatar_set
+  skills: AgentDraftSkills;
+  /** True = customer-facing / sandboxed. Shifts the card layout and drives
+   *  main into the `sandboxed-agent` lifecycle. */
+  sandbox: boolean;
+  /** Sandbox-only fields (ignored when `sandbox === false`). */
+  owner?: string;
+  channel?: string;
+  knowledge?: AgentDraftKnowledgeFile[];
+  /** Unparsed dynamic-tool definitions bundled from a pack; tool-author
+   *  reviews each during the forge conversation. */
+  tools?: unknown[];
+}
+
+export const EMPTY_AGENT_DRAFT: AgentDraft = {
+  version: 0,
+  id: "",
+  name: "",
+  description: "",
+  domain: "general",
+  roleBody: "",
+  skills: { forceLoaded: [], hinted: [] },
+  sandbox: false,
+};
 
 export type PreviewMode = "standard" | "wide";
 
@@ -60,6 +117,16 @@ export interface RightPanelContextValue {
   setFlowdownSelectedStep: (stepName: string | null) => void;
   /** Replace the flowName on the top stack frame (called after parsing succeeds). */
   setFlowdownFlowName: (flowName: string) => void;
+
+  // --- Forge (agent design card) ---
+  /** Current agent draft, or null when the Forge pane isn't active. */
+  forgeDraft: AgentDraft | null;
+  /** Open the Forge pane seeded with a draft (partial ok -- gaps filled from EMPTY_AGENT_DRAFT). */
+  openForge: (draft?: Partial<AgentDraft>) => void;
+  /** Patch the current draft. Bumps `version`. No-op when draft is null. */
+  updateForgeDraft: (patch: Partial<AgentDraft>) => void;
+  /** Replace the current draft outright (used by LLM-driven `forge.set_field` commands). Bumps `version`. */
+  setForgeDraft: (draft: AgentDraft) => void;
 }
 
 const RightPanelContext = createContext<RightPanelContextValue | null>(null);
@@ -82,6 +149,29 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewMode, setPreviewMode] = useState<PreviewMode>("standard");
   const [flowdownTarget, setFlowdownTarget] = useState<FlowdownTarget | null>(null);
+  const [forgeDraft, setForgeDraftState] = useState<AgentDraft | null>(null);
+
+  const openForge = useCallback((draft?: Partial<AgentDraft>) => {
+    setForgeDraftState({
+      ...EMPTY_AGENT_DRAFT,
+      ...draft,
+      // Always use the latest sandbox boolean + force a version bump on open
+      version: (draft?.version ?? 0) + 1,
+    });
+    setPreviewMode("wide");
+    setState({ mode: "active", tool: "forge" });
+  }, []);
+
+  const updateForgeDraft = useCallback((patch: Partial<AgentDraft>) => {
+    setForgeDraftState((current) => {
+      if (!current) return current;
+      return { ...current, ...patch, version: current.version + 1 };
+    });
+  }, []);
+
+  const setForgeDraft = useCallback((draft: AgentDraft) => {
+    setForgeDraftState({ ...draft, version: draft.version + 1 });
+  }, []);
 
   const openPreview = useCallback((target: PreviewTarget, mode?: PreviewMode) => {
     setPreviewTarget(target);
@@ -184,6 +274,10 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     popFlowdownSubflow,
     setFlowdownSelectedStep,
     setFlowdownFlowName,
+    forgeDraft,
+    openForge,
+    updateForgeDraft,
+    setForgeDraft,
   }), [
     artifactCount,
     hasWorkspace,
@@ -200,6 +294,10 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     popFlowdownSubflow,
     setFlowdownSelectedStep,
     setFlowdownFlowName,
+    forgeDraft,
+    openForge,
+    updateForgeDraft,
+    setForgeDraft,
   ]);
 
   return <RightPanelContext.Provider value={value}>{children}</RightPanelContext.Provider>;

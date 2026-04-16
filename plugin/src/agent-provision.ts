@@ -91,6 +91,24 @@ type AgentDef = {
   voice?: { ttsVoiceId: string; ttsVoiceName: string };
 };
 
+/**
+ * Agents provisioned automatically on every plugin start.
+ *
+ * **Post-Forge-redesign scope**: only `coordinator` and `passthrough` are
+ * auto-provisioned. Specialist workers (coder / writer / designer /
+ * researcher / sysadmin / general) moved to template packs under
+ * `plugin/templates/packs/<id>/` -- operators pick them up from the
+ * Forge catalogue when needed rather than getting them by default.
+ *
+ * On upgrades: existing installs keep their already-provisioned specialists
+ * untouched. The non-core agent sweep (`resolveAgentTools` loop below) still
+ * resolves tools / groups / skills for them using stored config, so they
+ * continue working exactly as before. The only behavioural change is that
+ * fresh installs no longer get them out of the box.
+ *
+ * The `main` (default) agent is provisioned by OpenClaw itself via its
+ * `default: true` slot -- not from this list.
+ */
 const CORE_AGENTS: AgentDef[] = [
   {
     id: "coordinator",
@@ -103,78 +121,6 @@ const CORE_AGENTS: AgentDef[] = [
     emoji: "🎬",
     role: "coordinator",
     voice: { ttsVoiceId: "onwK4e9ZLuTAKqWW03F9", ttsVoiceName: "Daniel" },
-  },
-  {
-    id: "general",
-    name: "Sam - General",
-    domain: "general",
-    description:
-      "General-purpose agent. Handles any task that does not fit a specialist domain. Versatile worker that can plan, execute, and adapt to a wide range of objectives.",
-    skills: ["job-worker", "skill-catalogue-worker"],
-    avatarAsset: "general.webp",
-    emoji: "📋",
-    role: "worker",
-    voice: { ttsVoiceId: "iP95p4xoKVk53GoZ742B", ttsVoiceName: "Chris" },
-  },
-  {
-    id: "coder",
-    name: "Jake - Coder",
-    domain: "code",
-    description:
-      "Software engineering agent. Writes, reviews, refactors, and tests code. Understands architecture, dependencies, build systems, and deployment pipelines.",
-    skills: ["job-worker", "job-worker-code", "skill-catalogue-worker"],
-    avatarAsset: "coder.webp",
-    emoji: "💻",
-    role: "worker",
-    voice: { ttsVoiceId: "cjVigY5qzO86Huf0OWal", ttsVoiceName: "Eric" },
-  },
-  {
-    id: "researcher",
-    name: "Iris - Researcher",
-    domain: "research",
-    description:
-      "Research and analysis agent. Investigates topics, evaluates sources, compares options, synthesises findings, and produces structured reports.",
-    skills: ["job-worker", "job-worker-research", "skill-catalogue-worker"],
-    avatarAsset: "researcher.webp",
-    emoji: "🔍",
-    role: "worker",
-    voice: { ttsVoiceId: "Xb7hH8MSUJpSbSDYk0k2", ttsVoiceName: "Alice" },
-  },
-  {
-    id: "designer",
-    name: "Zoe - Designer",
-    domain: "creative",
-    description:
-      "Frontend design and aesthetics agent. Builds distinctive, production-grade interfaces with function first and exceptional visual quality. Handles UI components, pages, layouts, and any task requiring design judgement -- always functional before beautiful.",
-    skills: ["job-worker", "job-worker-creative", "frontend-design", "laws-of-ux", "skill-catalogue-worker"],
-    avatarAsset: "creative.webp",
-    emoji: "🎨",
-    role: "worker",
-    voice: { ttsVoiceId: "cgSgspJ2msm6clMCkdW9", ttsVoiceName: "Jessica" },
-  },
-  {
-    id: "sysadmin",
-    name: "Rex - Sysadmin",
-    domain: "sysadmin",
-    description:
-      "Systems administration agent. Handles server administration, deployments, DNS, networking, CI/CD pipelines, compilation, monitoring, containers, and infrastructure security.",
-    skills: ["job-worker", "job-worker-sysadmin", "skill-catalogue-worker"],
-    avatarAsset: "sysadmin.webp",
-    emoji: "🛠️",
-    role: "worker",
-    voice: { ttsVoiceId: "CwhRBWXzGAHq8TQ4Fs17", ttsVoiceName: "Roger" },
-  },
-  {
-    id: "writer",
-    name: "Mia - Writer",
-    domain: "writing",
-    description:
-      "Technical writing and documentation agent. Produces guides, reports, documentation, articles, and structured content. Prioritises clarity and accuracy.",
-    skills: ["job-worker", "job-worker-writing", "skill-catalogue-worker"],
-    avatarAsset: "writer.webp",
-    emoji: "✍️",
-    role: "worker",
-    voice: { ttsVoiceId: "pFZP5JQG7iQjIQuC4Bku", ttsVoiceName: "Lily" },
   },
   {
     id: "passthrough",
