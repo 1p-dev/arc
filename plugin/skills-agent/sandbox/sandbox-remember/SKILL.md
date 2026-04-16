@@ -4,7 +4,7 @@ description: How sandboxed support agents record observations, failures, and sug
 metadata:
   openclaw:
     emoji: "\U0001F4DD"
-    always: true
+    always: false
 disable-model-invocation: true
 ---
 

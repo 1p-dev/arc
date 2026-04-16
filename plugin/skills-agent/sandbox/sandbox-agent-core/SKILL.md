@@ -1,10 +1,11 @@
 ---
 name: sandbox-agent-core
-description: Kernel prompt for sandboxed (customer-facing) agents. Replaces agent-core for any agent with sandbox=true. This is the full system prompt -- it contains identity, operating rules, memory discipline, tool discipline, and escalation protocol.
+description: Kernel prompt for sandboxed (customer-facing) agents. Force-loaded for any agent with sandbox=true. The full operating contract -- identity, operating rules, memory discipline, tool discipline, escalation protocol.
 metadata:
   openclaw:
     emoji: "\U0001F512"
-    always: true
+    always: false
+disable-model-invocation: true
 ---
 
 # Kernel

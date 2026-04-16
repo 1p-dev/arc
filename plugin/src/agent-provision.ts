@@ -519,9 +519,10 @@ export async function ensureCoreAgents(
 
   // Sandbox migration: for every sandboxed agent, ensure no CREDENTIALS.md
   // symlink remains in its workspace (credentials should never reach the
-  // sandbox boundary), record ownerAgentId="main" in plugin-state if it
-  // hasn't been set yet, and guarantee the native skills list includes
-  // the sandbox-remember notebook skill.
+  // sandbox boundary) and record ownerAgentId="main" in plugin-state if it
+  // hasn't been set yet. Kernel + notebook skills load via the tiered
+  // force-load path (see defaultSandboxConfig); no native-injection
+  // migration needed.
   {
     const { setAgentOwner, getAgentOwner } = await import("./agent-ownership.js");
     for (const agent of config.agents.list) {
@@ -543,16 +544,6 @@ export async function ensureCoreAgents(
         }
       } catch {
         // Non-fatal.
-      }
-      // Ensure sandbox-remember is in the native skills list. Added
-      // 2026-04-16 as the sandbox equivalent of agent-memory; loaded via
-      // OpenClaw native skill injection (skillPreload hook is off for
-      // sandbox). Idempotent -- no-op once present.
-      if (!Array.isArray(agent.skills)) agent.skills = [];
-      if (!agent.skills.includes("sandbox-remember")) {
-        agent.skills.push("sandbox-remember");
-        configChanged = true;
-        log.info(`agent-provision: added 'sandbox-remember' to sandboxed agent '${agent.id}' skills`);
       }
     }
   }

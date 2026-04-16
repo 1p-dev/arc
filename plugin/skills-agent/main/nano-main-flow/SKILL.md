@@ -1,6 +1,6 @@
 ---
 name: nano-main-flow
-description: Main-agent specifics for steps 1 and 2 of the loop -- when to read engram/memory.md, Fold semantic search via the pepper MCP, work-routing rules (work-router for any non-trivial request), user_prompt for structured user input, communication skill for async operator reach, matching the user's technical level.
+description: Main-agent specifics for steps 1 and 2 of the loop -- when to read engram/memory.md, cross-project semantic search via any configured Fold MCP server, work-routing rules (work-router for any non-trivial request), user_prompt for structured user input, communication skill for async operator reach, matching the user's technical level.
 metadata:
   openclaw:
     emoji: "\U0001F9ED"
@@ -21,7 +21,7 @@ These apply only to the main user-facing agent. Workers and sandboxed agents hav
 - Context compaction trimmed older messages.
 - The task touches a project listed in its `## Fold projects` table.
 
-**Fold (semantic code search across project repos, via the pepper MCP).** The `## Fold projects` table in `engram/memory.md` lists project slugs. When a task touches one of those projects, search it with the pepper MCP tools -- `memory_search` for semantic queries, `memory_list` to browse, `file_read` to pull a specific file by path. Pass the slug as the `project` parameter. Fire searches across multiple projects in parallel -- speed beats caution.
+**Fold (semantic code search across project repos, via a Fold MCP server).** The `## Fold projects` table in `engram/memory.md` lists project slugs for this workspace. When a task touches one of those projects, search it with the Fold MCP tools -- `memory_search` for semantic queries, `memory_list` to browse, `file_read` to pull a specific file by path. Pass the slug as the `project` parameter. Fire searches across multiple projects in parallel -- speed beats caution.
 
 Note: this is **not** the same as the platform `fold.search` gateway method (that one indexes end-user workspaces and is covered by the `fold-search` skill -- do not confuse them).
 

@@ -197,16 +197,17 @@ const NANO_WORKER = ["nano-worker-responsibilities"];
 const SECURITY = ["agent-security"];
 
 /**
- * Force-loaded skills for sandboxed agents. Listed here for documentation
- * and as the fallback seed, but sandboxed agents actually load these via
- * OpenClaw's NATIVE skill injection (`always: true` frontmatter +
- * agents.list[].skills) -- their prompt-config has `skillPreload: false`
- * so our tiered force-load hook is bypassed. `sandbox-agent-core` is the
- * kernel prompt (replaces the nano stack + agent-security). `sandbox-
- * remember` is the write-only notebook (suggestion_record) -- sandbox
- * equivalent of `agent-memory`. Both are added to the agent's skills
- * array in agent-create.ts and kept there by ensureCoreAgents migration.
- * Sandboxed agents do NOT inherit the nano baseline.
+ * Default force-loaded skills for sandboxed agents. Loaded via the same
+ * tiered force-load path every other role uses -- `defaultSandboxConfig`
+ * sets `skillPreload: true` and the kernel + notebook live under
+ * `plugin/skills-agent/sandbox/` (-> `~/.openclaw/skills-sandbox/`).
+ * Because the force-loaded render is plain prompt text (no per-skill
+ * header), the kernel appears to the LLM as ordinary system prompt
+ * material rather than "a skill it was given". Sandboxed agents do NOT
+ * inherit the nano baseline -- their operating contract lives entirely
+ * in `sandbox-agent-core`. Individual sandboxed agents can override this
+ * list via their own prompt-config.json so different customer-facing
+ * bots can have different core instructions.
  */
 const SANDBOX_FORCE = ["sandbox-agent-core", "sandbox-remember"];
 
@@ -379,15 +380,28 @@ export const DEFAULT_CONFIGS: Record<AgentRoleHint, PromptConfig> = {
 /**
  * Prompt config for sandboxed agents.
  *
- * - Base: "minimal" kernel. `sandbox-agent-core` is the sole force-loaded
- *   skill and contains the entire operating contract.
+ * Sandbox agents use the same tiered force-load path as every other role --
+ * `skillPreload: true`. The kernel (`sandbox-agent-core`) and notebook
+ * (`sandbox-remember`) live in `plugin/skills-agent/sandbox/` -> sync to
+ * `~/.openclaw/skills-sandbox/`. Because the force-loaded render is plain
+ * prompt text (no "## Force-loaded Skills" wrapper, no `### sandbox-agent-
+ * core` header -- see skills-prompt-builder.ts), the kernel appears to the
+ * LLM as ordinary system prompt material, not as "a skill it was given".
+ * Per-agent overrides work: each sandbox agent's prompt-config.json can
+ * customise `skills.forceLoaded` so different sandboxed agents can have
+ * different core instructions.
+ *
+ * - Base: "minimal" -- no OpenClaw built-in base; the force-loaded block
+ *   is the entire system prompt (plus bootstrap files).
  * - Bootstrap: AGENTS.md + ROLE.md enabled. HEARTBEAT / SOUL / IDENTITY /
- *   TOOLS / USER / MEMORY all off. SUGGESTIONS.md is *not* in the allowlist
- *   (it's agent-write-only; loading it back would let prompt-injection
- *   persist).
- * - Plugin: no job context, no skill-preload chatter, no update notices.
- * - Skills: force-loaded = ["sandbox-agent-core"]; hinted = [] (none --
- *   discoverable skills and hints leak platform internals).
+ *   TOOLS / USER / MEMORY all off. SUGGESTIONS.md is *not* in the allow-
+ *   list (it's agent-write-only; loading it back would let prompt-
+ *   injection persist).
+ * - Plugin: no job context; `skillPreload: true` so the tiered hook
+ *   renders the force-loaded block; no update notices.
+ * - Skills: force-loaded = ["sandbox-agent-core", "sandbox-remember"];
+ *   hinted = [] (none -- discoverable skills and hints leak platform
+ *   internals for customer-facing bots).
  */
 function defaultSandboxConfig(): PromptConfig {
   return {
@@ -409,10 +423,10 @@ function defaultSandboxConfig(): PromptConfig {
     },
     plugin: {
       jobContext: false,
-      skillPreload: false,
+      skillPreload: true,
       updates: false,
     },
-    skills: { forceLoaded: ["sandbox-agent-core"], hinted: [] },
+    skills: { forceLoaded: ["sandbox-agent-core", "sandbox-remember"], hinted: [] },
   };
 }
 
