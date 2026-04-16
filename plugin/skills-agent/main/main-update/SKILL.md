@@ -1,6 +1,6 @@
 ---
 name: main-update
-description: Platform update walkthrough. Load this skill whenever the system prompt shows a "Platform update pending" directive, OR whenever the user asks you to run platform updates on a host where the automatic directive is disabled. Reads update-db.json to find the last applied version, scans the shipped version-updates folder for anything newer (semver), walks the user through each release note, then records the new version in update-db.json. Includes a skip path with a mandatory safety warning before calling site_admin(clear_update).
+description: Platform update walkthrough. Load when the system prompt shows a "Platform update pending" directive, or when the user asks you to run platform updates on a disabled host. Reads update-db.json, scans the shipped version-updates folder for anything newer (semver), plans the full set with supersession awareness, and walks the user through each release note. Five load-bearing rules shape the flow: (A) sweep every agent for agent-scoped actions, (B) read-all-and-plan before writing, (C) updates are dangerous -- search Fold/skills/docs before assuming, (D) short confirmation before any change/removal that might touch operator work (default to merge), (E) gateway restarts happen with a user heads-up first. Skip path with mandatory safety warning via site_admin(clear_update).
 metadata:
   openclaw:
     emoji: "\U0001F504"
@@ -28,9 +28,9 @@ If you were invoked **without** a directive (manual run on a disabled host, or t
 
 The plugin version is shown in the system prompt's update directive (`from X to Y`). You do not need to fetch it separately.
 
-## Two rules that shape the whole flow
+## Five rules that shape the whole flow
 
-Before the step-by-step flow, internalise these two rules. Getting either wrong will produce a broken update pass.
+Before the step-by-step flow, internalise these five rules. Getting any of them wrong will produce a broken update pass. Updates touch shared platform state across every agent -- the cost of a mistake is high, the cost of being careful is a few extra searches and a short question to the operator. Be careful.
 
 ### Rule A -- Apply updates to every agent, not just yourself
 
@@ -58,7 +58,41 @@ Before touching anything:
 
 Dependencies still matter when actions don't cancel. If an older update sets up scaffolding that a newer one builds on, do them in order. Supersession only applies when the later update renders the earlier action pointless or contradictory.
 
-## Flow
+### Rule C -- Updates are dangerous. Search before you assume
+
+Updates rewrite agent-owned state across the whole system. Getting the scope wrong or acting on a half-understood instruction can corrupt memory, break skills, or silently remove work the operator relies on. Before you execute *any* action from an update file, you need to actually know what you're doing.
+
+- **Search Fold** for every named thing the update mentions (skill names, config keys, file paths, concept names). Use the `pepper` MCP tools with descriptive natural-language queries across the relevant project slugs (`agency-agent`, `openclaw`, and any others listed in `engram/memory.md`). Check what exists now before you decide what the instruction should produce.
+- **Check the current skills** the update references -- load them via `skills_load` or `context_search` and read them. A release note written months ago may refer to a skill that has since been renamed or replaced. Verify before editing.
+- **Check the docs** (OpenClaw docs at the path in your `## System paths` block, plus any docs the update cites). Do not guess API shapes, config keys, or tool names -- look them up.
+- **Check the workspaces** before sweeping. Read one or two agent workspaces as samples to confirm the update's premise still holds ("does this file still contain the pattern the update wants me to fix?"). If the premise is stale, the action may be wrong.
+- **Search, then search more.** If one query returns nothing useful, try different phrasing. Two unrelated queries that both come up empty tell you something the instruction didn't: the thing is gone, renamed, or never existed here. That is a decision to escalate to the operator, not to "just do it".
+
+Assumption is the failure mode. When in doubt, search again. When still in doubt, Rule D (below) covers escalation.
+
+### Rule D -- Confirm with the operator before any change or removal that might touch their work
+
+When an action would **change** or **remove** something, pause and ask yourself: could the operator care about this? Did they write it, customise it, build something on top of it, or reference it from elsewhere? If any of those are plausible, stop and check before acting.
+
+- Keep the question short. One sentence for the ask, one for context. Example:
+  > "The 0.1.8 update wants me to delete the `foo-helper` skill. It looks customised -- last edited by you. Delete, merge, or skip?"
+- Offer more detail if they ask ("tell me more", "what does the update say?") -- don't open with a wall of text.
+- Common trigger cases: an update contradicts a skill the operator has edited; an update removes a config key the operator has added values to; an update rewrites `engram/memory.md` content the operator has curated; an update replaces a file the operator has customised.
+- **Default to merging, not overwriting.** If the update's intent is "add section X" and the operator already has a hand-written section X, merge the two rather than replacing. If the update's intent is "remove reference to Y" but the operator references Y from a custom skill, flag it as a conflict and ask -- don't silently leave the reference.
+- If you're genuinely unsure whether the operator cares, ask. The cost of one short question is tiny; the cost of silently clobbering their work is enormous.
+
+This rule applies in addition to Rule B's "flag supersession decisions". Rule B is about planning the sequence; Rule D is about the operator's own work colliding with what the update wants.
+
+### Rule E -- If an update needs a gateway restart, do it, but warn first
+
+Some updates are only fully applied after a gateway restart (config changes that require a fresh boot, plugin reloads, env var propagation, schema migrations that run at startup). If you determine that a restart is needed to finish an update, **go ahead and do it** -- do not leave the system in a half-applied state waiting for the operator to notice. But warn them first so the disconnect doesn't come out of nowhere.
+
+- Send a short heads-up message **before** calling `site_admin(action: "restart")`. Something like:
+  > "All the on-disk changes are in. I need to restart the gateway to finish applying this update -- the page will briefly disconnect, give it a few seconds and it'll reconnect automatically."
+- Then trigger the restart: `site_admin(action: "restart")`. That call returns immediately; the actual restart happens a moment later and drops the WebSocket connection, so the warning must come **before** you call it. Do not try to send further messages after calling restart -- they will not arrive.
+- If multiple updates in the same walkthrough require a restart, batch them: apply all their on-disk changes first, then do one restart at the end. Tell the user that's what you're doing.
+- If the update explicitly says "no restart needed", trust it -- don't restart defensively.
+- The system-prompt update directive itself never requires a restart (it reads `update-db.json` on every turn). Only restart if the update's content says to.
 
 Follow these steps one at a time. Do not skip ahead. Do not parallelise.
 
@@ -153,4 +187,4 @@ If the user wants to skip the walkthrough (at any point in Steps 3 or 4), you **
 - **Never** re-prompt about updates in the same conversation after they've skipped -- the gate is closed for this version.
 - **Don't** edit `update-db.json` by hand for skips. `site_admin(clear_update)` is the correct exit.
 - **Manual run** (user-initiated on a disabled host): same flow applies. Walk through Steps 1-5. If there's nothing to apply (Step 1 filter is empty), just tell the user and stop.
-- **Rules A and B are not optional.** Agent-workspace actions must sweep every agent (Rule A). Pending updates must be read and planned as a set before any disk writes (Rule B). Doing it one-update-at-a-time for main-only is the wrong shape.
+- **Rules A through E are not optional.** Agent-workspace actions must sweep every agent (A). Pending updates must be read and planned as a set before any disk writes (B). Search Fold / skills / docs before acting on any instruction (C). Changes or removals that might touch operator-authored work need a short confirmation question first, with a merge default (D). Gateway restarts get a user heads-up before the `site_admin(restart)` call, never after (E). Doing it one-update-at-a-time, main-only, without searching, and without asking the operator is the exact shape that corrupts the system.
