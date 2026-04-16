@@ -51,6 +51,8 @@ export interface AgentEntry {
     recent?: SessionInfo[];
   };
   tags?: string[];
+  /** True when this agent has a `sandbox` block in openclaw.json (customer-facing, locked). */
+  sandbox?: boolean;
 }
 
 export interface ToolsConfig {
@@ -135,12 +137,18 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
     let globalToolsConfig: ToolsConfig | undefined;
     let agentModelMap = new Map<string, string>();
     let agentTagsMap = new Map<string, string[]>();
+    let sandboxedIds = new Set<string>();
     try {
-      const [profileRes, configRes, tagsRes] = await Promise.all([
+      const [profileRes, configRes, tagsRes, sandboxRes] = await Promise.all([
         gw.request("agents.profiles", {}),
         gw.request("config.get", {}),
         gw.request("agent-tags.bulk", {}).catch(() => null),
+        gw.request("agent.sandbox.list", {}).catch(() => null),
       ]);
+      if (sandboxRes && sandboxRes.ok && sandboxRes.payload) {
+        const payload = sandboxRes.payload as { sandboxed?: string[] };
+        sandboxedIds = new Set(payload.sandboxed ?? []);
+      }
       if (profileRes.ok && profileRes.payload) {
         const p = profileRes.payload as { profiles: AgentProfile[]; globalToolsConfig?: ToolsConfig };
         const profiles = p.profiles ?? [];
@@ -205,6 +213,7 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
       profile: profileMap.get(row.id),
       sessions: { count: 0 },
       tags: agentTagsMap.get(row.id) ?? [],
+      sandbox: sandboxedIds.has(row.id),
     }));
 
     // Merge session counts from the health snapshot if available

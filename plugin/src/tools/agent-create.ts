@@ -91,6 +91,7 @@ import { getDb } from "../db.js";
 import { registerAgent } from "../agent-registry.js";
 import { persistPreloadSkills, persistAgentProfile } from "./debug-utils.js";
 import { ensureDefaultGroup, assignAgentToGroup, linkCredentials } from "../security-groups.js";
+import { setAgentOwner } from "../agent-ownership.js";
 
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
@@ -174,6 +175,7 @@ export function createAgentCreateTool() {
         sandbox,
         admin,
         emoji: emojiOverride,
+        ownerAgentId,
       } = params as {
         agentId: string;
         name: string;
@@ -185,6 +187,7 @@ export function createAgentCreateTool() {
         sandbox?: boolean;
         admin?: boolean;
         emoji?: string;
+        ownerAgentId?: string;
       };
 
       if (admin && !sandbox) {
@@ -242,12 +245,14 @@ export function createAgentCreateTool() {
       if (!Array.isArray(config.agents.list)) config.agents.list = [];
 
       // Skill allow-list.
-      // Sandboxed agents get ONLY sandbox-base (the non-negotiable guardrails)
-      // plus whatever the caller explicitly passes. They do NOT get agent-core,
-      // work-router, engram, or any discovery skills -- those would reveal
-      // internal architecture to the customer-facing LLM.
+      // Sandboxed agents get ONLY sandbox-agent-core (the kernel prompt,
+      // absorbing the old sandbox-base guardrails) plus whatever the caller
+      // explicitly passes. They do NOT get agent-core, agent-security,
+      // work-router, or any discovery skills -- those would reveal internal
+      // architecture or grant capabilities the customer-facing LLM must not
+      // have.
       const skillList = sandbox
-        ? (skills?.length ? ["sandbox-base", ...skills] : ["sandbox-base"])
+        ? (skills?.length ? ["sandbox-agent-core", ...skills] : ["sandbox-agent-core"])
         : (skills?.length ? skills : ["job-worker", `job-worker-${domain}`]);
 
       const emoji = emojiOverride || DOMAIN_EMOJI[domain] || "📋";
@@ -352,6 +357,20 @@ export function createAgentCreateTool() {
         description,
       });
 
+      // --- c.1) Seed prompt-config.json for sandboxed agents ---
+      // Sandboxed agents use a minimal kernel (sandbox-agent-core is the
+      // entire prompt). Seed the config so the per-agent defaults are
+      // right from turn one; non-sandboxed agents rely on their role
+      // defaults loaded lazily by the prompt-config layer.
+      if (sandbox) {
+        try {
+          const { getDefaultConfig, writePromptConfigIfMissing } = await import("../prompt-config.js");
+          await writePromptConfigIfMissing(workspace, getDefaultConfig("sandbox"));
+        } catch {
+          // Non-fatal -- the role default still applies at read time.
+        }
+      }
+
       // --- d) Copy avatar into workspace ---
       const avatarCopied = await copyAvatarToWorkspace(workspace, domain);
       if (avatarCopied) result.filesWritten.push(AVATAR_FILENAME);
@@ -385,12 +404,30 @@ export function createAgentCreateTool() {
       }
 
       // --- f) Assign to default security group ---
+      // Sandboxed agents do NOT get a CREDENTIALS.md symlink. The entire
+      // point of the sandbox is that they cannot access credentials; the
+      // main agent resolves secrets on their behalf via dynamic tools.
+      // Non-sandboxed agents retain the existing shared-credentials flow.
       try {
         const defaultGroup = ensureDefaultGroup();
         assignAgentToGroup(normalised, defaultGroup.id);
-        await linkCredentials(workspace, defaultGroup.name);
+        if (!sandbox) {
+          await linkCredentials(workspace, defaultGroup.name);
+        }
       } catch {
         // Non-fatal
+      }
+
+      // --- f.1) Record ownership ---
+      // Every sandboxed agent has an owner (defaults to "main"); only the
+      // owner can mutate tools/skills/prompt/workspaces. Non-sandboxed
+      // agents also get an owner recorded -- callers can still use the
+      // owner-check helper safely for any agent.
+      try {
+        await setAgentOwner(normalised, ownerAgentId ?? "main");
+      } catch {
+        // Non-fatal: ownership is an authorisation hint, not a security
+        // primitive. The CLI + Unix uid still bound sandboxed agents.
       }
 
       // --- g) Write config LAST -- this triggers gateway restart via file watcher,

@@ -1,0 +1,494 @@
+/**
+ * Dynamic-tool HTTP executor.
+ *
+ * Given a definition + caller input, this module:
+ *   1. validates input against the tool's schema (minimal but enforced);
+ *   2. resolves referenced secrets via secret-store;
+ *   3. substitutes {{input.x}} and {{secret:y}} into URL / headers / body;
+ *   4. performs the HTTP call with a timeout;
+ *   5. projects the response through the author-specified field whitelist;
+ *   6. writes an audit row.
+ *
+ * Secrets never reach the caller. Only the projected response fields do.
+ */
+
+import { randomUUID } from "crypto";
+import { getDb, sqlParams } from "../db.js";
+import type { DynamicToolDefinition, HttpMethod } from "./schema.js";
+import { extractTemplateTokens, referencedSecretNames } from "./schema.js";
+import { resolveSecrets } from "./secret-store.js";
+
+export interface ExecuteParams {
+  definition: DynamicToolDefinition;
+  input: Record<string, unknown>;
+  agentId: string;
+  sessionKey?: string;
+}
+
+export interface ExecuteResult {
+  ok: boolean;
+  payload: Record<string, unknown> | null;
+  error?: {
+    code: string;
+    message: string;
+    details?: unknown;
+  };
+  meta: {
+    statusCode?: number;
+    durationMs: number;
+    outcome: "ok" | "validation_error" | "http_error" | "timeout" | "executor_error";
+  };
+}
+
+// ── Input validation ────────────────────────────────────────────────
+
+/**
+ * Minimal JSON-schema-ish validator. Enforces `required`, `type`,
+ * `pattern`, `enum`, `minLength`, `maxLength`, `minItems`, `maxItems`,
+ * `format: "email"|"uri"`, and rejects unknown fields when
+ * `additionalProperties === false`. Not a full spec validator, but
+ * covers the guardrails the `tool-author` skill will push authors toward.
+ */
+function validateInput(
+  schema: DynamicToolDefinition["input_schema"],
+  input: Record<string, unknown>,
+): string[] {
+  const errors: string[] = [];
+  const props = schema.properties ?? {};
+  const required = schema.required ?? [];
+
+  for (const key of required) {
+    if (!(key in input)) errors.push(`missing required field: ${key}`);
+  }
+
+  for (const [key, value] of Object.entries(input)) {
+    const spec = (props as Record<string, unknown>)[key] as Record<string, unknown> | undefined;
+    if (!spec) {
+      if (schema.additionalProperties === false) errors.push(`unknown field: ${key}`);
+      continue;
+    }
+    const specType = spec.type as string | undefined;
+    if (specType === "string") {
+      if (typeof value !== "string") {
+        errors.push(`${key}: expected string`);
+        continue;
+      }
+      if (typeof spec.pattern === "string" && !new RegExp(spec.pattern).test(value)) {
+        errors.push(`${key}: does not match pattern ${spec.pattern}`);
+      }
+      if (Array.isArray(spec.enum) && !spec.enum.includes(value)) {
+        errors.push(`${key}: must be one of ${JSON.stringify(spec.enum)}`);
+      }
+      if (typeof spec.minLength === "number" && value.length < spec.minLength) {
+        errors.push(`${key}: minLength ${spec.minLength}`);
+      }
+      if (typeof spec.maxLength === "number" && value.length > spec.maxLength) {
+        errors.push(`${key}: maxLength ${spec.maxLength}`);
+      }
+      if (spec.format === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+        errors.push(`${key}: invalid email`);
+      }
+    } else if (specType === "number" || specType === "integer") {
+      if (typeof value !== "number" || Number.isNaN(value)) {
+        errors.push(`${key}: expected number`);
+        continue;
+      }
+      if (specType === "integer" && !Number.isInteger(value)) errors.push(`${key}: expected integer`);
+      if (typeof spec.minimum === "number" && value < spec.minimum) errors.push(`${key}: minimum ${spec.minimum}`);
+      if (typeof spec.maximum === "number" && value > spec.maximum) errors.push(`${key}: maximum ${spec.maximum}`);
+    } else if (specType === "boolean") {
+      if (typeof value !== "boolean") errors.push(`${key}: expected boolean`);
+    } else if (specType === "array") {
+      if (!Array.isArray(value)) {
+        errors.push(`${key}: expected array`);
+        continue;
+      }
+      if (typeof spec.minItems === "number" && value.length < spec.minItems) errors.push(`${key}: minItems ${spec.minItems}`);
+      if (typeof spec.maxItems === "number" && value.length > spec.maxItems) errors.push(`${key}: maxItems ${spec.maxItems}`);
+    } else if (specType === "object") {
+      if (!value || typeof value !== "object" || Array.isArray(value)) errors.push(`${key}: expected object`);
+    }
+  }
+  return errors;
+}
+
+// ── Template substitution ────────────────────────────────────────────
+
+const TEMPLATE_RE = /\{\{\s*([^}]+?)\s*\}\}/g;
+
+function lookupPath(source: Record<string, unknown>, dotPath: string): unknown {
+  const parts = dotPath.split(".");
+  let cur: unknown = source;
+  for (const p of parts) {
+    if (cur == null || typeof cur !== "object") return undefined;
+    cur = (cur as Record<string, unknown>)[p];
+  }
+  return cur;
+}
+
+/** Stringify a scalar for safe URL/header insertion. Rejects non-scalar. */
+function scalarOrThrow(value: unknown, token: string): string {
+  if (value === null || value === undefined) throw new Error(`template '{{${token}}}' resolved to null/undefined`);
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  throw new Error(`template '{{${token}}}' resolved to a non-scalar (${typeof value})`);
+}
+
+function substituteString(
+  template: string,
+  input: Record<string, unknown>,
+  secrets: Record<string, string>,
+): string {
+  return template.replace(TEMPLATE_RE, (_, rawToken: string) => {
+    const token = rawToken.trim();
+    if (token.startsWith("secret:")) {
+      const name = token.slice("secret:".length);
+      const val = secrets[name];
+      if (val === undefined) throw new Error(`secret '${name}' not found in store`);
+      return val;
+    }
+    if (token.startsWith("input.")) {
+      const dot = token.slice("input.".length);
+      return scalarOrThrow(lookupPath({ ...input }, dot), token);
+    }
+    throw new Error(`unknown template token '{{${token}}}' (use input.x or secret:y)`);
+  });
+}
+
+function substituteDeep(
+  value: unknown,
+  input: Record<string, unknown>,
+  secrets: Record<string, string>,
+): unknown {
+  if (typeof value === "string") return substituteString(value, input, secrets);
+  if (Array.isArray(value)) return value.map((v) => substituteDeep(v, input, secrets));
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = substituteDeep(v, input, secrets);
+    }
+    return out;
+  }
+  return value;
+}
+
+// ── Response projection ──────────────────────────────────────────────
+
+function projectFields(body: unknown, fields: string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const fieldPath of fields) {
+    const value = lookupPath(body as Record<string, unknown>, fieldPath);
+    if (value === undefined) continue;
+    setByPath(out, fieldPath, value);
+  }
+  return out;
+}
+
+function setByPath(target: Record<string, unknown>, dotPath: string, value: unknown): void {
+  const parts = dotPath.split(".");
+  let cur = target;
+  for (let i = 0; i < parts.length - 1; i++) {
+    const p = parts[i];
+    if (typeof cur[p] !== "object" || cur[p] === null) cur[p] = {};
+    cur = cur[p] as Record<string, unknown>;
+  }
+  cur[parts[parts.length - 1]] = value;
+}
+
+// ── Main executor ────────────────────────────────────────────────────
+
+export async function executeDynamicTool(params: ExecuteParams): Promise<ExecuteResult> {
+  const { definition, input, agentId, sessionKey } = params;
+  const startedAt = new Date().toISOString();
+  const startNs = Date.now();
+
+  const auditRow = {
+    id: randomUUID(),
+    toolName: definition.name,
+    toolVersion: definition.version,
+    agentId,
+    sessionKey: sessionKey ?? null,
+    startedAt,
+    inputJson: JSON.stringify(input),
+  };
+
+  const finish = (result: ExecuteResult, statusCode: number | null, outputFieldCount: number, errorMessage?: string) => {
+    try {
+      const db = getDb();
+      db.prepare(
+        "INSERT INTO dynamic_tool_invocations (id, toolName, toolVersion, agentId, sessionKey, startedAt, durationMs, statusCode, outcome, inputJson, outputFieldCount, errorMessage) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      ).run(...sqlParams(
+        auditRow.id,
+        auditRow.toolName,
+        auditRow.toolVersion,
+        auditRow.agentId,
+        auditRow.sessionKey,
+        auditRow.startedAt,
+        result.meta.durationMs,
+        statusCode,
+        result.meta.outcome,
+        auditRow.inputJson,
+        outputFieldCount,
+        errorMessage ?? null,
+      ));
+    } catch {
+      // Audit failures are non-fatal.
+    }
+    return result;
+  };
+
+  if (definition.retiredAt) {
+    return finish(
+      {
+        ok: false,
+        payload: null,
+        error: { code: "retired", message: `tool '${definition.name}' is retired` },
+        meta: { durationMs: Date.now() - startNs, outcome: "executor_error" },
+      },
+      null,
+      0,
+      "retired",
+    );
+  }
+
+  if (definition.impl.kind !== "http") {
+    return finish(
+      {
+        ok: false,
+        payload: null,
+        error: { code: "unsupported_impl", message: `impl.kind='${definition.impl.kind}' not supported in v1` },
+        meta: { durationMs: Date.now() - startNs, outcome: "executor_error" },
+      },
+      null,
+      0,
+      "unsupported_impl",
+    );
+  }
+
+  // 1. Validate input
+  const validationErrors = validateInput(definition.input_schema, input);
+  if (validationErrors.length > 0) {
+    return finish(
+      {
+        ok: false,
+        payload: null,
+        error: { code: "validation_error", message: validationErrors.join("; ") },
+        meta: { durationMs: Date.now() - startNs, outcome: "validation_error" },
+      },
+      null,
+      0,
+      validationErrors.join("; "),
+    );
+  }
+
+  // 2. Resolve secrets
+  const neededSecrets = referencedSecretNames(definition);
+  const secrets = resolveSecrets(neededSecrets);
+  const missing = neededSecrets.filter((n) => !(n in secrets));
+  if (missing.length > 0) {
+    return finish(
+      {
+        ok: false,
+        payload: null,
+        error: { code: "missing_secrets", message: `secrets not registered: ${missing.join(", ")}` },
+        meta: { durationMs: Date.now() - startNs, outcome: "executor_error" },
+      },
+      null,
+      0,
+      `missing_secrets: ${missing.join(",")}`,
+    );
+  }
+
+  // 3. Substitute templates
+  const http = definition.impl;
+  let resolvedUrl: string;
+  let resolvedHeaders: Record<string, string>;
+  let resolvedBody: unknown;
+  try {
+    resolvedUrl = substituteString(http.url, input, secrets);
+    resolvedHeaders = Object.fromEntries(
+      Object.entries(http.headers ?? {}).map(([k, v]) => [k, substituteString(v, input, secrets)]),
+    );
+    resolvedBody = http.body === undefined ? undefined : substituteDeep(http.body, input, secrets);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return finish(
+      {
+        ok: false,
+        payload: null,
+        error: { code: "template_error", message: msg },
+        meta: { durationMs: Date.now() - startNs, outcome: "executor_error" },
+      },
+      null,
+      0,
+      msg,
+    );
+  }
+
+  // 4. Idempotency key
+  if (http.idempotency?.key_from && http.idempotency.key_from.length > 0) {
+    const keySrc = http.idempotency.key_from
+      .map((p) => lookupPath({ input }, p))
+      .map((v) => (v === undefined ? "" : String(v)))
+      .join("|");
+    resolvedHeaders[http.idempotency.header_name ?? "Idempotency-Key"] = keySrc;
+  }
+
+  // 5. HTTP call with timeout
+  const timeoutMs = http.timeout_ms ?? 10_000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let response: Response;
+  try {
+    const init: RequestInit = {
+      method: http.method,
+      headers: resolvedHeaders,
+      signal: controller.signal,
+    };
+    if (resolvedBody !== undefined && http.method !== "GET") {
+      if (typeof resolvedBody === "string") {
+        init.body = resolvedBody;
+      } else {
+        init.body = JSON.stringify(resolvedBody);
+        if (!("Content-Type" in resolvedHeaders) && !("content-type" in resolvedHeaders)) {
+          resolvedHeaders["Content-Type"] = "application/json";
+          init.headers = resolvedHeaders;
+        }
+      }
+    }
+    response = await fetch(resolvedUrl, init);
+  } catch (err) {
+    clearTimeout(timer);
+    const isAbort = err instanceof Error && err.name === "AbortError";
+    const msg = isAbort ? `timeout after ${timeoutMs}ms` : (err instanceof Error ? err.message : String(err));
+    return finish(
+      {
+        ok: false,
+        payload: null,
+        error: { code: isAbort ? "timeout" : "fetch_error", message: msg },
+        meta: { durationMs: Date.now() - startNs, outcome: isAbort ? "timeout" : "executor_error" },
+      },
+      null,
+      0,
+      msg,
+    );
+  }
+  clearTimeout(timer);
+
+  const statusCode = response.status;
+
+  // 6. Parse body (JSON preferred; fall back to text for plain responses)
+  let bodyJson: unknown;
+  const contentType = response.headers.get("content-type") ?? "";
+  try {
+    if (contentType.includes("application/json")) {
+      bodyJson = await response.json();
+    } else {
+      const text = await response.text();
+      try {
+        bodyJson = JSON.parse(text);
+      } catch {
+        bodyJson = { text };
+      }
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return finish(
+      {
+        ok: false,
+        payload: null,
+        error: { code: "body_parse_error", message: msg, details: { statusCode } },
+        meta: { statusCode, durationMs: Date.now() - startNs, outcome: "executor_error" },
+      },
+      statusCode,
+      0,
+      msg,
+    );
+  }
+
+  // 7. If the upstream returned a non-2xx, surface that with a projected error.
+  if (!response.ok) {
+    return finish(
+      {
+        ok: false,
+        payload: null,
+        error: {
+          code: "http_error",
+          message: `upstream returned ${statusCode}`,
+          details: projectFields(bodyJson, definition.response.fields),
+        },
+        meta: { statusCode, durationMs: Date.now() - startNs, outcome: "http_error" },
+      },
+      statusCode,
+      Object.keys(projectFields(bodyJson, definition.response.fields)).length,
+      `http ${statusCode}`,
+    );
+  }
+
+  // 8. Project response fields and return
+  const projected = projectFields(bodyJson, definition.response.fields);
+  return finish(
+    {
+      ok: true,
+      payload: projected,
+      meta: { statusCode, durationMs: Date.now() - startNs, outcome: "ok" },
+    },
+    statusCode,
+    Object.keys(projected).length,
+  );
+}
+
+// Also export helper for tool_test to show redacted-preview without executing.
+export function previewResolvedRequest(
+  definition: DynamicToolDefinition,
+  input: Record<string, unknown>,
+): {
+  method: HttpMethod;
+  url: string;
+  headers: Record<string, string>;
+  body?: unknown;
+  referenced_secrets: string[];
+  resolved_secrets_present: string[];
+  resolved_secrets_missing: string[];
+} | { error: string } {
+  if (definition.impl.kind !== "http") return { error: "unsupported_impl" };
+  const neededSecrets = referencedSecretNames(definition);
+  const presentSecrets = resolveSecrets(neededSecrets);
+  const resolved_secrets_present = Object.keys(presentSecrets);
+  const resolved_secrets_missing = neededSecrets.filter((n) => !(n in presentSecrets));
+  // Redact: show secret names in-place rather than values.
+  const redactedSecretsMap: Record<string, string> = {};
+  for (const name of neededSecrets) redactedSecretsMap[name] = `<vault:${name}>`;
+  const http = definition.impl;
+  try {
+    const url = substituteString(http.url, input, redactedSecretsMap);
+    const headers = Object.fromEntries(
+      Object.entries(http.headers ?? {}).map(([k, v]) => [k, substituteString(v, input, redactedSecretsMap)]),
+    );
+    const body = http.body === undefined ? undefined : substituteDeep(http.body, input, redactedSecretsMap);
+    const result: {
+      method: HttpMethod;
+      url: string;
+      headers: Record<string, string>;
+      body?: unknown;
+      referenced_secrets: string[];
+      resolved_secrets_present: string[];
+      resolved_secrets_missing: string[];
+    } = {
+      method: http.method,
+      url,
+      headers,
+      referenced_secrets: neededSecrets,
+      resolved_secrets_present,
+      resolved_secrets_missing,
+    };
+    if (body !== undefined) result.body = body;
+    return result;
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+// Also extract the input-only variant so previews don't need real secrets to render.
+export { extractTemplateTokens };

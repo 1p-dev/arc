@@ -256,7 +256,20 @@ export function createWorkspaceReadFileTool() {
 // workspace_write_file — write/overwrite a file
 // ---------------------------------------------------------------------------
 
-export function createWorkspaceWriteFileTool() {
+/**
+ * Protected paths a sandboxed agent cannot write to its own workspace.
+ * KNOWLEDGE/ is owner-maintained; SUGGESTIONS.md is append-only via the
+ * suggestion_record tool. Enforced in workspace_write_file below.
+ */
+function isProtectedSandboxPath(relPath: string): boolean {
+  const normalised = relPath.replace(/^\.?\//, "").toLowerCase();
+  if (normalised === "suggestions.md") return true;
+  if (normalised === "agents.md" || normalised === "role.md") return true;
+  if (normalised.startsWith("knowledge/")) return true;
+  return false;
+}
+
+export function createWorkspaceWriteFileTool(callerAgentId: string = "") {
   return {
     name: "workspace_write_file",
     label: "Write Workspace File",
@@ -275,6 +288,28 @@ export function createWorkspaceWriteFileTool() {
 
       if (!content && !sourcePath) return err("missing_content", "Either content or source_path is required.");
       if (content && sourcePath) return err("invalid_params", "Provide content or source_path, not both.");
+
+      // Protected paths: a sandboxed agent writing into its OWN workspace is
+      // blocked from touching identity / knowledge / suggestions files.
+      // AGENTS.md / ROLE.md / KNOWLEDGE/ are owner-maintained; SUGGESTIONS.md
+      // is append-only via suggestion_record (not workspace_write_file).
+      // The owner (main) writing into a sandboxed agent's workspace goes
+      // through sandbox_agent_edit, not this tool directly.
+      if (callerAgentId && relPath) {
+        try {
+          const { isAgentSandboxed } = await import("../agent-sandbox.js");
+          if (isAgentSandboxed(callerAgentId) && isProtectedSandboxPath(relPath)) {
+            return err(
+              "protected_path",
+              `'${relPath}' is owner-maintained. Use suggestion_record to note things you'd like changed; your owner maintains AGENTS.md / ROLE.md / KNOWLEDGE/.`,
+            );
+          }
+        } catch {
+          // Fail open: if the sandbox check errors, allow the write. The
+          // owner-only edit path is the real security boundary; this is
+          // an ergonomic guardrail for sandboxed agents.
+        }
+      }
 
       try {
         let effectiveWsId: string;

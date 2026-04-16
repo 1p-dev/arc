@@ -18,8 +18,9 @@ import { getDefaultConfig, writePromptConfigIfMissing } from "./prompt-config.js
 import { ensureDefaultGroup, ensureSecureDirectory, getAgentSecurityGroup, assignAgentToGroup, linkCredentials } from "./security-groups.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "./voice-config.js";
 import { ensureAuthProfileSymlink } from "./auth-profiles-link.js";
-import { resolveTools, sameResolvedConfig, type ResolvedToolConfig, type ToolGroup } from "./agent-groups.js";
+import { applyDynamicTools, resolveTools, sameResolvedConfig, type ResolvedToolConfig, type ToolGroup } from "./agent-groups.js";
 import { getAgentToolConfig } from "./agent-tool-config.js";
+import { listToolsForAgent } from "./dynamic-tools/catalogue.js";
 
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
@@ -59,7 +60,12 @@ function resolveAgentTools(
   const overrides = stored
     ? { alsoAllow: stored.alsoAllow, deny: stored.deny }
     : undefined;
-  return resolveTools(group, overrides);
+  const base = resolveTools(group, overrides);
+  // Layer in dynamic tools targeted at this agent or its group. Empty list
+  // (pre-registrar, or no tools targeted) is a no-op so this stays safe
+  // during early boot before the registrar populates the catalogue.
+  const dynamicNames = listToolsForAgent(agentId, group);
+  return applyDynamicTools(base, dynamicNames);
 }
 
 type AgentDef = {
@@ -493,6 +499,35 @@ export async function ensureCoreAgents(
       agent.tools = target;
       configChanged = true;
       log.info(`agent-provision: synced ${agent.id} tools via group resolver`);
+    }
+  }
+
+  // Sandbox migration: for every sandboxed agent, ensure no CREDENTIALS.md
+  // symlink remains in its workspace (credentials should never reach the
+  // sandbox boundary) and record ownerAgentId="main" in plugin-state if it
+  // hasn't been set yet.
+  {
+    const { setAgentOwner, getAgentOwner } = await import("./agent-ownership.js");
+    for (const agent of config.agents.list) {
+      if (!agent.id || !agent.sandbox) continue;
+      const ws = typeof agent.workspace === "string" ? agent.workspace : agentWorkspaceDir(agent.id);
+      // Remove CREDENTIALS.md if present (symlink or file).
+      try {
+        const credPath = path.join(ws, "CREDENTIALS.md");
+        await fs.unlink(credPath);
+        log.info(`agent-provision: removed CREDENTIALS.md from sandboxed agent '${agent.id}'`);
+      } catch {
+        // Most sandboxed agents won't have one; ignore missing-file errors.
+      }
+      // Record owner.
+      try {
+        if (!getAgentOwner(agent.id)) {
+          await setAgentOwner(agent.id, "main");
+          log.info(`agent-provision: set ownerAgentId='main' for sandboxed agent '${agent.id}'`);
+        }
+      } catch {
+        // Non-fatal.
+      }
     }
   }
 

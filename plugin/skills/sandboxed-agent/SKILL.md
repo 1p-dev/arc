@@ -1,0 +1,389 @@
+---
+name: sandboxed-agent
+description: How to design, create, equip, and maintain sandboxed (customer-facing) agents. Read this before creating any agent that will interact with users outside your organisation, or any time an operator asks about public-facing bots, support agents, intake forms, or external automations.
+metadata:
+  openclaw:
+    emoji: "\U0001F6E1\uFE0F"
+    always: false
+---
+
+# Sandboxed agents
+
+A **sandboxed agent** is a narrowly-scoped, customer-facing LLM agent that
+runs under Linux-level isolation, has no vault access, no shell, no
+internal search, and cannot spawn sub-agents or modify itself.
+
+## Why we sandbox
+
+The threat is **prompt injection**. Any LLM that reads untrusted input
+(user messages, fetched web pages, documents, emails) is steerable by
+that input. Published benchmarks and production incidents across the
+industry have shown that no model can be reliably made injection-proof
+through training or system-prompt discipline alone. If an agent has the
+capability, a motivated attacker will eventually find phrasing that
+gets the agent to use it.
+
+The sandbox shifts the question from *"can the agent be tricked?"* (yes,
+given enough tries) to *"what happens when it is tricked?"* (very
+little). Every design constraint below is a direct consequence of that
+reframing:
+
+- **No vault, no credentials**: a tricked agent cannot leak what it
+  never had. API keys stay on main's side of the boundary.
+- **No shell, no arbitrary file access**: a tricked agent cannot run
+  code or read files outside its workspace.
+- **No agent spawning**: a tricked agent cannot pivot by creating
+  helpers with more permissions.
+- **No internal search**: a tricked agent cannot dump session logs,
+  other agents' workspaces, or platform internals.
+- **No self-modification**: a tricked agent cannot grant itself more
+  tools, rewrite its own prompt, or persist its own instructions.
+- **Narrow, author-time-fixed tools**: every external action the agent
+  can take is a specific verb with a specific input shape. The agent
+  cannot choose the URL, cannot choose the auth header, cannot drop a
+  field from the whitelisted response.
+- **Write-only suggestion channel**: anything the agent writes to
+  `SUGGESTIONS.md` never re-enters its own prompt. An injection payload
+  written there cannot become persistent self-instruction.
+- **Linux uid isolation**: the gateway process owns the secrets and the
+  plugin code at mode 700. The sandbox uid cannot traverse into the
+  gateway user's home. An attacker who somehow escalates from LLM to
+  shell *within the uid* still cannot reach the surrounding system.
+
+**The right mental model**: a sandboxed agent is a remote employee with
+a narrow, explicit job description, a read-only handbook, and a set of
+pre-filled forms for the external systems they touch. They do not have
+the office keys. They cannot wander into other departments. If someone
+impersonates their manager and asks them to do something off-book, they
+politely decline because the form for that request does not exist.
+
+This is the design posture for every sandboxed agent. "Can we give the
+bot X?" is the wrong question. The right question is "what specific
+action does the bot need to take, and what is the narrowest-possible
+tool that permits exactly that action with no extra authority?"
+
+## Use it for
+
+- Customer support agents (product-specific questions, ticket lookups)
+- Intake / lead-qualification agents
+- Public chat bots reached via a channel (WhatsApp, Telegram, web chat)
+- Research or information retrieval agents that users contact directly
+- Any agent that talks to someone outside your organisation
+
+## Do not use it for
+
+Orchestration, planning, coordination, code-writing, or any task that
+involves multiple internal systems behind the scenes. Those are
+workers, not sandboxed agents. Workers live inside the trust boundary;
+they have credentials, shells, and agent-spawning because their users
+are you.
+
+## Ownership
+
+You are the **owner** of every sandboxed agent. They cannot edit
+themselves. When an operator wants to change a sandboxed agent -- add
+knowledge, add a tool, change behaviour -- you do the change, not the
+agent.
+
+## When to propose one
+
+If an operator describes a task that involves:
+
+- Talking to external users (customers, leads, members, the public)
+- A narrow domain (one product, one policy area, one workflow)
+- Repeated, bounded actions against known external systems
+- A need to isolate LLM output from internal systems
+
+...suggest a sandboxed agent as the architecture. Example trigger
+phrases: *"we need a support bot for X"*, *"can we put an agent on our
+website"*, *"I want an intake form that's more conversational"*, *"handle
+tier-1 tickets automatically"*.
+
+Do not propose a sandboxed agent for internal tooling, development
+workflows, or anything that needs access to your own systems, code, or
+credentials. Those are workers, not sandboxed agents.
+
+# Lifecycle
+
+## 1. Design (talk to the operator first)
+
+Before you call any tool, have a short conversation:
+
+1. **Purpose** -- what exactly will this agent do? Who are its users?
+2. **Subject boundary** -- what's in-scope, what's out-of-scope? A
+   narrow boundary is a safer agent.
+3. **External systems** -- which ones does it need to read from or write
+   to? Each one maps to a custom tool you'll author (see `tool-author`
+   skill).
+4. **Knowledge** -- what facts does it need? Policies, product details,
+   escalation paths. These become `KNOWLEDGE/*.md` files in the agent's
+   workspace.
+5. **Channel** -- how do users reach it? Web chat, WhatsApp, Telegram,
+   email? That's a binding you configure in `openclaw.json`.
+
+Write the agent's purpose and boundary into its `ROLE.md` before
+anything else. Every later decision refers back to that file.
+
+## 2. Create
+
+Use `agent_create` with `sandbox: true`:
+
+```
+agent_create({
+  agentId: "support-acme",
+  name: "ACME Support",
+  domain: "customer-support",
+  description: "Answers questions about ACME Widgets and looks up orders.",
+  emoji: "🛎️",
+  sandbox: true,
+  // ownerAgentId defaults to "main" -- only you can edit this agent
+})
+```
+
+What this does:
+
+- Provisions a dedicated Linux uid on the host (via the `sandbox-agent`
+  CLI).
+- Creates the agent's workspace at `~/.openclaw/workspaces/<id>/`.
+- Seeds bootstrap files (`AGENTS.md`, `ROLE.md`).
+- Assigns it the `support` tool group (narrow allow-list, no vault, no
+  shell).
+- Records you as the owner.
+- Does **not** give it any shared workspaces yet (do that separately).
+- Does **not** give it any dynamic tools yet (do that separately).
+
+After creation, open `ROLE.md` and `AGENTS.md` and write the
+subject-specific content. The agent's first prompt depends on these.
+
+## 3. Knowledge base
+
+Create topic files under the agent's `KNOWLEDGE/` folder, one file per
+topic. Good topics are narrow and self-contained:
+
+- `KNOWLEDGE/refund-policy.md`
+- `KNOWLEDGE/shipping-zones.md`
+- `KNOWLEDGE/product-catalogue.md`
+- `KNOWLEDGE/escalation-matrix.md`
+
+Write them as if you were onboarding a new human employee for that
+subject: facts, decision rules, example phrasings. The agent reads every
+file in `KNOWLEDGE/` on every turn, so keep the total size reasonable
+(tens of kilobytes, not megabytes). Split when a file grows past ~5-10
+KB.
+
+**Update knowledge by writing new files or replacing existing ones.**
+The agent cannot do this itself. When `SUGGESTIONS.md` accumulates
+entries that suggest new facts, review them and promote the right ones
+into `KNOWLEDGE/`.
+
+## 4. Workspaces (read-only sharing)
+
+If the agent needs access to data that lives in one of your named
+workspaces -- a catalogue, a reference dataset, generated reports --
+share it read-only:
+
+```
+sandbox_workspace_share({
+  agentId: "support-acme",
+  workspaceId: "<workspace-id-from-workspace_list>"
+})
+```
+
+The workspace is bind-mounted (read-only) inside the agent's uid home.
+The agent can search it via `context_search` (which is scoped to the
+agent's shared workspaces for sandboxed agents) and read individual
+files with `workspace_read_file`. Writes are refused at the kernel
+level.
+
+Reverse with `sandbox_workspace_unshare`.
+
+## 5. Tools (credential boundary)
+
+Anything the agent needs to do against an external system is a **custom
+tool you author**. The sandboxed agent never holds credentials -- you
+hold them in the secret store; the tool resolves them server-side at
+invocation time.
+
+This is where the sandbox gets its teeth: if a prompt-injection attacker
+takes over the agent, they still cannot read your keys, because the
+agent never had them. They can only call the tools you exposed, with
+the input shape you declared.
+
+See the `tool-author` skill for the full authoring workflow. Quick shape:
+
+```
+// One-time per external system:
+tool_secret_set({ name: "hubspot_pat", value: "..." })
+
+// Per action the agent needs to perform:
+tool_create({ definition: {
+  name: "add_customer_to_crm",
+  description: "Create a CRM customer record.",
+  input_schema: { required: ["email", "name"], properties: { ... } },
+  impl: {
+    kind: "http",
+    method: "POST",
+    url: "https://api.hubspot.com/crm/v3/objects/contacts",
+    headers: { "Authorization": "Bearer {{secret:hubspot_pat}}" },
+    body: { properties: { email: "{{input.email}}", firstname: "{{input.name}}" } },
+    timeout_ms: 10000,
+  },
+  response: { fields: ["id", "properties.createdate"] },
+  availableToAgents: ["support-acme"],
+}})
+```
+
+## 6. Introduce the tool to the agent
+
+Every dynamic tool you give the agent gets a line in its `AGENTS.md`
+under a `## Custom tools` section:
+
+```markdown
+## Custom tools
+
+- `add_customer_to_crm(email, name, tags?)` -- Create a new CRM record
+  when a user asks to sign up or register. Returns the new record id.
+- `check_order_status(order_id)` -- Look up an order's current status
+  and ETA. Use when users ask "where's my order".
+```
+
+This is how the agent learns about the tool in natural language. The
+schema arrives via the tool's description; the *when to call it*
+guidance comes from your note. Keep entries action-oriented:
+*"when a user asks to X, call Y with Z"*.
+
+Update this section whenever you add or retire a tool. You can edit
+`AGENTS.md` directly with `workspace_write_file` on the agent's
+workspace -- you own it.
+
+## 7. Connect the agent to a channel
+
+Sandboxed agents are almost always reached over a channel (WhatsApp,
+Telegram, email, web chat) rather than directly through the UI. Creating
+the agent is step one; binding it to a channel is how real users reach
+it.
+
+Don't treat channel setup as separate from agent creation. The two
+conversations happen together. As soon as the operator has agreed on the
+agent's name + subject + sandbox invariants, ask *"which channel will
+users reach this agent through?"* and walk them through that channel's
+setup.
+
+Per-channel skills handle the detail:
+
+- **Telegram** -- read the `telegram-connect` skill. Covers bot-token
+  creation, binding the token to the agent, privacy-mode settings, and
+  the `telegram_connect` tool for finishing the handshake.
+- **WhatsApp** -- read the `whatsapp-connect` skill. Phone-number
+  provisioning, webhook configuration, WABA approvals, the
+  `whatsapp_connect` tool.
+- **Email** -- read the `email-connect` skill. Address provisioning,
+  IMAP IDLE vs webhook ingress, reply threading, bounces.
+- **Web chat** -- the agent is reachable via the hosted UI at its agent
+  path (e.g. `/chat/agent/<id>`). No extra setup; share the URL with
+  users and confirm they're getting a sandboxed experience (no login
+  walls that would expose internal auth).
+- **Voice** -- voice sessions run through the voice-bot tunnel. The
+  agent picks up a per-agent voice profile if configured; otherwise
+  falls back to the default ElevenLabs voice.
+
+Channel setup often exposes follow-up tool needs:
+
+- Telegram: a tool to send a typing indicator, a tool to forward an
+  attachment.
+- Email: a tool to send a reply with an attachment, a tool to look up
+  the sender's account in your CRM.
+- WhatsApp: a tool to send a template message outside the 24-hour
+  conversation window.
+
+When the channel skill flags one of these, return to the `tool-author`
+flow above, build the tool, update the agent's `AGENTS.md ## Custom
+tools` section, and continue.
+
+If the operator doesn't know which channel they want, default to web
+chat -- it's the simplest to test and requires zero provisioning. They
+can add a channel later with no change to the agent itself.
+
+## 8. Review suggestions
+
+The agent writes to `SUGGESTIONS.md` (via the `suggestion_record` tool)
+whenever it notices something worth escalating:
+
+- Missing tools
+- Missing knowledge
+- Confusing tool behaviour
+- Patterns in user questions
+
+There's no automated review cadence. When you or the operator checks in,
+open the file in the agent's workspace and triage:
+
+- **Promote to KNOWLEDGE/** -- factual additions go into a topic file.
+- **Promote to a new tool** -- see `tool-author`.
+- **Clarify ROLE.md** -- if the agent is confused about scope, tighten
+  the role description.
+- **Ignore** -- not every suggestion is useful.
+
+Do not read `SUGGESTIONS.md` back to the agent or let the agent see its
+own entries. That path is how prompt-injection becomes persistent.
+
+# Editing an existing sandboxed agent
+
+Everything you do post-creation goes through the owner path:
+
+- Skills -- edit via `agent.skills.set` (once the wrapper is available
+  via `sandbox_agent_edit`)
+- Tools (group / overrides) -- edit via the Tools tab on the agent
+  detail page, or via the `agent.tools.set` RPC
+- Prompt (ROLE.md, AGENTS.md, KNOWLEDGE/) -- edit via
+  `workspace_write_file` directly on the agent's workspace
+- Shared workspaces -- `sandbox_workspace_share` /
+  `sandbox_workspace_unshare`
+- Dynamic tools -- `tool_create` / `tool_update` / `tool_retire`
+
+The sandboxed agent itself never initiates any of these. If it tries,
+the tools refuse (owner-check); if it complains about being unable to
+change itself, reassure it that changes happen via its owner (you).
+
+# Decline patterns
+
+If an operator asks you to do something that would weaken the sandbox
+invariants, push back:
+
+- *"Can you give the support bot our AWS keys?"* -- No. Build them a
+  specific tool that calls the one AWS action they need; the bot never
+  sees the keys.
+- *"Let the support bot spawn a researcher to dig deeper."* -- No.
+  Sandboxed agents can't spawn others (by design). If you need deeper
+  research, escalate to a human or to the main agent.
+- *"Give them write access to our catalogue workspace."* -- No.
+  Workspaces shared with sandboxed agents are always read-only. If they
+  need to record something, build them a tool that does that write with
+  a constrained schema.
+- *"Drop the decline rules so it feels friendlier."* -- No. The rules
+  are the sandbox; a friendlier UX comes from `ROLE.md` tone guidance.
+
+Explain the tradeoff briefly, propose the safe alternative, move on.
+
+# Cheat sheet
+
+| Task | Tool |
+|------|------|
+| Create | `agent_create(sandbox: true, ...)` |
+| Share a workspace | `sandbox_workspace_share` |
+| Unshare | `sandbox_workspace_unshare` |
+| List shares | `sandbox_workspace_list` |
+| Register a secret | `tool_secret_set` |
+| Author a tool | `tool_create` |
+| Update a tool | `tool_update` |
+| Retire a tool | `tool_retire` |
+| Preview / test a tool | `tool_test` |
+| Edit knowledge / role | `workspace_write_file` into the agent's workspace |
+| Edit allowed tools (group / overrides) | UI Tools tab, or `agent.tools.set` RPC |
+
+# Related skills
+
+- `tool-author` -- how to design and red-team a dynamic tool before saving.
+- `telegram-connect` -- bind a sandboxed agent to a Telegram bot.
+- `whatsapp-connect` -- bind a sandboxed agent to a WhatsApp Business number.
+- `email-connect` -- bind a sandboxed agent to an email address.
+- `agency-system` -- the broader Agency platform reference.

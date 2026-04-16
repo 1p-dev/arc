@@ -141,6 +141,13 @@ import {
   type Urgency,
 } from "./src/operatorChannel.js";
 import { createAgentCreateTool } from "./src/tools/agent-create.js";
+import {
+  createSandboxWorkspaceShareTool,
+  createSandboxWorkspaceUnshareTool,
+  createSandboxWorkspaceListTool,
+} from "./src/tools/sandbox-workspace-share.js";
+import { createSuggestionRecordTool } from "./src/tools/suggestion-record.js";
+import { createSandboxAgentEditTool } from "./src/tools/sandbox-agent-edit.js";
 import { createAvatarSetTool } from "./src/tools/avatar-set.js";
 import { createVoiceCredentialSaveTool } from "./src/tools/voice-credential-save.js";
 import { createServeFileTool, serveFileHttpHandler } from "./src/tools/serve-file.js";
@@ -210,6 +217,19 @@ import { createDebugJobTraceTool } from "./src/tools/debug-job-trace.js";
 import { createUserPromptTool } from "./src/tools/user-prompt.js";
 import { createVaultResolveTool } from "./src/tools/vault-resolve.js";
 import { loadToolConfigCache } from "./src/agent-tool-config.js";
+import { loadAgentOwnershipCache } from "./src/agent-ownership.js";
+import { loadSecretStoreCache } from "./src/dynamic-tools/secret-store.js";
+import { registerAllOnBoot as registerDynamicToolsOnBoot } from "./src/dynamic-tools/registrar.js";
+import {
+  createToolCreateTool,
+  createToolUpdateTool,
+  createToolRetireTool,
+  createToolListTool,
+  createToolTestTool,
+  createToolSecretSetTool,
+  createToolSecretListTool,
+  createToolSecretDeleteTool,
+} from "./src/tools/tool-create.js";
 import { registerAgentToolsRpc } from "./src/tools/agent-tools-rpc.js";
 import {
   setStateDir,
@@ -1373,6 +1393,34 @@ const teamOrchestration = {
     // --- Agent provisioning ---
     api.registerTool((_ctx: any) => createAgentCreateTool());
     api.registerTool((_ctx: any) => createAvatarSetTool());
+
+    // --- Sandbox workspace sharing (owner-only; caller agent id gates the share) ---
+    api.registerTool((ctx: any) => createSandboxWorkspaceShareTool(ctx.agentId));
+    api.registerTool((ctx: any) => createSandboxWorkspaceUnshareTool(ctx.agentId));
+    api.registerTool((_ctx: any) => createSandboxWorkspaceListTool());
+
+    // --- Sandbox agent notebook (sandboxed agents only; writes to their own SUGGESTIONS.md) ---
+    api.registerTool((ctx: any) => createSuggestionRecordTool(ctx.agentId));
+
+    // --- Sandbox agent editor (owner-only wrapper over group / skills / prompt / knowledge / shares) ---
+    api.registerTool((ctx: any) => createSandboxAgentEditTool(ctx.agentId));
+
+    // --- Dynamic tool authoring (main-only; sandboxed agents never see these) ---
+    {
+      const apiHandle = api as unknown as {
+        registerTool: (f: (ctx: unknown) => unknown) => void;
+        logger: { info: (m: string) => void; warn: (m: string) => void };
+      };
+      api.registerTool((ctx: any) => createToolCreateTool(ctx.agentId, apiHandle));
+      api.registerTool((ctx: any) => createToolUpdateTool(ctx.agentId, apiHandle));
+      api.registerTool((ctx: any) => createToolRetireTool(ctx.agentId));
+      api.registerTool((_ctx: any) => createToolListTool());
+      api.registerTool((ctx: any) => createToolTestTool(ctx.agentId));
+      api.registerTool((ctx: any) => createToolSecretSetTool(ctx.agentId));
+      api.registerTool((ctx: any) => createToolSecretListTool(ctx.agentId));
+      api.registerTool((ctx: any) => createToolSecretDeleteTool(ctx.agentId));
+    }
+
     api.registerTool((_ctx: any) => createVoiceCredentialSaveTool());
     api.registerTool((_ctx: any) => createSiteAdminTool());
     api.registerTool((_ctx: any) => createServeFileTool());
@@ -1385,7 +1433,7 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createWorkspaceDeleteTool());
     api.registerTool((_ctx: any) => createWorkspaceListFilesTool());
     api.registerTool((_ctx: any) => createWorkspaceReadFileTool());
-    api.registerTool((_ctx: any) => createWorkspaceWriteFileTool());
+    api.registerTool((ctx: any) => createWorkspaceWriteFileTool(ctx.agentId));
     api.registerTool((_ctx: any) => createWorkspaceSearchTool());
     api.registerTool((_ctx: any) => createWorkspaceShowTool());
     api.registerTool((_ctx: any) => createWorkspacePreviewTool());
@@ -2949,12 +2997,27 @@ const teamOrchestration = {
       // Job context is gated by promptConfig.plugin.jobContext
       const jobContext = promptConfig.plugin.jobContext ? await buildJobContext() : undefined;
 
+      // Sandboxed agents: inject KNOWLEDGE/*.md as authoritative facts.
+      // Only read the folder when this agent is sandboxed -- avoids a
+      // disk round-trip per turn for non-sandbox agents.
+      let sandboxKnowledge: string | null = null;
+      if (agentEntry?.sandbox) {
+        try {
+          const { loadSandboxKnowledge } = await import("./src/sandbox-knowledge.js");
+          const result = await loadSandboxKnowledge(workspaceDir);
+          sandboxKnowledge = result?.content ?? null;
+        } catch {
+          // Non-fatal: absence just means no knowledge injected this turn.
+        }
+      }
+
       if (useCustomBuilder) {
-        return { systemPrompt: buildSystemPrompt(jobContext?.appendSystemContext) };
+        const combined = [sandboxKnowledge, jobContext?.appendSystemContext].filter(Boolean).join("\n\n");
+        return { systemPrompt: buildSystemPrompt(combined || undefined) };
       }
 
       // Legacy fallback: merge skills + job context + channel instructions + custom text.
-      const parts = [customPrepend, sourceInstructions, voiceContext, updatesDirective, skillsPrompt, systemPaths, preloadDirective, jobContext?.appendSystemContext, customAppend].filter(Boolean);
+      const parts = [customPrepend, sourceInstructions, voiceContext, updatesDirective, skillsPrompt, systemPaths, preloadDirective, sandboxKnowledge, jobContext?.appendSystemContext, customAppend].filter(Boolean);
       if (parts.length > 0) {
         return { appendSystemContext: parts.join("\n\n") };
       }
@@ -2971,6 +3034,49 @@ const teamOrchestration = {
     } catch (err) {
       api.logger.warn(`[agent-tool-config] failed to prime cache: ${String(err)}`);
     }
+
+    // Prime ownership cache (ownerAgentId per agent). Used by owner-only
+    // RPCs (sandbox_agent_edit, sandbox_workspace_share, tool_create, ...).
+    try {
+      loadAgentOwnershipCache();
+    } catch (err) {
+      api.logger.warn(`[agent-ownership] failed to prime cache: ${String(err)}`);
+    }
+
+    // Prime the dynamic-tool secret store (names + values in memory for fast
+    // resolution on every invocation).
+    try {
+      loadSecretStoreCache();
+    } catch (err) {
+      api.logger.warn(`[dynamic-tools] failed to prime secret store: ${String(err)}`);
+    }
+
+    // Scan dynamic-tools/ and register each non-retired definition. Must
+    // happen before the provisioning sweep so the group resolver sees them.
+    try {
+      registerDynamicToolsOnBoot(api as unknown as {
+        registerTool: (f: (ctx: unknown) => unknown) => void;
+        logger: { info: (m: string) => void; warn: (m: string) => void };
+      });
+    } catch (err) {
+      api.logger.warn(`[dynamic-tools] registrar boot failed: ${String(err)}`);
+    }
+
+    // Reconcile sandbox workspace bind-mounts against the DB. Best-effort --
+    // failures here don't block startup; agents just won't see their shared
+    // workspaces until the operator re-shares or restarts.
+    // IIFE because register() is sync; we fire and forget.
+    (async () => {
+      try {
+        const { reconcileMountsOnStartup } = await import("./src/sandbox-workspaces.js");
+        await reconcileMountsOnStartup({
+          info: (m) => api.logger.info(m),
+          warn: (m) => api.logger.warn(m),
+        });
+      } catch (err) {
+        api.logger.warn(`[sandbox-workspaces] reconcile failed: ${String(err)}`);
+      }
+    })();
 
     // -- Voice tunnel: connect to shared voice-bot if VOICE_BOT_URL is set --
     // Guard: only create one tunnel client across all plugin init calls.
@@ -3695,6 +3801,17 @@ const teamOrchestration = {
 
     // Per-agent tool configuration: group + overrides + catalogue.
     registerAgentToolsRpc(api as any);
+
+    // Lightweight RPC: list sandbox agent ids so the UI can mark them with
+    // a lock overlay. Cheap (mtime-cached read of openclaw.json).
+    api.registerGatewayMethod("agent.sandbox.list", ({ respond }: any) => {
+      try {
+        const { listSandboxedAgents } = require("./src/agent-sandbox.js");
+        respond(true, { sandboxed: listSandboxedAgents() });
+      } catch (err) {
+        respond(false, { error: "sandbox_list_failed", message: String(err) });
+      }
+    });
 
     api.registerGatewayMethod("agent.templates.list", async ({ respond }: any) => {
       const { loadTemplates, templateToSummary } = await import("./src/template-registry.js");

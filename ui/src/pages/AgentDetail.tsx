@@ -25,7 +25,9 @@ import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/wo
 import { useJobsApi, type NamedWorkspace, type NamedWorkspaceDetail, type Task } from "@/gateway/jobsApi";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { PromptTab } from "@/components/PromptTab";
+import { usePromptConfig } from "@/monitors/hooks";
 import { AgentToolsTab } from "@/components/agent-tools/AgentToolsTab";
+import { AgentAvatarLock } from "@/components/AgentAvatarLock";
 import { AgentVoiceEditor } from "@/components/AgentVoiceEditor";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import type { SessionMessage } from "@/contexts/SessionContext";
@@ -43,7 +45,7 @@ const FILE_TABS = [
 
 // -- Top-level tabs ------------------------------------------------------------
 
-const BASE_TABS = ["Info", "Skills", "Tools", "Workspace", "Chats", "Tasks", "Advanced"] as const;
+const BASE_TABS = ["Info", "Skills", "Workspace", "Tasks", "Chats", "Advanced"] as const;
 const DEV_TABS = [] as const;
 type AgentTab = (typeof BASE_TABS)[number] | (typeof DEV_TABS)[number];
 
@@ -149,7 +151,7 @@ export default function AgentDetail() {
   }, [navigate, agentId]);
   const [advancedSubTab, setAdvancedSubTabState] = useState<AdvancedSubTab>(() => {
     if (urlSubTab) {
-      const match = (["models", "voice", "prompt", "dangerous"] as AdvancedSubTab[]).find((t) => t === urlSubTab);
+      const match = (["models", "voice", "tools", "prompt", "dangerous"] as AdvancedSubTab[]).find((t) => t === urlSubTab);
       if (match) return match;
     }
     return "models";
@@ -163,6 +165,11 @@ export default function AgentDetail() {
   const handleSubTabChange = useCallback((subtab: string) => {
     navigate(`/agents/${agentId}/${topTab.toLowerCase()}/${subtab}`, { replace: true });
   }, [navigate, agentId, topTab]);
+
+  // Hide the Prompt sub-tab entirely for passthrough agents (mode: "none")
+  // -- there's nothing to inspect when the base prompt is stripped.
+  const { config: agentPromptConfig } = usePromptConfig(agentId);
+  const showPromptSubTab = agentPromptConfig?.basePrompt.mode !== "none";
   const [modelSaving, setModelSaving] = useState(false);
   const [modelListLoading, setModelListLoading] = useState(true);
   const serverModelList = useRef<string[]>([]);
@@ -391,12 +398,18 @@ export default function AgentDetail() {
   const color = cardColor(agentIndex >= 0 ? agentIndex : 0);
 
   // Shared: agent header + tab bar used in both render paths
-  const compact = topTab === "Chats";
+  // `compactHeader` shrinks the agent header + hides strengths/tags; applies
+  // to tabs that prefer maximum vertical space for their content (Chats and
+  // Advanced). `chatBody` is narrower: only Chats renders the full-height
+  // AgentChatsPage body. All other tabs render the normal constrained body.
+  const compactHeader = topTab === "Chats" || topTab === "Advanced";
+  const chatBody = topTab === "Chats";
+  const compact = compactHeader; // kept for the header JSX branches below
 
   const agentHeaderJSX = (
     <>
       <div className={`flex transition-all duration-150 ease-in-out ${compact ? "gap-3 items-center" : "gap-5"}`}>
-        <div className={`shrink-0 transition-all duration-150 ease-in-out ${compact ? "scale-[0.35] origin-top-left -mr-[88px] -mb-[88px]" : ""}`}>
+        <div className={`relative shrink-0 transition-all duration-150 ease-in-out ${compact ? "scale-[0.35] origin-top-left -mr-[88px] -mb-[88px]" : ""}`}>
           <AvatarEditable
             agentId={agentId!}
             avatarUrl={avatarUrl}
@@ -406,6 +419,7 @@ export default function AgentDetail() {
             gw={gw}
             size="lg"
           />
+          {agent?.sandbox ? <AgentAvatarLock size="lg" className="!bottom-1 !right-1" /> : null}
         </div>
         <div className="flex-1 min-w-0 space-y-2.5">
           <div className="flex items-center gap-2.5">
@@ -473,15 +487,15 @@ export default function AgentDetail() {
   );
 
   return (
-    <div className={`flex min-w-0 flex-col ${compact ? "h-full overflow-hidden" : "h-full overflow-auto"}`} style={{ scrollbarGutter: "stable" }}>
+    <div className={`flex min-w-0 flex-col ${chatBody ? "h-full overflow-hidden" : "h-full overflow-auto"}`} style={{ scrollbarGutter: "stable" }}>
       {/* Header + tabs -- always mounted, transitions between compact/full */}
-      <div className={`shrink-0 px-6 max-w-5xl mx-auto w-full transition-all duration-150 ease-in-out ${compact ? "pt-3 space-y-2" : "pt-6 space-y-6"}`}>
+      <div className={`shrink-0 px-6 max-w-5xl mx-auto w-full transition-all duration-150 ease-in-out ${compactHeader ? "pt-3 space-y-2" : "pt-6 space-y-6"}`}>
         {agentHeaderJSX}
-        {tabBarJSX(false, compact)}
+        {tabBarJSX(false, compactHeader)}
       </div>
 
       {/* Chat body -- full width, flex-fills remaining height */}
-      {compact && (
+      {chatBody && (
         <div className="flex-1 min-h-0 min-w-0 overflow-hidden w-full border-t border-border">
           {agentId && (
             <AgentChatsPage agentId={agentId} agentName={name} namedWorkspaceId={agentWorkspace?.workspace.id} pendingSession={pendingImportChat} onPendingConsumed={() => setPendingImportChat(null)} />
@@ -490,8 +504,8 @@ export default function AgentDetail() {
       )}
 
       {/* Non-chat tab body -- max-width constrained, scrolls with page */}
-      {!compact && (
-          <div className="max-w-5xl mx-auto px-6 pt-6 pb-6 space-y-6 w-full overflow-x-hidden">
+      {!chatBody && (
+          <div className="max-w-5xl mx-auto px-6 pt-6 pb-6 space-y-6 w-full">
 
       {/* Tab content */}
       {topTab === "Tasks" && (
@@ -545,10 +559,6 @@ export default function AgentDetail() {
         <SkillsTab agentId={agentId!} agentProfile={agent?.profile} skills={allSkills} workspaceId={agentWorkspace?.workspace.id} onStartImportChat={handleStartImportChat} initialSubTab={urlSubTab ?? undefined} onSubTabChange={handleSubTabChange} />
       )}
 
-      {topTab === "Tools" && agentId && (
-        <AgentToolsTab agentId={agentId} agentLabel={agent?.name} />
-      )}
-
       {topTab === "Info" && (
         <InfoTab
           workspaceId={agentWorkspace?.workspace.id}
@@ -561,7 +571,7 @@ export default function AgentDetail() {
         <div>
           {/* Sub-tab bar -- pill style */}
           <div className="sticky top-0 z-10 flex items-center gap-1.5 bg-background pt-1 -mt-1 pb-0 mb-6">
-            {ADVANCED_SUB_TABS.map((tab) => (
+            {ADVANCED_SUB_TABS.filter((t) => showPromptSubTab || t.key !== "prompt").map((tab) => (
               <button
                 key={tab.key}
                 onClick={() => setAdvancedSubTab(tab.key)}
@@ -598,7 +608,11 @@ export default function AgentDetail() {
             <AgentVoiceEditor agentId={agentId} />
           )}
 
-          {advancedSubTab === "prompt" && agentId && (
+          {advancedSubTab === "tools" && agentId && (
+            <AgentToolsTab agentId={agentId} agentLabel={agent?.name} />
+          )}
+
+          {advancedSubTab === "prompt" && showPromptSubTab && agentId && (
             <PromptTab
               agentId={agentId}
               profile={agent?.profile}
@@ -813,10 +827,11 @@ const SKILLS_SUB_TABS: { key: SkillsSubTab; label: string }[] = [
   { key: "import", label: "Import" },
 ];
 
-type AdvancedSubTab = "models" | "voice" | "prompt" | "dangerous";
+type AdvancedSubTab = "models" | "voice" | "tools" | "prompt" | "dangerous";
 const ADVANCED_SUB_TABS: { key: AdvancedSubTab; label: string }[] = [
   { key: "models", label: "Models" },
   { key: "voice", label: "Voice" },
+  { key: "tools", label: "Tools" },
   { key: "prompt", label: "Prompt" },
   { key: "dangerous", label: "Dangerous" },
 ];

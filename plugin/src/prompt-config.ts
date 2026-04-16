@@ -151,6 +151,14 @@ const DEFAULT_HINTS = ["work-router", "google-workspace", "web-tools", ...COMMON
 /** Skills force-loaded for all active agents (not passthrough). */
 const COMMON_FORCE = ["agent-core", "agent-security"];
 
+/**
+ * Force-loaded skills for sandboxed agents. `sandbox-agent-core` is the
+ * entire kernel prompt -- it replaces agent-core AND the agent-security
+ * guardrails. Sandboxed agents explicitly do NOT load agent-core or
+ * agent-security; their invariants live in sandbox-agent-core.
+ */
+const SANDBOX_FORCE = ["sandbox-agent-core"];
+
 /** Default force-loaded skills per agent role/id. */
 export const ROLE_FORCE_DEFAULTS: Record<string, string[]> = {
   main: [...COMMON_FORCE],
@@ -162,6 +170,10 @@ export const ROLE_FORCE_DEFAULTS: Record<string, string[]> = {
   sysadmin: [...COMMON_FORCE, "job-worker-sysadmin"],
   debugger: [...COMMON_FORCE, "job-debugger"],
   general: [...COMMON_FORCE],
+  /** Sandboxed agents (any sandbox=true). Keyed by the literal 'sandbox'
+   *  pseudo-role so callers can request it when they know the agent is
+   *  sandboxed. See getDefaultForceLoadedSkillsForAgent(). */
+  sandbox: [...SANDBOX_FORCE],
 };
 
 /** Get the default hinted skills for an agent (by id or role). */
@@ -172,6 +184,20 @@ export function getDefaultHintedSkills(agentId: string): string[] {
 /** Get the default force-loaded skills for an agent (by id or role). */
 export function getDefaultForceLoadedSkills(agentId: string): string[] {
   return ROLE_FORCE_DEFAULTS[agentId] ?? COMMON_FORCE;
+}
+
+/**
+ * Resolve the default force-loaded skills for an agent, respecting the
+ * sandbox flag. Sandboxed agents get ONLY `sandbox-agent-core`; they do
+ * not inherit agent-core or agent-security. Non-sandboxed agents fall
+ * through to the per-role default via getDefaultForceLoadedSkills.
+ */
+export function getDefaultForceLoadedSkillsForAgent(
+  agentId: string,
+  isSandbox: boolean,
+): string[] {
+  if (isSandbox) return [...SANDBOX_FORCE];
+  return getDefaultForceLoadedSkills(agentId);
 }
 
 /** Get the effective skills config, falling back to role defaults for empty arrays. */
@@ -255,11 +281,14 @@ function defaultPassthroughConfig(): PromptConfig {
   };
 }
 
-export type AgentRoleHint = "main" | "coordinator" | "worker" | "passthrough";
+export type AgentRoleHint = "main" | "coordinator" | "worker" | "passthrough" | "sandbox";
 
 /** Get the default PromptConfig for a given role. */
 export function getDefaultConfig(role: AgentRoleHint): PromptConfig {
   if (role === "passthrough") return defaultPassthroughConfig();
+  // Sandboxed agents get a minimal base. The sandbox-agent-core skill is the
+  // entire kernel prompt -- no OpenClaw base, no job/skill preload chatter.
+  if (role === "sandbox") return defaultSandboxConfig();
   // Workers get minimal base prompt (saves ~22k tokens); main and coordinator get full.
   if (role === "worker") return defaultActiveConfig("minimal");
   return defaultActiveConfig("full");
@@ -271,7 +300,48 @@ export const DEFAULT_CONFIGS: Record<AgentRoleHint, PromptConfig> = {
   coordinator: getDefaultConfig("coordinator"),
   worker: getDefaultConfig("worker"),
   passthrough: getDefaultConfig("passthrough"),
+  sandbox: getDefaultConfig("sandbox"),
 };
+
+/**
+ * Prompt config for sandboxed agents.
+ *
+ * - Base: "minimal" kernel. `sandbox-agent-core` is the sole force-loaded
+ *   skill and contains the entire operating contract.
+ * - Bootstrap: AGENTS.md + ROLE.md enabled. HEARTBEAT / SOUL / IDENTITY /
+ *   TOOLS / USER / MEMORY all off. SUGGESTIONS.md is *not* in the allowlist
+ *   (it's agent-write-only; loading it back would let prompt-injection
+ *   persist).
+ * - Plugin: no job context, no skill-preload chatter, no update notices.
+ * - Skills: force-loaded = ["sandbox-agent-core"]; hinted = [] (none --
+ *   discoverable skills and hints leak platform internals).
+ */
+function defaultSandboxConfig(): PromptConfig {
+  return {
+    version: 2,
+    basePrompt: { mode: "minimal" },
+    bootstrap: {
+      standard: {
+        "AGENTS.md": true,
+        "ROLE.md": true,
+        "HEARTBEAT.md": false,
+        "SOUL.md": false,
+        "IDENTITY.md": false,
+        "TOOLS.md": false,
+        "USER.md": false,
+        "MEMORY.md": false,
+        "memory.md": false,
+      },
+      custom: [],
+    },
+    plugin: {
+      jobContext: false,
+      skillPreload: false,
+      updates: false,
+    },
+    skills: { forceLoaded: ["sandbox-agent-core"], hinted: [] },
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Smart defaults (checks which files actually exist on disk)

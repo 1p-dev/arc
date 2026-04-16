@@ -270,7 +270,7 @@ function ToggleableFileSection({
       </div>
       {open && section.content != null && (
         <div className="border-t border-border">
-          <div className="px-4 py-3 text-sm prose prose-sm dark:prose-invert max-w-none prose-headings:text-sm prose-headings:font-semibold prose-p:text-sm prose-li:text-sm max-h-[500px] overflow-y-auto">
+          <div className="px-4 py-3 text-sm prose prose-sm dark:prose-invert max-w-none prose-headings:text-sm prose-headings:font-semibold prose-p:text-sm prose-li:text-sm">
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{section.content}</ReactMarkdown>
           </div>
         </div>
@@ -288,17 +288,6 @@ function ToggleableFileSection({
     </div>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Base prompt mode selector
-// ---------------------------------------------------------------------------
-
-const BASE_PROMPT_MODES = [
-  { value: "full", label: "Full", desc: "Standard system prompt" },
-  { value: "minimal", label: "Minimal", desc: "Bare minimum" },
-  { value: "none", label: "None", desc: "Passthrough" },
-  { value: "custom", label: "Custom", desc: "Your own prompt" },
-] as const;
 
 // ---------------------------------------------------------------------------
 // Collapsible section wrapper
@@ -350,6 +339,10 @@ function PromptSummaryCard({
   capturedInput,
   capturedChars,
   capturedTokens,
+  systemChars,
+  systemTokens,
+  toolsChars,
+  toolsTokens,
   estimatedChars,
   estimatedTokensTotal,
   capturing,
@@ -359,30 +352,21 @@ function PromptSummaryCard({
   capturedInput: CapturedLlmInput | null;
   capturedChars: number;
   capturedTokens: number;
+  systemChars: number;
+  systemTokens: number;
+  toolsChars: number;
+  toolsTokens: number;
   estimatedChars: number;
   estimatedTokensTotal: number;
   capturing: boolean;
   onCapture: () => void;
   onCopy: (text: string) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const hasTools = (capturedInput?.tools.length ?? 0) > 0;
 
   return (
     <div className="border border-border rounded-xl overflow-hidden bg-muted/30">
-      {/* Summary row -- clickable to expand/collapse */}
-      <div
-        onClick={() => capturedInput && setExpanded(!expanded)}
-        className={`flex items-center gap-4 p-4 ${capturedInput ? "cursor-pointer hover:bg-accent/30 transition-colors" : ""}`}
-      >
-        {/* Chevron */}
-        <div className={`shrink-0 ${!capturedInput ? "opacity-30" : ""}`}>
-          {expanded ? (
-            <ChevronDown className="w-5 h-5 text-muted-foreground" />
-          ) : (
-            <ChevronRight className="w-5 h-5 text-muted-foreground" />
-          )}
-        </div>
-
+      <div className="flex items-center gap-4 p-4">
         {/* Size stats */}
         <div className="flex-1 flex flex-wrap items-center gap-4 sm:gap-6 min-w-0">
           {capturedInput ? (
@@ -390,19 +374,31 @@ function PromptSummaryCard({
               <div>
                 <div className="text-2xl font-semibold tabular-nums">{formatCount(capturedChars)}</div>
                 <div className="text-[10px] uppercase tracking-wide text-muted-foreground">chars</div>
+                {hasTools && (
+                  <div className="text-[10px] font-mono text-muted-foreground tabular-nums mt-0.5">
+                    {formatCount(systemChars)} + {formatCount(toolsChars)}
+                  </div>
+                )}
               </div>
               <div>
                 <div className="text-2xl font-semibold tabular-nums">~{formatCount(capturedTokens)}</div>
                 <div className="text-[10px] uppercase tracking-wide text-muted-foreground">tokens</div>
+                {hasTools && (
+                  <div className="text-[10px] font-mono text-muted-foreground tabular-nums mt-0.5">
+                    ~{formatCount(systemTokens)} + ~{formatCount(toolsTokens)}
+                  </div>
+                )}
               </div>
               {capturedInput.model && (
-                <div className="text-xs font-mono text-muted-foreground px-2 py-1 rounded bg-muted truncate max-w-full">
-                  {capturedInput.provider}/{capturedInput.model}
+                <div className="min-w-0">
+                  <div className="text-xs font-mono text-muted-foreground px-2 py-1 rounded bg-muted truncate max-w-full">
+                    {capturedInput.provider}/{capturedInput.model}
+                  </div>
+                  <div className="text-[10px] text-muted-foreground px-2 mt-1">
+                    captured {formatTimeAgo(capturedInput.capturedAt)}
+                  </div>
                 </div>
               )}
-              <div className="text-[10px] text-muted-foreground">
-                captured {formatTimeAgo(capturedInput.capturedAt)}
-              </div>
             </>
           ) : (
             <>
@@ -423,7 +419,7 @@ function PromptSummaryCard({
 
         {/* Capture button */}
         <button
-          onClick={(e) => { e.stopPropagation(); onCapture(); }}
+          onClick={onCapture}
           disabled={capturing}
           className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium border border-border text-foreground hover:bg-accent/50 transition-colors disabled:opacity-50"
           title="Send a probe message to capture the full system prompt"
@@ -432,47 +428,65 @@ function PromptSummaryCard({
           {capturing ? "Capturing..." : "Capture"}
         </button>
       </div>
+    </div>
+  );
+}
 
-      {/* Expanded: captured LLM input */}
-      {expanded && capturedInput && (
-        <div className="border-t border-border p-4 space-y-2">
-          {/* Header row: label, metadata pills, copy */}
-          <div className="flex items-center gap-2 pb-3 mb-3 border-b border-border text-xs text-muted-foreground">
-            <span className="text-[11px] font-medium uppercase tracking-wide">System prompt</span>
-            {capturedInput.provider && capturedInput.model && (
-              <span className="px-2 py-0.5 rounded bg-muted font-mono">{capturedInput.provider}/{capturedInput.model}</span>
-            )}
-            <span className="px-2 py-0.5 rounded bg-muted">{capturedInput.historyCount} history</span>
-            {capturedInput.imagesCount > 0 && (
-              <span className="px-2 py-0.5 rounded bg-muted">{capturedInput.imagesCount} images</span>
-            )}
-            <span className="px-2 py-0.5 rounded bg-muted">system: {formatCount(capturedInput.content.length)}</span>
-            {capturedInput.userPrompt && (
-              <span className="px-2 py-0.5 rounded bg-muted">user: {formatCount(capturedInput.userPrompt.length)}</span>
-            )}
-            {capturedInput.tools.length > 0 && (
-              <span className="px-2 py-0.5 rounded bg-muted">{capturedInput.tools.length} tools</span>
-            )}
-            <div className="flex-1" />
-            <button
-              onClick={() => onCopy(capturedInput.content)}
-              className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors"
-              title="Copy system prompt"
-            >
-              <Copy className="w-3 h-3" />
-              Copy
-            </button>
-          </div>
+// ---------------------------------------------------------------------------
+// Collapsible "System prompt" card -- independent from the tools card
+// ---------------------------------------------------------------------------
 
-          {/* System prompt content -- isolate prose to prevent style bleed */}
+function CapturedSystemPromptCard({
+  capturedInput,
+  onCopy,
+}: {
+  capturedInput: CapturedLlmInput;
+  onCopy: (text: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="border border-border rounded-xl overflow-hidden">
+      <button
+        onClick={() => setOpen(!open)}
+        className="w-full flex items-center gap-2 px-4 py-3 text-left hover:bg-accent/30 transition-colors"
+      >
+        {open ? (
+          <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
+        ) : (
+          <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+        )}
+        <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">System prompt</span>
+        <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground">{capturedInput.historyCount} history</span>
+        {capturedInput.imagesCount > 0 && (
+          <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground">{capturedInput.imagesCount} images</span>
+        )}
+        <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground tabular-nums">
+          system: {formatCount(capturedInput.content.length)} chars · ~{formatCount(estimateTokens(capturedInput.content.length))} tok
+        </span>
+        {capturedInput.userPrompt && (
+          <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground tabular-nums">
+            user: {formatCount(capturedInput.userPrompt.length)} chars · ~{formatCount(estimateTokens(capturedInput.userPrompt.length))} tok
+          </span>
+        )}
+        <div className="flex-1" />
+        <span
+          role="button"
+          tabIndex={0}
+          onClick={(e) => { e.stopPropagation(); onCopy(capturedInput.content); }}
+          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.stopPropagation(); onCopy(capturedInput.content); } }}
+          className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+          title="Copy system prompt"
+        >
+          <Copy className="w-3 h-3" />
+          Copy
+        </span>
+      </button>
+      {open && (
+        <div className="border-t border-border px-4 py-3">
           <div className="isolate text-sm prose prose-sm dark:prose-invert max-w-none prose-headings:text-sm prose-headings:font-semibold prose-p:text-sm prose-li:text-sm [&>*:last-child]:mb-0">
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{capturedInput.content}</ReactMarkdown>
           </div>
-
-          {/* Captured tool schemas */}
-          {capturedInput.tools.length > 0 && (
-            <CapturedToolsSection tools={capturedInput.tools} onCopy={onCopy} />
-          )}
         </div>
       )}
     </div>
@@ -499,6 +513,11 @@ function CapturedToolsSection({
   const [open, setOpen] = useState(false);
   const [expandedTool, setExpandedTool] = useState<string | null>(null);
 
+  const totalChars = useMemo(
+    () => tools.reduce((sum, t) => sum + t.description.length + (t.schema ? JSON.stringify(t.schema).length : 0), 0),
+    [tools],
+  );
+
   const totalTokens = useMemo(
     () => tools.reduce((sum, t) => sum + estimateSchemaTokens(t), 0),
     [tools],
@@ -510,36 +529,37 @@ function CapturedToolsSection({
   );
 
   return (
-    <div className="mt-4 pt-4 border-t border-border">
-      <div className="flex items-center gap-2">
-        <button
-          onClick={() => setOpen(!open)}
-          className="flex-1 flex items-center gap-2 text-left"
-        >
-          {open ? (
-            <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
-          ) : (
-            <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
-          )}
-          <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-            Tools sent to model
-          </span>
-          <span className="text-[10px] font-mono text-muted-foreground">
-            {tools.length} schemas · ~{formatCount(totalTokens)} tok
-          </span>
-        </button>
-        <button
-          onClick={() => onCopy(JSON.stringify(sorted, null, 2))}
-          className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors"
+    <div className="border border-border rounded-xl overflow-hidden">
+      <button
+        onClick={() => setOpen(!open)}
+        className="w-full flex items-center gap-2 px-4 py-3 text-left hover:bg-accent/30 transition-colors"
+      >
+        {open ? (
+          <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
+        ) : (
+          <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+        )}
+        <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Tool prompt</span>
+        <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground">{tools.length} tools</span>
+        <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground tabular-nums">
+          {formatCount(totalChars)} chars · ~{formatCount(totalTokens)} tok
+        </span>
+        <div className="flex-1" />
+        <span
+          role="button"
+          tabIndex={0}
+          onClick={(e) => { e.stopPropagation(); onCopy(JSON.stringify(sorted, null, 2)); }}
+          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.stopPropagation(); onCopy(JSON.stringify(sorted, null, 2)); } }}
+          className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
           title="Copy all tool schemas as JSON"
         >
           <Copy className="w-3 h-3" />
           Copy
-        </button>
-      </div>
+        </span>
+      </button>
 
       {open && (
-        <div className="mt-2 space-y-1">
+        <div className="border-t border-border px-3 py-3 space-y-1">
           {sorted.map((tool) => {
             const isOpen = expandedTool === tool.name;
             const toolTokens = estimateSchemaTokens(tool);
@@ -570,13 +590,13 @@ function CapturedToolsSection({
                     {tool.description && (
                       <div>
                         <div className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">Description</div>
-                        <pre className="text-xs font-mono whitespace-pre-wrap text-foreground/90 max-h-48 overflow-y-auto">{tool.description}</pre>
+                        <pre className="text-xs font-mono whitespace-pre-wrap text-foreground/90">{tool.description}</pre>
                       </div>
                     )}
                     {tool.schema && (
                       <div>
                         <div className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">Schema</div>
-                        <pre className="text-xs font-mono whitespace-pre-wrap text-foreground/90 max-h-64 overflow-y-auto">{JSON.stringify(tool.schema, null, 2)}</pre>
+                        <pre className="text-xs font-mono whitespace-pre-wrap text-foreground/90">{JSON.stringify(tool.schema, null, 2)}</pre>
                       </div>
                     )}
                   </div>
@@ -604,7 +624,7 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
   const gw = useContext(GatewayContext);
 
   // Config state (for editing)
-  const { config: loadedConfig, isDefault, loading: configLoading, refetch: refetchConfig } = usePromptConfig(agentId);
+  const { config: loadedConfig, loading: configLoading, refetch: refetchConfig } = usePromptConfig(agentId);
 
   // Inspect state (for display)
   const { sections: inspectSections, capturedInput, loading: inspectLoading, refetch: refetchInspect } = usePromptInspect(agentId);
@@ -813,8 +833,16 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
   }
 
   // Compute totals for the summary card
-  const capturedChars = capturedInput?.content.length ?? 0;
-  const capturedTokens = capturedInput ? estimateTokens(capturedChars) : 0;
+  const systemChars = capturedInput?.content.length ?? 0;
+  const systemTokens = capturedInput ? estimateTokens(systemChars) : 0;
+  const toolsChars = capturedInput
+    ? capturedInput.tools.reduce((sum, t) => sum + t.description.length + (t.schema ? JSON.stringify(t.schema).length : 0), 0)
+    : 0;
+  const toolsTokens = capturedInput
+    ? capturedInput.tools.reduce((sum, t) => sum + estimateSchemaTokens(t), 0)
+    : 0;
+  const capturedChars = systemChars + toolsChars;
+  const capturedTokens = systemTokens + toolsTokens;
   const estimatedChars = bootstrapSections.filter(s => s.enabled && s.chars > 0).reduce((sum, s) => sum + s.chars, 0);
   const estimatedTokensTotal = bootstrapTokens + skillTokens;
 
@@ -827,11 +855,15 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
         </div>
       )}
 
-      {/* Prompt size summary card with expandable captured input */}
+      {/* Prompt size summary card */}
       <PromptSummaryCard
         capturedInput={capturedInput}
         capturedChars={capturedChars}
         capturedTokens={capturedTokens}
+        systemChars={systemChars}
+        systemTokens={systemTokens}
+        toolsChars={toolsChars}
+        toolsTokens={toolsTokens}
         estimatedChars={estimatedChars}
         estimatedTokensTotal={estimatedTokensTotal}
         capturing={capturing}
@@ -839,47 +871,18 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
         onCopy={(text) => { navigator.clipboard.writeText(text); showToast("Copied to clipboard"); }}
       />
 
-      {/* Base prompt mode */}
-      {draft && (
-        <div>
-          <div className="flex items-center gap-2 mb-2">
-            <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Base prompt</span>
-            {isDefault && (
-              <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400">
-                defaults
-              </span>
-            )}
-            {hasChanges && (
-              <span className="text-[10px] px-2 py-0.5 rounded bg-primary/10 text-primary">
-                unsaved
-              </span>
-            )}
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {BASE_PROMPT_MODES.map((mode) => (
-              <button
-                key={mode.value}
-                onClick={() => updateDraft((d) => { d.basePrompt.mode = mode.value; })}
-                className={`px-3 py-2 rounded-lg text-left text-sm border transition-colors ${
-                  draft.basePrompt.mode === mode.value
-                    ? "border-primary bg-primary/5 text-foreground"
-                    : "border-border text-muted-foreground hover:bg-accent/50"
-                }`}
-              >
-                <div className="font-medium text-xs">{mode.label}</div>
-                <div className="text-[10px]">{mode.desc}</div>
-              </button>
-            ))}
-          </div>
-          {draft.basePrompt.mode === "custom" && (
-            <textarea
-              value={draft.basePrompt.customText ?? ""}
-              onChange={(e) => updateDraft((d) => { d.basePrompt.customText = e.target.value; })}
-              placeholder="Enter custom system prompt..."
-              className="w-full h-32 px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground resize-y font-mono mt-2"
-            />
-          )}
-        </div>
+      {/* Captured prompts -- two independent collapsible cards */}
+      {capturedInput && (
+        <CapturedSystemPromptCard
+          capturedInput={capturedInput}
+          onCopy={(text) => { navigator.clipboard.writeText(text); showToast("Copied to clipboard"); }}
+        />
+      )}
+      {capturedInput && capturedInput.tools.length > 0 && (
+        <CapturedToolsSection
+          tools={capturedInput.tools}
+          onCopy={(text) => { navigator.clipboard.writeText(text); showToast("Copied to clipboard"); }}
+        />
       )}
 
       {/* Bootstrap files -- hidden when base prompt is none/custom (nothing to inject into) */}

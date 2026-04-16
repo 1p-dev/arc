@@ -8,6 +8,7 @@ import { useAgentsMonitor } from "@/monitors/hooks";
 import { useAllTags, reorderTagsRpc } from "@/monitors/hooks";
 
 import { fuzzyMatch } from "@/lib/fuzzy-match";
+import { AgentAvatarLock } from "@/components/AgentAvatarLock";
 import { GatewayContext } from "@/gateway/store";
 import PageShell from "@/components/PageShell";
 
@@ -308,7 +309,7 @@ export default function Agents() {
 
           return (
             <div key={agent.id} className="bg-card rounded-xl border border-border overflow-hidden hover:shadow-md transition-shadow cursor-pointer group relative">
-              <div onClick={() => navigate(`/agents/${agent.id}`)} className={`${cardColor(page * PAGE_SIZE + i)} h-44 flex items-center justify-center overflow-hidden`}>
+              <div onClick={() => navigate(`/agents/${agent.id}`)} className={`${cardColor(page * PAGE_SIZE + i)} h-44 flex items-center justify-center overflow-hidden relative`}>
                 {agent.identity?.avatarUrl ? (
                   <img src={agent.identity.avatarUrl} alt={name} className="w-full h-full object-cover" />
                 ) : (
@@ -316,6 +317,7 @@ export default function Agents() {
                     {emoji || name[0]?.toUpperCase()}
                   </div>
                 )}
+                {agent.sandbox ? <AgentAvatarLock size="lg" className="!bottom-2 !right-2" /> : null}
               </div>
               <div className="p-4" onClick={() => navigate(`/agents/${agent.id}`)}>
                 <div className="flex items-center justify-between gap-2">
