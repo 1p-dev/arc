@@ -198,215 +198,204 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
     );
   }
 
+  // One unified chip list for the Effective section. Each tool is
+  // classified so the single list carries source info without needing
+  // three separate sub-blocks.
+  type ToolSource = "override" | "group" | "profile" | "deny" | "missing";
+  type EffectiveChip = { name: string; source: ToolSource; description?: string };
+
+  const effectiveChips = useMemo<EffectiveChip[]>(() => {
+    const overrideSet = new Set(effectiveAllow);
+    const denySet = new Set(effectiveDeny);
+    const groupSet = groupBaselineAllow;
+    const liveSet = new Set(liveCapture?.names ?? []);
+
+    const chips = new Map<string, EffectiveChip>();
+    const addChip = (name: string, source: ToolSource) => {
+      const prev = chips.get(name);
+      // Upgrade precedence: deny > override > group > profile > missing.
+      const order: ToolSource[] = ["missing", "profile", "group", "override", "deny"];
+      if (!prev || order.indexOf(source) > order.indexOf(prev.source)) {
+        const info = toolsByName.get(name);
+        chips.set(name, { name, source, ...(info?.description !== undefined && { description: info.description }) });
+      }
+    };
+
+    for (const n of groupSet) addChip(n, "group");
+    for (const n of overrideSet) addChip(n, "override");
+    for (const n of denySet) addChip(n, "deny");
+    // Live-only tools = profile contribution
+    if (liveCapture) {
+      for (const n of liveCapture.names) {
+        if (!groupSet.has(n) && !overrideSet.has(n)) addChip(n, "profile");
+      }
+      // Chips declared in group/override but not in live capture => missing / stale
+      for (const [name, chip] of chips) {
+        if (chip.source === "group" || chip.source === "override") {
+          if (!liveSet.has(name)) chips.set(name, { ...chip, source: "missing" });
+        }
+      }
+    }
+
+    return Array.from(chips.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [effectiveAllow, effectiveDeny, groupBaselineAllow, liveCapture, toolsByName]);
+
+  const counts = useMemo(() => {
+    const byKind: Record<ToolSource, number> = { override: 0, group: 0, profile: 0, deny: 0, missing: 0 };
+    for (const c of effectiveChips) byKind[c.source]++;
+    return byKind;
+  }, [effectiveChips]);
+
+  const profileLabel = groupInfo?.template.profile ?? null;
+
   return (
-    <div className="flex flex-col gap-6 px-6 py-6">
-      {/* Group selector ----------------------------------------------- */}
-      <section className="space-y-2">
-        <div className="flex items-baseline justify-between">
-          <h3 className="text-sm font-semibold">Group</h3>
+    <div className="flex flex-col gap-5 px-6 py-6">
+      {/* Header strip: group + stats ---------------------------------- */}
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-2">
+          <Select
+            value={effectiveGroup}
+            onValueChange={(v) => setPendingGroup(v)}
+            disabled={saving}
+          >
+            <SelectTrigger className="h-8 min-w-[10rem]">
+              <SelectValue placeholder="Pick a group" />
+            </SelectTrigger>
+            <SelectContent>
+              {catalogue.groups.map((g) => (
+                <SelectItem key={g.id} value={g.id}>
+                  <span className="flex items-center gap-2">
+                    <span>{g.label}</span>
+                    {g.deprecated ? (
+                      <Badge variant="outline" className="text-[10px]">deprecated</Badge>
+                    ) : null}
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           {!state.stored ? (
             <Badge variant="outline" className="text-[10px]">role default</Badge>
           ) : null}
-        </div>
-        <Select
-          value={effectiveGroup}
-          onValueChange={(v) => setPendingGroup(v)}
-          disabled={saving}
-        >
-          <SelectTrigger className="max-w-sm">
-            <SelectValue placeholder="Pick a group" />
-          </SelectTrigger>
-          <SelectContent>
-            {catalogue.groups.map((g) => (
-              <SelectItem key={g.id} value={g.id}>
-                <span className="flex items-center gap-2">
-                  <span>{g.label}</span>
-                  {g.deprecated ? (
-                    <Badge variant="outline" className="text-[10px]">deprecated</Badge>
-                  ) : null}
-                </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {groupInfo ? (
-          <p className="text-xs text-muted-foreground">{groupInfo.description}</p>
-        ) : null}
-        {groupInfo?.notes ? (
-          <p className="text-xs italic text-muted-foreground/80">{groupInfo.notes}</p>
-        ) : null}
-      </section>
-
-      {/* Also-allow chips --------------------------------------------- */}
-      <section className="space-y-2">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold">Also allow</h3>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setDrawerMode("allow")}
-            disabled={saving}
-          >
-            <Plus className="mr-1 h-3.5 w-3.5" />
-            Add tools
-          </Button>
-        </div>
-        {effectiveAllow.length === 0 ? (
-          <p className="text-xs text-muted-foreground">
-            No extra tools beyond the group baseline.
-          </p>
-        ) : (
-          <ChipList
-            names={effectiveAllow}
-            toolsByName={toolsByName}
-            onRemove={(name) =>
-              setPendingAllow((prev) => (prev ?? effectiveAllow).filter((t) => t !== name))
-            }
-            accent="allow"
-          />
-        )}
-      </section>
-
-      {/* Deny chips --------------------------------------------------- */}
-      <section className="space-y-2">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold">Deny</h3>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setDrawerMode("deny")}
-            disabled={saving}
-          >
-            <Minus className="mr-1 h-3.5 w-3.5" />
-            Remove tools
-          </Button>
-        </div>
-        {effectiveDeny.length === 0 ? (
-          <p className="text-xs text-muted-foreground">
-            Nothing removed from the group baseline.
-          </p>
-        ) : (
-          <ChipList
-            names={effectiveDeny}
-            toolsByName={toolsByName}
-            onRemove={(name) =>
-              setPendingDeny((prev) => (prev ?? effectiveDeny).filter((t) => t !== name))
-            }
-            accent="deny"
-          />
-        )}
-      </section>
-
-      {/* Effective preview ------------------------------------------- */}
-      <section className="space-y-2">
-        <div className="flex items-baseline justify-between">
-          <h3 className="text-sm font-semibold">Effective tools</h3>
-          <div className="flex items-center gap-2 text-xs">
-            {liveCapture ? (
-              <>
-                <Badge variant="secondary" className="text-[10px]">
-                  {liveCapture.count} loaded live
-                </Badge>
-                <span className="text-muted-foreground">
-                  captured {formatAge(liveCapture.capturedAt)}
-                </span>
-              </>
-            ) : (
-              <span className="text-muted-foreground italic">
-                no live capture yet -- send a message to the agent to populate
-              </span>
-            )}
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-6 px-1.5"
-              onClick={() => void fetchLiveCount()}
-              disabled={liveLoading}
-              title="Refresh live count"
-            >
-              <RefreshCw className={cn("h-3 w-3", liveLoading && "animate-spin")} />
-            </Button>
-          </div>
-        </div>
-        <div className="rounded-md border bg-muted/30 p-4 text-xs">
-          <div className="mb-2 flex items-center gap-3">
-            <span className="font-semibold">Profile:</span>
-            <code>{groupInfo?.template.profile ?? "—"}</code>
-            {liveCapture && groupInfo?.template.profile ? (
-              <span className="text-muted-foreground">
-                (profile + plugin tools = {liveCapture.count} total)
-              </span>
-            ) : null}
-          </div>
-          <div className="mb-2">
-            <span className="font-semibold">Plugin allow</span>
-            <span className="ml-2 text-muted-foreground">
-              ({resolvedAllow.length}{liveCapture ? `; live ${liveCapture.count}` : ""})
+          {profileLabel ? (
+            <span className="text-xs text-muted-foreground">
+              profile <code className="rounded bg-muted px-1 text-[11px]">{profileLabel}</code>
             </span>
-            <div className="mt-1 flex flex-wrap gap-1">
-              {resolvedAllow.map((t) => {
-                const live = liveCapture?.names.includes(t) ?? null;
-                return (
-                  <code
-                    key={t}
-                    className={cn(
-                      "rounded px-1.5 py-0.5 font-mono text-[11px]",
-                      live === false
-                        ? "bg-amber-100 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
-                        : "bg-background",
-                    )}
-                    title={live === false ? "not present in last live capture" : undefined}
-                  >
-                    {t}
-                  </code>
-                );
-              })}
-            </div>
-          </div>
-          {resolvedDeny.length > 0 ? (
-            <div>
-              <span className="font-semibold">Deny</span>
-              <span className="ml-2 text-muted-foreground">({resolvedDeny.length})</span>
-              <div className="mt-1 flex flex-wrap gap-1">
-                {resolvedDeny.map((t) => (
-                  <code
-                    key={t}
-                    className="rounded bg-background px-1.5 py-0.5 font-mono text-[11px] line-through decoration-destructive/50"
-                  >
-                    {t}
-                  </code>
-                ))}
-              </div>
-            </div>
           ) : null}
+        </div>
+
+        <div className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
           {liveCapture ? (
-            <div className="mt-3 border-t pt-2">
-              <span className="font-semibold">Live (all {liveCapture.count})</span>
-              <span className="ml-2 text-muted-foreground">-- including profile contributions</span>
-              <div className="mt-1 flex flex-wrap gap-1">
-                {liveCapture.names.map((t) => {
-                  const inGroup = groupBaselineAllow.has(t) || resolvedAllow.includes(t);
-                  return (
-                    <code
-                      key={t}
-                      className={cn(
-                        "rounded px-1.5 py-0.5 font-mono text-[11px]",
-                        inGroup ? "bg-background" : "bg-sky-50 text-sky-900 dark:bg-sky-950/40 dark:text-sky-200",
-                      )}
-                      title={inGroup ? undefined : `from profile '${groupInfo?.template.profile ?? "?"}'`}
-                    >
-                      {t}
-                    </code>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
+            <>
+              <span className="font-mono text-foreground">{liveCapture.count}</span>
+              <span>tools loaded</span>
+              <span>· captured {formatAge(liveCapture.capturedAt)}</span>
+            </>
+          ) : (
+            <span className="italic">no live capture — send a message to populate</span>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 px-1.5"
+            onClick={() => void fetchLiveCount()}
+            disabled={liveLoading}
+            title="Refresh live count"
+          >
+            <RefreshCw className={cn("h-3.5 w-3.5", liveLoading && "animate-spin")} />
+          </Button>
+        </div>
+      </div>
+
+      {/* Group blurb: one compact line where possible ------------------ */}
+      {groupInfo ? (
+        <p className="-mt-2 text-xs text-muted-foreground">
+          {groupInfo.description}
+          {groupInfo.notes ? <span className="ml-2 italic opacity-80">{groupInfo.notes}</span> : null}
+        </p>
+      ) : null}
+
+      {/* Overrides: tight two-row block ------------------------------- */}
+      <section className="space-y-2 rounded-md border bg-muted/20 p-3">
+        <div className="flex items-center gap-2">
+          <span className="w-20 shrink-0 text-xs font-semibold text-muted-foreground">Also allow</span>
+          <div className="flex flex-1 flex-wrap items-center gap-1.5">
+            {effectiveAllow.length === 0 ? (
+              <span className="text-xs text-muted-foreground/70">no additions</span>
+            ) : (
+              effectiveAllow.map((name) => (
+                <OverrideChip
+                  key={name}
+                  name={name}
+                  info={toolsByName.get(name)}
+                  accent="allow"
+                  onRemove={() => setPendingAllow((prev) => (prev ?? effectiveAllow).filter((t) => t !== name))}
+                />
+              ))
+            )}
+          </div>
+          <Button variant="outline" size="sm" className="h-7 shrink-0" onClick={() => setDrawerMode("allow")} disabled={saving}>
+            <Plus className="mr-1 h-3.5 w-3.5" /> Add
+          </Button>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="w-20 shrink-0 text-xs font-semibold text-muted-foreground">Deny</span>
+          <div className="flex flex-1 flex-wrap items-center gap-1.5">
+            {effectiveDeny.length === 0 ? (
+              <span className="text-xs text-muted-foreground/70">no removals</span>
+            ) : (
+              effectiveDeny.map((name) => (
+                <OverrideChip
+                  key={name}
+                  name={name}
+                  info={toolsByName.get(name)}
+                  accent="deny"
+                  onRemove={() => setPendingDeny((prev) => (prev ?? effectiveDeny).filter((t) => t !== name))}
+                />
+              ))
+            )}
+          </div>
+          <Button variant="outline" size="sm" className="h-7 shrink-0" onClick={() => setDrawerMode("deny")} disabled={saving}>
+            <Minus className="mr-1 h-3.5 w-3.5" /> Remove
+          </Button>
+        </div>
+      </section>
+
+      {/* Effective unified list --------------------------------------- */}
+      <section className="space-y-2">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h3 className="text-sm font-semibold">Effective tools</h3>
+          <span className="text-xs text-muted-foreground">({effectiveChips.filter((c) => c.source !== "deny").length})</span>
+          <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
+            <LegendItem colour="bg-background border" label={`group (${counts.group})`} />
+            {counts.override > 0 ? <LegendItem colour="bg-emerald-100 dark:bg-emerald-950/40 border-emerald-300" label={`override (${counts.override})`} /> : null}
+            {counts.profile > 0 ? <LegendItem colour="bg-sky-100 dark:bg-sky-950/40 border-sky-300" label={`profile (${counts.profile})`} /> : null}
+            {counts.missing > 0 ? <LegendItem colour="bg-amber-100 dark:bg-amber-950/40 border-amber-300" label={`missing (${counts.missing})`} /> : null}
+            {counts.deny > 0 ? <LegendItem colour="bg-rose-100 dark:bg-rose-950/40 border-rose-300" label={`deny (${counts.deny})`} /> : null}
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-1 rounded-md border bg-muted/20 p-3">
+          {effectiveChips.length === 0 ? (
+            <span className="text-xs text-muted-foreground">No tools resolved for this agent.</span>
+          ) : (
+            effectiveChips.map((c) => (
+              <code
+                key={c.name}
+                title={[sourceTitle(c.source, profileLabel), c.description].filter(Boolean).join(" — ") || undefined}
+                className={cn(
+                  "rounded border px-1.5 py-0.5 font-mono text-[11px]",
+                  chipClass(c.source),
+                )}
+              >
+                {c.name}
+              </code>
+            ))
+          )}
         </div>
       </section>
 
       {/* Actions ------------------------------------------------------ */}
-      <div className="flex items-center justify-between gap-2 border-t pt-4">
+      <div className="flex items-center justify-between gap-2 border-t pt-3">
         <Button
           variant="ghost"
           size="sm"
@@ -447,42 +436,65 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
   );
 }
 
-function ChipList({
-  names,
-  toolsByName,
-  onRemove,
+function chipClass(source: "override" | "group" | "profile" | "deny" | "missing"): string {
+  switch (source) {
+    case "override": return "bg-emerald-50 text-emerald-900 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-200";
+    case "profile":  return "bg-sky-50 text-sky-900 border-sky-300 dark:bg-sky-950/40 dark:text-sky-200";
+    case "missing":  return "bg-amber-50 text-amber-900 border-amber-300 dark:bg-amber-950/40 dark:text-amber-200";
+    case "deny":     return "bg-rose-50 text-rose-900 border-rose-300 line-through decoration-rose-700/60 dark:bg-rose-950/40 dark:text-rose-200";
+    default:         return "bg-background text-foreground border-border";
+  }
+}
+
+function sourceTitle(source: "override" | "group" | "profile" | "deny" | "missing", profileLabel: string | null): string {
+  switch (source) {
+    case "override": return "operator added via 'Also allow'";
+    case "profile":  return `provided by profile '${profileLabel ?? "?"}'`;
+    case "missing":  return "declared but not present in last live capture";
+    case "deny":     return "removed via 'Deny'";
+    default:         return "from the group baseline";
+  }
+}
+
+function LegendItem({ colour, label }: { colour: string; label: string }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      <span className={cn("inline-block h-2 w-3 rounded-[2px] border", colour)} />
+      <span>{label}</span>
+    </span>
+  );
+}
+
+function OverrideChip({
+  name,
+  info,
   accent,
+  onRemove,
 }: {
-  names: string[];
-  toolsByName: Map<string, ToolInfo>;
-  onRemove: (name: string) => void;
+  name: string;
+  info?: ToolInfo;
   accent: "allow" | "deny";
+  onRemove: () => void;
 }) {
   return (
-    <div className="flex flex-wrap gap-1.5">
-      {names.map((name) => {
-        const info = toolsByName.get(name);
-        return (
-          <span
-            key={name}
-            title={info?.description ?? ""}
-            className={cn(
-              "group inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs",
-              accent === "allow" ? "border-emerald-300 bg-emerald-50 dark:bg-emerald-950/30" : "border-rose-300 bg-rose-50 dark:bg-rose-950/30",
-            )}
-          >
-            <code className="font-mono text-[11px]">{name}</code>
-            <button
-              type="button"
-              onClick={() => onRemove(name)}
-              className="rounded-full text-muted-foreground opacity-60 hover:bg-background hover:opacity-100"
-              aria-label={`Remove ${name}`}
-            >
-              <span className="px-1">×</span>
-            </button>
-          </span>
-        );
-      })}
-    </div>
+    <span
+      title={info?.description ?? ""}
+      className={cn(
+        "group inline-flex items-center gap-0.5 rounded-full border px-2 py-0.5 text-[11px]",
+        accent === "allow"
+          ? "border-emerald-300 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200"
+          : "border-rose-300 bg-rose-50 text-rose-900 dark:bg-rose-950/40 dark:text-rose-200",
+      )}
+    >
+      <code className="font-mono">{name}</code>
+      <button
+        type="button"
+        onClick={onRemove}
+        className="rounded-full text-muted-foreground opacity-60 hover:bg-background hover:opacity-100"
+        aria-label={`Remove ${name}`}
+      >
+        <span className="px-1">×</span>
+      </button>
+    </span>
   );
 }
