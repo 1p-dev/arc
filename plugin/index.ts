@@ -11,6 +11,10 @@ import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { emptyPluginConfigSchema } from "openclaw/plugin-sdk";
 import { createOrchestrationService } from "./src/orchestrator.js";
 import { withJobLock } from "./src/job-mutex.js";
+import {
+  getCuratedAnthropicCatalog,
+  shouldSuppressAnthropicModel,
+} from "./src/anthropic-catalog.js";
 import { buildSandboxConstraints, buildSandboxStatusLine } from "./src/sandbox.js";
 import {
   appendActivity,
@@ -1133,6 +1137,41 @@ const teamOrchestration = {
     }
 
     initializePluginEvents(api);
+
+    // ── Anthropic model catalogue (plugin-authoritative) ──────────────
+    // Hide the bundled OpenClaw Anthropic rows we don't want in the picker
+    // and inject a curated list with fresh metadata (1M context on 4.6,
+    // 4.7 as soon as Anthropic ships it). See src/anthropic-catalog.ts
+    // for the allowlist. Guarded so double-evaluation doesn't double-register.
+    if (!(globalThis as any).__anthropicProviderRegistered) {
+      (globalThis as any).__anthropicProviderRegistered = true;
+      // Resolve stateDir once -- the hook context doesn't always carry it,
+      // and the cache path is stable per install.
+      const resolveStateDir = (): string => {
+        const home = process.env.HOME || process.env.USERPROFILE || "";
+        return nodePath.join(home, ".openclaw");
+      };
+      (api as any).registerProvider({
+        id: "anthropic",
+        label: "Anthropic (curated)",
+        augmentModelCatalog: async () => {
+          try {
+            return await getCuratedAnthropicCatalog(resolveStateDir());
+          } catch (err) {
+            api.logger.warn(
+              `[anthropic-catalog] augment failed: ${String(err)}`,
+            );
+            return [];
+          }
+        },
+        suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
+          if (ctx.provider !== "anthropic") return undefined;
+          return shouldSuppressAnthropicModel(ctx.modelId)
+            ? { suppress: true }
+            : undefined;
+        },
+      });
+    }
 
     // Ensure denied tools are in the config (persisted) and register runtime guard
     ensureToolsDenied(api.logger).catch(() => {});

@@ -142,26 +142,10 @@ function modelVersion(m: ModelChoice): number {
 
 /** Rules: [regex matching model id, true = KEEP]. First match wins; no match = keep. */
 const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
-  {
-    provider: /^anthropic$/,
-    rules: [
-      // Opus: keep 4.7+
-      [/claude-opus-4-7/, true],
-      [/claude-opus-4-6/, true],
-      [/claude-opus/, false],
-      // Sonnet: keep 4.5+ but not the old 20250929 snapshot
-      [/claude-sonnet-4-5-20250929/, false],
-      [/claude-sonnet-4-[5-9]/, true],
-      [/claude-sonnet/, false],
-      // Haiku: keep 4.5+ but not the old 20251001 snapshot
-      [/claude-haiku-4-5-20251001/, false],
-      [/claude-haiku-4-[5-9]/, true],
-      [/claude-haiku/, false],
-      // All claude-3.x and older
-      [/claude-3/, false],
-      [/claude-2/, false],
-    ],
-  },
+  // Note: `^anthropic$` rules deliberately absent. The agency-agent plugin
+  // curates that provider's catalogue via registerProvider hooks -- the list
+  // the gateway returns is already filtered to the allowlist, so UI-side
+  // rules would just add redundancy. See plugin/src/anthropic-catalog.ts.
   {
     provider: /^openai-codex$/,
     rules: [
@@ -172,11 +156,12 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
   {
     provider: /^xai$/,
     rules: [
-      // Keep only latest: grok-4.20, grok-4.1, grok-code
+      // Keep current-gen: grok-4.20 (flagship), grok-4.1 family (incl. fast),
+      // grok-4-fast tier, grok-code. Block legacy grok-3/grok-4-0709.
       [/grok-4[.\-]20/, true],
       [/grok-4[.\-]1/, true],
+      [/grok-4-fast/, true],
       [/grok-code/, true],
-      // Block old grok-4 base, grok-4-fast, grok-4-0709, etc.
       [/grok-/, false],
     ],
   },
