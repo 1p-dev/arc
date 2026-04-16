@@ -88,6 +88,154 @@ export async function updateAgent(
 }
 
 // ---------------------------------------------------------------------------
+// Agent tool configuration (groups + per-agent overrides)
+// ---------------------------------------------------------------------------
+
+export interface ResolvedToolConfig {
+  profile?: string;
+  alsoAllow?: string[];
+  deny?: string[];
+}
+
+export interface AgentToolsState {
+  agentId: string;
+  stored: boolean;
+  group: string;
+  alsoAllow: string[];
+  deny: string[];
+  resolved: ResolvedToolConfig;
+  current: ResolvedToolConfig;
+}
+
+export interface ToolGroupInfo {
+  id: string;
+  label: string;
+  description: string;
+  deprecated: boolean;
+  notes?: string;
+  template: ResolvedToolConfig;
+}
+
+export interface ToolInfo {
+  name: string;
+  label: string | null;
+  description: string;
+  source: "plugin" | "openclaw";
+}
+
+export interface ToolCatalogue {
+  groups: ToolGroupInfo[];
+  tools: ToolInfo[];
+}
+
+export async function getAgentTools(
+  gw: GatewayClient,
+  agentId: string,
+): Promise<AgentToolsState> {
+  const res = await gw.request("agent.tools.get", { agentId });
+  if (!res.ok || !res.payload) {
+    throw new Error(res.error?.message ?? "agent.tools.get failed");
+  }
+  return res.payload as AgentToolsState;
+}
+
+export async function setAgentTools(
+  gw: GatewayClient,
+  agentId: string,
+  opts: { group: string; alsoAllow?: string[]; deny?: string[] },
+): Promise<AgentToolsState> {
+  const res = await gw.request("agent.tools.set", { agentId, ...opts });
+  if (!res.ok || !res.payload) {
+    throw new Error(res.error?.message ?? "agent.tools.set failed");
+  }
+  await agentsMonitor.refresh();
+  return res.payload as AgentToolsState;
+}
+
+export async function clearAgentTools(
+  gw: GatewayClient,
+  agentId: string,
+): Promise<void> {
+  const res = await gw.request("agent.tools.set", { agentId, clear: true });
+  if (!res.ok) {
+    throw new Error(res.error?.message ?? "agent.tools.set clear failed");
+  }
+  await agentsMonitor.refresh();
+}
+
+export function useToolCatalogue(): {
+  catalogue: ToolCatalogue | null;
+  loading: boolean;
+  error: string | null;
+} {
+  const gw = useContext(GatewayContext);
+  const [catalogue, setCatalogue] = useState<ToolCatalogue | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      if (gw.status !== "connected") return;
+      setLoading(true);
+      try {
+        const res = await gw.request("agent.tools.catalogue", {});
+        if (cancelled) return;
+        if (!res.ok || !res.payload) {
+          setError(res.error?.message ?? "agent.tools.catalogue failed");
+        } else {
+          setCatalogue(res.payload as ToolCatalogue);
+          setError(null);
+        }
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    load();
+    const unsub = gw.onStatus((status) => {
+      if (status === "connected") load();
+    });
+    return () => { cancelled = true; unsub(); };
+  }, [gw]);
+
+  return { catalogue, loading, error };
+}
+
+export function useAgentTools(agentId: string): {
+  state: AgentToolsState | null;
+  loading: boolean;
+  error: string | null;
+  refetch: () => Promise<void>;
+} {
+  const gw = useContext(GatewayContext);
+  const [state, setState] = useState<AgentToolsState | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (!agentId || gw.status !== "connected") return;
+    setLoading(true);
+    try {
+      const next = await getAgentTools(gw, agentId);
+      setState(next);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [gw, agentId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  return { state, loading, error, refetch: load };
+}
+
+// ---------------------------------------------------------------------------
 // Model list (on-demand fetch, cached in state)
 // ---------------------------------------------------------------------------
 

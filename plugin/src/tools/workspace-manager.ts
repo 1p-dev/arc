@@ -378,6 +378,24 @@ export async function workspaceGetDefault(): Promise<Workspace | null> {
   return row ? rowToWorkspace(row) : null;
 }
 
+/**
+ * Synchronously look up the workspace id for an agent. Returns null if the
+ * agent has no registered agent-workspace yet (e.g. during early bootstrap).
+ * Sync because callers (tool factories) run outside an async context.
+ */
+export function getAgentWorkspaceIdSync(agentId: string): string | null {
+  if (!agentId) return null;
+  try {
+    const db = getDb();
+    const row = db.prepare(
+      "SELECT id FROM workspaces WHERE agentId = ? AND kind = 'agent' LIMIT 1",
+    ).get(agentId) as { id?: string } | undefined;
+    return row?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function workspaceSetDefault(id: string): Promise<Workspace> {
   const db = getDb();
   const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as Record<string, unknown> | undefined;

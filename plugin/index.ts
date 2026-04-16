@@ -209,6 +209,8 @@ function getFlowdownExecutorSystemPrompt(): string {
 import { createDebugJobTraceTool } from "./src/tools/debug-job-trace.js";
 import { createUserPromptTool } from "./src/tools/user-prompt.js";
 import { createVaultResolveTool } from "./src/tools/vault-resolve.js";
+import { loadToolConfigCache } from "./src/agent-tool-config.js";
+import { registerAgentToolsRpc } from "./src/tools/agent-tools-rpc.js";
 import {
   setStateDir,
   getStateDir,
@@ -284,6 +286,7 @@ import {
   createSearchReindexTool,
 } from "./src/tools/search-index.js";
 import { createContextSearchTool } from "./src/tools/context-search.js";
+import { createFilesSearchTool } from "./src/tools/files-search.js";
 import {
   foldStatus,
   foldHealth,
@@ -1390,8 +1393,13 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createPanelCommandTool());
     api.registerTool((_ctx: any) => createWorkspaceUpdateTool());
 
-    // --- Unified context search ---
+    // --- Unified context search (non-sandboxed agents only) ---
     api.registerTool((ctx: any) => createContextSearchTool(ctx.agentId, ctx.workspaceDir));
+
+    // --- files_search: sandbox-safe workspace-local search ---
+    // Dedicated tool for customer-facing / sandboxed agents. Only returns
+    // hits from the caller's own workspace. See plugin/src/tools/files-search.ts.
+    api.registerTool((ctx: any) => createFilesSearchTool(ctx.agentId, ctx.workspaceDir));
 
     // --- Search index (agent tools, legacy -- use context_search instead) ---
     api.registerTool((_ctx: any) => createSearchQueryTool());
@@ -2916,6 +2924,14 @@ const teamOrchestration = {
     const stateDir = api.runtime.state.resolveStateDir();
     setStateDir(stateDir);
 
+    // Prime the per-agent tool-config cache so the provisioning sweep
+    // (ensureCoreAgents) sees operator overrides on startup.
+    try {
+      loadToolConfigCache();
+    } catch (err) {
+      api.logger.warn(`[agent-tool-config] failed to prime cache: ${String(err)}`);
+    }
+
     // -- Voice tunnel: connect to shared voice-bot if VOICE_BOT_URL is set --
     // Guard: only create one tunnel client across all plugin init calls.
     const _gv = globalThis as Record<string, unknown>;
@@ -3636,6 +3652,9 @@ const teamOrchestration = {
 
       respond(true, { ok: true, agentId });
     });
+
+    // Per-agent tool configuration: group + overrides + catalogue.
+    registerAgentToolsRpc(api as any);
 
     api.registerGatewayMethod("agent.templates.list", async ({ respond }: any) => {
       const { loadTemplates, templateToSummary } = await import("./src/template-registry.js");

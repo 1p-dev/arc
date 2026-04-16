@@ -25,6 +25,7 @@ import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/wo
 import { useJobsApi, type NamedWorkspace, type NamedWorkspaceDetail, type Task } from "@/gateway/jobsApi";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { PromptTab } from "@/components/PromptTab";
+import { AgentToolsTab } from "@/components/agent-tools/AgentToolsTab";
 import { AgentVoiceEditor } from "@/components/AgentVoiceEditor";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import type { SessionMessage } from "@/contexts/SessionContext";
@@ -42,7 +43,7 @@ const FILE_TABS = [
 
 // -- Top-level tabs ------------------------------------------------------------
 
-const BASE_TABS = ["Info", "Skills", "Workspace", "Chats", "Tasks", "Advanced"] as const;
+const BASE_TABS = ["Info", "Skills", "Tools", "Workspace", "Chats", "Tasks", "Advanced"] as const;
 const DEV_TABS = [] as const;
 type AgentTab = (typeof BASE_TABS)[number] | (typeof DEV_TABS)[number];
 
@@ -98,7 +99,7 @@ export default function AgentDetail() {
   const { devMode } = useDevMode();
   const agentTabs = useMemo<AgentTab[]>(() => {
     const tabs = devMode ? [...BASE_TABS, ...DEV_TABS] : [...BASE_TABS];
-    if (agentId === "passthrough") return tabs.filter((t) => t !== "Skills");
+    if (agentId === "passthrough") return tabs.filter((t) => t !== "Skills" && t !== "Tools");
     return tabs;
   }, [devMode, agentId]);
 
@@ -542,6 +543,10 @@ export default function AgentDetail() {
 
       {topTab === "Skills" && (
         <SkillsTab agentId={agentId!} agentProfile={agent?.profile} skills={allSkills} workspaceId={agentWorkspace?.workspace.id} onStartImportChat={handleStartImportChat} initialSubTab={urlSubTab ?? undefined} onSubTabChange={handleSubTabChange} />
+      )}
+
+      {topTab === "Tools" && agentId && (
+        <AgentToolsTab agentId={agentId} agentLabel={agent?.name} />
       )}
 
       {topTab === "Info" && (

@@ -18,84 +18,49 @@ import { getDefaultConfig, writePromptConfigIfMissing } from "./prompt-config.js
 import { ensureDefaultGroup, ensureSecureDirectory, getAgentSecurityGroup, assignAgentToGroup, linkCredentials } from "./security-groups.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "./voice-config.js";
 import { ensureAuthProfileSymlink } from "./auth-profiles-link.js";
+import { resolveTools, sameResolvedConfig, type ResolvedToolConfig, type ToolGroup } from "./agent-groups.js";
+import { getAgentToolConfig } from "./agent-tool-config.js";
 
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
 
 const AVATAR_FILENAME = "avatar.webp";
 
-// ── Plugin tool groups (allow-list approach) ─────────────────────────
-// Each role gets only the plugin tools it needs, composed from these groups.
+/**
+ * Legacy worker tool list -- kept as a re-export for code that imports
+ * WORKER_PLUGIN_TOOLS directly (e.g. debugger provisioning). New code
+ * should resolve via `resolveTools("worker")` instead.
+ */
+export const WORKER_PLUGIN_TOOLS = (() => {
+  const cfg = resolveTools("worker");
+  return cfg.alsoAllow ?? [];
+})();
 
-const TOOLS_COMMUNICATION = [
-  "teammate_message", "teammate_broadcast", "teammate_inbox", "user_prompt", "vault_resolve",
-];
+/** Map a role to its default group. Used when no operator override is set. */
+function defaultGroupForRole(role: AgentRole, isDefault: boolean): ToolGroup {
+  if (isDefault) return "main";
+  if (role === "coordinator") return "coordinator";
+  if (role === "passthrough") return "passthrough";
+  return "worker";
+}
 
-const TOOLS_WORKSPACE_USE = [
-  "workspace_list_files", "workspace_read_file", "workspace_write_file",
-  "workspace_search", "workspace_show", "workspace_preview",
-];
-
-const TOOLS_WORKSPACE_MANAGE = [
-  "workspace_create", "workspace_delete", "workspace_get",
-  "workspace_list", "workspace_update",
-];
-
-const TOOLS_SEARCH = [
-  "context_search",
-  "search_query",
-  "skills_search",
-];
-
-const TOOLS_WORKER_TASK = [
-  "task_add", "task_claim", "task_complete", "task_fail",
-  "task_submit_plan", "task_log", "task_attach", "task_link_session", "task_retry",
-  "session_digest",
-];
-
-const TOOLS_ORCHESTRATION = [
-  "job_close", "job_create", "job_list", "job_status", "job_workspace_repair", "job_run",
-  "run_create", "run_start", "run_complete",
-  "task_approve_plan", "task_reject_plan",
-  "debug_session_list", "debug_session_read", "debug_job_trace",
-];
-
-const TOOLS_MANAGEMENT = [
-  "search_index_status", "search_reindex",
-];
-
-const TOOLS_PROVISIONING = [
-  "agent_create", "avatar_set", "site_admin",
-];
-
-// Built-in gateway tools that profiles may not include.
-// Added explicitly so every non-passthrough agent can spawn/stop sessions.
-const TOOLS_SESSIONS = ["oc_sessions_spawn", "sessions_stop"];
-
-// ── Composed role tool sets ──────────────────────────────────────────
-
-/** Coordinator: orchestration + communication + all workspace + search (no file/shell, no provisioning) */
-const COORDINATOR_PLUGIN_TOOLS = [
-  ...TOOLS_ORCHESTRATION,
-  ...TOOLS_COMMUNICATION,
-  ...TOOLS_WORKSPACE_USE,
-  ...TOOLS_WORKSPACE_MANAGE,
-  ...TOOLS_SEARCH,
-  ...TOOLS_WORKER_TASK,
-  ...TOOLS_SESSIONS,
-  "serve_file",
-];
-
-/** Worker: task work + communication + workspace usage + search (no orchestration, no management, no provisioning) */
-export const WORKER_PLUGIN_TOOLS = [
-  ...TOOLS_WORKER_TASK,
-  ...TOOLS_COMMUNICATION,
-  ...TOOLS_WORKSPACE_USE,
-  ...TOOLS_SEARCH,
-  ...TOOLS_SESSIONS,
-  "voice_setup",
-  "serve_file",
-];
+/**
+ * Resolve the effective tool config for an agent by layering operator
+ * overrides on top of the group template. Falls back to the role default
+ * when no operator config exists.
+ */
+function resolveAgentTools(
+  agentId: string,
+  role: AgentRole,
+  isDefault: boolean,
+): ResolvedToolConfig {
+  const stored = getAgentToolConfig(agentId);
+  const group: ToolGroup = stored?.group ?? defaultGroupForRole(role, isDefault);
+  const overrides = stored
+    ? { alsoAllow: stored.alsoAllow, deny: stored.deny }
+    : undefined;
+  return resolveTools(group, overrides);
+}
 
 type AgentDef = {
   id: string;
@@ -413,19 +378,15 @@ export async function ensureCoreAgents(
         continue;
       }
 
-      // Migrate tools config to allow-list approach.
-      // Replace old group:plugins + deny with explicit plugin tool lists.
+      // Resolve the target tool config from the agent's group + overrides.
+      // Falls back to the role default when no operator override is stored.
       {
-        const targetTools = def.role === "coordinator"
-          ? { profile: "messaging", alsoAllow: ["web_search", "web_fetch", "oc_agents_list", ...COORDINATOR_PLUGIN_TOOLS] }
-          : { profile: "coding", alsoAllow: ["web_search", "web_fetch", "browser", "oc_message", "oc_agents_list", ...WORKER_PLUGIN_TOOLS] };
-        const current = existing.tools ?? {};
-        const currentAllow = JSON.stringify(current.alsoAllow?.sort() ?? []);
-        const targetAllow = JSON.stringify(targetTools.alsoAllow.sort());
-        if (current.profile !== targetTools.profile || currentAllow !== targetAllow || current.deny) {
+        const targetTools = resolveAgentTools(def.id, def.role, !!existing.default);
+        const current: ResolvedToolConfig = existing.tools ?? {};
+        if (!sameResolvedConfig(current, targetTools)) {
           existing.tools = targetTools;
           configChanged = true;
-          log.info(`agent-provision: migrated ${def.id} tools to allow-list (profile=${targetTools.profile}, ${targetTools.alsoAllow.length} tools)`);
+          log.info(`agent-provision: resolved ${def.id} tools (profile=${targetTools.profile ?? "none"}, ${(targetTools.alsoAllow ?? []).length} allow, ${(targetTools.deny ?? []).length} deny)`);
         }
       }
 
@@ -464,24 +425,8 @@ export async function ensureCoreAgents(
         avatar: AVATAR_FILENAME,
       },
     };
-    // Tool config per role (allow-list approach):
-    // - passthrough: no tools
-    // - coordinator: messaging profile + orchestration/task/workspace/search plugin tools
-    // - workers: coding profile + task/workspace/search plugin tools
-    // - main: not provisioned here (gets everything)
-    if (def.role === "passthrough") {
-      entry.tools = { deny: ["*"] };
-    } else if (def.role === "coordinator") {
-      entry.tools = {
-        profile: "messaging",
-        alsoAllow: ["web_search", "web_fetch", "oc_agents_list", ...COORDINATOR_PLUGIN_TOOLS],
-      };
-    } else {
-      entry.tools = {
-        profile: "coding",
-        alsoAllow: ["web_search", "web_fetch", "browser", "oc_message", "oc_agents_list", ...WORKER_PLUGIN_TOOLS],
-      };
-    }
+    // Resolve the tool config from the agent's group (defaults to role group).
+    entry.tools = resolveAgentTools(def.id, def.role, false);
     config.agents.list.push(entry);
     configChanged = true;
 
@@ -532,24 +477,22 @@ export async function ensureCoreAgents(
     }
   }
 
-  // Sweep non-core agents: ensure all workers use the current WORKER_PLUGIN_TOOLS set.
+  // Sweep non-core agents: resolve each one's tool config from its stored
+  // group + overrides. Main agent (default: true) is resolved like any other
+  // -- the `main` group is explicit and no longer special-cased.
   const coreIds = new Set(CORE_AGENTS.map(d => d.id));
-  const workerToolsTarget = {
-    profile: "coding",
-    alsoAllow: ["web_search", "web_fetch", "browser", "oc_message", "oc_agents_list", ...WORKER_PLUGIN_TOOLS],
-  };
-  const workerTargetKey = JSON.stringify(workerToolsTarget.alsoAllow.sort());
   for (const agent of config.agents.list) {
     if (!agent.id || coreIds.has(agent.id)) continue;
-    if (agent.default) continue; // main agent keeps everything
-    const tools = agent.tools;
-    if (!tools || tools.profile === "messaging") continue; // coordinator-like, skip
-    const currentAllow = (tools.alsoAllow ?? []).slice().sort();
-    const currentKey = JSON.stringify(currentAllow);
-    if (tools.profile !== workerToolsTarget.profile || currentKey !== workerTargetKey || tools.deny) {
-      agent.tools = { ...workerToolsTarget };
+    // Infer role from current tools when no override is stored. This lets
+    // the sweep respect pre-existing coordinator configs on agents that
+    // were never touched through the new UI.
+    const storedRole: AgentRole = agent.tools?.profile === "messaging" ? "coordinator" : "worker";
+    const target = resolveAgentTools(agent.id, storedRole, !!agent.default);
+    const current: ResolvedToolConfig = agent.tools ?? {};
+    if (!sameResolvedConfig(current, target)) {
+      agent.tools = target;
       configChanged = true;
-      log.info(`agent-provision: synced ${agent.id} tools to worker allow-list`);
+      log.info(`agent-provision: synced ${agent.id} tools via group resolver`);
     }
   }
 

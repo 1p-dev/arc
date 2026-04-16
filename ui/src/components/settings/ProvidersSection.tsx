@@ -460,7 +460,7 @@ export function ProvidersSection() {
                       <button
                         onClick={() => void handleTest(p)}
                         disabled={test.status === "testing"}
-                        className="p-1.5 rounded text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
+                        className="flex items-center gap-1 px-2 py-1 rounded text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
                         title="Test credential"
                       >
                         {test.status === "testing" ? (
@@ -472,6 +472,7 @@ export function ProvidersSection() {
                         ) : (
                           <Zap className="w-4 h-4" />
                         )}
+                        <span className="text-xs">Test</span>
                       </button>
 
                       {/* Refresh / Re-auth button -- tries token refresh first, falls back to re-auth modal */}

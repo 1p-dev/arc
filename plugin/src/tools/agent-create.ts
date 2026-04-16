@@ -267,6 +267,11 @@ export function createAgentCreateTool() {
         "workspace_preview",
         "workspace_show",
         "serve_file",         // deliver content back to the user
+        // files_search is a dedicated sandbox-safe search tool: FTS5
+        // pinned to the agent's own workspace + workspace-local flows.
+        // Separate from context_search by design so future additions to
+        // context_search cannot leak into customer-facing agents.
+        "files_search",
       ];
       const standardToolsAlsoAllow: string[] = [
         "web_search",
