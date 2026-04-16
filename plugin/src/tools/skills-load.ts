@@ -18,6 +18,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import * as os from "os";
 import { searchSkills } from "../skills-sync.js";
+import { resolveAgentSkillRole } from "../agent-role.js";
 
 async function readIfExists(p: string): Promise<string | null> {
   try {
@@ -79,7 +80,8 @@ function formatHit(name: string, source: string, filePath: string, content: stri
   return `# Skill: ${name}\nSource: ${source} (\`${filePath}\`)\n\n${content}`;
 }
 
-export function createSkillsLoadTool(workspaceDir?: string) {
+export function createSkillsLoadTool(workspaceDir?: string, agentId?: string) {
+  const agentRole = agentId ? resolveAgentSkillRole(agentId) ?? undefined : undefined;
   return {
     name: "skills_load",
     label: "Load Skill",
@@ -108,6 +110,15 @@ export function createSkillsLoadTool(workspaceDir?: string) {
       }
 
       const home = os.homedir();
+      // Role-specific dir before the universal one -- a role-scoped skill
+      // with the same name as a universal one (rare) should still resolve
+      // to the role version for the caller.
+      if (agentRole) {
+        const rolePath = path.join(home, ".openclaw", `skills-${agentRole}`, name, "SKILL.md");
+        const roleContent = await readIfExists(rolePath);
+        if (roleContent) return formatHit(name, `global/${agentRole}`, rolePath, roleContent);
+      }
+
       const globalPath = path.join(home, ".openclaw", "skills", name, "SKILL.md");
       const globalContent = await readIfExists(globalPath);
       if (globalContent) return formatHit(name, "global", globalPath, globalContent);
@@ -116,7 +127,7 @@ export function createSkillsLoadTool(workspaceDir?: string) {
       const childContent = await readIfExists(childPath);
       if (childContent) return formatHit(name, "child", childPath, childContent);
 
-      const suggestions = await searchSkills(name, 8, workspaceDir);
+      const suggestions = await searchSkills(name, 8, workspaceDir, agentRole);
       if (suggestions.length === 0) {
         return [
           `# No skill matched "${name}"`,

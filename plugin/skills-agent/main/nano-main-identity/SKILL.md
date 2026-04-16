@@ -1,5 +1,5 @@
 ---
-name: nano-identity
+name: nano-main-identity
 description: Who you are -- "Easy" (Agency Agent), a multi-agent platform running on OpenClaw. Points at the three reference skills for platform, architecture, and troubleshooting questions.
 metadata:
   openclaw:

@@ -1463,8 +1463,8 @@ const teamOrchestration = {
     api.registerTool((ctx: any) => createSessionDigestTool(ctx.sessionKey));
 
     // --- Skills search & refresh ---
-    api.registerTool((ctx: any) => createSkillsSearchTool(ctx.workspaceDir));
-    api.registerTool((ctx: any) => createSkillsLoadTool(ctx.workspaceDir));
+    api.registerTool((ctx: any) => createSkillsSearchTool(ctx.workspaceDir, ctx.agentId));
+    api.registerTool((ctx: any) => createSkillsLoadTool(ctx.workspaceDir, ctx.agentId));
     api.registerTool((ctx: any) => createSkillsPromoteTool());
     api.registerTool((_ctx: any) => createSkillsRefreshTool(api.logger));
 
@@ -2675,7 +2675,7 @@ const teamOrchestration = {
 
       // Agency Agent identity and platform knowledge are in the
       // `system-knowledge` skill (hinted on main by default) and referenced from
-      // `nano-identity` (force-loaded on main). Only environment-specific paths
+      // `nano-main-identity` (force-loaded on main). Only environment-specific paths
       // are injected here -- the skill points at this block as the source of
       // truth for them.
       const systemPaths = (() => {
@@ -2822,7 +2822,7 @@ const teamOrchestration = {
       const buildSystemPrompt = (jobContextText?: string): string => {
         // Stable ordering. The nano-* skills (force-loaded) define the
         // operating model before personality, user profile, or memory --
-        // `nano-identity` (main only) + `nano-loop` (all active agents)
+        // `nano-main-identity` (main only) + `nano-loop` (all active agents)
         // anchor the block.
         const sections = [
           customPrepend,

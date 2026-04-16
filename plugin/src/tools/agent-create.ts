@@ -245,14 +245,18 @@ export function createAgentCreateTool() {
       if (!Array.isArray(config.agents.list)) config.agents.list = [];
 
       // Skill allow-list.
-      // Sandboxed agents get ONLY sandbox-agent-core (the kernel prompt,
-      // absorbing the old sandbox-base guardrails) plus whatever the caller
-      // explicitly passes. They do NOT get agent-core, agent-security,
-      // work-router, or any discovery skills -- those would reveal internal
-      // architecture or grant capabilities the customer-facing LLM must not
-      // have.
+      // Sandboxed agents get the kernel (`sandbox-agent-core`) and the
+      // write-only notebook (`sandbox-remember`, pointed to by the
+      // universal `nano-remember`) plus whatever the caller explicitly
+      // passes. Both are marked `always: true` so OpenClaw's native skill
+      // injection loads them even though sandbox agents have our
+      // force-load hook disabled. They do NOT get nano-loop, agent-core,
+      // agent-security, work-router, or any discovery skills -- those
+      // would reveal internal architecture or grant capabilities the
+      // customer-facing LLM must not have.
+      const SANDBOX_DEFAULT_SKILLS = ["sandbox-agent-core", "sandbox-remember"];
       const skillList = sandbox
-        ? (skills?.length ? ["sandbox-agent-core", ...skills] : ["sandbox-agent-core"])
+        ? (skills?.length ? [...SANDBOX_DEFAULT_SKILLS, ...skills] : [...SANDBOX_DEFAULT_SKILLS])
         : (skills?.length ? skills : ["job-worker", `job-worker-${domain}`]);
 
       const emoji = emojiOverride || DOMAIN_EMOJI[domain] || "📋";

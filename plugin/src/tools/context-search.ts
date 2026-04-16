@@ -23,6 +23,7 @@ import {
   type SearchQueryResult,
 } from "../events/search-indexer.js";
 import { searchSkills, type SearchableSkill } from "../skills-sync.js";
+import { resolveAgentSkillRole } from "../agent-role.js";
 import { searchTools } from "../tool-registry.js";
 import { searchFlows, type SearchableFlow } from "../flowSearch.js";
 import { workspaceGetDefault } from "./workspace-manager.js";
@@ -420,9 +421,10 @@ async function handleSearch(
 
   // -- Skills (keyword, stemmed) -- no timestamps, skip when time-filtered ---
   if (skillsLimit > 0 && keywords && !hasTimeFilter) {
+    const agentRole = resolveAgentSkillRole(agentId) ?? undefined;
     searches.push({
       label: "skills",
-      promise: searchSkillsProvider(keywords, skillsLimit, workspaceDir),
+      promise: searchSkillsProvider(keywords, skillsLimit, workspaceDir, agentRole),
     });
   } else if (hasTimeFilter && skillsLimit > 0 && keywords) {
     skipped.push("skills (no timestamp support)");
@@ -566,8 +568,9 @@ async function searchSkillsProvider(
   keywords: string,
   limit: number,
   workspaceDir?: string,
+  agentRole?: ReturnType<typeof resolveAgentSkillRole>,
 ): Promise<UnifiedResult[]> {
-  const results = await searchSkills(keywords, limit, workspaceDir);
+  const results = await searchSkills(keywords, limit, workspaceDir, agentRole ?? undefined);
   return results.map((s: SearchableSkill) => ({
     provider: "skills",
     path: `${s.name} -> ${s.path}`,

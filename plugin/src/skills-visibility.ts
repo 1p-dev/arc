@@ -14,6 +14,7 @@ import * as os from "os";
 import type { PromptConfig } from "./prompt-config.js";
 import { getEffectiveSkillsConfig } from "./prompt-config.js";
 import { getSearchIndex, type SearchableSkill } from "./skills-sync.js";
+import { resolveAgentSkillRole } from "./agent-role.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -79,6 +80,11 @@ export async function resolveSkillVisibility(
   const effective = getEffectiveSkillsConfig(config, agentId, isSandbox);
   const allSkills = getSearchIndex();
   const skillsDir = path.join(os.homedir(), ".openclaw", "skills");
+  // Role-specific skills dir (e.g. ~/.openclaw/skills-main/) is checked
+  // before the universal dir so role-targeted force-loaded skills resolve
+  // correctly. `null` for unresolved agents -- those fall back to universal.
+  const agentRole = resolveAgentSkillRole(agentId);
+  const roleSkillsDir = agentRole ? path.join(os.homedir(), ".openclaw", `skills-${agentRole}`) : null;
 
   // Collect runtime promotions
   const promoted = getPromotedSkills(sessionKey);
@@ -103,7 +109,9 @@ export async function resolveSkillVisibility(
   const forceLoadedNames = new Set(ordered);
   const hintedNames = new Set(effective.hinted.filter((n) => !forceLoadedNames.has(n)));
 
-  // Resolve force-loaded: read SKILL.md content
+  // Resolve force-loaded: read SKILL.md content. Role-specific dir wins
+  // over universal -- matches the resolution order used by skills_load
+  // and searchSkills.
   const forceLoaded: ResolvedSkillVisibility["forceLoaded"] = [];
   for (const name of forceLoadedNames) {
     // Check promotion map first (already has content)
@@ -112,13 +120,25 @@ export async function resolveSkillVisibility(
       forceLoaded.push({ name, content: promotedContent, path: path.join(skillsDir, name, "SKILL.md") });
       continue;
     }
-    // Read from disk
-    const skillPath = path.join(skillsDir, name, "SKILL.md");
-    try {
-      const content = await fs.readFile(skillPath, "utf-8");
-      forceLoaded.push({ name, content, path: skillPath });
-    } catch {
-      // Skill not found on disk -- skip silently
+    // Try role-specific dir first, then universal.
+    const candidatePaths: string[] = [];
+    if (roleSkillsDir) candidatePaths.push(path.join(roleSkillsDir, name, "SKILL.md"));
+    candidatePaths.push(path.join(skillsDir, name, "SKILL.md"));
+
+    let loaded = false;
+    for (const skillPath of candidatePaths) {
+      try {
+        const content = await fs.readFile(skillPath, "utf-8");
+        forceLoaded.push({ name, content, path: skillPath });
+        loaded = true;
+        break;
+      } catch {
+        // try next candidate
+      }
+    }
+    // If neither hit, skip silently (skill isn't on disk for this agent)
+    if (!loaded) {
+      // no-op -- intentional silent skip
     }
   }
 

@@ -14,7 +14,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import * as os from "os";
 import { bootstrapAgentWorkspace, cleanPassthroughWorkspace, seedMainAgentWorkspace, type AgentRole } from "./agent-workspace-bootstrap.js";
-import { getDefaultConfig, writePromptConfigIfMissing } from "./prompt-config.js";
+import { getDefaultConfig, stripDeprecatedAgentCoreFromConfig, writePromptConfigIfMissing } from "./prompt-config.js";
 import { ensureDefaultGroup, ensureSecureDirectory, getAgentSecurityGroup, assignAgentToGroup, linkCredentials } from "./security-groups.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "./voice-config.js";
 import { ensureAuthProfileSymlink } from "./auth-profiles-link.js";
@@ -519,8 +519,9 @@ export async function ensureCoreAgents(
 
   // Sandbox migration: for every sandboxed agent, ensure no CREDENTIALS.md
   // symlink remains in its workspace (credentials should never reach the
-  // sandbox boundary) and record ownerAgentId="main" in plugin-state if it
-  // hasn't been set yet.
+  // sandbox boundary), record ownerAgentId="main" in plugin-state if it
+  // hasn't been set yet, and guarantee the native skills list includes
+  // the sandbox-remember notebook skill.
   {
     const { setAgentOwner, getAgentOwner } = await import("./agent-ownership.js");
     for (const agent of config.agents.list) {
@@ -543,6 +544,35 @@ export async function ensureCoreAgents(
       } catch {
         // Non-fatal.
       }
+      // Ensure sandbox-remember is in the native skills list. Added
+      // 2026-04-16 as the sandbox equivalent of agent-memory; loaded via
+      // OpenClaw native skill injection (skillPreload hook is off for
+      // sandbox). Idempotent -- no-op once present.
+      if (!Array.isArray(agent.skills)) agent.skills = [];
+      if (!agent.skills.includes("sandbox-remember")) {
+        agent.skills.push("sandbox-remember");
+        configChanged = true;
+        log.info(`agent-provision: added 'sandbox-remember' to sandboxed agent '${agent.id}' skills`);
+      }
+    }
+  }
+
+  // agent-core -> nano-* migration (2026-04-16): strip the deprecated
+  // `agent-core` entry from any agent's saved `skills.forceLoaded`. Only
+  // touches agents whose operator had previously customised the list via
+  // the Skills tab; empty/default configs are a no-op and fall through to
+  // the new nano-* ROLE_FORCE_DEFAULTS on next read. Safe to re-run -- once
+  // stripped, subsequent boots find nothing to do.
+  for (const agent of config.agents.list) {
+    if (!agent.id) continue;
+    const ws = typeof agent.workspace === "string" ? agent.workspace : agentWorkspaceDir(agent.id);
+    try {
+      const changed = await stripDeprecatedAgentCoreFromConfig(ws);
+      if (changed) {
+        log.info(`agent-provision: stripped deprecated 'agent-core' from '${agent.id}' force-loaded skills`);
+      }
+    } catch (err) {
+      log.warn(`agent-provision: failed to migrate prompt-config for '${agent.id}': ${err}`);
     }
   }
 

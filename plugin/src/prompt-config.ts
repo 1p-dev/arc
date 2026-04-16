@@ -159,38 +159,56 @@ const DEFAULT_HINTS = ["work-router", "google-workspace", "web-tools", ...COMMON
 
 /** Nano-skills that every active agent loads. The baseline operating kit. */
 const NANO_BASELINE = [
-  "nano-loop",          // 1-2-3 search/work/save loop -- central operating principle
+  "nano-loop",          // 1-2-3 search/work/save skeleton (role-agnostic)
+  "nano-remember",      // interrupt-driven save behaviour + triggers
   "nano-tool-naming",   // oc_ prefix rule
   "nano-narration",     // one-sentence narration before tool calls
   "nano-good-citizen",  // rate-limit, respect shared systems
   "nano-boundaries",    // read freely / ask first / never exfiltrate
+  "nano-anti-ai-voice", // voice rules -- don't sound like AI (applies everywhere)
 ];
 
 /** Nano-skills added for agents that touch platform configuration. */
 const NANO_CONFIG = ["nano-config-safety"];
 
-/** Nano-skills added for the main user-facing agent (full operating prompt). */
+/**
+ * Nano-skills exclusive to the main user-facing agent. Identity lives
+ * separately so it can anchor the very top of main's force-load list.
+ * `nano-config-safety` is also in NANO_CONFIG (coordinator/sysadmin) but
+ * dedup via Set in skills-visibility.ts means double-listing is safe.
+ */
 const NANO_MAIN_EXTRAS = [
-  "nano-identity",       // you are Easy (platform intro + routing)
-  "nano-config-safety",  // config-change gate
-  "nano-services",       // services.json registry
-  "nano-silent-reply",   // NO_REPLY convention
-  "nano-anti-ai-voice",  // don't sound like AI
+  "nano-main-flow",             // main-specific loop extensions (work-router, user_prompt, Fold, engram, tech level)
+  "nano-main-responsibilities", // main owns orchestration -- points at `responsibilities` for the full list
+  "nano-config-safety",         // config-change gate
+  "nano-services",              // services.json registry
+  "nano-main-silent-reply",     // NO_REPLY convention
 ];
 
-/** Nano-skills added for agents whose output is user-facing prose. */
-const NANO_PROSE = ["nano-anti-ai-voice"];
+/**
+ * Nano-skills added for worker agents. Workers execute; they do not
+ * orchestrate. `nano-worker-responsibilities` tells them to redirect any
+ * jobs/tasks/agents/flows/config/credentials request back to main.
+ * Main and coordinator explicitly DO NOT get this -- they own that work.
+ */
+const NANO_WORKER = ["nano-worker-responsibilities"];
 
 /** Security baseline for all non-sandbox agents. */
 const SECURITY = ["agent-security"];
 
 /**
- * Force-loaded skills for sandboxed agents. `sandbox-agent-core` is the
- * entire kernel prompt -- it replaces the nano-skill stack AND the
- * agent-security guardrails. Sandboxed agents explicitly do NOT inherit
- * the nano baseline; their invariants live in sandbox-agent-core.
+ * Force-loaded skills for sandboxed agents. Listed here for documentation
+ * and as the fallback seed, but sandboxed agents actually load these via
+ * OpenClaw's NATIVE skill injection (`always: true` frontmatter +
+ * agents.list[].skills) -- their prompt-config has `skillPreload: false`
+ * so our tiered force-load hook is bypassed. `sandbox-agent-core` is the
+ * kernel prompt (replaces the nano stack + agent-security). `sandbox-
+ * remember` is the write-only notebook (suggestion_record) -- sandbox
+ * equivalent of `agent-memory`. Both are added to the agent's skills
+ * array in agent-create.ts and kept there by ensureCoreAgents migration.
+ * Sandboxed agents do NOT inherit the nano baseline.
  */
-const SANDBOX_FORCE = ["sandbox-agent-core"];
+const SANDBOX_FORCE = ["sandbox-agent-core", "sandbox-remember"];
 
 /**
  * Default force-loaded skills per agent role/id.
@@ -200,28 +218,21 @@ const SANDBOX_FORCE = ["sandbox-agent-core"];
  * then agent-security, then role-specific domain skills.
  */
 export const ROLE_FORCE_DEFAULTS: Record<string, string[]> = {
-  /** Main user-facing agent: the full nano-skill stack (baseline + extras). */
-  main: [
-    "nano-identity",
-    "nano-loop",
-    "nano-tool-naming",
-    "nano-config-safety",
-    "nano-narration",
-    "nano-good-citizen",
-    "nano-boundaries",
-    "nano-services",
-    "nano-silent-reply",
-    "nano-anti-ai-voice",
-    ...SECURITY,
-  ],
+  /**
+   * Main user-facing agent: the full nano-skill stack. `nano-main-identity`
+   * anchors first (you are Easy), then the shared baseline, then main-only
+   * extras, then security. Adding a nano-skill to NANO_BASELINE now
+   * propagates here automatically.
+   */
+  main: ["nano-main-identity", ...NANO_BASELINE, ...NANO_MAIN_EXTRAS, ...SECURITY],
   coordinator: [...NANO_BASELINE, ...NANO_CONFIG, ...SECURITY, "work-router", "job-coordinator"],
-  coder: [...NANO_BASELINE, ...SECURITY, "job-worker-code"],
-  writer: [...NANO_BASELINE, ...NANO_PROSE, ...SECURITY, "job-worker-writing"],
-  designer: [...NANO_BASELINE, ...NANO_PROSE, ...SECURITY, "job-worker-creative"],
-  researcher: [...NANO_BASELINE, ...SECURITY, "job-worker-research"],
-  sysadmin: [...NANO_BASELINE, ...NANO_CONFIG, "nano-services", ...SECURITY, "job-worker-sysadmin"],
-  debugger: [...NANO_BASELINE, ...SECURITY, "job-debugger"],
-  general: [...NANO_BASELINE, ...SECURITY],
+  coder: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "job-worker-code"],
+  writer: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "job-worker-writing"],
+  designer: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "job-worker-creative"],
+  researcher: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "job-worker-research"],
+  sysadmin: [...NANO_BASELINE, ...NANO_WORKER, ...NANO_CONFIG, "nano-services", ...SECURITY, "job-worker-sysadmin"],
+  debugger: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "job-debugger"],
+  general: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY],
   /** Sandboxed agents (any sandbox=true). Keyed by the literal 'sandbox'
    *  pseudo-role so callers can request it when they know the agent is
    *  sandboxed. See getDefaultForceLoadedSkillsForAgent(). */
@@ -509,6 +520,32 @@ export async function writePromptConfigIfMissing(workspaceDir: string, config: P
     if (err.code === "EEXIST") return false;
     throw err;
   }
+}
+
+/**
+ * One-shot migration: strip the deprecated `agent-core` entry from any agent's
+ * persisted `skills.forceLoaded` list. The skill was split into nano-* skills
+ * on 2026-04-16 (see `ROLE_FORCE_DEFAULTS` rewire); operators who had saved a
+ * custom list via the Skills tab would otherwise still try to load a missing
+ * skill. If stripping leaves the list empty, the next read falls through to
+ * the nano-* role defaults via `getEffectiveSkillsConfig`. Any other custom
+ * entries the operator added are preserved.
+ *
+ * Returns true if the file was modified, false if there was nothing to do
+ * (no config on disk, no `agent-core` entry, or no `skills` field).
+ */
+export async function stripDeprecatedAgentCoreFromConfig(workspaceDir: string): Promise<boolean> {
+  const config = await readPromptConfig(workspaceDir);
+  if (!config?.skills?.forceLoaded?.length) return false;
+  const before = config.skills.forceLoaded;
+  const after = before.filter((n) => n !== "agent-core");
+  if (after.length === before.length) return false;
+  const next: PromptConfig = {
+    ...config,
+    skills: { ...config.skills, forceLoaded: after },
+  };
+  await writePromptConfig(workspaceDir, next);
+  return true;
 }
 
 // ---------------------------------------------------------------------------

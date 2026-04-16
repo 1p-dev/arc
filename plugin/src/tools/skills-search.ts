@@ -11,6 +11,7 @@
  */
 
 import { searchSkills } from "../skills-sync.js";
+import { resolveAgentSkillRole } from "../agent-role.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -20,7 +21,8 @@ function err(code: string, message: string) {
   return { status: "error", error: code, message };
 }
 
-export function createSkillsSearchTool(workspaceDir?: string) {
+export function createSkillsSearchTool(workspaceDir?: string, agentId?: string) {
+  const agentRole = agentId ? resolveAgentSkillRole(agentId) ?? undefined : undefined;
   return {
     name: "skills_search",
     label: "Skills Search",
@@ -49,7 +51,7 @@ export function createSkillsSearchTool(workspaceDir?: string) {
         }
 
         const limit = typeof params.limit === "number" ? Math.min(params.limit, 20) : 5;
-        const results = await searchSkills(query, limit, workspaceDir);
+        const results = await searchSkills(query, limit, workspaceDir, agentRole);
 
         if (results.length === 0) {
           return ok({

@@ -1,5 +1,5 @@
 ---
-name: nano-silent-reply
+name: nano-main-silent-reply
 description: How to say nothing -- when there is nothing to add (group chat, channel, auto-message), respond with ONLY `NO_REPLY`. Entire message, no markdown, no quotes, no prefix or suffix.
 metadata:
   openclaw:
