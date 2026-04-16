@@ -111,6 +111,9 @@ COPY --from=sidecar-builder --chown=node:node /build/publish /app/sidecar
 COPY --chown=node:node plugin /app/team-orchestration
 # Flowdown linter lib (imported by the plugin's flowdown-lint tool)
 COPY --chown=node:node flowdown/lib /app/flowdown/lib
+# Version-tagged release notes read by the main-update skill at runtime.
+# Distinct from plugin/updates/ (the silent before_prompt_build channel).
+COPY --chown=node:node updates /app/team-orchestration/version-updates
 
 # Build minified plugin bundle and remove source files
 RUN cd /app/team-orchestration \

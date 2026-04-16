@@ -10,6 +10,8 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import * as os from "os";
+import { clearUpdateGate } from "../update-gate.js";
+import { getBuildInfo } from "../build-info.js";
 
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
@@ -59,7 +61,7 @@ async function validateConfig(config: Record<string, any>): Promise<string[] | n
   }
 }
 
-type Action = "list_agents" | "get_agent" | "update_agent" | "get_config" | "update_config" | "batch" | "restart";
+type Action = "list_agents" | "get_agent" | "update_agent" | "get_config" | "update_config" | "batch" | "restart" | "clear_update";
 
 type BatchOp =
   | { action: "update_agent"; agentId: string; updates: Record<string, any> }
@@ -71,9 +73,9 @@ const SiteAdminInput = {
   properties: {
     action: {
       type: "string",
-      enum: ["list_agents", "get_agent", "update_agent", "get_config", "update_config", "batch", "restart"],
+      enum: ["list_agents", "get_agent", "update_agent", "get_config", "update_config", "batch", "restart", "clear_update"],
       description:
-        "Action to perform. list_agents: show all agents. get_agent: get one agent's config. update_agent: change one agent's fields (pass updates object with multiple fields). get_config: read a config section. update_config: update one config section (merges updates into existing). batch: apply multiple update_agent and/or update_config operations in a single validated write (pass ops array). restart: restart the gateway.",
+        "Action to perform. list_agents: show all agents. get_agent: get one agent's config. update_agent: change one agent's fields (pass updates object with multiple fields). get_config: read a config section. update_config: update one config section (merges updates into existing). batch: apply multiple update_agent and/or update_config operations in a single validated write (pass ops array). restart: restart the gateway. clear_update: mark the platform update gate complete for this version (writes current version to update-db.json, deletes UPDATE.md). Only use after warning the user that skipping can leave the system unstable, and with explicit consent. Optional 'reason' field records why it was cleared.",
     },
     agentId: {
       type: "string",
@@ -120,6 +122,10 @@ const SiteAdminInput = {
           updates: { type: "object" },
         },
       },
+    },
+    reason: {
+      type: "string",
+      description: "Optional reason string recorded in update-db.json when using clear_update (e.g. 'user-skipped-via-chat').",
     },
   },
 } as const;
@@ -403,6 +409,31 @@ export function createSiteAdminTool() {
             return err("write_failed", e.message);
           }
           return ok({ restarting: true, message: "Gateway restart triggered." });
+        }
+
+        case "clear_update": {
+          const mainEntry = (config?.agents?.list ?? []).find((a: any) => a?.default);
+          const mainWs = (typeof mainEntry?.workspace === "string" && mainEntry.workspace.length > 0)
+            ? mainEntry.workspace
+            : path.join(os.homedir(), ".openclaw", "workspaces", "main");
+          const currentVersion = getBuildInfo().version;
+          const reason = typeof params.reason === "string" && params.reason.length > 0
+            ? params.reason
+            : "user-skipped-via-chat";
+          try {
+            const result = await clearUpdateGate({
+              mainWorkspace: mainWs,
+              currentVersion,
+              clearedReason: reason,
+            });
+            return ok({
+              ...result,
+              clearedReason: reason,
+              message: `Update gate cleared at ${result.lastVersion}. UPDATE.md removed.`,
+            });
+          } catch (e: any) {
+            return err("clear_failed", e.message ?? String(e));
+          }
         }
 
         default:

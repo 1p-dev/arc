@@ -323,6 +323,7 @@ import { ensureOrchestrationSkills } from "./src/skills-sync.js";
 import { saveAssistantImages, detectAssistantImages, type SavedAssistantImage } from "./src/assistant-images.js";
 import { ensureCoreAgents } from "./src/agent-provision.js";
 import { initUpdates, consumeUpdatesForAgent, hasPendingUpdates } from "./src/updates.js";
+import { checkUpdateGate, readUpdateStatus, clearUpdateGate, buildMainUpdateDirective } from "./src/update-gate.js";
 import { handleOnboardAuthToken, checkOnboardStatus, handleOnboardOAuthStart, handleOnboardOAuthCallback, handleOnboardAuthRemove, handleOnboardOAuthRefresh } from "./src/onboard-auth.js";
 import { initializePluginEvents, getReindexSchedulerStats } from "./src/events/init.js";
 import { emitJobDeleted, emitJobUpdated, emitSessionIndexUpdated, emitWorkspaceFilesUpdated } from "./src/events/publishers.js";
@@ -1320,6 +1321,34 @@ const teamOrchestration = {
       (globalThis as any).__onboardingDone = done;
     }
 
+    // ── Update gate (boot-time, once per gateway process) ────────────────
+    // Reads update-db.json next to main's workspace-state.json, compares to
+    // the current plugin version, and drops UPDATE.md into main's workspace
+    // if the version moved forward. Cleared permanently via site_admin
+    // (clear_update) or the update.clear RPC. Escape hatch:
+    // OPENCLAW_UPDATE_GATE=off|skip|disabled.
+    //
+    // Skipped if onboarding hasn't completed (fresh installs seed update-db
+    // at the current version instead, so onboarding doesn't co-trigger).
+    // Guarded by globalThis for OpenClaw's double plugin evaluation.
+    if (!(globalThis as any).__updateGateChecked) {
+      (globalThis as any).__updateGateChecked = true;
+      const mainEntry = (((api as any).config?.agents?.list ?? []) as Array<{ default?: boolean; workspace?: string }>)
+        .find((a) => a?.default);
+      const mainWs = (typeof mainEntry?.workspace === "string" && mainEntry.workspace.length > 0)
+        ? mainEntry.workspace
+        : nodePath.join(os.homedir(), ".openclaw", "workspaces", "main");
+      const currentVersion = getBuildInfo().version;
+      if (!(globalThis as any).__onboardingDone) {
+        api.logger.info(`[update-gate] onboarding not complete -- skipping gate check`);
+      } else {
+        void checkUpdateGate({ mainWorkspace: mainWs, currentVersion, logger: api.logger })
+          .catch((err) => api.logger.warn(`[update-gate] check failed: ${err instanceof Error ? err.message : String(err)}`));
+      }
+      (globalThis as any).__updateGateMainWorkspace = mainWs;
+      (globalThis as any).__updateGateCurrentVersion = currentVersion;
+    }
+
     // ── Jiti warm-up + readiness gate ───────────────────────────────────
     // Warm-up always runs in the background and drives an explicit state file.
     // Health checks stay fast because they read the state, but readiness only
@@ -1862,6 +1891,15 @@ const teamOrchestration = {
       imagesCount: number;
       tools: CapturedTool[];
       capturedAt: number;
+      /** Actual input token count from the provider's response, filled in by
+       *  the `llm_output` hook once usage data is available. Null until the
+       *  first response lands; stale captures (still running) will still be
+       *  null even though capturedAt is set. Prefer this over UI char-based
+       *  estimates when present. */
+      inputTokens?: number | null;
+      /** Actual output token count from the provider's response. Same
+       *  nullability semantics as inputTokens. */
+      outputTokens?: number | null;
     }
 
     /**
@@ -1920,6 +1958,8 @@ const teamOrchestration = {
             imagesCount: parsed.imagesCount ?? 0,
             tools: Array.isArray(parsed.tools) ? parsed.tools : [],
             capturedAt: parsed.capturedAt,
+            inputTokens: typeof parsed.inputTokens === "number" ? parsed.inputTokens : null,
+            outputTokens: typeof parsed.outputTokens === "number" ? parsed.outputTokens : null,
           };
           llmInputCache.set(agentId, full);
           return full;
@@ -1999,6 +2039,9 @@ const teamOrchestration = {
         const agentId = ctx?.agentId;
         const systemPrompt = event?.systemPrompt;
         if (!agentId || typeof systemPrompt !== "string") return;
+        // Reset token counts to null here -- they'll be filled in by the
+        // llm_output hook below when the provider response lands. Stale
+        // values from a previous turn would mis-represent the new capture.
         const data: CapturedLlmInput = {
           systemPrompt,
           userPrompt: typeof event.prompt === "string" ? event.prompt : "",
@@ -2008,9 +2051,39 @@ const teamOrchestration = {
           imagesCount: typeof event.imagesCount === "number" ? event.imagesCount : 0,
           tools: summariseTools(event.tools),
           capturedAt: Date.now(),
+          inputTokens: null,
+          outputTokens: null,
         };
         llmInputCache.set(agentId, data);
         saveCapturedToDisk(agentId, data);
+      },
+    );
+
+    // Patch actual token usage onto the most recent capture for this agent.
+    // Fires after the provider response lands (with usage.input / usage.output
+    // from Anthropic / OpenAI). The session-index hook above already records
+    // usage to SQLite; this hook only updates the per-agent UI capture so the
+    // Prompt Inspector can show ground-truth token counts alongside the
+    // chars-based estimate.
+    api.on(
+      "llm_output",
+      (event: any, ctx: any) => {
+        const agentId = ctx?.agentId;
+        if (!agentId) return;
+        const usage = event?.usage;
+        if (!usage) return;
+        const input = typeof usage.input === "number" ? usage.input : null;
+        const output = typeof usage.output === "number" ? usage.output : null;
+        if (input == null && output == null) return;
+        const cached = llmInputCache.get(agentId);
+        if (!cached) return;
+        const updated: CapturedLlmInput = {
+          ...cached,
+          inputTokens: input ?? cached.inputTokens ?? null,
+          outputTokens: output ?? cached.outputTokens ?? null,
+        };
+        llmInputCache.set(agentId, updated);
+        saveCapturedToDisk(agentId, updated);
       },
     );
 
@@ -2239,6 +2312,8 @@ const teamOrchestration = {
         imagesCount: cached.imagesCount,
         tools: cached.tools ?? [],
         capturedAt: cached.capturedAt,
+        inputTokens: cached.inputTokens ?? null,
+        outputTokens: cached.outputTokens ?? null,
       });
     });
 
@@ -2709,10 +2784,26 @@ const teamOrchestration = {
         return { systemPrompt: "." };
       }
 
+      // Update gate directive -- empty for non-main agents, non-main turns,
+      // env-disabled hosts, or when update-db.json says we're current. On a
+      // stale version, prepends a short "load main-update skill" block.
+      let updateGateDirective = "";
+      const isMainAgent = agentEntry?.default === true || agentId === "main";
+      if (isMainAgent) {
+        try {
+          const mainWs = (globalThis as any).__updateGateMainWorkspace as string | undefined
+            ?? agentEntry?.workspace
+            ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", "main");
+          const currentVersion = (globalThis as any).__updateGateCurrentVersion as string | undefined
+            ?? getBuildInfo().version;
+          updateGateDirective = await buildMainUpdateDirective({ mainWorkspace: mainWs, currentVersion });
+        } catch { /* gate is best-effort -- never block the prompt build */ }
+      }
+
       // Custom base prompt override
       const customBase = getCustomBasePrompt(promptConfig);
       if (customBase) {
-        return { systemPrompt: customBase };
+        return { systemPrompt: updateGateDirective ? `${updateGateDirective}\n${customBase}` : customBase };
       }
 
       // --- Updates injection: disabled permanently.
@@ -2825,6 +2916,7 @@ const teamOrchestration = {
         // `nano-main-identity` (main only) + `nano-loop` (all active agents)
         // anchor the block.
         const sections = [
+          updateGateDirective, // main-only; empty unless platform is stale -- top so main sees it first
           customPrepend,
           skillsPrompt,        // nano-* are anchored first inside; load before anything else
           systemPaths,
@@ -2847,6 +2939,7 @@ const teamOrchestration = {
           return { systemPrompt: buildSystemPrompt() };
         }
         const combined = [
+          updateGateDirective,
           customPrepend,
           sourceInstructions,
           voiceContext,
@@ -4374,7 +4467,7 @@ const teamOrchestration = {
         } catch {
           continue; // Don't show phantom files that don't exist
         }
-        sections.push({ name: filename, kind: "bootstrap", chars, tokens: Math.ceil(chars / 3.5), enabled, content });
+        sections.push({ name: filename, kind: "bootstrap", chars, tokens: Math.ceil(chars / 4), enabled, content });
       }
 
       // Custom files
@@ -4386,7 +4479,7 @@ const teamOrchestration = {
           content = raw;
           chars = raw.length;
         } catch { /* missing */ }
-        sections.push({ name: custom.path, kind: "custom", chars, tokens: Math.ceil(chars / 3.5), enabled: custom.enabled, content });
+        sections.push({ name: custom.path, kind: "custom", chars, tokens: Math.ceil(chars / 4), enabled: custom.enabled, content });
       }
 
       // Plugin context flags (dynamic, no file content)
@@ -4394,11 +4487,11 @@ const teamOrchestration = {
       sections.push({ name: "Skill Preload", kind: "plugin", chars: -1, tokens: -1, enabled: config.plugin.skillPreload, content: null });
       if (config.plugin.prependText) {
         const c = config.plugin.prependText;
-        sections.push({ name: "Prepend Text", kind: "plugin-text", chars: c.length, tokens: Math.ceil(c.length / 3.5), enabled: true, content: c });
+        sections.push({ name: "Prepend Text", kind: "plugin-text", chars: c.length, tokens: Math.ceil(c.length / 4), enabled: true, content: c });
       }
       if (config.plugin.appendText) {
         const c = config.plugin.appendText;
-        sections.push({ name: "Append Text", kind: "plugin-text", chars: c.length, tokens: Math.ceil(c.length / 3.5), enabled: true, content: c });
+        sections.push({ name: "Append Text", kind: "plugin-text", chars: c.length, tokens: Math.ceil(c.length / 4), enabled: true, content: c });
       }
 
       // Include cached system prompt if available (in-memory, then disk)
@@ -4413,6 +4506,8 @@ const teamOrchestration = {
         imagesCount: cached.imagesCount,
         tools: cached.tools ?? [],
         capturedAt: cached.capturedAt,
+        inputTokens: cached.inputTokens ?? null,
+        outputTokens: cached.outputTokens ?? null,
       } : null;
 
       respond(true, { agentId, sections, config, basePromptMode: config.basePrompt.mode, baseSystemPrompt });
@@ -5921,6 +6016,46 @@ const teamOrchestration = {
 
     api.registerGatewayMethod("onboarding.status", async ({ respond }: any) => {
       respond(true, { onboarded: !!(globalThis as any).__onboardingDone });
+    });
+
+    // --- Update gate status (read-only; never re-runs the gate check) ---
+    // The boot-time drop happens exactly once per gateway process. This RPC
+    // just reads UPDATE.md + update-db.json off disk so the UI can render a
+    // blocking modal without triggering any mutation.
+    api.registerGatewayMethod("update.status", async ({ respond }: any) => {
+      try {
+        const mainWs = (globalThis as any).__updateGateMainWorkspace as string | undefined
+          ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", "main");
+        const currentVersion = (globalThis as any).__updateGateCurrentVersion as string | undefined
+          ?? getBuildInfo().version;
+        const status = await readUpdateStatus({ mainWorkspace: mainWs, currentVersion });
+        respond(true, status);
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "update.status failed" });
+      }
+    });
+
+    // --- Update gate clear (user-skipped via UI) ---
+    // Mirror of site_admin(action: "clear_update") -- usable without an
+    // agent turn. Writes current version to update-db.json and deletes
+    // UPDATE.md. The UI must show a warning confirmation before calling.
+    api.registerGatewayMethod("update.clear", async ({ params, respond }: any) => {
+      try {
+        const mainWs = (globalThis as any).__updateGateMainWorkspace as string | undefined
+          ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", "main");
+        const currentVersion = (globalThis as any).__updateGateCurrentVersion as string | undefined
+          ?? getBuildInfo().version;
+        const reason = (params?.reason && typeof params.reason === "string") ? params.reason : "user-skipped-via-ui";
+        const result = await clearUpdateGate({
+          mainWorkspace: mainWs,
+          currentVersion,
+          clearedReason: reason,
+        });
+        api.logger.info(`[update-gate] cleared via update.clear RPC (reason=${reason}, lastVersion=${result.lastVersion})`);
+        respond(true, result);
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? "update.clear failed" });
+      }
     });
 
     // --- Readiness probe ---

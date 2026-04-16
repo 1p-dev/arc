@@ -10,6 +10,7 @@ import Layout from "./components/Layout";
 import { OnboardingGate } from "./components/setup/OnboardingGate";
 import { BootstrapGate, TestBootstrapChat } from "./components/setup/BootstrapGate";
 import { SetupGate } from "./components/setup/SetupGate";
+import { UpdateGate } from "./components/setup/UpdateGate";
 import { ChatProvider } from "./contexts/ChatContext";
 import { PageSubtitleProvider } from "./contexts/PageSubtitleContext";
 import { SessionProvider } from "./contexts/SessionContext";
@@ -63,6 +64,7 @@ const App = () => (
               <Toaster />
               <Sonner />
               <BootstrapGate>
+              <UpdateGate>
               <BrowserRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
                 <ClipboardProvider>
                 <HeaderSearchProvider>
@@ -100,6 +102,7 @@ const App = () => (
                 <ChatWidget />
                 <ChatDebugPanel />
               </BrowserRouter>
+              </UpdateGate>
               </BootstrapGate>
             </VoiceSessionProvider>
             </ChatProvider>
