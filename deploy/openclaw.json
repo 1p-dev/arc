@@ -23,6 +23,10 @@
   "plugins": {
     "load": {
       "paths": ["/app/team-orchestration", "/app/email"]
+    },
+    "entries": {
+      "team-orchestration": { "enabled": true },
+      "email": { "enabled": true }
     }
   },
   "agents": {
