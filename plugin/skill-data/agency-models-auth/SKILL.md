@@ -41,9 +41,9 @@ OpenClaw supports 30+ model providers. The main ones used:
 
 | Provider | Config key | Auth method | Default model |
 |----------|-----------|-------------|---------------|
-| Anthropic | `anthropic` | Token / OAuth PKCE | `anthropic/claude-opus-4-6` |
+| Anthropic | `anthropic` | Token / OAuth PKCE | `anthropic/claude-opus-4-7` |
 | OpenAI | `openai-codex` | Token / OAuth (redirect) | `openai-codex/gpt-5.4` |
-| OpenRouter | `openrouter` | Token | `openrouter/anthropic/claude-opus-4-6` |
+| OpenRouter | `openrouter` | Token | `openrouter/anthropic/claude-opus-4-7` |
 | Google | `google` | Token / CLI | `google/gemini-3.1-pro-preview` |
 | Google Vertex | `google-vertex` | CLI / Service account | (same as Google) |
 | xAI | `xai` | Token | `xai/grok-3` |

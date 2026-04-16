@@ -145,7 +145,8 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
   {
     provider: /^anthropic$/,
     rules: [
-      // Opus: keep 4.6+
+      // Opus: keep 4.7+
+      [/claude-opus-4-7/, true],
       [/claude-opus-4-6/, true],
       [/claude-opus/, false],
       // Sonnet: keep 4.5+ but not the old 20250929 snapshot
@@ -192,6 +193,7 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
     provider: /^openrouter$/,
     rules: [
       // -- Anthropic --
+      [/anthropic\/claude-opus-4[.\-]7/, true],
       [/anthropic\/claude-opus-4[.\-]6/, true],
       [/anthropic\/claude-sonnet-4[.\-]6/, true],
       [/anthropic\/claude-haiku-4[.\-]5/, true],
