@@ -430,18 +430,7 @@ export default function Dashboard() {
           key={runtimeKey}
           agentName={effectiveAgentId}
           sessionKey={activeSession?.key ?? sessionKeyFromPath ?? undefined}
-          initialMessages={
-            // Force the forge opener whenever ?forge=gallery is set AND
-            // there's no real server history yet (activeSession is null or
-            // empty). The LLM can't greet first, so this is a seeded bubble.
-            (searchParams.get("forge") === "gallery" && !activeSession?.messages?.length)
-              ? [{
-                  role: "assistant" as const,
-                  content: "Pick a character from the gallery, or let's build one together -- what are you after?",
-                  id: "forge-gallery-opener",
-                }]
-              : activeSession?.messages
-          }
+          initialMessages={activeSession?.messages}
           namedWorkspaceId={agentWorkspaceId}
           scrollToMessageIndex={scrollToMessageIndex}
           forgeGallery={searchParams.get("forge") === "gallery"}
@@ -464,11 +453,19 @@ export default function Dashboard() {
           }}
           centerOnEmpty={!chatPath}
           welcomeMessage={
-            <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
-              <h2 className="text-sm font-medium text-muted-foreground">
-                <RotatingPhrase />
-              </h2>
-            </div>
+            searchParams.get("forge") === "gallery" ? (
+              <div className="w-full max-w-[795px] mx-auto px-3 pb-4 flex justify-start">
+                <div className="max-w-[80%] rounded-2xl rounded-bl-sm bg-muted/60 px-4 py-3 text-sm">
+                  Pick a character from the gallery, or let's build one together -- what are you after?
+                </div>
+              </div>
+            ) : (
+              <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
+                <h2 className="text-sm font-medium text-muted-foreground">
+                  <RotatingPhrase />
+                </h2>
+              </div>
+            )
           }
           centerFooter={
             selected ? (
