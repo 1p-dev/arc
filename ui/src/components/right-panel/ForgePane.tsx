@@ -21,6 +21,7 @@ import {
   ArrowLeft,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Hammer,
   Loader2,
@@ -649,6 +650,37 @@ function GalleryRow({
   onSelectTemplate,
   onStartBlank,
 }: GalleryRowProps) {
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const updateScrollAffordances = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  }, []);
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    updateScrollAffordances();
+    el.addEventListener("scroll", updateScrollAffordances, { passive: true });
+    const ro = new ResizeObserver(updateScrollAffordances);
+    ro.observe(el);
+    return () => {
+      el.removeEventListener("scroll", updateScrollAffordances);
+      ro.disconnect();
+    };
+  }, [updateScrollAffordances, tiles.length, showCreateNew]);
+
+  const scrollByTiles = useCallback((direction: 1 | -1) => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    // A tile is 320px wide + 12px gap -- scroll 2 tiles at a time.
+    el.scrollBy({ left: direction * (320 + 12) * 2, behavior: "smooth" });
+  }, []);
+
   return (
     <div className="py-3">
       <div className="px-5 pb-2 flex items-baseline gap-2">
@@ -657,7 +689,29 @@ function GalleryRow({
           {tiles.length + (showCreateNew ? 1 : 0)} {tiles.length + (showCreateNew ? 1 : 0) === 1 ? "tile" : "tiles"}
         </span>
       </div>
-      <div className="flex gap-3 overflow-x-auto px-5 pb-1 [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-thumb]:rounded-full">
+      <div className="relative group/row px-5">
+        {canScrollLeft && (
+          <button
+            onClick={() => scrollByTiles(-1)}
+            aria-label="Scroll left"
+            className="absolute left-1 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-background/90 border border-border shadow-md hover:bg-accent hover:border-primary flex items-center justify-center opacity-0 group-hover/row:opacity-100 transition-opacity"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+        )}
+        {canScrollRight && (
+          <button
+            onClick={() => scrollByTiles(1)}
+            aria-label="Scroll right"
+            className="absolute right-1 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-background/90 border border-border shadow-md hover:bg-accent hover:border-primary flex items-center justify-center opacity-0 group-hover/row:opacity-100 transition-opacity"
+          >
+            <ChevronRight className="w-5 h-5" />
+          </button>
+        )}
+        <div
+          ref={scrollerRef}
+          className="flex gap-3 overflow-x-auto pb-1 [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-thumb]:rounded-full scroll-smooth"
+        >
         {showCreateNew && (
           <button
             onClick={onStartBlank}
@@ -678,6 +732,7 @@ function GalleryRow({
         {tiles.map((t) => (
           <GalleryTile key={t.id} template={t} onSelect={() => onSelectTemplate(t.id)} />
         ))}
+        </div>
       </div>
     </div>
   );
