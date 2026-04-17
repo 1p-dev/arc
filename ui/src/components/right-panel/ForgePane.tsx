@@ -758,8 +758,8 @@ function GalleryTile({ template, onSelect }: { template: TemplateSummary; onSele
           </div>
         )}
         {template.sandbox && (
-          <span className="absolute top-1 right-1 p-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300" title="Customer-facing">
-            <Shield className="w-2.5 h-2.5" />
+          <span className="absolute bottom-0.5 left-0.5 p-1 rounded-md bg-amber-100/90 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 shadow-sm" title="Customer-facing">
+            <Shield className="w-4 h-4" />
           </span>
         )}
       </div>
