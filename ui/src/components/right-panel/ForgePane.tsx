@@ -85,11 +85,12 @@ const AVATAR_EMOJI_POOL = [
 
 /** Which templates appear in the "Popular" row. Curated by hand for now. */
 const POPULAR_TEMPLATE_IDS = [
+  "ava-chatbot-builder",
+  "kenji-client-onboarder",
+  "bay-frontend-dev",
   "corin-blog-writer",
   "carmen-ui-ux-designer",
-  "bay-frontend-dev",
   "zion-automation-builder",
-  "ava-chatbot-builder",
 ];
 
 // ---------------------------------------------------------------------------
@@ -572,7 +573,7 @@ interface GalleryRowData {
 }
 
 /** Order of categories in the gallery. "Popular" always first. */
-const CATEGORY_ORDER = ["Popular", "Writing", "Design", "Engineering", "AI", "Analytics", "Customer Facing"];
+const CATEGORY_ORDER = ["Popular", "Customer Facing", "Writing", "Design", "Engineering", "AI", "Analytics"];
 
 function buildGalleryRows(all: TemplateSummary[], filter: ForgeFilter | null): GalleryRowData[] {
   const filtered = applyFilter(all, filter);
