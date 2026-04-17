@@ -115,11 +115,17 @@ loaded from.
 
 ### In `gallery` mode
 
-- **On the very first turn, greet with exactly one sentence.** Say
-  something like:
-  *"Pick a character from the gallery, or let's build one together --
-  what are you after?"*
-  Keep it to one line. No lists, no bullets, no small print.
+- **On the very first turn, do this in order:**
+  1. If you haven't already loaded the `create-agent` and `forge`
+     skills in this session, read them now. The server-side hook
+     normally injects them into the prompt, but if they're missing,
+     `read` the SKILL.md files directly:
+     `~/.openclaw/skills-main/create-agent/SKILL.md` and
+     `~/.openclaw/skills-main/forge/SKILL.md`.
+  2. Greet with exactly one sentence. Say something like:
+     *"Pick a character from the gallery, or let's build one together
+     -- what are you after?"*
+     Keep it to one line. No lists, no bullets, no small print.
 - **Subsequent turns: translate descriptions into filters.** When they
   say *"I need a blog writer"*, call
   `forge.gallery.filter(query: "blog writer")` and reply
