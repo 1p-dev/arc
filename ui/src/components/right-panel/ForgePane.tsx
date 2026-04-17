@@ -661,13 +661,18 @@ function GalleryRow({
         {showCreateNew && (
           <button
             onClick={onStartBlank}
-            className="shrink-0 w-36 h-44 rounded-xl border-2 border-dashed border-border bg-muted/20 hover:border-primary hover:bg-primary/5 transition-colors flex flex-col items-center justify-center gap-2 text-muted-foreground hover:text-primary"
+            className="shrink-0 w-80 h-24 rounded-xl border-2 border-dashed border-border bg-muted/20 hover:border-primary hover:bg-primary/5 transition-colors flex items-center gap-3 px-3 text-left text-muted-foreground hover:text-primary"
           >
-            <Plus className="w-8 h-8" />
-            <span className="text-xs font-medium">Create new</span>
-            <span className="text-[10px] px-2 text-center leading-tight">
-              Start blank
-            </span>
+            <div className="w-[72px] h-[72px] rounded-lg border border-border bg-background/70 flex items-center justify-center shrink-0">
+              <Plus className="w-7 h-7" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="text-sm font-semibold">Create new</div>
+              <div className="text-xs opacity-80">Start blank</div>
+              <div className="text-[11px] opacity-60 mt-0.5">
+                No template -- design from scratch.
+              </div>
+            </div>
           </button>
         )}
         {tiles.map((t) => (
@@ -682,9 +687,9 @@ function GalleryTile({ template, onSelect }: { template: TemplateSummary; onSele
   return (
     <button
       onClick={onSelect}
-      className="shrink-0 w-36 h-44 rounded-xl border border-border bg-card hover:border-primary hover:shadow-md transition-all overflow-hidden flex flex-col items-center text-center group"
+      className="shrink-0 w-80 h-24 rounded-xl border border-border bg-card hover:border-primary hover:shadow-md transition-all overflow-hidden flex items-center gap-3 px-3 text-left group"
     >
-      <div className="w-full h-24 flex items-center justify-center bg-muted/40 overflow-hidden border-b border-border relative">
+      <div className="w-[72px] h-[72px] rounded-lg overflow-hidden bg-muted/40 border border-border flex items-center justify-center shrink-0 relative">
         {template.avatarDataUrl ? (
           <img
             src={template.avatarDataUrl}
@@ -692,17 +697,22 @@ function GalleryTile({ template, onSelect }: { template: TemplateSummary; onSele
             className="w-full h-full object-cover group-hover:scale-105 transition-transform"
           />
         ) : (
-          <span className="text-4xl">{template.emoji || "\u{1F916}"}</span>
+          <span className="text-3xl">{template.emoji || "\u{1F916}"}</span>
         )}
         {template.sandbox && (
-          <span className="absolute top-1.5 right-1.5 p-1 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300" title="Customer-facing">
-            <Shield className="w-3 h-3" />
+          <span className="absolute top-1 right-1 p-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300" title="Customer-facing">
+            <Shield className="w-2.5 h-2.5" />
           </span>
         )}
       </div>
-      <div className="flex-1 w-full px-2 py-2 flex flex-col justify-start">
-        <div className="text-xs font-semibold truncate">{template.name || template.title}</div>
-        <div className="text-[10px] text-muted-foreground truncate">{template.title}</div>
+      <div className="flex-1 min-w-0 py-1">
+        <div className="text-sm font-semibold truncate">{template.name || template.title}</div>
+        <div className="text-xs text-muted-foreground truncate">{template.title}</div>
+        {template.description && (
+          <div className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2 leading-snug">
+            {template.description}
+          </div>
+        )}
       </div>
     </button>
   );
