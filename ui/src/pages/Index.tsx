@@ -347,7 +347,17 @@ export default function Dashboard() {
       if (idx >= 0) setSelectedIndex(idx);
     }
 
-    void continueSession(sessionKeyFromPath);
+    // Skip continueSession for brand-new Forge gallery sessions. These
+    // have no server-side history yet, and calling continueSession would
+    // resolve *after* the auto-send fires — resetting initialMessages
+    // from undefined to [] and wiping the thread mid-conversation.
+    let isForgeNew = false;
+    try {
+      if (sessionStorage.getItem(`forge:gallery:${sessionKeyFromPath}`) === "1") isForgeNew = true;
+    } catch { /* ignore */ }
+    if (!isForgeNew) {
+      void continueSession(sessionKeyFromPath);
+    }
   }, [sessionKeyFromPath, agents, continueSession]);
 
 
