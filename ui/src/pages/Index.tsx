@@ -349,16 +349,12 @@ export default function Dashboard() {
 
     // Skip continueSession for brand-new Forge gallery sessions. These
     // have no server-side history yet, and calling continueSession would
-    // resolve *after* the auto-send fires — resetting initialMessages
-    // from undefined to [] and wiping the thread mid-conversation.
-    let isForgeNew = false;
-    try {
-      if (sessionStorage.getItem(`forge:gallery:${sessionKeyFromPath}`) === "1") isForgeNew = true;
-    } catch { /* ignore */ }
+    // reset initialMessages and wipe any in-progress conversation.
+    const isForgeNew = searchParams.get("forge") === "gallery";
     if (!isForgeNew) {
       void continueSession(sessionKeyFromPath);
     }
-  }, [sessionKeyFromPath, agents, continueSession]);
+  }, [sessionKeyFromPath, agents, continueSession, searchParams]);
 
 
   // Helper: reset chat and clear session from URL
