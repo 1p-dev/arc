@@ -205,11 +205,16 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
     [setForgeMode, setForgeSelectedTemplateId, setForgeSelectedTemplate, fetchTemplate, templates],
   );
 
-  /** Start from a blank tile. Flips straight into building mode. */
+  /** Start from a blank tile. Opens the "blank" form mode -- a simple
+   *  three-field form (Personality / Approach / Role) + basics, not the
+   *  full building card. Operator fills it in at their own pace; the
+   *  chat on the left sees the current form state via the rider and can
+   *  help refine. */
   const startBlank = useCallback(() => {
     openForge({});
     setForgeSelectedTemplateId(null);
-  }, [openForge, setForgeSelectedTemplateId]);
+    setForgeMode("blank");
+  }, [openForge, setForgeSelectedTemplateId, setForgeMode]);
 
   /** Build a draft from the full template record, then flip into building mode. */
   const startBuildingFrom = useCallback(
@@ -401,6 +406,7 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
   const headerTitle =
     forgeMode === "gallery" ? "Pick an agent"
     : forgeMode === "preview" ? "Preview"
+    : forgeMode === "blank" ? "New agent from scratch"
     : "Create agent";
 
   return (
@@ -491,6 +497,15 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
         />
       )}
 
+      {forgeMode === "blank" && forgeDraft && (
+        <ForgeBlankForm
+          draft={forgeDraft}
+          updateDraft={updateForgeDraft}
+          onCreate={handleCreate}
+          forging={forging}
+        />
+      )}
+
       {forgeMode === "building" && forgeDraft && (
         <ForgeBuildCard
           draft={forgeDraft}
@@ -515,6 +530,201 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
         />
       )}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Blank form: simple 3-area form for Create new
+// ---------------------------------------------------------------------------
+
+/**
+ * Split a ROLE.md body into the three known sections so the blank form
+ * can round-trip without data loss when the operator switches modes.
+ * Unknown / extra sections collapse into the last visible field.
+ */
+function extractSections(roleBody: string): { personality: string; approach: string; role: string } {
+  const out = { personality: "", approach: "", role: "" };
+  if (!roleBody) return out;
+  const lines = roleBody.split(/\r?\n/);
+  let current: keyof typeof out | null = null;
+  const buf: Record<string, string[]> = { personality: [], approach: [], role: [] };
+  for (const line of lines) {
+    const m = /^# +(.+?)\s*$/.exec(line);
+    if (m) {
+      const name = m[1].trim().toLowerCase();
+      if (name === "personality") { current = "personality"; continue; }
+      if (name === "approach") { current = "approach"; continue; }
+      if (name === "role") { current = "role"; continue; }
+      current = null;
+      continue;
+    }
+    if (current) buf[current].push(line);
+  }
+  out.personality = buf.personality.join("\n").trim();
+  out.approach = buf.approach.join("\n").trim();
+  out.role = buf.role.join("\n").trim();
+  return out;
+}
+
+function composeRoleBody(s: { personality: string; approach: string; role: string }): string {
+  const parts: string[] = [];
+  if (s.personality.trim()) parts.push(`# Personality\n\n${s.personality.trim()}`);
+  if (s.approach.trim()) parts.push(`# Approach\n\n${s.approach.trim()}`);
+  if (s.role.trim()) parts.push(`# Role\n\n${s.role.trim()}`);
+  return parts.join("\n\n");
+}
+
+interface ForgeBlankFormProps {
+  draft: AgentDraft;
+  updateDraft: (patch: Partial<AgentDraft>) => void;
+  onCreate: () => void;
+  forging: boolean;
+}
+
+function ForgeBlankForm({ draft, updateDraft, onCreate, forging }: ForgeBlankFormProps) {
+  const sections = useMemo(() => extractSections(draft.roleBody), [draft.roleBody]);
+
+  const updateSection = useCallback(
+    (key: "personality" | "approach" | "role", value: string) => {
+      const next = { ...sections, [key]: value };
+      updateDraft({ roleBody: composeRoleBody(next) });
+    },
+    [sections, updateDraft],
+  );
+
+  const canCreate = !!(
+    draft.name.trim() &&
+    draft.title.trim() &&
+    draft.description.trim() &&
+    (sections.personality.trim() || sections.approach.trim() || sections.role.trim())
+  );
+
+  return (
+    <>
+      <div className="flex-1 overflow-y-auto">
+        {/* Basics: Name + Role in a single row, then short description */}
+        <div className="px-5 pt-5 pb-4 space-y-3 border-b border-border">
+          <div>
+            <label className="block text-[11px] uppercase tracking-wider text-muted-foreground mb-1">
+              Name
+            </label>
+            <input
+              value={draft.name}
+              onChange={(e) => updateDraft({ name: e.target.value, id: e.target.value.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-") })}
+              placeholder="e.g. Jake, Mia, Rex"
+              className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] uppercase tracking-wider text-muted-foreground mb-1">
+              Role
+            </label>
+            <input
+              value={draft.title}
+              onChange={(e) => updateDraft({ title: e.target.value })}
+              placeholder="e.g. Customer Support, Blog Writer, Sales Analyst"
+              className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] uppercase tracking-wider text-muted-foreground mb-1">
+              What they do
+            </label>
+            <textarea
+              value={draft.description}
+              onChange={(e) => updateDraft({ description: e.target.value })}
+              rows={2}
+              placeholder="One sentence: what's their job?"
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm resize-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </div>
+          <button
+            onClick={() => updateDraft({ sandbox: !draft.sandbox })}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs border transition-colors ${
+              draft.sandbox
+                ? "bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200"
+                : "bg-accent/40 border-border text-muted-foreground hover:bg-accent"
+            }`}
+          >
+            <Shield className="w-3 h-3" />
+            {draft.sandbox ? "Customer-facing" : "Internal"}
+          </button>
+        </div>
+
+        {/* The three content fields */}
+        <div className="px-5 py-4 space-y-4">
+          <div>
+            <label className="block text-sm font-semibold mb-1">Personality</label>
+            <p className="text-[11px] text-muted-foreground mb-2">
+              How they sound. Warm? Direct? Sarcastic? A couple of sentences.
+            </p>
+            <textarea
+              value={sections.personality}
+              onChange={(e) => updateSection("personality", e.target.value)}
+              rows={4}
+              placeholder="Warm, concise, product-aware. Uses plain English over jargon."
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm resize-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-semibold mb-1">Approach</label>
+            <p className="text-[11px] text-muted-foreground mb-2">
+              How they work. What do they do first, what do they escalate, what's their process?
+            </p>
+            <textarea
+              value={sections.approach}
+              onChange={(e) => updateSection("approach", e.target.value)}
+              rows={4}
+              placeholder="Answers from the knowledge base first. If unsure, asks for a human handoff rather than guessing."
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm resize-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-semibold mb-1">Role</label>
+            <p className="text-[11px] text-muted-foreground mb-2">
+              Their actual job. What tasks they own, what they don't touch.
+            </p>
+            <textarea
+              value={sections.role}
+              onChange={(e) => updateSection("role", e.target.value)}
+              rows={4}
+              placeholder="Handles tier-1 support tickets. Escalates billing and anything account-level to a human operator."
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm resize-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Create agent button */}
+      <div className="border-t border-border bg-card px-4 py-3">
+        <button
+          onClick={onCreate}
+          disabled={!canCreate || forging}
+          className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
+            canCreate && !forging ? "shadow-md shadow-primary/20 ring-1 ring-primary/30" : ""
+          }`}
+        >
+          {forging ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" />
+              Creating...
+            </>
+          ) : (
+            <>
+              <Check className="w-4 h-4" />
+              Create agent
+            </>
+          )}
+        </button>
+        {!canCreate && (
+          <p className="mt-2 text-[11px] text-muted-foreground text-center">
+            Fill in a name, role, purpose, and at least one of the three fields above.
+          </p>
+        )}
+      </div>
+    </>
   );
 }
 

@@ -918,6 +918,29 @@ function ChatArtifactWorkspaceView({
             if (forgeFilter.domains?.length) lines.push(`- domains: ${forgeFilter.domains.join(", ")}`);
             if (forgeFilter.templateIds?.length) lines.push(`- templateIds: ${forgeFilter.templateIds.join(", ")}`);
           }
+        } else if (forgeMode === "blank" && forgeDraft) {
+          lines.push("The Forge pane is open in **blank form mode**. The operator is building an agent from scratch via a simple form.");
+          lines.push("");
+          lines.push("Current form state:");
+          lines.push(`- Name: ${forgeDraft.name || "(empty)"}`);
+          lines.push(`- Role: ${forgeDraft.title || "(empty)"}`);
+          lines.push(`- Purpose: ${forgeDraft.description || "(empty)"}`);
+          lines.push(`- Audience: ${forgeDraft.sandbox ? "Customer-facing (sandboxed)" : "Internal"}`);
+          if (forgeDraft.roleBody) {
+            lines.push("");
+            lines.push("The three body fields (Personality / Approach / Role):");
+            lines.push("```markdown");
+            lines.push(forgeDraft.roleBody);
+            lines.push("```");
+          } else {
+            lines.push("- Personality / Approach / Role: all empty");
+          }
+          lines.push("");
+          lines.push("Help the operator fill in the form. You can suggest values via `panel_command`");
+          lines.push("`forge.set_field` (fields: `name`, `title`, `description`, `sandbox`) or");
+          lines.push("`forge.suggest` for a soft proposal they accept with one click.");
+          lines.push("When the operator is happy and the form is filled, they press \"Create agent\"");
+          lines.push("at the bottom -- you cannot commit for them.");
         } else if (forgeMode === "preview") {
           const tmpl = forgeSelectedTemplate;
           if (tmpl) {
