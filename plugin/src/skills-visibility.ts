@@ -169,10 +169,21 @@ export async function resolveSkillVisibility(
  * Used by the skills_promote tool.
  */
 export async function readSkillContent(skillName: string): Promise<string | null> {
-  const skillPath = path.join(os.homedir(), ".openclaw", "skills", skillName, "SKILL.md");
-  try {
-    return await fs.readFile(skillPath, "utf-8");
-  } catch {
-    return null;
+  // Check universal skills dir first, then role-specific dirs (main, sandbox,
+  // worker). Skills that live in skills-agent/<role>/ sync to
+  // ~/.openclaw/skills-<role>/ and won't be found via the universal path.
+  const candidates = [
+    path.join(os.homedir(), ".openclaw", "skills", skillName, "SKILL.md"),
+    path.join(os.homedir(), ".openclaw", "skills-main", skillName, "SKILL.md"),
+    path.join(os.homedir(), ".openclaw", "skills-sandbox", skillName, "SKILL.md"),
+    path.join(os.homedir(), ".openclaw", "skills-worker", skillName, "SKILL.md"),
+  ];
+  for (const p of candidates) {
+    try {
+      return await fs.readFile(p, "utf-8");
+    } catch {
+      // try next
+    }
   }
+  return null;
 }
