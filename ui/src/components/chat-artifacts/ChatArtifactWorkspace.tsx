@@ -312,31 +312,39 @@ function ChatArtifactWorkspaceView({
   const gw = useContext(GatewayContext);
   const api = useJobsApi();
   const { forkSession, continueSession } = useSession();
-  const { state, openTool, openLauncher, close, hasWorkspace, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, flowdownTarget, previewMode, forgeDraft, openForge } = useRightPanel();
+  const { state, openTool, openLauncher, close, hasWorkspace, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, flowdownTarget, previewMode, forgeDraft, openForge, openForgeGallery, forgeMode, forgeFilter, forgeSelectedTemplateId } = useRightPanel();
 
-  // On mount (per session key), look for a Forge draft stashed by
-  // AgentForge.tsx when the operator handed off from the form. If found,
-  // open the Forge pane pre-filled and clear the stash. Pattern: form →
-  // sessionStorage → this hook → openForge(draft).
+  // On mount (per session key), look for a Forge draft or gallery flag
+  // stashed by the operator's entry point. Two forms:
+  //   - `forge:draft:<sessionKey>` (JSON AgentDraft) -> open in building mode (form handoff)
+  //   - `forge:gallery:<sessionKey>` ("1")            -> open in gallery mode (Create agent button)
   const forgeDraftLoadedRef = useRef<string | null>(null);
   useEffect(() => {
     if (!sessionKey) return;
     if (forgeDraftLoadedRef.current === sessionKey) return;
     forgeDraftLoadedRef.current = sessionKey;
     try {
-      const key = `forge:draft:${sessionKey}`;
-      const raw = sessionStorage.getItem(key);
-      if (!raw) return;
-      const draft = JSON.parse(raw);
-      openForge(draft);
-      sessionStorage.removeItem(key);
-      deferExpandRef.current = !isMobile;
-      if (isMobile) setMobileTab("canvas");
+      const draftKey = `forge:draft:${sessionKey}`;
+      const raw = sessionStorage.getItem(draftKey);
+      if (raw) {
+        const draft = JSON.parse(raw);
+        openForge(draft);
+        sessionStorage.removeItem(draftKey);
+        deferExpandRef.current = !isMobile;
+        if (isMobile) setMobileTab("canvas");
+        return;
+      }
+      const galleryKey = `forge:gallery:${sessionKey}`;
+      if (sessionStorage.getItem(galleryKey) === "1") {
+        openForgeGallery();
+        sessionStorage.removeItem(galleryKey);
+        deferExpandRef.current = !isMobile;
+        if (isMobile) setMobileTab("canvas");
+      }
     } catch {
-      // Malformed stash -- ignore; operator can still use the form submission's
-      // chat handoff message to drive the conversation.
+      // Malformed stash -- ignore; operator can still open the Forge manually.
     }
-  }, [sessionKey, openForge, isMobile]);
+  }, [sessionKey, openForge, openForgeGallery, isMobile]);
   const { requestHide, requestShow, setPreviewActive } = useSidebarCollapse();
   const [mobileTab, setMobileTab] = useState<"chat" | "canvas">("chat");
   const rightPanelRef = useRef<ImperativePanelHandle | null>(null);
@@ -488,6 +496,10 @@ function ChatArtifactWorkspaceView({
       const skill = info.args?.skill as string | undefined;
       const section = info.args?.section as string | undefined;
       const reason = info.args?.reason as string | undefined;
+      const templateId = info.args?.templateId as string | undefined;
+      const query = info.args?.query as string | undefined;
+      const domains = info.args?.domains as string[] | undefined;
+      const templateIds = info.args?.templateIds as string[] | undefined;
 
       switch (command) {
         case "flowdown.focus_step":
@@ -542,6 +554,21 @@ function ChatArtifactWorkspaceView({
           break;
         case "forge.commit_request":
           panelCommandBus.dispatch({ kind: "forge", type: "commit_request", reason });
+          break;
+        case "forge.gallery.filter":
+          panelCommandBus.dispatch({ kind: "forge", type: "gallery_filter", query, domains, templateIds });
+          break;
+        case "forge.gallery.clear_filter":
+          panelCommandBus.dispatch({ kind: "forge", type: "gallery_clear_filter" });
+          break;
+        case "forge.select_template":
+          if (templateId) panelCommandBus.dispatch({ kind: "forge", type: "select_template", templateId });
+          break;
+        case "forge.back_to_gallery":
+          panelCommandBus.dispatch({ kind: "forge", type: "back_to_gallery" });
+          break;
+        case "forge.start_building":
+          panelCommandBus.dispatch({ kind: "forge", type: "start_building" });
           break;
         case "panel.close":
           close();
@@ -816,55 +843,78 @@ function ChatArtifactWorkspaceView({
         parts.push(lines.join("\n"));
       }
 
-      // Inject the current AgentDraft when the Forge pane is active.
-      // Pattern copied from Flowdown above: rides silently on
-      // extraSystemPrompt so the LLM sees the latest card state on the
-      // next user turn without per-keystroke token cost.
-      if (state.mode === "active" && state.tool === "forge" && forgeDraft) {
+      // Inject the current Forge pane state so the LLM always knows what
+      // the operator is looking at. Rides silently on extraSystemPrompt so
+      // there's no per-keystroke token cost.
+      if (state.mode === "active" && state.tool === "forge") {
         const lines: string[] = [];
-        lines.push("The operator is designing a new agent in the Forge pane. Current draft:");
-        lines.push("");
-        lines.push(`- id: ${forgeDraft.id || "(unset)"}`);
-        lines.push(`- title: ${forgeDraft.title || "(unset)"}`);
-        lines.push(`- name: ${forgeDraft.name || "(unset, operator hasn't picked a friendly label)"}`);
-        lines.push(`- domain: ${forgeDraft.domain || "general"}`);
-        lines.push(`- sandbox: ${forgeDraft.sandbox ? "true -- customer-facing" : "false"}`);
-        if (forgeDraft.owner) lines.push(`- owner: ${forgeDraft.owner}`);
-        if (forgeDraft.channel) lines.push(`- channel: ${forgeDraft.channel}`);
-        lines.push(`- description: ${forgeDraft.description || "(unset)"}`);
-        const forced = forgeDraft.skills.forceLoaded ?? [];
-        if (forced.length > 0) {
-          lines.push(`- skills.forceLoaded: ${forced.join(", ")}`);
-        }
-        const hinted = forgeDraft.skills.hinted ?? [];
-        if (hinted.length > 0) {
-          lines.push(`- skills.hinted: ${hinted.join(", ")}`);
-        }
-        if (forgeDraft.knowledge && forgeDraft.knowledge.length > 0) {
-          lines.push(`- knowledge: ${forgeDraft.knowledge.length} file(s) queued`);
-        }
-        lines.push("");
-        lines.push(
-          "Read the `create-agent` skill and guide the operator through anything the card doesn't cover " +
-          "(Fold verify, channel binding, tool authoring if sandboxed). You can update the card directly " +
-          "via `panel_command` with `forge.set_field`, `forge.add_skill`, `forge.remove_skill`, `forge.suggest`, " +
-          "`forge.highlight`, or `forge.commit_request`. The operator presses Forge to commit -- you cannot " +
-          "commit on their behalf."
-        );
-        if (forgeDraft.roleBody) {
+
+        if (forgeMode === "gallery") {
+          lines.push("The Forge pane is open in **gallery mode**. The operator is browsing template tiles.");
+          lines.push("Stay quiet unless they ask for help or describe what they want. If they describe what");
+          lines.push("they're after, use `panel_command` with `forge.gallery.filter` (query / domains / templateIds)");
+          lines.push("to narrow the visible tiles. `forge.gallery.clear_filter` resets. If they clearly pick one,");
+          lines.push("use `forge.select_template` with the templateId to open the preview.");
+          if (forgeFilter && (forgeFilter.query || forgeFilter.domains?.length || forgeFilter.templateIds?.length)) {
+            lines.push("");
+            lines.push("Current filter:");
+            if (forgeFilter.query) lines.push(`- query: ${forgeFilter.query}`);
+            if (forgeFilter.domains?.length) lines.push(`- domains: ${forgeFilter.domains.join(", ")}`);
+            if (forgeFilter.templateIds?.length) lines.push(`- templateIds: ${forgeFilter.templateIds.join(", ")}`);
+          }
+        } else if (forgeMode === "preview") {
+          lines.push(`The Forge pane is open in **preview mode**. The operator is looking at template '${forgeSelectedTemplateId ?? "(unknown)"}'.`);
+          lines.push("Stay quiet unless they signal intent. If they say something like 'yes this one' / 'let's build it' /");
+          lines.push("'use this', issue `panel_command` with `forge.start_building` to flip into building mode, or wait");
+          lines.push("for them to press the `Forge this` button. To return to the gallery: `forge.back_to_gallery`.");
+        } else if (forgeMode === "building" && forgeDraft) {
+          lines.push("The Forge pane is open in **building mode**. The operator is designing a new agent. Current draft:");
           lines.push("");
-          lines.push("Current ROLE.md body:");
-          lines.push("```markdown");
-          lines.push(forgeDraft.roleBody);
-          lines.push("```");
+          lines.push(`- id: ${forgeDraft.id || "(unset)"}`);
+          lines.push(`- title: ${forgeDraft.title || "(unset)"}`);
+          lines.push(`- name: ${forgeDraft.name || "(unset, operator hasn't picked a friendly label)"}`);
+          lines.push(`- domain: ${forgeDraft.domain || "general"}`);
+          lines.push(`- sandbox: ${forgeDraft.sandbox ? "true -- customer-facing" : "false"}`);
+          if (forgeDraft.owner) lines.push(`- owner: ${forgeDraft.owner}`);
+          if (forgeDraft.channel) lines.push(`- channel: ${forgeDraft.channel}`);
+          lines.push(`- description: ${forgeDraft.description || "(unset)"}`);
+          if (forgeSelectedTemplateId) {
+            lines.push(`- seeded from template: ${forgeSelectedTemplateId}`);
+          }
+          const forced = forgeDraft.skills.forceLoaded ?? [];
+          if (forced.length > 0) {
+            lines.push(`- skills.forceLoaded: ${forced.join(", ")}`);
+          }
+          const hinted = forgeDraft.skills.hinted ?? [];
+          if (hinted.length > 0) {
+            lines.push(`- skills.hinted: ${hinted.join(", ")}`);
+          }
+          if (forgeDraft.knowledge && forgeDraft.knowledge.length > 0) {
+            lines.push(`- knowledge: ${forgeDraft.knowledge.length} file(s) queued`);
+          }
+          lines.push("");
+          lines.push(
+            "Collaborate on any remaining edits. You can mutate the card via `panel_command` with " +
+            "`forge.set_field`, `forge.add_skill`, `forge.remove_skill`, `forge.suggest`, `forge.highlight`, " +
+            "or `forge.commit_request`. The operator presses the 'Create agent' button to commit -- you " +
+            "cannot commit on their behalf. Read the `create-agent` skill for the decision flow."
+          );
+          if (forgeDraft.roleBody) {
+            lines.push("");
+            lines.push("Current ROLE.md body:");
+            lines.push("```markdown");
+            lines.push(forgeDraft.roleBody);
+            lines.push("```");
+          }
         }
-        parts.push(lines.join("\n"));
+
+        if (lines.length > 0) parts.push(lines.join("\n"));
       }
 
       if (parts.length === 0) return text;
       return { text, extraSystemPrompt: parts.join("\n\n") };
     };
-  }, [activeArtifact, jobId, state, flowdownTarget, forgeDraft]);
+  }, [activeArtifact, jobId, state, flowdownTarget, forgeDraft, forgeMode, forgeFilter, forgeSelectedTemplateId]);
 
   // Save artifact to workspace and open in preview pane
   const targetWorkspaceId = workspaceTarget?.workspaceId || propsNamedWorkspaceId;

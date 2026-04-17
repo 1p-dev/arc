@@ -271,7 +271,19 @@ export default function Agents() {
         )}
 
         <button
-          onClick={() => navigate("/agents/new")}
+          onClick={() => {
+            // Gallery-first entry: spin up a fresh main session with the
+            // Forge gallery pre-flagged. ChatArtifactWorkspace reads this
+            // on mount and calls openForgeGallery().
+            const sessionKey = `agent:main:aa:${crypto.randomUUID()}`;
+            try {
+              sessionStorage.setItem(`forge:gallery:${sessionKey}`, "1");
+            } catch {
+              // sessionStorage unavailable -- chat still opens, just without
+              // the pre-opened Forge pane. Operator can open it manually.
+            }
+            navigate(`/chat/${sessionKey.replaceAll(":", "/")}`);
+          }}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors shrink-0"
         >
           <Plus className="w-4 h-4" />

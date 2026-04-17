@@ -1,27 +1,80 @@
 /**
- * Forge pane -- right-panel surface for the chat+card agent creation flow.
+ * Forge pane -- right-panel surface for the gallery-first agent creation flow.
  *
- * Scaffold only. Phase D ships the type definitions, context wiring, and
- * a visible placeholder with every draft field rendered editably in a
- * flat list. Phases E+ polish each section into its own affordance
- * (inline avatar tile, markdown expand, chip picker, sandbox-variant
- * sections, sketched-stroke accents, etc.).
+ * Three modes:
+ *
+ *   gallery  -- horizontal sliding rows of template tiles, grouped by
+ *               category. Top row is "Popular" and starts with a
+ *               "Create new" blank tile. Clicking a tile flips to preview.
+ *   preview  -- full card of one template (avatar, personality, approach,
+ *               role, skills). Operator can either click "Forge this" to
+ *               flip into building mode, or go back to the gallery.
+ *   building -- same card, editable. Operator adjusts as needed; chat-side
+ *               LLM mutates the same draft via `forge.*` panel_command
+ *               verbs. Press "Create agent" to commit via `agent.forge.commit`.
  *
  * See planning/forge-redesign/README.md for the full design.
  */
 
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronRight, Loader2, Plus, Shuffle, Shield, X } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Hammer,
+  Loader2,
+  Plus,
+  Shield,
+  Shuffle,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import { GatewayContext } from "@/gateway/store";
 import { panelCommandBus, type PanelCommand } from "@/components/flowdown/panelCommandBus";
-import { useRightPanel, type AgentDraft } from "./RightPanelContext";
+import {
+  useRightPanel,
+  type AgentDraft,
+  type ForgeFilter,
+  EMPTY_AGENT_DRAFT,
+} from "./RightPanelContext";
 
-/** Shuffleable emoji set for the avatar tile. Deliberately wide -- pack
- *  defaults cover engineering / writing / design / research / sysadmin /
- *  support so the operator can pick something that fits their new
- *  agent's character without browsing an emoji picker. */
+// ---------------------------------------------------------------------------
+// Types (mirror plugin/src/template-registry.ts summary + full shapes)
+// ---------------------------------------------------------------------------
+
+interface TemplateSummary {
+  id: string;
+  name: string;
+  title: string;
+  domain: string;
+  description: string;
+  emoji: string;
+  category: string;
+  source: "bundled" | "user";
+  format: "simple" | "pack";
+  sandbox?: boolean;
+  avatarDataUrl?: string;
+}
+
+interface TemplateFull extends TemplateSummary {
+  body: string;
+  roleSections?: Record<string, string>;
+  sectionOrder?: string[];
+  skills?: { forceLoaded?: string[]; hinted?: string[] };
+  sandbox?: boolean;
+  owner?: string;
+  channel?: string;
+  capabilities?: string[];
+  strengths?: string;
+  knowledge?: Array<{ path: string; content: string }>;
+  tools?: unknown[];
+}
+
+/** Shuffleable emoji set for the avatar tile (used when a template has no
+ *  avatar image or the operator starts blank). */
 const AVATAR_EMOJI_POOL = [
   "\u{1F4BB}", "\u{270D}\u{FE0F}", "\u{1F3A8}", "\u{1F50D}", "\u{1F6E0}\u{FE0F}",
   "\u{1F4CB}", "\u{1F4AC}", "\u{2753}", "\u{1F9E0}", "\u{1F3AF}",
@@ -29,44 +82,171 @@ const AVATAR_EMOJI_POOL = [
   "\u{1F3AD}", "\u{1F3AC}", "\u{1F4DA}", "\u{1F4F0}", "\u{1F916}",
 ];
 
+/** Which templates appear in the "Popular" row. Curated by hand for now. */
+const POPULAR_TEMPLATE_IDS = [
+  "corin-blog-writer",
+  "carmen-ui-ux-designer",
+  "bay-frontend-dev",
+  "zion-automation-builder",
+  "ava-chatbot-builder",
+];
+
+// ---------------------------------------------------------------------------
+// Props
+// ---------------------------------------------------------------------------
+
 interface ForgePaneProps {
   onClose: () => void;
-  /** Optional click handler for the Forge button. When provided, overrides
+  /** Optional click handler for the Create button. When provided, overrides
    *  the default `agent.forge.commit` invocation -- useful for tests. */
   onForge?: (draft: AgentDraft) => Promise<void> | void;
 }
 
+// ---------------------------------------------------------------------------
+// Main pane
+// ---------------------------------------------------------------------------
+
 export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
-  const { forgeDraft, updateForgeDraft } = useRightPanel();
+  const {
+    forgeDraft,
+    forgeMode,
+    forgeFilter,
+    forgeSelectedTemplateId,
+    openForge,
+    setForgeMode,
+    setForgeFilter,
+    setForgeSelectedTemplateId,
+    updateForgeDraft,
+    setForgeDraft,
+  } = useRightPanel();
   const gw = useContext(GatewayContext);
   const navigate = useNavigate();
 
-  const [forging, setForging] = useState(false);
-  /** Pulsing highlight driven by `forge.highlight` panel commands.
-   *  Cleared automatically after the animation settles. */
+  const [templates, setTemplates] = useState<TemplateSummary[] | null>(null);
+  const [templatesLoading, setTemplatesLoading] = useState(false);
+
+  // Template cache for preview/building so we only fetch each full template
+  // once per session.
+  const templateCacheRef = useRef<Map<string, TemplateFull>>(new Map());
+
+  /** Load the summary list on first mount. */
+  useEffect(() => {
+    if (!gw || templates) return;
+    setTemplatesLoading(true);
+    gw.request("agent.templates.list", {})
+      .then((res) => {
+        if (res.ok && res.payload) {
+          const payload = res.payload as { templates?: TemplateSummary[] };
+          setTemplates(payload.templates ?? []);
+        }
+      })
+      .catch(() => setTemplates([]))
+      .finally(() => setTemplatesLoading(false));
+  }, [gw, templates]);
+
+  /** Fetch one template in full and cache it. */
+  const fetchTemplate = useCallback(
+    async (templateId: string): Promise<TemplateFull | null> => {
+      const cached = templateCacheRef.current.get(templateId);
+      if (cached) return cached;
+      if (!gw) return null;
+      try {
+        const res = await gw.request("agent.templates.get", { id: templateId });
+        if (res.ok && res.payload) {
+          const full = res.payload as TemplateFull;
+          templateCacheRef.current.set(templateId, full);
+          return full;
+        }
+      } catch {
+        // fall through
+      }
+      return null;
+    },
+    [gw],
+  );
+
+  /** Go from gallery to preview for a given template. */
+  const selectTemplate = useCallback(
+    async (templateId: string) => {
+      setForgeSelectedTemplateId(templateId);
+      setForgeMode("preview");
+      // Warm the cache so preview renders instantly.
+      await fetchTemplate(templateId);
+    },
+    [setForgeMode, setForgeSelectedTemplateId, fetchTemplate],
+  );
+
+  /** Start from a blank tile. Flips straight into building mode. */
+  const startBlank = useCallback(() => {
+    openForge({});
+    setForgeSelectedTemplateId(null);
+  }, [openForge, setForgeSelectedTemplateId]);
+
+  /** Build a draft from the full template record, then flip into building mode. */
+  const startBuildingFrom = useCallback(
+    async (templateId: string) => {
+      const full = await fetchTemplate(templateId);
+      if (!full) {
+        toast.error("Couldn't load that template.");
+        return;
+      }
+      const draft: Partial<AgentDraft> = {
+        ...EMPTY_AGENT_DRAFT,
+        sourceTemplateId: full.id,
+        // Keep the pack's id as the initial suggestion; operator can edit.
+        id: full.id,
+        title: full.title,
+        name: full.name ?? "",
+        description: full.description,
+        domain: full.domain,
+        emoji: full.emoji,
+        roleBody: full.body,
+        avatarDataUrl: full.avatarDataUrl,
+        sandbox: full.sandbox ?? false,
+        owner: full.owner,
+        channel: full.channel,
+        skills: {
+          forceLoaded: full.skills?.forceLoaded ?? [],
+          hinted: full.skills?.hinted ?? [],
+        },
+        knowledge: full.knowledge ?? [],
+        tools: full.tools ?? [],
+      };
+      openForge(draft);
+    },
+    [fetchTemplate, openForge],
+  );
+
+  /** Back to gallery from preview or building. */
+  const backToGallery = useCallback(() => {
+    setForgeMode("gallery");
+    setForgeSelectedTemplateId(null);
+    setForgeDraft({ ...EMPTY_AGENT_DRAFT, version: 0 });
+    // Clear draft so we don't carry stale state
+    // (setForgeDraft bumps version and replaces wholesale)
+  }, [setForgeMode, setForgeSelectedTemplateId, setForgeDraft]);
+
+  // -------------------------------------------------------------------------
+  // Subscribe to LLM-originated forge commands from the panel bus
+  // -------------------------------------------------------------------------
+
+  /** Pulsing highlight driven by `forge.highlight` panel commands. */
   const [highlightedSection, setHighlightedSection] = useState<string | null>(null);
-  /** Short "please commit" banner driven by `forge.commit_request`. */
   const [commitPrompt, setCommitPrompt] = useState<string | null>(null);
-  /** Main-suggested field values the operator can accept with one click.
-   *  Keyed by field name; last-write-wins if main re-suggests. */
   const [suggestions, setSuggestions] = useState<Record<string, unknown>>({});
 
-  // Clear the highlight after the CSS animation settles
   useEffect(() => {
     if (!highlightedSection) return;
     const t = setTimeout(() => setHighlightedSection(null), 1400);
     return () => clearTimeout(t);
   }, [highlightedSection]);
 
-  // Subscribe to LLM-originated forge commands on the panel bus
   useEffect(() => {
     const unsub = panelCommandBus.subscribe((cmd: PanelCommand) => {
       if (cmd.kind !== "forge") return;
       switch (cmd.type) {
         case "set_field":
           updateForgeDraft({ [cmd.field]: cmd.value } as Partial<AgentDraft>);
-          // Clear any pending suggestion for that field since the value
-          // just landed directly.
           setSuggestions((s) => {
             if (!(cmd.field in s)) return s;
             const { [cmd.field]: _, ...rest } = s;
@@ -101,19 +281,54 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
           setHighlightedSection(cmd.section);
           break;
         case "commit_request":
-          setCommitPrompt(cmd.reason ?? "Ready to forge?");
+          setCommitPrompt(cmd.reason ?? "Ready to create?");
           setHighlightedSection("identity");
+          break;
+        case "gallery_filter":
+          setForgeFilter({
+            query: cmd.query,
+            domains: cmd.domains,
+            templateIds: cmd.templateIds,
+          });
+          // If we're in preview/building, stay there -- filter only applies
+          // to the gallery view. Operator can go back to see the filtered list.
+          break;
+        case "gallery_clear_filter":
+          setForgeFilter(null);
+          break;
+        case "select_template":
+          void selectTemplate(cmd.templateId);
+          break;
+        case "back_to_gallery":
+          backToGallery();
+          break;
+        case "start_building":
+          // If we're in preview with a selected template, promote into building.
+          if (forgeMode === "preview" && forgeSelectedTemplateId) {
+            void startBuildingFrom(forgeSelectedTemplateId);
+          }
           break;
       }
     });
     return unsub;
-  }, [forgeDraft, updateForgeDraft]);
+  }, [
+    forgeDraft,
+    forgeMode,
+    forgeSelectedTemplateId,
+    updateForgeDraft,
+    setForgeFilter,
+    selectTemplate,
+    backToGallery,
+    startBuildingFrom,
+  ]);
 
-  /**
-   * Commit the draft via `agent.forge.commit`. Falls back to the caller-
-   * supplied `onForge` when provided (for tests or alternate entry paths).
-   */
-  const handleForge = useCallback(async () => {
+  // -------------------------------------------------------------------------
+  // Commit
+  // -------------------------------------------------------------------------
+
+  const [forging, setForging] = useState(false);
+
+  const handleCreate = useCallback(async () => {
     if (!forgeDraft) return;
     if (onForge) {
       try {
@@ -134,164 +349,47 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
       if (res.ok && res.payload) {
         const payload = res.payload as { agentId?: string; created?: boolean; message?: string };
         if (payload.created && payload.agentId) {
-          toast.success(payload.message ?? `Agent '${payload.agentId}' forged.`);
+          toast.success(payload.message ?? `Agent '${payload.agentId}' created.`);
           navigate(`/agents/${payload.agentId}`);
         } else {
-          toast.error(payload.message ?? "Forge failed.");
+          toast.error(payload.message ?? "Create failed.");
         }
       } else {
         const errPayload = res.error as { message?: string } | undefined;
-        toast.error(errPayload?.message ?? "Forge failed.");
+        toast.error(errPayload?.message ?? "Create failed.");
       }
     } catch (err: any) {
-      toast.error(err?.message ?? "Forge failed.");
+      toast.error(err?.message ?? "Create failed.");
     } finally {
       setForging(false);
     }
   }, [forgeDraft, onForge, gw, navigate]);
 
-  /** Accept a pending main-suggested value and drop it from the map. */
-  const acceptSuggestion = useCallback((field: string) => {
-    if (!(field in suggestions)) return;
-    updateForgeDraft({ [field]: suggestions[field] } as Partial<AgentDraft>);
-    setSuggestions((s) => {
-      const { [field]: _, ...rest } = s;
-      return rest;
-    });
-  }, [suggestions, updateForgeDraft]);
+  // -------------------------------------------------------------------------
+  // Render
+  // -------------------------------------------------------------------------
 
-  const dismissSuggestion = useCallback((field: string) => {
-    setSuggestions((s) => {
-      const { [field]: _, ...rest } = s;
-      return rest;
-    });
-  }, []);
-
-  /** Utility for section wrappers to react to highlight pulses. */
-  const sectionClasses = useCallback(
-    (section: string): string => {
-      return highlightedSection === section
-        ? "animate-pulse ring-1 ring-primary/60 rounded-md p-2 -m-2 transition-shadow"
-        : "";
-    },
-    [highlightedSection],
-  );
-
-  /** Suggestion renderer -- shown beneath a field when main has proposed
-   *  a value. Operator accepts with ✓ or dismisses with ×. */
-  const renderSuggestion = useCallback(
-    (field: string) => {
-      if (!(field in suggestions)) return null;
-      const raw = suggestions[field];
-      const display =
-        typeof raw === "string"
-          ? raw
-          : typeof raw === "boolean"
-            ? raw ? "yes" : "no"
-            : JSON.stringify(raw);
-      return (
-        <div className="mt-1 flex items-center gap-1.5 rounded-md bg-primary/5 border border-primary/20 px-2 py-1 text-[11px]">
-          <span className="text-muted-foreground shrink-0">main suggests:</span>
-          <span className="flex-1 truncate text-foreground/80" title={display}>{display}</span>
-          <button
-            onClick={() => acceptSuggestion(field)}
-            className="p-0.5 rounded text-primary hover:bg-primary/10"
-            title="Accept suggestion"
-          >
-            <Check className="w-3 h-3" />
-          </button>
-          <button
-            onClick={() => dismissSuggestion(field)}
-            className="p-0.5 rounded text-muted-foreground hover:bg-accent"
-            title="Dismiss"
-          >
-            <X className="w-3 h-3" />
-          </button>
-        </div>
-      );
-    },
-    [suggestions, acceptSuggestion, dismissSuggestion],
-  );
-
-  // Keep the ref so non-reactive consumers can read the latest draft if needed
-  const draftRef = useRef<AgentDraft | null>(null);
-  useEffect(() => { draftRef.current = forgeDraft; }, [forgeDraft]);
-
-  // --- Skill chip helpers -------------------------------------------------
-  const [newSkill, setNewSkill] = useState("");
-  const addSkill = useCallback((name: string) => {
-    const trimmed = name.trim();
-    if (!trimmed || !forgeDraft) return;
-    const current = forgeDraft.skills.forceLoaded ?? [];
-    if (current.includes(trimmed)) return;
-    updateForgeDraft({
-      skills: { ...forgeDraft.skills, forceLoaded: [...current, trimmed] },
-    });
-    setNewSkill("");
-  }, [forgeDraft, updateForgeDraft]);
-  const removeSkill = useCallback((name: string) => {
-    if (!forgeDraft) return;
-    const current = forgeDraft.skills.forceLoaded ?? [];
-    updateForgeDraft({
-      skills: { ...forgeDraft.skills, forceLoaded: current.filter((s) => s !== name) },
-    });
-  }, [forgeDraft, updateForgeDraft]);
-
-  // --- Knowledge file chip helpers (sandbox-only) -------------------------
-  const removeKnowledgeFile = useCallback((path: string) => {
-    if (!forgeDraft?.knowledge) return;
-    updateForgeDraft({
-      knowledge: forgeDraft.knowledge.filter((f) => f.path !== path),
-    });
-  }, [forgeDraft, updateForgeDraft]);
-
-  // --- Avatar emoji randomiser -------------------------------------------
-  const randomiseEmoji = useCallback(() => {
-    const choice = AVATAR_EMOJI_POOL[Math.floor(Math.random() * AVATAR_EMOJI_POOL.length)];
-    updateForgeDraft({ emoji: choice });
-  }, [updateForgeDraft]);
-
-  // --- Collapsible sections ---------------------------------------------
-  const [showPersonality, setShowPersonality] = useState(false);
-  const [showAdvanced, setShowAdvanced] = useState(false);
-
-  // Derived: short preview of the ROLE.md body for the collapsed state
-  const personalityPreview = useMemo(() => {
-    const body = forgeDraft?.roleBody ?? "";
-    // Strip leading markdown headings + pick the first meaningful line
-    const lines = body
-      .split("\n")
-      .map((l) => l.replace(/^#+\s*/, "").trim())
-      .filter(Boolean);
-    const first = lines[0] ?? "";
-    return first.length > 90 ? first.slice(0, 90) + "..." : first;
-  }, [forgeDraft?.roleBody]);
-
-  if (!forgeDraft) {
-    return (
-      <div className="flex h-full items-center justify-center bg-background/30 p-6 text-sm text-muted-foreground">
-        No draft loaded.
-      </div>
-    );
-  }
-
-  // `title` is the structural role (required); `name` is the friendly
-  // personal label (optional -- some operators prefer to skip it).
-  const canForge = !!(
-    forgeDraft.id.trim() &&
-    forgeDraft.title.trim() &&
-    forgeDraft.description.trim() &&
-    forgeDraft.roleBody.trim()
-  );
+  const headerTitle =
+    forgeMode === "gallery" ? "Pick an agent"
+    : forgeMode === "preview" ? "Preview"
+    : "Create agent";
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      {/* Header -- subtle hand-drawn underline under the title to echo
-          the Flowdown pane's pencil-sketch accent. */}
+      {/* Header */}
       <div className="flex items-center justify-between border-b border-border bg-card px-4 py-2.5">
         <div className="flex items-center gap-2">
+          {forgeMode !== "gallery" && (
+            <button
+              onClick={backToGallery}
+              className="p-1 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+              title="Back to gallery"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          )}
           <span className="relative inline-flex items-baseline text-base font-semibold">
-            Forge
+            {headerTitle}
             <svg
               aria-hidden
               viewBox="0 0 64 6"
@@ -307,9 +405,11 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
               />
             </svg>
           </span>
-          <span className="text-xs text-muted-foreground">
-            {forgeDraft.sandbox ? "customer-facing agent" : "internal agent"}
-          </span>
+          {forgeMode === "building" && forgeDraft && (
+            <span className="text-xs text-muted-foreground">
+              {forgeDraft.sandbox ? "customer-facing" : "internal"}
+            </span>
+          )}
         </div>
         <button
           onClick={onClose}
@@ -320,9 +420,8 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
         </button>
       </div>
 
-      {/* Commit prompt banner (driven by `forge.commit_request` panel
-          command). Dismiss after the user clicks Forge, or by clicking ×. */}
-      {commitPrompt && (
+      {/* Commit prompt banner (shown in building mode after `forge.commit_request`). */}
+      {forgeMode === "building" && commitPrompt && (
         <div className="border-b border-primary/30 bg-primary/5 px-4 py-2 flex items-center gap-2 text-xs">
           <span className="flex-1 text-foreground/90">{commitPrompt}</span>
           <button
@@ -335,22 +434,545 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
         </div>
       )}
 
-      {/* Body -- profile-card layout. Headline area (avatar + title + name +
-          purpose) dominates; personality + advanced live in expanders. The
-          idea is the operator sees a tidy card, not a data-entry form. */}
+      {/* Mode body */}
+      {forgeMode === "gallery" && (
+        <ForgeGallery
+          templates={templates}
+          templatesLoading={templatesLoading}
+          filter={forgeFilter}
+          onClearFilter={() => setForgeFilter(null)}
+          onSelectTemplate={selectTemplate}
+          onStartBlank={startBlank}
+        />
+      )}
+
+      {forgeMode === "preview" && forgeSelectedTemplateId && (
+        <ForgePreview
+          templateId={forgeSelectedTemplateId}
+          fetchTemplate={fetchTemplate}
+          onForgeThis={() => startBuildingFrom(forgeSelectedTemplateId)}
+          onBack={backToGallery}
+        />
+      )}
+
+      {forgeMode === "building" && forgeDraft && (
+        <ForgeBuildCard
+          draft={forgeDraft}
+          updateDraft={updateForgeDraft}
+          highlightedSection={highlightedSection}
+          suggestions={suggestions}
+          onAcceptSuggestion={(field) => {
+            updateForgeDraft({ [field]: suggestions[field] } as Partial<AgentDraft>);
+            setSuggestions((s) => {
+              const { [field]: _, ...rest } = s;
+              return rest;
+            });
+          }}
+          onDismissSuggestion={(field) => {
+            setSuggestions((s) => {
+              const { [field]: _, ...rest } = s;
+              return rest;
+            });
+          }}
+          onCreate={handleCreate}
+          forging={forging}
+        />
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Gallery view
+// ---------------------------------------------------------------------------
+
+interface ForgeGalleryProps {
+  templates: TemplateSummary[] | null;
+  templatesLoading: boolean;
+  filter: ForgeFilter | null;
+  onClearFilter: () => void;
+  onSelectTemplate: (id: string) => void;
+  onStartBlank: () => void;
+}
+
+function ForgeGallery({
+  templates,
+  templatesLoading,
+  filter,
+  onClearFilter,
+  onSelectTemplate,
+  onStartBlank,
+}: ForgeGalleryProps) {
+  const rows = useMemo(() => {
+    if (!templates) return [];
+    return buildGalleryRows(templates, filter);
+  }, [templates, filter]);
+
+  const hasFilter = !!(filter && (filter.query || filter.domains?.length || filter.templateIds?.length));
+
+  if (templatesLoading && !templates) {
+    return (
+      <div className="flex-1 flex items-center justify-center text-sm text-muted-foreground">
+        <Loader2 className="w-4 h-4 animate-spin mr-2" />
+        Loading templates...
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex-1 overflow-y-auto">
+      {hasFilter && (
+        <div className="px-5 py-2 border-b border-border bg-primary/5 flex items-center gap-2 text-xs">
+          <Sparkles className="w-3 h-3 text-primary" />
+          <span className="flex-1 truncate">
+            Filtered {filter?.query ? `on "${filter.query}"` : ""}
+            {filter?.domains?.length ? ` in ${filter.domains.join(", ")}` : ""}
+          </span>
+          <button
+            onClick={onClearFilter}
+            className="text-primary hover:underline"
+          >
+            Show all
+          </button>
+        </div>
+      )}
+
+      {rows.map((row) => (
+        <GalleryRow
+          key={row.category}
+          category={row.category}
+          tiles={row.tiles}
+          showCreateNew={row.category === "Popular"}
+          onSelectTemplate={onSelectTemplate}
+          onStartBlank={onStartBlank}
+        />
+      ))}
+
+      {rows.length === 0 && (
+        <div className="p-8 text-center text-sm text-muted-foreground">
+          No templates match.
+          {hasFilter && (
+            <>
+              {" "}
+              <button onClick={onClearFilter} className="text-primary hover:underline">
+                Show all
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface GalleryRowData {
+  category: string;
+  tiles: TemplateSummary[];
+}
+
+/** Order of categories in the gallery. "Popular" always first. */
+const CATEGORY_ORDER = ["Popular", "Writing", "Design", "Engineering", "AI", "Analytics", "Customer Facing"];
+
+function buildGalleryRows(all: TemplateSummary[], filter: ForgeFilter | null): GalleryRowData[] {
+  const filtered = applyFilter(all, filter);
+
+  // Group by category (or "Other" fallback)
+  const byCategory = new Map<string, TemplateSummary[]>();
+  for (const t of filtered) {
+    const cat = normaliseCategory(t.category);
+    const arr = byCategory.get(cat) ?? [];
+    arr.push(t);
+    byCategory.set(cat, arr);
+  }
+
+  // Always show Popular row first when the filter isn't active -- curated list.
+  const rows: GalleryRowData[] = [];
+  if (!filter || (!filter.query && !filter.domains?.length && !filter.templateIds?.length)) {
+    const popularTiles = POPULAR_TEMPLATE_IDS
+      .map((id) => filtered.find((t) => t.id === id))
+      .filter((t): t is TemplateSummary => !!t);
+    rows.push({ category: "Popular", tiles: popularTiles });
+  }
+
+  // Then remaining categories in preferred order, then anything else alphabetically.
+  const seen = new Set<string>();
+  for (const cat of CATEGORY_ORDER) {
+    if (cat === "Popular") continue;
+    const tiles = byCategory.get(cat);
+    if (tiles && tiles.length > 0) {
+      rows.push({ category: cat, tiles });
+      seen.add(cat);
+    }
+  }
+  const remaining = [...byCategory.keys()].filter((c) => !seen.has(c) && c !== "Popular").sort();
+  for (const cat of remaining) {
+    rows.push({ category: cat, tiles: byCategory.get(cat)! });
+  }
+
+  return rows;
+}
+
+function normaliseCategory(raw: string): string {
+  if (!raw) return "Other";
+  // Title-case first letter for display. Pack yaml already uses title case
+  // ("Writing", "Design"), but user-added simple templates may use "general".
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
+function applyFilter(all: TemplateSummary[], filter: ForgeFilter | null): TemplateSummary[] {
+  if (!filter) return all;
+  const { query, domains, templateIds } = filter;
+  const q = query?.trim().toLowerCase();
+  return all.filter((t) => {
+    if (templateIds?.length && !templateIds.includes(t.id)) return false;
+    if (domains?.length && !domains.includes(t.domain)) return false;
+    if (q) {
+      const haystack = `${t.name} ${t.title} ${t.description} ${t.domain} ${t.category}`.toLowerCase();
+      if (!haystack.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+interface GalleryRowProps {
+  category: string;
+  tiles: TemplateSummary[];
+  showCreateNew: boolean;
+  onSelectTemplate: (id: string) => void;
+  onStartBlank: () => void;
+}
+
+function GalleryRow({
+  category,
+  tiles,
+  showCreateNew,
+  onSelectTemplate,
+  onStartBlank,
+}: GalleryRowProps) {
+  return (
+    <div className="py-3">
+      <div className="px-5 pb-2 flex items-baseline gap-2">
+        <h3 className="text-sm font-semibold tracking-tight">{category}</h3>
+        <span className="text-[11px] text-muted-foreground">
+          {tiles.length + (showCreateNew ? 1 : 0)} {tiles.length + (showCreateNew ? 1 : 0) === 1 ? "tile" : "tiles"}
+        </span>
+      </div>
+      <div className="flex gap-3 overflow-x-auto px-5 pb-1 [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-thumb]:rounded-full">
+        {showCreateNew && (
+          <button
+            onClick={onStartBlank}
+            className="shrink-0 w-36 h-44 rounded-xl border-2 border-dashed border-border bg-muted/20 hover:border-primary hover:bg-primary/5 transition-colors flex flex-col items-center justify-center gap-2 text-muted-foreground hover:text-primary"
+          >
+            <Plus className="w-8 h-8" />
+            <span className="text-xs font-medium">Create new</span>
+            <span className="text-[10px] px-2 text-center leading-tight">
+              Start blank
+            </span>
+          </button>
+        )}
+        {tiles.map((t) => (
+          <GalleryTile key={t.id} template={t} onSelect={() => onSelectTemplate(t.id)} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function GalleryTile({ template, onSelect }: { template: TemplateSummary; onSelect: () => void }) {
+  return (
+    <button
+      onClick={onSelect}
+      className="shrink-0 w-36 h-44 rounded-xl border border-border bg-card hover:border-primary hover:shadow-md transition-all overflow-hidden flex flex-col items-center text-center group"
+    >
+      <div className="w-full h-24 flex items-center justify-center bg-muted/40 overflow-hidden border-b border-border relative">
+        {template.avatarDataUrl ? (
+          <img
+            src={template.avatarDataUrl}
+            alt=""
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+          />
+        ) : (
+          <span className="text-4xl">{template.emoji || "\u{1F916}"}</span>
+        )}
+        {template.sandbox && (
+          <span className="absolute top-1.5 right-1.5 p-1 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300" title="Customer-facing">
+            <Shield className="w-3 h-3" />
+          </span>
+        )}
+      </div>
+      <div className="flex-1 w-full px-2 py-2 flex flex-col justify-start">
+        <div className="text-xs font-semibold truncate">{template.name || template.title}</div>
+        <div className="text-[10px] text-muted-foreground truncate">{template.title}</div>
+      </div>
+    </button>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Preview view
+// ---------------------------------------------------------------------------
+
+interface ForgePreviewProps {
+  templateId: string;
+  fetchTemplate: (id: string) => Promise<TemplateFull | null>;
+  onForgeThis: () => void;
+  onBack: () => void;
+}
+
+function ForgePreview({ templateId, fetchTemplate, onForgeThis, onBack }: ForgePreviewProps) {
+  const [template, setTemplate] = useState<TemplateFull | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    fetchTemplate(templateId)
+      .then((t) => {
+        if (!cancelled) setTemplate(t);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [templateId, fetchTemplate]);
+
+  if (loading && !template) {
+    return (
+      <div className="flex-1 flex items-center justify-center text-sm text-muted-foreground">
+        <Loader2 className="w-4 h-4 animate-spin mr-2" />
+        Loading...
+      </div>
+    );
+  }
+  if (!template) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
+        <span>Couldn't load that template.</span>
+        <button onClick={onBack} className="text-primary hover:underline">
+          Back to gallery
+        </button>
+      </div>
+    );
+  }
+
+  const sections = template.roleSections ?? {};
+  const order = template.sectionOrder ?? Object.keys(sections);
+  const visibleSections = order.filter((k) => k !== "_preamble" && sections[k]?.trim());
+
+  return (
+    <div className="flex-1 flex flex-col min-h-0">
       <div className="flex-1 overflow-y-auto">
-        {/* Headline: big avatar left, title + name + inline purpose right */}
+        {/* Headline */}
+        <div className="px-5 pt-5 pb-4 flex items-start gap-4">
+          <div className="w-24 h-24 rounded-2xl overflow-hidden border-2 border-border bg-muted/30 flex items-center justify-center shrink-0">
+            {template.avatarDataUrl ? (
+              <img src={template.avatarDataUrl} alt="" className="w-full h-full object-cover" />
+            ) : (
+              <span className="text-5xl">{template.emoji || "\u{1F916}"}</span>
+            )}
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="text-xl font-semibold truncate">
+              {template.name || template.title}
+            </div>
+            <div className="text-sm text-muted-foreground truncate">{template.title}</div>
+            {template.sandbox && (
+              <div className="mt-2 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/30 border border-amber-300/70 dark:border-amber-800 text-[11px] text-amber-900 dark:text-amber-200">
+                <Shield className="w-3 h-3" />
+                Customer-facing
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Purpose */}
+        {template.description && (
+          <div className="px-5 pb-3">
+            <p className="text-sm text-foreground/80">{template.description}</p>
+          </div>
+        )}
+
+        {/* ROLE sections (Personality / Approach / Role / ...) */}
+        {visibleSections.length > 0 && (
+          <div className="border-t border-border">
+            {visibleSections.map((key) => (
+              <section key={key} className="px-5 py-4 border-b border-border last:border-b-0">
+                <h4 className="text-[11px] uppercase tracking-wider text-muted-foreground mb-2">{key}</h4>
+                <div className="text-sm whitespace-pre-wrap leading-relaxed">
+                  {sections[key].trim()}
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
+
+        {/* Skills */}
+        {template.skills?.forceLoaded && template.skills.forceLoaded.length > 0 && (
+          <div className="px-5 py-4 border-t border-border">
+            <h4 className="text-[11px] uppercase tracking-wider text-muted-foreground mb-2">Skills</h4>
+            <div className="flex flex-wrap gap-1.5">
+              {template.skills.forceLoaded.map((s) => (
+                <span
+                  key={s}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-accent/70 text-xs font-mono border border-border"
+                  title="Required"
+                >
+                  <Check className="w-3 h-3 opacity-60" />
+                  {s}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {template.sandbox && template.channel && (
+          <div className="px-5 py-4 border-t border-border text-xs text-muted-foreground">
+            Default channel: <span className="font-mono text-foreground">{template.channel}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Forge this button -- explicit intent to build from this template */}
+      <div className="border-t border-border bg-card px-4 py-3">
+        <button
+          onClick={onForgeThis}
+          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-all shadow-md shadow-primary/20 ring-1 ring-primary/30"
+        >
+          <Hammer className="w-4 h-4" />
+          Forge this
+        </button>
+        <p className="mt-2 text-[11px] text-muted-foreground text-center">
+          Press to start building. You can edit anything before creating the agent.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Building view (editable card + Create agent button)
+// ---------------------------------------------------------------------------
+
+interface ForgeBuildCardProps {
+  draft: AgentDraft;
+  updateDraft: (patch: Partial<AgentDraft>) => void;
+  highlightedSection: string | null;
+  suggestions: Record<string, unknown>;
+  onAcceptSuggestion: (field: string) => void;
+  onDismissSuggestion: (field: string) => void;
+  onCreate: () => void;
+  forging: boolean;
+}
+
+function ForgeBuildCard({
+  draft,
+  updateDraft,
+  highlightedSection,
+  suggestions,
+  onAcceptSuggestion,
+  onDismissSuggestion,
+  onCreate,
+  forging,
+}: ForgeBuildCardProps) {
+  const sectionClasses = useCallback(
+    (section: string): string =>
+      highlightedSection === section
+        ? "animate-pulse ring-1 ring-primary/60 rounded-md p-2 -m-2 transition-shadow"
+        : "",
+    [highlightedSection],
+  );
+
+  const renderSuggestion = useCallback(
+    (field: string) => {
+      if (!(field in suggestions)) return null;
+      const raw = suggestions[field];
+      const display =
+        typeof raw === "string"
+          ? raw
+          : typeof raw === "boolean"
+            ? raw ? "yes" : "no"
+            : JSON.stringify(raw);
+      return (
+        <div className="mt-1 flex items-center gap-1.5 rounded-md bg-primary/5 border border-primary/20 px-2 py-1 text-[11px]">
+          <span className="text-muted-foreground shrink-0">main suggests:</span>
+          <span className="flex-1 truncate text-foreground/80" title={display}>{display}</span>
+          <button
+            onClick={() => onAcceptSuggestion(field)}
+            className="p-0.5 rounded text-primary hover:bg-primary/10"
+            title="Accept"
+          >
+            <Check className="w-3 h-3" />
+          </button>
+          <button
+            onClick={() => onDismissSuggestion(field)}
+            className="p-0.5 rounded text-muted-foreground hover:bg-accent"
+            title="Dismiss"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      );
+    },
+    [suggestions, onAcceptSuggestion, onDismissSuggestion],
+  );
+
+  const [newSkill, setNewSkill] = useState("");
+  const addSkill = useCallback((name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const current = draft.skills.forceLoaded ?? [];
+    if (current.includes(trimmed)) return;
+    updateDraft({
+      skills: { ...draft.skills, forceLoaded: [...current, trimmed] },
+    });
+    setNewSkill("");
+  }, [draft, updateDraft]);
+  const removeSkill = useCallback((name: string) => {
+    const current = draft.skills.forceLoaded ?? [];
+    updateDraft({
+      skills: { ...draft.skills, forceLoaded: current.filter((s) => s !== name) },
+    });
+  }, [draft, updateDraft]);
+  const removeKnowledgeFile = useCallback((path: string) => {
+    if (!draft.knowledge) return;
+    updateDraft({ knowledge: draft.knowledge.filter((f) => f.path !== path) });
+  }, [draft, updateDraft]);
+  const randomiseEmoji = useCallback(() => {
+    const choice = AVATAR_EMOJI_POOL[Math.floor(Math.random() * AVATAR_EMOJI_POOL.length)];
+    updateDraft({ emoji: choice, avatarDataUrl: undefined });
+  }, [updateDraft]);
+
+  const [showAdvanced, setShowAdvanced] = useState(false);
+
+  // `title` is required; `name` is optional.
+  const canCreate = !!(
+    draft.id.trim() &&
+    draft.title.trim() &&
+    draft.description.trim() &&
+    draft.roleBody.trim()
+  );
+
+  return (
+    <>
+      <div className="flex-1 overflow-y-auto">
+        {/* Headline */}
         <div className="px-5 pt-5 pb-4 flex items-start gap-4">
           <button
             onClick={randomiseEmoji}
-            className={`group relative w-20 h-20 rounded-2xl border-2 border-dashed bg-muted/30 flex items-center justify-center text-4xl transition-all shrink-0 ${
+            className={`group relative w-20 h-20 rounded-2xl border-2 bg-muted/30 flex items-center justify-center transition-all shrink-0 overflow-hidden ${
               highlightedSection === "identity"
                 ? "border-primary animate-pulse"
-                : "border-border hover:border-primary"
+                : "border-dashed border-border hover:border-primary"
             }`}
             title="Shuffle the avatar emoji"
           >
-            <span className="leading-none select-none">{forgeDraft.emoji || "\u{1F916}"}</span>
+            {draft.avatarDataUrl ? (
+              <img src={draft.avatarDataUrl} alt="" className="w-full h-full object-cover" />
+            ) : (
+              <span className="text-4xl leading-none select-none">{draft.emoji || "\u{1F916}"}</span>
+            )}
             <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-background border border-border flex items-center justify-center text-muted-foreground group-hover:text-primary">
               <Shuffle className="w-2.5 h-2.5" />
             </span>
@@ -359,8 +981,8 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
           <div className="flex-1 min-w-0 space-y-2">
             <div className={sectionClasses("title")}>
               <input
-                value={forgeDraft.title}
-                onChange={(e) => updateForgeDraft({ title: e.target.value })}
+                value={draft.title}
+                onChange={(e) => updateDraft({ title: e.target.value })}
                 placeholder="Role -- e.g. Coder"
                 aria-label="Role"
                 className="w-full text-xl font-semibold bg-transparent border-0 border-b border-transparent hover:border-border focus:border-primary focus:outline-none px-0 py-0.5 transition-colors placeholder:text-muted-foreground/60"
@@ -369,8 +991,8 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
             </div>
             <div className={sectionClasses("name")}>
               <input
-                value={forgeDraft.name}
-                onChange={(e) => updateForgeDraft({ name: e.target.value })}
+                value={draft.name}
+                onChange={(e) => updateDraft({ name: e.target.value })}
                 placeholder="Give them a name (optional)"
                 aria-label="Name"
                 className="w-full text-sm bg-transparent border-0 border-b border-transparent hover:border-border focus:border-primary focus:outline-none px-0 py-0.5 text-muted-foreground transition-colors placeholder:text-muted-foreground/60"
@@ -380,32 +1002,34 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
           </div>
         </div>
 
-        {/* Sandbox pill -- single, clear toggle */}
+        {/* Sandbox toggle */}
         <div className="px-5 pb-4">
           <button
-            onClick={() => updateForgeDraft({ sandbox: !forgeDraft.sandbox })}
+            onClick={() => updateDraft({ sandbox: !draft.sandbox })}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs border transition-colors ${
-              forgeDraft.sandbox
+              draft.sandbox
                 ? "bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200"
                 : "bg-accent/40 border-border text-muted-foreground hover:bg-accent"
             }`}
             title={
-              forgeDraft.sandbox
-                ? "Customer-facing agent. Click to switch to internal mode."
-                : "Internal agent (you and your operators). Click if external users will message this agent."
+              draft.sandbox
+                ? "Customer-facing agent."
+                : "Internal agent. Click if external users will message this agent."
             }
           >
             <Shield className="w-3 h-3" />
-            {forgeDraft.sandbox ? "Customer-facing" : "Internal"}
+            {draft.sandbox ? "Customer-facing" : "Internal"}
           </button>
         </div>
 
-        {/* Purpose: single paragraph, always visible */}
+        {/* Purpose */}
         <div className={`px-5 pb-4 ${sectionClasses("purpose")}`}>
-          <label className="block text-[11px] uppercase tracking-wider text-muted-foreground mb-1">What they do</label>
+          <label className="block text-[11px] uppercase tracking-wider text-muted-foreground mb-1">
+            What they do
+          </label>
           <textarea
-            value={forgeDraft.description}
-            onChange={(e) => updateForgeDraft({ description: e.target.value })}
+            value={draft.description}
+            onChange={(e) => updateDraft({ description: e.target.value })}
             rows={2}
             placeholder="One or two sentences -- what this agent is good at."
             className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm resize-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -413,45 +1037,35 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
           {renderSuggestion("description")}
         </div>
 
-        {/* Personality -- collapsed by default, shows first-line preview */}
+        {/* Personality / Approach / Role -- the ROLE.md body, editable */}
         <div className={`border-t border-border ${sectionClasses("personality")}`}>
-          <button
-            onClick={() => setShowPersonality((v) => !v)}
-            className="w-full flex items-center gap-2 px-5 py-3 hover:bg-accent/30 transition-colors"
-          >
-            {showPersonality ? (
-              <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
-            ) : (
-              <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
-            )}
-            <span className="text-sm font-medium flex-1 text-left">Personality</span>
-            {!showPersonality && personalityPreview && (
-              <span className="text-xs text-muted-foreground truncate max-w-[200px]">
-                {personalityPreview}
-              </span>
-            )}
-          </button>
-          {showPersonality && (
-            <div className="px-5 pb-4">
-              <textarea
-                value={forgeDraft.roleBody}
-                onChange={(e) => updateForgeDraft({ roleBody: e.target.value })}
-                rows={12}
-                placeholder="# Role..."
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm font-mono resize-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              />
-              {renderSuggestion("roleBody")}
-            </div>
-          )}
+          <div className="px-5 py-3">
+            <label className="block text-[11px] uppercase tracking-wider text-muted-foreground mb-1">
+              Personality / Approach / Role
+            </label>
+            <p className="text-[10px] text-muted-foreground mb-2">
+              Use `# Personality`, `# Approach`, `# Role` headings to let the card split it visually.
+            </p>
+            <textarea
+              value={draft.roleBody}
+              onChange={(e) => updateDraft({ roleBody: e.target.value })}
+              rows={12}
+              placeholder="# Personality\n\n...\n\n# Approach\n\n...\n\n# Role\n\n..."
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm font-mono resize-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            {renderSuggestion("roleBody")}
+          </div>
         </div>
 
-        {/* Sandbox-only: Channel (matters to operators, keep visible) */}
-        {forgeDraft.sandbox && (
+        {/* Sandbox-only: Channel */}
+        {draft.sandbox && (
           <div className={`px-5 py-3 border-t border-border ${sectionClasses("channel")}`}>
-            <label className="block text-[11px] uppercase tracking-wider text-muted-foreground mb-1">Channel</label>
+            <label className="block text-[11px] uppercase tracking-wider text-muted-foreground mb-1">
+              Channel
+            </label>
             <input
-              value={forgeDraft.channel ?? ""}
-              onChange={(e) => updateForgeDraft({ channel: e.target.value })}
+              value={draft.channel ?? ""}
+              onChange={(e) => updateDraft({ channel: e.target.value })}
               placeholder="telegram, whatsapp, email, web..."
               className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
@@ -459,7 +1073,7 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
           </div>
         )}
 
-        {/* Advanced -- everything technical lives here */}
+        {/* Advanced */}
         <div className="border-t border-border">
           <button
             onClick={() => setShowAdvanced((v) => !v)}
@@ -472,7 +1086,7 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
             )}
             <span className="text-sm font-medium flex-1 text-left">Advanced</span>
             <span className="text-[11px] text-muted-foreground">
-              ID, skills{forgeDraft.sandbox ? ", knowledge, owner" : ""}
+              ID, skills{draft.sandbox ? ", knowledge, owner" : ""}
             </span>
           </button>
 
@@ -483,13 +1097,13 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
                   Agent ID
                 </label>
                 <input
-                  value={forgeDraft.id}
-                  onChange={(e) => updateForgeDraft({ id: e.target.value })}
+                  value={draft.id}
+                  onChange={(e) => updateDraft({ id: e.target.value })}
                   placeholder="auto-derived from role + name"
                   className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-xs font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
                 <p className="mt-1 text-[10px] text-muted-foreground">
-                  Stable routing key. Can't change after creation. Usually leave as-is.
+                  Stable routing key. Can't change after creation.
                 </p>
                 {renderSuggestion("id")}
               </div>
@@ -499,7 +1113,7 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
                   Skills
                 </label>
                 <div className="flex flex-wrap gap-1.5 min-h-[28px]">
-                  {(forgeDraft.skills.forceLoaded ?? []).map((skill) => (
+                  {(draft.skills.forceLoaded ?? []).map((skill) => (
                     <button
                       key={skill}
                       onClick={() => removeSkill(skill)}
@@ -510,9 +1124,9 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
                       <X className="w-3 h-3 opacity-40 group-hover:opacity-100 group-hover:text-destructive" />
                     </button>
                   ))}
-                  {(forgeDraft.skills.forceLoaded ?? []).length === 0 && (
+                  {(draft.skills.forceLoaded ?? []).length === 0 && (
                     <span className="text-[11px] text-muted-foreground italic">
-                      Template defaults apply. Add a skill to override.
+                      Template defaults apply.
                     </span>
                   )}
                 </div>
@@ -540,15 +1154,15 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
                 </div>
               </div>
 
-              {forgeDraft.sandbox && (
+              {draft.sandbox && (
                 <>
                   <div className={sectionClasses("owner")}>
                     <label className="block text-[11px] uppercase tracking-wider text-muted-foreground mb-1">
                       Owner
                     </label>
                     <input
-                      value={forgeDraft.owner ?? "main"}
-                      onChange={(e) => updateForgeDraft({ owner: e.target.value })}
+                      value={draft.owner ?? "main"}
+                      onChange={(e) => updateDraft({ owner: e.target.value })}
                       placeholder="main"
                       className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-xs font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     />
@@ -563,7 +1177,7 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
                       Knowledge
                     </label>
                     <div className="flex flex-wrap gap-1.5 min-h-[28px]">
-                      {(forgeDraft.knowledge ?? []).map((file) => (
+                      {(draft.knowledge ?? []).map((file) => (
                         <button
                           key={file.path}
                           onClick={() => removeKnowledgeFile(file.path)}
@@ -574,21 +1188,21 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
                           <X className="w-3 h-3 opacity-40 group-hover:opacity-100 group-hover:text-destructive" />
                         </button>
                       ))}
-                      {(!forgeDraft.knowledge || forgeDraft.knowledge.length === 0) && (
+                      {(!draft.knowledge || draft.knowledge.length === 0) && (
                         <span className="text-[11px] text-muted-foreground italic">
-                          None. Add after creation via the workspace.
+                          None. Add after creation.
                         </span>
                       )}
                     </div>
                   </div>
 
-                  {forgeDraft.tools && forgeDraft.tools.length > 0 && (
+                  {draft.tools && draft.tools.length > 0 && (
                     <div className={sectionClasses("tools")}>
                       <label className="block text-[11px] uppercase tracking-wider text-muted-foreground mb-1">
                         Tools
                       </label>
                       <div className="text-[11px] text-muted-foreground">
-                        {forgeDraft.tools.length} pending tool{forgeDraft.tools.length === 1 ? "" : "s"} -- main walks you through installing these.
+                        {draft.tools.length} pending tool{draft.tools.length === 1 ? "" : "s"} -- main walks you through installing these.
                       </div>
                     </div>
                   )}
@@ -599,35 +1213,33 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
         </div>
       </div>
 
-      {/* Forge button -- subtle ring when ready so the operator sees it
-          becomes active. */}
+      {/* Create agent button */}
       <div className="border-t border-border bg-card px-4 py-3">
         <button
-          onClick={handleForge}
-          disabled={!canForge || forging}
+          onClick={onCreate}
+          disabled={!canCreate || forging}
           className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
-            canForge && !forging ? "shadow-md shadow-primary/20 ring-1 ring-primary/30" : ""
+            canCreate && !forging ? "shadow-md shadow-primary/20 ring-1 ring-primary/30" : ""
           }`}
         >
           {forging ? (
             <>
               <Loader2 className="w-4 h-4 animate-spin" />
-              Forging...
+              Creating...
             </>
           ) : (
             <>
               <Check className="w-4 h-4" />
-              Forge
+              Create agent
             </>
           )}
         </button>
-        {!canForge && (
+        {!canCreate && (
           <p className="mt-2 text-[11px] text-muted-foreground text-center">
-            Fill ID, title, purpose, and personality before forging. Name is optional.
+            Fill ID, role, purpose, and personality before creating.
           </p>
         )}
       </div>
-    </div>
+    </>
   );
 }
-

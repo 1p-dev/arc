@@ -528,6 +528,11 @@ const PANEL_COMMANDS = new Set([
   "forge.suggest",
   "forge.highlight",
   "forge.commit_request",
+  "forge.gallery.filter",
+  "forge.gallery.clear_filter",
+  "forge.select_template",
+  "forge.back_to_gallery",
+  "forge.start_building",
   "panel.close",
 ]);
 
@@ -577,11 +582,16 @@ export function createPanelCommandTool() {
       "'flowdown.push_subflow' (requires workspaceId + path - stacks a sub-flow on top of the current), " +
       "'flowdown.pop_subflow' (returns to the previous sub-flow). " +
       "Forge commands (only meaningful while the Forge pane is open): " +
-      "'forge.set_field' (requires field + value - updates an AgentDraft field directly), " +
+      "'forge.gallery.filter' (optional query/domains/templateIds - filters visible tiles in the gallery view), " +
+      "'forge.gallery.clear_filter' (resets the gallery to show all templates), " +
+      "'forge.select_template' (requires templateId - flips the pane from gallery to preview, loading that template), " +
+      "'forge.back_to_gallery' (returns from preview/building to the gallery), " +
+      "'forge.start_building' (flips from preview to building mode so the operator can edit the draft), " +
+      "'forge.set_field' (requires field + value - updates an AgentDraft field directly; building mode only), " +
       "'forge.add_skill' / 'forge.remove_skill' (requires skill - adjusts the force-loaded skills list), " +
       "'forge.suggest' (requires field + value - shows a dimmed suggestion the operator can accept with one click), " +
       "'forge.highlight' (requires section - pulses a card section to draw attention), " +
-      "'forge.commit_request' (asks the operator to press Forge; optional reason string). " +
+      "'forge.commit_request' (asks the operator to press Create agent; optional reason string). " +
       "Other: " +
       "'panel.close' (closes whatever right-panel tool is active).",
     parameters: PanelCommandInput,
@@ -628,6 +638,12 @@ export function createPanelCommandTool() {
           return err("unknown_section", `Unknown forge section: ${section}.`);
         }
       }
+      if (command === "forge.select_template") {
+        const templateId = params.templateId as string | undefined;
+        if (!templateId) return err("missing_template_id", "forge.select_template requires a templateId.");
+      }
+      // forge.gallery.filter: query/domains/templateIds all optional -- no filter means "match all",
+      // but at least one must be present to be meaningful; callers can use clear_filter to reset.
 
       return ok({
         action: "panel_command",

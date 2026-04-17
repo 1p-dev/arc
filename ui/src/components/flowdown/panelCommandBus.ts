@@ -31,7 +31,12 @@ export type ForgeCommand =
   | { type: "remove_skill"; skill: string }
   | { type: "suggest"; field: string; value: unknown }
   | { type: "highlight"; section: string }
-  | { type: "commit_request"; reason?: string };
+  | { type: "commit_request"; reason?: string }
+  | { type: "gallery_filter"; query?: string; domains?: string[]; templateIds?: string[] }
+  | { type: "gallery_clear_filter" }
+  | { type: "select_template"; templateId: string }
+  | { type: "back_to_gallery" }
+  | { type: "start_building" };
 
 export type PanelCommand =
   | ({ kind: "flowdown" } & FlowdownCommand)

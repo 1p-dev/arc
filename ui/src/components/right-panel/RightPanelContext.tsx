@@ -65,6 +65,19 @@ export const EMPTY_AGENT_DRAFT: AgentDraft = {
 
 export type PreviewMode = "standard" | "wide";
 
+/**
+ * Forge view state. `gallery` browses templates, `preview` shows one
+ * template's card (read-only), `building` activates edits and the LLM-
+ * driven draft mutation flow. See planning/forge-redesign/README.md.
+ */
+export type ForgeMode = "gallery" | "preview" | "building";
+
+export interface ForgeFilter {
+  query?: string;
+  domains?: string[];
+  templateIds?: string[];
+}
+
 export interface PreviewTarget {
   workspaceId: string;
   path: string;
@@ -123,10 +136,28 @@ export interface RightPanelContextValue {
   setFlowdownFlowName: (flowName: string) => void;
 
   // --- Forge (agent design card) ---
-  /** Current agent draft, or null when the Forge pane isn't active. */
+  /** Current agent draft, or null when the Forge pane isn't in building mode. */
   forgeDraft: AgentDraft | null;
-  /** Open the Forge pane seeded with a draft (partial ok -- gaps filled from EMPTY_AGENT_DRAFT). */
+  /** Which sub-view the Forge pane is showing. */
+  forgeMode: ForgeMode;
+  /** Current gallery filter (gallery mode only). Null when no filter is active. */
+  forgeFilter: ForgeFilter | null;
+  /** Template currently being previewed or built from (preview/building modes). */
+  forgeSelectedTemplateId: string | null;
+  /** Open the Forge pane in gallery mode (default entry). */
+  openForgeGallery: () => void;
+  /**
+   * Open the Forge pane seeded with a draft in building mode.
+   * Used by the AgentForge form handoff and by the "Create new" tile
+   * (blank draft). Gaps are filled from EMPTY_AGENT_DRAFT.
+   */
   openForge: (draft?: Partial<AgentDraft>) => void;
+  /** Set the Forge's view mode. */
+  setForgeMode: (mode: ForgeMode) => void;
+  /** Replace the gallery filter (null clears it). */
+  setForgeFilter: (filter: ForgeFilter | null) => void;
+  /** Record which template is being previewed/built. */
+  setForgeSelectedTemplateId: (id: string | null) => void;
   /** Patch the current draft. Bumps `version`. No-op when draft is null. */
   updateForgeDraft: (patch: Partial<AgentDraft>) => void;
   /** Replace the current draft outright (used by LLM-driven `forge.set_field` commands). Bumps `version`. */
@@ -154,6 +185,18 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
   const [previewMode, setPreviewMode] = useState<PreviewMode>("standard");
   const [flowdownTarget, setFlowdownTarget] = useState<FlowdownTarget | null>(null);
   const [forgeDraft, setForgeDraftState] = useState<AgentDraft | null>(null);
+  const [forgeMode, setForgeModeState] = useState<ForgeMode>("gallery");
+  const [forgeFilter, setForgeFilterState] = useState<ForgeFilter | null>(null);
+  const [forgeSelectedTemplateId, setForgeSelectedTemplateIdState] = useState<string | null>(null);
+
+  const openForgeGallery = useCallback(() => {
+    setForgeDraftState(null);
+    setForgeModeState("gallery");
+    setForgeFilterState(null);
+    setForgeSelectedTemplateIdState(null);
+    setPreviewMode("wide");
+    setState({ mode: "active", tool: "forge" });
+  }, []);
 
   const openForge = useCallback((draft?: Partial<AgentDraft>) => {
     setForgeDraftState({
@@ -162,8 +205,22 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
       // Always use the latest sandbox boolean + force a version bump on open
       version: (draft?.version ?? 0) + 1,
     });
+    setForgeModeState("building");
+    setForgeSelectedTemplateIdState(draft?.sourceTemplateId ?? null);
     setPreviewMode("wide");
     setState({ mode: "active", tool: "forge" });
+  }, []);
+
+  const setForgeMode = useCallback((mode: ForgeMode) => {
+    setForgeModeState(mode);
+  }, []);
+
+  const setForgeFilter = useCallback((filter: ForgeFilter | null) => {
+    setForgeFilterState(filter);
+  }, []);
+
+  const setForgeSelectedTemplateId = useCallback((id: string | null) => {
+    setForgeSelectedTemplateIdState(id);
   }, []);
 
   const updateForgeDraft = useCallback((patch: Partial<AgentDraft>) => {
@@ -279,7 +336,14 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     setFlowdownSelectedStep,
     setFlowdownFlowName,
     forgeDraft,
+    forgeMode,
+    forgeFilter,
+    forgeSelectedTemplateId,
+    openForgeGallery,
     openForge,
+    setForgeMode,
+    setForgeFilter,
+    setForgeSelectedTemplateId,
     updateForgeDraft,
     setForgeDraft,
   }), [
@@ -299,7 +363,14 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     setFlowdownSelectedStep,
     setFlowdownFlowName,
     forgeDraft,
+    forgeMode,
+    forgeFilter,
+    forgeSelectedTemplateId,
+    openForgeGallery,
     openForge,
+    setForgeMode,
+    setForgeFilter,
+    setForgeSelectedTemplateId,
     updateForgeDraft,
     setForgeDraft,
   ]);

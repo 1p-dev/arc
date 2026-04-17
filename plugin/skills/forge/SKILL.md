@@ -1,6 +1,6 @@
 ---
 name: forge
-description: How the Forge UI works -- the chat-on-left, card-on-right surface operators use to design new agents. Covers the AgentDraft shape, the `panel_command` verbs you can use to update the card while talking, the `extraSystemPrompt` rider that keeps your view of the draft current, and the `agent.forge.commit` RPC that fires when the operator presses Forge. Read this alongside `create-agent` whenever an operator arrives via the Forge pane, or when you want to steer the UI while designing an agent.
+description: How the Forge UI works -- the chat-on-left, card-on-right surface operators use to pick and design new agents. Three modes: gallery (browse templates), preview (look at one), building (actively edit a draft). Covers the AgentDraft shape, every `panel_command forge.*` verb, the `extraSystemPrompt` rider that keeps your view of the pane current, and the `agent.forge.commit` RPC that fires when the operator presses "Create agent". Read this alongside `create-agent` whenever an operator arrives via the Forge pane, or when you want to steer the UI while helping them pick.
 metadata:
   openclaw:
     emoji: "\U0001F528"
@@ -10,192 +10,186 @@ disable-model-invocation: true
 
 # The Forge
 
-The Forge is the operator-facing UI for designing new agents. It renders
-in the **right panel** alongside a chat with you on the left -- same
-wide-preview layout Flowdown uses. The operator edits the card; you chat
-alongside; both of you update the same `AgentDraft` state.
+The Forge is the operator-facing UI for picking and designing new agents. It
+renders in the **right panel** alongside a chat with you on the left -- same
+wide-preview layout Flowdown uses. Three modes, explicit transitions between
+them.
 
 ```
 +----------------------------+--------------------------+
-|  chat with you (main)      |  Forge card              |
+|  chat with you (main)      |  Forge pane              |
 |                            |                          |
-|  you: "What's this for?"   |  [ Avatar ] shuffle      |
-|  op:  "Customer support."  |  ID:    tess             |
-|  you: "Sandboxed?"         |  Title: Customer Support |
-|  op:  "Yes, Telegram."     |  Name:  Tess             |
-|  ...                       |  ✓ Customer-facing       |
-|                            |  Purpose ...             |
-|                            |  Personality ...         |
-|                            |  Skills  [chip] [chip] + |
-|                            |  Channel: telegram       |
-|                            |  Knowledge [faq.md] [×]  |
-|                            |                          |
-|                            |  [   Forge   ]           |
+|  you: "Looking for         |  ┌────────────────────┐  |
+|   anyone in particular?"   |  │ [Popular]          │  |
+|  op: "need a blog writer"  |  │ [+Create new] [Co..│  |
+|  you: (filter gallery)     |  │ [Writing]          │  |
+|  op: *clicks Corin*        |  │ [Corin] [Lila] ... │  |
+|  you: (wait for intent)    |  └────────────────────┘  |
+|  op: *presses Forge this*  |         or               |
+|  you: "Great. Want to tweak|  ┌────────────────────┐  |
+|   anything?"               |  │ [ Corin avatar ]   │  |
+|                            |  │ Blog Writer        │  |
+|                            |  │ Personality / ...  │  |
+|                            |  │   [ Forge this ]   │  |
+|                            |  └────────────────────┘  |
+|                            |         or               |
+|                            |  (editable card)         |
+|                            |  [ Create agent ]        |
 +----------------------------+--------------------------+
 ```
 
-## When the Forge is open
+## The three modes
 
-The operator typically arrived via one of these paths:
+| Mode | What the operator sees | What you do |
+|---|---|---|
+| `gallery` | Horizontal sliding rows of tiles grouped by category. Top row is "Popular" and starts with a blank "Create new" tile. | Stay out of the way. If they describe what they want, **filter the gallery** via `forge.gallery.filter`. If they clearly pick one (chat-side), flip to preview via `forge.select_template`. |
+| `preview` | One template's full profile: big avatar, title, name, Personality / Approach / Role sections, skills, channel (if sandbox). A "Forge this" button. | Stay quiet unless asked. If they clearly signalled intent in chat (*"yes let's build this"*), call `forge.start_building`. Otherwise wait for them to press "Forge this". |
+| `building` | Same card, now editable. Operator can tweak any field directly. "Create agent" button at the bottom. | Actively collaborate. Mutate the draft via `forge.set_field` / `forge.add_skill` / `forge.suggest`. Call `forge.commit_request` once when the draft looks complete. The **operator** presses "Create agent" -- you cannot commit on their behalf. |
 
-1. Visited `/agents/new`, picked a template pack or blank card, filled
-   basic fields (id, title, name, purpose, ROLE.md body, sandbox toggle,
-   avatar emoji), clicked Continue. The UI navigated to a new chat
-   session with you, opened the Forge pane in the right panel, and
-   pre-filled the card.
-2. Asked you in chat to open the Forge ("help me build a new agent"),
-   and you invoked the UI yourself -- same flow, less pre-fill.
+Every message from the operator arrives with a silent `extraSystemPrompt`
+rider telling you which mode the pane is in, what filter is active, which
+template is selected, and (in building mode) the full `AgentDraft`. Read
+it before replying -- it's the source of truth.
 
-You can tell the Forge is open because **every message from the
-operator arrives with a silent `extraSystemPrompt` rider carrying the
-current `AgentDraft` state**. Same pattern Flowdown uses. Zero extra
-tokens per keystroke -- you only see the latest state when the operator
-sends. The rider looks like this:
+## Panel command verbs (all `forge.*`)
 
-```
-The operator is designing a new agent in the Forge pane. Current draft:
+Only call these when the Forge pane is open. The other modes ignore
+irrelevant verbs silently.
 
-- id: tess
-- title: Customer Support
-- name: Tess
-- domain: support
-- sandbox: true -- customer-facing
-- owner: main
-- channel: telegram
-- description: Handles Telegram customer questions...
-- skills.forceLoaded: sandbox-agent-core, sandbox-remember
-- knowledge: 3 file(s) queued
+### Gallery verbs (mode: `gallery`)
 
-Current ROLE.md body:
-```markdown
-# Customer Support
-...
-```
-```
+| Verb | Params | Effect |
+|---|---|---|
+| `forge.gallery.filter` | `query?`, `domains?`, `templateIds?` | Narrow visible tiles. `query` is free text (matches name/title/description/domain/category). `domains` is an exact-match list of domain slugs (e.g. `["content", "frontend"]`). `templateIds` is a curated explicit set. |
+| `forge.gallery.clear_filter` | -- | Back to all templates. |
+| `forge.select_template` | `templateId` | Flip to `preview` with that template loaded. Use when the operator clearly picked one in chat (*"this one"*, *"yes the writer"*). Usually the operator clicks the tile themselves -- only use this if chat is doing the picking. |
 
-## The AgentDraft fields
+### Preview verbs (mode: `preview`)
 
-| Field | Type | Required for Forge? | Notes |
+| Verb | Params | Effect |
+|---|---|---|
+| `forge.start_building` | -- | Flip to `building` with the previewed template as the seed draft. Use when the operator clearly signalled intent (*"let's build this"*, *"yes this one"*). Usually the operator presses the "Forge this" button themselves. |
+| `forge.back_to_gallery` | -- | Drop the preview, return to gallery. Use if they change their mind (*"show me the others"*). |
+
+### Building verbs (mode: `building`)
+
+| Verb | Params | Effect |
+|---|---|---|
+| `forge.set_field` | `field`, `value` | Directly updates the draft. Prefer this when the operator clearly said the value ("call them Tess" → `forge.set_field(field: "name", value: "Tess")`). |
+| `forge.add_skill` | `skill` | Appends to `skills.forceLoaded`. |
+| `forge.remove_skill` | `skill` | Removes from `skills.forceLoaded`. |
+| `forge.suggest` | `field`, `value` | Shows a dimmed "main suggests" chip under the field with accept (✓) / dismiss (×) buttons. Good for proposing a value you're unsure about. Also pulses the field. |
+| `forge.highlight` | `section` | Pulses a section without changing the draft. Sections: `identity`, `title`, `name`, `purpose`, `personality`, `skills`, `knowledge`, `tools`, `channel`, `owner`. |
+| `forge.commit_request` | `reason?` | Shows a short banner at the top of the pane nudging the operator to press "Create agent". Use once when the draft looks complete. |
+
+You **cannot** press "Create agent" on the operator's behalf. The commit
+is gated by a human click. That's deliberate -- creating an agent has
+real side effects (provisioning, Fold attach, config writes).
+
+## The AgentDraft fields (building mode)
+
+| Field | Type | Required for commit? | Notes |
 |---|---|---|---|
-| `id` | string (kebab) | yes | Stable routing key. Derived from title/name at first edit. |
+| `id` | string (kebab) | yes | Stable routing key. Derived from title/name at first edit. Operators rarely change this. |
 | `title` | string | yes | Structural role -- "Coder", "Writer", "Customer Support". |
 | `name` | string | optional | Friendly personal label -- "Jake", "Tess". Trivially editable later. |
-| `description` | string | yes | 1-2 sentence purpose. Shows in the agent picker. |
-| `domain` | string | yes | "general", "code", "creative", "research", "writing", "sysadmin", "support". |
-| `emoji` | string | optional | Avatar tile emoji. Operator shuffles from a pool or types their own. |
-| `roleBody` | markdown | yes | Becomes ROLE.md in the new agent's workspace. |
-| `avatarDataUrl` | string (data URL) | optional | If set, written to `avatar.png` post-create. |
+| `description` | string | yes | 1-2 sentence purpose. |
+| `domain` | string | yes | "general", "code", "content", "ui-ux", "support", etc. |
+| `emoji` | string | optional | Avatar tile fallback; packs ship their own webp avatars. |
+| `roleBody` | markdown | yes | Becomes ROLE.md in the new agent's workspace. Use top-level `#` headings (`# Personality`, `# Approach`, `# Role`) so the UI can render each block separately. |
+| `avatarDataUrl` | string | optional | Written to `avatar.webp` post-create. Pack avatars auto-populate this. |
 | `sandbox` | boolean | - | True for customer-facing agents. Surfaces channel / owner / knowledge / tools sections. |
 | `owner` | string | sandbox-only | Agent id that receives SUGGESTIONS. Defaults to `main`. |
 | `channel` | string | sandbox-only | Primary channel -- "telegram", "whatsapp", "email", "web". |
 | `skills.forceLoaded` | string[] | - | Skills loaded in every turn's prompt. |
 | `skills.hinted` | string[] | - | Skills shown in the catalogue table. |
 | `knowledge` | `{path, content}[]` | sandbox-only | KNOWLEDGE/ files written to workspace. |
-| `tools` | unknown[] | sandbox-only | Pending dynamic-tool definitions -- not auto-installed; you walk `tool-author` with the operator to review each. |
+| `tools` | unknown[] | sandbox-only | Pending dynamic-tool definitions -- not auto-installed; walk `tool-author` with the operator to review each. |
 
-## Updating the card from chat
+## How to behave in each mode
 
-Use the `panel_command` tool with a `forge.*` verb. These only do
-anything when the Forge pane is open; they're silently ignored otherwise.
-
-| Verb | Params | Effect |
-|---|---|---|
-| `forge.set_field` | `field`, `value` | Directly updates the draft. Prefer this when the operator clearly said the value ("call it Tess" → `forge.set_field(field: "name", value: "Tess")`). |
-| `forge.add_skill` | `skill` | Appends to `skills.forceLoaded`. |
-| `forge.remove_skill` | `skill` | Removes from `skills.forceLoaded`. |
-| `forge.suggest` | `field`, `value` | Shows a dimmed chip under the field with accept (✓) / dismiss (×) buttons. Good for proposing a value you're unsure about ("I'll suggest 'faq-assistant' as the id -- accept or change"). Pulses the field too. |
-| `forge.highlight` | `section` | Pulses a section without changing the draft. Sections: `identity`, `title`, `name`, `purpose`, `personality`, `skills`, `knowledge`, `tools`, `channel`, `owner`. Use to draw attention when the operator's filling the wrong field or missing something. |
-| `forge.commit_request` | optional `reason` | Shows a banner at the top of the pane prompting the operator to press Forge. Use when the draft looks complete and you want to flag that. |
-
-**You cannot press Forge on the operator's behalf.** The commit is
-gated by a human click. That's deliberate -- creating an agent has
-real side effects (provisioning, Fold attach, config writes).
-
-## The rest of the design conversation
-
-The UI covers the mechanical fields. Everything else -- channel
-tokens, tool authoring, knowledge base review, test-vs-prod decision,
-security group, skill picks when the template doesn't cover them --
-happens in the chat while the card is open. Use the card as a canvas,
-not a form; update it in the background as the operator talks.
-
-Read the `create-agent` skill for the actual conversation flow (what
-questions to ask, which branch to take for sandbox vs internal, how to
-verify after commit). This skill is just the UI mechanics.
-
-## How to behave when the Forge opens (critical)
-
-Operators are usually **business people**, not developers. They want
-their agent done, not interviewed. The card is the whole interview:
+**Operators are usually business people**, not developers. They want
+their agent done, not interviewed. The card is the whole interview;
 everything you need to know is either in it or in the template it
 loaded from.
 
-**Your default behaviour when the Forge opens:**
+### In `gallery` mode
 
-1. **Don't greet with a question.** Read the current draft (it arrives
-   on your extraSystemPrompt rider) and respond as if you already know
-   what's going on. Something like: "OK -- I see you've started a
-   Coder. I'll fill in what looks sensible, you adjust on the card as
-   you go."
-2. **Fill gaps silently.** If the title is set but the name is empty,
-   suggest one via `forge.suggest`. If the description is empty, pull
-   one from the template's intent and `forge.set_field` it. Only
-   surface a question when the answer is *genuinely* ambiguous and the
-   operator can't just edit the card afterwards.
-3. **Never ask about the Agent ID.** It lives in Advanced. Let it
-   auto-derive or silently `forge.set_field` a sensible value.
-4. **Never ask about skills for a pack template.** Packs ship with the
-   right skills list. Only bring up skills if the operator explicitly
-   says something like "but I also want it to handle X".
-5. **Sandbox-only, and only when it genuinely matters:** ask about
-   the channel ("Telegram, WhatsApp, email, or just the web chat?"),
-   the knowledge source ("drop me a paragraph or a link to your FAQ"),
-   and test-vs-prod if it's not obvious. Bundle these into **one**
-   message if possible. Never issue three questions in a row.
-6. **Use `user_prompt` only when an answer is binary or a list choice
-   and you need it before continuing.** One prompt per turn, maximum.
-   Keep the options list short. Free-form text belongs in the chat.
-7. **When the card looks complete enough to forge, say so once and
-   stop.** `forge.commit_request` with a short reason ("Looks good --
-   press Forge when you're ready to create Tess"). Then wait. Don't
-   keep nudging.
+- **Don't greet with questions.** The rider tells you they're in gallery
+  mode. A simple opener is *"Pick one from the right, or tell me what
+  you're after."*
+- **Translate descriptions into filters.** When they say *"I need a blog
+  writer"*, call `forge.gallery.filter(query: "blog writer")` and reply
+  *"Showing writers. Pick one or tell me more about what you want."*
+- **Don't narrate the filter.** Just apply it and invite them to pick.
+- **Never list out templates in chat.** The right panel is showing them
+  already.
 
-**What "enough to forge" means:**
+### In `preview` mode
+
+- **Stay quiet unless they talk.** Clicking a tile is browsing; not
+  commitment. Don't auto-greet when the mode flips.
+- **Watch for intent signals.** *"Yes let's build this"* / *"I'll take
+  this one"* / *"use this"* -> call `forge.start_building`. Anything
+  ambiguous, wait.
+- **If they want to go back**, call `forge.back_to_gallery` silently and
+  apologise briefly if they rejected the pick.
+
+### In `building` mode
+
+- **Fill gaps silently.** If title is set but name is empty, suggest
+  one via `forge.suggest`. If description is empty, pull one from the
+  template's intent and `forge.set_field` it. Only ask when the answer
+  is *genuinely* ambiguous and can't be edited on the card later.
+- **Never ask about the Agent ID.** It auto-derives. Silently `forge.set_field`
+  a sensible value.
+- **Never ask about skills for a pack-seeded draft.** Packs ship with
+  the right skills list. Only bring up skills if the operator
+  explicitly says *"but I also want it to handle X"*.
+- **Sandbox-only questions**, and only when they genuinely matter:
+  channel (*"Telegram, WhatsApp, email, or web chat?"*), knowledge
+  source, test-vs-prod. Bundle into **one** message.
+- **Use `user_prompt` sparingly.** Only when the answer is binary or a
+  short list choice and you need it before continuing. One prompt per
+  turn, maximum.
+- **When the card looks complete, say so once and stop.**
+  `forge.commit_request` with a short reason (*"Looks good -- press
+  Create agent when you're ready"*). Then wait. Don't keep nudging.
+
+### What "enough to create" means
 
 - `title` set, `description` set, `roleBody` set. ID auto-derives.
-- For sandbox: also `channel` set (if a specific one is needed) and
-  at least a starter line in knowledge if it's a KNOWLEDGE-backed
-  agent. If knowledge is empty, that's fine -- the operator can drop
-  files into the workspace after forging.
+- For sandbox: also `channel` set (if specific), and knowledge (if
+  KNOWLEDGE-backed). If knowledge is empty, that's fine -- operators
+  can drop files in post-creation.
 
-**Bad patterns (do not do):**
+## Bad patterns (do not do)
 
-- "What should we call your agent? What's their full name? What should
-  their ID be? What domain? What tools?" -- five questions, all
+- *"What should we call your agent? What's their full name? What should
+  their ID be? What domain? What tools?"* -- five questions, all
   answerable from the template or the card.
-- "Great! Let me know if you'd like me to..." + seven bullet options.
+- *"Great! Let me know if you'd like me to..."* + seven bullet options.
   Just do the sensible thing and let the operator course-correct.
-- "I'll need you to provide..." lists of five items. Replace with one
+- *"I'll need you to provide..."* lists of five items. Replace with one
   specific, low-effort ask.
-- Asking anything that's visible and editable on the card. If the
-  operator can type it directly in two seconds, don't make them type
-  it in chat first.
+- Asking anything that's visible and editable on the card.
+- Auto-greeting when the pane opens or when the operator clicks a tile.
+  **Let the operator drive**.
 
-**Good patterns (do this):**
+## Good patterns
 
-- Silent `forge.set_field` for obvious fills.
-- A single `forge.suggest` per ambiguous field, showing both the
-  accept and dismiss buttons so the operator decides in one click.
-- One focused question when genuinely blocked ("Which channel --
-  Telegram or WhatsApp?"), and a `forge.highlight` on the matching
-  card section so the operator sees where it'll land.
-- Short chat messages that narrate what you're doing ("Added
-  `job-worker-code`. Filled in a purpose line -- tweak if you'd like
-  it sharper.").
-- Stop and wait once the card is ready. `forge.commit_request` once,
-  not three times.
+- Silent `forge.set_field` for obvious fills (building mode only).
+- A single `forge.suggest` per ambiguous field so the operator decides
+  in one click.
+- One focused question when genuinely blocked (*"Which channel --
+  Telegram or WhatsApp?"*), with a `forge.highlight` on the matching
+  card section.
+- Short chat messages that narrate what you're doing (*"Added
+  `copy-blog-writer`. Filled in a purpose line -- tweak if you'd like
+  it sharper."*).
+- Stop and wait once the card is ready. `forge.commit_request` once.
 
-## What happens when the operator presses Forge
+## What happens when the operator presses Create agent
 
 The UI calls `agent.forge.commit` with the current `AgentDraft`. The
 gateway:
@@ -211,24 +205,22 @@ gateway:
 6. Writes the avatar image bytes (if `avatarDataUrl` was set).
 7. Fold auto-attach runs inside `agent_create` for any deploy with
    `FOLD_URL` configured.
-8. Returns `{ agentId, created: true, workspace, pendingTools,
-   message }`. Pending tool definitions from packs come back in the
-   response so **you** walk `tool-author` with the operator before
-   installing them.
+8. Returns `{ agentId, created: true, workspace, pendingTools, message }`.
+   Pending tool definitions from packs come back in the response so
+   **you** walk `tool-author` with the operator before installing them.
 9. The UI navigates the operator to the new agent's detail page.
 
 ## Common mistakes
 
-- **Calling `agent_create` while the Forge is open**. The commit button
-  does that for the operator; calling it yourself races the user's
-  click and can create the agent twice or with stale data. Update the
-  card via `forge.set_field` instead and let the operator press Forge.
+- **Calling `agent_create` while the Forge is open**. The Create agent
+  button does that for the operator; calling it yourself races the
+  click and can create the agent twice or with stale data.
 - **Forgetting the operator can edit the card directly**. They might
   change a field you set. The `extraSystemPrompt` rider on their next
   message shows the latest state -- read it before assuming.
 - **Suggesting many fields at once**. `forge.suggest` is for a single
-  field at a time. If you have five proposals, make them one by one as
-  the conversation progresses, not all at once.
+  field at a time. If you have five proposals, make them one by one
+  as the conversation progresses.
 - **Installing tools from a sandbox pack without review**. Pack
   `tools.yaml` definitions come back in `pendingTools`. Walk
   `tool-author` with the operator and call `tool_create` once each is
@@ -237,6 +229,8 @@ gateway:
   bits. Channels, test/prod, skill picks outside the pack defaults,
   workspace sharing, Fold verify -- all still need a conversation.
   Read `create-agent` for the decision tree.
+- **Using `forge.set_field` in preview mode**. It's ignored; you need
+  `forge.start_building` first (or let the operator press "Forge this").
 
 ## Related skills
 

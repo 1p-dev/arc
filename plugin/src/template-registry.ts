@@ -84,6 +84,16 @@ export interface AgentTemplate {
    *  where `path` is relative to the new agent's workspace (e.g. "KNOWLEDGE/faq.md")
    *  and `content` is the file contents verbatim. */
   knowledge?: Array<{ path: string; content: string }>;
+  /** Avatar image (data URL). Loaded from `<pack>/avatar.webp` or
+   *  `<pack>/avatar.png` if present. The Forge gallery renders this
+   *  directly and it's copied into the agent's workspace at commit time. */
+  avatarDataUrl?: string;
+  /** ROLE.md decomposed into top-level `#` sections so the Forge card can
+   *  render each block separately (e.g. Personality / Approach / Role).
+   *  Order preserved via `sectionOrder`. Content is the markdown body of
+   *  each section, minus its heading. */
+  roleSections?: Record<string, string>;
+  sectionOrder?: string[];
 }
 
 export interface AgentTemplateSummary {
@@ -100,6 +110,8 @@ export interface AgentTemplateSummary {
   sourceUrl?: string;
   sourceProject?: string;
   credit?: string;
+  /** Inlined avatar data URL for gallery rendering (packs only). */
+  avatarDataUrl?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -276,6 +288,91 @@ async function walkTextFiles(
 }
 
 /**
+ * Split a ROLE.md body on top-level `#` headings into named sections.
+ * Returns `{ sections, order }` where `sections[name]` is the body under
+ * that heading (minus the heading line itself) and `order` is the
+ * heading names in document order. Content before the first `#` heading
+ * is stored under the key "_preamble".
+ *
+ * Round-trippable: `renderRoleSections(sections, order) === body.trim()`
+ * up to whitespace.
+ */
+export function parseRoleSections(
+  body: string,
+): { sections: Record<string, string>; order: string[] } {
+  const lines = body.split(/\r?\n/);
+  const sections: Record<string, string> = {};
+  const order: string[] = [];
+
+  let currentKey = "_preamble";
+  let buffer: string[] = [];
+
+  const flush = () => {
+    const text = buffer.join("\n").trim();
+    if (text || currentKey !== "_preamble") {
+      sections[currentKey] = text;
+      if (!order.includes(currentKey)) order.push(currentKey);
+    }
+    buffer = [];
+  };
+
+  for (const line of lines) {
+    const heading = /^# +(.+?)\s*$/.exec(line);
+    if (heading) {
+      flush();
+      currentKey = heading[1].trim();
+      continue;
+    }
+    buffer.push(line);
+  }
+  flush();
+
+  return { sections, order };
+}
+
+/**
+ * Inverse of `parseRoleSections`: compose a ROLE.md body back from its
+ * named sections + order. Missing sections are silently dropped.
+ */
+export function renderRoleSections(
+  sections: Record<string, string>,
+  order: string[],
+): string {
+  const out: string[] = [];
+  for (const key of order) {
+    const content = sections[key];
+    if (content === undefined) continue;
+    if (key === "_preamble") {
+      if (content.trim()) out.push(content.trim());
+      continue;
+    }
+    out.push(`# ${key}\n\n${content.trim()}`);
+  }
+  return out.join("\n\n");
+}
+
+/**
+ * Try to load a pack-level avatar image as a data URL. Returns undefined
+ * if no `avatar.webp` or `avatar.png` exists in the pack directory.
+ */
+async function loadPackAvatar(packDir: string): Promise<string | undefined> {
+  for (const [fileName, mime] of [
+    ["avatar.webp", "image/webp"],
+    ["avatar.png", "image/png"],
+    ["avatar.jpg", "image/jpeg"],
+    ["avatar.jpeg", "image/jpeg"],
+  ] as const) {
+    try {
+      const buf = await fs.readFile(path.join(packDir, fileName));
+      return `data:${mime};base64,${buf.toString("base64")}`;
+    } catch {
+      // try next
+    }
+  }
+  return undefined;
+}
+
+/**
  * Load a single pack directory into an `AgentTemplate`. Returns null if the
  * pack is missing required files or has a malformed `template.yaml`.
  */
@@ -342,6 +439,13 @@ async function loadPack(
     files.map((f) => ({ path: `KNOWLEDGE/${f.path}`, content: f.content })),
   );
 
+  // avatar.{webp,png,jpg} -- optional.
+  const avatarDataUrl = await loadPackAvatar(packDir);
+
+  // Decompose ROLE.md into `#` sections so the Forge card can render
+  // each block separately.
+  const { sections: roleSections, order: sectionOrder } = parseRoleSections(body);
+
   const sandboxFlag = meta.sandbox === true || meta.sandbox === "true";
   const category = String(meta.category ?? (sandboxFlag ? "customer-facing" : "general"));
   const credit = meta.credit
@@ -381,6 +485,9 @@ async function loadPack(
     skills,
     tools,
     knowledge: knowledgeFiles.length > 0 ? knowledgeFiles : undefined,
+    avatarDataUrl,
+    roleSections: Object.keys(roleSections).length > 0 ? roleSections : undefined,
+    sectionOrder: sectionOrder.length > 0 ? sectionOrder : undefined,
   };
 }
 
@@ -465,6 +572,7 @@ export function templateToSummary(t: AgentTemplate): AgentTemplateSummary {
     sourceUrl: t.sourceUrl,
     sourceProject: t.sourceProject,
     credit: t.credit,
+    avatarDataUrl: t.avatarDataUrl,
   };
 }
 
