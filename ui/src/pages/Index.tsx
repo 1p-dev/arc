@@ -379,7 +379,17 @@ export default function Dashboard() {
 
   // Build the runtime key -- changes when agent or session changes so the runtime remounts.
   // Include chatNonce so that resetChat() without an active session still remounts.
-  const runtimeKey = activeSession?.key ?? `${selected?.id ?? "none"}:${chatNonce}`;
+  // Use the URL-derived session key as the fallback so the runtime key is
+  // stable from the first render through continueSession's resolve. Without
+  // this, `activeSession?.key` starts undefined and Index falls back to a
+  // `${agentId}:${chatNonce}` placeholder, then flips to the real key once
+  // continueSession completes -- forcing a full ChatArtifactWorkspace
+  // unmount/remount. That remount wrecks any right-panel state set on the
+  // initial mount (the Forge gallery pane in particular).
+  const runtimeKey =
+    activeSession?.key
+    ?? sessionKeyFromPath
+    ?? `${selected?.id ?? "none"}:${chatNonce}`;
 
   // Resolve the agent's named workspace for the right panel
   const [agentWorkspaceId, setAgentWorkspaceId] = useState<string | undefined>();
