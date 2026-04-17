@@ -451,24 +451,13 @@ export default function Dashboard() {
               void continueSession(key);
             }
           }}
-          centerOnEmpty={!chatPath || searchParams.get("forge") === "gallery"}
+          centerOnEmpty={!chatPath}
           welcomeMessage={
-            searchParams.get("forge") === "gallery" ? (
-              <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center space-y-2">
-                <h2 className="text-lg font-semibold text-foreground">
-                  Let's create an agent
-                </h2>
-                <p className="text-sm text-muted-foreground">
-                  Pick one from the gallery, or tell me what you're looking for.
-                </p>
-              </div>
-            ) : (
-              <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
-                <h2 className="text-sm font-medium text-muted-foreground">
-                  <RotatingPhrase />
-                </h2>
-              </div>
-            )
+            <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
+              <h2 className="text-sm font-medium text-muted-foreground">
+                <RotatingPhrase />
+              </h2>
+            </div>
           }
           centerFooter={
             selected ? (
