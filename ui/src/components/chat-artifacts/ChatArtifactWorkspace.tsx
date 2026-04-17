@@ -32,6 +32,7 @@ import {
 } from "./store";
 import type { ArtifactRecord, ArtifactUpsertInput } from "./types";
 import { RightPanel, RightPanelProvider, useRightPanel } from "@/components/right-panel";
+import type { AgentDraft } from "@/components/right-panel/RightPanelContext";
 import { ChatModelProvider } from "@/contexts/ChatModelContext";
 import { useGlobalVoiceSession } from "@/contexts/VoiceSessionContext";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
@@ -319,50 +320,66 @@ function ChatArtifactWorkspaceView({
   //   - `forge:draft:<sessionKey>` (JSON AgentDraft)  -> open in building mode (form handoff)
   //   - `forge:gallery:<sessionKey>` ("1")             -> open in gallery mode (Create agent button)
   //
-  // Brand-new chat URLs may mount before `sessionKey` is populated (the
-  // session hasn't been continueSession'd yet), so we can't key the
-  // effect on sessionKey alone. Scan sessionStorage once per mount --
-  // these flags are one-shot and consumed immediately.
-  const forgeFlagConsumedRef = useRef(false);
+  // Tricky: `ChatArtifactWorkspace` is keyed by `runtimeKey` in the parent
+  // (Index.tsx), which changes when `activeSession` resolves after the
+  // initial mount -- forcing a full unmount/remount that destroys the
+  // RightPanelProvider state. If we remove the flag on the first mount,
+  // the second mount (after the key change) has nothing to re-open.
+  //
+  // Strategy: fire the open call on *every* mount where the flag is
+  // present (the open calls are idempotent), and only delete the flag
+  // once `sessionKey` has settled. `openedFlagsRef` tracks which flags
+  // *this* mount has already acted on so we don't re-fire on every
+  // render within a single mount.
+  const openedFlagsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (forgeFlagConsumedRef.current) return;
     try {
-      const draftKeys: string[] = [];
-      const galleryKeys: string[] = [];
+      let draftEntry: { key: string; draft: unknown } | null = null;
+      let galleryKey: string | null = null;
       for (let i = 0; i < sessionStorage.length; i++) {
         const k = sessionStorage.key(i);
         if (!k) continue;
-        if (k.startsWith("forge:draft:")) draftKeys.push(k);
-        else if (k.startsWith("forge:gallery:")) galleryKeys.push(k);
-      }
-      for (const k of draftKeys) {
-        const raw = sessionStorage.getItem(k);
-        if (!raw) continue;
-        try {
-          const draft = JSON.parse(raw);
-          sessionStorage.removeItem(k);
-          forgeFlagConsumedRef.current = true;
-          openForge(draft);
-          deferExpandRef.current = !isMobile;
-          if (isMobile) setMobileTab("canvas");
-          return;
-        } catch {
-          sessionStorage.removeItem(k);
+        if (openedFlagsRef.current.has(k)) continue;
+        if (k.startsWith("forge:draft:")) {
+          const raw = sessionStorage.getItem(k);
+          if (!raw) continue;
+          try {
+            draftEntry = { key: k, draft: JSON.parse(raw) };
+          } catch {
+            sessionStorage.removeItem(k);
+          }
+        } else if (k.startsWith("forge:gallery:")) {
+          if (sessionStorage.getItem(k) === "1") galleryKey = k;
         }
       }
-      for (const k of galleryKeys) {
-        if (sessionStorage.getItem(k) !== "1") continue;
-        sessionStorage.removeItem(k);
-        forgeFlagConsumedRef.current = true;
+      if (draftEntry) {
+        openedFlagsRef.current.add(draftEntry.key);
+        openForge(draftEntry.draft as Partial<AgentDraft>);
+        deferExpandRef.current = !isMobile;
+        if (isMobile) setMobileTab("canvas");
+      } else if (galleryKey) {
+        openedFlagsRef.current.add(galleryKey);
         openForgeGallery();
         deferExpandRef.current = !isMobile;
         if (isMobile) setMobileTab("canvas");
-        return;
       }
     } catch {
       // sessionStorage unavailable -- operator can still open the Forge manually.
     }
   }, [openForge, openForgeGallery, isMobile]);
+
+  // Once `sessionKey` has populated (the parent's runtimeKey has settled),
+  // clean up any matching flags so future re-mounts (e.g. after the user
+  // closed the pane) don't auto-re-open it.
+  useEffect(() => {
+    if (!sessionKey) return;
+    try {
+      sessionStorage.removeItem(`forge:draft:${sessionKey}`);
+      sessionStorage.removeItem(`forge:gallery:${sessionKey}`);
+    } catch {
+      // ignore
+    }
+  }, [sessionKey]);
   const { requestHide, requestShow, setPreviewActive } = useSidebarCollapse();
   const [mobileTab, setMobileTab] = useState<"chat" | "canvas">("chat");
   const rightPanelRef = useRef<ImperativePanelHandle | null>(null);
