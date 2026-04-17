@@ -78,6 +78,21 @@ export interface ForgeFilter {
   templateIds?: string[];
 }
 
+/**
+ * Minimal snapshot of the template currently being previewed or built.
+ * Set when the operator clicks a gallery tile so the extraSystemPrompt
+ * rider can tell the LLM exactly which character the operator is looking
+ * at -- name, role, description -- without a separate gateway lookup.
+ */
+export interface ForgeSelectedTemplate {
+  id: string;
+  name: string;
+  title: string;
+  description: string;
+  domain?: string;
+  sandbox?: boolean;
+}
+
 export interface PreviewTarget {
   workspaceId: string;
   path: string;
@@ -144,6 +159,10 @@ export interface RightPanelContextValue {
   forgeFilter: ForgeFilter | null;
   /** Template currently being previewed or built from (preview/building modes). */
   forgeSelectedTemplateId: string | null;
+  /** Summary of the template currently being previewed/built (populated
+   *  when the operator clicks a tile). Used by the chat rider so the LLM
+   *  sees the template's human-readable name + role + description. */
+  forgeSelectedTemplate: ForgeSelectedTemplate | null;
   /** Open the Forge pane in gallery mode (default entry). */
   openForgeGallery: () => void;
   /**
@@ -158,6 +177,7 @@ export interface RightPanelContextValue {
   setForgeFilter: (filter: ForgeFilter | null) => void;
   /** Record which template is being previewed/built. */
   setForgeSelectedTemplateId: (id: string | null) => void;
+  setForgeSelectedTemplate: (template: ForgeSelectedTemplate | null) => void;
   /** Patch the current draft. Bumps `version`. No-op when draft is null. */
   updateForgeDraft: (patch: Partial<AgentDraft>) => void;
   /** Replace the current draft outright (used by LLM-driven `forge.set_field` commands). Bumps `version`. */
@@ -188,6 +208,7 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
   const [forgeMode, setForgeModeState] = useState<ForgeMode>("gallery");
   const [forgeFilter, setForgeFilterState] = useState<ForgeFilter | null>(null);
   const [forgeSelectedTemplateId, setForgeSelectedTemplateIdState] = useState<string | null>(null);
+  const [forgeSelectedTemplate, setForgeSelectedTemplateState] = useState<ForgeSelectedTemplate | null>(null);
 
   const openForgeGallery = useCallback(() => {
     setForgeDraftState(null);
@@ -221,6 +242,12 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
 
   const setForgeSelectedTemplateId = useCallback((id: string | null) => {
     setForgeSelectedTemplateIdState(id);
+    if (id === null) setForgeSelectedTemplateState(null);
+  }, []);
+
+  const setForgeSelectedTemplate = useCallback((template: ForgeSelectedTemplate | null) => {
+    setForgeSelectedTemplateState(template);
+    if (template) setForgeSelectedTemplateIdState(template.id);
   }, []);
 
   const updateForgeDraft = useCallback((patch: Partial<AgentDraft>) => {
@@ -339,11 +366,13 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     forgeMode,
     forgeFilter,
     forgeSelectedTemplateId,
+    forgeSelectedTemplate,
     openForgeGallery,
     openForge,
     setForgeMode,
     setForgeFilter,
     setForgeSelectedTemplateId,
+    setForgeSelectedTemplate,
     updateForgeDraft,
     setForgeDraft,
   }), [
@@ -366,11 +395,13 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     forgeMode,
     forgeFilter,
     forgeSelectedTemplateId,
+    forgeSelectedTemplate,
     openForgeGallery,
     openForge,
     setForgeMode,
     setForgeFilter,
     setForgeSelectedTemplateId,
+    setForgeSelectedTemplate,
     updateForgeDraft,
     setForgeDraft,
   ]);

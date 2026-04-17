@@ -313,6 +313,7 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const { "*": chatPath } = useParams();
   const [searchParams] = useSearchParams();
+  const isForgeBootstrap = searchParams.get("forge") === "gallery";
   const scrollToMsg = searchParams.get("msg");
   const scrollToMessageIndex = scrollToMsg != null ? parseInt(scrollToMsg, 10) : null;
   const { activeSession, chatNonce, continueSession, clearSession, resetChat } = useSession();
@@ -350,11 +351,10 @@ export default function Dashboard() {
     // Skip continueSession for brand-new Forge gallery sessions. These
     // have no server-side history yet, and calling continueSession would
     // reset initialMessages and wipe any in-progress conversation.
-    const isForgeNew = searchParams.get("forge") === "gallery";
-    if (!isForgeNew) {
+    if (!isForgeBootstrap) {
       void continueSession(sessionKeyFromPath);
     }
-  }, [sessionKeyFromPath, agents, continueSession, searchParams]);
+  }, [sessionKeyFromPath, agents, continueSession, isForgeBootstrap]);
 
 
   // Helper: reset chat and clear session from URL
@@ -392,10 +392,35 @@ export default function Dashboard() {
   // continueSession completes -- forcing a full ChatArtifactWorkspace
   // unmount/remount. That remount wrecks any right-panel state set on the
   // initial mount (the Forge gallery pane in particular).
-  const runtimeKey =
-    activeSession?.key
-    ?? sessionKeyFromPath
-    ?? `${selected?.id ?? "none"}:${chatNonce}`;
+  // The route is the source of truth for which chat is open. This prevents
+  // stale in-memory session state from winning when we navigate straight into
+  // a brand-new Forge session that has no persisted history yet.
+  const renderSessionKey = sessionKeyFromPath ?? activeSession?.key ?? undefined;
+  const runtimeKey = renderSessionKey ?? `${selected?.id ?? "none"}:${chatNonce}`;
+  const [persistedSessionKind, setPersistedSessionKind] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!renderSessionKey || gwStatus !== "connected") {
+      setPersistedSessionKind(null);
+      return;
+    }
+    let cancelled = false;
+    api.getSessionIndexEntry(renderSessionKey).then((entry) => {
+      if (cancelled) return;
+      setPersistedSessionKind(entry?.kind ?? null);
+    }).catch(() => {
+      if (cancelled) return;
+      setPersistedSessionKind(null);
+    });
+    return () => { cancelled = true; };
+  }, [renderSessionKey, gwStatus, api]);
+
+  useEffect(() => {
+    if (!isForgeBootstrap || !renderSessionKey) return;
+    setPersistedSessionKind((current) => current ?? "forge");
+  }, [isForgeBootstrap, renderSessionKey]);
+
+  const isForgeSession = isForgeBootstrap || persistedSessionKind === "forge";
 
   // Resolve the agent's named workspace for the right panel
   const [agentWorkspaceId, setAgentWorkspaceId] = useState<string | undefined>();
@@ -412,7 +437,7 @@ export default function Dashboard() {
   }, [selected?.id, gwStatus, api]);
 
   // When a session is active, derive the agent from the session key (not the dropdown)
-  const effectiveAgentId = activeSession?.agentId ?? selected?.id ?? "none";
+  const effectiveAgentId = parseAgentIdFromKey(renderSessionKey ?? "") ?? selected?.id ?? "none";
 
   // When user switches agents manually, clear any loaded session
   const handleAgentSelect = (index: number) => {
@@ -429,11 +454,11 @@ export default function Dashboard() {
         <ChatArtifactWorkspace
           key={runtimeKey}
           agentName={effectiveAgentId}
-          sessionKey={activeSession?.key ?? sessionKeyFromPath ?? undefined}
-          initialMessages={activeSession?.messages}
+          sessionKey={renderSessionKey}
+          initialMessages={activeSession && activeSession.key === renderSessionKey ? activeSession.messages : undefined}
           namedWorkspaceId={agentWorkspaceId}
           scrollToMessageIndex={scrollToMessageIndex}
-          forgeGallery={searchParams.get("forge") === "gallery"}
+          forgeGallery={isForgeSession}
           onNewChat={handleResetChat}
           onChatStarted={handleChatStarted}
           onVoiceSessionCreated={(key) => {
@@ -453,13 +478,7 @@ export default function Dashboard() {
           }}
           centerOnEmpty={!chatPath}
           welcomeMessage={
-            searchParams.get("forge") === "gallery" ? (
-              <div className="w-full max-w-[795px] mx-auto px-3 pb-4 flex justify-start">
-                <div className="max-w-[80%] rounded-2xl rounded-bl-sm bg-muted/60 px-4 py-3 text-sm">
-                  Pick a character from the gallery, or let's build one together -- what are you after?
-                </div>
-              </div>
-            ) : (
+            isForgeSession ? null : (
               <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
                 <h2 className="text-sm font-medium text-muted-foreground">
                   <RotatingPhrase />
@@ -482,7 +501,7 @@ export default function Dashboard() {
           composerExtra={
             <AgentSelector agents={agents} selectedIndex={safeIndex} onSelect={handleAgentSelect} />
           }
-          placeholder={searchParams.get("forge") === "gallery" ? "Write to the forge..." : `Ask ${name} something...`}
+          placeholder={isForgeSession ? "Write to the forge..." : `Ask ${name} something...`}
         />
       ) : agentsLoading ? (
         <div className="flex flex-col items-center justify-center flex-1 gap-3">

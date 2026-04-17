@@ -23,7 +23,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Hammer,
   Loader2,
   Plus,
   Shield,
@@ -118,6 +117,7 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
     setForgeMode,
     setForgeFilter,
     setForgeSelectedTemplateId,
+    setForgeSelectedTemplate,
     updateForgeDraft,
     setForgeDraft,
   } = useRightPanel();
@@ -167,15 +167,30 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
     [gw],
   );
 
-  /** Go from gallery to preview for a given template. */
+  /** Go from gallery to preview for a given template. Also publishes
+   *  the template's name/title/description to the context so the chat
+   *  rider can tell main exactly which character is being previewed. */
   const selectTemplate = useCallback(
     async (templateId: string) => {
       setForgeSelectedTemplateId(templateId);
       setForgeMode("preview");
+      // Publish summary from the already-loaded gallery list so the
+      // rider has a value immediately (no roundtrip).
+      const summary = templates?.find((t) => t.id === templateId);
+      if (summary) {
+        setForgeSelectedTemplate({
+          id: summary.id,
+          name: summary.name,
+          title: summary.title,
+          description: summary.description,
+          domain: summary.domain,
+          sandbox: summary.sandbox,
+        });
+      }
       // Warm the cache so preview renders instantly.
       await fetchTemplate(templateId);
     },
-    [setForgeMode, setForgeSelectedTemplateId, fetchTemplate],
+    [setForgeMode, setForgeSelectedTemplateId, setForgeSelectedTemplate, fetchTemplate, templates],
   );
 
   /** Start from a blank tile. Flips straight into building mode. */
@@ -452,7 +467,6 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
         <ForgePreview
           templateId={forgeSelectedTemplateId}
           fetchTemplate={fetchTemplate}
-          onForgeThis={() => startBuildingFrom(forgeSelectedTemplateId)}
           onBack={backToGallery}
         />
       )}
@@ -783,11 +797,10 @@ function GalleryTile({ template, onSelect }: { template: TemplateSummary; onSele
 interface ForgePreviewProps {
   templateId: string;
   fetchTemplate: (id: string) => Promise<TemplateFull | null>;
-  onForgeThis: () => void;
   onBack: () => void;
 }
 
-function ForgePreview({ templateId, fetchTemplate, onForgeThis, onBack }: ForgePreviewProps) {
+function ForgePreview({ templateId, fetchTemplate, onBack }: ForgePreviewProps) {
   const [template, setTemplate] = useState<TemplateFull | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -900,20 +913,6 @@ function ForgePreview({ templateId, fetchTemplate, onForgeThis, onBack }: ForgeP
             Default channel: <span className="font-mono text-foreground">{template.channel}</span>
           </div>
         )}
-      </div>
-
-      {/* Forge this button -- explicit intent to build from this template */}
-      <div className="border-t border-border bg-card px-4 py-3">
-        <button
-          onClick={onForgeThis}
-          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-all shadow-md shadow-primary/20 ring-1 ring-primary/30"
-        >
-          <Hammer className="w-4 h-4" />
-          Forge this
-        </button>
-        <p className="mt-2 text-[11px] text-muted-foreground text-center">
-          Press to start building. You can edit anything before creating the agent.
-        </p>
       </div>
     </div>
   );

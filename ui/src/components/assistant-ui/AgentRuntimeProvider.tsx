@@ -15,6 +15,7 @@ import {
   type RpcAttachment,
   type RunCompleteInfo,
   type QueuedChatMessagePreview,
+  type SendMessageOptions,
 } from "@/hooks/useChatSync";
 import { convertToThreadMessages } from "@/lib/message-converter";
 import type { RawChatMessage } from "@/lib/message-converter";
@@ -65,7 +66,13 @@ interface ChatComposerCtx {
   pauseQueue: () => void;
   resumeQueue: () => void;
   /** Send a message programmatically (used by UserPromptCard). */
-  sendMessage: (text: string, extraSystemPrompt?: string, attachments?: RpcAttachment[], displayText?: string) => Promise<void>;
+  sendMessage: (
+    text: string,
+    extraSystemPrompt?: string,
+    attachments?: RpcAttachment[],
+    displayText?: string,
+    options?: SendMessageOptions,
+  ) => Promise<void>;
 }
 
 const ChatComposerContext = createContext<ChatComposerCtx>({
@@ -123,6 +130,13 @@ export type TransformUserMessage = (
   input: TransformUserMessageInput,
 ) => string | TransformUserMessageOutput;
 
+export interface AutoSendMessageConfig {
+  text: string;
+  displayText?: string;
+  extraSystemPrompt?: string;
+  suppressPreview?: boolean;
+}
+
 interface ChatUploadProgressState {
   active: boolean;
   label: string;
@@ -168,7 +182,7 @@ export function AgentRuntimeProvider({
   /** Pre-loaded messages (from session preview) to seed the thread. */
   initialMessages?: SessionMessage[];
   /** If set, automatically sends this message once after mount. */
-  autoSendMessage?: string;
+  autoSendMessage?: string | AutoSendMessageConfig;
   /** When set, ensures the message window includes this index so scroll-to works. */
   scrollToMessageIndex?: number | null;
   /** Optional user message transform before sending to gateway. */
@@ -245,7 +259,19 @@ export function AgentRuntimeProvider({
     if (!autoSendMessage || autoSendConsumedRef.current) return;
     autoSendConsumedRef.current = true;
     // Small delay to let the chat UI render first
-    const timer = setTimeout(() => { void sendMessage(autoSendMessage); }, 150);
+    const timer = setTimeout(() => {
+      if (typeof autoSendMessage === "string") {
+        void sendMessage(autoSendMessage);
+        return;
+      }
+      void sendMessage(
+        autoSendMessage.text,
+        autoSendMessage.extraSystemPrompt,
+        undefined,
+        autoSendMessage.displayText,
+        { suppressPreview: autoSendMessage.suppressPreview },
+      );
+    }, 150);
     return () => clearTimeout(timer);
   }, [autoSendMessage, sendMessage]);
 

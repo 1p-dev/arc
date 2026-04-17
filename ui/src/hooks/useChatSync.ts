@@ -21,6 +21,7 @@ import { useGateway } from "@/gateway/hooks";
 import type { GatewayClient } from "@/gateway/client";
 import type { RawChatMessage, ChatContentBlock } from "@/lib/message-converter";
 import type { TransformAssistantText } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import {
   buildSignedWorkspaceFileUrl,
   extractAttachmentManifest,
@@ -109,7 +110,8 @@ interface PendingSend {
   extraSystemPrompt?: string;
   attachments?: RpcAttachment[];
   displayText?: string;
-  preview: RawChatMessage;
+  suppressPreview?: boolean;
+  preview?: RawChatMessage;
 }
 
 export interface QueuedChatMessagePreview {
@@ -123,6 +125,11 @@ interface StoredPendingSend {
   extraSystemPrompt?: string;
   attachments?: RpcAttachment[];
   displayText?: string;
+  suppressPreview?: boolean;
+}
+
+export interface SendMessageOptions {
+  suppressPreview?: boolean;
 }
 
 interface StoredQueueState {
@@ -145,6 +152,7 @@ export interface UseChatSyncResult {
     extraSystemPrompt?: string,
     attachments?: RpcAttachment[],
     displayText?: string,
+    options?: SendMessageOptions,
   ) => Promise<void>;
   removeQueuedMessage: (id: string) => void;
   updateQueuedMessage: (id: string, text: string, displayText?: string) => void;
@@ -225,6 +233,7 @@ async function fetchHistory(
         : Array.isArray(msg.content)
           ? (msg.content as ChatContentBlock[]).filter((b) => b.type === "text").map((b) => b.text ?? "").join("\n")
           : "";
+    if (role === "user" && rawContentStr && isForgeBootstrapMessage(rawContentStr)) continue;
     const clientIdMatch = rawContentStr.match(/<!-- clientId:([\w-]+) -->/);
 
     // Strip <!-- clientId:... --> from content so it never reaches display
@@ -559,18 +568,24 @@ function serializePendingSend(pending: PendingSend): StoredPendingSend {
     extraSystemPrompt: pending.extraSystemPrompt,
     attachments: pending.attachments,
     displayText: pending.displayText,
+    suppressPreview: pending.suppressPreview,
   };
 }
 
 function deserializePendingSend(stored: StoredPendingSend): PendingSend {
-  const preview = buildOptimisticUserMessage(stored.displayText ?? stored.text, stored.attachments);
-  preview.messageId = `client:${stored.id}`;
+  const preview = stored.suppressPreview
+    ? undefined
+    : buildOptimisticUserMessage(stored.displayText ?? stored.text, stored.attachments);
+  if (preview) {
+    preview.messageId = `client:${stored.id}`;
+  }
   return {
     id: stored.id,
     text: stored.text,
     extraSystemPrompt: stored.extraSystemPrompt,
     attachments: stored.attachments,
     displayText: stored.displayText,
+    suppressPreview: stored.suppressPreview,
     preview,
   };
 }
@@ -1397,8 +1412,10 @@ export function useChatSync(
     chatDebug.log("ui", "send-message", { sessionKey: key },
       `text=${pending.text.length} attachments=${pending.attachments?.length ?? 0}`);
 
-    setServerMessages((prev) => [...prev, pending.preview]);
-    lastMsgCountRef.current += 1;
+    if (pending.preview) {
+      setServerMessages((prev) => [...prev, pending.preview]);
+      lastMsgCountRef.current += 1;
+    }
 
     // Reset streaming state -- don't create an empty placeholder message.
     // The streaming overlay will appear once actual content arrives.
@@ -1539,13 +1556,18 @@ export function useChatSync(
     extraSystemPrompt?: string,
     attachments?: RpcAttachment[],
     displayText?: string,
+    options?: SendMessageOptions,
   ) => {
     const key = sessionKeyRef.current;
     if (!key || (!text.trim() && !attachments?.length)) return;
 
     const pendingId = crypto.randomUUID();
-    const preview = buildOptimisticUserMessage(displayText ?? text, attachments);
-    preview.messageId = `client:${pendingId}`;
+    const preview = options?.suppressPreview
+      ? undefined
+      : buildOptimisticUserMessage(displayText ?? text, attachments);
+    if (preview) {
+      preview.messageId = `client:${pendingId}`;
+    }
     syncPendingSends([
       ...pendingSendsRef.current,
       {
@@ -1554,6 +1576,7 @@ export function useChatSync(
         extraSystemPrompt,
         attachments,
         displayText,
+        suppressPreview: options?.suppressPreview,
         preview,
       },
     ]);
@@ -1824,7 +1847,8 @@ export function useChatSync(
 
   const queuedMessages = useMemo<QueuedChatMessagePreview[]>(
     () => pendingSends
-      .map((pending) => ({ id: pending.id, preview: pending.preview })),
+      .filter((pending) => Boolean(pending.preview))
+      .map((pending) => ({ id: pending.id, preview: pending.preview! })),
     [pendingSends],
   );
   const queuedCount = queuedMessages.length;

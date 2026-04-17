@@ -9,12 +9,14 @@ import {
   type TransformAssistantText,
   type TransformUserMessage,
   AgentRuntimeProvider,
+  type AutoSendMessageConfig,
 } from "@/components/assistant-ui/AgentRuntimeProvider";
 import type { ToolEventInfo, RunCompleteInfo } from "@/hooks/useChatSync";
 import { useAutoTitle } from "@/hooks/useAutoTitle";
 import { useSession, type SessionMessage } from "@/contexts/SessionContext";
 import { GatewayContext } from "@/gateway/store";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { buildForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import { cn } from "@/lib/utils";
 import {
   ResizablePanel,
@@ -55,7 +57,7 @@ interface ChatArtifactWorkspaceProps {
   agentName: string;
   sessionKey?: string;
   initialMessages?: SessionMessage[];
-  autoSendMessage?: string;
+  autoSendMessage?: string | AutoSendMessageConfig;
   welcomeMessage?: ReactNode;
   composerExtra?: ReactNode;
   placeholder?: string;
@@ -284,7 +286,7 @@ function ChatArtifactWorkspaceView({
   agentName: string;
   sessionKey?: string;
   hydration: InitialHydration;
-  autoSendMessage?: string;
+  autoSendMessage?: string | AutoSendMessageConfig;
   artifacts: typeof initialArtifactState;
   dispatch: Dispatch<any>;
   orderedArtifacts: ArtifactRecord[];
@@ -317,11 +319,11 @@ function ChatArtifactWorkspaceView({
   const gw = useContext(GatewayContext);
   const api = useJobsApi();
   const { forkSession, continueSession } = useSession();
-  const { state, openTool, openLauncher, close, hasWorkspace, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, flowdownTarget, previewMode, forgeDraft, openForge, openForgeGallery, forgeMode, forgeFilter, forgeSelectedTemplateId } = useRightPanel();
+  const { state, openTool, openLauncher, close, hasWorkspace, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, flowdownTarget, previewMode, forgeDraft, openForge, openForgeGallery, forgeMode, forgeFilter, forgeSelectedTemplateId, forgeSelectedTemplate } = useRightPanel();
 
-  // Open the Forge gallery when the `forgeGallery` prop is true (set by
-  // Index.tsx from the `?forge=gallery` URL query param). Simple prop —
-  // no sessionStorage flags, no timing races, no cross-component deps.
+  // Open the Forge gallery when the parent marks this as a Forge session.
+  // This comes from the bootstrap `?forge=gallery` route or from the
+  // persisted session kind restored from `session_index`.
   const forgeOpenedRef = useRef(false);
   useEffect(() => {
     if (!forgeGallery || forgeOpenedRef.current) return;
@@ -355,6 +357,8 @@ function ChatArtifactWorkspaceView({
     } catch { /* ignore */ }
   }, [sessionKey, openForge, isMobile]);
   const { requestHide, requestShow, setPreviewActive } = useSidebarCollapse();
+  const [forgeAutoSend, setForgeAutoSend] = useState<AutoSendMessageConfig | undefined>(undefined);
+  const forgeBootstrapRequestedRef = useRef(false);
   const [mobileTab, setMobileTab] = useState<"chat" | "canvas">("chat");
   const rightPanelRef = useRef<ImperativePanelHandle | null>(null);
   const panelGroupRef = useRef<HTMLDivElement | null>(null);
@@ -367,6 +371,45 @@ function ChatArtifactWorkspaceView({
     autoTitleRunComplete(info);
     externalOnRunCompleteRef.current?.(info);
   }, [autoTitleRunComplete]);
+
+  useEffect(() => {
+    if (!forgeGallery || !sessionKey || forgeBootstrapRequestedRef.current) return;
+    if ((hydration.messages?.length ?? 0) > 0) return;
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        if (gw) {
+          await gw.request("forge.session.activate", { sessionKey });
+        }
+      } catch {
+        // Best effort. If activation fails here, the first real user turn still retries.
+      }
+
+      const entry = await api.getSessionIndexEntry(sessionKey).catch(() => null);
+      if (cancelled) return;
+      if (entry?.kind !== "forge" || entry.messageCount > 0) return;
+
+      forgeBootstrapRequestedRef.current = true;
+      setForgeAutoSend({
+        text: buildForgeBootstrapMessage(),
+        extraSystemPrompt: [
+          "## Forge bootstrap",
+          "This is an automatic invisible bootstrap turn for a newly opened Forge session.",
+          "Respond as the Agent Forge.",
+          "Do not mention the hidden bootstrap turn, system wiring, or any implementation detail.",
+          "Give a brief opening response in this shape:",
+          "\"We can create any type of agent in the Forge. Start with a template on the right, or we can start from scratch. Let me know what job you want done and we'll narrow it down.\"",
+          "Keep it natural, concise, and close to that wording.",
+        ].join("\n"),
+        suppressPreview: true,
+      });
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [forgeGallery, sessionKey, hydration.messages, gw, api]);
 
   // Fork handler -- forks the current session keeping messages up to the given transcript seqs.
   const handleForkAtMessage = useCallback((transcriptSeqs: number[]) => {
@@ -876,10 +919,23 @@ function ChatArtifactWorkspaceView({
             if (forgeFilter.templateIds?.length) lines.push(`- templateIds: ${forgeFilter.templateIds.join(", ")}`);
           }
         } else if (forgeMode === "preview") {
-          lines.push(`The Forge pane is open in **preview mode**. The operator is looking at template '${forgeSelectedTemplateId ?? "(unknown)"}'.`);
-          lines.push("Stay quiet unless they signal intent. If they say something like 'yes this one' / 'let's build it' /");
-          lines.push("'use this', issue `panel_command` with `forge.start_building` to flip into building mode, or wait");
-          lines.push("for them to press the `Forge this` button. To return to the gallery: `forge.back_to_gallery`.");
+          const tmpl = forgeSelectedTemplate;
+          if (tmpl) {
+            lines.push(`The Forge pane is open in **preview mode**. The operator is looking at:`);
+            lines.push("");
+            lines.push(`- **${tmpl.name}** -- ${tmpl.title}`);
+            lines.push(`- Template id: \`${tmpl.id}\``);
+            if (tmpl.description) lines.push(`- ${tmpl.description}`);
+            if (tmpl.sandbox) lines.push(`- Customer-facing (sandboxed)`);
+          } else {
+            lines.push(`The Forge pane is open in **preview mode**. The operator is looking at template '${forgeSelectedTemplateId ?? "(unknown)"}'.`);
+          }
+          lines.push("");
+          lines.push("The \"Forge this\" and \"Create agent\" buttons have been removed -- the chat drives the flow.");
+          lines.push("If the operator signals intent (*'yes this one' / 'lets do this one' / 'use this' / 'build this'*),");
+          lines.push("call `panel_command` with `forge.start_building` to flip into building mode. If they want to keep");
+          lines.push("browsing, `forge.back_to_gallery`. Always refer to the template by their **name** in replies");
+          lines.push(`(e.g. *"Building ${tmpl?.name ?? "them"} now"*), never the raw id.`);
         } else if (forgeMode === "building" && forgeDraft) {
           lines.push("The Forge pane is open in **building mode**. The operator is designing a new agent. Current draft:");
           lines.push("");
@@ -927,7 +983,7 @@ function ChatArtifactWorkspaceView({
       if (parts.length === 0) return text;
       return { text, extraSystemPrompt: parts.join("\n\n") };
     };
-  }, [activeArtifact, jobId, state, flowdownTarget, forgeDraft, forgeMode, forgeFilter, forgeSelectedTemplateId]);
+  }, [activeArtifact, jobId, state, flowdownTarget, forgeDraft, forgeMode, forgeFilter, forgeSelectedTemplateId, forgeSelectedTemplate]);
 
   // Save artifact to workspace and open in preview pane
   const targetWorkspaceId = workspaceTarget?.workspaceId || propsNamedWorkspaceId;
@@ -1047,7 +1103,7 @@ function ChatArtifactWorkspaceView({
       agentName={agentName}
       sessionKey={sessionKey}
       initialMessages={hydration.messages}
-      autoSendMessage={autoSendMessage}
+      autoSendMessage={forgeAutoSend ?? autoSendMessage}
       scrollToMessageIndex={scrollToMessageIndex}
       transformUserMessage={transformUserMessage}
       transformAssistantText={transformAssistantText}
@@ -1238,14 +1294,15 @@ export default function ChatArtifactWorkspace({
   const effectiveSessionKey = voiceSessionKey ?? sessionKey;
 
   // Check for a pending replay message (stored before remount by the replay handler).
-  const [effectiveAutoSend] = useState(() => {
+  const [replayAutoSend] = useState<string | undefined>(() => {
     const pending = sessionStorage.getItem("aa:replayMessage");
     if (pending) {
       sessionStorage.removeItem("aa:replayMessage");
       return pending;
     }
-    return autoSendMessage;
+    return undefined;
   });
+  const effectiveAutoSend = replayAutoSend ?? autoSendMessage;
 
   const hydration = useMemo(
     () => buildInitialHydration(initialMessages),

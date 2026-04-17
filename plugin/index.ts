@@ -8,14 +8,29 @@ import * as zlib from "zlib";
 import * as path from "path";
 
 /**
- * Sessions where the Forge gallery is active. Set via the
- * `forge.session.activate` RPC (called by the UI when the Forge pane
- * opens). The `before_prompt_build` hook reads this to inject the
- * `create-agent` and `forge` skills into the system prompt so the LLM
- * knows the full creation flow from the first turn. Entries are cleaned
- * up on `forge.session.deactivate` or after 1 hour (failsafe).
+ * Hot cache for sessions currently marked as Forge in this process.
+ * The durable source of truth is `session_index.kind = "forge"` so the
+ * state survives reloads, reconnects, and deep links. This map only keeps
+ * prompt-time lookups cheap within a single gateway lifetime.
  */
 const forgeActiveSessions = new Map<string, number>();
+
+function isForgeSession(sessionKey: string): boolean {
+  if (!sessionKey) return false;
+  if (forgeActiveSessions.has(sessionKey)) return true;
+  return sessionIndexGet(sessionKey)?.kind === "forge";
+}
+
+function buildForgeSessionDirective(): string {
+  return [
+    "## Forge session",
+    "This session is the Agent Forge.",
+    "Stay in agent-building mode for the whole session, not generic assistant mode.",
+    "The operator is choosing, shaping, or creating an agent.",
+    "The `create-agent` and `forge` skills are the governing instructions for this session.",
+    "If the operator has not picked a template yet, help them choose one or start blank.",
+  ].join("\n");
+}
 import { VoiceTunnelClient } from "./src/voice-tunnel.js";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { emptyPluginConfigSchema } from "openclaw/plugin-sdk";
@@ -55,6 +70,7 @@ import {
   sessionIndexOnMessage,
   sessionIndexOnEnd,
   sessionIndexSetPinned,
+  sessionIndexSetKind,
   sessionIndexSetTitle,
   sessionIndexAddTokens,
   sessionIndexDelete,
@@ -2887,10 +2903,10 @@ const teamOrchestration = {
         // Forge session: inject create-agent + forge skills into the
         // force-loaded set so the LLM has the full creation flow and UI
         // mechanics from the first turn, without the user needing to type.
-        if (forgeActiveSessions.has(sessionKey)) {
+        const forgeSessionActive = isForgeSession(sessionKey);
+        if (forgeSessionActive) {
           const forgeSkillNames = ["create-agent", "forge"];
           const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map(s => s.name));
-          const { readSkillContent } = await import("./src/skills-visibility.js");
           for (const name of forgeSkillNames) {
             if (alreadyLoaded.has(name)) continue;
             const content = await readSkillContent(name);
@@ -2935,6 +2951,9 @@ const teamOrchestration = {
       const latestUserText = getLatestUserText(event.messages);
       const imageIntentDirective = isDirectImageRequest(latestUserText)
         ? buildImageIntentDirective(latestUserText)
+        : "";
+      const forgeSessionDirective = isForgeSession(sessionKey)
+        ? buildForgeSessionDirective()
         : "";
 
       // --- Bootstrap files (rendered ourselves under custom mode) ----------
@@ -3009,6 +3028,7 @@ const teamOrchestration = {
         const sections = [
           updateGateDirective, // main-only; empty unless platform is stale -- top so main sees it first
           customPrepend,
+          forgeSessionDirective,
           skillsPrompt,        // nano-* are anchored first inside; load before anything else
           systemPaths,
           bootstrapBlock,      // ROLE.md, USER.md, AGENTS.md, memory dumps
@@ -4086,16 +4106,33 @@ const teamOrchestration = {
       const sessionKey = params?.sessionKey as string | undefined;
       if (!sessionKey) { respond(false, { error: "missing sessionKey" }); return; }
       forgeActiveSessions.set(sessionKey, Date.now());
+      sessionIndexSetKind(sessionKey, "forge");
+      if (!sessionIndexGet(sessionKey)?.title) {
+        sessionIndexSetTitle(sessionKey, "New Agent");
+      }
       // Failsafe: clean entries older than 1 hour
       const cutoff = Date.now() - 3600_000;
       for (const [k, ts] of forgeActiveSessions) {
         if (ts < cutoff) forgeActiveSessions.delete(k);
       }
+      emitSessionIndexUpdated(sessionKey, {
+        action: "kind",
+        kind: "forge",
+        agentId: parseAgentIdFromKey(sessionKey) ?? "main",
+      });
       respond(true, { ok: true });
     });
     api.registerGatewayMethod("forge.session.deactivate", ({ params, respond }: any) => {
       const sessionKey = params?.sessionKey as string | undefined;
-      if (sessionKey) forgeActiveSessions.delete(sessionKey);
+      if (sessionKey) {
+        forgeActiveSessions.delete(sessionKey);
+        sessionIndexSetKind(sessionKey, null);
+        emitSessionIndexUpdated(sessionKey, {
+          action: "kind",
+          kind: null,
+          agentId: parseAgentIdFromKey(sessionKey) ?? "main",
+        });
+      }
       respond(true, { ok: true });
     });
 

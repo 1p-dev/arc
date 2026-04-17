@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGateway, useGatewayStatus } from "./hooks";
 import { useOrchestrationEvents } from "./useOrchestrationEvents";
+import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import {
   getCachedProviderUsage,
   loadProviderUsage,
@@ -756,6 +757,7 @@ export function useJobsApi() {
         } else {
           const text = extractChatText(msg);
           if (!text) continue;
+          if (msg.role === "user" && isForgeBootstrapMessage(text)) continue;
           content = text;
         }
 

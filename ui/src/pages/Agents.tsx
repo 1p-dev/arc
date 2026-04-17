@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { DragDropContext, Droppable, Draggable, type DropResult } from "@hello-pangea/dnd";
 import { useChat } from "@/contexts/ChatContext";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
+import { useSession } from "@/contexts/SessionContext";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { useAllTags, reorderTagsRpc } from "@/monitors/hooks";
 
@@ -97,6 +98,7 @@ export default function Agents() {
   const navigate = useNavigate();
   const gw = useContext(GatewayContext);
   const { openChat } = useChat();
+  const { resetChat } = useSession();
   const { data, loading, error } = useAgentsMonitor();
   const allAgents = data?.agents ?? [];
   const { query } = useHeaderSearch();
@@ -271,8 +273,14 @@ export default function Agents() {
         )}
 
         <button
-          onClick={() => {
+          onClick={async () => {
             const sessionKey = `agent:main:aa:${crypto.randomUUID()}`;
+            resetChat();
+            try {
+              await gw.request("forge.session.activate", { sessionKey });
+            } catch {
+              // Best effort. The forge page also retries activation on mount.
+            }
             navigate(`/chat/${sessionKey.replaceAll(":", "/")}?forge=gallery`);
           }}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors shrink-0"

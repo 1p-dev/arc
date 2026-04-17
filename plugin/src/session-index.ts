@@ -387,12 +387,20 @@ export function sessionIndexSetTitle(sessionKey: string, title: string | null): 
   ).run(...sqlParams(title, title, ts, sessionKey));
 }
 
-/** Update kind on a session. */
-export function sessionIndexSetKind(sessionKey: string, kind: string): void {
+/** Update kind on a session. Creates the row first if needed. */
+export function sessionIndexSetKind(sessionKey: string, kind: string | null): void {
   const db = getDb();
+  const ts = now();
+  const agentId = deriveAgentId(sessionKey);
   db.prepare(
-    "UPDATE session_index SET kind = ?, updatedAt = ? WHERE sessionKey = ?",
-  ).run(...sqlParams(kind, now(), sessionKey));
+    `INSERT INTO session_index (sessionKey, agentId, createdAt, updatedAt, kind)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(sessionKey) DO UPDATE SET
+       agentId   = COALESCE(session_index.agentId, excluded.agentId),
+       kind      = excluded.kind,
+       updatedAt = excluded.updatedAt,
+       deletedAt = NULL`,
+  ).run(...sqlParams(sessionKey, agentId, ts, ts, kind));
 }
 
 /** Accumulate token usage from an LLM call. */
