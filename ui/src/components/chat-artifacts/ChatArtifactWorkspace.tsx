@@ -71,6 +71,8 @@ interface ChatArtifactWorkspaceProps {
   onChatStarted?: (sessionKey: string) => void;
   jobId?: string;
   workspaces?: WorkspaceRef[];
+  /** Open the Forge gallery on mount. Passed as a prop from the parent. */
+  forgeGallery?: boolean;
   /** Named workspace to show in the right panel (e.g. agent workspace). */
   namedWorkspaceId?: string;
   /** When set, scroll to the message at this index after load and briefly highlight it. */
@@ -277,6 +279,7 @@ function ChatArtifactWorkspaceView({
   hideAttachments,
   hideVoiceCall,
   onRunComplete,
+  forgeGallery,
 }: {
   agentName: string;
   sessionKey?: string;
@@ -307,6 +310,7 @@ function ChatArtifactWorkspaceView({
   hideAttachments?: boolean;
   hideVoiceCall?: boolean;
   onRunComplete?: (info: RunCompleteInfo) => void;
+  forgeGallery?: boolean;
 }) {
   const isMobile = useIsMobile();
   const navigate = useNavigate();
@@ -315,52 +319,41 @@ function ChatArtifactWorkspaceView({
   const { forkSession, continueSession } = useSession();
   const { state, openTool, openLauncher, close, hasWorkspace, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, flowdownTarget, previewMode, forgeDraft, openForge, openForgeGallery, forgeMode, forgeFilter, forgeSelectedTemplateId } = useRightPanel();
 
-  // Open the Forge pane based on URL query params or sessionStorage flags.
-  //
-  // `?forge=gallery` (from the New Agent button) → open gallery + activate
-  //   server-side skill injection.
-  // `forge:draft:<key>` in sessionStorage (from the AgentForge form) → open
-  //   in building mode with pre-filled draft.
-  //
-  // URL query params survive re-renders and are available synchronously on
-  // the first render — no cross-component timing issues.
+  // Open the Forge gallery when the `forgeGallery` prop is true (set by
+  // Index.tsx from the `?forge=gallery` URL query param). Simple prop —
+  // no sessionStorage flags, no timing races, no cross-component deps.
   const forgeOpenedRef = useRef(false);
   useEffect(() => {
-    if (forgeOpenedRef.current) return;
+    if (!forgeGallery || forgeOpenedRef.current) return;
+    forgeOpenedRef.current = true;
+    // Activate server-side forge session for skill injection
+    if (gw && sessionKey) {
+      gw.request("forge.session.activate", { sessionKey }).catch(() => {});
+    }
+    const t = setTimeout(() => {
+      openForgeGallery();
+      deferExpandRef.current = !isMobile;
+      if (isMobile) setMobileTab("canvas");
+    }, 60);
+    return () => clearTimeout(t);
+  }, [forgeGallery, openForgeGallery, isMobile, gw, sessionKey]);
 
-    // Check URL query param (gallery entry)
-    const url = new URL(window.location.href);
-    if (url.searchParams.get("forge") === "gallery") {
-      forgeOpenedRef.current = true;
-      // Activate server-side forge session for skill injection
-      if (gw && sessionKey) {
-        gw.request("forge.session.activate", { sessionKey }).catch(() => {});
-      }
-      // Defer by one frame so the initial paint settles
-      const t = setTimeout(() => {
-        openForgeGallery();
+  // Form handoff (AgentForge.tsx → sessionStorage draft)
+  useEffect(() => {
+    if (!sessionKey || forgeOpenedRef.current) return;
+    try {
+      const draftKey = `forge:draft:${sessionKey}`;
+      const raw = sessionStorage.getItem(draftKey);
+      if (raw) {
+        forgeOpenedRef.current = true;
+        const draft = JSON.parse(raw);
+        sessionStorage.removeItem(draftKey);
+        openForge(draft);
         deferExpandRef.current = !isMobile;
         if (isMobile) setMobileTab("canvas");
-      }, 60);
-      return () => clearTimeout(t);
-    }
-
-    // Check sessionStorage (form handoff)
-    if (sessionKey) {
-      try {
-        const draftKey = `forge:draft:${sessionKey}`;
-        const raw = sessionStorage.getItem(draftKey);
-        if (raw) {
-          forgeOpenedRef.current = true;
-          const draft = JSON.parse(raw);
-          sessionStorage.removeItem(draftKey);
-          openForge(draft);
-          deferExpandRef.current = !isMobile;
-          if (isMobile) setMobileTab("canvas");
-        }
-      } catch { /* ignore */ }
-    }
-  }, [openForge, openForgeGallery, isMobile, gw, sessionKey]);
+      }
+    } catch { /* ignore */ }
+  }, [sessionKey, openForge, isMobile]);
   const { requestHide, requestShow, setPreviewActive } = useSidebarCollapse();
   const [mobileTab, setMobileTab] = useState<"chat" | "canvas">("chat");
   const rightPanelRef = useRef<ImperativePanelHandle | null>(null);
@@ -1213,6 +1206,7 @@ export default function ChatArtifactWorkspace({
   hideAttachments,
   hideVoiceCall,
   onRunComplete,
+  forgeGallery,
 }: ChatArtifactWorkspaceProps) {
   // Voice mode -- global singleton ensures only one voice session site-wide.
   const voiceOwnerId = useId();
@@ -1323,6 +1317,7 @@ export default function ChatArtifactWorkspace({
         hideAttachments={hideAttachments}
         hideVoiceCall={hideVoiceCall}
         onRunComplete={onRunComplete}
+        forgeGallery={forgeGallery}
       />
     </RightPanelProvider>
     </ChatModelProvider>

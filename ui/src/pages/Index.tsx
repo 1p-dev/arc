@@ -433,6 +433,7 @@ export default function Dashboard() {
           initialMessages={activeSession?.messages}
           namedWorkspaceId={agentWorkspaceId}
           scrollToMessageIndex={scrollToMessageIndex}
+          forgeGallery={searchParams.get("forge") === "gallery"}
           onNewChat={handleResetChat}
           onChatStarted={handleChatStarted}
           onVoiceSessionCreated={(key) => {
