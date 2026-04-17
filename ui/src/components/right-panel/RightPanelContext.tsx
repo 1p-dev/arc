@@ -70,7 +70,7 @@ export type PreviewMode = "standard" | "wide";
  * template's card (read-only), `building` activates edits and the LLM-
  * driven draft mutation flow. See planning/forge-redesign/README.md.
  */
-export type ForgeMode = "gallery" | "preview" | "building";
+export type ForgeMode = "gallery" | "preview" | "blank" | "building";
 
 export interface ForgeFilter {
   query?: string;

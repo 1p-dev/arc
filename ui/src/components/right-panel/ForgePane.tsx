@@ -187,8 +187,20 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
           sandbox: summary.sandbox,
         });
       }
-      // Warm the cache so preview renders instantly.
-      await fetchTemplate(templateId);
+      // Warm the cache + fallback: if the summary wasn't in the list
+      // (restored session, cold load), fetch and publish from the full
+      // template instead so the rider still gets rich info.
+      const full = await fetchTemplate(templateId);
+      if (full && !summary) {
+        setForgeSelectedTemplate({
+          id: full.id,
+          name: full.name,
+          title: full.title,
+          description: full.description,
+          domain: full.domain,
+          sandbox: full.sandbox,
+        });
+      }
     },
     [setForgeMode, setForgeSelectedTemplateId, setForgeSelectedTemplate, fetchTemplate, templates],
   );
@@ -468,6 +480,14 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
           templateId={forgeSelectedTemplateId}
           fetchTemplate={fetchTemplate}
           onBack={backToGallery}
+          onPublishSummary={(t) => setForgeSelectedTemplate({
+            id: t.id,
+            name: t.name,
+            title: t.title,
+            description: t.description,
+            domain: t.domain,
+            sandbox: t.sandbox,
+          })}
         />
       )}
 
@@ -798,9 +818,10 @@ interface ForgePreviewProps {
   templateId: string;
   fetchTemplate: (id: string) => Promise<TemplateFull | null>;
   onBack: () => void;
+  onPublishSummary: (t: TemplateFull) => void;
 }
 
-function ForgePreview({ templateId, fetchTemplate, onBack }: ForgePreviewProps) {
+function ForgePreview({ templateId, fetchTemplate, onBack, onPublishSummary }: ForgePreviewProps) {
   const [template, setTemplate] = useState<TemplateFull | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -809,7 +830,12 @@ function ForgePreview({ templateId, fetchTemplate, onBack }: ForgePreviewProps) 
     setLoading(true);
     fetchTemplate(templateId)
       .then((t) => {
-        if (!cancelled) setTemplate(t);
+        if (cancelled) return;
+        setTemplate(t);
+        // Mirror the loaded template into the context so the chat rider
+        // always has rich info on what the operator is looking at -- even
+        // if they landed here via session restore (not a gallery click).
+        if (t) onPublishSummary(t);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -817,7 +843,7 @@ function ForgePreview({ templateId, fetchTemplate, onBack }: ForgePreviewProps) 
     return () => {
       cancelled = true;
     };
-  }, [templateId, fetchTemplate]);
+  }, [templateId, fetchTemplate, onPublishSummary]);
 
   if (loading && !template) {
     return (
