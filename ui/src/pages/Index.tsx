@@ -431,14 +431,16 @@ export default function Dashboard() {
           agentName={effectiveAgentId}
           sessionKey={activeSession?.key ?? sessionKeyFromPath ?? undefined}
           initialMessages={
-            activeSession?.messages ??
-            (searchParams.get("forge") === "gallery"
+            // Force the forge opener whenever ?forge=gallery is set AND
+            // there's no real server history yet (activeSession is null or
+            // empty). The LLM can't greet first, so this is a seeded bubble.
+            (searchParams.get("forge") === "gallery" && !activeSession?.messages?.length)
               ? [{
-                  role: "assistant",
+                  role: "assistant" as const,
                   content: "Pick a character from the gallery, or let's build one together -- what are you after?",
                   id: "forge-gallery-opener",
                 }]
-              : undefined)
+              : activeSession?.messages
           }
           namedWorkspaceId={agentWorkspaceId}
           scrollToMessageIndex={scrollToMessageIndex}
