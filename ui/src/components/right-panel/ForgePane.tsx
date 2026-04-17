@@ -167,6 +167,22 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
     [gw],
   );
 
+  /** Stable callback for ForgePreview to publish the full template
+   *  summary on load. Inlining this at the callsite would recreate the
+   *  function every render, refire ForgePreview's effect, trigger
+   *  setForgeSelectedTemplate, re-render this component, and infinite-
+   *  loop -- which freezes the whole page as soon as you try to type. */
+  const publishSelectedTemplateSummary = useCallback((t: TemplateFull) => {
+    setForgeSelectedTemplate({
+      id: t.id,
+      name: t.name,
+      title: t.title,
+      description: t.description,
+      domain: t.domain,
+      sandbox: t.sandbox,
+    });
+  }, [setForgeSelectedTemplate]);
+
   /** Go from gallery to preview for a given template. Also publishes
    *  the template's name/title/description to the context so the chat
    *  rider can tell main exactly which character is being previewed. */
@@ -486,14 +502,7 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
           templateId={forgeSelectedTemplateId}
           fetchTemplate={fetchTemplate}
           onBack={backToGallery}
-          onPublishSummary={(t) => setForgeSelectedTemplate({
-            id: t.id,
-            name: t.name,
-            title: t.title,
-            description: t.description,
-            domain: t.domain,
-            sandbox: t.sandbox,
-          })}
+          onPublishSummary={publishSelectedTemplateSummary}
         />
       )}
 
