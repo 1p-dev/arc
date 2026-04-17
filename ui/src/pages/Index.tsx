@@ -482,7 +482,7 @@ export default function Dashboard() {
           composerExtra={
             <AgentSelector agents={agents} selectedIndex={safeIndex} onSelect={handleAgentSelect} />
           }
-          placeholder={`Ask ${name} something...`}
+          placeholder={searchParams.get("forge") === "gallery" ? "Write to the forge..." : `Ask ${name} something...`}
         />
       ) : agentsLoading ? (
         <div className="flex flex-col items-center justify-center flex-1 gap-3">
