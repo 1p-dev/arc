@@ -661,12 +661,12 @@ function GalleryRow({
         {showCreateNew && (
           <button
             onClick={onStartBlank}
-            className="shrink-0 w-80 h-24 rounded-xl border-2 border-dashed border-border bg-muted/20 hover:border-primary hover:bg-primary/5 transition-colors flex items-center gap-3 px-3 text-left text-muted-foreground hover:text-primary"
+            className="shrink-0 w-80 h-24 rounded-xl border-2 border-dashed border-border bg-muted/20 hover:border-primary hover:bg-primary/5 transition-colors flex items-stretch overflow-hidden text-left text-muted-foreground hover:text-primary"
           >
-            <div className="w-[72px] h-[72px] rounded-lg border border-border bg-background/70 flex items-center justify-center shrink-0">
-              <Plus className="w-7 h-7" />
+            <div className="w-24 h-24 bg-background/70 flex items-center justify-center shrink-0">
+              <Plus className="w-8 h-8" />
             </div>
-            <div className="flex-1 min-w-0">
+            <div className="flex-1 min-w-0 px-3 py-2 flex flex-col justify-center">
               <div className="text-sm font-semibold">Create new</div>
               <div className="text-xs opacity-80">Start blank</div>
               <div className="text-[11px] opacity-60 mt-0.5">
@@ -687,9 +687,9 @@ function GalleryTile({ template, onSelect }: { template: TemplateSummary; onSele
   return (
     <button
       onClick={onSelect}
-      className="shrink-0 w-80 h-24 rounded-xl border border-border bg-card hover:border-primary hover:shadow-md transition-all overflow-hidden flex items-center gap-3 px-3 text-left group"
+      className="shrink-0 w-80 h-24 rounded-xl border border-border bg-card hover:border-primary hover:shadow-md transition-all overflow-hidden flex items-stretch text-left group"
     >
-      <div className="w-[72px] h-[72px] rounded-lg overflow-hidden bg-muted/40 border border-border flex items-center justify-center shrink-0 relative">
+      <div className="w-24 h-24 shrink-0 relative bg-muted/40 overflow-hidden">
         {template.avatarDataUrl ? (
           <img
             src={template.avatarDataUrl}
@@ -697,7 +697,9 @@ function GalleryTile({ template, onSelect }: { template: TemplateSummary; onSele
             className="w-full h-full object-cover group-hover:scale-105 transition-transform"
           />
         ) : (
-          <span className="text-3xl">{template.emoji || "\u{1F916}"}</span>
+          <div className="w-full h-full flex items-center justify-center text-3xl">
+            {template.emoji || "\u{1F916}"}
+          </div>
         )}
         {template.sandbox && (
           <span className="absolute top-1 right-1 p-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300" title="Customer-facing">
@@ -705,7 +707,7 @@ function GalleryTile({ template, onSelect }: { template: TemplateSummary; onSele
           </span>
         )}
       </div>
-      <div className="flex-1 min-w-0 py-1">
+      <div className="flex-1 min-w-0 px-3 py-2 flex flex-col justify-center">
         <div className="text-sm font-semibold truncate">{template.name || template.title}</div>
         <div className="text-xs text-muted-foreground truncate">{template.title}</div>
         {template.description && (
