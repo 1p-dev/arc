@@ -314,37 +314,55 @@ function ChatArtifactWorkspaceView({
   const { forkSession, continueSession } = useSession();
   const { state, openTool, openLauncher, close, hasWorkspace, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, flowdownTarget, previewMode, forgeDraft, openForge, openForgeGallery, forgeMode, forgeFilter, forgeSelectedTemplateId } = useRightPanel();
 
-  // On mount (per session key), look for a Forge draft or gallery flag
-  // stashed by the operator's entry point. Two forms:
-  //   - `forge:draft:<sessionKey>` (JSON AgentDraft) -> open in building mode (form handoff)
-  //   - `forge:gallery:<sessionKey>` ("1")            -> open in gallery mode (Create agent button)
-  const forgeDraftLoadedRef = useRef<string | null>(null);
+  // On mount, look for a Forge draft or gallery flag stashed by the
+  // operator's entry point. Two forms:
+  //   - `forge:draft:<sessionKey>` (JSON AgentDraft)  -> open in building mode (form handoff)
+  //   - `forge:gallery:<sessionKey>` ("1")             -> open in gallery mode (Create agent button)
+  //
+  // Brand-new chat URLs may mount before `sessionKey` is populated (the
+  // session hasn't been continueSession'd yet), so we can't key the
+  // effect on sessionKey alone. Scan sessionStorage once per mount --
+  // these flags are one-shot and consumed immediately.
+  const forgeFlagConsumedRef = useRef(false);
   useEffect(() => {
-    if (!sessionKey) return;
-    if (forgeDraftLoadedRef.current === sessionKey) return;
-    forgeDraftLoadedRef.current = sessionKey;
+    if (forgeFlagConsumedRef.current) return;
     try {
-      const draftKey = `forge:draft:${sessionKey}`;
-      const raw = sessionStorage.getItem(draftKey);
-      if (raw) {
-        const draft = JSON.parse(raw);
-        openForge(draft);
-        sessionStorage.removeItem(draftKey);
+      const draftKeys: string[] = [];
+      const galleryKeys: string[] = [];
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const k = sessionStorage.key(i);
+        if (!k) continue;
+        if (k.startsWith("forge:draft:")) draftKeys.push(k);
+        else if (k.startsWith("forge:gallery:")) galleryKeys.push(k);
+      }
+      for (const k of draftKeys) {
+        const raw = sessionStorage.getItem(k);
+        if (!raw) continue;
+        try {
+          const draft = JSON.parse(raw);
+          sessionStorage.removeItem(k);
+          forgeFlagConsumedRef.current = true;
+          openForge(draft);
+          deferExpandRef.current = !isMobile;
+          if (isMobile) setMobileTab("canvas");
+          return;
+        } catch {
+          sessionStorage.removeItem(k);
+        }
+      }
+      for (const k of galleryKeys) {
+        if (sessionStorage.getItem(k) !== "1") continue;
+        sessionStorage.removeItem(k);
+        forgeFlagConsumedRef.current = true;
+        openForgeGallery();
         deferExpandRef.current = !isMobile;
         if (isMobile) setMobileTab("canvas");
         return;
       }
-      const galleryKey = `forge:gallery:${sessionKey}`;
-      if (sessionStorage.getItem(galleryKey) === "1") {
-        openForgeGallery();
-        sessionStorage.removeItem(galleryKey);
-        deferExpandRef.current = !isMobile;
-        if (isMobile) setMobileTab("canvas");
-      }
     } catch {
-      // Malformed stash -- ignore; operator can still open the Forge manually.
+      // sessionStorage unavailable -- operator can still open the Forge manually.
     }
-  }, [sessionKey, openForge, openForgeGallery, isMobile]);
+  }, [openForge, openForgeGallery, isMobile]);
   const { requestHide, requestShow, setPreviewActive } = useSidebarCollapse();
   const [mobileTab, setMobileTab] = useState<"chat" | "canvas">("chat");
   const rightPanelRef = useRef<ImperativePanelHandle | null>(null);
@@ -1145,7 +1163,7 @@ function ChatArtifactWorkspaceView({
 
                 <ResizablePanel
                   ref={rightPanelRef}
-                  defaultSize={rightPanelVisible ? 40 : 0}
+                  defaultSize={rightPanelVisible ? (isWidePreview ? 73 : 40) : 0}
                   minSize={isWidePreview ? 50 : 25}
                   collapsible
                   collapsedSize={0}
