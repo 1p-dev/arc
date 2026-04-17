@@ -220,6 +220,23 @@ async function loadTemplatesFromDir(
       // leave `name` holding the same value so existing UI keeps rendering.
       // Operators personalise the friendly name at create time in the Forge.
       const roleLabel = String(meta.title ?? meta.name ?? id);
+      // Check for a co-located avatar image (<slug>.webp / .png / .jpg)
+      let avatarDataUrl: string | undefined;
+      for (const [ext, mime] of [
+        [".webp", "image/webp"],
+        [".png", "image/png"],
+        [".jpg", "image/jpeg"],
+        [".jpeg", "image/jpeg"],
+      ] as const) {
+        try {
+          const buf = await fs.readFile(path.join(dir, id + ext));
+          avatarDataUrl = `data:${mime};base64,${buf.toString("base64")}`;
+          break;
+        } catch {
+          // try next
+        }
+      }
+
       templates.push({
         id,
         name: String(meta.name ?? id),
@@ -237,6 +254,7 @@ async function loadTemplatesFromDir(
         sourceUrl: meta.source_url ? String(meta.source_url) : undefined,
         sourceProject: meta.source_project ? String(meta.source_project) : undefined,
         credit: meta.credit ? String(meta.credit) : undefined,
+        avatarDataUrl,
       });
     } catch {
       // Skip unreadable files
