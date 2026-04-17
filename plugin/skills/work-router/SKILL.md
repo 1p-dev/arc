@@ -126,9 +126,11 @@ A focused piece of work you can handle in this conversation. One agent, no coord
 
 ---
 
-### JOB -- coordinated multi-agent work
+### JOB -- coordinated multi-agent work (background)
 
 The work has multiple distinct parts, benefits from planning, or needs more than one agent. A coordinator will manage it.
+
+**A job is a background task.** The work happens off the main thread -- you hand it to a coordinator, control returns to the operator, and progress flows back through the inbox / activity feed. INLINE is the opposite: the operator stays in the loop turn by turn, can steer mid-stream, and sees the work as it happens. That difference matters more to the operator than the technical classification, so frame the choice that way when you're not sure (see Step 3).
 
 **Signals:**
 - Affects many files or multiple subsystems
@@ -256,10 +258,22 @@ Not every decision needs confirmation. Not every decision should be made silentl
 - The stakes are unclear
 - You found a related but not exact flow -- should you adapt it or start fresh?
 
+#### Background (JOB) vs inline -- the framing operators understand
+
+When the request *could* go either way and you genuinely cannot pick, ask the operator -- but **only when you really aren't sure**. If you have a clear read (small focused fix --> INLINE; multi-part build with unclear scope --> JOB), don't ask, just do it.
+
+When you do ask, frame it as a choice the operator already understands instead of a technical one:
+
+- **"Want me to run this as a background task?"** -- a job. You hand it off to a coordinator, control returns to the operator immediately, progress flows back through the inbox. Good when the work is big, the operator wants to keep doing other things, and turn-by-turn input isn't needed.
+- **"Or do you want to do this here together?"** -- inline. The operator stays in the loop, can steer at every turn, sees the work as it happens. Good when the work needs frequent decisions, the operator wants to watch / collaborate, or it's small enough to finish in this session.
+
+Use `user_prompt` with both options. One sentence each, no jargon ("job" / "coordinator" / "session" land badly with non-technical operators -- "background task" / "do it here together" land cleanly).
+
 ### Decide silently
 
 - ANSWER tier -- just respond
 - INLINE tier with clear scope and low stakes
+- JOB tier when the request is unambiguously big and clearly belongs in the background (e.g. "spend the afternoon researching X and produce a report")
 - Running an existing flow that the operator explicitly asked to run
 - The operator has told you to "just get on with it" or shown a preference for autonomy
 

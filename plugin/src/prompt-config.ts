@@ -113,8 +113,11 @@ const CONFIG_FILENAME = "prompt-config.json";
 // ---------------------------------------------------------------------------
 
 // Ordered by importance -- role-specific hints are prepended and the whole
-// list is sliced to 10, so entries at the end of COMMON_HINTS may be dropped.
+// list is sliced to HINT_CAP, so entries at the end of COMMON_HINTS may be
+// dropped. `things-we-can-do` is the agent's "what's possible" map and seeds
+// `context_search`; pin it first so every role keeps it.
 const COMMON_HINTS = [
+  "things-we-can-do",
   "context-search",
   "agent-ops",
   "agent-memory",
@@ -128,11 +131,15 @@ const COMMON_HINTS = [
   "playwright",
 ];
 
+/** Max hinted skills per agent. Bumped from 10 to 11 when adding
+ * `things-we-can-do` so no existing common hint dropped off any role. */
+const HINT_CAP = 11;
+
 /**
- * Default hinted skills per agent role/id. Capped at 10 (via slice(0, 10)
+ * Default hinted skills per agent role/id. Capped at HINT_CAP (via slice
  * in getDefaultHintedSkills). Role-specific hints MUST come first so they
- * survive the cap -- COMMON_HINTS is already 10 entries, so anything after
- * it gets dropped.
+ * survive the cap -- COMMON_HINTS is 12 entries, so the tail gets dropped
+ * once role-specific hints are prepended.
  */
 export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
   main: ["create-agent", "work-router", "system-knowledge", "cron-scheduling", "web-tools", "google-workspace", ...COMMON_HINTS],
@@ -147,6 +154,9 @@ export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
 };
 
 const DEFAULT_HINTS = ["work-router", "google-workspace", "web-tools", ...COMMON_HINTS];
+
+// `things-we-can-do` is already inside COMMON_HINTS (front position), so it
+// rides into every role's defaults via the spread above and DEFAULT_HINTS.
 
 /**
  * Nano-skills: small, focused skills carved from the old monolithic agent-core.
@@ -245,7 +255,7 @@ const DEFAULT_FORCE = [...NANO_BASELINE, ...SECURITY];
 
 /** Get the default hinted skills for an agent (by id or role). */
 export function getDefaultHintedSkills(agentId: string): string[] {
-  return (ROLE_HINT_DEFAULTS[agentId] ?? DEFAULT_HINTS).slice(0, 10);
+  return (ROLE_HINT_DEFAULTS[agentId] ?? DEFAULT_HINTS).slice(0, HINT_CAP);
 }
 
 /** Get the default force-loaded skills for an agent (by id or role). */

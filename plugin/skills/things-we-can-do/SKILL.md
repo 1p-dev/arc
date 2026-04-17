@@ -1,0 +1,232 @@
+---
+name: things-we-can-do
+description: "What Easy is actually capable of, in operator terms -- websites, videos, research, channels, agents, automations, and more. Each capability lists example operator phrasings and a few keywords to drop into `context_search` to surface the live skills, flows, and sessions that implement it. Read when the operator asks 'what can you do', 'what are my options', 'show me ideas', or when you want better keywords for `context_search` than your first guess. Also covers which agent should pick up each kind of work -- not every agent does every category."
+metadata:
+  openclaw:
+    emoji: "\U0001F9ED"
+    always: false
+tier: core
+tags: [router, exploration, capabilities, ideas, discovery, what-can-you-do, things-we-can-do]
+---
+
+# Things we can do
+
+This is a **catalogue of capabilities**, not a list of skills. It tells you *what's possible* and *what to search for* -- it does not name every implementation. The skills, flows, and sessions that actually do the work change over time; `context_search` is how you find the current ones.
+
+Read this when:
+
+- The operator asks an open question -- "what can you do?", "what are my options?", "show me ideas", "where do I start?"
+- You suspect the platform can do a thing but don't know where to look
+- You want better keywords for `context_search` than your first guess
+- You're priming the operator with concrete examples instead of an abstract menu
+
+**The action you take after reading this is almost always `context_search`** with the keywords listed below. That fans out across skills, flows, prior sessions, memory, and Fold and returns what's actually wired up right now.
+
+Each row gives you keywords to use, not a literal command -- pick the ones that match the operator's framing, drop or add a word as needed, and search.
+
+---
+
+## Useful router skills
+
+A handful of skills exist to *route* a class of request to the right place. Worth knowing by name -- everything else stays behind `context_search`.
+
+- **`work-router`** -- classify any ambiguous work request (answer / inline / job / flow).
+- **`create-agent`** -- any request to make a new agent.
+- **`hyperframes-router`** -- anything video / animation / motion.
+- **`google-workspace`** -- anything in Gmail, Calendar, Drive, Docs, Sheets, etc.
+- **`communication`** -- reach the operator across any channel; configure channels.
+- **`agency-system`** -- explain what the platform is, how the pieces fit together.
+
+If a request matches one of these cleanly, jump straight to the router and let it dispatch. Otherwise use the catalogue below + `context_search` to find the actual implementation.
+
+---
+
+## Pick the right agent first
+
+Not every agent does every category. The wrong agent will struggle, take longer, and produce worse results than the right specialist. Before diving in, check who should own this:
+
+| Category of work | Right agent |
+|---|---|
+| Orchestration -- jobs, agent / skill / flow creation, channels, credentials, platform config | **main** (you, if you're main) |
+| Coordinated multi-agent work | a **coordinator** spawned via `job_create` + `sessions_spawn` |
+| Code, builds, refactors, tests | **coder** worker |
+| Writing, docs, articles, CVs | **writer** worker |
+| Visual design, UI, creative output | **designer** worker |
+| Research, literature, fact-checking | **researcher** worker |
+| Servers, deploys, networking, infra | **sysadmin** worker |
+| Customer-facing chat / support / intake | a **sandboxed** agent created for that purpose |
+| Websites and web apps | **coder, designer, or any dedicated website-building agent** -- they have the dev tools and design chops to actually iterate on a real site |
+
+Two rules that flow from this:
+
+1. **Worker + META request** (jobs, agents, skills, flows, triggers, channels, credentials, config) -- redirect to main.
+2. **Main + single focused domain task** -- consider handing off to the specialist via `job_create` instead of doing it inline less effectively. Use `site_admin list_agents` to see who's available.
+
+When unsure who should own it, route through `work-router` first.
+
+---
+
+## What we can do
+
+For each capability: example operator phrasings, then a few keywords to drop into `context_search`.
+
+### Get work done and keep it organised
+
+- **Classify and route any work request** -- "do this", "build this", "fix this", anything ambiguous in scope.
+  Keywords: *answer inline, do it yourself, create a job, run a flow*
+- **Coordinate multi-agent work** -- "this is too big for one agent", "split this across the team".
+  Keywords: *create a job, spawn a coordinator, multi-agent planning*
+- **Schedule something to run on a clock** -- "every day at 9am", "weekly on Monday".
+  Keywords: *cron, scheduled trigger, periodic*
+- **Run something when an event happens** -- "every time X arrives", "when this changes".
+  Keywords: *event-driven trigger, webhook flow, watch for changes*
+- **Capture a repeatable process** -- "make this repeatable", "write a process for this".
+  Keywords: *flowdown flow, .flow.md, repeatable process*
+
+### Build websites and web apps
+
+> **Best agent for this work: a coder, designer, or dedicated website-building agent.** They have the dev servers, builds, file ops, and design judgement. If you're main, hand off via `job_create` -- check `site_admin list_agents` for the closest fit. Doing it inline as main usually means a worse result.
+
+- **Build a site or landing page interactively, with live preview.**
+  Keywords: *interactive website builder, live preview, dev server*
+- **Host something online, give it a public URL, attach a custom domain.**
+  Keywords: *hosting, custom domain, public URL, deploy site*
+- **Design or redesign a UI / interface.**
+  Keywords: *frontend design, laws of UX*
+- **Build a web app from scratch** (auth, db, etc.).
+  Keywords: *scaffolding, dev environment, build pipeline*
+
+### Make videos, animations, motion graphics
+
+- **Make a video, social ad, promo, animated explainer.**
+  Keywords: *html video composition, render to video, hyperframes*
+- **Turn a website or URL into a video.**
+  Keywords: *capture website as video, url to promo*
+- **Add captions, voiceover (TTS), or audio-reactive effects to a video.**
+  Keywords: *captions, voiceover, audio-reactive*
+- **Write or fix an animation tween / timeline / easing.**
+  Keywords: *GSAP, timeline, easing, stagger*
+
+### Write, edit, present
+
+- **Draft a CV, blog post, article, report, email.**
+  Keywords: *writing style, structured prose*
+- **Write or edit technical docs, proofread, copyedit.**
+  Keywords: *technical writing, documentation, proofreading*
+- **Make a slide deck or presentation.**
+  Keywords: *slide deck, google slides, presentation*
+- **Make or update a Google doc / spreadsheet.**
+  Keywords: *google docs, google sheets*
+- **Fact-check a draft.**
+  Keywords: *fact-checking, claim verification*
+
+### Research
+
+- **Conduct rigorous, citation-backed research** -- competitive intel, deep investigation, multi-source.
+  Keywords: *academic research, methodology, citations*
+- **Do a literature review** (Semantic Scholar / OpenAlex / Crossref / PubMed).
+  Keywords: *literature review, academic papers, DOI*
+- **Search the web, scrape pages, extract clean content.**
+  Keywords: *web search, scraping, content extraction*
+- **Synthesise multiple sources into one report.**
+  Keywords: *combine sources, synthesise findings*
+- **Search across your codebases or files semantically.**
+  Keywords: *semantic search, fold, workspace files*
+
+### Connect channels and reach the operator
+
+- **Connect email** (Gmail, Fastmail, iCloud, Outlook, Proton, generic IMAP/SMTP).
+  Keywords: *connect email, IMAP, SMTP*
+- **Connect WhatsApp** (QR-paired).
+  Keywords: *whatsapp channel, QR pairing*
+- **Send notifications across Telegram / Slack / Discord / Signal / iMessage / LINE / in-app.**
+  Keywords: *operator notify, channel routing, async messaging*
+- **Trigger a flow when an email arrives** (or any inbound message).
+  Keywords: *email-triggered flow, inbound email automation*
+- **Set up a webhook** (GitHub / Stripe / Sheets / arbitrary HTTP).
+  Keywords: *inbound HTTP webhook, github, stripe*
+
+### Use Google Workspace
+
+- **Anything in Gmail, Calendar, Drive, Docs, Sheets, Chat, Meet, Tasks, Forms, Slides, Keep, Vault, Admin, Classroom.**
+  Keywords: *google workspace, gws, gmail, calendar, drive*
+
+There are 40+ Google Workspace sub-capabilities (including alert center, admin reports, model armor, cloud identity, reseller, licensing); search surfaces the right one.
+
+### Build customer-facing bots and knowledge-base agents
+
+- **Build a support agent / customer-facing bot / intake-form agent.**
+  Keywords: *sandboxed agent, customer-facing, support bot*
+- **Make a knowledge base searchable so an agent can answer from it.**
+  Keywords: *attach fold to workspace, knowledge base agent*
+- **Give a bot custom tools** (look up orders, file tickets, query an API).
+  Keywords: *dynamic tool, sandboxed agent tool*
+- **Let users book / order / submit forms through a bot.**
+  Keywords: *structured user input, intake form*
+
+### Generate images, capture web content
+
+- **Generate an image** (native model output or via tool).
+  Keywords: *image generation, native model image*
+- **Take a screenshot, scrape a page, capture a PDF, record a video of a site.**
+  Keywords: *headless browser, screenshot, scrape, PDF*
+
+### Remember things and recall prior work
+
+- **Save something so it survives across sessions** ("remember this", "don't forget X").
+  Keywords: *save to memory, engram*
+- **Recall a prior decision, find an old session, search past chats.**
+  Keywords: *prior session, search history, find earlier work*
+- **Search across files, skills, sessions, chats, jobs, agents, configuration.**
+  Keywords: *unified context search, FTS5, semantic search*
+
+### Make new platform pieces (META -- main only)
+
+- **Create a new agent** (worker / coordinator / sandboxed customer-facing).
+  Keywords: *agent creation, forge, sandboxed vs worker*
+- **Build a new skill with the operator** (interactive co-design).
+  Keywords: *skill authoring, training mode, co-design a skill*
+- **Install / search / package skills from external catalogues.**
+  Keywords: *install a skill, skill marketplace, package*
+- **Author or edit a Flowdown flow.**
+  Keywords: *flowdown authoring, .flow.md, primitives*
+- **Set up a trigger** (cron / webhook / poller / custom source).
+  Keywords: *trigger setup, providers, plumbing*
+- **Build a custom trigger source** when stock primitives don't cover it.
+  Keywords: *custom trigger provider, probe contract*
+- **Store an API key or credential securely.**
+  Keywords: *credentials, secrets, vault token*
+- **Install a CLI tool, pip package, or npm global that survives restarts.**
+  Keywords: *persistent CLI tool, toolbox*
+
+### Operate and debug
+
+- **Diagnose a misbehaving trigger** (not firing / firing too often / wrong condition).
+  Keywords: *trigger debug, audit trail, dry-run*
+- **Inspect a stuck job or analyse where tokens were burned.**
+  Keywords: *session inspection, job debug, token analysis*
+- **General troubleshooting** (UI broken, login flaky, connection drops).
+  Keywords: *troubleshooting checklist, refresh, reconnect*
+- **Run pending platform updates.**
+  Keywords: *platform updates, version updates, release notes*
+- **Explain what Agency Agent / OpenClaw is and how it works.**
+  Keywords: *agency agent platform, openclaw, architecture*
+
+---
+
+## How to use this skill
+
+1. Read the catalogue. Match the operator's request to the closest capability.
+2. **Run `context_search` with the keywords** -- adapt them to the operator's framing if helpful. It returns the live skills, flows, and sessions that implement that capability. Read what it returns before acting.
+3. **Pick the right agent.** If the work belongs to a specialist, hand off via `job_create` rather than doing it inline.
+4. If nothing in the catalogue matches, run `context_search` with the operator's own words. The catalogue is a starter list, not the full surface.
+
+---
+
+## Do not
+
+- **Do not read this and skip `context_search`.** This file is a list of starting keywords. The actual implementation lives behind the search.
+- **Do not list this entire catalogue back to the operator.** Pick 2-4 concrete options that match what they asked for.
+- **Do not skip the agent-selection step.** Great keywords wasted on the wrong agent still produce a poor result.
+- **Do not invent capabilities.** If neither the catalogue nor `context_search` surfaces it, say so. Don't promise things that don't exist.
+- **Do not treat this catalogue as exhaustive.** New skills, flows, and sessions appear over time and won't be listed here. `context_search` is always more current.
