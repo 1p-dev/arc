@@ -333,6 +333,8 @@ function ChatArtifactWorkspaceView({
   // render within a single mount.
   const openedFlagsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
+    let cancelled = false;
+    let openTimer: ReturnType<typeof setTimeout> | null = null;
     try {
       let draftEntry: { key: string; draft: unknown } | null = null;
       let galleryKey: string | null = null;
@@ -359,13 +361,26 @@ function ChatArtifactWorkspaceView({
         if (isMobile) setMobileTab("canvas");
       } else if (galleryKey) {
         openedFlagsRef.current.add(galleryKey);
-        openForgeGallery();
-        deferExpandRef.current = !isMobile;
-        if (isMobile) setMobileTab("canvas");
+        // Defer the actual open by one paint cycle so the chat layout
+        // lands cleanly first, then animates into wide preview mode.
+        // Without this the gallery slams open on the same tick as the
+        // initial mount and sidebar-collapse + panel-resize run in
+        // parallel with the initial paint -- looks like the page is
+        // flinging itself around.
+        openTimer = setTimeout(() => {
+          if (cancelled) return;
+          openForgeGallery();
+          deferExpandRef.current = !isMobile;
+          if (isMobile) setMobileTab("canvas");
+        }, 180);
       }
     } catch {
       // sessionStorage unavailable -- operator can still open the Forge manually.
     }
+    return () => {
+      cancelled = true;
+      if (openTimer) clearTimeout(openTimer);
+    };
   }, [openForge, openForgeGallery, isMobile]);
 
   // Once `sessionKey` has populated (the parent's runtimeKey has settled),
@@ -1036,17 +1051,23 @@ function ChatArtifactWorkspaceView({
   useEffect(() => {
     if (isMobile) return;
     setPreviewActive(isPreviewActive);
+    const group = panelGroupRef.current;
+    // Wrap imperative panel.resize calls in the same `data-animating`
+    // attribute the expand/collapse flow uses so the CSS transition on
+    // [data-panel] kicks in -- otherwise wide-mode toggles snap instantly.
+    const animateResize = (panel: ImperativePanelHandle | null, target: number) => {
+      if (!panel) return;
+      group?.setAttribute("data-animating", "");
+      panel.resize(target);
+      window.setTimeout(() => group?.removeAttribute("data-animating"), 220);
+    };
     if (isPreviewActive) {
       requestHide();
-      if (isWidePreview) {
-        const panel = rightPanelRef.current;
-        if (panel) panel.resize(73);
-      }
+      if (isWidePreview) animateResize(rightPanelRef.current, 73);
     } else {
       requestShow();
       // Restore default split when leaving preview
-      const panel = rightPanelRef.current;
-      if (panel && rightPanelVisible) panel.resize(40);
+      if (rightPanelVisible) animateResize(rightPanelRef.current, 40);
     }
   }, [isPreviewActive, isWidePreview, isMobile, requestHide, requestShow, setPreviewActive, rightPanelVisible]);
 
