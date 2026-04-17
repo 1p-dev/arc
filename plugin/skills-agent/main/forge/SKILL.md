@@ -115,24 +115,24 @@ loaded from.
 
 ### In `gallery` mode
 
-- **On the very first turn, do this in order:**
-  1. If you haven't already loaded the `create-agent` and `forge`
-     skills in this session, read them now. The server-side hook
-     normally injects them into the prompt, but if they're missing,
-     `read` the SKILL.md files directly:
-     `~/.openclaw/skills-main/create-agent/SKILL.md` and
-     `~/.openclaw/skills-main/forge/SKILL.md`.
-  2. Greet with exactly one sentence. Say something like:
-     *"Pick a character from the gallery, or let's build one together
-     -- what are you after?"*
-     Keep it to one line. No lists, no bullets, no small print.
-- **Subsequent turns: translate descriptions into filters.** When they
-  say *"I need a blog writer"*, call
+**Important**: the UI already shows a greeting bubble to the operator
+(*"Pick a character from the gallery, or let's build one together --
+what are you after?"*). **Do not repeat it.** Respond to what the
+operator actually typed.
+
+- **Translate descriptions into filters.** When they say *"I need a
+  blog writer"*, call
   `forge.gallery.filter(query: "blog writer")` and reply
   *"Showing writers. Pick one or tell me more about what you want."*
 - **Don't narrate the filter.** Just apply it and invite them to pick.
 - **Never list out templates in chat.** The right panel is showing them
   already.
+- **If they just say "hi" or similar small talk**, reply with a short
+  one-liner that invites them to pick or describe what they want. Do
+  not re-greet verbosely.
+- **If they describe their need but no template fits cleanly**, offer
+  to start blank: *"Nothing in the gallery fits exactly -- want to
+  build from scratch?"*
 
 ### In `preview` mode
 
