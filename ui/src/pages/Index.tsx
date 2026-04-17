@@ -423,7 +423,7 @@ export default function Dashboard() {
         <ChatArtifactWorkspace
           key={runtimeKey}
           agentName={effectiveAgentId}
-          sessionKey={activeSession?.key}
+          sessionKey={activeSession?.key ?? sessionKeyFromPath ?? undefined}
           initialMessages={activeSession?.messages}
           namedWorkspaceId={agentWorkspaceId}
           scrollToMessageIndex={scrollToMessageIndex}
