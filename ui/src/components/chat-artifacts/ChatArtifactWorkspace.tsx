@@ -387,17 +387,19 @@ function ChatArtifactWorkspaceView({
     };
   }, [openForge, openForgeGallery, isMobile, gw]);
 
-  // Once `sessionKey` has populated (the parent's runtimeKey has settled),
-  // clean up any matching flags so future re-mounts (e.g. after the user
-  // closed the pane) don't auto-re-open it.
+  // Clean up consumed forge flags after a delay. Can't clean eagerly on
+  // mount because Index.tsx's continueSession-skip check runs on a LATER
+  // render cycle (when agents load) and needs the flag to still be there.
+  // 5 seconds is long enough for all effects to settle.
   useEffect(() => {
     if (!sessionKey) return;
-    try {
-      sessionStorage.removeItem(`forge:draft:${sessionKey}`);
-      sessionStorage.removeItem(`forge:gallery:${sessionKey}`);
-    } catch {
-      // ignore
-    }
+    const t = setTimeout(() => {
+      try {
+        sessionStorage.removeItem(`forge:draft:${sessionKey}`);
+        sessionStorage.removeItem(`forge:gallery:${sessionKey}`);
+      } catch { /* ignore */ }
+    }, 5000);
+    return () => clearTimeout(t);
   }, [sessionKey]);
   const { requestHide, requestShow, setPreviewActive } = useSidebarCollapse();
   const [mobileTab, setMobileTab] = useState<"chat" | "canvas">("chat");
