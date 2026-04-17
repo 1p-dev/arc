@@ -430,7 +430,16 @@ export default function Dashboard() {
           key={runtimeKey}
           agentName={effectiveAgentId}
           sessionKey={activeSession?.key ?? sessionKeyFromPath ?? undefined}
-          initialMessages={activeSession?.messages}
+          initialMessages={
+            activeSession?.messages ??
+            (searchParams.get("forge") === "gallery"
+              ? [{
+                  role: "assistant",
+                  content: "Pick a character from the gallery, or let's build one together -- what are you after?",
+                  id: "forge-gallery-opener",
+                }]
+              : undefined)
+          }
           namedWorkspaceId={agentWorkspaceId}
           scrollToMessageIndex={scrollToMessageIndex}
           forgeGallery={searchParams.get("forge") === "gallery"}
