@@ -278,7 +278,6 @@ export default function Agents() {
             const sessionKey = `agent:main:aa:${crypto.randomUUID()}`;
             try {
               sessionStorage.setItem(`forge:gallery:${sessionKey}`, "1");
-              sessionStorage.setItem(`forge:autoSend:${sessionKey}`, "I want to create a new agent.");
             } catch {
               // sessionStorage unavailable -- chat still opens, just without
               // the pre-opened Forge pane. Operator can open it manually.

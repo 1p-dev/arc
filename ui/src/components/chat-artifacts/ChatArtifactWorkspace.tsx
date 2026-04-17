@@ -361,9 +361,16 @@ function ChatArtifactWorkspaceView({
         if (isMobile) setMobileTab("canvas");
       } else if (galleryKey) {
         openedFlagsRef.current.add(galleryKey);
+        // Derive the sessionKey from the gallery flag key so we can
+        // activate the server-side forge session for skill injection.
+        const forgeSessionKey = galleryKey.replace("forge:gallery:", "");
+        // Activate the forge session on the server so the
+        // before_prompt_build hook injects create-agent + forge skills
+        // into the system prompt from the first turn.
+        if (gw && forgeSessionKey) {
+          gw.request("forge.session.activate", { sessionKey: forgeSessionKey }).catch(() => {});
+        }
         // Defer by one frame so the initial paint settles, then open.
-        // Must fire before the autoSend (150ms in AgentRuntimeProvider)
-        // so the extraSystemPrompt rider includes Forge context.
         openTimer = setTimeout(() => {
           if (cancelled) return;
           openForgeGallery();
@@ -378,7 +385,7 @@ function ChatArtifactWorkspaceView({
       cancelled = true;
       if (openTimer) clearTimeout(openTimer);
     };
-  }, [openForge, openForgeGallery, isMobile]);
+  }, [openForge, openForgeGallery, isMobile, gw]);
 
   // Once `sessionKey` has populated (the parent's runtimeKey has settled),
   // clean up any matching flags so future re-mounts (e.g. after the user
@@ -1274,26 +1281,12 @@ export default function ChatArtifactWorkspace({
   // Use voice session key when active, otherwise the prop session key.
   const effectiveSessionKey = voiceSessionKey ?? sessionKey;
 
-  // Check for a pending replay message or Forge auto-send greeting.
+  // Check for a pending replay message (stored before remount by the replay handler).
   const [effectiveAutoSend] = useState(() => {
     const pending = sessionStorage.getItem("aa:replayMessage");
     if (pending) {
       sessionStorage.removeItem("aa:replayMessage");
       return pending;
-    }
-    // Forge gallery entry: auto-send a greeting so the LLM reads the
-    // create-agent + forge skills and responds on the first turn.
-    try {
-      for (let i = 0; i < sessionStorage.length; i++) {
-        const k = sessionStorage.key(i);
-        if (k?.startsWith("forge:autoSend:")) {
-          const msg = sessionStorage.getItem(k);
-          sessionStorage.removeItem(k);
-          if (msg) return msg;
-        }
-      }
-    } catch {
-      // ignore
     }
     return autoSendMessage;
   });
