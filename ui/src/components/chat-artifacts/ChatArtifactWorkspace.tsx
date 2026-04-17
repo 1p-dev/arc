@@ -40,6 +40,7 @@ import { useGlobalVoiceSession } from "@/contexts/VoiceSessionContext";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { panelCommandBus } from "@/components/flowdown/panelCommandBus";
 import { flowdownContextBus } from "@/components/flowdown/flowdownContextBus";
+import { forgeContextBus } from "@/components/right-panel/forgeContextBus";
 
 const WORKSPACE_TRIGGER_TOOLS = new Set([
   "workspace_write_file",
@@ -896,117 +897,127 @@ function ChatArtifactWorkspaceView({
       }
 
       // Inject the current Forge pane state so the LLM always knows what
-      // the operator is looking at. Rides silently on extraSystemPrompt so
-      // there's no per-keystroke token cost.
-      if (state.mode === "active" && state.tool === "forge") {
-        const lines: string[] = [];
+      // the operator is looking at. Read from forgeContextBus (module-level
+      // ref) instead of React state -- same pattern as Flowdown. This is
+      // the ONE source of truth; avoids all the React memoization / useEffect
+      // timing bugs we hit with forgeSelectedTemplate context state.
+      {
+        const ctx = forgeContextBus.read();
+        if (ctx.mode) {
+          const lines: string[] = [];
 
-        if (forgeMode === "gallery") {
-          lines.push("The Forge pane is open in **gallery mode**. The operator is browsing template tiles.");
-          lines.push("");
-          lines.push("**Read the `create-agent` and `forge` skills now** if you haven't already -- they");
-          lines.push("contain the full decision tree and UI mechanics for this flow.");
-          lines.push("");
-          lines.push("Stay quiet unless they ask for help or describe what they want. If they describe what");
-          lines.push("they're after, use `panel_command` with `forge.gallery.filter` (query / domains / templateIds)");
-          lines.push("to narrow the visible tiles. `forge.gallery.clear_filter` resets. If they clearly pick one,");
-          lines.push("use `forge.select_template` with the templateId to open the preview.");
-          if (forgeFilter && (forgeFilter.query || forgeFilter.domains?.length || forgeFilter.templateIds?.length)) {
+          if (ctx.mode === "gallery") {
+            lines.push("The Forge pane is open in **gallery mode**. The operator is browsing template tiles.");
             lines.push("");
-            lines.push("Current filter:");
-            if (forgeFilter.query) lines.push(`- query: ${forgeFilter.query}`);
-            if (forgeFilter.domains?.length) lines.push(`- domains: ${forgeFilter.domains.join(", ")}`);
-            if (forgeFilter.templateIds?.length) lines.push(`- templateIds: ${forgeFilter.templateIds.join(", ")}`);
-          }
-        } else if (forgeMode === "blank" && forgeDraft) {
-          lines.push("The Forge pane is open in **blank form mode**. The operator is building an agent from scratch via a simple form.");
-          lines.push("");
-          lines.push("Current form state:");
-          lines.push(`- Name: ${forgeDraft.name || "(empty)"}`);
-          lines.push(`- Role: ${forgeDraft.title || "(empty)"}`);
-          lines.push(`- Purpose: ${forgeDraft.description || "(empty)"}`);
-          lines.push(`- Audience: ${forgeDraft.sandbox ? "Customer-facing (sandboxed)" : "Internal"}`);
-          if (forgeDraft.roleBody) {
+            lines.push("**Read the `create-agent` and `forge` skills now** if you haven't already -- they");
+            lines.push("contain the full decision tree and UI mechanics for this flow.");
             lines.push("");
-            lines.push("The three body fields (Personality / Approach / Role):");
-            lines.push("```markdown");
-            lines.push(forgeDraft.roleBody);
-            lines.push("```");
-          } else {
-            lines.push("- Personality / Approach / Role: all empty");
-          }
-          lines.push("");
-          lines.push("Help the operator fill in the form. You can suggest values via `panel_command`");
-          lines.push("`forge.set_field` (fields: `name`, `title`, `description`, `sandbox`) or");
-          lines.push("`forge.suggest` for a soft proposal they accept with one click.");
-          lines.push("When the operator is happy and the form is filled, they press \"Create agent\"");
-          lines.push("at the bottom -- you cannot commit for them.");
-        } else if (forgeMode === "preview") {
-          const tmpl = forgeSelectedTemplate;
-          if (tmpl) {
-            lines.push(`The Forge pane is open in **preview mode**. The operator is looking at:`);
+            lines.push("Stay quiet unless they ask for help or describe what they want. If they describe what");
+            lines.push("they're after, use `panel_command` with `forge.gallery.filter` (query / domains / templateIds)");
+            lines.push("to narrow the visible tiles. `forge.gallery.clear_filter` resets. If they clearly pick one,");
+            lines.push("use `forge.select_template` with the templateId to open the preview.");
+            const f = ctx.filter;
+            if (f && (f.query || f.domains?.length || f.templateIds?.length)) {
+              lines.push("");
+              lines.push("Current filter:");
+              if (f.query) lines.push(`- query: ${f.query}`);
+              if (f.domains?.length) lines.push(`- domains: ${f.domains.join(", ")}`);
+              if (f.templateIds?.length) lines.push(`- templateIds: ${f.templateIds.join(", ")}`);
+            }
+          } else if (ctx.mode === "blank" && ctx.draft) {
+            const d = ctx.draft;
+            lines.push("The Forge pane is open in **blank form mode**. The operator is building an agent from scratch via a simple form.");
             lines.push("");
-            lines.push(`- **${tmpl.name}** -- ${tmpl.title}`);
-            lines.push(`- Template id: \`${tmpl.id}\``);
-            if (tmpl.description) lines.push(`- ${tmpl.description}`);
-            if (tmpl.sandbox) lines.push(`- Customer-facing (sandboxed)`);
-          } else {
-            lines.push(`The Forge pane is open in **preview mode**. The operator is looking at template '${forgeSelectedTemplateId ?? "(unknown)"}'.`);
-          }
-          lines.push("");
-          lines.push("The \"Forge this\" and \"Create agent\" buttons have been removed -- the chat drives the flow.");
-          lines.push("If the operator signals intent (*'yes this one' / 'lets do this one' / 'use this' / 'build this'*),");
-          lines.push("call `panel_command` with `forge.start_building` to flip into building mode. If they want to keep");
-          lines.push("browsing, `forge.back_to_gallery`. Always refer to the template by their **name** in replies");
-          lines.push(`(e.g. *"Building ${tmpl?.name ?? "them"} now"*), never the raw id.`);
-        } else if (forgeMode === "building" && forgeDraft) {
-          lines.push("The Forge pane is open in **building mode**. The operator is designing a new agent. Current draft:");
-          lines.push("");
-          lines.push(`- id: ${forgeDraft.id || "(unset)"}`);
-          lines.push(`- title: ${forgeDraft.title || "(unset)"}`);
-          lines.push(`- name: ${forgeDraft.name || "(unset, operator hasn't picked a friendly label)"}`);
-          lines.push(`- domain: ${forgeDraft.domain || "general"}`);
-          lines.push(`- sandbox: ${forgeDraft.sandbox ? "true -- customer-facing" : "false"}`);
-          if (forgeDraft.owner) lines.push(`- owner: ${forgeDraft.owner}`);
-          if (forgeDraft.channel) lines.push(`- channel: ${forgeDraft.channel}`);
-          lines.push(`- description: ${forgeDraft.description || "(unset)"}`);
-          if (forgeSelectedTemplateId) {
-            lines.push(`- seeded from template: ${forgeSelectedTemplateId}`);
-          }
-          const forced = forgeDraft.skills.forceLoaded ?? [];
-          if (forced.length > 0) {
-            lines.push(`- skills.forceLoaded: ${forced.join(", ")}`);
-          }
-          const hinted = forgeDraft.skills.hinted ?? [];
-          if (hinted.length > 0) {
-            lines.push(`- skills.hinted: ${hinted.join(", ")}`);
-          }
-          if (forgeDraft.knowledge && forgeDraft.knowledge.length > 0) {
-            lines.push(`- knowledge: ${forgeDraft.knowledge.length} file(s) queued`);
-          }
-          lines.push("");
-          lines.push(
-            "Collaborate on any remaining edits. You can mutate the card via `panel_command` with " +
-            "`forge.set_field`, `forge.add_skill`, `forge.remove_skill`, `forge.suggest`, `forge.highlight`, " +
-            "or `forge.commit_request`. The operator presses the 'Create agent' button to commit -- you " +
-            "cannot commit on their behalf. Read the `create-agent` skill for the decision flow."
-          );
-          if (forgeDraft.roleBody) {
+            lines.push("Current form state:");
+            lines.push(`- Name: ${d.name || "(empty)"}`);
+            lines.push(`- Role: ${d.title || "(empty)"}`);
+            lines.push(`- Purpose: ${d.description || "(empty)"}`);
+            lines.push(`- Audience: ${d.sandbox ? "Customer-facing (sandboxed)" : "Internal"}`);
+            if (d.roleBody) {
+              lines.push("");
+              lines.push("The three body fields (Personality / Approach / Role):");
+              lines.push("```markdown");
+              lines.push(d.roleBody);
+              lines.push("```");
+            } else {
+              lines.push("- Personality / Approach / Role: all empty");
+            }
             lines.push("");
-            lines.push("Current ROLE.md body:");
-            lines.push("```markdown");
-            lines.push(forgeDraft.roleBody);
-            lines.push("```");
+            lines.push("Help the operator fill in the form. You can suggest values via `panel_command`");
+            lines.push("`forge.set_field` (fields: `name`, `title`, `description`, `sandbox`) or");
+            lines.push("`forge.suggest` for a soft proposal they accept with one click.");
+            lines.push("When the operator is happy and the form is filled, they press \"Create agent\"");
+            lines.push("at the bottom -- you cannot commit for them.");
+          } else if (ctx.mode === "preview") {
+            const t = ctx.selectedTemplate;
+            if (t) {
+              lines.push("The Forge pane is open in **preview mode**. The operator is looking at:");
+              lines.push("");
+              lines.push(`- **${t.name}** -- ${t.title}`);
+              lines.push(`- Template id: \`${t.id}\``);
+              if (t.description) lines.push(`- ${t.description}`);
+              if (t.sandbox) lines.push(`- Customer-facing (sandboxed)`);
+            } else {
+              lines.push("The Forge pane is open in **preview mode**. Template info is still loading.");
+            }
+            lines.push("");
+            lines.push("The buttons on the preview card have been removed -- the chat drives the flow.");
+            lines.push("If the operator signals intent (*'yes this one' / 'lets do this one' / 'use this' / 'build this'*),");
+            lines.push("call `panel_command` with `forge.start_building` to flip into building mode. If they want to keep");
+            lines.push("browsing, `forge.back_to_gallery`. Always refer to the template by their **name** in replies");
+            lines.push(`(e.g. *"Building ${t?.name ?? "them"} now"*), never the raw id.`);
+          } else if (ctx.mode === "building" && ctx.draft) {
+            const d = ctx.draft;
+            lines.push("The Forge pane is open in **building mode**. The operator is designing a new agent. Current draft:");
+            lines.push("");
+            lines.push(`- id: ${d.id || "(unset)"}`);
+            lines.push(`- title: ${d.title || "(unset)"}`);
+            lines.push(`- name: ${d.name || "(unset, operator hasn't picked a friendly label)"}`);
+            lines.push(`- domain: ${d.domain || "general"}`);
+            lines.push(`- sandbox: ${d.sandbox ? "true -- customer-facing" : "false"}`);
+            if (d.owner) lines.push(`- owner: ${d.owner}`);
+            if (d.channel) lines.push(`- channel: ${d.channel}`);
+            lines.push(`- description: ${d.description || "(unset)"}`);
+            if (ctx.selectedTemplate) {
+              lines.push(`- seeded from: **${ctx.selectedTemplate.name}** (${ctx.selectedTemplate.id})`);
+            }
+            const forced = d.skills.forceLoaded ?? [];
+            if (forced.length > 0) {
+              lines.push(`- skills.forceLoaded: ${forced.join(", ")}`);
+            }
+            const hinted = d.skills.hinted ?? [];
+            if (hinted.length > 0) {
+              lines.push(`- skills.hinted: ${hinted.join(", ")}`);
+            }
+            if (d.knowledge && d.knowledge.length > 0) {
+              lines.push(`- knowledge: ${d.knowledge.length} file(s) queued`);
+            }
+            lines.push("");
+            lines.push(
+              "Collaborate on any remaining edits. You can mutate the card via `panel_command` with " +
+              "`forge.set_field`, `forge.add_skill`, `forge.remove_skill`, `forge.suggest`, `forge.highlight`, " +
+              "or `forge.commit_request`. The operator presses the 'Create agent' button to commit -- you " +
+              "cannot commit on their behalf."
+            );
+            if (d.roleBody) {
+              lines.push("");
+              lines.push("Current ROLE.md body:");
+              lines.push("```markdown");
+              lines.push(d.roleBody);
+              lines.push("```");
+            }
           }
+
+          if (lines.length > 0) parts.push(lines.join("\n"));
         }
-
-        if (lines.length > 0) parts.push(lines.join("\n"));
       }
 
       if (parts.length === 0) return text;
       return { text, extraSystemPrompt: parts.join("\n\n") };
     };
-  }, [activeArtifact, jobId, state, flowdownTarget, forgeDraft, forgeMode, forgeFilter, forgeSelectedTemplateId, forgeSelectedTemplate]);
+    // forge state is read imperatively from forgeContextBus inside the
+    // transform; it intentionally does not appear in the dep list.
+  }, [activeArtifact, jobId, state, flowdownTarget]);
 
   // Save artifact to workspace and open in preview pane
   const targetWorkspaceId = workspaceTarget?.workspaceId || propsNamedWorkspaceId;

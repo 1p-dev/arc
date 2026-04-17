@@ -34,6 +34,7 @@ import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import { GatewayContext } from "@/gateway/store";
 import { panelCommandBus, type PanelCommand } from "@/components/flowdown/panelCommandBus";
+import { forgeContextBus } from "./forgeContextBus";
 import {
   useRightPanel,
   type AgentDraft,
@@ -127,6 +128,37 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
   const [templates, setTemplates] = useState<TemplateSummary[] | null>(null);
   const [templatesLoading, setTemplatesLoading] = useState(false);
 
+  // Publish Forge state to the module-level bus whenever anything the LLM
+  // needs to see changes. `transformUserMessage` in ChatArtifactWorkspace
+  // reads the bus synchronously when composing the extraSystemPrompt rider.
+  // Same pattern Flowdown uses; avoids React memoization / useEffect-loop
+  // pitfalls entirely.
+  useEffect(() => {
+    const selectedSummary = forgeSelectedTemplateId
+      ? templates?.find((t) => t.id === forgeSelectedTemplateId)
+      : null;
+    forgeContextBus.publish({
+      mode: forgeMode,
+      draft: forgeDraft,
+      filter: forgeFilter,
+      selectedTemplate: selectedSummary
+        ? {
+            id: selectedSummary.id,
+            name: selectedSummary.name,
+            title: selectedSummary.title,
+            description: selectedSummary.description,
+            domain: selectedSummary.domain,
+            sandbox: selectedSummary.sandbox,
+          }
+        : null,
+    });
+  }, [forgeMode, forgeDraft, forgeFilter, forgeSelectedTemplateId, templates]);
+
+  // Clear the bus when the pane unmounts.
+  useEffect(() => {
+    return () => forgeContextBus.clear();
+  }, []);
+
   // Template cache for preview/building so we only fetch each full template
   // once per session.
   const templateCacheRef = useRef<Map<string, TemplateFull>>(new Map());
@@ -173,14 +205,18 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
    *  setForgeSelectedTemplate, re-render this component, and infinite-
    *  loop -- which freezes the whole page as soon as you try to type. */
   const publishSelectedTemplateSummary = useCallback((t: TemplateFull) => {
-    setForgeSelectedTemplate({
+    const summary = {
       id: t.id,
       name: t.name,
       title: t.title,
       description: t.description,
       domain: t.domain,
       sandbox: t.sandbox,
-    });
+    };
+    setForgeSelectedTemplate(summary);
+    // Also push directly to the bus so the rider sees it immediately
+    // on the next user turn, even if React hasn't re-rendered yet.
+    forgeContextBus.publish({ selectedTemplate: summary });
   }, [setForgeSelectedTemplate]);
 
   /** Go from gallery to preview for a given template. Also publishes
