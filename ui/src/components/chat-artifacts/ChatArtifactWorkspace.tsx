@@ -361,18 +361,15 @@ function ChatArtifactWorkspaceView({
         if (isMobile) setMobileTab("canvas");
       } else if (galleryKey) {
         openedFlagsRef.current.add(galleryKey);
-        // Defer the actual open by one paint cycle so the chat layout
-        // lands cleanly first, then animates into wide preview mode.
-        // Without this the gallery slams open on the same tick as the
-        // initial mount and sidebar-collapse + panel-resize run in
-        // parallel with the initial paint -- looks like the page is
-        // flinging itself around.
+        // Defer by one frame so the initial paint settles, then open.
+        // Must fire before the autoSend (150ms in AgentRuntimeProvider)
+        // so the extraSystemPrompt rider includes Forge context.
         openTimer = setTimeout(() => {
           if (cancelled) return;
           openForgeGallery();
           deferExpandRef.current = !isMobile;
           if (isMobile) setMobileTab("canvas");
-        }, 180);
+        }, 60);
       }
     } catch {
       // sessionStorage unavailable -- operator can still open the Forge manually.
@@ -901,6 +898,10 @@ function ChatArtifactWorkspaceView({
 
         if (forgeMode === "gallery") {
           lines.push("The Forge pane is open in **gallery mode**. The operator is browsing template tiles.");
+          lines.push("");
+          lines.push("**Read the `create-agent` and `forge` skills now** if you haven't already -- they");
+          lines.push("contain the full decision tree and UI mechanics for this flow.");
+          lines.push("");
           lines.push("Stay quiet unless they ask for help or describe what they want. If they describe what");
           lines.push("they're after, use `panel_command` with `forge.gallery.filter` (query / domains / templateIds)");
           lines.push("to narrow the visible tiles. `forge.gallery.clear_filter` resets. If they clearly pick one,");
@@ -1273,12 +1274,26 @@ export default function ChatArtifactWorkspace({
   // Use voice session key when active, otherwise the prop session key.
   const effectiveSessionKey = voiceSessionKey ?? sessionKey;
 
-  // Check for a pending replay message (stored before remount by the replay handler).
+  // Check for a pending replay message or Forge auto-send greeting.
   const [effectiveAutoSend] = useState(() => {
     const pending = sessionStorage.getItem("aa:replayMessage");
     if (pending) {
       sessionStorage.removeItem("aa:replayMessage");
       return pending;
+    }
+    // Forge gallery entry: auto-send a greeting so the LLM reads the
+    // create-agent + forge skills and responds on the first turn.
+    try {
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const k = sessionStorage.key(i);
+        if (k?.startsWith("forge:autoSend:")) {
+          const msg = sessionStorage.getItem(k);
+          sessionStorage.removeItem(k);
+          if (msg) return msg;
+        }
+      }
+    } catch {
+      // ignore
     }
     return autoSendMessage;
   });
