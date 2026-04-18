@@ -21,15 +21,109 @@ function isForgeSession(sessionKey: string): boolean {
   return sessionIndexGet(sessionKey)?.kind === "forge";
 }
 
-function buildForgeSessionDirective(): string {
-  return [
+// ---------------------------------------------------------------------------
+// Forge session live state. Published by the UI via the `forge.session.state`
+// RPC whenever the pane changes mode / selected template / draft. Read here
+// to compose a rich live rider into the system prompt (because custom-prompt
+// mode discards the client's extraSystemPrompt).
+// ---------------------------------------------------------------------------
+
+interface ForgeSessionState {
+  mode: "gallery" | "preview" | "blank" | "building" | null;
+  selectedTemplate: {
+    id: string;
+    name: string;
+    title: string;
+    description?: string;
+    domain?: string;
+    sandbox?: boolean;
+  } | null;
+  filter: { query?: string; domains?: string[]; templateIds?: string[] } | null;
+  draft: {
+    id?: string;
+    name?: string;
+    title?: string;
+    description?: string;
+    domain?: string;
+    sandbox?: boolean;
+    owner?: string;
+    channel?: string;
+    roleBody?: string;
+  } | null;
+  ts: number;
+}
+
+const forgeSessionStates = new Map<string, ForgeSessionState>();
+
+function buildForgeSessionDirective(sessionKey?: string): string {
+  const base = [
     "## Forge session",
     "This session is the Agent Forge.",
     "Stay in agent-building mode for the whole session, not generic assistant mode.",
     "The operator is choosing, shaping, or creating an agent.",
     "The `create-agent` and `forge` skills are the governing instructions for this session.",
-    "If the operator has not picked a template yet, help them choose one or start blank.",
-  ].join("\n");
+  ];
+  const state = sessionKey ? forgeSessionStates.get(sessionKey) : null;
+  if (!state || !state.mode) {
+    base.push("If the operator has not picked a template yet, help them choose one or start blank.");
+    return base.join("\n");
+  }
+
+  base.push("");
+  base.push(`**Current Forge pane state** (published by the UI):`);
+  base.push("");
+  base.push(`- Mode: \`${state.mode}\``);
+
+  if (state.mode === "gallery") {
+    if (state.filter && (state.filter.query || state.filter.domains?.length || state.filter.templateIds?.length)) {
+      base.push("- Active gallery filter:");
+      if (state.filter.query) base.push(`  - query: "${state.filter.query}"`);
+      if (state.filter.domains?.length) base.push(`  - domains: ${state.filter.domains.join(", ")}`);
+      if (state.filter.templateIds?.length) base.push(`  - templateIds: ${state.filter.templateIds.join(", ")}`);
+    } else {
+      base.push("- No filter active; all tiles are visible.");
+    }
+  } else if (state.mode === "preview" && state.selectedTemplate) {
+    const t = state.selectedTemplate;
+    base.push(`- The operator is previewing: **${t.name}** -- ${t.title}`);
+    base.push(`- Template id: \`${t.id}\``);
+    if (t.description) base.push(`- Description: ${t.description}`);
+    if (t.sandbox) base.push(`- Customer-facing (sandboxed)`);
+    base.push("");
+    base.push(`Refer to them by name ("${t.name}") in replies. If the operator signals intent ("this one" / "let's build" / "use this"), call \`panel_command\` with \`forge.start_building\`.`);
+  } else if (state.mode === "blank" && state.draft) {
+    const d = state.draft;
+    base.push(`- Blank form state:`);
+    base.push(`  - Name: ${d.name || "(empty)"}`);
+    base.push(`  - Role: ${d.title || "(empty)"}`);
+    base.push(`  - Purpose: ${d.description || "(empty)"}`);
+    base.push(`  - Audience: ${d.sandbox ? "Customer-facing (sandboxed)" : "Internal"}`);
+    if (d.roleBody?.trim()) {
+      base.push(`  - Personality / Approach / Role body:`);
+      base.push("```markdown");
+      base.push(d.roleBody);
+      base.push("```");
+    } else {
+      base.push(`  - Personality / Approach / Role: empty`);
+    }
+  } else if (state.mode === "building" && state.draft) {
+    const d = state.draft;
+    base.push(`- Draft being built:`);
+    if (d.name) base.push(`  - Name: ${d.name}`);
+    if (d.title) base.push(`  - Role: ${d.title}`);
+    if (d.description) base.push(`  - Purpose: ${d.description}`);
+    if (d.sandbox) base.push(`  - Customer-facing (sandboxed)`);
+    if (d.channel) base.push(`  - Channel: ${d.channel}`);
+    if (state.selectedTemplate) base.push(`  - Seeded from: ${state.selectedTemplate.name}`);
+    if (d.roleBody?.trim()) {
+      base.push("");
+      base.push("Current ROLE.md body:");
+      base.push("```markdown");
+      base.push(d.roleBody);
+      base.push("```");
+    }
+  }
+  return base.join("\n");
 }
 import { VoiceTunnelClient } from "./src/voice-tunnel.js";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
@@ -2819,8 +2913,9 @@ const teamOrchestration = {
     api.on("before_prompt_build", async (_event: any, ctx: any) => {
       const agentId = ctx.agentId ?? "unknown";
       const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
-      const event = _event as { messages?: unknown[] };
+      const event = _event as { messages?: unknown[]; extraSystemPrompt?: string };
       const isFirstTurn = !event.messages || event.messages.length === 0;
+
 
       // Resolve agent workspace for prompt config lookup
       const agentEntry = (ctx.config?.agents?.list ?? []).find((a: any) => a.id === agentId || (a.default && agentId === "main"));
@@ -2953,7 +3048,7 @@ const teamOrchestration = {
         ? buildImageIntentDirective(latestUserText)
         : "";
       const forgeSessionDirective = isForgeSession(sessionKey)
-        ? buildForgeSessionDirective()
+        ? buildForgeSessionDirective(sessionKey)
         : "";
 
       // --- Bootstrap files (rendered ourselves under custom mode) ----------
@@ -4122,6 +4217,29 @@ const teamOrchestration = {
       });
       respond(true, { ok: true });
     });
+    // UI publishes live Forge pane state here whenever anything the LLM
+    // needs to see changes. The `before_prompt_build` hook reads this
+    // into the system-prompt forge directive, because custom-prompt mode
+    // discards the client's extraSystemPrompt.
+    api.registerGatewayMethod("forge.session.state", ({ params, respond }: any) => {
+      const sessionKey = params?.sessionKey as string | undefined;
+      if (!sessionKey) { respond(false, { error: "missing sessionKey" }); return; }
+      const state: ForgeSessionState = {
+        mode: (params?.mode as ForgeSessionState["mode"]) ?? null,
+        selectedTemplate: params?.selectedTemplate ?? null,
+        filter: params?.filter ?? null,
+        draft: params?.draft ?? null,
+        ts: Date.now(),
+      };
+      forgeSessionStates.set(sessionKey, state);
+      // Prune old entries (> 1 hour).
+      const cutoff = Date.now() - 3600_000;
+      for (const [k, v] of forgeSessionStates) {
+        if (v.ts < cutoff) forgeSessionStates.delete(k);
+      }
+      respond(true, { ok: true });
+    });
+
     api.registerGatewayMethod("forge.session.deactivate", ({ params, respond }: any) => {
       const sessionKey = params?.sessionKey as string | undefined;
       if (sessionKey) {

@@ -898,10 +898,10 @@ function ChatArtifactWorkspaceView({
 
       // Inject the current Forge pane state so the LLM always knows what
       // the operator is looking at. Read from forgeContextBus (module-level
-      // ref) instead of React state -- same pattern as Flowdown. This is
-      // the ONE source of truth; avoids all the React memoization / useEffect
-      // timing bugs we hit with forgeSelectedTemplate context state.
-      {
+      // ref) instead of React state -- same pattern as Flowdown. Guarded
+      // by state.tool === "forge" so a stale bus can't leak forge context
+      // into unrelated sessions.
+      if (state.mode === "active" && state.tool === "forge") {
         const ctx = forgeContextBus.read();
         if (ctx.mode) {
           const lines: string[] = [];
@@ -1012,6 +1012,19 @@ function ChatArtifactWorkspaceView({
         }
       }
 
+      // Debug: capture state snapshot AND every part so we can see
+      // exactly what transformUserMessage sent to the LLM.
+      try {
+        (window as unknown as { __lastRider?: unknown }).__lastRider = {
+          fired: parts.length > 0,
+          stateMode: state.mode,
+          stateTool: state.mode === "active" ? state.tool : null,
+          partsCount: parts.length,
+          partHeads: parts.map((p) => p.split("\n")[0]),
+          forgePart: parts.find((p) => p.includes("Forge pane")) ?? null,
+          forgeBus: forgeContextBus.read(),
+        };
+      } catch { /* ignore */ }
       if (parts.length === 0) return text;
       return { text, extraSystemPrompt: parts.join("\n\n") };
     };

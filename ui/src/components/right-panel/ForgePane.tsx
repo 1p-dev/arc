@@ -128,36 +128,80 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
   const [templates, setTemplates] = useState<TemplateSummary[] | null>(null);
   const [templatesLoading, setTemplatesLoading] = useState(false);
 
-  // Publish Forge state to the module-level bus whenever anything the LLM
-  // needs to see changes. `transformUserMessage` in ChatArtifactWorkspace
-  // reads the bus synchronously when composing the extraSystemPrompt rider.
-  // Same pattern Flowdown uses; avoids React memoization / useEffect-loop
-  // pitfalls entirely.
-  useEffect(() => {
+  // Publish Forge state to the module-level bus on EVERY render. The
+  // `transformUserMessage` in ChatArtifactWorkspace reads the bus
+  // synchronously when composing the extraSystemPrompt rider. Publishing
+  // during render guarantees the bus is always up to date no matter
+  // when React re-renders, and survives HMR module replacement without
+  // going stale. Same pattern Flowdown uses, just fired every render.
+  const currentSelectedTemplate = (() => {
     const selectedSummary = forgeSelectedTemplateId
       ? templates?.find((t) => t.id === forgeSelectedTemplateId)
       : null;
+    if (selectedSummary) {
+      return {
+        id: selectedSummary.id,
+        name: selectedSummary.name,
+        title: selectedSummary.title,
+        description: selectedSummary.description,
+        domain: selectedSummary.domain,
+        sandbox: selectedSummary.sandbox,
+      };
+    }
+    return forgeContextBus.read().selectedTemplate ?? null;
+  })();
+  {
     forgeContextBus.publish({
       mode: forgeMode,
       draft: forgeDraft,
       filter: forgeFilter,
-      selectedTemplate: selectedSummary
-        ? {
-            id: selectedSummary.id,
-            name: selectedSummary.name,
-            title: selectedSummary.title,
-            description: selectedSummary.description,
-            domain: selectedSummary.domain,
-            sandbox: selectedSummary.sandbox,
-          }
-        : null,
+      selectedTemplate: currentSelectedTemplate,
     });
-  }, [forgeMode, forgeDraft, forgeFilter, forgeSelectedTemplateId, templates]);
+  }
 
-  // Clear the bus when the pane unmounts.
+  // Publish the same state to the SERVER via `forge.session.state` RPC
+  // (debounced). Custom-prompt mode drops the client's extraSystemPrompt,
+  // so the server's before_prompt_build hook reads this stored state
+  // when composing the system prompt's Forge directive.
+  const sessionKeyForForge = forgeContextBus.read() ? (() => {
+    // Best-effort: derive from the URL since the RightPanelContext
+    // doesn't carry the sessionKey. window.location works here.
+    try {
+      const url = new URL(window.location.href);
+      const chatPath = url.pathname.match(/\/chat\/(.+)/)?.[1] ?? "";
+      return chatPath.replaceAll("/", ":");
+    } catch { return ""; }
+  })() : "";
   useEffect(() => {
-    return () => forgeContextBus.clear();
-  }, []);
+    if (!gw || !sessionKeyForForge) return;
+    const t = window.setTimeout(() => {
+      gw.request("forge.session.state", {
+        sessionKey: sessionKeyForForge,
+        mode: forgeMode,
+        selectedTemplate: currentSelectedTemplate,
+        filter: forgeFilter,
+        draft: forgeDraft ? {
+          id: forgeDraft.id,
+          name: forgeDraft.name,
+          title: forgeDraft.title,
+          description: forgeDraft.description,
+          domain: forgeDraft.domain,
+          sandbox: forgeDraft.sandbox,
+          owner: forgeDraft.owner,
+          channel: forgeDraft.channel,
+          roleBody: forgeDraft.roleBody,
+        } : null,
+      }).catch(() => {});
+    }, 200);
+    return () => window.clearTimeout(t);
+  }, [gw, sessionKeyForForge, forgeMode, forgeDraft, forgeFilter, currentSelectedTemplate?.id]);
+
+  // NOTE: deliberately no unmount-clear. ForgePane gets remounted when
+  // the chat session resolves (runtimeKey flips in Index.tsx on first
+  // message), and clearing the bus during that brief unmount races the
+  // rider, which then sends an empty snapshot. The rider separately
+  // guards on state.tool === "forge" so stale bus data can't leak into
+  // non-Forge sessions.
 
   // Template cache for preview/building so we only fetch each full template
   // once per session.

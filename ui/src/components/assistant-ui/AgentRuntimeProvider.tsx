@@ -482,6 +482,14 @@ export function AgentRuntimeProvider({
             typeof transformed === "string"
               ? undefined
               : transformed.extraSystemPrompt?.trim() || undefined;
+          try {
+            (window as unknown as { __lastSend?: unknown }).__lastSend = {
+              hasExtra: !!extraSystemPrompt,
+              extraLen: extraSystemPrompt?.length ?? 0,
+              extraHead: extraSystemPrompt?.slice(0, 200) ?? null,
+              messagePreview: messageText.slice(0, 80),
+            };
+          } catch { /* ignore */ }
           await sendMessage(
             messageText,
             extraSystemPrompt,

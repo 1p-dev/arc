@@ -62,6 +62,10 @@ export const forgeContextBus = {
   /** Publisher: called by ForgePane whenever its state changes. */
   publish(snapshot: Partial<ForgeContextSnapshot>): void {
     current = { ...current, ...snapshot };
+    // Debug: expose latest snapshot on window for live inspection.
+    try {
+      (window as unknown as { __forgeBus?: ForgeContextSnapshot }).__forgeBus = current;
+    } catch { /* SSR safety */ }
   },
 
   /** Consumer: read the current snapshot. */
@@ -72,5 +76,8 @@ export const forgeContextBus = {
   /** Clear state when the Forge pane closes. */
   clear(): void {
     current = EMPTY;
+    try {
+      (window as unknown as { __forgeBus?: ForgeContextSnapshot }).__forgeBus = current;
+    } catch { /* SSR safety */ }
   },
 };

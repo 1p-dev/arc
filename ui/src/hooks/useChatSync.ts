@@ -1439,6 +1439,14 @@ export function useChatSync(
       // the optimistic message to the server version on fetch.
       const messageWithClientId = `${pending.text}\n<!-- clientId:${pending.id} -->`;
 
+      try {
+        (window as unknown as { __lastRpc?: unknown }).__lastRpc = {
+          fn: "sendImmediate(1442)",
+          hasExtra: !!pending.extraSystemPrompt,
+          extraLen: pending.extraSystemPrompt?.length ?? 0,
+          idempotencyKey: pending.id,
+        };
+      } catch { /* ignore */ }
       const res = await gateway.request("agent", {
         message: messageWithClientId,
         agentId: options?.agentId || undefined,
@@ -1659,6 +1667,14 @@ export function useChatSync(
     const gatewayAttachments = item.attachments
       ?.filter((att) => att.content && (att.mimeType.startsWith("image/") || att.mimeType.startsWith("audio/")))
       .map((att) => ({ mimeType: att.mimeType, content: att.content!, fileName: att.fileName }));
+    try {
+      (window as unknown as { __lastRpc?: unknown }).__lastRpc = {
+        fn: "sendPendingOrImmediate(1660)",
+        hasExtra: !!item.extraSystemPrompt,
+        extraLen: item.extraSystemPrompt?.length ?? 0,
+        idempotencyKey: item.id,
+      };
+    } catch { /* ignore */ }
     await gateway.request("agent", {
       message: `${item.text}\n<!-- clientId:${item.id} -->`,
       agentId: options?.agentId || undefined,
