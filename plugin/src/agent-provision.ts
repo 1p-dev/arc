@@ -21,6 +21,7 @@ import { ensureAuthProfileSymlink } from "./auth-profiles-link.js";
 import { applyDynamicTools, resolveTools, sameResolvedConfig, type ResolvedToolConfig, type ToolGroup } from "./agent-groups.js";
 import { getAgentToolConfig } from "./agent-tool-config.js";
 import { listToolsForAgent } from "./dynamic-tools/catalogue.js";
+import { isActiveSandboxMode } from "./agent-sandbox.js";
 
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
@@ -452,7 +453,12 @@ export async function ensureCoreAgents(
     // inference from broadening a sandboxed agent's tool surface on
     // every boot (e.g. picking up workspace_delete, vault_resolve,
     // oc_sessions_spawn -- catastrophic for a public-facing bot).
-    const isSandbox = !!agent.sandbox;
+    // A `sandbox: {mode: "off"}` block is a valid NOT-sandboxed marker on
+    // main. Use the shared classifier so an opt-out block doesn't trigger
+    // the support-group rewrite (incident surfaced on host.example.com 2026-04-18
+    // where main was silently stripped to the support tool surface on
+    // every boot because of a vestigial `sandbox: {mode: "off"}` entry).
+    const isSandbox = isActiveSandboxMode(agent.sandbox);
     const storedRole: AgentRole = agent.tools?.profile === "messaging" ? "coordinator" : "worker";
     const target = resolveAgentTools(agent.id, storedRole, !!agent.default, isSandbox);
     const current: ResolvedToolConfig = agent.tools ?? {};
