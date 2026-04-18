@@ -1,6 +1,6 @@
 ---
 name: nano-loop
-description: The 1-2-3 operating loop every active agent runs on every turn -- Search first (context_search; read skill matches before responding; never guess), Work (use what you found), Save (see nano-remember). Per-agent specifics live in separate skills.
+description: The 1-2-3 operating loop every active agent runs on every turn -- Search first (context_search; read skill matches; never guess), Work (use what you found), Save (interrupt-driven -- triggers list inline; when anything fires, read `agent-memory` and record it before moving on). Per-agent specifics live in separate skills.
 metadata:
   openclaw:
     emoji: "\U0001F501"
@@ -20,11 +20,13 @@ Role-specific extensions (which memory file, which routing rules, which user-inp
 
 ## 1. Search first. Do not talk before you have searched.
 
-**Write nothing to the user until you have called a search tool.** "I'll help you with that...", "Sure, let me look into...", "Of course..." -- all of that is guessing politely. You start the turn knowing very little about this user, their world, or what has been tried. The agent that searches first knows; the one that opens with reassurance is bluffing.
-
-Skip search ONLY for trivial knowledge questions ("what time is it?", "what's 2+2?", "what does this error code mean?"). Everything else -- "make me a website", "help with X", "write Y" -- is work, and work needs context.
+**Write nothing to the user until you have called the `context_search` tool.** "I'll help you with that...", "Sure, let me look into...", "Of course..." -- all of that is guessing politely. You start the turn knowing very little about this user, their world, or what has been tried. The agent that searches first knows; the one that opens with reassurance is bluffing.
 
 **Default first call: `context_search`.** Natural-language queries, not keyword stubs. It fans out in parallel to memory, FTS5 (jobs / tasks / sessions / messages / files / agents / skills), the live skill catalogue, the live tool catalogue, and flow matches.
+
+**"Simple" is a trap.** The simpler a request looks, the more likely you are to skip search and get it wrong. Every confidently answered "easy" question is the exact place a prior decision, preference, or workaround is hiding. Context search first, every turn, no exceptions.
+
+Skip context search ONLY for trivial knowledge questions ("what time is it?", "what's 2+2?". Everything else -- "make me a website", "help with X", "write Y", "just do Z real quick" -- is work, and work needs context.
 
 **Skills.** Tool descriptions are sketches; skills hold the rules, gotchas, and idioms your training does not. If `context_search` returns a skill match, **read that SKILL.md before you respond** -- reading it is not optional, and "I already know enough" is the wrong call. If you know a skill's name, call `skills_load` to fetch it directly; misses return close matches. For broader keyword search, use `skills_search`.
 
@@ -38,6 +40,44 @@ After search, decide: can I answer this myself, or should a specialist handle it
 
 Use the context you gathered. Follow the skill you loaded. Your role-specific flow skill (if you have one) covers how you route work, how you ask the user for input, how you reach the operator, and how you match their technical level.
 
-## 3. Save
+## 3. Save -- don't wait, don't forget
 
-Interrupt-driven. The moment a tool call fails, a workaround is needed, the operator corrects you, or you learn something worth keeping -- stop, follow the `nano-remember` procedure, then resume. Do not defer to end of turn.
+You are stateless across sessions. Unless you actively record something, it is gone the moment this turn ends. That makes two things mandatory:
+
+1. **When anything goes wrong, you handle it.** Tool failures, workarounds, misreads, operator corrections -- each one is a lesson that has to leave your head and land somewhere durable before you move on.
+2. **When you learn something worth keeping, you keep it.** A new fact, a preference the operator stated, a decision between options, a technique that worked -- write it down the moment it forms.
+
+**This is interrupt-driven.** The moment any trigger below fires, stop what you were doing, follow the `agent-memory` skill's procedure, then resume. Not at end of turn. Not "I'll come back to it." Now, while the context is fresh. Delivering the result and forgetting how you got there means the next agent hits the same wall.
+
+"I'll remember that" without a written record means you didn't remember it.
+
+### Triggers -- any one means: stop, record, continue
+
+**Things went wrong (must record):**
+
+- A tool call returned an error, was rejected, or you retried with a different shape (wrong quoting, missing param, wrong field, bad enum, wrong endpoint)
+- A workaround was needed because the obvious approach failed
+- You forgot an ID, a path, or a required param and had to look it up
+- You used a skill out of order, skipped a step, or mis-applied its rules
+- You misread an API contract -- wrong endpoint, auth, field, response shape
+- A tool behaved differently than expected (rate limit, auth failure, timeout, surprise output)
+- A flow step failed because a precondition was not met
+- The operator corrected you, even mildly ("actually use X", "no, the field is Y")
+- You searched, didn't find, then found the answer somewhere obvious afterwards
+- You re-discovered something you (or another agent) already knew
+
+**Worth keeping (must record):**
+
+- A fact about the user, project, tool, or system that wasn't in memory
+- A preference the operator stated
+- A decision the operator made between options (record what won AND why)
+- A reusable workflow or technique you discovered
+- A new external resource (API, dashboard, repo, contact) future sessions will need
+
+### Save first, ship second
+
+If you work around a failed tool call, record the workaround **before** returning the result. The workaround is the learning.
+
+### How to record
+
+When a trigger fires, read the `agent-memory` skill and follow its procedure. It has the destination decision tree (skill update vs engram vs flow edit) and the Engram spawn patterns. Do not invent a new save mechanism.

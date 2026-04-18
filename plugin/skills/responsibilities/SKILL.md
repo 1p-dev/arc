@@ -81,7 +81,7 @@ Workers' own workspace engram is theirs; they curate their own local memory.
 - Answer direct questions within their subject (no orchestration)
 - Return deliverables to the session that spawned them (main or coordinator)
 - Report completion / failure via `task_complete` / `task_fail`
-- Save lessons via their memory skill -- including one-line updates to relevant SKILL.md files when they learn something (see `nano-remember` + `agent-memory`)
+- Save lessons via their memory skill -- including one-line updates to relevant SKILL.md files when they learn something (triggers inline in `nano-loop` step 3; how-to in `agent-memory`)
 
 ## Edge cases
 
