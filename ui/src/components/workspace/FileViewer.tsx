@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import WaveSurfer from "wavesurfer.js";
 import { Plyr } from "plyr-react";
@@ -566,6 +566,32 @@ function VideoPlayer({
     return revoke;
   }, [directUrl, content, mime]);
 
+  // Stabilise Plyr props -- inline literals re-init the player and re-fetch
+  // the video on every parent render (e.g. workspace syncRevision bumps).
+  const plyrSource = useMemo(
+    () => ({ type: "video" as const, sources: [{ src, type: mime || "video/mp4" }] }),
+    [src, mime],
+  );
+  const plyrOptions = useMemo(
+    () => ({
+      controls: [
+        "play-large",
+        "play",
+        "progress",
+        "current-time",
+        "mute",
+        "volume",
+        "captions",
+        "settings",
+        "fullscreen",
+      ],
+      settings: ["speed", "quality"],
+      speed: { selected: 1, options: [0.5, 0.75, 1, 1.25, 1.5, 2] },
+      ratio: "16:9",
+    }),
+    [],
+  );
+
   if (!src) {
     return (
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -577,29 +603,7 @@ function VideoPlayer({
 
   return (
     <div ref={wrapperRef} className="plyr-workspace-video w-full max-w-5xl mx-auto relative">
-      <Plyr
-        key={src}
-        source={{
-          type: "video",
-          sources: [{ src, type: mime || "video/mp4" }],
-        }}
-        options={{
-          controls: [
-            "play-large",
-            "play",
-            "progress",
-            "current-time",
-            "mute",
-            "volume",
-            "captions",
-            "settings",
-            "fullscreen",
-          ],
-          settings: ["speed", "quality"],
-          speed: { selected: 1, options: [0.5, 0.75, 1, 1.25, 1.5, 2] },
-          ratio: "16:9",
-        }}
-      />
+      <Plyr key={src} source={plyrSource} options={plyrOptions} />
 
       {/* YouTube-style play/pause flash overlay -- always mounted, animated via CSS class toggle. */}
       <div className="plyr-flash-overlay pointer-events-none absolute inset-0 flex items-center justify-center">
