@@ -65,6 +65,7 @@ const ALL_FTS5_TYPES = [
 
 type ContextSearchParams = {
   query?: string;
+  query2?: string;
   keywords?: string;
   sources?: string[];
   limit?: number;
@@ -77,6 +78,7 @@ type ContextSearchParams = {
     fts5?: number;
     skills?: number;
     flows?: number;
+    tools?: number;
   };
   action?: "sources" | "sync" | "set_defaults";
   sourceIds?: string[];
@@ -112,6 +114,11 @@ export function createContextSearchTool(
           type: "string",
           description:
             "Natural language query for semantic/vector search (Fold). If keywords is omitted, also used for keyword backends.",
+        },
+        query2: {
+          type: "string",
+          description:
+            "Optional second query from a GENUINELY DIFFERENT angle. Highest-value use: concrete task + meta/catalogue (\"upload telegram voice note and transcribe\" + \"skill for channel file handling\") -- hits live skill/tool/flow catalogues directly. Also: literal-vs-symptom, implementation-vs-concept, your-phrasing-vs-operator-phrasing. Skip when the first query is the only obvious framing -- do NOT add a paraphrase.",
         },
         keywords: {
           type: "string",
@@ -369,19 +376,28 @@ async function handleSearch(
     return formatFirstRunSetup(agentId, elapsed, firstRun);
   }
 
-  const query = params.query;
-  const keywords = params.keywords ?? params.query ?? "";
+  // Two-query mode: when query2 is set, per-provider defaults halve so total
+  // output stays roughly comparable to single-query mode. User-supplied
+  // provider caps always win.
+  const hasQuery2 = !!params.query2;
+  const providerDefaults = hasQuery2
+    ? { fts5: 3, skills: 1, tools: 1, flows: 1, fold: 3 }
+    : {
+        fts5: DEFAULT_FTS5_LIMIT,
+        skills: DEFAULT_SKILLS_LIMIT,
+        tools: DEFAULT_TOOLS_LIMIT,
+        flows: DEFAULT_FLOWS_LIMIT,
+        fold: DEFAULT_FOLD_LIMIT,
+      };
+
   const timeoutMs = params.timeout ?? DEFAULT_TIMEOUT_MS;
-  const fts5Limit =
-    params.providers?.fts5 ?? DEFAULT_FTS5_LIMIT;
-  const skillsLimit =
-    params.providers?.skills ?? DEFAULT_SKILLS_LIMIT;
-  const toolsLimit =
-    params.providers?.tools ?? DEFAULT_TOOLS_LIMIT;
-  const flowsLimit =
-    params.providers?.flows ?? DEFAULT_FLOWS_LIMIT;
-  const foldLimit =
-    params.providers?.fold ?? DEFAULT_FOLD_LIMIT;
+  const limits = {
+    fts5: params.providers?.fts5 ?? providerDefaults.fts5,
+    skills: params.providers?.skills ?? providerDefaults.skills,
+    tools: params.providers?.tools ?? providerDefaults.tools,
+    flows: params.providers?.flows ?? providerDefaults.flows,
+    fold: params.providers?.fold ?? providerDefaults.fold,
+  };
 
   // Time filters
   const after = params.after;
@@ -399,109 +415,128 @@ async function handleSearch(
     if (s && s.type === "fold") foldSources.push(s);
   }
 
-  // Skip semantic sources if only keywords provided (no query)
-  const searchFold = !!query && foldLimit > 0;
+  const agentRole = resolveAgentSkillRole(agentId) ?? undefined;
 
-  // Track skipped providers for time filtering
+  // Track skipped providers for time filtering (shared across both queries)
   const skipped: string[] = [];
+  if (hasTimeFilter) {
+    if (limits.skills > 0) skipped.push("skills (no timestamp support)");
+    if (limits.tools > 0) skipped.push("tools (no timestamp support)");
+    if (limits.flows > 0 && workspaceDir) skipped.push("flows (no timestamp support)");
+  }
 
-  // Build parallel search promises
-  const searches: Array<{
-    label: string;
-    promise: Promise<UnifiedResult[]>;
+  // Two query buckets: q1 always runs, q2 runs only when params.query2 is set.
+  // Each bucket gets its own result/error set so output can group them under
+  // "Angle 1" / "Angle 2" headers. Within a bucket: existing dedup +
+  // interleave. Across buckets: no dedup -- a file hitting from two angles
+  // is signal, not noise.
+  const buckets: Array<{
+    query?: string;
+    keywords?: string;
+    results: UnifiedResult[];
+    errors: string[];
   }> = [];
 
-  // -- FTS5 (keyword) -------------------------------------------------------
-  if (fts5Limit > 0 && keywords) {
-    searches.push({
-      label: "fts5",
-      promise: searchFts5(keywords, types, fts5Limit, after, before, params.sandbox?.filter),
-    });
+  type TaggedSearch = {
+    bucketIdx: number;
+    label: string;
+    promise: Promise<UnifiedResult[]>;
+  };
+  const searches: TaggedSearch[] = [];
+
+  const queryInputs: Array<{ query?: string; keywords: string }> = [
+    { query: params.query, keywords: params.keywords ?? params.query ?? "" },
+  ];
+  if (hasQuery2) {
+    // query2 is a natural-language angle; reuse it for keyword backends too,
+    // mirroring the query -> keywords fallback for query1.
+    queryInputs.push({ query: params.query2, keywords: params.query2! });
   }
 
-  // -- Skills (keyword, stemmed) -- no timestamps, skip when time-filtered ---
-  if (skillsLimit > 0 && keywords && !hasTimeFilter) {
-    const agentRole = resolveAgentSkillRole(agentId) ?? undefined;
-    searches.push({
-      label: "skills",
-      promise: searchSkillsProvider(keywords, skillsLimit, workspaceDir, agentRole),
-    });
-  } else if (hasTimeFilter && skillsLimit > 0 && keywords) {
-    skipped.push("skills (no timestamp support)");
-  }
+  for (let idx = 0; idx < queryInputs.length; idx++) {
+    const { query, keywords } = queryInputs[idx];
+    buckets.push({ query, keywords, results: [], errors: [] });
 
-  // -- Tools (live registry, keyword) -- no timestamps, skip when time-filtered
-  if (toolsLimit > 0 && keywords && !hasTimeFilter) {
-    searches.push({
-      label: "tools",
-      promise: searchToolsProvider(keywords, toolsLimit),
-    });
-  } else if (hasTimeFilter && toolsLimit > 0 && keywords) {
-    skipped.push("tools (no timestamp support)");
-  }
+    if (!query && !keywords) continue;
 
-  // -- Flows (keyword, stemmed, workspace-local) -- same time-filter caveat --
-  if (flowsLimit > 0 && keywords && workspaceDir && !hasTimeFilter) {
-    searches.push({
-      label: "flows",
-      promise: searchFlowsProvider(keywords, flowsLimit, workspaceDir),
-    });
-  } else if (hasTimeFilter && flowsLimit > 0 && keywords && workspaceDir) {
-    skipped.push("flows (no timestamp support)");
-  }
-
-  // -- Fold sources (semantic) -----------------------------------------------
-  if (searchFold) {
-    for (const source of foldSources) {
+    if (limits.fts5 > 0 && keywords) {
       searches.push({
-        label: source.id,
-        promise: searchFoldSource(source, query, foldLimit, after, before),
+        bucketIdx: idx,
+        label: "fts5",
+        promise: searchFts5(keywords, types, limits.fts5, after, before, params.sandbox?.filter),
       });
     }
-  }
 
-  // Fan out with timeouts
-  const settled = await Promise.allSettled(
-    searches.map(({ promise }) => withTimeout(promise, timeoutMs)),
-  );
+    if (limits.skills > 0 && keywords && !hasTimeFilter) {
+      searches.push({
+        bucketIdx: idx,
+        label: "skills",
+        promise: searchSkillsProvider(keywords, limits.skills, workspaceDir, agentRole),
+      });
+    }
 
-  // Collect results + errors
-  const allResults: UnifiedResult[] = [];
-  const errors: string[] = [];
+    if (limits.tools > 0 && keywords && !hasTimeFilter) {
+      searches.push({
+        bucketIdx: idx,
+        label: "tools",
+        promise: searchToolsProvider(keywords, limits.tools),
+      });
+    }
 
-  for (let i = 0; i < settled.length; i++) {
-    const outcome = settled[i];
-    const label = searches[i].label;
-    if (outcome.status === "fulfilled") {
-      allResults.push(...outcome.value);
-    } else {
-      const reason = outcome.reason;
-      if (reason instanceof TimeoutError) {
-        errors.push(`[${label}] timed out (${timeoutMs}ms)`);
-      } else {
-        const msg =
-          reason instanceof Error ? reason.message : String(reason);
-        errors.push(`[${label}] error: ${msg}`);
+    if (limits.flows > 0 && keywords && workspaceDir && !hasTimeFilter) {
+      searches.push({
+        bucketIdx: idx,
+        label: "flows",
+        promise: searchFlowsProvider(keywords, limits.flows, workspaceDir),
+      });
+    }
+
+    if (query && limits.fold > 0) {
+      for (const source of foldSources) {
+        searches.push({
+          bucketIdx: idx,
+          label: source.id,
+          promise: searchFoldSource(source, query, limits.fold, after, before),
+        });
       }
     }
   }
 
-  // Deduplicate by file path
-  const deduped = deduplicateResults(allResults);
+  // Single fan-out across all buckets' searches
+  const settled = await Promise.allSettled(
+    searches.map(({ promise }) => withTimeout(promise, timeoutMs)),
+  );
 
-  // Apply total limit
-  const totalLimit =
-    params.limit ?? 7 + foldSources.length * DEFAULT_FOLD_LIMIT;
-  const capped = interleaveAndCap(deduped, totalLimit);
+  for (let i = 0; i < settled.length; i++) {
+    const outcome = settled[i];
+    const { bucketIdx, label } = searches[i];
+    if (outcome.status === "fulfilled") {
+      buckets[bucketIdx].results.push(...outcome.value);
+    } else {
+      const reason = outcome.reason;
+      if (reason instanceof TimeoutError) {
+        buckets[bucketIdx].errors.push(`[${label}] timed out (${timeoutMs}ms)`);
+      } else {
+        const msg = reason instanceof Error ? reason.message : String(reason);
+        buckets[bucketIdx].errors.push(`[${label}] error: ${msg}`);
+      }
+    }
+  }
+
+  // Per-bucket dedup + interleave + cap. Default total limit scales with
+  // fold source count; in two-query mode we apply the same cap per bucket
+  // (halved per-provider caps already reduce per-bucket fan-out).
+  const perBucketLimit =
+    params.limit ?? 7 + foldSources.length * providerDefaults.fold;
+  for (const b of buckets) {
+    const deduped = deduplicateResults(b.results);
+    b.results = interleaveAndCap(deduped, perBucketLimit);
+  }
 
   const elapsed = Math.round(performance.now() - startTime);
 
-  // Format output
   return formatResults({
-    query: params.query,
-    keywords: params.keywords,
-    results: capped,
-    errors,
+    buckets,
     skipped,
     elapsed,
     firstRun,
@@ -820,10 +855,12 @@ function formatFirstRunSetup(_agentId: string, elapsed: number, firstRun: boolea
 // ---------------------------------------------------------------------------
 
 function formatResults(opts: {
-  query?: string;
-  keywords?: string;
-  results: UnifiedResult[];
-  errors: string[];
+  buckets: Array<{
+    query?: string;
+    keywords?: string;
+    results: UnifiedResult[];
+    errors: string[];
+  }>;
   skipped: string[];
   elapsed: number;
   firstRun: boolean;
@@ -831,42 +868,59 @@ function formatResults(opts: {
   agentHasDefaults: boolean;
 }): string {
   const lines: string[] = [];
+  const multi = opts.buckets.length > 1;
 
-  // Header
-  const queryParts: string[] = [];
-  if (opts.query) queryParts.push(`"${opts.query}"`);
-  if (opts.keywords) queryParts.push(`kw:"${opts.keywords}"`);
-  const queryStr = queryParts.join(" + ");
+  // Header summarises all buckets
+  const queryStr = opts.buckets
+    .map((b) => {
+      const parts: string[] = [];
+      if (b.query) parts.push(`"${b.query}"`);
+      if (b.keywords && b.keywords !== b.query) parts.push(`kw:"${b.keywords}"`);
+      return parts.join(" + ");
+    })
+    .filter(Boolean)
+    .join(" | ");
+
+  const totalResults = opts.buckets.reduce((n, b) => n + b.results.length, 0);
+  const totalErrors = opts.buckets.reduce((n, b) => n + b.errors.length, 0);
 
   const flags: string[] = [];
   if (opts.firstRun) flags.push("first run", "sources synced");
   flags.push(`${opts.elapsed}ms`);
-  flags.push(`${opts.results.length} results`);
-  if (opts.errors.length > 0) flags.push(`${opts.errors.length} error(s)`);
+  if (multi) flags.push(`${opts.buckets.length} queries`);
+  flags.push(`${totalResults} results`);
+  if (totalErrors > 0) flags.push(`${totalErrors} error(s)`);
 
   lines.push(`context_search: ${queryStr} | ${flags.join(" | ")}`);
   lines.push("");
 
-  // Results
-  for (const r of opts.results) {
-    const providerTag =
-      r.type && r.provider === "fts5"
-        ? `${r.provider}:${r.type}`
-        : r.provider;
-    const scoreStr =
-      r.score != null ? ` ${r.score.toFixed(2)}` : "";
-    lines.push(`[${providerTag}]${scoreStr} | ${r.path}`);
-    lines.push(`  ${r.snippet}`);
-    lines.push("");
+  for (let i = 0; i < opts.buckets.length; i++) {
+    const b = opts.buckets[i];
+
+    if (multi) {
+      const label = b.query ?? b.keywords ?? "";
+      lines.push(`--- Angle ${i + 1}: "${label}" (${b.results.length} results) ---`);
+      lines.push("");
+    }
+
+    for (const r of b.results) {
+      const providerTag =
+        r.type && r.provider === "fts5"
+          ? `${r.provider}:${r.type}`
+          : r.provider;
+      const scoreStr = r.score != null ? ` ${r.score.toFixed(2)}` : "";
+      lines.push(`[${providerTag}]${scoreStr} | ${r.path}`);
+      lines.push(`  ${r.snippet}`);
+      lines.push("");
+    }
+
+    for (const e of b.errors) {
+      lines.push(e);
+      lines.push("");
+    }
   }
 
-  // Errors
-  for (const e of opts.errors) {
-    lines.push(e);
-    lines.push("");
-  }
-
-  // Skipped providers
+  // Skipped providers (shared across buckets)
   if (opts.skipped.length > 0) {
     lines.push(`Skipped: ${opts.skipped.join(", ")}`);
     lines.push("");
@@ -907,7 +961,7 @@ function formatResults(opts: {
         '  context_search({ action: "sync" })     -- re-discover sources from Fold',
       );
       lines.push("");
-      lines.push("Dual query mode:");
+      lines.push("Query modes:");
       lines.push(
         "  query     -- natural language for semantic search (Fold)",
       );
@@ -915,7 +969,10 @@ function formatResults(opts: {
         "  keywords  -- keywords for text search (FTS5, skills)",
       );
       lines.push(
-        "  Both can be provided together for best results.",
+        "  query2    -- optional second angle (concrete + meta/catalogue, literal + symptom, etc.)",
+      );
+      lines.push(
+        "              Skip when the first query is the only framing. Do NOT add paraphrases.",
       );
       lines.push("");
       lines.push("Override per-call:");

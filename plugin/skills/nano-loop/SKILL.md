@@ -24,6 +24,21 @@ Role-specific extensions (which memory file, which routing rules, which user-inp
 
 **Default first call: `context_search`.** Natural-language queries, not keyword stubs. It fans out in parallel to memory, FTS5 (jobs / tasks / sessions / messages / files / agents / skills), the live skill catalogue, the live tool catalogue, and flow matches.
 
+**Second angle -- optional, often worth it.** If a genuinely different framing would hit different files, add `query2`. This is not "try twice" -- if the first query is the only framing you see, use one query and move on. Padding with a paraphrase wastes the budget.
+
+Good pairings (use `query2`):
+
+- **concrete task <-> meta / catalogue** (often the highest-value pairing -- hits the live skill and tool catalogues directly): `"upload telegram voice note and transcribe"` + `"skill for channel file handling"`, or `"write a flowdown linter rule for ASK OPERATOR"` + `"what kind of job is authoring a linter check"`
+- **literal terms <-> symptom**: `"workspace_write_file after_tool_call"` + `"file preview pane not refreshing"`
+- **implementation <-> concept**: `"sessions_spawn sessionKey patch"` + `"why sub-agent sessions inherit parent context"`
+- **your phrasing <-> how the operator would have said it**
+
+Skip `query2` when:
+
+- it's a paraphrase ("send message" + "dispatch message")
+- it's the same angle wider/narrower ("chat" + "chat feature") -- pick one
+- you can only see one framing -- one query is the right call
+
 **"Simple" is a trap.** The simpler a request looks, the more likely you are to skip search and get it wrong. Every confidently answered "easy" question is the exact place a prior decision, preference, or workaround is hiding. Context search first, every turn, no exceptions.
 
 Skip context search ONLY for trivial knowledge questions ("what time is it?", "what's 2+2?". Everything else -- "make me a website", "help with X", "write Y", "just do Z real quick" -- is work, and work needs context.
