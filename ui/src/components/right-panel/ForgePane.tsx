@@ -590,8 +590,6 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
         <ForgeBlankForm
           draft={forgeDraft}
           updateDraft={updateForgeDraft}
-          onCreate={handleCreate}
-          forging={forging}
         />
       )}
 
@@ -666,11 +664,9 @@ function composeRoleBody(s: { personality: string; approach: string; role: strin
 interface ForgeBlankFormProps {
   draft: AgentDraft;
   updateDraft: (patch: Partial<AgentDraft>) => void;
-  onCreate: () => void;
-  forging: boolean;
 }
 
-function ForgeBlankForm({ draft, updateDraft, onCreate, forging }: ForgeBlankFormProps) {
+function ForgeBlankForm({ draft, updateDraft }: ForgeBlankFormProps) {
   const sections = useMemo(() => extractSections(draft.roleBody), [draft.roleBody]);
 
   const updateSection = useCallback(
@@ -679,13 +675,6 @@ function ForgeBlankForm({ draft, updateDraft, onCreate, forging }: ForgeBlankFor
       updateDraft({ roleBody: composeRoleBody(next) });
     },
     [sections, updateDraft],
-  );
-
-  const canCreate = !!(
-    draft.name.trim() &&
-    draft.title.trim() &&
-    draft.description.trim() &&
-    (sections.personality.trim() || sections.approach.trim() || sections.role.trim())
   );
 
   return (
@@ -786,33 +775,9 @@ function ForgeBlankForm({ draft, updateDraft, onCreate, forging }: ForgeBlankFor
         </div>
       </div>
 
-      {/* Create agent button */}
-      <div className="border-t border-border bg-card px-4 py-3">
-        <button
-          onClick={onCreate}
-          disabled={!canCreate || forging}
-          className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
-            canCreate && !forging ? "shadow-md shadow-primary/20 ring-1 ring-primary/30" : ""
-          }`}
-        >
-          {forging ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              Creating...
-            </>
-          ) : (
-            <>
-              <Check className="w-4 h-4" />
-              Create agent
-            </>
-          )}
-        </button>
-        {!canCreate && (
-          <p className="mt-2 text-[11px] text-muted-foreground text-center">
-            Fill in a name, role, purpose, and at least one of the three fields above.
-          </p>
-        )}
-      </div>
+      {/* Commit happens via chat ("create this" / "let's do it") --
+          the LLM reads the live form state from the forge session rider
+          and calls agent.forge.commit on intent. No form-side button. */}
     </>
   );
 }
