@@ -1,9 +1,55 @@
 import { useEffect, useMemo, useState } from "react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
+import { Info, X } from "lucide-react";
 import PageShell from "@/components/PageShell";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useUsageData } from "../gateway/jobsApi";
 import { useSetPageSubtitle } from "../contexts/PageSubtitleContext";
+
+const ESTIMATE_NOTICE_KEY = "oc:usage-estimate-notice-dismissed";
+
+function EstimateNotice() {
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return localStorage.getItem(ESTIMATE_NOTICE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  if (dismissed) return null;
+
+  const handleDismiss = () => {
+    setDismissed(true);
+    try {
+      localStorage.setItem(ESTIMATE_NOTICE_KEY, "1");
+    } catch { /* ignore */ }
+  };
+
+  return (
+    <div className="rounded-lg border border-red-500/30 bg-red-500/5 px-4 py-3">
+      <div className="flex items-start gap-3">
+        <Info className="w-4 h-4 text-red-500 mt-0.5 shrink-0" />
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-medium text-foreground">
+            These numbers are estimates only.
+          </p>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            If you've connected via a subscription (Anthropic, ChatGPT, etc.) you can disregard these figures.
+            For real usage and billing, check your provider's usage page directly.
+          </p>
+        </div>
+        <button
+          onClick={handleDismiss}
+          className="text-muted-foreground hover:text-foreground transition-colors shrink-0"
+          title="Dismiss"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
 
 type Period = "Today" | "This Week" | "This Month" | "This Year" | "All Time";
 type ChartTab = "Cost" | "Tokens" | "Messages";
@@ -137,6 +183,7 @@ export default function Usage() {
     return (
       <PageShell>
         <div className="space-y-6">
+          <EstimateNotice />
           <div className="flex items-center justify-between gap-4">
             <div className="flex gap-6">
               <Skeleton className="h-5 w-24" />
@@ -179,6 +226,7 @@ export default function Usage() {
   return (
     <PageShell>
       <div className="space-y-6">
+      <EstimateNotice />
       {/* Period picker + totals bar */}
       <div className="flex items-center justify-between gap-4">
         {totals ? (
