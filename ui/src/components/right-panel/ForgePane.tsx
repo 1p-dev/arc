@@ -17,6 +17,8 @@
  */
 
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {
   ArrowLeft,
   Check,
@@ -379,6 +381,19 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
   const [commitPrompt, setCommitPrompt] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<Record<string, unknown>>({});
 
+  /** Overrides main accumulates via `forge.set_field` while the pane is in
+   *  preview mode. We no longer route operators through an editable building
+   *  card, but main still needs a way to pre-set a handful of commit-time
+   *  fields that can't come from the pack (sandbox toggle, channel for
+   *  customer-facing agents, owner override). These get merged on top of
+   *  the template-derived draft when "Forge this" fires. Keyed by the
+   *  current `forgeSelectedTemplateId`; if the operator picks a different
+   *  template the overrides reset so stale values can't leak across. */
+  const [previewOverrides, setPreviewOverrides] = useState<{
+    templateId: string | null;
+    overrides: Partial<AgentDraft>;
+  }>({ templateId: null, overrides: {} });
+
   useEffect(() => {
     if (!highlightedSection) return;
     const t = setTimeout(() => setHighlightedSection(null), 1400);
@@ -428,22 +443,44 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
     }
   }, [onForge, gw, navigate]);
 
-  /** "Forge this" on the preview card -- build a draft from the pack and
-   *  commit immediately. Any final clarifying questions should have been
-   *  handled by main in chat before the click; there is no intermediate
-   *  editable card to bounce through. */
+  /** "Forge this" on the preview card -- build a draft from the pack,
+   *  apply any main-requested field overrides (sandbox, channel, owner),
+   *  and commit. Overrides are what we're doing instead of an editable
+   *  card: main can call `forge.set_field` in preview mode to shape the
+   *  commit payload without the operator having to bounce through a form. */
   const forgeThis = useCallback(async () => {
     if (!forgeSelectedTemplateId) return;
-    const draft = await forgeFromTemplate(forgeSelectedTemplateId);
-    if (draft) await commitDraft(draft);
-  }, [forgeSelectedTemplateId, forgeFromTemplate, commitDraft]);
+    const base = await forgeFromTemplate(forgeSelectedTemplateId);
+    if (!base) return;
+    const overrides =
+      previewOverrides.templateId === forgeSelectedTemplateId
+        ? previewOverrides.overrides
+        : {};
+    await commitDraft({ ...base, ...overrides });
+  }, [forgeSelectedTemplateId, forgeFromTemplate, commitDraft, previewOverrides]);
 
   useEffect(() => {
     const unsub = panelCommandBus.subscribe((cmd: PanelCommand) => {
       if (cmd.kind !== "forge") return;
       switch (cmd.type) {
         case "set_field":
-          updateForgeDraft({ [cmd.field]: cmd.value } as Partial<AgentDraft>);
+          // In preview mode set_field updates previewOverrides, not the
+          // forgeDraft. Building mode is gone; previewOverrides is the
+          // buffer main uses to configure commit-time fields (sandbox,
+          // channel, owner) before the operator clicks Forge this. Blank
+          // mode still writes to forgeDraft directly.
+          if (forgeMode === "preview" && forgeSelectedTemplateId) {
+            setPreviewOverrides((prev) => {
+              const base = prev.templateId === forgeSelectedTemplateId ? prev.overrides : {};
+              return {
+                templateId: forgeSelectedTemplateId,
+                overrides: { ...base, [cmd.field]: cmd.value } as Partial<AgentDraft>,
+              };
+            });
+            setHighlightedSection(cmd.field);
+          } else {
+            updateForgeDraft({ [cmd.field]: cmd.value } as Partial<AgentDraft>);
+          }
           setSuggestions((s) => {
             if (!(cmd.field in s)) return s;
             const { [cmd.field]: _, ...rest } = s;
@@ -487,25 +524,25 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
             domains: cmd.domains,
             templateIds: cmd.templateIds,
           });
-          // If we're in preview/building, stay there -- filter only applies
-          // to the gallery view. Operator can go back to see the filtered list.
           break;
         case "gallery_clear_filter":
           setForgeFilter(null);
           break;
         case "select_template":
+          // Switching to a different template drops any overrides main
+          // accumulated for the previous one.
+          setPreviewOverrides({ templateId: null, overrides: {} });
           void selectTemplate(cmd.templateId);
           break;
         case "back_to_gallery":
+          setPreviewOverrides({ templateId: null, overrides: {} });
           backToGallery();
           break;
         case "start_building":
-          // Legacy verb from the old edit-card flow. The editable building
-          // mode is gone: "Forge this" now commits directly from preview.
-          // If main fires this, treat it as "commit the previewed template".
-          if (forgeMode === "preview" && forgeSelectedTemplateId) {
-            void forgeThis();
-          }
+          // Legacy no-op. The editable building card is gone; main should
+          // use forge.set_field for any overrides and then let the operator
+          // press Forge this. If main still fires this, ignore it silently
+          // -- older SKILL.md versions referenced this verb.
           break;
       }
     });
@@ -518,7 +555,6 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
     setForgeFilter,
     selectTemplate,
     backToGallery,
-    forgeThis,
   ]);
 
   // -------------------------------------------------------------------------
@@ -872,8 +908,26 @@ interface GalleryRowData {
   tiles: TemplateSummary[];
 }
 
-/** Order of categories in the gallery. "Popular" always first. */
-const CATEGORY_ORDER = ["Popular", "Customer Facing", "Writing", "Design", "Engineering", "AI", "Analytics"];
+/** Order of categories in the gallery. "Popular" always first.
+ *  Priority order: Marketing, Product, Engineering, Research, Sales up top.
+ *  Then the rest in a sensible business-ops order. Anything not listed
+ *  falls through to alphabetical. */
+const CATEGORY_ORDER = [
+  "Popular",
+  "Marketing",
+  "Product",
+  "Engineering",
+  "Research",
+  "Sales",
+  "Operations",
+  "Design",
+  "Analytics",
+  "Finance",
+  "Legal",
+  "People",
+  "Public-facing",
+  "Specialist",
+];
 
 function buildGalleryRows(all: TemplateSummary[], filter: ForgeFilter | null): GalleryRowData[] {
   const filtered = applyFilter(all, filter);
@@ -1258,8 +1312,8 @@ function ForgePreview({ templateId, fetchTemplate, onBack, onPublishSummary, onF
               {visibleSections.map((key) => (
                 <section key={key} className="rounded-lg border border-border bg-card/50 p-3">
                   <h4 className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1.5">{key}</h4>
-                  <div className="text-[13px] whitespace-pre-wrap leading-relaxed">
-                    {sections[key].trim()}
+                  <div className="text-[13px] leading-relaxed prose prose-sm dark:prose-invert max-w-none prose-p:my-1.5 prose-ul:my-1.5 prose-ol:my-1.5 prose-li:my-0.5 prose-headings:mt-2 prose-headings:mb-1">
+                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{sections[key].trim()}</ReactMarkdown>
                   </div>
                 </section>
               ))}
@@ -1267,7 +1321,9 @@ function ForgePreview({ templateId, fetchTemplate, onBack, onPublishSummary, onF
               {template.strengths && template.strengths.trim() && template.strengths.trim() !== template.description.trim() && (
                 <section className="rounded-lg border border-border bg-card/50 p-3">
                   <h4 className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1.5">Strengths</h4>
-                  <p className="text-[13px] whitespace-pre-wrap leading-relaxed">{template.strengths.trim()}</p>
+                  <div className="text-[13px] leading-relaxed prose prose-sm dark:prose-invert max-w-none prose-p:my-1.5 prose-ul:my-1.5 prose-ol:my-1.5 prose-li:my-0.5">
+                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{template.strengths.trim()}</ReactMarkdown>
+                  </div>
                 </section>
               )}
             </div>
