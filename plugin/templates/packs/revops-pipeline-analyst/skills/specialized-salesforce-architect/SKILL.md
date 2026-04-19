@@ -1,5 +1,5 @@
 ---
-name: Salesforce Architect
+name: specialized-salesforce-architect
 description: Solution architecture for Salesforce platform — multi-cloud design, integration patterns, governor limits, deployment strategy, and data model governance for enterprise-scale orgs
 color: "#00A1E0"
 emoji: ☁️
