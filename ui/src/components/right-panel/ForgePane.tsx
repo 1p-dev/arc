@@ -937,16 +937,33 @@ const CATEGORY_ORDER = [
   "Specialist",
 ];
 
+/** Fisher-Yates in-place shuffle. Used to randomise within-category tile
+ *  order on each gallery mount so operators see a fresh mix every visit
+ *  (Popular is curated and never shuffled). Memoisation in the caller
+ *  keeps the order stable across re-renders within one mount. */
+function shuffleInPlace<T>(arr: T[]): T[] {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
 function buildGalleryRows(all: TemplateSummary[], filter: ForgeFilter | null): GalleryRowData[] {
   const filtered = applyFilter(all, filter);
 
-  // Group by category (or "Other" fallback)
+  // Group by category (or "Other" fallback). Shuffle within each
+  // category so each page load surfaces a different set of "first
+  // three tiles" per row. Popular stays curated in its declared order.
   const byCategory = new Map<string, TemplateSummary[]>();
   for (const t of filtered) {
     const cat = normaliseCategory(t.category);
     const arr = byCategory.get(cat) ?? [];
     arr.push(t);
     byCategory.set(cat, arr);
+  }
+  for (const [cat, tiles] of byCategory) {
+    if (cat !== "Popular") shuffleInPlace(tiles);
   }
 
   // Always show Popular row first when the filter isn't active -- curated list.
