@@ -1064,7 +1064,7 @@ function GalleryRow({
           <button
             onClick={() => scrollByTiles(-1)}
             aria-label="Scroll left"
-            className="absolute left-0 top-0 bottom-1 z-10 w-10 bg-background/90 backdrop-blur-sm hover:bg-accent flex items-center justify-center opacity-0 group-hover/row:opacity-100 transition-opacity duration-200"
+            className="absolute left-0 top-0 h-24 z-10 w-10 bg-background/90 backdrop-blur-sm hover:bg-accent flex items-center justify-center opacity-0 group-hover/row:opacity-100 transition-opacity duration-200"
           >
             <ChevronLeft className="w-6 h-6" />
           </button>
@@ -1073,7 +1073,7 @@ function GalleryRow({
           <button
             onClick={() => scrollByTiles(1)}
             aria-label="Scroll right"
-            className="absolute right-0 top-0 bottom-1 z-10 w-10 bg-background/90 backdrop-blur-sm hover:bg-accent flex items-center justify-center opacity-0 group-hover/row:opacity-100 transition-opacity duration-200"
+            className="absolute right-0 top-0 h-24 z-10 w-10 bg-background/90 backdrop-blur-sm hover:bg-accent flex items-center justify-center opacity-0 group-hover/row:opacity-100 transition-opacity duration-200"
           >
             <ChevronRight className="w-6 h-6" />
           </button>
