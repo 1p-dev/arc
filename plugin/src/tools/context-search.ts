@@ -24,6 +24,7 @@ import {
 } from "../events/search-indexer.js";
 import { searchSkills, type SearchableSkill } from "../skills-sync.js";
 import { resolveAgentSkillRole } from "../agent-role.js";
+import { resolveEffectiveHintedSkills } from "../prompt-config.js";
 import { searchTools } from "../tool-registry.js";
 import { searchFlows, type SearchableFlow } from "../flowSearch.js";
 import {
@@ -433,6 +434,11 @@ async function handleSearch(
 
   const agentRole = resolveAgentSkillRole(agentId) ?? undefined;
 
+  // Resolve the agent's effective hint list once per call -- searchSkills
+  // applies a small nudge to hinted skills so near-tie matches surface the
+  // agent's own toolkit first. Cheap: getPromptConfigCached is cached.
+  const hintedSkills = await resolveEffectiveHintedSkills(agentId, workspaceDir);
+
   // Track skipped providers for time filtering (shared across both queries)
   const skipped: string[] = [];
   if (hasTimeFilter) {
@@ -488,7 +494,7 @@ async function handleSearch(
       searches.push({
         bucketIdx: idx,
         label: "skills",
-        promise: searchSkillsProvider(keywords, limits.skills, workspaceDir, agentRole),
+        promise: searchSkillsProvider(keywords, limits.skills, workspaceDir, agentRole, hintedSkills),
       });
     }
 
@@ -629,8 +635,9 @@ async function searchSkillsProvider(
   limit: number,
   workspaceDir?: string,
   agentRole?: ReturnType<typeof resolveAgentSkillRole>,
+  hintedSkills?: Set<string>,
 ): Promise<UnifiedResult[]> {
-  const results = await searchSkills(keywords, limit, workspaceDir, agentRole ?? undefined);
+  const results = await searchSkills(keywords, limit, workspaceDir, agentRole ?? undefined, hintedSkills);
   return results.map((s: SearchableSkill) => ({
     provider: "skills",
     path: `${s.name} -> ${s.path}`,

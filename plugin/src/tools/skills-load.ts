@@ -19,6 +19,7 @@ import * as path from "path";
 import * as os from "os";
 import { searchSkills } from "../skills-sync.js";
 import { resolveAgentSkillRole } from "../agent-role.js";
+import { resolveEffectiveHintedSkills } from "../prompt-config.js";
 
 async function readIfExists(p: string): Promise<string | null> {
   try {
@@ -82,6 +83,9 @@ function formatHit(name: string, source: string, filePath: string, content: stri
 
 export function createSkillsLoadTool(workspaceDir?: string, agentId?: string) {
   const agentRole = agentId ? resolveAgentSkillRole(agentId) ?? undefined : undefined;
+  const hintedSkillsPromise = agentId
+    ? resolveEffectiveHintedSkills(agentId, workspaceDir)
+    : Promise.resolve(undefined);
   return {
     name: "skills_load",
     label: "Load Skill",
@@ -127,7 +131,8 @@ export function createSkillsLoadTool(workspaceDir?: string, agentId?: string) {
       const childContent = await readIfExists(childPath);
       if (childContent) return formatHit(name, "child", childPath, childContent);
 
-      const suggestions = await searchSkills(name, 8, workspaceDir, agentRole);
+      const hintedSkills = await hintedSkillsPromise;
+      const suggestions = await searchSkills(name, 8, workspaceDir, agentRole, hintedSkills);
       if (suggestions.length === 0) {
         return [
           `# No skill matched "${name}"`,

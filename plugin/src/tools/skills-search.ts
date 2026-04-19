@@ -12,6 +12,7 @@
 
 import { searchSkills } from "../skills-sync.js";
 import { resolveAgentSkillRole } from "../agent-role.js";
+import { resolveEffectiveHintedSkills } from "../prompt-config.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -23,6 +24,9 @@ function err(code: string, message: string) {
 
 export function createSkillsSearchTool(workspaceDir?: string, agentId?: string) {
   const agentRole = agentId ? resolveAgentSkillRole(agentId) ?? undefined : undefined;
+  const hintedSkillsPromise = agentId
+    ? resolveEffectiveHintedSkills(agentId, workspaceDir)
+    : Promise.resolve(undefined);
   return {
     name: "skills_search",
     label: "Skills Search",
@@ -51,7 +55,8 @@ export function createSkillsSearchTool(workspaceDir?: string, agentId?: string) 
         }
 
         const limit = typeof params.limit === "number" ? Math.min(params.limit, 20) : 5;
-        const results = await searchSkills(query, limit, workspaceDir, agentRole);
+        const hintedSkills = await hintedSkillsPromise;
+        const results = await searchSkills(query, limit, workspaceDir, agentRole, hintedSkills);
 
         if (results.length === 0) {
           return ok({
