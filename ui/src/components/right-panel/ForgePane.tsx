@@ -1,17 +1,25 @@
 /**
  * Forge pane -- right-panel surface for the gallery-first agent creation flow.
  *
- * Three modes:
+ * Three active modes:
  *
  *   gallery  -- horizontal sliding rows of template tiles, grouped by
  *               category. Top row is "Popular" and starts with a
  *               "Create new" blank tile. Clicking a tile flips to preview.
  *   preview  -- full card of one template (avatar, personality, approach,
- *               role, skills). Operator can either click "Forge this" to
- *               flip into building mode, or go back to the gallery.
- *   building -- same card, editable. Operator adjusts as needed; chat-side
- *               LLM mutates the same draft via `forge.*` panel_command
- *               verbs. Press "Create agent" to commit via `agent.forge.commit`.
+ *               role, skills). A "Forge this" button commits directly --
+ *               there is no editable card between preview and commit.
+ *               Main can stash commit-time overrides (sandbox, channel,
+ *               owner) in a preview-overrides buffer via `forge.set_field`
+ *               while the pane is in preview; those values get merged on
+ *               top of the template-derived draft when the operator
+ *               clicks Forge this. Overrides reset on template change.
+ *   blank    -- "Create new from scratch" form: Name, Role, Description,
+ *               and three ROLE.md section editors. Commits via
+ *               `agent.forge.commit` when the operator signals intent in
+ *               chat (no form-side button).
+ *
+ * `forge.start_building` is a legacy no-op from a previous edit-card flow.
  *
  * See planning/forge-redesign/README.md for the full design.
  */
@@ -1056,23 +1064,23 @@ function GalleryRow({
           <button
             onClick={() => scrollByTiles(-1)}
             aria-label="Scroll left"
-            className="absolute left-1 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-background/90 border border-border shadow-md hover:bg-accent hover:border-primary flex items-center justify-center opacity-0 group-hover/row:opacity-100 transition-opacity"
+            className="absolute left-0 top-0 bottom-1 z-10 w-10 bg-gradient-to-r from-background to-transparent hover:from-background hover:via-background/80 flex items-center justify-center opacity-0 group-hover/row:opacity-100 transition-opacity"
           >
-            <ChevronLeft className="w-5 h-5" />
+            <ChevronLeft className="w-6 h-6" />
           </button>
         )}
         {canScrollRight && (
           <button
             onClick={() => scrollByTiles(1)}
             aria-label="Scroll right"
-            className="absolute right-1 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-background/90 border border-border shadow-md hover:bg-accent hover:border-primary flex items-center justify-center opacity-0 group-hover/row:opacity-100 transition-opacity"
+            className="absolute right-0 top-0 bottom-1 z-10 w-10 bg-gradient-to-l from-background to-transparent hover:from-background hover:via-background/80 flex items-center justify-center opacity-0 group-hover/row:opacity-100 transition-opacity"
           >
-            <ChevronRight className="w-5 h-5" />
+            <ChevronRight className="w-6 h-6" />
           </button>
         )}
         <div
           ref={scrollerRef}
-          className="flex gap-3 overflow-x-auto pb-1 scroll-smooth [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent [&::-webkit-scrollbar-thumb]:transition-colors [&::-webkit-scrollbar-thumb]:duration-300 group-hover/row:[&::-webkit-scrollbar-thumb]:bg-border/60"
+          className="flex gap-3 overflow-x-auto pb-1 scroll-smooth [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent [&::-webkit-scrollbar-thumb]:transition-colors [&::-webkit-scrollbar-thumb]:duration-300 group-hover/row:[&::-webkit-scrollbar-thumb]:bg-border/60 [scrollbar-color:transparent_transparent] group-hover/row:[scrollbar-color:rgb(var(--border))_transparent]"
         >
         {showCreateNew && (
           <button
