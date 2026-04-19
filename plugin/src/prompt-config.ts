@@ -258,6 +258,31 @@ export function getDefaultHintedSkills(agentId: string): string[] {
   return (ROLE_HINT_DEFAULTS[agentId] ?? DEFAULT_HINTS).slice(0, HINT_CAP);
 }
 
+/**
+ * Resolve the agent's effective hinted skill names as a Set.
+ *
+ * Honours per-agent PromptConfig overrides when a workspace is available;
+ * otherwise falls back to role defaults. Used by search to boost skills the
+ * agent already sees in its prompt -- a small nudge so near-tie matches
+ * surface from the agent's own toolkit, not enough to leapfrog genuinely
+ * better non-hinted matches.
+ */
+export async function resolveEffectiveHintedSkills(
+  agentId: string,
+  workspaceDir?: string,
+): Promise<Set<string>> {
+  if (workspaceDir) {
+    try {
+      const config = await getPromptConfigCached(workspaceDir);
+      const effective = getEffectiveSkillsConfig(config, agentId, false);
+      return new Set(effective.hinted);
+    } catch {
+      // fall through to role defaults
+    }
+  }
+  return new Set(getDefaultHintedSkills(agentId));
+}
+
 /** Get the default force-loaded skills for an agent (by id or role). */
 export function getDefaultForceLoadedSkills(agentId: string): string[] {
   return ROLE_FORCE_DEFAULTS[agentId] ?? DEFAULT_FORCE;
