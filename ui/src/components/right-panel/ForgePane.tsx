@@ -1064,18 +1064,18 @@ function GalleryRow({
           <button
             onClick={() => scrollByTiles(-1)}
             aria-label="Scroll left"
-            className="absolute left-0 top-0 h-24 z-10 w-10 bg-background/90 backdrop-blur-sm hover:bg-accent flex items-center justify-center opacity-0 group-hover/row:opacity-100 transition-opacity duration-200"
+            className="absolute left-2 top-1/2 -translate-y-1/2 z-10 w-12 h-12 rounded-full bg-foreground text-background hover:scale-110 shadow-xl flex items-center justify-center opacity-0 group-hover/row:opacity-100 transition-all duration-200"
           >
-            <ChevronLeft className="w-6 h-6" />
+            <ChevronLeft className="w-6 h-6" strokeWidth={2.5} />
           </button>
         )}
         {canScrollRight && (
           <button
             onClick={() => scrollByTiles(1)}
             aria-label="Scroll right"
-            className="absolute right-0 top-0 h-24 z-10 w-10 bg-background/90 backdrop-blur-sm hover:bg-accent flex items-center justify-center opacity-0 group-hover/row:opacity-100 transition-opacity duration-200"
+            className="absolute right-2 top-1/2 -translate-y-1/2 z-10 w-12 h-12 rounded-full bg-foreground text-background hover:scale-110 shadow-xl flex items-center justify-center opacity-0 group-hover/row:opacity-100 transition-all duration-200"
           >
-            <ChevronRight className="w-6 h-6" />
+            <ChevronRight className="w-6 h-6" strokeWidth={2.5} />
           </button>
         )}
         <div
