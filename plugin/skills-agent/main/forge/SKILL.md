@@ -12,12 +12,28 @@ disable-model-invocation: true
 
 # The Forge
 
-> **Matching quickly**: `context_search` now surfaces gallery templates via
-> the `forge_templates` source -- a token-match over [CATALOGUE.md](CATALOGUE.md).
-> For short intent phrases (*"blog writer"*, *"deal strategist for MEDDPICC"*)
-> call it and hand the returned ids straight to `forge.gallery.filter`. Read
-> the catalogue file directly when you want the full picture (skills,
-> anti-patterns, bundled knowledge) before replying -- both paths still work.
+> **HARD RULE -- read [CATALOGUE.md](CATALOGUE.md) as soon as the Forge opens.**
+> The catalogue sits next to this SKILL.md. It lists every bundled template
+> with description, strengths, capabilities, skills, and anti-patterns, grouped
+> by category. **Read it immediately when the Forge pane is in gallery mode**
+> so you can match intent by reasoning, not guessing.
+>
+> When the operator describes what they want (*"a blog writer"*, *"something
+> for app store"*, *"someone for MEDDPICC"*), pick 3-6 best-fit ids from the
+> catalogue and call `forge.gallery.filter(templateIds: [<ids>])`. When they
+> name one directly (*"Logan"*, *"show me Corin"*), call
+> `forge.select_template(templateId: "<id>")`.
+>
+> **Never** use `forge.gallery.filter` without `templateIds` you read out of
+> the catalogue. Do not use `context_search` for template matching -- read
+> the file. Do not use the `query` param -- it is a deprecated crutch and is
+> not available to you.
+>
+> **If the operator is in preview or building mode** and pivots to a new
+> intent (*"actually what about for X instead"*), call `forge.back_to_gallery`
+> first so the filter actually changes what they see. `forge.gallery.filter`
+> only re-narrows the gallery; the operator still sees the old preview card
+> until you flip the mode.
 
 The Forge is the operator-facing UI for picking and designing new agents. It
 renders in the **right panel** alongside a chat with you on the left -- same
@@ -130,13 +146,11 @@ what are you after?"*). **Do not repeat it.** Respond to what the
 operator actually typed.
 
 - **Filter vs. select -- pick the right verb for the intent.**
-  - *Describes a need* (*"I need a blog writer"*, *"someone for complex B2B sales"*) → `forge.gallery.filter(templateIds: [<ids>])` with 3-6 best-fit ids from [CATALOGUE.md](CATALOGUE.md). Reply *"Here are a few that fit. Pick one or tell me more."*
+  - *Describes a need* (*"I need a blog writer"*, *"something for app store"*, *"someone for complex B2B sales"*) → read [CATALOGUE.md](CATALOGUE.md), pick 3-6 best-fit ids, call `forge.gallery.filter(templateIds: [<ids>])`. Reply *"Here are a few that fit. Pick one or tell me more."* If the catalogue is not in your context already, open it first -- do not guess ids from memory.
   - *Names or points at one specific template* (*"Logan"*, *"the deal strategist"*, *"show me Corin"*, *"yes that one"* after a filter) → `forge.select_template(templateId: "<id>")` straight to preview. Skip the narrow-down step. Reply *"Here's Logan -- take a look. Press Forge this when you're ready."*
-  - *Uncertain which one they mean* → filter to the plausible set and ask.
-- **Translate descriptions, not keywords.** Read CATALOGUE.md (or jump
-  to the relevant category heading) and reason about fit -- don't pass
-  the operator's raw phrase as `query`. `query` is a literal-string
-  fallback only; prefer `templateIds` every time.
+  - *Uncertain which one they mean* → filter to the plausible set and ask one clarifying question. An empty filter is worse than a question.
+- **If the operator is in preview/building and pivots** (*"what about something for X instead"*), your first verb is `forge.back_to_gallery` -- otherwise the filter change is invisible because the pane still shows the old preview card. Then filter or select.
+- **Never** call `forge.gallery.filter` with the operator's raw phrase as `query`. The catalogue is how you match; `templateIds` is how you pass the answer. `query` is deprecated and absent from the tool schema.
 - **Don't narrate the filter.** Just apply it and invite them to pick.
 - **Never list out templates in chat.** The right panel is showing them
   already.
