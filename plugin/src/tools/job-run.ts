@@ -103,6 +103,12 @@ export function createJobRunTool(maxSpawnDepth?: number) {
         `Instruction: ${task}`,
       ].join("\n");
 
+      // Label includes run id so re-spawn attempts after a coordinator goes silent
+      // don't collide with the original session's label. sessions.patch rejects
+      // duplicate labels with "label already in use", and the resulting retry
+      // storm has melted down tenants (see engram 2026-04-02 and 2026-04-19).
+      const label = `${job.title} — ${run.id.slice(0, 8)}`;
+
       const summary = [
         `Run ${run.id} started for job "${job.title}" (${jobId}).`,
         "",
@@ -110,7 +116,7 @@ export function createJobRunTool(maxSpawnDepth?: number) {
         `  agentId: "${job.team.coordinator.agentId}"`,
         `  sessionKey: "${sessionKey}"`,
         `  task: <the suggestedTask value below>`,
-        `  label: "${job.title}"`,
+        `  label: "${label}"`,
       ].join("\n");
 
       return {
