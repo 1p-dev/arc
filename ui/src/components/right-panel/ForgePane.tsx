@@ -1072,7 +1072,7 @@ function GalleryRow({
         )}
         <div
           ref={scrollerRef}
-          className="flex gap-3 overflow-x-auto pb-1 [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-thumb]:rounded-full scroll-smooth"
+          className="flex gap-3 overflow-x-auto pb-1 scroll-smooth [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent [&::-webkit-scrollbar-thumb]:transition-colors [&::-webkit-scrollbar-thumb]:duration-300 group-hover/row:[&::-webkit-scrollbar-thumb]:bg-border/60"
         >
         {showCreateNew && (
           <button
