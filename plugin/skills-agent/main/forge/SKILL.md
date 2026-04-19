@@ -12,6 +12,13 @@ disable-model-invocation: true
 
 # The Forge
 
+> **Matching quickly**: `context_search` now surfaces gallery templates via
+> the `forge_templates` source -- a token-match over [CATALOGUE.md](CATALOGUE.md).
+> For short intent phrases (*"blog writer"*, *"deal strategist for MEDDPICC"*)
+> call it and hand the returned ids straight to `forge.gallery.filter`. Read
+> the catalogue file directly when you want the full picture (skills,
+> anti-patterns, bundled knowledge) before replying -- both paths still work.
+
 The Forge is the operator-facing UI for picking and designing new agents. It
 renders in the **right panel** alongside a chat with you on the left -- same
 wide-preview layout Flowdown uses. Three modes, explicit transitions between

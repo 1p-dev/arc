@@ -287,6 +287,9 @@ async function handleSources(agentId: string): Promise<string> {
   lines.push(
     "  flows     | Stemmed Flowdown flow matching (workspace-local *.flow.md)",
   );
+  lines.push(
+    "  forge_templates | Token-match over the Forge gallery catalogue (bundled agent packs)",
+  );
   lines.push("");
   lines.push("Dynamic (semantic/vector):");
 
@@ -436,6 +439,7 @@ async function handleSearch(
     if (limits.skills > 0) skipped.push("skills (no timestamp support)");
     if (limits.tools > 0) skipped.push("tools (no timestamp support)");
     if (limits.flows > 0 && workspaceDir) skipped.push("flows (no timestamp support)");
+    if (limits.forge_templates > 0) skipped.push("forge_templates (no timestamp support)");
   }
 
   // Two query buckets: q1 always runs, q2 runs only when params.query2 is set.
@@ -678,6 +682,52 @@ async function searchFlowsProvider(
       snippet: truncate(f.description || fallbackSnippet, 120),
     };
   });
+}
+
+async function searchForgeTemplatesProvider(
+  keywords: string,
+  limit: number,
+): Promise<UnifiedResult[]> {
+  const results: ForgeTemplateSearchResult[] = searchForgeTemplates(keywords, limit);
+  return results.map(({ template: t, score }) => {
+    const namePart = t.name ? `${t.name}, ${t.title}` : t.title;
+    const path = t.category ? `${namePart} (${t.category.toLowerCase()})` : namePart;
+
+    const domainPrefix = t.domain ? `${t.domain} -- ` : "";
+    const sentence = firstSentence(t.description || t.strengths || "");
+    const body = truncate(`${domainPrefix}${sentence}`, 220);
+
+    // Payload stays in the provider tag so the caller can parse it out of the
+    // result row. Main reads it and hands `templateIds` straight to
+    // forge.gallery.filter without re-scanning CATALOGUE.md.
+    const topSkills = [
+      ...t.skills.forceLoaded.map((s) => s.slug),
+      ...t.skills.hinted.map((s) => s.slug),
+    ].slice(0, 3);
+    const payload = {
+      id: t.id,
+      category: t.category,
+      topSkills,
+    };
+
+    const snippet = `${body} | ${JSON.stringify(payload)}`;
+    // Keep the whole row under 400 chars (path + snippet + fixed framing).
+    return {
+      provider: "forge_templates",
+      type: "template",
+      score,
+      path: truncate(path, 120),
+      snippet: truncate(snippet, 380),
+    };
+  });
+}
+
+function firstSentence(text: string): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (!clean) return "";
+  const dot = clean.search(/[.!?](\s|$)/);
+  if (dot === -1) return clean;
+  return clean.slice(0, dot + 1);
 }
 
 async function searchFoldSource(
