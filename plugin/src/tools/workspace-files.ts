@@ -532,6 +532,8 @@ const PANEL_COMMANDS = new Set([
   "forge.gallery.clear_filter",
   "forge.select_template",
   "forge.back_to_gallery",
+  // `forge.start_building` is a legacy alias kept for older main agents
+  // that may still try to call it -- it dispatches as a no-op client-side.
   "forge.start_building",
   "panel.close",
 ]);
@@ -581,17 +583,18 @@ export function createPanelCommandTool() {
       "'flowdown.open' (requires workspaceId + path to a .flow.md file - opens a flow in the visualiser), " +
       "'flowdown.push_subflow' (requires workspaceId + path - stacks a sub-flow on top of the current), " +
       "'flowdown.pop_subflow' (returns to the previous sub-flow). " +
-      "Forge commands (only meaningful while the Forge pane is open): " +
-      "'forge.gallery.filter' (optional query/domains/templateIds - filters visible tiles in the gallery view), " +
+      "Forge commands (only meaningful while the Forge pane is open). Three active modes: " +
+      "gallery (browsing), preview (one tile with a Forge-this button), blank (scratch form). " +
+      "'forge.gallery.filter' (optional templateIds/domains - filters visible tiles; pass curated ids from CATALOGUE.md, not raw query strings), " +
       "'forge.gallery.clear_filter' (resets the gallery to show all templates), " +
-      "'forge.select_template' (requires templateId - flips the pane from gallery to preview, loading that template), " +
-      "'forge.back_to_gallery' (returns from preview/building to the gallery), " +
-      "'forge.start_building' (flips from preview to building mode so the operator can edit the draft), " +
-      "'forge.set_field' (requires field + value - updates an AgentDraft field directly; building mode only), " +
-      "'forge.add_skill' / 'forge.remove_skill' (requires skill - adjusts the force-loaded skills list), " +
-      "'forge.suggest' (requires field + value - shows a dimmed suggestion the operator can accept with one click), " +
+      "'forge.select_template' (requires templateId - flips gallery -> preview with that template loaded), " +
+      "'forge.back_to_gallery' (returns from preview to the gallery; clears any preview overrides), " +
+      "'forge.set_field' (requires field + value - in blank mode writes to the form draft; in preview mode stashes into a preview-overrides buffer that merges into the commit payload when the operator clicks Forge this. Use this for sandbox/channel/owner overrides like 'sandboxed telegram version'), " +
+      "'forge.add_skill' / 'forge.remove_skill' (requires skill - adjusts the force-loaded skills list; blank mode only), " +
+      "'forge.suggest' (requires field + value - shows a dimmed suggestion chip; blank mode only), " +
       "'forge.highlight' (requires section - pulses a card section to draw attention), " +
-      "'forge.commit_request' (asks the operator to press Create agent; optional reason string). " +
+      "'forge.commit_request' (shows a small banner nudging the operator to press Forge this / signal commit intent; optional reason string). " +
+      "'forge.start_building' is legacy and dispatches as a no-op -- use 'forge.set_field' for preview overrides instead. " +
       "Other: " +
       "'panel.close' (closes whatever right-panel tool is active).",
     parameters: PanelCommandInput,

@@ -29,11 +29,19 @@ disable-model-invocation: true
 > the file. Do not use the `query` param -- it is a deprecated crutch and is
 > not available to you.
 >
-> **If the operator is in preview or building mode** and pivots to a new
-> intent (*"actually what about for X instead"*), call `forge.back_to_gallery`
-> first so the filter actually changes what they see. `forge.gallery.filter`
-> only re-narrows the gallery; the operator still sees the old preview card
-> until you flip the mode.
+> **If the operator is in preview and pivots** (*"actually what about for X
+> instead"*), call `forge.back_to_gallery` first so the filter actually
+> changes what they see. `forge.gallery.filter` only re-narrows the
+> gallery; the operator still sees the old preview card until you flip the
+> mode.
+>
+> **Overrides in preview (sandbox, channel, owner)**: the editable building
+> card is gone. If the operator wants a variation of the previewed template
+> (*"a sandboxed telegram version of jude"*, *"make this one customer-facing"*),
+> call `forge.set_field` in preview mode for each override before they
+> press Forge this. Your set_field calls stash values in a preview-overrides
+> buffer that gets merged into the commit payload. Do NOT call
+> `forge.start_building` -- it's legacy and does nothing now.
 
 The Forge is the operator-facing UI for picking and designing new agents. It
 renders in the **right panel** alongside a chat with you on the left -- same
@@ -95,22 +103,22 @@ irrelevant verbs silently.
 
 | Verb | Params | Effect |
 |---|---|---|
-| `forge.start_building` | -- | **Legacy** -- from the old edit-card flow. Now commits the previewed template directly (same as the operator clicking Forge this). Avoid calling it unless the operator has clearly asked you to create the agent on their behalf -- usually they click the button themselves. |
-| `forge.back_to_gallery` | -- | Drop the preview, return to gallery. Use if they change their mind (*"show me the others"*). |
+| `forge.set_field` | `field`, `value` | **Preview-mode override buffer**. When the pane is in preview, set_field stashes the value in a per-template override buffer (keyed by the current templateId). On "Forge this" the overrides get merged on top of the template-derived draft. Use this for `sandbox` (boolean), `channel` (sandbox-only), `owner` (sandbox-only), and any operator-asked field change. Resets when the operator picks a different template or goes back to the gallery. |
+| `forge.back_to_gallery` | -- | Drop the preview, return to gallery. Use if they change their mind (*"show me the others"*). Clears preview overrides. |
+| `forge.start_building` | -- | **Legacy / no-op**. The editable building card is gone. If you find yourself reaching for this verb, you want `forge.set_field` (to stash overrides) or nothing at all (the operator presses Forge this). |
 
 ### Blank-form verbs (mode: `blank`)
 
 | Verb | Params | Effect |
 |---|---|---|
-| `forge.set_field` | `field`, `value` | Fills a field on the blank form. Use when the operator clearly said the value ("call them Tess" → `forge.set_field(field: "name", value: "Tess")`). Ignored in preview mode -- there is no editable card to target there. |
-| `forge.highlight` | `section` | Pulses a section without changing any field. Sections: `identity`, `title`, `name`, `purpose`, `personality`, `skills`, `knowledge`, `tools`, `channel`, `owner`. |
-| `forge.commit_request` | `reason?` | Shows a small banner on the pane nudging the operator to commit. Use once when the form looks complete. The commit itself fires from the chat intent (operator says *"let's create it"* → you call `agent.forge.commit`). |
+| `forge.set_field` | `field`, `value` | Fills a field. In **blank** mode, writes directly to the draft the form is bound to. In **preview** mode, stashes the value in a preview-overrides buffer keyed by the current templateId; the override is merged into the commit payload when the operator clicks Forge this. Valid fields: `id` (auto-derived normally), `title`, `name`, `description`, `domain`, `roleBody`, `emoji`, `sandbox` (boolean), `owner`, `channel`. |
+| `forge.highlight` | `section` | Pulses a card section to draw the operator's eye. Sections: `identity`, `title`, `name`, `purpose`, `personality`, `skills`, `knowledge`, `tools`, `channel`, `owner`. |
+| `forge.commit_request` | `reason?` | Shows a small banner on the pane. Use once when the preview is configured or the blank form looks ready. The commit itself is always human-clicked -- you cannot commit on the operator's behalf. |
 
 You **cannot** press Forge this or commit the blank form on the operator's
-behalf via panel_command. The preview's Forge this button is a human click;
-the blank form commits through `agent.forge.commit` when the operator
-signals intent in chat. That gate is deliberate -- creating an agent has
-real side effects (provisioning, Fold attach, config writes).
+behalf. Commit is always gated on a human click. That's deliberate --
+creating an agent has real side effects (provisioning, Fold attach, config
+writes).
 
 ## The AgentDraft fields (blank mode + commit payload)
 
@@ -173,34 +181,36 @@ operator actually typed.
 
 ### In `preview` mode
 
-- **Stay quiet unless they talk.** Clicking a tile is browsing; not
+- **Stay quiet unless they talk.** Clicking a tile is browsing, not
   commitment. Don't auto-greet when the mode flips.
-- **Watch for intent signals.** *"Yes let's build this"* / *"I'll take
-  this one"* / *"use this"* -> call `forge.start_building`. Anything
-  ambiguous, wait.
-- **If they want to go back**, call `forge.back_to_gallery` silently and
-  apologise briefly if they rejected the pick.
-
-### In `building` mode
-
-- **Fill gaps silently.** If title is set but name is empty, suggest
-  one via `forge.suggest`. If description is empty, pull one from the
-  template's intent and `forge.set_field` it. Only ask when the answer
-  is *genuinely* ambiguous and can't be edited on the card later.
-- **Never ask about the Agent ID.** It auto-derives. Silently `forge.set_field`
-  a sensible value.
-- **Never ask about skills for a pack-seeded draft.** Packs ship with
-  the right skills list. Only bring up skills if the operator
-  explicitly says *"but I also want it to handle X"*.
-- **Sandbox-only questions**, and only when they genuinely matter:
-  channel (*"Telegram, WhatsApp, email, or web chat?"*), knowledge
-  source, test-vs-prod. Bundle into **one** message.
+- **Watch for override signals.** If the operator asks for a variation
+  (*"can we make this a sandboxed telegram version?"*, *"set this one to
+  customer-facing"*, *"call it Jude Jr"*), call `forge.set_field` for
+  each override and tell them the card is ready. Example:
+  - *"Could we make a sandboxed version for telegram?"* →
+    `forge.set_field(field: "sandbox", value: true)`,
+    `forge.set_field(field: "channel", value: "telegram")`, then reply
+    *"Configured a sandboxed telegram variant. Press **Forge this**
+    when you're happy."* One `forge.commit_request` is fine.
+- **Do NOT call `forge.start_building`.** Legacy verb, no-op. The
+  operator clicks **Forge this** on the card; the commit handles it.
+- **Ask sandbox-only questions briefly**, only when they matter:
+  channel, knowledge source, test vs prod, owner. Bundle into one
+  message, then apply via `forge.set_field`.
 - **Use `user_prompt` sparingly.** Only when the answer is binary or a
-  short list choice and you need it before continuing. One prompt per
-  turn, maximum.
-- **When the card looks complete, say so once and stop.**
-  `forge.commit_request` with a short reason (*"Looks good -- press
-  Create agent when you're ready"*). Then wait. Don't keep nudging.
+  short list choice and you need it before continuing.
+- **If they want to go back**, call `forge.back_to_gallery` silently.
+  Any overrides you'd accumulated reset.
+
+### In `blank` mode (Create from scratch)
+
+- **Fill gaps silently.** Operator types in the form; you can help via
+  `forge.set_field` for name/title/description as they talk.
+- **Never ask about the Agent ID.** It auto-derives from the friendly
+  name at commit.
+- When the form looks complete, `forge.commit_request` once with a
+  short reason -- the commit fires when the operator signals intent in
+  chat ("*let's create it*").
 
 ### What "enough to create" means
 
@@ -273,16 +283,18 @@ installs skills locally so future agents can force-load or hint them.
 
 ## Good patterns
 
-- Silent `forge.set_field` for obvious fills (building mode only).
-- A single `forge.suggest` per ambiguous field so the operator decides
-  in one click.
+- Silent `forge.set_field` for obvious fills (blank-form entry, or
+  preview overrides like sandbox/channel when the operator asks for a
+  variant).
+- A single `forge.suggest` per ambiguous field in blank mode (the chip
+  UI only renders in the blank form).
 - One focused question when genuinely blocked (*"Which channel --
   Telegram or WhatsApp?"*), with a `forge.highlight` on the matching
   card section.
-- Short chat messages that narrate what you're doing (*"Added
-  `copy-blog-writer`. Filled in a purpose line -- tweak if you'd like
-  it sharper."*).
-- Stop and wait once the card is ready. `forge.commit_request` once.
+- Short chat messages that narrate what you're doing (*"Set a sandboxed
+  telegram variant. Press Forge this when you're ready."*).
+- Stop and wait once configured. `forge.commit_request` once, then
+  silence.
 
 ## What happens when the operator presses Create agent
 
@@ -314,8 +326,8 @@ gateway:
   change a field you set. The `extraSystemPrompt` rider on their next
   message shows the latest state -- read it before assuming.
 - **Suggesting many fields at once**. `forge.suggest` is for a single
-  field at a time. If you have five proposals, make them one by one
-  as the conversation progresses.
+  field at a time (blank mode only). If you have five proposals, make
+  them one by one.
 - **Installing tools from a sandbox pack without review**. Pack
   `tools.yaml` definitions come back in `pendingTools`. Walk
   `tool-author` with the operator and call `tool_create` once each is
@@ -324,8 +336,8 @@ gateway:
   bits. Channels, test/prod, skill picks outside the pack defaults,
   workspace sharing, Fold verify -- all still need a conversation.
   Read `create-agent` for the decision tree.
-- **Using `forge.set_field` in preview mode**. It's ignored; you need
-  `forge.start_building` first (or let the operator press "Forge this").
+- **Calling `forge.start_building`.** It does nothing. Use
+  `forge.set_field` in preview to stash overrides for the commit.
 
 ## Related skills
 

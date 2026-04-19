@@ -64,11 +64,13 @@ function buildForgeSessionDirective(sessionKey?: string): string {
   const forgeCataloguePath = nodePath.join(openclawHome, "skills-main", "forge", "CATALOGUE.md");
   const base = [
     "## Forge session",
-    "This session is the Agent Forge. Stay in agent-building mode for the whole session, not generic assistant mode. The operator is choosing, shaping, or creating an agent.",
+    "This session is the Agent Forge. The operator is choosing, shaping, or creating an agent. Stay in forge-flow mode; don't drift into generic assistant chat.",
+    "",
+    "**Modes**: `gallery` (browse templates) → `preview` (one tile selected) → operator clicks **Forge this** and the commit fires. `blank` is a separate form for building from scratch. There is no editable building-card step between preview and commit -- any overrides main wants (sandbox toggle, channel, owner) go through `forge.set_field` while the pane is in preview, and are applied at commit time.",
     "",
     "**Required first step (before replying)**:",
-    `1. \`read_file\` \`${forgeSkillPath}\` -- the governing behaviour spec for this pane (modes, panel_command verbs, operator patterns).`,
-    `2. \`read_file\` \`${forgeCataloguePath}\` -- the full catalogue of bundled agent templates (one section per template with description, skills, capabilities). This is the ONLY matching surface when the operator describes what they need (\"a blog writer\", \"something for app store\") -- pick 3-6 best-fit ids from it and call \`forge.gallery.filter(templateIds: [<ids>])\`. Never pass \`query\` with a raw phrase -- the server will reject it.`,
+    `1. \`read_file\` \`${forgeSkillPath}\` -- the governing behaviour spec (modes, panel_command verbs, operator patterns).`,
+    `2. \`read_file\` \`${forgeCataloguePath}\` -- the full catalogue of bundled agent templates, one section per template. This is the ONLY matching surface when the operator describes what they need (\"a blog writer\", \"something for app store\") -- pick 3-6 best-fit ids from it and call \`forge.gallery.filter(templateIds: [<ids>])\`. Never pass \`query\` with a raw phrase -- the server will reject it.`,
     "3. Follow the create-agent skill for the conversation flow and decision tree.",
     "",
     "Paths above are absolute -- do not add prefixes or guess variants. Both files must be read fresh each Forge session; do not guess template ids from memory.",
@@ -100,9 +102,9 @@ function buildForgeSessionDirective(sessionKey?: string): string {
     base.push(`- The operator is previewing: **${t.name}** -- ${t.title}`);
     base.push(`- Template id: \`${t.id}\``);
     if (t.description) base.push(`- Description: ${t.description}`);
-    if (t.sandbox) base.push(`- Customer-facing (sandboxed)`);
+    if (t.sandbox) base.push(`- Customer-facing (sandboxed) by default`);
     base.push("");
-    base.push(`Refer to them by name ("${t.name}") in replies. If the operator signals intent ("this one" / "let's build" / "use this"), call \`panel_command\` with \`forge.start_building\`.`);
+    base.push(`Refer to them by name ("${t.name}") in replies. If the operator wants overrides (sandboxed variant, channel, owner), apply them via \`forge.set_field\` BEFORE they press Forge this -- set_field in preview mode stashes values for the commit payload, so sandbox/channel/etc. get applied when the button fires. Do NOT call \`forge.start_building\` (legacy, no-op). The operator presses "Forge this"; do not commit on their behalf.`);
   } else if (state.mode === "blank" && state.draft) {
     const d = state.draft;
     base.push(`- Blank form state:`);
