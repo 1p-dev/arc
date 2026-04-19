@@ -1,0 +1,11 @@
+forceLoaded:
+  - copy-sales-page-writer
+hinted:
+  - copy-headline-writer
+  - copy-email-copywriter
+  - copy-blog-writer
+  - copy-launch-copywriter
+  - copy-case-study-writer
+  - copy-website-copywriter
+  - ai-prompt-engineer
+  - pr-ghostwriter

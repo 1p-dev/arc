@@ -1,0 +1,17 @@
+forceLoaded:
+  - product-manager
+hinted:
+  - product-sprint-prioritizer
+  - product-feedback-synthesizer
+  - product-trend-researcher
+  - strategy-quarterly-planner
+  - strategy-brief-writer
+  - project-management-experiment-tracker
+  - specialized-document-generator
+  - ai-tool-scout
+  - strategy-market-researcher
+  - strategy-icp-builder
+  - analytics-customer-journey-analyst
+  - analytics-kpi-strategist
+  - ops-meeting-facilitator
+  - engineering-rapid-prototyper

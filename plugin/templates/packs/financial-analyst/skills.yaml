@@ -1,0 +1,10 @@
+forceLoaded:
+  - finance-financial-analyst
+hinted:
+  - finance-fpa-analyst
+  - finance-revenue-forecaster
+  - finance-profitability-tracker
+  - finance-cash-flow-planner
+  - finance-pricing-architect
+  - specialized-document-generator
+  - analytics-dashboard-builder

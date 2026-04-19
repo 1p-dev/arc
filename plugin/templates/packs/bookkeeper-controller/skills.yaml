@@ -1,0 +1,6 @@
+forceLoaded:
+  - finance-bookkeeper-controller
+hinted:
+  - finance-expense-tracker
+  - finance-invoice-manager
+  - finance-cash-flow-planner

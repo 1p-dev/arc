@@ -1,0 +1,14 @@
+forceLoaded:
+  - dev-backend
+hinted:
+  - dev-frontend
+  - dev-api
+  - dev-python
+  - dev-security
+  - dev-documentation
+  - engineering-code-reviewer
+  - engineering-minimal-change-engineer
+  - engineering-git-workflow-master
+  - engineering-rapid-prototyper
+  - engineering-codebase-onboarding-engineer
+  - engineering-senior-developer

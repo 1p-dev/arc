@@ -1,0 +1,7 @@
+forceLoaded:
+  - customer-service
+hinted:
+  - ai-chatbot-builder
+  - support-support-responder
+  - ops-knowledge-base-builder
+  - language-translator

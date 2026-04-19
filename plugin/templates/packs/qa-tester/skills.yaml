@@ -1,0 +1,12 @@
+forceLoaded:
+  - testing-evidence-collector
+hinted:
+  - testing-api-tester
+  - testing-performance-benchmarker
+  - testing-reality-checker
+  - dev-qa-testing
+  - testing-accessibility-auditor
+  - testing-tool-evaluator
+  - testing-test-results-analyzer
+  - testing-workflow-optimizer
+  - engineering-code-reviewer

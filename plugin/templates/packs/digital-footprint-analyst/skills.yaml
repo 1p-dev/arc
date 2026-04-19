@@ -1,0 +1,10 @@
+forceLoaded:
+  - osint-domain-investigator
+hinted:
+  - osint-website-analyst
+  - osint-backlink-investigator
+  - osint-brand-protection
+  - osint-dark-web-monitor
+  - osint-security-auditor
+  - social-listener
+  - pr-reputation-manager

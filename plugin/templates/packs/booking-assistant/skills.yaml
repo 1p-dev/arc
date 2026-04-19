@@ -1,0 +1,7 @@
+forceLoaded:
+  - customer-service
+hinted:
+  - ops-meeting-facilitator
+  - ai-chatbot-builder
+  - ops-knowledge-base-builder
+  - language-translator

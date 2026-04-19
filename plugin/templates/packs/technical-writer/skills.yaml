@@ -1,0 +1,9 @@
+forceLoaded:
+  - engineering-technical-writer
+hinted:
+  - dev-documentation
+  - training-documentation-writer
+  - training-tutorial-creator
+  - specialized-document-generator
+  - ai-prompt-engineer
+  - engineering-codebase-onboarding-engineer

@@ -1,0 +1,8 @@
+forceLoaded:
+  - osint-people-finder
+hinted:
+  - osint-social-intelligence
+  - osint-geo-intelligence
+  - osint-image-investigator
+  - osint-data-correlator
+  - osint-media-monitor
