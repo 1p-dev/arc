@@ -923,6 +923,7 @@ interface GalleryRowData {
 const CATEGORY_ORDER = [
   "Popular",
   "Marketing",
+  "Public-facing",
   "Product",
   "Engineering",
   "Research",
@@ -933,7 +934,6 @@ const CATEGORY_ORDER = [
   "Finance",
   "Legal",
   "People",
-  "Public-facing",
   "Specialist",
 ];
 
@@ -1054,7 +1054,10 @@ function GalleryRow({
   return (
     <div className="py-3">
       <div className="px-5 pb-2 flex items-baseline gap-2">
-        <h3 className="text-sm font-semibold tracking-tight">{category}</h3>
+        <h3 className={`text-sm font-semibold tracking-tight flex items-center gap-1.5 ${category === "Public-facing" ? "text-amber-600 dark:text-amber-400" : ""}`}>
+          {category === "Public-facing" && <Shield className="w-3.5 h-3.5 self-center" />}
+          {category}
+        </h3>
         <span className="text-[11px] text-muted-foreground">
           {tiles.length + (showCreateNew ? 1 : 0)} {tiles.length + (showCreateNew ? 1 : 0) === 1 ? "tile" : "tiles"}
         </span>
@@ -1133,7 +1136,7 @@ function GalleryTile({ template, onSelect }: { template: TemplateSummary; onSele
         )}
       </div>
       <div className="flex-1 min-w-0 px-3 py-2 flex flex-col justify-center">
-        <div className="text-sm font-semibold truncate">{template.name || template.title}</div>
+        <div className={`text-sm font-semibold truncate ${template.sandbox ? "text-amber-600 dark:text-amber-400" : ""}`}>{template.name || template.title}</div>
         <div className="text-xs text-muted-foreground truncate">{template.title}</div>
         {template.description && (
           <div className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2 leading-snug">
