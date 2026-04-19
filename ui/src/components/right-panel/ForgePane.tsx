@@ -97,12 +97,11 @@ const AVATAR_EMOJI_POOL = [
  *  a frontend dev, an AI engineer (hot), content + copy + SEO for
  *  marketing, and customer support for ops. Ordered by likely default-pick. */
 const POPULAR_TEMPLATE_IDS = [
-  "senior-developer",
   "frontend-developer",
-  "ai-ml-engineer",
   "content-manager",
   "copywriter",
   "seo-specialist",
+  "senior-developer",
   "customer-support",
   "social-media-manager",
 ];
