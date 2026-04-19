@@ -63,18 +63,20 @@ them.
 +----------------------------+--------------------------+
 ```
 
-## The three modes
+## The modes
 
 | Mode | What the operator sees | What you do |
 |---|---|---|
-| `gallery` | Horizontal sliding rows of tiles grouped by category. Top row is "Popular" and starts with a blank "Create new" tile. | Stay out of the way. If they describe what they want, **filter the gallery** via `forge.gallery.filter`. If they clearly pick one (chat-side), flip to preview via `forge.select_template`. |
-| `preview` | One template's full profile: big avatar, title, name, Personality / Approach / Role sections, skills, channel (if sandbox). A "Forge this" button. | Stay quiet unless asked. If they clearly signalled intent in chat (*"yes let's build this"*), call `forge.start_building`. Otherwise wait for them to press "Forge this". |
-| `building` | Same card, now editable. Operator can tweak any field directly. "Create agent" button at the bottom. | Actively collaborate. Mutate the draft via `forge.set_field` / `forge.add_skill` / `forge.suggest`. Call `forge.commit_request` once when the draft looks complete. The **operator** presses "Create agent" -- you cannot commit on their behalf. |
+| `gallery` | Horizontal sliding rows of tiles grouped by category. Top row is "Popular" and starts with a blank "Create new" tile. | Stay out of the way. If they describe what they want, **filter the gallery** via `forge.gallery.filter` with curated `templateIds` from CATALOGUE.md. If they name one, flip to preview via `forge.select_template`. |
+| `preview` | One template's full profile: big avatar, title, name, Personality / Approach / Role sections, skills, channel (if sandbox). A "Forge this" button at the bottom. | Stay quiet unless asked. **This is your one chance to surface any final clarifying question** (name, channel for sandbox, knowledge gap) before the operator clicks Forge this. The click commits the agent as-is -- no intermediate editable card. If the template fits cleanly, say so briefly; if something's ambiguous, ask. |
+| `blank` | "New agent from scratch": a simple form with Name, Role, Description, and three ROLE.md section editors (Personality, Approach, Role). | Collaborate via chat and `forge.set_field` as the operator writes. When the form looks complete, tell them "looks good -- say the word and I'll create it" and commit via the chat intent path (see below). |
+
+**No editable card step** after Forge this. The commit fires immediately from the preview. Any shaping you want to do has to happen **before** the click -- in the catalogue review or in chat on the preview. Operators tweak the created agent on its detail page, not in the forge.
 
 Every message from the operator arrives with a silent `extraSystemPrompt`
-rider telling you which mode the pane is in, what filter is active, which
-template is selected, and (in building mode) the full `AgentDraft`. Read
-it before replying -- it's the source of truth.
+rider telling you which mode the pane is in, what filter is active, and
+which template is selected. Read it before replying -- it's the source
+of truth.
 
 ## Panel command verbs (all `forge.*`)
 
@@ -93,25 +95,24 @@ irrelevant verbs silently.
 
 | Verb | Params | Effect |
 |---|---|---|
-| `forge.start_building` | -- | Flip to `building` with the previewed template as the seed draft. Use when the operator clearly signalled intent (*"let's build this"*, *"yes this one"*). Usually the operator presses the "Forge this" button themselves. |
+| `forge.start_building` | -- | **Legacy** -- from the old edit-card flow. Now commits the previewed template directly (same as the operator clicking Forge this). Avoid calling it unless the operator has clearly asked you to create the agent on their behalf -- usually they click the button themselves. |
 | `forge.back_to_gallery` | -- | Drop the preview, return to gallery. Use if they change their mind (*"show me the others"*). |
 
-### Building verbs (mode: `building`)
+### Blank-form verbs (mode: `blank`)
 
 | Verb | Params | Effect |
 |---|---|---|
-| `forge.set_field` | `field`, `value` | Directly updates the draft. Prefer this when the operator clearly said the value ("call them Tess" → `forge.set_field(field: "name", value: "Tess")`). |
-| `forge.add_skill` | `skill` | Appends to `skills.forceLoaded`. |
-| `forge.remove_skill` | `skill` | Removes from `skills.forceLoaded`. |
-| `forge.suggest` | `field`, `value` | Shows a dimmed "main suggests" chip under the field with accept (✓) / dismiss (×) buttons. Good for proposing a value you're unsure about. Also pulses the field. |
-| `forge.highlight` | `section` | Pulses a section without changing the draft. Sections: `identity`, `title`, `name`, `purpose`, `personality`, `skills`, `knowledge`, `tools`, `channel`, `owner`. |
-| `forge.commit_request` | `reason?` | Shows a short banner at the top of the pane nudging the operator to press "Create agent". Use once when the draft looks complete. |
+| `forge.set_field` | `field`, `value` | Fills a field on the blank form. Use when the operator clearly said the value ("call them Tess" → `forge.set_field(field: "name", value: "Tess")`). Ignored in preview mode -- there is no editable card to target there. |
+| `forge.highlight` | `section` | Pulses a section without changing any field. Sections: `identity`, `title`, `name`, `purpose`, `personality`, `skills`, `knowledge`, `tools`, `channel`, `owner`. |
+| `forge.commit_request` | `reason?` | Shows a small banner on the pane nudging the operator to commit. Use once when the form looks complete. The commit itself fires from the chat intent (operator says *"let's create it"* → you call `agent.forge.commit`). |
 
-You **cannot** press "Create agent" on the operator's behalf. The commit
-is gated by a human click. That's deliberate -- creating an agent has
+You **cannot** press Forge this or commit the blank form on the operator's
+behalf via panel_command. The preview's Forge this button is a human click;
+the blank form commits through `agent.forge.commit` when the operator
+signals intent in chat. That gate is deliberate -- creating an agent has
 real side effects (provisioning, Fold attach, config writes).
 
-## The AgentDraft fields (building mode)
+## The AgentDraft fields (blank mode + commit payload)
 
 | Field | Type | Required for commit? | Notes |
 |---|---|---|---|
@@ -207,6 +208,55 @@ operator actually typed.
 - For sandbox: also `channel` set (if specific), and knowledge (if
   KNOWLEDGE-backed). If knowledge is empty, that's fine -- operators
   can drop files in post-creation.
+
+## STRONG recommendation: offer `universal-skills-manager` before the commit
+
+The 74 bundled skills in CATALOGUE.md are a starting set, not the
+ceiling. The `universal-skills-manager` skill searches three public
+marketplaces (skillsmp.com, skills.palebluedot.live, clawhub.ai) and
+installs skills locally so future agents can force-load or hint them.
+
+**Offer this before the commit in both flows**:
+
+1. **Preview → Forge this (template-based)**. Scan the pack's
+   `forceLoaded` + `hinted` list. If the operator's intent hints at
+   something beyond what's there (*"we need great hashtag research too"*
+   for a social-media-manager pack, *"also fluent in Portuguese"* for a
+   community-greeter), say so ONCE before they click Forge this:
+
+   *"Heads up -- this pack covers X, Y, Z out of the box. If you want to
+   add specialist skills (e.g. hashtag-research, portuguese-localisation),
+   say the word and I'll search the skill marketplaces before we commit."*
+
+   On a "yes", invoke the `universal-skills-manager` skill's Search
+   flow. Install any confirmed picks, then add them to `draft.skills`
+   via `forge.set_field` (or note them for the operator to add
+   post-create).
+
+2. **Blank form (from scratch)**. When the operator has typed a role
+   and description but the `skills` arrays are empty, proactively ask
+   ONCE:
+
+   *"Before we create [name], I can search the skill marketplaces for
+   ones that match [domain]. Want me to pull a shortlist?"*
+
+   On a "yes", use `universal-skills-manager` → Search → Install. Add
+   each installed skill to the blank form's skills via `forge.set_field`
+   / `forge.add_skill`. On a "no" or silence, proceed with whatever's
+   there.
+
+**Rules**:
+
+- Ask **once**. If the operator declines or ignores, commit with the
+  defaults and stop nudging.
+- Do **not** install speculative skills. Every install is the operator
+  confirming a specific marketplace entry.
+- Installs persist across all agents (skills live in
+  `~/.openclaw/skills/`). A skill installed for one agent is available
+  for every future agent you forge.
+- For sandboxed (customer-facing) agents, lean harder on the ask --
+  pack defaults are the minimum, not the intended set, and the operator
+  will thank you later for a richer skill surface.
 
 ## Bad patterns (do not do)
 

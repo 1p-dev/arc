@@ -1,5 +1,6 @@
 import type { GatewayClient } from "../gateway/client";
 import type { SessionInfo } from "../gateway/types";
+import { getOrchestrationEventStream } from "../gateway/orchestrationEvents";
 import { ResourceMonitor } from "./resource-monitor";
 
 // ---------------------------------------------------------------------------
@@ -124,6 +125,30 @@ export function writeLocalModel(agentId: string, model: string): void {
 // ---------------------------------------------------------------------------
 
 export class AgentsMonitor extends ResourceMonitor<AgentsState> {
+  // Subscribe to the orchestration event stream in addition to the base
+  // class's WebSocket "health" subscription. `agents.updated` is dispatched
+  // through the polled orchestration channel (every ~2.5s), not the live
+  // WebSocket, so without this the UI only sees health pings -- which
+  // preserve identity from the previous snapshot and never surface a
+  // newly-forged agent's fresh avatar URL until a manual reload.
+  private orchestrationUnsub: (() => void) | null = null;
+
+  override start(gateway: GatewayClient): void {
+    super.start(gateway);
+    this.orchestrationUnsub?.();
+    this.orchestrationUnsub = getOrchestrationEventStream(gateway).subscribe((event) => {
+      if (event.type === "agents.updated") {
+        void this.refresh();
+      }
+    });
+  }
+
+  override stop(): void {
+    this.orchestrationUnsub?.();
+    this.orchestrationUnsub = null;
+    super.stop();
+  }
+
   protected async fetchData(gw: GatewayClient): Promise<AgentsState> {
     const res = await gw.request("agents.list", {});
     if (!res.ok || !res.payload) {

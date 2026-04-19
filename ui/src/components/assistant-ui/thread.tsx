@@ -1701,7 +1701,7 @@ const QueuedMessagesPanel = (_props: { compact?: boolean }) => {
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-    <div className="overflow-hidden rounded-t-2xl border border-b-0 border-border bg-muted/25">
+    <div className="overflow-hidden rounded-t-2xl border border-b-0 border-border bg-muted/25 backdrop-blur-md">
       {/* Header row -- same grid as items so buttons align */}
       <div className="grid w-full grid-cols-[1rem,minmax(0,1fr),auto,1.5rem,1.5rem] items-center gap-1 px-2 py-1 text-[11px] text-muted-foreground leading-none border-b border-border bg-muted/40">
         <Clock className="h-3 w-3" />

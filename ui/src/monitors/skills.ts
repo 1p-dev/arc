@@ -1,4 +1,5 @@
 import type { GatewayClient } from "../gateway/client";
+import { getOrchestrationEventStream } from "../gateway/orchestrationEvents";
 import { ResourceMonitor } from "./resource-monitor";
 
 // ---------------------------------------------------------------------------
@@ -56,6 +57,30 @@ interface SkillsStatusPayload {
 // ---------------------------------------------------------------------------
 
 export class SkillsMonitor extends ResourceMonitor<SkillsState> {
+  // Subscribe to the polled orchestration event stream for `skills.updated`
+  // so freshly-installed pack skills (dropped into ~/.openclaw/skills/
+  // during a forge commit) surface in the UI without a manual reload.
+  // `skills.updated` fires whenever the plugin's refreshSkillIndex runs.
+  // Also refresh on agents.updated because agent creation installs pack
+  // skills as a side effect.
+  private orchestrationUnsub: (() => void) | null = null;
+
+  override start(gateway: GatewayClient): void {
+    super.start(gateway);
+    this.orchestrationUnsub?.();
+    this.orchestrationUnsub = getOrchestrationEventStream(gateway).subscribe((event) => {
+      if (event.type === "skills.updated" || event.type === "agents.updated") {
+        void this.refresh();
+      }
+    });
+  }
+
+  override stop(): void {
+    this.orchestrationUnsub?.();
+    this.orchestrationUnsub = null;
+    super.stop();
+  }
+
   protected async fetchData(gw: GatewayClient): Promise<SkillsState> {
     const res = await gw.request("skills.status", {});
     if (!res.ok || !res.payload) {
@@ -69,7 +94,8 @@ export class SkillsMonitor extends ResourceMonitor<SkillsState> {
   }
 
   protected eventNames(): string[] {
-    // No real-time events for skills; refresh on demand
+    // WebSocket event subscriptions -- none for skills; rely on the
+    // orchestration poll above for refresh triggers.
     return [];
   }
 

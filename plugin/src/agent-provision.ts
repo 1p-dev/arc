@@ -95,11 +95,13 @@ type AgentDef = {
 /**
  * Agents provisioned automatically on every plugin start.
  *
- * **Post-Forge-redesign scope**: only `coordinator` and `passthrough` are
- * auto-provisioned. Specialist workers (coder / writer / designer /
- * researcher / sysadmin / general) moved to template packs under
- * `plugin/templates/packs/<id>/` -- operators pick them up from the
- * Forge catalogue when needed rather than getting them by default.
+ * **Post-Forge-redesign scope**: fresh installs get `coordinator`,
+ * `passthrough`, and a lightweight `general` worker. Every specialist
+ * (coder / writer / designer / researcher / sysadmin / debugger / etc.)
+ * moved to template packs under `plugin/templates/packs/<id>/` -- operators
+ * pick them up from the Forge catalogue when needed rather than getting
+ * them by default. `general` stays core so basic throwaway tasks have a
+ * place to go without burning main's heavy context.
  *
  * On upgrades: existing installs keep their already-provisioned specialists
  * untouched. The non-core agent sweep (`resolveAgentTools` loop below) still
@@ -122,6 +124,17 @@ const CORE_AGENTS: AgentDef[] = [
     emoji: "🎬",
     role: "coordinator",
     voice: { ttsVoiceId: "onwK4e9ZLuTAKqWW03F9", ttsVoiceName: "Daniel" },
+  },
+  {
+    id: "general",
+    name: "Sam - General",
+    domain: "general",
+    description:
+      "Lightweight generic worker. Stand-in for basic tasks that don't need main's full context -- quick lookups, small file edits, throwaway research, anything that's routine and cheap. Main can delegate to keep its own session short.",
+    skills: ["web-tools"],
+    avatarAsset: "general.webp",
+    emoji: "🙂",
+    role: "worker",
   },
   {
     id: "passthrough",

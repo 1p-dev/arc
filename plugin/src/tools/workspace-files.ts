@@ -642,8 +642,27 @@ export function createPanelCommandTool() {
         const templateId = params.templateId as string | undefined;
         if (!templateId) return err("missing_template_id", "forge.select_template requires a templateId.");
       }
-      // forge.gallery.filter: query/domains/templateIds all optional -- no filter means "match all",
-      // but at least one must be present to be meaningful; callers can use clear_filter to reset.
+      if (command === "forge.gallery.filter") {
+        // Reject raw-string matches: the catalogue is the matching surface.
+        // Main must read ~/.openclaw/skills-main/forge/CATALOGUE.md, pick ids,
+        // and pass templateIds. query is a deprecated legacy param kept only
+        // for a potential future human-typed search input.
+        const hasQuery = typeof params.query === "string" && (params.query as string).trim().length > 0;
+        const hasDomains = Array.isArray(params.domains) && (params.domains as unknown[]).length > 0;
+        const hasTemplateIds = Array.isArray(params.templateIds) && (params.templateIds as unknown[]).length > 0;
+        if (hasQuery && !hasTemplateIds && !hasDomains) {
+          return err(
+            "catalogue_required",
+            "forge.gallery.filter rejects raw 'query' strings -- substring match over name/title misses skills and capabilities, so you almost never get useful results. Read ~/.openclaw/skills-main/forge/CATALOGUE.md, pick 3-6 best-fit template ids from it, and retry with { templateIds: [<ids>] }. If the operator named one specific template, use forge.select_template instead.",
+          );
+        }
+        if (!hasQuery && !hasDomains && !hasTemplateIds) {
+          return err(
+            "empty_filter",
+            "forge.gallery.filter needs at least one of { templateIds, domains }. Use forge.gallery.clear_filter to reset the gallery.",
+          );
+        }
+      }
 
       return ok({
         action: "panel_command",

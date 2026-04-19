@@ -248,7 +248,10 @@ function parseTemplateBody(
   // Walk the body a line at a time. Sections are keyed by `**Label:**` lead-ins
   // which the emitter always places at start-of-line. Between them is free
   // prose (the description) or bulleted lists.
-  let sawFirstLabel = false;
+  //
+  // The emitter places the description paragraph *between* Domain and the
+  // next labelled block, so we treat any non-label / non-blank line outside
+  // a known section as description content.
   const descLines: string[] = [];
 
   let i = 0;
@@ -260,7 +263,6 @@ function parseTemplateBody(
     if (domainMatch) {
       // Only take the first cell before any "  |  " separator.
       domain = domainMatch[1].split(/\s*\|\s*/)[0].replace(/\*\*/g, "").trim();
-      sawFirstLabel = true;
       i++;
       continue;
     }
@@ -268,13 +270,11 @@ function parseTemplateBody(
     const strengthsMatch = /^\*\*Strengths:\*\*\s*(.*)$/.exec(line);
     if (strengthsMatch) {
       strengths = strengthsMatch[1].trim();
-      sawFirstLabel = true;
       i++;
       continue;
     }
 
     if (/^\*\*Capabilities:\*\*\s*$/.test(line)) {
-      sawFirstLabel = true;
       i++;
       while (i < body.length) {
         const bullet = /^\s*-\s+(.+?)\s*$/.exec(body[i]);
@@ -287,7 +287,6 @@ function parseTemplateBody(
 
     const antiMatch = /^\*\*Will not:\*\*\s*(.+?)\s*$/.exec(line);
     if (antiMatch) {
-      sawFirstLabel = true;
       const parts = antiMatch[1].split(/\s*;\s*/);
       for (const p of parts) {
         const clean = p.trim();
@@ -298,7 +297,6 @@ function parseTemplateBody(
     }
 
     if (/^\*\*Skills:\*\*\s*$/.test(line)) {
-      sawFirstLabel = true;
       i++;
       while (i < body.length) {
         const skillLine = /^\s*-\s+(Core|Available):\s*(.+?)\s*$/.exec(body[i]);
@@ -312,7 +310,6 @@ function parseTemplateBody(
 
     const knowledgeMatch = /^\*\*Bundled knowledge:\*\*\s*(.+?)\s*$/.exec(line);
     if (knowledgeMatch) {
-      sawFirstLabel = true;
       const parts = knowledgeMatch[1].split(/\s*,\s*/);
       for (const p of parts) {
         const clean = p.trim();
@@ -322,9 +319,14 @@ function parseTemplateBody(
       continue;
     }
 
-    // Everything above the first labelled block is the free-text description.
-    // Blank lines and accidental stray text after the labels are ignored.
-    if (!sawFirstLabel && line.trim().length > 0) {
+    // Unknown-label lines (e.g. packs that gain a new field) are skipped so a
+    // future emitter change doesn't accidentally bleed label text into the
+    // description. Everything else that's non-blank is description prose.
+    if (/^\*\*[^*]+:\*\*/.test(line)) {
+      i++;
+      continue;
+    }
+    if (line.trim().length > 0) {
       descLines.push(line.trim());
     }
     i++;

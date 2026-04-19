@@ -1492,6 +1492,34 @@ export async function getSkillDefaults(
   gw: GatewayClient,
   agentId: string,
 ): Promise<SkillsConfig> {
+  // Despite the name, this returns the agent's **actual** force-loaded /
+  // hinted skills (from prompt-config.json), falling back to role defaults
+  // only when the agent has no stored config yet. The old implementation
+  // called `prompt-config.skill-defaults` directly, which returned role-level
+  // defaults (NANO_BASELINE + SECURITY for any non-built-in id) -- so
+  // runtime-forged agents like `merit` appeared to have none of the skills
+  // their pack actually installed. We now read the real config; if it's the
+  // defaults sentinel (`isDefault: true`), the skills array is empty -- at
+  // which point we fall through to the role-defaults endpoint.
+  const configRes = await gw.request("prompt-config.get", { agentId });
+  if (configRes.ok && configRes.payload) {
+    const payload = configRes.payload as {
+      config?: { skills?: { forceLoaded?: string[]; hinted?: string[] } };
+      isDefault?: boolean;
+    };
+    const skills = payload.config?.skills;
+    const hasAny =
+      (skills?.forceLoaded && skills.forceLoaded.length > 0) ||
+      (skills?.hinted && skills.hinted.length > 0);
+    if (!payload.isDefault && hasAny) {
+      return {
+        forceLoaded: skills?.forceLoaded ?? [],
+        hinted: skills?.hinted ?? [],
+      };
+    }
+  }
+  // Fallback: agent has no stored config yet, or stored skills are empty.
+  // Return the role-level defaults so the UI has something to show.
   const res = await gw.request("prompt-config.skill-defaults", { agentId });
   if (!res.ok || !res.payload) {
     return { forceLoaded: [], hinted: [] };

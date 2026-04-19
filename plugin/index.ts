@@ -56,16 +56,27 @@ interface ForgeSessionState {
 const forgeSessionStates = new Map<string, ForgeSessionState>();
 
 function buildForgeSessionDirective(sessionKey?: string): string {
+  // Emit the absolute paths so main doesn't guess prefix and land on ENOENT.
+  // cwd at runtime is the agent workspace, not the openclaw root, so relative
+  // paths would need a ../../ prefix that is fragile.
+  const openclawHome = nodePath.join(os.homedir(), ".openclaw");
+  const forgeSkillPath = nodePath.join(openclawHome, "skills-main", "forge", "SKILL.md");
+  const forgeCataloguePath = nodePath.join(openclawHome, "skills-main", "forge", "CATALOGUE.md");
   const base = [
     "## Forge session",
-    "This session is the Agent Forge.",
-    "Stay in agent-building mode for the whole session, not generic assistant mode.",
-    "The operator is choosing, shaping, or creating an agent.",
-    "The `create-agent` and `forge` skills are the governing instructions for this session.",
+    "This session is the Agent Forge. Stay in agent-building mode for the whole session, not generic assistant mode. The operator is choosing, shaping, or creating an agent.",
+    "",
+    "**Required first step (before replying)**:",
+    `1. \`read_file\` \`${forgeSkillPath}\` -- the governing behaviour spec for this pane (modes, panel_command verbs, operator patterns).`,
+    `2. \`read_file\` \`${forgeCataloguePath}\` -- the full catalogue of bundled agent templates (one section per template with description, skills, capabilities). This is the ONLY matching surface when the operator describes what they need (\"a blog writer\", \"something for app store\") -- pick 3-6 best-fit ids from it and call \`forge.gallery.filter(templateIds: [<ids>])\`. Never pass \`query\` with a raw phrase -- the server will reject it.`,
+    "3. Follow the create-agent skill for the conversation flow and decision tree.",
+    "",
+    "Paths above are absolute -- do not add prefixes or guess variants. Both files must be read fresh each Forge session; do not guess template ids from memory.",
   ];
   const state = sessionKey ? forgeSessionStates.get(sessionKey) : null;
   if (!state || !state.mode) {
-    base.push("If the operator has not picked a template yet, help them choose one or start blank.");
+    base.push("");
+    base.push("No pane state published yet -- operator has just opened the Forge. Read the two files above, then wait for them to describe what they want or pick a tile.");
     return base.join("\n");
   }
 
@@ -83,6 +94,7 @@ function buildForgeSessionDirective(sessionKey?: string): string {
     } else {
       base.push("- No filter active; all tiles are visible.");
     }
+    base.push("- If the operator describes a need this turn, read CATALOGUE.md if you haven't already, pick ids, and call `forge.gallery.filter(templateIds: [...])`. If they name a template directly, call `forge.select_template(templateId: \"<id>\")` to jump to preview.");
   } else if (state.mode === "preview" && state.selectedTemplate) {
     const t = state.selectedTemplate;
     base.push(`- The operator is previewing: **${t.name}** -- ${t.title}`);
@@ -450,7 +462,7 @@ import { initUpdates, consumeUpdatesForAgent, hasPendingUpdates } from "./src/up
 import { checkUpdateGate, readUpdateStatus, clearUpdateGate, buildMainUpdateDirective } from "./src/update-gate.js";
 import { handleOnboardAuthToken, checkOnboardStatus, handleOnboardOAuthStart, handleOnboardOAuthCallback, handleOnboardAuthRemove, handleOnboardOAuthRefresh } from "./src/onboard-auth.js";
 import { initializePluginEvents, getReindexSchedulerStats } from "./src/events/init.js";
-import { emitJobDeleted, emitJobUpdated, emitSessionIndexUpdated, emitWorkspaceFilesUpdated } from "./src/events/publishers.js";
+import { emitAgentsUpdated, emitJobDeleted, emitJobUpdated, emitSessionIndexUpdated, emitWorkspaceFilesUpdated } from "./src/events/publishers.js";
 import { findOwningWorkspaceIdForLocalPath } from "./src/events/search-documents.js";
 import { getSearchIndexerStatus, querySearchIndex, triggerSearchIndexerFullReindex } from "./src/events/search-indexer.js";
 import type { SearchQueryParams } from "./src/events/search-indexer.js";
@@ -4287,22 +4299,78 @@ const teamOrchestration = {
         skills?: { forceLoaded?: string[]; hinted?: string[] };
         knowledge?: Array<{ path: string; content: string }>;
         tools?: unknown[];
+        /** The template this draft was seeded from (if any). Used server-side
+         *  to look up the template's `category` for tag assignment -- the
+         *  client-side AgentDraft does not carry category directly. */
+        sourceTemplateId?: string;
       };
 
-      const id = (draft.id ?? "").trim();
+      const draftId = (draft.id ?? "").trim();
       const title = (draft.title ?? "").trim();
       const name = (draft.name ?? "").trim();
       const description = (draft.description ?? "").trim();
       const roleBody = (draft.roleBody ?? "").trim();
 
-      if (!id || !title || !description || !roleBody) {
-        respond(false, { error: "missing_fields", message: "id, title, description, and roleBody are all required" });
+      if (!title || !description || !roleBody) {
+        respond(false, { error: "missing_fields", message: "title, description, and roleBody are all required" });
+        return;
+      }
+
+      // --- ID derivation + collision avoidance ---
+      // Prefer a slug derived from the friendly name ("Stella" -> `stella`)
+      // over the template's slug ("image-prompt-engineer"). Packs ship with
+      // their catalogue slug as the default draft id, which is fine for
+      // filing but lousy as the operator-facing agent id. If the name-slug
+      // is taken, append -2 / -3 until unique.
+      const slugify = (s: string): string =>
+        s.trim().toLowerCase()
+         .replace(/[^a-z0-9]+/g, "-")
+         .replace(/^-+|-+$/g, "");
+      let existingIds = new Set<string>();
+      try {
+        const cfgPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
+        const cfg = JSON.parse(await fs.readFile(cfgPath, "utf-8"));
+        existingIds = new Set<string>(
+          (cfg.agents?.list ?? []).map((a: any) => a?.id).filter(Boolean),
+        );
+      } catch {
+        // If the config can't be read, fall through; agent_create will fail
+        // loudly in its own path.
+      }
+      const candidates: string[] = [];
+      const nameSlug = name ? slugify(name) : "";
+      const draftSlug = slugify(draftId);
+      if (nameSlug) candidates.push(nameSlug);
+      if (draftSlug && draftSlug !== nameSlug) candidates.push(draftSlug);
+      let id = "";
+      for (const base of candidates) {
+        if (!existingIds.has(base)) { id = base; break; }
+        for (let n = 2; n < 20; n++) {
+          const attempt = `${base}-${n}`;
+          if (!existingIds.has(attempt)) { id = attempt; break; }
+        }
+        if (id) break;
+      }
+      if (!id) {
+        respond(false, { error: "id_unavailable", message: "Could not derive a unique agent id. Pick a different name." });
         return;
       }
 
       try {
         // 1) Create the agent via the standard tool path.
         const tool = createAgentCreateTool();
+        // Merge the pack's force-loaded and hinted skills into the
+        // agent-entry allow-list. Without this, agent_create falls back to
+        // ["job-worker", "job-worker-<domain>"] and the pack's actual
+        // skills never reach openclaw.json -- the UI then shows the
+        // generic defaults instead of the pack's real skill set.
+        const draftForceLoaded = Array.isArray(draft.skills?.forceLoaded)
+          ? (draft.skills!.forceLoaded as string[]).map(String).filter(Boolean)
+          : [];
+        const draftHinted = Array.isArray(draft.skills?.hinted)
+          ? (draft.skills!.hinted as string[]).map(String).filter(Boolean)
+          : [];
+        const mergedSkills = [...new Set([...draftForceLoaded, ...draftHinted])];
         const createParams: Record<string, unknown> = {
           agentId: id,
           // `name` passed to agent_create is the friendly label. Fall back
@@ -4314,6 +4382,7 @@ const teamOrchestration = {
           description,
           strengths: description,
         };
+        if (mergedSkills.length > 0) createParams.skills = mergedSkills;
         if (draft.sandbox) createParams.sandbox = true;
         if (draft.owner) createParams.ownerAgentId = draft.owner;
         if (draft.emoji) createParams.emoji = draft.emoji;
@@ -4369,14 +4438,35 @@ const teamOrchestration = {
           : [];
         if (forceLoaded.length > 0 || hinted.length > 0) {
           try {
-            const { readPromptConfig, writePromptConfig, getDefaultConfig } = await import("./src/prompt-config.js");
+            const {
+              readPromptConfig,
+              writePromptConfig,
+              getDefaultConfig,
+              getDefaultForceLoadedSkillsForAgent,
+              getDefaultHintedSkills,
+            } = await import("./src/prompt-config.js");
             const existing = await readPromptConfig(workspaceDir);
             const base = existing ?? getDefaultConfig(draft.sandbox ? "sandbox" : "worker");
+            // Merge pack skills WITH role defaults so forged workers still
+            // get the nano-baseline + agent-security force-loads and the
+            // common hinted skills (things-we-can-do, google-workspace,
+            // git-workspace, engram, etc.). Pack skills come after defaults
+            // so they appear second in the prompt; dedupe preserves order
+            // of first occurrence. Sandboxed agents get their own sandbox
+            // force-load set (kernel only) plus empty hinted -- hints leak
+            // platform internals to customer-facing LLMs.
+            const roleForceDefaults = getDefaultForceLoadedSkillsForAgent(
+              newAgentId,
+              !!draft.sandbox,
+            );
+            const roleHintDefaults = draft.sandbox ? [] : getDefaultHintedSkills(newAgentId);
+            const mergedForceLoaded = [...new Set([...roleForceDefaults, ...forceLoaded])];
+            const mergedHinted = [...new Set([...hinted, ...roleHintDefaults])];
             await writePromptConfig(workspaceDir, {
               ...base,
               skills: {
-                forceLoaded: forceLoaded.length > 0 ? forceLoaded : (base.skills?.forceLoaded ?? []),
-                hinted: hinted.length > 0 ? hinted : (base.skills?.hinted ?? []),
+                forceLoaded: mergedForceLoaded,
+                hinted: mergedHinted,
               },
             });
           } catch (err) {
@@ -4384,19 +4474,167 @@ const teamOrchestration = {
           }
         }
 
-        // 5) Upload the avatar if the operator provided one.
+        // 4.5) Tag the new agent. Fresh installs only seed Management +
+        //      System tags; without this the forged agent would land in the
+        //      UI untagged and orphaned from the category sort. Precedence:
+        //        - sandbox? → "Customer Facing"
+        //        - template's `category` (from the source pack) → that name
+        //        - otherwise → title-case domain, or "Custom"
+        try {
+          const { setAgentTags } = await import("./src/agent-tags.js");
+          const tags: string[] = [];
+          if (draft.sandbox) tags.push("Customer Facing");
+          let categoryTag: string | null = null;
+          if (draft.sourceTemplateId) {
+            try {
+              const { getTemplate } = await import("./src/template-registry.js");
+              const tmpl = await getTemplate(draft.sourceTemplateId);
+              const cat = tmpl?.category?.trim();
+              if (cat) categoryTag = cat;
+            } catch {
+              // fall through to domain-based fallback
+            }
+          }
+          if (!categoryTag) {
+            const domain = (draft.domain ?? "").trim();
+            categoryTag = domain
+              ? domain.charAt(0).toUpperCase() + domain.slice(1)
+              : "Custom";
+          }
+          if (!tags.includes(categoryTag)) tags.push(categoryTag);
+          if (tags.length > 0) setAgentTags(newAgentId, tags);
+        } catch (err) {
+          api.logger.warn(`[forge.commit] failed to tag ${newAgentId}: ${err}`);
+        }
+
+        // 4.7) Install the pack's bundled skills into ~/.openclaw/skills/ so
+        //      the UI's skills.status RPC (and the agent's skills_search) can
+        //      see them. Without this, the force-loaded / hinted slugs in
+        //      prompt-config.json reference skills that don't exist globally,
+        //      and the agent's Skills tab shows nothing under Core / Available.
+        //      Seed-once: never overwrite a skill the operator may have
+        //      already customised.
+        if (draft.sourceTemplateId) {
+          try {
+            const openclawHome = nodePath.join(os.homedir(), ".openclaw");
+            const globalSkillsDir = nodePath.join(openclawHome, "skills");
+            // Resolve the pack source dir (bundled plugin install).
+            const thisFile = new URL(import.meta.url).pathname;
+            const normalised = process.platform === "win32" ? thisFile.slice(1) : thisFile;
+            const pluginRoot = nodePath.resolve(nodePath.dirname(normalised), "..");
+            const packSkillsDir = nodePath.join(pluginRoot, "templates", "packs", draft.sourceTemplateId, "skills");
+            const installed: string[] = [];
+            for (const slug of mergedSkills) {
+              const src = nodePath.join(packSkillsDir, slug);
+              const dest = nodePath.join(globalSkillsDir, slug);
+              try {
+                await fs.access(dest);
+                continue; // already present -- leave operator edits alone
+              } catch { /* not installed yet */ }
+              try {
+                await fs.access(nodePath.join(src, "SKILL.md"));
+              } catch {
+                continue; // pack doesn't ship this slug
+              }
+              try {
+                await fs.cp(src, dest, { recursive: true });
+                // Normalise the frontmatter `name:` to match the directory
+                // slug. Some packs ship SKILL.md with a human-friendly name
+                // (e.g. "Short-Video Editing Coach") which breaks every
+                // downstream lookup: prompt-config, skills.yaml, agent
+                // allow-lists and the UI's forceLoadedSet all key on the
+                // slug. If they disagree, the skill gets enabled + copied
+                // but shows up under the wrong name in skills.status and
+                // categorise() never tags it as force-loaded or hinted.
+                try {
+                  const destSkillMd = nodePath.join(dest, "SKILL.md");
+                  const raw = await fs.readFile(destSkillMd, "utf-8");
+                  // Match the first `name:` line inside the leading
+                  // frontmatter block (between the first two --- markers).
+                  const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw);
+                  if (fmMatch) {
+                    const fm = fmMatch[1];
+                    const nameLine = /^name:\s*(.*)$/m.exec(fm);
+                    const currentName = nameLine ? nameLine[1].trim().replace(/^["']|["']$/g, "") : null;
+                    if (currentName !== slug) {
+                      const newFm = nameLine
+                        ? fm.replace(/^name:\s*.*$/m, `name: ${slug}`)
+                        : `name: ${slug}\n${fm}`;
+                      const rewritten = raw.replace(fmMatch[0], `---\n${newFm}\n---`);
+                      await fs.writeFile(destSkillMd, rewritten, "utf-8");
+                      api.logger.info(`[forge.commit] normalised SKILL.md name for ${slug} (was: ${currentName ?? "(none)"})`);
+                    }
+                  }
+                } catch (err) {
+                  api.logger.warn(`[forge.commit] failed to normalise skill frontmatter for ${slug}: ${err}`);
+                }
+                installed.push(slug);
+              } catch (err) {
+                api.logger.warn(`[forge.commit] failed to install skill ${slug} for ${newAgentId}: ${err}`);
+              }
+            }
+            if (installed.length > 0) {
+              api.logger.info(`[forge.commit] installed ${installed.length} pack skill(s) for ${newAgentId}: ${installed.join(", ")}`);
+              // Refresh the search index so the UI sees the new skills on
+              // the next skills.status call, without needing a restart.
+              try {
+                const { refreshSkillIndex } = await import("./src/skills-sync.js");
+                await refreshSkillIndex(api.logger);
+              } catch (err) {
+                api.logger.warn(`[forge.commit] failed to refresh skill index: ${err}`);
+              }
+            }
+          } catch (err) {
+            api.logger.warn(`[forge.commit] pack skill install failed for ${newAgentId}: ${err}`);
+          }
+        }
+
+        // 5) Overwrite the agent's avatar with the pack's bytes. agent_create
+        //    has already copied a domain-fallback webp to <workspace>/avatar.webp
+        //    and set identity.avatar = "avatar.webp" in openclaw.json. If we
+        //    write to avatar.png here (old code) the operator sees the generic
+        //    fallback because identity still points at avatar.webp. Instead,
+        //    decode the pack's data URL and OVERWRITE whichever of avatar.webp
+        //    / avatar.png the mime says, so the identity target is correct.
         if (draft.avatarDataUrl) {
           try {
-            // Reuse the same path the existing agent.avatar.upload RPC uses:
-            // write the decoded bytes to <workspace>/avatar.png.
             const match = /^data:([^;]+);base64,(.+)$/.exec(draft.avatarDataUrl);
             if (match) {
+              const mime = match[1].toLowerCase();
               const bytes = Buffer.from(match[2], "base64");
-              await fs.writeFile(nodePath.join(workspaceDir, "avatar.png"), bytes);
+              const filename = mime.includes("png") ? "avatar.png" : "avatar.webp";
+              await fs.writeFile(nodePath.join(workspaceDir, filename), bytes);
+              // If the pack ships a PNG (rare -- most are webp), update the
+              // identity to point at the PNG, otherwise keep avatar.webp
+              // which agent_create already set.
+              if (filename === "avatar.png") {
+                try {
+                  const cfgPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
+                  const cfg = JSON.parse(await fs.readFile(cfgPath, "utf-8"));
+                  const entry = (cfg.agents?.list ?? []).find((a: any) => a.id === newAgentId);
+                  if (entry?.identity) {
+                    entry.identity.avatar = "avatar.png";
+                    await fs.writeFile(cfgPath, JSON.stringify(cfg, null, 2));
+                  }
+                } catch {
+                  // Non-fatal; avatar file is still on disk, identity is slightly stale.
+                }
+              }
             }
           } catch (err) {
             api.logger.warn(`[forge.commit] failed to write avatar for ${newAgentId}: ${err}`);
           }
+        }
+
+        // Nudge every UI client: the config watcher does this on its own
+        // via debounce, but it fires BEFORE the avatar overwrite here --
+        // so the UI's agents cache can land with the fallback avatar. Emit
+        // again now that every side-effect has settled so the fresh avatar
+        // bytes are the ones the UI sees on first paint.
+        try {
+          emitAgentsUpdated({ action: "forge_commit", agentId: newAgentId });
+        } catch {
+          // Non-fatal.
         }
 
         const pendingTools = Array.isArray(draft.tools) ? draft.tools : [];
