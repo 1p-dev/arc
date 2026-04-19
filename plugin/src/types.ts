@@ -147,6 +147,13 @@ export type JobTeam = {
     requirePlanning?: boolean;
     /** Linux-native sandbox configuration for this job's task agents. */
     sandbox?: SandboxConfig;
+    /**
+     * Opt-in escape hatch for jobs that genuinely need multiple runs in
+     * flight at once. Default (false) enforces a single active/planned run
+     * per job so pipeline jobs can't be accidentally duplicated by a second
+     * `job_run` call from the parent agent.
+     */
+    allowConcurrentRuns?: boolean;
   };
 };
 
@@ -232,6 +239,12 @@ export type Task = {
   sessionKey?: string;
   workspaceIndexes?: number[];
   artifacts?: TaskArtifact[];
+  /**
+   * Number of times the orchestrator has auto-recovered this task.
+   * The coordinator reads this to decide whether to retry as-is, decompose,
+   * or escalate. See job-coordinator/SKILL.md → Recovery ladder.
+   */
+  recoveryAttempts?: number;
 };
 
 // --- Activity log ---

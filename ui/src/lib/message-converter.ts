@@ -76,6 +76,7 @@ type FilePart = {
   readonly mimeType: string;
   readonly workspaceId?: string;
   readonly path?: string;
+  readonly size?: number;
 };
 type AudioPart = { readonly type: "audio"; readonly url: string };
 type ReasoningPart = { readonly type: "reasoning"; readonly text: string };
@@ -170,6 +171,7 @@ function convertUserContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
           mimeType,
           workspaceId: typeof block.workspaceId === "string" ? block.workspaceId : undefined,
           path: typeof block.path === "string" ? block.path : undefined,
+          size: typeof block.size === "number" ? block.size : undefined,
         });
       }
     }

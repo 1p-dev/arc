@@ -74,9 +74,20 @@ async function resetTask(job: Job, task: Task, tasks: Task[], reason: string): P
     task.plan = undefined;
     task.planApprovedBy = undefined;
   }
+  task.recoveryAttempts = (task.recoveryAttempts ?? 0) + 1;
 
   await saveTasks(job.id, tasks);
   await appendActivity(job.id, buildActivity(job.id, task.id, "escalated", AGENT, reason));
+
+  // The coordinator reacts to attempt count per the recovery ladder:
+  // 1 = retry as-is, 2 = force decomposition, 3+ = escalate to operator.
+  const attempt = task.recoveryAttempts;
+  const ladder =
+    attempt === 1
+      ? "1st recovery: retry as-is (likely infrastructure)."
+      : attempt === 2
+        ? "2nd recovery: FORCE DECOMPOSITION. Do not retry the same-shape task -- split it along natural seams and dispatch smaller sub-tasks, closing this task as superseded."
+        : "3rd+ recovery: escalate to operator. Do not spawn another attempt silently.";
 
   const msgs = await listMessages(job.id);
   msgs.push({
@@ -84,8 +95,8 @@ async function resetTask(job: Job, task: Task, tasks: Task[], reason: string): P
     jobId: job.id,
     fromAgentId: AGENT,
     toAgentId: job.team.coordinator.agentId,
-    subject: `Auto-recovered: ${task.title}`,
-    body: `${reason}\n\nThe task is now "${task.status}" and ready for re-assignment.`,
+    subject: `Auto-recovered: ${task.title} (attempt ${attempt})`,
+    body: `${reason}\n\nThe task is now "${task.status}" and ready for re-assignment.\n\nRecovery attempt: ${attempt}. ${ladder}`,
     sentAt: new Date().toISOString(),
     readBy: [],
   });

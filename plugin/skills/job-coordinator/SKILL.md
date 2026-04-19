@@ -117,8 +117,21 @@ Classify before acting:
 | **Infrastructure** | Timeout, gateway restart, rate limit, model error | Retry same agent type. Diagnose if persistent. |
 | **Capability** | Agent lacks domain skills | Reassign to correct specialist. |
 | **Task** | Unclear instructions, missing inputs | Break down, clarify, or escalate to operator. |
+| **Size** | Agent died mid-task without completing; output truncated; "ran out of context" | Decompose before retrying. See the recovery ladder below. |
 
 Never rotate through random agent types hoping one works. If `researcher` fails on a research task due to server errors, the fix is to retry `researcher` or diagnose the infrastructure -- not to try `writer`.
+
+### Recovery ladder (changes strategy, not just retries)
+
+The orchestrator surfaces stuck tasks back to you with `recoveryAttempt` attached. Each attempt must change strategy, never repeat the failing strategy:
+
+| Attempt | What to do |
+|---------|-----------|
+| **1st** | Retry as-is. The failure may have been a transient infrastructure issue -- rate limit, gateway blip, model error. Same agent, same task, fresh session. |
+| **2nd** | **Force decomposition.** Do not retry the same-shape task. Inspect server/workspace state to see what was produced. Split the task along its natural seams (per scene, per file, per phase). Dispatch the smaller tasks -- ideally in parallel -- each reading a single consolidated spec rather than a bag of skill files. Close the original task as `superseded by <new task ids>`. |
+| **3rd** | Escalate to operator. Describe what was tried, what was produced, where the blocker is, and what options the operator has. Do not spawn a fourth attempt silently. |
+
+The 2nd-attempt decomposition is the move that would have saved the customer V3 composition task from four consecutive deaths. Going from "build all 7 HTML files reading 7 skill files" to "build scenes 1-3 reading one spec, build scenes 4-6 reading one spec, wire root reading one spec" is the shape that works.
 
 ### Stalled tasks
 
@@ -130,6 +143,17 @@ If a task has been `claimed` with no announcement for significantly longer than 
 ### Closing a job early
 
 If the operator asks to close/cancel, or the objective is fully met before all planned runs complete, use `job_close(jobId, summary)`. This marks the job as completed and skips remaining planned/pending runs. Active runs continue to finish on their own.
+
+### Task-size heuristic (split before dispatching)
+
+Before you dispatch a task, check these two thresholds:
+
+1. **Reference weight** -- how much does the worker have to read to start? If the task requires reading more than ~5 skill/reference files, or more than ~100 KB of reference material, consolidate first. Write a single spec (the pattern used for `COMPOSITION-SPEC.md` in `website-to-hyperframes`) that distils the rules the worker actually needs, then have the worker read only that one file.
+2. **Output weight** -- how much is the worker producing? If the task produces more than ~3 non-trivial files, or a single file over ~500 lines, split it. Three tasks producing 2-3 files each complete reliably; one task producing 7 files dies.
+
+If both thresholds are tripped, the task is almost certainly too big -- decompose now, not after the first death. This is the lesson from the customer V3 post-mortem: a task that required reading 7 skill files before writing 7 HTML files died four times in a row before recovery split it.
+
+Where to split: along natural seams the output already has (per scene, per file, per phase, per endpoint). Not arbitrary chunks. A 6-scene video splits into scenes 1-3 and scenes 4-6 + root wiring; it does not split into "first half of every scene" and "second half of every scene".
 
 ### Delegation checklist
 

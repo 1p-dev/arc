@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { JobRunInput } from "../tool-schemas.js";
-import { getJob, listRuns, saveJob, saveRuns, insertRun, updateRun, appendJobRunId } from "../registry.js";
+import { getJob, listRuns, insertRun, updateRun, appendJobRunId } from "../registry.js";
 import { withJobLock } from "../job-mutex.js";
 import type { Run } from "../types.js";
 
@@ -41,20 +41,34 @@ export function createJobRunTool(maxSpawnDepth?: number) {
       }
 
       // Lock: dedup check + create/reuse is a read-modify-write cycle
-      const { run, sessionKey } = await withJobLock(jobId, async () => {
-        const now = new Date().toISOString();
+      const { run, sessionKey, reused } = await withJobLock(jobId, async () => {
         const runs = await listRuns(jobId);
 
-        // Dedup: if a run with the same instruction was created in the last 60s, reuse it
-        const recent = runs.find(
-          (r) =>
-            r.instruction === task &&
-            Date.now() - new Date(r.createdAt).getTime() < 60_000,
-        );
+        // Single-active-run guard: for pipeline-style jobs the common mistake
+        // is the parent agent spawning a second run while the first is still
+        // coordinating. That duplicates every downstream task and burns
+        // tokens. Reuse any non-terminal run regardless of instruction text
+        // unless the job explicitly opted in to concurrent runs.
+        // (See engram: customer V3 postmortem, 2026-04-19.)
+        const allowConcurrent = job.team.config?.allowConcurrentRuns === true;
+        const activeRun = allowConcurrent
+          ? undefined
+          : runs.find((r) => r.status === "active" || r.status === "planned" || r.status === "pending");
+
+        // Narrow dedup fallback: identical instruction within 60s (double-click).
+        const recent =
+          activeRun ??
+          runs.find(
+            (r) =>
+              r.instruction === task &&
+              Date.now() - new Date(r.createdAt).getTime() < 60_000,
+          );
 
         let run: Run;
+        let reused = false;
         if (recent) {
           run = recent;
+          reused = true;
           const sk = `agent:${job.team.coordinator.agentId}:subagent:job-${jobId}-${run.id}`;
           const needsUpdate =
             run.status === "planned" || run.status === "pending" || run.coordinatorSessionKey !== sk;
@@ -71,7 +85,7 @@ export function createJobRunTool(maxSpawnDepth?: number) {
             id: randomUUID(),
             jobId,
             instruction: task,
-            createdAt: now,
+            createdAt: new Date().toISOString(),
             status: "active",
             tasks: [],
             dependsOn: [],
@@ -89,7 +103,7 @@ export function createJobRunTool(maxSpawnDepth?: number) {
         }
 
         const sessionKey = run.coordinatorSessionKey!;
-        return { run, sessionKey };
+        return { run, sessionKey, reused };
       });
 
       // Build a short task for sessions_spawn. The coordinator's full protocol
@@ -109,8 +123,12 @@ export function createJobRunTool(maxSpawnDepth?: number) {
       // storm has melted down tenants (see engram 2026-04-02 and 2026-04-19).
       const label = `${job.title} — ${run.id.slice(0, 8)}`;
 
+      const headline = reused
+        ? `Run ${run.id} is already active for job "${job.title}" (${jobId}); reusing it instead of starting a duplicate.`
+        : `Run ${run.id} started for job "${job.title}" (${jobId}).`;
+
       const summary = [
-        `Run ${run.id} started for job "${job.title}" (${jobId}).`,
+        headline,
         "",
         "Next step: call sessions_spawn with:",
         `  agentId: "${job.team.coordinator.agentId}"`,
@@ -122,7 +140,7 @@ export function createJobRunTool(maxSpawnDepth?: number) {
       return {
         content: [
           { type: "text", text: summary },
-          { type: "text", text: JSON.stringify({ coordinatorAgentId: job.team.coordinator.agentId, runId: run.id, coordinationSessionKey: sessionKey, mode: "run", suggestedTask, sessionKey }) },
+          { type: "text", text: JSON.stringify({ coordinatorAgentId: job.team.coordinator.agentId, runId: run.id, coordinationSessionKey: sessionKey, mode: "run", suggestedTask, sessionKey, reused }) },
         ],
       };
     },

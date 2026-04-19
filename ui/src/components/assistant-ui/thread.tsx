@@ -5,7 +5,7 @@ import type {
   ToolCallContentPartComponent,
 } from "@assistant-ui/react";
 import { useAui, useAuiState } from "@assistant-ui/store";
-import { Activity, ArrowUp, AudioLines, Bell, Brain, Check, CheckCircle, ChevronDown, ChevronRight, Clock, Copy, Download, FileText, Folder, GitFork, GripVertical, Image, Loader2, Mic, MoreHorizontal, Paperclip, Pause, Pencil, Play, Plus, Radio, RefreshCw, RotateCcw, Square, Terminal, Trash2, Wrench, X } from "lucide-react";
+import { Activity, ArrowUp, AudioLines, Bell, Brain, Check, CheckCircle, ChevronDown, ChevronRight, Clipboard, ClipboardList, Clock, Copy, Download, FileText, Folder, GitFork, GripVertical, Image, Loader2, Mic, MoreHorizontal, Paperclip, Pause, Pencil, Play, Plus, Radio, RefreshCw, RotateCcw, Square, Terminal, Trash2, Wrench, X } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -23,6 +23,13 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { toast } from "sonner";
 import {
   Children,
@@ -138,6 +145,89 @@ const CodeBlock = ({ children, className, ...rest }: HTMLAttributes<HTMLPreEleme
         {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
       </button>
     </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Clipboard paste card — large text pastes become a synthetic .txt attachment
+// ---------------------------------------------------------------------------
+
+const CLIPBOARD_PASTE_CHAR_THRESHOLD = 1500;
+const CLIPBOARD_PASTE_LINE_THRESHOLD = 10;
+const CLIPBOARD_PASTE_FILENAME_PREFIX = "pasted-";
+
+function makeClipboardPasteFileName(now: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const stamp =
+    `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}` +
+    `-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  return `${CLIPBOARD_PASTE_FILENAME_PREFIX}${stamp}.txt`;
+}
+
+function isClipboardPasteAttachment(filename: string | undefined, mimeType: string | undefined): boolean {
+  if (!filename) return false;
+  if (mimeType && !mimeType.startsWith("text/")) return false;
+  return filename.startsWith(CLIPBOARD_PASTE_FILENAME_PREFIX) && filename.endsWith(".txt");
+}
+
+function summariseClipboardText(text: string): { lines: number; chars: number; preview: string } {
+  const lines = text.split(/\r\n|\r|\n/).length;
+  const chars = text.length;
+  const firstNonEmpty = text.split(/\r\n|\r|\n/).find((l) => l.trim().length > 0) ?? "";
+  const preview = firstNonEmpty.length > 80 ? `${firstNonEmpty.slice(0, 77)}…` : firstNonEmpty;
+  return { lines, chars, preview };
+}
+
+/** Modal showing the full pasted text. Used by both composer and sent-message clipboard cards. */
+const ClipboardPreviewDialog = ({
+  open,
+  onOpenChange,
+  text,
+  fileName,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  text: string | undefined;
+  fileName?: string;
+}) => {
+  const [copied, setCopied] = useState(false);
+  const summary = text ? summariseClipboardText(text) : undefined;
+  const handleCopy = () => {
+    if (!text) return;
+    navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-3xl w-[min(92vw,56rem)] max-h-[85vh] flex flex-col gap-3">
+        <DialogHeader className="space-y-1">
+          <DialogTitle className="flex items-center gap-2 text-sm">
+            <ClipboardList className="h-4 w-4 text-muted-foreground" />
+            {fileName || "Pasted text"}
+          </DialogTitle>
+          {summary && (
+            <DialogDescription className="text-xs">
+              {summary.lines} line{summary.lines === 1 ? "" : "s"} · {summary.chars.toLocaleString()} characters
+            </DialogDescription>
+          )}
+        </DialogHeader>
+        <div className="flex items-center justify-end">
+          <button
+            type="button"
+            onClick={handleCopy}
+            disabled={!text}
+            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
+          >
+            {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+            {copied ? "Copied" : "Copy"}
+          </button>
+        </div>
+        <pre className="flex-1 min-h-0 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 p-3 text-xs text-foreground font-mono">
+          {text ?? "Loading…"}
+        </pre>
+      </DialogContent>
+    </Dialog>
   );
 };
 
@@ -1552,13 +1642,66 @@ function useFilePreview(file?: File): string | undefined {
   return url;
 }
 
+/** Hook: read a text File into a string for preview. */
+function useFileText(file?: File): string | undefined {
+  const [text, setText] = useState<string>();
+  useEffect(() => {
+    if (!file || !file.type.startsWith("text/")) {
+      setText(undefined);
+      return;
+    }
+    let cancelled = false;
+    file.text().then((t) => { if (!cancelled) setText(t); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [file]);
+  return text;
+}
+
 /** Thumbnail for a single pending attachment in the composer. */
 const ComposerAttachmentItem = () => {
   const file: File | undefined = useAuiState((s: { attachment: { file?: File } }) => s.attachment?.file);
   const attachment = useAuiState((s: { attachment?: { type?: string; name?: string } }) => s.attachment);
   const preview = useFilePreview(file);
-  const isImage = attachment?.type === "image" && !!preview;
   const fileLabel = attachment?.name ?? file?.name ?? "Attachment";
+  const isPaste = isClipboardPasteAttachment(fileLabel, file?.type);
+  const pastedText = useFileText(isPaste ? file : undefined);
+  const [previewOpen, setPreviewOpen] = useState(false);
+
+  if (isPaste) {
+    const summary = pastedText ? summariseClipboardText(pastedText) : undefined;
+    return (
+      <AttachmentPrimitive.Root className="relative group shrink-0">
+        <button
+          type="button"
+          onClick={() => setPreviewOpen(true)}
+          className="h-16 w-56 max-w-full rounded-lg border border-border bg-muted/60 px-3 py-2 flex items-center gap-2 text-left transition-colors hover:bg-muted"
+          title="Click to view pasted text"
+        >
+          <ClipboardList className="w-5 h-5 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs font-medium text-foreground">Pasted text</span>
+            <span className="block truncate text-[10px] text-muted-foreground">
+              {summary ? `${summary.lines} line${summary.lines === 1 ? "" : "s"} · ${summary.chars.toLocaleString()} chars` : "loading…"}
+            </span>
+            {summary?.preview && (
+              <span className="block truncate text-[10px] text-muted-foreground/70">{summary.preview}</span>
+            )}
+          </span>
+        </button>
+        <AttachmentPrimitive.Remove className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-foreground text-background flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer">
+          <X className="w-3 h-3" />
+        </AttachmentPrimitive.Remove>
+        <ClipboardPreviewDialog
+          open={previewOpen}
+          onOpenChange={setPreviewOpen}
+          text={pastedText}
+          fileName={fileLabel}
+        />
+      </AttachmentPrimitive.Root>
+    );
+  }
+
+  const isImage = attachment?.type === "image" && !!preview;
   const extension = fileLabel.includes(".") ? fileLabel.split(".").pop()?.toUpperCase() : undefined;
 
   return (
@@ -2011,6 +2154,27 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
     }
   }, [isRunning, composerIsEmpty, queueComposerDraft]);
 
+  // Convert large plain-text clipboard pastes into a synthetic text-file
+  // attachment rather than dumping sprawling text into the composer.
+  const handleComposerPaste = useCallback(async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const dt = e.clipboardData;
+    if (!dt) return;
+    // Don't hijack if the user pasted files/images -- the library handles those.
+    if (dt.files && dt.files.length > 0) return;
+    const text = dt.getData("text/plain");
+    if (!text) return;
+    if (text.length < CLIPBOARD_PASTE_CHAR_THRESHOLD && text.split("\n").length < CLIPBOARD_PASTE_LINE_THRESHOLD) return;
+
+    e.preventDefault();
+    const fileName = makeClipboardPasteFileName();
+    const file = new File([text], fileName, { type: "text/plain" });
+    try {
+      await aui.composer().addAttachment(file);
+    } catch (err) {
+      toast.error(`Failed to attach pasted text: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }, [aui]);
+
   // Persist composer draft to localStorage
   const draftKey = composerSessionKey ? `agency-agent:composer-draft:${composerSessionKey}` : null;
   const draftRestoredRef = useRef(false);
@@ -2166,6 +2330,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
             maxRows={16}
             autoFocus
             onKeyDown={handleComposerKeyDown}
+            onPaste={handleComposerPaste}
           />
           <div className="flex items-center justify-between px-3 pb-2.5 min-w-0">
             <div className="flex items-center gap-1 min-w-0 overflow-hidden">
@@ -2260,6 +2425,7 @@ type UserFileContentPart = {
   mimeType: string;
   workspaceId?: string;
   path?: string;
+  size?: number;
 };
 
 type UserImageContentPart = {
@@ -2629,6 +2795,94 @@ const UserFilePart = ({
   );
 };
 
+/** Inline card for a sent clipboard-paste attachment. Click opens the text in a modal. */
+const UserClipboardPart = ({
+  data,
+  filename,
+  size,
+  shape = "standalone",
+}: {
+  data: string;
+  filename?: string;
+  size?: number;
+  shape?: FileCardShape;
+}) => {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState<string | undefined>(undefined);
+  const [error, setError] = useState(false);
+  const fetchedRef = useRef(false);
+
+  const loadText = useCallback(async () => {
+    if (fetchedRef.current || !data) return;
+    fetchedRef.current = true;
+    try {
+      if (data.startsWith("data:")) {
+        const commaIdx = data.indexOf(",");
+        const payload = commaIdx >= 0 ? data.slice(commaIdx + 1) : "";
+        const isBase64 = /;base64/i.test(data.slice(0, commaIdx >= 0 ? commaIdx : 0));
+        const decoded = isBase64
+          ? decodeURIComponent(escape(atob(payload)))
+          : decodeURIComponent(payload);
+        setText(decoded);
+        return;
+      }
+      const res = await fetch(data);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setText(await res.text());
+    } catch {
+      setError(true);
+      fetchedRef.current = false;
+    }
+  }, [data]);
+
+  const handleOpen = useCallback(() => {
+    void loadText();
+    setOpen(true);
+  }, [loadText]);
+
+  const shellClassName =
+    shape === "standalone"
+      ? "rounded-xl border border-border/70"
+      : shape === "top"
+        ? "rounded-t-xl border border-border/70"
+        : shape === "bottom"
+          ? "rounded-b-xl border border-border/70 border-t-0"
+          : "border border-border/70 border-t-0 rounded-none";
+
+  const sizeLabel = typeof size === "number"
+    ? `${size.toLocaleString()} chars`
+    : undefined;
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={handleOpen}
+        className={cn(
+          "flex w-full min-w-0 items-center gap-2 overflow-hidden bg-background/60 px-3 py-2 text-left transition-colors hover:bg-background",
+          shellClassName,
+        )}
+        title="Open pasted text"
+      >
+        <Clipboard className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium text-foreground">Pasted text</span>
+          <span className="block truncate text-[11px] text-muted-foreground">
+            {filename}{sizeLabel ? ` · ${sizeLabel}` : ""}
+          </span>
+        </span>
+        <span className="shrink-0 text-[10px] text-muted-foreground/80">Click to view</span>
+      </button>
+      <ClipboardPreviewDialog
+        open={open}
+        onOpenChange={setOpen}
+        text={error ? "(Failed to load pasted text.)" : text}
+        fileName={filename}
+      />
+    </>
+  );
+};
+
 /** Renders internal task completion events as structured cards. */
 const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => {
   const storeKey = `internal-${data.events.map((e) => e.task).join(",")}`;
@@ -2935,17 +3189,31 @@ const UserMessage = () => {
               <SmartText text={textContent} />
             </div>
           )}
-          {fileParts.map((part, index) => (
-            <UserFilePart
-              key={`${part.filename ?? "attachment"}-${index}`}
-              data={part.data}
-              filename={part.filename}
-              mimeType={part.mimeType}
-              workspaceId={part.workspaceId}
-              path={part.path}
-              shape={getFileCardShape(index, fileParts.length, hasText)}
-            />
-          ))}
+          {fileParts.map((part, index) => {
+            const shape = getFileCardShape(index, fileParts.length, hasText);
+            if (isClipboardPasteAttachment(part.filename, part.mimeType)) {
+              return (
+                <UserClipboardPart
+                  key={`${part.filename ?? "paste"}-${index}`}
+                  data={part.data}
+                  filename={part.filename}
+                  size={part.size}
+                  shape={shape}
+                />
+              );
+            }
+            return (
+              <UserFilePart
+                key={`${part.filename ?? "attachment"}-${index}`}
+                data={part.data}
+                filename={part.filename}
+                mimeType={part.mimeType}
+                workspaceId={part.workspaceId}
+                path={part.path}
+                shape={shape}
+              />
+            );
+          })}
           {(imageParts.length > 0 || audioUrls.length > 0) && (
             <div className={`${hasText || fileParts.length > 0 ? "mt-2" : ""} space-y-2`}>
               {imageParts.map((part, index) => (
