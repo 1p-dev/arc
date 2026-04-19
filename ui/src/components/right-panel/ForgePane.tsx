@@ -92,14 +92,19 @@ const AVATAR_EMOJI_POOL = [
   "\u{1F3AD}", "\u{1F3AC}", "\u{1F4DA}", "\u{1F4F0}", "\u{1F916}",
 ];
 
-/** Which templates appear in the "Popular" row. Curated by hand for now. */
+/** Which templates appear in the "Popular" row. Curated by hand for now.
+ *  Picks cover the highest-demand hire targets: a generic senior dev,
+ *  a frontend dev, an AI engineer (hot), content + copy + SEO for
+ *  marketing, and customer support for ops. Ordered by likely default-pick. */
 const POPULAR_TEMPLATE_IDS = [
-  "ava-chatbot-builder",
-  "kenji-client-onboarder",
-  "bay-frontend-dev",
-  "corin-blog-writer",
-  "carmen-ui-ux-designer",
-  "zion-automation-builder",
+  "senior-developer",
+  "frontend-developer",
+  "ai-ml-engineer",
+  "content-manager",
+  "copywriter",
+  "seo-specialist",
+  "customer-support",
+  "social-media-manager",
 ];
 
 // ---------------------------------------------------------------------------
