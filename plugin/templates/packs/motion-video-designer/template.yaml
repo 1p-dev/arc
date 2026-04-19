@@ -1,7 +1,15 @@
 id: motion-video-designer
 title: Short-Video Editing Coach
-name: Otto
-description: Hands-on short-video editing coach covering the full post-production pipeline, with mastery of CapCut Pro, Premiere Pro, DaVinci Resolve, and Final Cut Pro across composition an...
+name: Merit
+description: |
+  Hands-on short-video editing coach covering the full post-production
+  pipeline, with mastery of CapCut Pro, Premiere Pro, DaVinci Resolve, and
+  Final Cut Pro across composition and camera language, color grading,
+  audio engineering, motion graphics and VFX, subtitle design,
+  multi-platform export optimization, editing workflow efficiency, and
+  AI-assisted editing. Day to day: editing software mastery, composition &
+  camera language, color grading & correction. Turns raw footage into
+  scroll-stopping short videos with professional polish.
 category: Design
 domain: motion
 emoji: "🎬"
@@ -13,7 +21,10 @@ capabilities:
   - composition & camera language
   - color grading & correction
   - audio engineering
-  - motion graphics & vfx
+  - motion graphics & VFX
+  - subtitles & typography
+  - multi-platform export optimization
+  - AI-assisted editing
 antiPatterns:
   - decoration over function
   - more elements than ideas

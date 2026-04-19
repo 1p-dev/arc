@@ -75,8 +75,15 @@ export interface AgentTemplate {
   channel?: string;
   /** Owner agent id (defaults to "main" when sandbox=true). */
   owner?: string;
-  /** Skills to force-load / hint on the new agent. */
-  skills?: { forceLoaded?: string[]; hinted?: string[] };
+  /** Skills to force-load / hint on the new agent. The `meta` map
+   *  carries the per-skill name/description/emoji surfaced from each
+   *  `skills/<slug>/SKILL.md` in the pack, so the Forge preview card
+   *  can render skills as friendly cards instead of bare slugs. */
+  skills?: {
+    forceLoaded?: string[];
+    hinted?: string[];
+    meta?: Record<string, { name?: string; description?: string; emoji?: string }>;
+  };
   /** Dynamic tool definitions bundled with the pack (unparsed YAML array
    *  -- tool-author walks the operator through installing them). */
   tools?: unknown[];
@@ -185,6 +192,11 @@ function toStringArray(val: unknown): string[] {
 // ---------------------------------------------------------------------------
 
 function bundledTemplatesDir(): string {
+  // Build-time override: the index pre-builder (build-gallery-index.mjs)
+  // sets this because it loads this module as CJS, where import.meta.url
+  // is undefined. Plain runtime uses the import.meta path.
+  const override = process.env.AGENCY_BUNDLED_TEMPLATES_DIR;
+  if (override) return override;
   const thisFile = new URL(import.meta.url).pathname;
   const normalised = process.platform === "win32" ? thisFile.slice(1) : thisFile;
   return path.resolve(path.dirname(normalised), "..", "templates");
@@ -428,10 +440,34 @@ async function loadPack(
     const skillsRaw = await fs.readFile(path.join(packDir, "skills.yaml"), "utf-8");
     const parsed = parseYaml(skillsRaw) as Record<string, unknown> | undefined;
     if (parsed && typeof parsed === "object") {
-      skills = {
-        forceLoaded: toStringArray(parsed.forceLoaded),
-        hinted: toStringArray(parsed.hinted),
-      };
+      const forceLoaded = toStringArray(parsed.forceLoaded);
+      const hinted = toStringArray(parsed.hinted);
+      // For each referenced skill, try to read skills/<slug>/SKILL.md
+      // and surface its frontmatter (name / description / emoji). The
+      // UI renders skills as friendly cards using this meta.
+      const meta: Record<string, { name?: string; description?: string; emoji?: string }> = {};
+      for (const slug of [...forceLoaded, ...hinted]) {
+        try {
+          const skillMd = await fs.readFile(
+            path.join(packDir, "skills", slug, "SKILL.md"),
+            "utf-8",
+          );
+          const { meta: fm } = parseFrontmatter(skillMd);
+          const name = typeof fm.name === "string" ? fm.name : undefined;
+          const description = typeof fm.description === "string" ? fm.description : undefined;
+          // v1 skills stash emoji under metadata.openclaw.emoji; v2 use top-level `emoji`.
+          let emoji: string | undefined =
+            typeof fm.emoji === "string" ? fm.emoji : undefined;
+          if (!emoji && typeof fm.metadata === "string") {
+            const m = /"emoji"\s*:\s*"([^"]+)"/.exec(fm.metadata);
+            if (m) emoji = m[1];
+          }
+          if (name || description || emoji) meta[slug] = { name, description, emoji };
+        } catch {
+          // skill file missing or unreadable — skip
+        }
+      }
+      skills = { forceLoaded, hinted, meta };
     }
   } catch {
     // absent is fine
@@ -539,6 +575,62 @@ async function loadPacksFromDir(
 // ---------------------------------------------------------------------------
 
 let cachedTemplates: AgentTemplate[] | null = null;
+let cachedSummaries: AgentTemplateSummary[] | null = null;
+
+/** Path to the pre-built bundled-gallery index. Produced at build time by
+ *  `plugin/scripts/build-gallery-index.mjs`. Lives next to the bundled
+ *  templates so it ships inside the plugin zip. */
+function galleryIndexPath(): string {
+  return path.join(bundledTemplatesDir(), "packs", "_gallery-index.json");
+}
+
+/**
+ * List summaries for the gallery. Bundled templates come from the pre-built
+ * `gallery-index.json` (single file read, zero directory walks). User
+ * templates still scan `~/.openclaw/agent-templates/` at runtime because
+ * operators can add/edit them between plugin restarts.
+ *
+ * If the pre-built index is missing (dev setups that haven't run
+ * `npm run build:index` yet), we fall back to the slow full loader so
+ * nothing breaks -- just logs a warning.
+ */
+export async function listSummaries(forceReload = false): Promise<AgentTemplateSummary[]> {
+  if (cachedSummaries && !forceReload) return cachedSummaries;
+
+  let bundled: AgentTemplateSummary[];
+  try {
+    const raw = await fs.readFile(galleryIndexPath(), "utf8");
+    bundled = JSON.parse(raw) as AgentTemplateSummary[];
+  } catch {
+    // Fall back to the full loader. Slow, but keeps dev environments working
+    // before the first `build:index` run.
+    console.warn("[template-registry] gallery-index.json missing, falling back to runtime scan");
+    const all = await loadTemplates(forceReload);
+    cachedSummaries = all.map(templateToSummary);
+    return cachedSummaries;
+  }
+
+  // User templates are rare and small; scan live so operator edits show up
+  // without a plugin restart. We still go through loadTemplates-for-user-only
+  // because the scan needs to parse YAML + ROLE.md to build searchText.
+  const [userSimple, userPacks] = await Promise.all([
+    loadTemplatesFromDir(userTemplatesDir(), "user"),
+    loadPacksFromDir(userTemplatesDir(), "user"),
+  ]);
+  const userSummaries = [...userSimple, ...userPacks].map(templateToSummary);
+
+  // User templates win on id collision (they override bundled).
+  const byId = new Map<string, AgentTemplateSummary>();
+  for (const s of bundled) byId.set(s.id, s);
+  for (const s of userSummaries) byId.set(s.id, s);
+
+  cachedSummaries = [...byId.values()].sort((a, b) => {
+    const catCmp = a.category.localeCompare(b.category);
+    if (catCmp !== 0) return catCmp;
+    return a.name.localeCompare(b.name);
+  });
+  return cachedSummaries;
+}
 
 export async function loadTemplates(forceReload = false): Promise<AgentTemplate[]> {
   if (cachedTemplates && !forceReload) return cachedTemplates;

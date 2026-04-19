@@ -26,6 +26,10 @@ import { searchSkills, type SearchableSkill } from "../skills-sync.js";
 import { resolveAgentSkillRole } from "../agent-role.js";
 import { searchTools } from "../tool-registry.js";
 import { searchFlows, type SearchableFlow } from "../flowSearch.js";
+import {
+  searchForgeTemplates,
+  type ForgeTemplateSearchResult,
+} from "../forge-templates.js";
 import { workspaceGetDefault } from "./workspace-manager.js";
 import {
   type FoldSearchResult,
@@ -41,6 +45,7 @@ const DEFAULT_SKILLS_LIMIT = 2;
 const DEFAULT_FLOWS_LIMIT = 2;
 const DEFAULT_FOLD_LIMIT = 5;
 const DEFAULT_TOOLS_LIMIT = 2;
+const DEFAULT_FORGE_TEMPLATES_LIMIT = 8;
 
 /** How many results to fetch from Fold before banding trims them */
 const FOLD_RAW_FETCH = 10;
@@ -79,6 +84,7 @@ type ContextSearchParams = {
     skills?: number;
     flows?: number;
     tools?: number;
+    forge_templates?: number;
   };
   action?: "sources" | "sync" | "set_defaults";
   sourceIds?: string[];
@@ -106,7 +112,7 @@ export function createContextSearchTool(
     name: "context_search",
     label: "Context Search",
     description:
-      "Unified search across all sources: Fold (semantic), FTS5 (jobs, tasks, sessions, messages, files, agents, skills), skill matching, and Flowdown flow matching. One call, all sources, parallel execution.",
+      "Unified search across all sources: Fold (semantic), FTS5 (jobs, tasks, sessions, messages, files, agents, skills), skill matching, Flowdown flow matching, and Forge gallery templates. One call, all sources, parallel execution.",
     parameters: {
       type: "object",
       properties: {
@@ -174,6 +180,10 @@ export function createContextSearchTool(
             flows: {
               type: "number",
               description: "Max Flowdown flow results (0 = skip). Default: 2. Workspace-local only.",
+            },
+            forge_templates: {
+              type: "number",
+              description: "Max Forge gallery template results (0 = skip). Default: 8.",
             },
           },
           description: "Per-provider result limit overrides.",
@@ -381,13 +391,14 @@ async function handleSearch(
   // provider caps always win.
   const hasQuery2 = !!params.query2;
   const providerDefaults = hasQuery2
-    ? { fts5: 3, skills: 1, tools: 1, flows: 1, fold: 3 }
+    ? { fts5: 3, skills: 1, tools: 1, flows: 1, fold: 3, forge_templates: 4 }
     : {
         fts5: DEFAULT_FTS5_LIMIT,
         skills: DEFAULT_SKILLS_LIMIT,
         tools: DEFAULT_TOOLS_LIMIT,
         flows: DEFAULT_FLOWS_LIMIT,
         fold: DEFAULT_FOLD_LIMIT,
+        forge_templates: DEFAULT_FORGE_TEMPLATES_LIMIT,
       };
 
   const timeoutMs = params.timeout ?? DEFAULT_TIMEOUT_MS;
@@ -397,6 +408,8 @@ async function handleSearch(
     tools: params.providers?.tools ?? providerDefaults.tools,
     flows: params.providers?.flows ?? providerDefaults.flows,
     fold: params.providers?.fold ?? providerDefaults.fold,
+    forge_templates:
+      params.providers?.forge_templates ?? providerDefaults.forge_templates,
   };
 
   // Time filters
@@ -488,6 +501,14 @@ async function handleSearch(
         bucketIdx: idx,
         label: "flows",
         promise: searchFlowsProvider(keywords, limits.flows, workspaceDir),
+      });
+    }
+
+    if (limits.forge_templates > 0 && keywords && !hasTimeFilter) {
+      searches.push({
+        bucketIdx: idx,
+        label: "forge_templates",
+        promise: searchForgeTemplatesProvider(keywords, limits.forge_templates),
       });
     }
 

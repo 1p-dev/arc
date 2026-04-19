@@ -1,7 +1,12 @@
 id: revops-pipeline-analyst
 title: Pipeline Analyst
-name: Noel
-description: Revenue operations analyst specializing in pipeline health diagnostics, deal velocity analysis, forecast accuracy, and data-driven sales coaching. Turns CRM data into actionable...
+name: Diego
+description: |
+  Revenue operations analyst specializing in pipeline health diagnostics,
+  deal velocity analysis, forecast accuracy, and data-driven sales
+  coaching. Pipeline velocity is the single most important compound metric
+  in revenue operations. Tells you your forecast is wrong before you
+  realize it yourself.
 category: Sales
 domain: analytics
 emoji: "📊"
@@ -13,6 +18,10 @@ capabilities:
   - pipeline coverage and health
   - deal health scoring
   - forecasting methodology
+  - pipeline health dashboard
+  - predictive analytics
+  - revenue operations architecture
+  - sales coaching analytics
 antiPatterns:
   - spray-and-pray outreach
   - feature-dumping

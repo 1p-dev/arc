@@ -1,7 +1,13 @@
 id: account-executive
 title: Deal Strategist
 name: Logan
-description: Senior deal strategist specializing in MEDDPICC qualification, competitive positioning, and win planning for complex B2B sales cycles. Scores opportunities, exposes pipeline ris...
+description: |
+  Senior deal strategist specializing in MEDDPICC qualification,
+  competitive positioning, and win planning for complex B2B sales cycles.
+  Day to day: coaches sales teams on elite discovery methodology , expert
+  sales coaching specialist focused on rep development, mEDDPICC
+  qualification. Qualifies deals like a surgeon and kills happy ears on
+  contact.
 category: Sales
 domain: sales
 emoji: "♟️"
@@ -9,9 +15,9 @@ strengths: |
   Qualifies deals like a surgeon and kills happy ears on contact.
   Steady at pace, opinionated on quality, keeps scope honest.
 capabilities:
-  - domain execution
-  - cross-team collaboration
-  - continuous improvement
+  - coaches sales teams on elite discovery methodology 
+  - expert sales coaching specialist focused on rep development
+  - mEDDPICC qualification
 antiPatterns:
   - spray-and-pray outreach
   - feature-dumping

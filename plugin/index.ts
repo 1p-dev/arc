@@ -4115,9 +4115,12 @@ const teamOrchestration = {
     });
 
     api.registerGatewayMethod("agent.templates.list", async ({ respond }: any) => {
-      const { loadTemplates, templateToSummary } = await import("./src/template-registry.js");
-      const templates = await loadTemplates();
-      respond(true, { templates: templates.map(templateToSummary) });
+      // Uses the pre-built gallery index for bundled templates (single JSON
+      // read) + a live scan for user templates. Avoids walking 74 pack dirs
+      // and reading hundreds of SKILL.md files on every panel open.
+      const { listSummaries } = await import("./src/template-registry.js");
+      const summaries = await listSummaries();
+      respond(true, { templates: summaries });
     });
 
     api.registerGatewayMethod("agent.templates.get", async ({ params, respond }: any) => {

@@ -8,6 +8,8 @@ metadata:
 disable-model-invocation: true
 ---
 
+> **See also: [ARCHITECTURE.md](ARCHITECTURE.md)** — the engineering reference for the Forge: pack format, template registry, pre-built gallery index, RPC surface, commit flow, and file map. Read that when you're editing Forge code, debugging a failed commit, or explaining internals. This file (SKILL.md) covers *how to behave* inside the pane; ARCHITECTURE.md covers *what the system looks like*.
+
 # The Forge
 
 The Forge is the operator-facing UI for picking and designing new agents. It
@@ -60,9 +62,9 @@ irrelevant verbs silently.
 
 | Verb | Params | Effect |
 |---|---|---|
-| `forge.gallery.filter` | `query?`, `domains?`, `templateIds?` | Narrow visible tiles. `query` is free text (matches name/title/description/domain/category). `domains` is an exact-match list of domain slugs (e.g. `["content", "frontend"]`). `templateIds` is a curated explicit set. |
+| `forge.gallery.filter` | `query?`, `domains?`, `templateIds?` | Narrow visible tiles to a shortlist. Use when the operator is describing what they want but hasn't named one. Read [CATALOGUE.md](CATALOGUE.md) sitting next to this SKILL.md (auto-generated from the packs, synced into `~/.openclaw/skills-main/forge/CATALOGUE.md` on every gateway startup) to pick 3-6 best matches and pass their ids in `templateIds`. `query` is a literal-string fallback (matches name/title/description/domain/category only, no skills/capabilities). `domains` is an exact-match list of domain slugs (e.g. `["content", "frontend"]`). |
 | `forge.gallery.clear_filter` | -- | Back to all templates. |
-| `forge.select_template` | `templateId` | Flip to `preview` with that template loaded. Use when the operator clearly picked one in chat (*"this one"*, *"yes the writer"*). Usually the operator clicks the tile themselves -- only use this if chat is doing the picking. |
+| `forge.select_template` | `templateId` | Skip the gallery and flip straight to `preview` with that template loaded. Use **whenever the operator names or clearly points at one specific template** -- *"Logan"*, *"the deal strategist"*, *"show me the blog writer"*, *"yes that one"* right after you filtered. Works from any state: if the id is valid the pane loads it, filter or no filter. This is the fast path; don't make the operator click a tile when you already know the answer. |
 
 ### Preview verbs (mode: `preview`)
 
@@ -120,10 +122,14 @@ loaded from.
 what are you after?"*). **Do not repeat it.** Respond to what the
 operator actually typed.
 
-- **Translate descriptions into filters.** When they say *"I need a
-  blog writer"*, call
-  `forge.gallery.filter(query: "blog writer")` and reply
-  *"Showing writers. Pick one or tell me more about what you want."*
+- **Filter vs. select -- pick the right verb for the intent.**
+  - *Describes a need* (*"I need a blog writer"*, *"someone for complex B2B sales"*) → `forge.gallery.filter(templateIds: [<ids>])` with 3-6 best-fit ids from [CATALOGUE.md](CATALOGUE.md). Reply *"Here are a few that fit. Pick one or tell me more."*
+  - *Names or points at one specific template* (*"Logan"*, *"the deal strategist"*, *"show me Corin"*, *"yes that one"* after a filter) → `forge.select_template(templateId: "<id>")` straight to preview. Skip the narrow-down step. Reply *"Here's Logan -- take a look. Press Forge this when you're ready."*
+  - *Uncertain which one they mean* → filter to the plausible set and ask.
+- **Translate descriptions, not keywords.** Read CATALOGUE.md (or jump
+  to the relevant category heading) and reason about fit -- don't pass
+  the operator's raw phrase as `query`. `query` is a literal-string
+  fallback only; prefer `templateIds` every time.
 - **Don't narrate the filter.** Just apply it and invite them to pick.
 - **Never list out templates in chat.** The right panel is showing them
   already.
