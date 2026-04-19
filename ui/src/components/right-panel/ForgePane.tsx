@@ -1064,7 +1064,7 @@ function GalleryRow({
           <button
             onClick={() => scrollByTiles(-1)}
             aria-label="Scroll left"
-            className="absolute left-2 top-12 -translate-y-1/2 z-10 w-12 h-12 rounded-full bg-foreground text-background hover:scale-110 shadow-xl flex items-center justify-center opacity-0 group-hover/row:opacity-100 transition-all duration-200"
+            className="absolute left-2 top-12 -translate-y-1/2 z-10 w-12 h-12 rounded-full bg-foreground text-background hover:scale-110 shadow-xl flex items-center justify-center opacity-0 group-hover/row:opacity-100 transition-opacity duration-300"
           >
             <ChevronLeft className="w-6 h-6" strokeWidth={2.5} />
           </button>
@@ -1073,14 +1073,14 @@ function GalleryRow({
           <button
             onClick={() => scrollByTiles(1)}
             aria-label="Scroll right"
-            className="absolute right-2 top-12 -translate-y-1/2 z-10 w-12 h-12 rounded-full bg-foreground text-background hover:scale-110 shadow-xl flex items-center justify-center opacity-0 group-hover/row:opacity-100 transition-all duration-200"
+            className="absolute right-2 top-12 -translate-y-1/2 z-10 w-12 h-12 rounded-full bg-foreground text-background hover:scale-110 shadow-xl flex items-center justify-center opacity-0 group-hover/row:opacity-100 transition-opacity duration-300"
           >
             <ChevronRight className="w-6 h-6" strokeWidth={2.5} />
           </button>
         )}
         <div
           ref={scrollerRef}
-          className="flex gap-3 overflow-x-auto pb-1 scroll-smooth [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent [&::-webkit-scrollbar-thumb]:transition-colors [&::-webkit-scrollbar-thumb]:duration-200 group-hover/row:[&::-webkit-scrollbar-thumb]:bg-foreground [scrollbar-color:transparent_transparent] group-hover/row:[scrollbar-color:rgb(var(--foreground))_transparent]"
+          className="flex gap-3 overflow-x-auto pb-1 scroll-smooth [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent [&::-webkit-scrollbar-thumb]:transition-colors [&::-webkit-scrollbar-thumb]:duration-200 group-hover/row:[&::-webkit-scrollbar-thumb]:bg-foreground [scrollbar-color:transparent_transparent] group-hover/row:[scrollbar-color:hsl(var(--foreground))_transparent]"
         >
         {showCreateNew && (
           <button
