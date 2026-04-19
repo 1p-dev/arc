@@ -70,8 +70,12 @@ interface TemplateFull extends TemplateSummary {
   channel?: string;
   capabilities?: string[];
   strengths?: string;
+  antiPatterns?: string[];
   knowledge?: Array<{ path: string; content: string }>;
   tools?: unknown[];
+  credit?: string;
+  sourceUrl?: string;
+  sourceProject?: string;
 }
 
 /** Shuffleable emoji set for the avatar tile (used when a template has no
@@ -1179,29 +1183,128 @@ function ForgePreview({ templateId, fetchTemplate, onBack, onPublishSummary }: F
           </div>
         )}
 
-        {/* Skills */}
-        {template.skills?.forceLoaded && template.skills.forceLoaded.length > 0 && (
-          <div className="px-5 py-4 border-t border-border">
-            <h4 className="text-[11px] uppercase tracking-wider text-muted-foreground mb-2">Skills</h4>
+        {/* Strengths -- distinct from description. Shows up below the ROLE sections. */}
+        {template.strengths && template.strengths.trim() && template.strengths.trim() !== template.description.trim() && (
+          <section className="px-5 py-4 border-t border-border">
+            <h4 className="text-[11px] uppercase tracking-wider text-muted-foreground mb-2">Strengths</h4>
+            <p className="text-sm whitespace-pre-wrap leading-relaxed">{template.strengths.trim()}</p>
+          </section>
+        )}
+
+        {/* Capabilities -- explicit list of what they do. */}
+        {template.capabilities && template.capabilities.length > 0 && (
+          <section className="px-5 py-4 border-t border-border">
+            <h4 className="text-[11px] uppercase tracking-wider text-muted-foreground mb-2">Capabilities</h4>
+            <ul className="text-sm space-y-1 list-disc pl-5">
+              {template.capabilities.map((c, i) => (
+                <li key={i} className="leading-snug">{c}</li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {/* Anti-patterns -- things they will push back on. */}
+        {template.antiPatterns && template.antiPatterns.length > 0 && (
+          <section className="px-5 py-4 border-t border-border">
+            <h4 className="text-[11px] uppercase tracking-wider text-muted-foreground mb-2">Won't do</h4>
+            <ul className="text-sm space-y-1 list-disc pl-5 text-muted-foreground">
+              {template.antiPatterns.map((a, i) => (
+                <li key={i} className="leading-snug">{a}</li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {/* Skills -- split into Core (force-loaded) and Available (hinted). */}
+        {(template.skills?.forceLoaded?.length || template.skills?.hinted?.length) && (
+          <section className="px-5 py-4 border-t border-border space-y-3">
+            <h4 className="text-[11px] uppercase tracking-wider text-muted-foreground">Skills</h4>
+
+            {template.skills?.forceLoaded && template.skills.forceLoaded.length > 0 && (
+              <div>
+                <div className="text-[11px] text-muted-foreground mb-1.5">
+                  Core <span className="opacity-60">· always loaded</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {template.skills.forceLoaded.map((s) => (
+                    <span
+                      key={s}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-mono border border-primary/30"
+                      title="Force-loaded — full skill body in the system prompt every turn"
+                    >
+                      <Check className="w-3 h-3" />
+                      {s}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {template.skills?.hinted && template.skills.hinted.length > 0 && (
+              <div>
+                <div className="text-[11px] text-muted-foreground mb-1.5">
+                  Available <span className="opacity-60">· loaded on demand via search</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {template.skills.hinted.map((s) => (
+                    <span
+                      key={s}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-accent/60 text-xs font-mono border border-border text-foreground/80"
+                      title="Hinted — name + description shown in the catalogue, body loaded on demand"
+                    >
+                      {s}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Knowledge files (sandbox packs). */}
+        {template.knowledge && template.knowledge.length > 0 && (
+          <section className="px-5 py-4 border-t border-border">
+            <h4 className="text-[11px] uppercase tracking-wider text-muted-foreground mb-2">Knowledge</h4>
             <div className="flex flex-wrap gap-1.5">
-              {template.skills.forceLoaded.map((s) => (
-                <span
-                  key={s}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-accent/70 text-xs font-mono border border-border"
-                  title="Required"
-                >
-                  <Check className="w-3 h-3 opacity-60" />
-                  {s}
+              {template.knowledge.map((f) => (
+                <span key={f.path} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-xs font-mono border border-amber-200 dark:border-amber-800/50">
+                  {f.path.replace(/^KNOWLEDGE\//, "")}
                 </span>
               ))}
             </div>
-          </div>
+          </section>
         )}
 
+        {/* Pending dynamic tools (sandbox packs). */}
+        {template.tools && template.tools.length > 0 && (
+          <section className="px-5 py-4 border-t border-border">
+            <h4 className="text-[11px] uppercase tracking-wider text-muted-foreground mb-2">Pending tools</h4>
+            <p className="text-xs text-muted-foreground">
+              {template.tools.length} dynamic tool{template.tools.length === 1 ? "" : "s"} bundled. Not auto-installed -- main walks you through review.
+            </p>
+          </section>
+        )}
+
+        {/* Sandbox channel default. */}
         {template.sandbox && template.channel && (
-          <div className="px-5 py-4 border-t border-border text-xs text-muted-foreground">
+          <section className="px-5 py-4 border-t border-border text-xs text-muted-foreground">
             Default channel: <span className="font-mono text-foreground">{template.channel}</span>
-          </div>
+          </section>
+        )}
+
+        {/* Credit / licence / source. */}
+        {(template.credit || template.sourceUrl || template.sourceProject) && (
+          <section className="px-5 py-4 border-t border-border text-[11px] text-muted-foreground space-y-0.5">
+            {template.credit && <div>Credit: {template.credit}</div>}
+            {template.sourceProject && <div>Source: <span className="font-mono">{template.sourceProject}</span></div>}
+            {template.sourceUrl && (
+              <div>
+                <a href={template.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline break-all">
+                  {template.sourceUrl}
+                </a>
+              </div>
+            )}
+          </section>
         )}
       </div>
     </div>
