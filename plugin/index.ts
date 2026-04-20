@@ -1569,9 +1569,9 @@ const teamOrchestration = {
     // Guard: the plugin module may be loaded multiple times (OpenClaw calls
     // loadOpenClawPlugins from 4 callsites). Only register the orchestration
     // service once to avoid duplicate polling timers and race conditions.
-    const g = globalThis as Record<string, unknown>;
-    if (!g.__teamOrchestrationServiceRegistered) {
-      g.__teamOrchestrationServiceRegistered = true;
+    const gOrch = globalThis as Record<string, unknown>;
+    if (!gOrch.__teamOrchestrationServiceRegistered) {
+      gOrch.__teamOrchestrationServiceRegistered = true;
       api.registerService(createOrchestrationService());
     }
 
