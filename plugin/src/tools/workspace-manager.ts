@@ -115,16 +115,35 @@ export async function ensureDefaultWorkspace(): Promise<Workspace> {
  */
 export async function ensureAgentWorkspaces(
   agents: Array<{ id: string; name: string; workspace: string; agentDir?: string }>,
-): Promise<{ registered: number; skipped: number }> {
+): Promise<{ registered: number; skipped: number; cleanedUp: number }> {
   const db = getDb();
   let registered = 0;
   let skipped = 0;
+  let cleanedUp = 0;
 
   for (const agent of agents) {
+    // --- Dedup pass first ------------------------------------------------
+    // The plugin's register function can fire multiple times concurrently
+    // at gateway startup, so several parallel invocations of this function
+    // may race past the "does the row exist" check and each create a fresh
+    // workspace row for the same agent. Collapse any duplicates upfront so
+    // we always converge on one canonical row per agent, ordered by createdAt.
+    const dupes = db.prepare(
+      "SELECT id FROM workspaces WHERE agentId = ? AND kind = 'agent' ORDER BY createdAt ASC",
+    ).all(agent.id) as Array<{ id: string }>;
+    if (dupes.length > 1) {
+      const keeper = dupes[0];
+      const rest = dupes.slice(1).map((r) => r.id);
+      const placeholders = rest.map(() => "?").join(",");
+      db.prepare(`DELETE FROM workspaces WHERE id IN (${placeholders})`).run(...rest);
+      cleanedUp += rest.length;
+      skipped++;
+      // Keeper already stamped with agentId + kind='agent'; nothing else to do.
+      continue;
+    }
+
     // --- Agent working directory (kind = "agent") ---
-    const existingAgent = db.prepare(
-      "SELECT id FROM workspaces WHERE agentId = ? AND kind = 'agent'",
-    ).get(agent.id) as { id: string } | undefined;
+    const existingAgent = dupes[0];
 
     if (existingAgent) {
       skipped++;
@@ -149,18 +168,32 @@ export async function ensureAgentWorkspaces(
         if (ws.isDefault) {
           skipped++;
         } else {
-          const now = toIsoNow();
-          db.prepare("UPDATE workspaces SET agentId = ?, kind = 'agent', updatedAt = ? WHERE id = ?").run(
-            agent.id, now, ws.id,
-          );
-          registered++;
+          // Between `ensureNamedWorkspaceForLocalPath` returning and this
+          // stamping UPDATE, a concurrent caller may have already created
+          // + stamped a row for the same agent. Re-check before stamping;
+          // if someone else beat us to it, drop the row we just created so
+          // we don't leave an orphan row with the same localPath but no
+          // agentId mapping.
+          const winnerNow = db.prepare(
+            "SELECT id FROM workspaces WHERE agentId = ? AND kind = 'agent'",
+          ).get(agent.id) as { id: string } | undefined;
+          if (winnerNow && winnerNow.id !== ws.id) {
+            db.prepare("DELETE FROM workspaces WHERE id = ?").run(ws.id);
+            cleanedUp++;
+            skipped++;
+          } else {
+            const now = toIsoNow();
+            db.prepare("UPDATE workspaces SET agentId = ?, kind = 'agent', updatedAt = ? WHERE id = ?").run(
+              agent.id, now, ws.id,
+            );
+            registered++;
+          }
         }
       }
     }
-
   }
 
-  return { registered, skipped };
+  return { registered, skipped, cleanedUp };
 }
 
 // ---------------------------------------------------------------------------

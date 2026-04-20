@@ -1346,13 +1346,32 @@ const teamOrchestration = {
     }
 
     // Gate: RPCs that depend on agent profiles await this promise.
-    let resolveProfilesReady: () => void;
-    const profilesReady = new Promise<void>((r) => { resolveProfilesReady = r; });
+    // The register function can fire multiple times in the OpenClaw harness
+    // (same pattern already guarded by __elMonitor / __anthropicProviderRegistered
+    // / __promptModeEnforced above). If we run the profile-hydration IIFE
+    // on each register call the per-invocation logs fire N times and, worse,
+    // concurrent ensureAgentWorkspaces calls race and create duplicate
+    // workspace rows per agent. A module-level gate serialises all register
+    // callers onto the same single-fire promise.
+    type StartupGate = { ran: boolean; profilesReady: Promise<void>; resolve: () => void };
+    const g = globalThis as unknown as { __aaStartupGate?: StartupGate };
+    if (!g.__aaStartupGate) {
+      let resolve!: () => void;
+      const profilesReady = new Promise<void>((r) => { resolve = r; });
+      g.__aaStartupGate = { ran: false, profilesReady, resolve };
+    }
+    const resolveProfilesReady = g.__aaStartupGate.resolve;
+    const profilesReady = g.__aaStartupGate.profilesReady;
+    const alreadyRan = g.__aaStartupGate.ran;
+    g.__aaStartupGate.ran = true;
+    if (alreadyRan) {
+      api.logger.info("[startup] plugin re-registered; skipping profile hydration + core-agent provisioning (one-shot gate)");
+    }
 
     // ── Agent profile hydration (independent -- no config writes) ───────
     // Disk (profile.json) is the single source of truth. Builtins and
     // config-only agents are seeded on first run, then loaded from disk.
-    (async () => {
+    if (!alreadyRan) (async () => {
       try {
         const { loadPersistedProfiles, persistAgentProfile } = await import("./src/tools/debug-utils.js");
         const { getAgentProfile, BUILTIN_PROFILES } = await import("./src/agent-registry.js");
@@ -1424,7 +1443,10 @@ const teamOrchestration = {
 
     // Ensure core agents are provisioned (coordinator + planners),
     // then register their workspaces as named workspaces in the DB.
-    ensureCoreAgents(api.logger)
+    // Same single-fire gate: see __aaStartupGate above. Concurrent
+    // ensureCoreAgents + ensureAgentWorkspaces calls race and produce
+    // duplicate workspace rows per agent; the gate prevents that.
+    if (!alreadyRan) ensureCoreAgents(api.logger)
       .then(async () => {
         try {
           const raw = await fs.readFile(nodePath.join(process.env.HOME || require("os").homedir(), ".openclaw", "openclaw.json"), "utf-8");
@@ -1457,6 +1479,7 @@ const teamOrchestration = {
           if (agents.length > 0) {
             const result = await ensureAgentWorkspaces(agents);
             if (result.registered > 0) api.logger.info(`[workspace] registered ${result.registered} agent workspace(s)`);
+            if (result.cleanedUp > 0) api.logger.info(`[workspace] cleaned up ${result.cleanedUp} duplicate agent workspace row(s)`);
             const mainEntry = (config?.agents?.list ?? []).find((a: any) => a.default);
             if (mainEntry?.id) await workspaceAutoPinMain(mainEntry.id);
           }
