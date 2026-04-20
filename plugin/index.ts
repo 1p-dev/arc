@@ -4237,25 +4237,43 @@ const teamOrchestration = {
     // --- Forge: session activation (skill pre-load) --------------------
     // Called by the UI when the Forge gallery opens. Marks the sessionKey
     // so `before_prompt_build` injects `create-agent` + `forge` skills.
+    //
+    // Guard: only persist kind=forge on a PRISTINE session (zero messages
+    // in session_index). Without this guard, navigating to an existing
+    // onboarding chat with `?forge=gallery` in the URL -- or any other path
+    // that calls activate against a session with conversation history --
+    // permanently rebadges the session as forge, so every later sidebar
+    // click opens the forge pane instead of the chat. The in-memory
+    // `forgeActiveSessions` flag still engages for this turn so current
+    // prompt-build gets the forge skills, but we don't scribble over the
+    // durable kind.
     api.registerGatewayMethod("forge.session.activate", ({ params, respond }: any) => {
       const sessionKey = params?.sessionKey as string | undefined;
       if (!sessionKey) { respond(false, { error: "missing sessionKey" }); return; }
       forgeActiveSessions.set(sessionKey, Date.now());
-      sessionIndexSetKind(sessionKey, "forge");
-      if (!sessionIndexGet(sessionKey)?.title) {
-        sessionIndexSetTitle(sessionKey, "New Agent");
+
+      const existing = sessionIndexGet(sessionKey);
+      const pristine = !existing || existing.messageCount === 0;
+      if (pristine) {
+        sessionIndexSetKind(sessionKey, "forge");
+        if (!existing?.title) {
+          sessionIndexSetTitle(sessionKey, "New Agent");
+        }
+        emitSessionIndexUpdated(sessionKey, {
+          action: "kind",
+          kind: "forge",
+          agentId: parseAgentIdFromKey(sessionKey) ?? "main",
+        });
+      } else {
+        api.logger.info(`[forge] activate skipped durable kind-mark for ${sessionKey} (${existing.messageCount} msgs, kind=${existing.kind ?? "null"})`);
       }
+
       // Failsafe: clean entries older than 1 hour
       const cutoff = Date.now() - 3600_000;
       for (const [k, ts] of forgeActiveSessions) {
         if (ts < cutoff) forgeActiveSessions.delete(k);
       }
-      emitSessionIndexUpdated(sessionKey, {
-        action: "kind",
-        kind: "forge",
-        agentId: parseAgentIdFromKey(sessionKey) ?? "main",
-      });
-      respond(true, { ok: true });
+      respond(true, { ok: true, kindApplied: pristine });
     });
     // UI publishes live Forge pane state here whenever anything the LLM
     // needs to see changes. The `before_prompt_build` hook reads this
