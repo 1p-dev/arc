@@ -1,184 +1,171 @@
 ---
 name: agency-memory-search
-description: "Memory systems: Engram (tiered markdown memory), Fold (semantic vector search), search indexer (FTS5), session index."
+description: "Memory framework for Easy and the agency platform -- Search/Work/Save loop, seven routing patterns, per-agent memory styles (memory-main / memory-worker / memory-project / sandbox-remember), AGENTS.md priming slot, engram tiers, Fold, context_search, session index."
 metadata:
   openclaw:
-    emoji: "🧠"
+    emoji: "\U0001F9E0"
 disable-model-invocation: true
 ---
 
-# Memory & Search
+# Memory framework
 
-Four complementary systems for storing and retrieving knowledge: Engram (structured project memory), Fold (semantic code search), the search indexer (full-text search), and the session index (chat metadata).
+Every agent on the platform runs the same universal loop, with one of four memory styles that names concrete stores.
 
-## Engram (project memory)
+## The rule
 
-Engram is a tiered markdown memory system stored in `engram/` within the project repo (committed to git). It converts work experience into structured knowledge that persists across sessions.
+**Save where the next turn's search will look.**
 
-### Memory tiers
+Memory is a routing problem. At save time, predict the recall cue -- what question would a future agent ask that should surface this lesson, and where does that question go? If no future search would hit the planned destination, fix the path (edit a skill, a flow, or a priming slot so the knowledge arrives automatically) or do not save.
 
-| Tier | Purpose | Limit | Management |
-|------|---------|-------|------------|
-| **Core** | Critical decisions and lessons. Never evicted | ~20 entries | Sleep only |
-| **Conscious** | Active project context. Scanned before every response | 36 max | Engram agent |
-| **Subconscious** | Background knowledge. Checked when topic feels familiar | 36 max | Engram agent |
-| **Short-term** | Recent session context. FIFO | 36 max | Engram agent |
-| **Archive** | Notable history that did not make Core | No hard limit | Sleep |
+## The loop
 
-### File structure
+Every agent on every turn:
 
 ```
-engram/
-  memory.md                    # Main memory file (all tiers, protocol, Fold projects table)
-  concepts/                    # Structured knowledge
-    apis/                      #   API references
-    decisions/                 #   Architecture decisions
-    problems/                  #   Known issues and fixes
-    projects/                  #   Project-specific knowledge
-    tools/                     #   Tool documentation
-    workflows/                 #   Process documentation
-  events/                      # Session logs
-    2026/MM/DD.md              #   Per-day session summaries
-  inbox/                       # Drop zone for new learnings
+1. SEARCH  ->  2. WORK  ->  3. SAVE
 ```
 
-### Protocol (every session)
+Driven by three skills:
 
-1. Load `engram/memory.md` at session start
-2. Scan Conscious tier before every response
-3. Check Subconscious if topic feels familiar
-4. Search Fold (`memory_search`) before grepping source files
-5. Read returned files for detail
+- **`nano-loop`** (force-loaded) -- the skeleton. Search first (`context_search`). Triggers for save. "Save first, ship second". When a trigger fires, load the next two skills.
+- **`agent-memory`** (on-demand, loaded at save time) -- the universal routing rule + 7-pattern decision tree + inline vs big-batch.
+- **The memory style skill** (on-demand, loaded at save time or when memory comes up) -- names this agent's concrete stores and allowances.
 
-### Engram agent
+## Memory styles
 
-A CLI sub-agent that processes new learnings. Spawned via the Task tool with the engram agent config from `.claude/agents/engram.md`. Four operations:
-- **Trim**: remove noise from input
-- **Record**: write events to `events/`
-- **Analyse**: extract concepts to `concepts/`
-- **Update**: promote/demote entries across tiers
+Each agent has one style. The force-loaded role skill names which.
 
-**Sleep**: periodic consolidation (nightly or session end). Reviews all tiers, promotes/demotes, archives stale entries.
+| Style | Default for | AGENTS.md budget | Writes | Notes |
+|---|---|---|---|---|
+| `memory-main` | main agent (Easy) | ~40 lines | all stores | Personal memory. Rich. Spawns Engram at session end. |
+| `memory-worker` | workers (coder / writer / designer / researcher / sysadmin / etc.) | ~20 lines | own AGENTS.md, craft concepts, role skills | Craft-scoped. Techniques and tool quirks. Project facts get surfaced back to main/coord. |
+| `memory-project` | coordinators | ~30 lines | shared project engram, `engram/guides/`, `memory.md ## Common Problems` | Project-shared. Guide files by work-type. |
+| `sandbox-remember` | sandboxed (customer-facing) agents | read-only | `suggestion_record` only | Write-restricted. One-way channel to owner for review. |
 
-### Per-agent memory
+The role skills that name each style:
+- `nano-main-flow` (main) -> `memory-main`
+- `nano-worker-responsibilities` (workers) -> `memory-worker`
+- `job-coordinator` (coordinators) -> `memory-project`
+- `sandbox-agent-core` (sandboxed) -> `sandbox-remember`
 
-Each agent has its own `ENGRAM.md` at workspace root (role-specific template). Workers and coordinators have personal learning agents that process their own experiences. Main agent engram is project-scoped (shared).
+Per-agent override: `PromptConfig.skills.forceLoaded` can swap the role skill for a custom variant; the memory style is named there.
 
-### Hit tracking
+## The seven patterns
 
-When a memory is referenced, tell Engram: "Bump engram/path/to/file.md". Hits influence promotion during Sleep.
+`agent-memory` runs this tree. First match wins.
 
----
+| # | Pattern | Destination | Recall cue |
+|---|---------|-------------|------------|
+| 1 | **Priming slot** | Per-agent workspace `AGENTS.md` | Auto-loaded every turn |
+| 2 | **Procedure edit** | Edit the matching `SKILL.md` or `.flow.md` | Next `context_search` that returns that skill |
+| 3 | **Skill description** | Skill's description field (trigger-phrase tuning) | `skills_search` / skill catalogue |
+| 4 | **Concept note** | `engram/concepts/<category>/<slug>.md` | `context_search` on the topic name |
+| 5 | **Knowledge base bulk** | A corpus of markdown indexed by Fold (code docs, sales playbooks, support articles) | `context_search` / Fold `memory_search` |
+| 6 | **Index / pointer** | `## Fold projects` table in `memory.md` or a `resources.md` | Session start / when agent reaches for a store |
+| 7 | **Suggestion** (locked agents only) | `SUGGESTIONS.md` via `suggestion_record` | Owner reviews, applies one of 1-6 |
 
-## Fold (semantic search)
+Episodic events (`engram/events/`) are auto-populated by `session_digest` during big-batch saves. Agents do not pick this destination manually.
 
-Fold is a semantic indexing service that indexes workspace files into vector embeddings for meaning-based search. Backed by Qdrant vector database.
+Tool-description fixes collapse into skill edits -- we do not patch tool schemas directly; we update the skill that describes the tool.
 
-### How it works
+## AGENTS.md priming slot
 
-1. Fold service watches workspace directories for file changes
-2. Files are chunked and embedded into vectors
-3. Queries are embedded and compared via cosine similarity
-4. Returns ranked file paths with relevance scores
+Per-agent workspace `AGENTS.md` is force-loaded every turn. Use for rules that must influence every turn:
 
-### Fold project slugs
+- Operator preferences ("British English", "terse replies")
+- Load-bearing behavioural constraints
+- Escalation contacts
 
-| Project | Slug | Use for |
-|---------|------|---------|
-| Agency Agent | `agency-agent` | This workspace (UI, plugin, planning, engram) |
-| OpenClaw | `openclaw` | OpenClaw agent framework (reference only) |
+Budget varies by style (see table above). Every byte costs every turn for every response. Prune when adding. When a line stops being every-turn important, demote it to `engram/memory.md` Core.
 
-### Agent tools
+**Not a mechanics file.** Memory mechanics live in the style skill. AGENTS.md holds rules only.
 
-| Tool | Purpose |
-|------|---------|
-| `fold_search` | Semantic search within an attached workspace |
-| `fold_memories` | Browse Fold memories for a project |
+## engram/memory.md tiers
 
-### Gateway RPCs
+Not force-loaded. Read on demand when `context_search` points there, after compaction, or when you need project past you do not have.
 
-`fold.status`, `fold.projects`, `fold.attach`, `fold.detach`, `fold.project`, `fold.stats`, `fold.reindex`, `fold.search`
+| Tier | Cap | Purpose | Managed |
+|------|-----|---------|---------|
+| Core | ~20 | Load-bearing decisions | Engram Sleep + inline one-liners |
+| Conscious | 16 | Active priorities | Engram Sleep |
+| Subconscious | 16 | Background knowledge | Engram Sleep |
+| Short-term | 16 | Recent session context (FIFO) | Engram Sleep |
+| Archive | unlimited | Notable history that did not make Core | Engram Sleep |
 
-### Infrastructure
+## Engram sub-agent -- big-batch only
 
-- **Service**: port 3030, Docker container
-- **Vector DB**: Qdrant (separate container)
-- **LLM backend**: uses OpenClaw gateway for embeddings
-- **Workspace attachment**: each workspace can link to one Fold project via `foldProjectId`
+Engram is a CLI learning agent invoked via `sessions_spawn(agent: "general", ...)` with the template at `.claude/agents/engram.md`. **Scope is narrow**:
 
-### Workspace attachment
+- "Remember everything" at session end
+- "Sleep" for consolidation (nightly / periodic)
+- Multi-topic digests the operator asked to process
 
-See `agency-workspaces` child skill for details on how Fold attaches to workspaces.
+Single-fact saves write inline. No sub-agent. The router skill chooses.
 
----
+Spawn pattern:
+```
+digest = session_digest(sessionKey: "self")
+sessions_spawn({
+  task: "You are now the Engram learning agent. Read and follow ENGRAM.md, then process this session digest:\n\n<digest>",
+  label: "Engram"
+})
+```
 
-## Search indexer (full-text search)
+For Sleep: same pattern, task `"Sleep"`. Tier promotion / demotion, dead-link cleanup, concept health.
 
-Standalone TypeScript service that indexes platform data into SQLite FTS5 for full-text search. Replaced Meilisearch + MySQL in 2026-03-23 (~490MB RAM freed, 485ms -> 30ms queries).
+## Read side -- `context_search`
 
-### What it indexes
+`context_search` is the single read entrypoint. Always first on every turn. Natural-language queries. Fans out in parallel to:
 
-7 document types: sessions, jobs, tasks, workspaces, agents, skills, and per-message content.
+- Engram memory (concepts, events, memory.md tiers)
+- FTS5 full-text search (jobs / tasks / sessions / messages / files / agents / skills)
+- Live skill catalogue
+- Live tool catalogue
+- Flow matches
+- Fold (semantic vector search over project code + docs)
 
-### How it works
+**Do not call narrower read tools directly** (`memory_search`, `skills_search` etc.). `context_search` is the uniform front door. Narrower tools exist for follow-up when you already know the target.
 
-1. Listens for domain events from the gateway (event-driven updates)
-2. Indexes documents into SQLite with FTS5 virtual tables
-3. Queries use FTS5 match syntax with BM25 ranking
-4. UI sends queries via `search.query` gateway RPC (uses `parseMeiliFilter` for backwards compatibility)
+Sandbox variant: `context_search` clamps to FTS5 workspace files only -- no Fold, no skills, no tools, no cross-workspace.
 
-### Features
+## Fold -- semantic search layer
 
-- Incremental updates for all 7 doc types
-- Soft-delete support for sessions
-- Run tracking (scope/replace)
-- Per-message document indexing
-- `humaniseSessionKey` for channel sessions
+Semantic indexing service over project repos. Backed by Qdrant vectors. The `## Fold projects` table in `engram/memory.md` lists slugs for this workspace.
 
-### Infrastructure
+Fold tools are covered by the `fold-search` child skill in `agency-system`. You usually reach Fold via `context_search` fan-out rather than directly.
 
-- Docker container (`search-indexer` service)
-- SQLite database with WAL mode
-- FTS5 virtual tables with triggers for sync
-- Domain events from gateway trigger re-indexing
+## Search indexer -- FTS5 layer
 
----
+Standalone service that indexes platform data into SQLite FTS5. Seven document types: sessions, jobs, tasks, workspaces, agents, skills, per-message content. Event-driven updates via domain events.
+
+Accessed via `context_search`. Gateway RPC: `search.query` with `parseMeiliFilter` for backwards compatibility.
 
 ## Session index
 
-SQLite-backed metadata index for chat sessions. Enables fast filtering, searching, and pagination without parsing transcript files.
+SQLite metadata index for chat sessions. Token counts, message counts, pin state, last-used times. Populated by plugin hooks (`session_start`, `before_message_write`, `llm_output`). Used by the UI session list and by `session_digest`.
 
-### What it stores
+Gateway RPCs: `session_index.list`, `session_index.get`, `session_index.reindex`, `session_index.fork`, `session_index.deleteMessage`, `session_index.rewind`.
 
-`{ sessionKey, agentId, title, messageCount, tokenCount, duration, firstMessageAt, lastMessageAt, isPinned, lastUsedAt }`
+## Invariants
 
-### Hooks
+- `nano-loop` is force-loaded. `agent-memory` and the style skill are on-demand, loaded at save time.
+- `context_search` is the only read entrypoint.
+- `engram/memory.md` is not force-loaded. Tier caps are 16 (Conscious / Subconscious / Short-term) and ~20 (Core).
+- Engram sub-agent spawns are big-batch only. Inline write is the default.
+- Triggers for save live in `nano-loop` step 3. The list is canonical.
+- Sandbox agents write only via `suggestion_record`. No self-modification.
 
-Updated via plugin hooks:
-- `session_start` / `session_end` -- lifecycle events
-- `before_message_write` -- message counting
-- `llm_output` -- token counting
+## Key files and skills
 
-### Features
-
-- Title sync/import from transcript
-- Pin sync with UI
-- Bulk re-index capability
-- Slim mode (`minMessages`, `includeTotal` options)
-- Chat history RPCs: fork, deleteMessage, rewind
-- `humaniseSessionKey` for human-readable channel session names
-
-### Gateway RPCs
-
-`session_index.list` (with filtering, sorting, pagination), `session_index.get`, `session_index.update`, `session_index.reindex`, `session_index.fork`, `session_index.deleteMessage`, `session_index.rewind`
-
-## Key files
-
-- `engram/memory.md` -- main project memory
-- `.claude/agents/engram.md` -- engram agent config
-- `plugin/src/tools/fold-manager.ts` -- Fold integration
-- `search-indexer/src/index.ts` -- search indexer entry
-- `search-indexer/src/db.ts` -- SQLite schema and FTS5 setup
-- `plugin/src/session-index.ts` -- session index implementation
-- `engram/concepts/projects/search-indexer.md` -- search indexer reference
-- `engram/concepts/projects/session-index.md` -- session index reference
+- [`plugin/skills/nano-loop/SKILL.md`](../../skills/nano-loop/SKILL.md) -- the loop skeleton, force-loaded
+- [`plugin/skills/agent-memory/SKILL.md`](../../skills/agent-memory/SKILL.md) -- the universal routing rule
+- [`plugin/skills/memory-main/SKILL.md`](../../skills/memory-main/SKILL.md) -- main agent (Easy) style
+- [`plugin/skills/memory-worker/SKILL.md`](../../skills/memory-worker/SKILL.md) -- worker style
+- [`plugin/skills/memory-project/SKILL.md`](../../skills/memory-project/SKILL.md) -- coordinator style
+- [`plugin/skills-agent/sandbox/sandbox-remember/SKILL.md`](../../skills-agent/sandbox/sandbox-remember/SKILL.md) -- sandboxed style
+- [`.claude/agents/engram.md`](../../../.claude/agents/engram.md) -- Engram sub-agent template
+- [`plugin/workspace-templates/main/ENGRAM.md`](../../workspace-templates/main/ENGRAM.md) -- main engram processing rules
+- [`plugin/workspace-templates/worker/ENGRAM.md`](../../workspace-templates/worker/ENGRAM.md) -- worker craft engram
+- [`plugin/workspace-templates/coordinator/ENGRAM.md`](../../workspace-templates/coordinator/ENGRAM.md) -- coordinator job engram
+- [`engram/memory.md`](../../../engram/memory.md) -- this project's shared tiered memory
+- [`planning/memory-framework/README.md`](../../../planning/memory-framework/README.md) -- design spec

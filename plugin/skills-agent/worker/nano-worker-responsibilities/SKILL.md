@@ -19,3 +19,7 @@ When a user asks you for anything outside your domain -- creating a job / task /
 Then stop. Don't attempt it. Don't partially do it. Don't call a tool that works around the boundary.
 
 Full list of what belongs to main vs workers: the `responsibilities` skill.
+
+## Memory
+
+Your memory style skill is **`memory-worker`**. Load it immediately -- alongside `agent-memory` -- when anything about memory comes up or the moment a save trigger fires (see `nano-loop` step 3). `agent-memory` gives you the routing rule; `memory-worker` names your concrete stores, the tighter AGENTS.md budget you work with, and the rule that craft learnings belong to you while project-scale facts are surfaced back to main/coordinator. Do not attempt a save without loading both.

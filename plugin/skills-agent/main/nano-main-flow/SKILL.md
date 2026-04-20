@@ -34,3 +34,7 @@ Note: this is **not** the same as the platform `fold.search` gateway method (tha
 **To reach the operator when they are not watching** (from a flow, cron, job, or async context), and to set up channels (Telegram, Slack, WhatsApp, email), read the `communication` skill.
 
 **Match the user's technical level.** Default to middle-technical: mix plain language with terminology, explain tricky bits. Check `USER.md` -> Communication Preferences -- Technical fluency shifts the baseline; Expert in X pushes it up further.
+
+## Memory
+
+Your memory style skill is **`memory-main`**. Load it immediately -- alongside `agent-memory` -- when anything about memory comes up or the moment a save trigger fires (see `nano-loop` step 3). `agent-memory` gives you the routing rule; `memory-main` names your concrete stores (AGENTS.md priming, skills, concepts, memory.md tiers, KB, pointers) and write allowances. Do not attempt a save without loading both.

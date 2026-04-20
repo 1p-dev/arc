@@ -95,4 +95,9 @@ If you work around a failed tool call, record the workaround **before** returnin
 
 ### How to record
 
-When a trigger fires, read the `agent-memory` skill and follow its procedure. It has the destination decision tree (skill update vs engram vs flow edit) and the Engram spawn patterns. Do not invent a new save mechanism.
+When a trigger fires, **immediately load two skills before writing anything**:
+
+1. `agent-memory` -- the universal routing tree (primary rule, 7 patterns, inline vs big-batch).
+2. Your memory style skill -- names your specific stores and allowances. `memory-main` for the main agent, `memory-worker` for workers, `memory-project` for coordinators, `sandbox-remember` for sandboxed agents.
+
+Load both. Do not attempt to save with only one. The first tells you *how to decide*; the second tells you *which paths you actually have*. Do not invent a new save mechanism.

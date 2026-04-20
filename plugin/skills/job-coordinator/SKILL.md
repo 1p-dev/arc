@@ -211,7 +211,9 @@ Use `temp: true` with `workspace_write_file` for scratch/intermediate files that
 
 ## Memory
 
-The coordinator should actively manage memory for the job.
+Your memory style skill is **`memory-project`**. Load it immediately -- alongside `agent-memory` -- when anything about memory comes up or the moment a save trigger fires (see `nano-loop` step 3). `agent-memory` gives you the routing rule; `memory-project` names your concrete stores (shared project engram, `engram/guides/` by work-type, common-problems inline in `memory.md`) and the coordinator-specific write allowances. Do not attempt a save without loading both.
+
+The coordinator actively manages memory for the job.
 
 ### Periodic saves
 
