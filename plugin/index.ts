@@ -7779,6 +7779,19 @@ function rememberFlowdownEventDispatch(key: string, ttlMs = 5_000): boolean {
   return true;
 }
 
+function markFlowdownEventDispatch(key: string, ttlMs = 5_000): void {
+  if (!key) return;
+  const dedupe = getFlowdownEventDispatchDedupe();
+  if (dedupe.keys.has(key)) return;
+  dedupe.keys.add(key);
+  const timer = setTimeout(() => {
+    dedupe.keys.delete(key);
+    dedupe.timers.delete(key);
+  }, ttlMs);
+  timer.unref();
+  dedupe.timers.set(key, timer);
+}
+
 function buildFlowdownEventDispatchKey(args: {
   channel: string;
   chatId?: string;
@@ -7791,6 +7804,16 @@ function buildFlowdownEventDispatchKey(args: {
     normaliseFlowdownEventChatKey(channel, args.chatId),
     flowdownEventTextKey(args.text),
   ].join("|");
+}
+
+function buildFlowdownEventFallbackSuppressKey(args: {
+  channel: string;
+  text?: string;
+}): string {
+  const channel = args.channel.trim();
+  const textKey = flowdownEventTextKey(args.text);
+  if (!channel || !textKey) return "";
+  return ["typed", channel, textKey].join("|");
 }
 
 function setupOperatorChannel(api: OpenClawPluginApi): void {
@@ -8280,6 +8303,7 @@ function setupOperatorChannel(api: OpenClawPluginApi): void {
         );
         const dispatchKey = buildFlowdownEventDispatchKey({ channel, chatId, text });
         if (!rememberFlowdownEventDispatch(dispatchKey)) return;
+        markFlowdownEventDispatch(buildFlowdownEventFallbackSuppressKey({ channel, text }));
         await dispatcher.dispatchChannelMessage({
           channel,
           accountId: pick(event?.accountId, meta.accountId),
@@ -8329,6 +8353,8 @@ function setupOperatorChannel(api: OpenClawPluginApi): void {
           chatId: chatId ?? sessionKey,
           text,
         });
+        const fallbackSuppressKey = buildFlowdownEventFallbackSuppressKey({ channel, text });
+        if (fallbackSuppressKey && !rememberFlowdownEventDispatch(fallbackSuppressKey)) return;
         if (!rememberFlowdownEventDispatch(dispatchKey)) return;
 
         await dispatcher.dispatchChannelMessage({
