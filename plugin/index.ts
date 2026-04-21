@@ -322,6 +322,7 @@ import {
   getRunTree as flowGetRunTree,
   listEvents as flowListEvents,
   listRuns as flowListRuns,
+  countRuns as flowCountRuns,
   appendEvent as flowAppendEvent,
   newId as flowNewId,
 } from "./src/flowRegistry.js";
@@ -2339,12 +2340,17 @@ const teamOrchestration = {
       respond(true, tree);
     });
     api.registerGatewayMethod("flowdown.listRuns", async ({ params, respond }: any) => {
-      const runs = flowListRuns({
+      const filter = {
         workspaceId: params?.workspaceId,
         status: params?.status,
+      };
+      const runs = flowListRuns({
+        ...filter,
         limit: typeof params?.limit === "number" ? params.limit : undefined,
+        offset: typeof params?.offset === "number" ? params.offset : undefined,
       });
-      respond(true, { runs });
+      const total = flowCountRuns(filter);
+      respond(true, { runs, total });
     });
     api.registerGatewayMethod("flowdown.respondToWait", async ({ params, respond }: any) => {
       try {
@@ -2963,7 +2969,7 @@ const teamOrchestration = {
       const sourceInstructions = await loadSourceInstructions(workspaceDir, sessionKey);
       const voiceContext = buildVoiceSessionContext(sessionKey, isFirstTurn);
 
-      // Agency Agent identity and platform knowledge are in the
+      // Easy identity and platform knowledge are in the
       // `system-knowledge` skill (hinted on main by default) and referenced from
       // `nano-main-identity` (force-loaded on main). Only environment-specific paths
       // are injected here -- the skill points at this block as the source of

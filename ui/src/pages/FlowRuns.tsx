@@ -5,9 +5,9 @@
 // event stream (~2.5s round-trip). Row click drills into
 // `/manage/flows/:runId` (detail page -- built separately).
 
-import { useCallback, useContext, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { RefreshCw, Search, SlidersHorizontal, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, RefreshCw, Search, SlidersHorizontal, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,6 +30,8 @@ import {
 } from "@/hooks/useFlowRuns";
 
 type StatusFilter = "active" | "completed" | "failed" | "all";
+
+const PAGE_SIZE = 20;
 
 const ACTIVE_STATUSES: FlowRunStatus[] = ["running", "suspended", "awaiting_child"];
 const FAILED_STATUSES: FlowRunStatus[] = ["failed"];
@@ -107,17 +109,26 @@ export default function FlowRuns() {
   const navigate = useNavigate();
   const gw = useContext(GatewayContext);
 
-  const [filter, setFilter] = useState<StatusFilter>("active");
+  const [filter, setFilter] = useState<StatusFilter>("all");
   const [query, setQuery] = useState("");
   const [showFilters, setShowFilters] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<FlowRun | null>(null);
   const [busy, setBusy] = useState(false);
+  const [page, setPage] = useState(0);
 
-  const { runs, loading, error, refresh } = useFlowRuns({
+  // Reset to first page whenever the filter changes, otherwise we can land
+  // on a page that no longer exists for the new status set.
+  useEffect(() => { setPage(0); }, [filter]);
+
+  const { runs, total, loading, error, refresh } = useFlowRuns({
     status: statusesForFilter(filter),
-    limit: 200,
+    limit: PAGE_SIZE,
+    offset: page * PAGE_SIZE,
   });
 
+  // Search is client-side and filters only the current page. Good enough for
+  // the quick "find this run id" case; full-corpus search would need a new
+  // server-side filter.
   const filtered = useMemo(() => {
     if (!query) return runs;
     const q = query.toLowerCase();
@@ -130,8 +141,10 @@ export default function FlowRuns() {
     );
   }, [runs, query]);
 
-  const activeCount = runs.filter((r) => ACTIVE_STATUSES.includes(r.status)).length;
-  usePageSubtitle(`${filtered.length} run${filtered.length === 1 ? "" : "s"}, ${activeCount} active`);
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const rangeStart = total === 0 ? 0 : page * PAGE_SIZE + 1;
+  const rangeEnd = Math.min(total, page * PAGE_SIZE + runs.length);
+  usePageSubtitle(`${total} run${total === 1 ? "" : "s"}`);
 
   const confirmCancel = useCallback(async () => {
     if (!cancelTarget) return;
@@ -209,15 +222,15 @@ export default function FlowRuns() {
       {filtered.length > 0 && (
         <div className="overflow-hidden rounded-md border bg-card">
           <table className="w-full text-sm">
-            <thead className="bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
+            <thead className="bg-muted/40 text-[11px] uppercase tracking-wide text-muted-foreground">
               <tr>
-                <th className="text-left font-medium px-3 py-2">Flow</th>
-                <th className="text-left font-medium px-3 py-2">Status</th>
-                <th className="text-left font-medium px-3 py-2">Current step</th>
-                <th className="text-left font-medium px-3 py-2">Started</th>
-                <th className="text-left font-medium px-3 py-2">Duration</th>
-                <th className="text-left font-medium px-3 py-2">Events</th>
-                <th className="w-20 px-3 py-2"></th>
+                <th className="text-left font-medium px-2 py-1.5">Flow</th>
+                <th className="text-left font-medium px-2 py-1.5">Status</th>
+                <th className="text-left font-medium px-2 py-1.5">Current step</th>
+                <th className="text-left font-medium px-2 py-1.5">Started</th>
+                <th className="text-left font-medium px-2 py-1.5">Duration</th>
+                <th className="text-left font-medium px-2 py-1.5">Events</th>
+                <th className="w-10 px-2 py-1.5"></th>
               </tr>
             </thead>
             <tbody>
@@ -229,46 +242,47 @@ export default function FlowRuns() {
                     className="border-t cursor-pointer hover:bg-muted/30 transition-colors"
                     onClick={() => navigate(`/manage/flows/${r.id}`)}
                   >
-                    <td className="px-3 py-2 font-medium">
-                      <div>{r.flowName}</div>
-                      <div className="text-xs text-muted-foreground truncate max-w-[320px]">
+                    <td className="px-2 py-1 font-medium">
+                      <div className="leading-tight truncate max-w-[260px]">{r.flowName}</div>
+                      <div className="text-[11px] leading-tight text-muted-foreground truncate max-w-[260px]">
                         {formatFlowLocation(r.flowPath, r.flowName)}
                       </div>
                     </td>
-                    <td className="px-3 py-2">
-                      <Badge variant="outline" className={STATUS_CLASS[r.status]}>
+                    <td className="px-2 py-1 whitespace-nowrap">
+                      <Badge variant="outline" className={`${STATUS_CLASS[r.status]} text-[11px] px-1.5 py-0`}>
                         {r.status.replace(/_/g, " ")}
                       </Badge>
                       {r.errorCount > 0 && (
-                        <span className="ml-2 text-xs text-rose-600">
-                          {r.errorCount} error{r.errorCount === 1 ? "" : "s"}
+                        <span className="ml-1.5 text-[11px] text-rose-600">
+                          {r.errorCount}e
                         </span>
                       )}
                     </td>
-                    <td className="px-3 py-2 text-muted-foreground">
+                    <td className="px-2 py-1 text-muted-foreground truncate max-w-[220px]">
                       {r.currentStep ?? "—"}
                     </td>
-                    <td className="px-3 py-2 text-muted-foreground whitespace-nowrap">
+                    <td className="px-2 py-1 text-muted-foreground whitespace-nowrap">
                       {formatRelative(r.startedAt)}
                     </td>
-                    <td className="px-3 py-2 text-muted-foreground whitespace-nowrap">
+                    <td className="px-2 py-1 text-muted-foreground whitespace-nowrap">
                       {formatDuration(r.startedAt, r.completedAt)}
                     </td>
-                    <td className="px-3 py-2 text-muted-foreground tabular-nums">
+                    <td className="px-2 py-1 text-muted-foreground tabular-nums">
                       {r.eventCount}
                     </td>
-                    <td className="px-3 py-2 text-right">
+                    <td className="px-2 py-1 text-right">
                       {active && (
                         <Button
                           variant="ghost"
                           size="icon"
+                          className="h-6 w-6"
                           onClick={(e) => {
                             e.stopPropagation();
                             setCancelTarget(r);
                           }}
                           title="Cancel run"
                         >
-                          <X className="h-4 w-4" />
+                          <X className="h-3.5 w-3.5" />
                         </Button>
                       )}
                     </td>
@@ -277,6 +291,39 @@ export default function FlowRuns() {
               })}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {total > 0 && (
+        <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
+          <span>
+            {rangeStart}–{rangeEnd} of {total}
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="icon"
+              className="h-7 w-7"
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              disabled={page === 0 || loading}
+              aria-label="Previous page"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </Button>
+            <span className="tabular-nums">
+              {page + 1} / {pageCount}
+            </span>
+            <Button
+              variant="outline"
+              size="icon"
+              className="h-7 w-7"
+              onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+              disabled={page >= pageCount - 1 || loading}
+              aria-label="Next page"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
         </div>
       )}
 

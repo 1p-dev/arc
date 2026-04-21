@@ -20,7 +20,7 @@ import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { GatewayContext } from "@/gateway/store";
 import { getOrchestrationEventStream } from "@/gateway/orchestrationEvents";
 import { useFlowdownFile } from "@/components/flowdown/useFlowdownFile";
-import { FlowCanvas } from "@/components/flowdown/FlowCanvas";
+import { FlowCanvas, type FlowCanvasHandle } from "@/components/flowdown/FlowCanvas";
 import { cancelFlowRun, type FlowRun, type FlowRunStatus } from "@/hooks/useFlowRuns";
 import type { FlowEvent, FlowStepState } from "@flowdown/types.js";
 
@@ -120,6 +120,8 @@ export default function FlowRunDetail() {
   const [busy, setBusy] = useState(false);
   const [inputsOpen, setInputsOpen] = useState(false);
   const [scratchOpen, setScratchOpen] = useState(false);
+  const [selectedStepName, setSelectedStepName] = useState<string | null>(null);
+  const canvasRef = useRef<FlowCanvasHandle | null>(null);
 
   const fetchId = useRef(0);
   const load = useMemo(
@@ -208,6 +210,26 @@ export default function FlowRunDetail() {
     return { added, changed, removed };
   }, [run, flowFile.flowGraph]);
 
+  // Map stepName -> first matching card id, for event -> card navigation.
+  const stepToCardId = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const c of flowFile.flowGraph?.cards ?? []) {
+      const key = c.stepName.toLowerCase();
+      if (!m.has(key)) m.set(key, c.id);
+    }
+    return m;
+  }, [flowFile.flowGraph]);
+
+  const selectedCardId = selectedStepName ? (stepToCardId.get(selectedStepName.toLowerCase()) ?? null) : null;
+
+  const focusStep = (stepName: string | null | undefined) => {
+    if (!stepName) return;
+    const cardId = stepToCardId.get(stepName.toLowerCase());
+    if (!cardId) return;
+    setSelectedStepName(stepName);
+    canvasRef.current?.panToCard(cardId);
+  };
+
   if (!runId) {
     return (
       <PageShell><div className="py-16 text-center text-muted-foreground">Missing run id.</div></PageShell>
@@ -268,9 +290,10 @@ export default function FlowRunDetail() {
       )}
 
       {run && (
-        <div className="grid grid-cols-[1fr_360px] gap-0 h-[calc(100vh-120px)]">
-          {/* Left: visualiser */}
-          <div className="relative border-r overflow-hidden bg-muted/10">
+        <div className="grid grid-cols-[1fr_360px] gap-0 items-start">
+          {/* Left: visualiser -- sticky so it stays pinned while the right
+              rail scrolls with the outer page. */}
+          <div className="relative border-r overflow-hidden bg-muted/10 sticky top-[72px] h-[calc(100vh-72px)]">
             {flowFile.loading && !flowFile.flowGraph && (
               <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
                 Loading flow…
@@ -283,9 +306,14 @@ export default function FlowRunDetail() {
             )}
             {flowFile.flowGraph && (
               <FlowCanvas
+                ref={canvasRef}
                 graph={flowFile.flowGraph}
-                selectedCardId={null}
-                onSelectCard={() => {}}
+                selectedCardId={selectedCardId}
+                onSelectCard={(cardId) => {
+                  if (!cardId) { setSelectedStepName(null); return; }
+                  const card = flowFile.flowGraph?.cards.find((c) => c.id === cardId);
+                  setSelectedStepName(card?.stepName ?? null);
+                }}
                 onRunFlow={() => {}}
                 onNavigateStep={() => {}}
                 recentlyChanged={recentlyChanged}
@@ -293,8 +321,8 @@ export default function FlowRunDetail() {
             )}
           </div>
 
-          {/* Right rail: metadata + events */}
-          <div className="overflow-y-auto">
+          {/* Right rail: metadata + events (flows with outer page scroll). */}
+          <div>
             <Section title="Run">
               <Row label="Started" value={formatTime(run.startedAt)} />
               <Row label="Duration" value={formatDuration(run.startedAt, run.completedAt)} />
@@ -313,7 +341,15 @@ export default function FlowRunDetail() {
               <Section title="Steps">
                 <div className="space-y-1.5">
                   {Object.entries(run.steps).map(([name, step]) => (
-                    <StepRow key={name} name={name} step={step} isCurrent={run.currentStep === name} />
+                    <StepRow
+                      key={name}
+                      name={name}
+                      step={step}
+                      isCurrent={run.currentStep === name}
+                      hasCard={stepToCardId.has(name.toLowerCase())}
+                      isSelected={selectedStepName?.toLowerCase() === name.toLowerCase()}
+                      onClick={() => focusStep(name)}
+                    />
                   ))}
                 </div>
               </Section>
@@ -348,23 +384,38 @@ export default function FlowRunDetail() {
             )}
 
             <Section title={`Events (${events.length})`}>
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {events.length === 0 && (
                   <div className="text-xs text-muted-foreground">No events yet.</div>
                 )}
-                {events.slice().reverse().map((ev) => (
-                  <div key={ev.id} className="text-xs flex items-baseline gap-2">
-                    <span className="text-muted-foreground tabular-nums w-[56px] shrink-0">
-                      {new Date(ev.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
-                    </span>
-                    <span className={`font-medium ${EVENT_KIND_COLOUR[ev.kind] ?? "text-foreground"}`}>
-                      {ev.kind.replace(/_/g, " ")}
-                    </span>
-                    {ev.step && (
-                      <span className="text-muted-foreground truncate">{ev.step}</span>
-                    )}
-                  </div>
-                ))}
+                {events.slice().reverse().map((ev) => {
+                  const clickable = !!ev.step && stepToCardId.has(ev.step.toLowerCase());
+                  const isSelected = !!ev.step && selectedStepName?.toLowerCase() === ev.step.toLowerCase();
+                  return (
+                    <button
+                      key={ev.id}
+                      type="button"
+                      disabled={!clickable}
+                      onClick={() => focusStep(ev.step)}
+                      className={`w-full text-left text-xs flex items-baseline gap-2 px-1 py-0.5 rounded ${
+                        clickable ? "hover:bg-muted/60 cursor-pointer" : "cursor-default"
+                      } ${isSelected ? "bg-muted/70" : ""}`}
+                      title={clickable ? `Focus step "${ev.step}"` : undefined}
+                    >
+                      <span className="text-muted-foreground tabular-nums w-[56px] shrink-0">
+                        {new Date(ev.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+                      </span>
+                      <span className={`font-medium ${EVENT_KIND_COLOUR[ev.kind] ?? "text-foreground"}`}>
+                        {ev.kind.replace(/_/g, " ")}
+                      </span>
+                      {ev.step && (
+                        <span className={`truncate ${clickable ? "text-foreground underline decoration-dotted underline-offset-2" : "text-muted-foreground"}`}>
+                          {ev.step}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             </Section>
           </div>
@@ -421,20 +472,36 @@ function StepRow({
   name,
   step,
   isCurrent,
+  hasCard,
+  isSelected,
+  onClick,
 }: {
   name: string;
   step: FlowStepState;
   isCurrent: boolean;
+  hasCard: boolean;
+  isSelected: boolean;
+  onClick: () => void;
 }) {
   return (
-    <div className={`flex items-center gap-2 text-xs ${isCurrent ? "font-semibold" : ""}`}>
+    <button
+      type="button"
+      disabled={!hasCard}
+      onClick={onClick}
+      className={`w-full text-left flex items-center gap-2 text-xs px-1 py-0.5 rounded ${
+        isCurrent ? "font-semibold" : ""
+      } ${hasCard ? "hover:bg-muted/60 cursor-pointer" : "cursor-default"} ${
+        isSelected ? "bg-muted/70" : ""
+      }`}
+      title={hasCard ? `Focus step "${name}"` : undefined}
+    >
       <span className={`inline-block w-2 h-2 rounded-full ${STEP_STATUS_DOT[step.status] ?? "bg-slate-300"}`} />
       <span className="truncate flex-1">{name}</span>
       <span className="text-muted-foreground">{step.status}</span>
       {step.attempts > 1 && (
         <span className="text-amber-700">×{step.attempts}</span>
       )}
-    </div>
+    </button>
   );
 }
 

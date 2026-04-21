@@ -17,11 +17,13 @@ interface ListParams {
   workspaceId?: string;
   status?: FlowRunStatus | FlowRunStatus[];
   limit?: number;
+  offset?: number;
 }
 
 export function useFlowRuns(params: ListParams = {}) {
   const gw = useContext(GatewayContext);
   const [runs, setRuns] = useState<FlowRun[]>([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const fetchId = useRef(0);
@@ -29,7 +31,7 @@ export function useFlowRuns(params: ListParams = {}) {
   // Stringify the status arg so useCallback's deps are stable regardless of
   // whether the caller passes a string or a new array each render.
   const statusKey = Array.isArray(params.status) ? params.status.join(",") : (params.status ?? "");
-  const { workspaceId, limit } = params;
+  const { workspaceId, limit, offset } = params;
 
   const load = useCallback(async () => {
     if (gw.status !== "connected") return;
@@ -42,11 +44,13 @@ export function useFlowRuns(params: ListParams = {}) {
         ...(workspaceId ? { workspaceId } : {}),
         ...(statusParam ? { status: statusParam } : {}),
         ...(limit ? { limit } : {}),
+        ...(offset ? { offset } : {}),
       });
       if (fetchId.current !== id) return;
       if (res.ok && res.payload) {
-        const p = res.payload as { runs?: FlowRun[] };
+        const p = res.payload as { runs?: FlowRun[]; total?: number };
         setRuns(p.runs ?? []);
+        setTotal(typeof p.total === "number" ? p.total : (p.runs?.length ?? 0));
       } else {
         setError(errorMessage(res.error) ?? "Failed to load flow runs");
       }
@@ -57,7 +61,7 @@ export function useFlowRuns(params: ListParams = {}) {
       if (fetchId.current === id) setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gw, workspaceId, statusKey, limit]);
+  }, [gw, workspaceId, statusKey, limit, offset]);
 
   useEffect(() => {
     void load();
@@ -77,7 +81,7 @@ export function useFlowRuns(params: ListParams = {}) {
     return unsub;
   }, [gw, load]);
 
-  return { runs, loading, error, refresh: load };
+  return { runs, total, loading, error, refresh: load };
 }
 
 /**

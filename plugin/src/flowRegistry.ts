@@ -131,10 +131,10 @@ export interface ListRunsParams {
   /** Single status or list of statuses (OR'd together). */
   status?: FlowRunStatus | FlowRunStatus[];
   limit?: number;
+  offset?: number;
 }
 
-export function listRuns(params: ListRunsParams = {}): FlowRun[] {
-  const db = getDb();
+function buildListRunsWhere(params: ListRunsParams): { where: string; args: SQLInputValue[] } {
   const clauses: string[] = [];
   const args: SQLInputValue[] = [];
   if (params.workspaceId) { clauses.push("workspaceId = ?"); args.push(params.workspaceId); }
@@ -150,12 +150,27 @@ export function listRuns(params: ListRunsParams = {}): FlowRun[] {
       args.push(...statuses);
     }
   }
-  const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+  return { where: clauses.length ? `WHERE ${clauses.join(" AND ")}` : "", args };
+}
+
+export function listRuns(params: ListRunsParams = {}): FlowRun[] {
+  const db = getDb();
+  const { where, args } = buildListRunsWhere(params);
   const limit = Math.min(Math.max(params.limit ?? 50, 1), 500);
+  const offset = Math.max(params.offset ?? 0, 0);
   const rows = db
-    .prepare(`SELECT * FROM flow_runs ${where} ORDER BY startedAt DESC LIMIT ${limit}`)
+    .prepare(`SELECT * FROM flow_runs ${where} ORDER BY startedAt DESC LIMIT ${limit} OFFSET ${offset}`)
     .all(...args) as Record<string, unknown>[];
   return rows.map(rowToRun);
+}
+
+export function countRuns(params: ListRunsParams = {}): number {
+  const db = getDb();
+  const { where, args } = buildListRunsWhere(params);
+  const row = db
+    .prepare(`SELECT COUNT(*) AS n FROM flow_runs ${where}`)
+    .get(...args) as { n: number | bigint } | undefined;
+  return row ? Number(row.n) : 0;
 }
 
 export function getActiveRuns(workspaceId?: string): FlowRun[] {
