@@ -65,7 +65,7 @@ Destination: **edit the SKILL.md or .flow.md**. The recall cue is the agent call
 
 ### 3. A fact about a named thing future questions will ask about?
 
-Destination: **engram concept file** at `engram/concepts/<category>/<slug>.md`. The recall cue is the topic name; `context_search` hits it.
+Destination: **engram concept file** at `fold/engram/concepts/<category>/<slug>.md`. The recall cue is the topic name; `context_search` hits it.
 
 - Frontmatter required -- `created:` and `updated:` dates.
 - Keep concept files under ~100 lines. Split when they grow.
@@ -73,7 +73,7 @@ Destination: **engram concept file** at `engram/concepts/<category>/<slug>.md`. 
 
 ### 4. A piece of reference knowledge for a corpus?
 
-Destination: **knowledge base bulk**. For coding projects this is `engram/concepts/` plus Fold over the repo. For sales / support / marketing agents, a dedicated `knowledge/` folder -- your flavour skill names which.
+Destination: **knowledge base bulk**. For coding projects this is `fold/engram/concepts/` plus Fold over the repo. For sales / support / marketing agents, a dedicated `knowledge/` folder -- your flavour skill names which.
 
 - Test: "would a new agent on this project need this to do the work?" If yes, KB. If not, probably a concept or priming line instead.
 
@@ -123,4 +123,4 @@ without writing it or spawning Engram. If you didn't write and didn't spawn, you
 
 Periodically, during a heartbeat or at session end, consider spawning Engram with `Sleep`. This runs the consolidation pass: promote frequently-hit Short-term entries, demote cold ones, prune dead links, flag stale concepts.
 
-Keep the `## Fold projects` table in `engram/memory.md` current. Whenever you discover a new project slug, add it via pattern 5.
+Keep the `## Fold projects` table in `fold/engram/memory.md` current. Whenever you discover a new project slug, add it via pattern 5.

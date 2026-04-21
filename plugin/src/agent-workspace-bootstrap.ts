@@ -306,8 +306,12 @@ export async function bootstrapAgentWorkspace(params: {
     return { workspace, filesWritten };
   }
 
-  // Engram directory structure
-  const engramDir = path.join(workspace, "engram");
+  // Engram directory structure -- lives inside `fold/` so it is the indexed corpus.
+  // The Fold attach (see ensureFoldAttachedForAgentWorkspaces in workspace-manager)
+  // points at `<workspace>/fold/`, so anything inside this tree becomes searchable
+  // across sessions; anything outside `fold/` is working state.
+  const foldDir = path.join(workspace, "fold");
+  const engramDir = path.join(foldDir, "engram");
   await ensureDir(path.join(engramDir, "inbox"));
   if (role === "coordinator") {
     await ensureDir(path.join(engramDir, "guides"));
@@ -320,7 +324,7 @@ export async function bootstrapAgentWorkspace(params: {
     path.join(engramDir, "memory.md"),
     buildMemoryMd(domain, role),
   );
-  if (wroteMemory) filesWritten.push("engram/memory.md");
+  if (wroteMemory) filesWritten.push("fold/engram/memory.md");
 
   // Seed prompt-config.json with role defaults, checking which files exist (seed-once)
   const roleHint: AgentRoleHint = role === "coordinator" ? "coordinator" : "worker";
@@ -347,8 +351,10 @@ export async function seedMainAgentWorkspace(workspace: string): Promise<string[
     if (wrote) written.push(filename);
   }
 
-  // Engram directory structure for the main agent
-  const engramDir = path.join(workspace, "engram");
+  // Engram directory structure for the main agent -- lives inside `fold/`
+  // so it is the indexed corpus (see seedAgentWorkspace for the same pattern).
+  const foldDir = path.join(workspace, "fold");
+  const engramDir = path.join(foldDir, "engram");
   await ensureDir(path.join(engramDir, "inbox"));
   await ensureDir(path.join(engramDir, "events"));
   await ensureDir(path.join(engramDir, "concepts"));
@@ -357,7 +363,7 @@ export async function seedMainAgentWorkspace(workspace: string): Promise<string[
     path.join(engramDir, "memory.md"),
     buildMemoryMd("main"),
   );
-  if (wroteMemory) written.push("engram/memory.md");
+  if (wroteMemory) written.push("fold/engram/memory.md");
 
   // Seed prompt-config.json with main agent defaults, checking which files exist (seed-once)
   const smartMainConfig = await buildSmartDefault(workspace, "main");

@@ -52,6 +52,7 @@ function rowToWorkspace(row: Record<string, unknown>): Workspace {
     agentId: (row.agentId as string) || undefined,
     kind: ((row.kind as string) || "workspace") as Workspace["kind"],
     foldProjectId: (row.foldProjectId as string) || undefined,
+    foldSubdir: (row.foldSubdir as string) || undefined,
     isPinned: Boolean(row.isPinned),
     lastUsedAt: (row.lastUsedAt as string) || undefined,
     createdAt: row.createdAt as string,

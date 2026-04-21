@@ -6,9 +6,21 @@
  */
 
 import * as path from "path";
+import * as fs from "node:fs";
 import { getDb } from "../db.js";
 import { getFoldClient, isFoldConfigured, type FoldProject, type FoldProjectStats, type FoldSearchResult, type FoldReindexResponse, type FoldNotifyChangesResponse, type FoldMemory, type FoldHealthResponse } from "./fold-client.js";
 import { resolveWorkspaceBase } from "../workspace.js";
+
+// Normalise a subdir param: strip leading/trailing slashes, reject "..", reject empty.
+function normaliseSubdir(subdir: string | undefined): string | undefined {
+  if (subdir == null) return undefined;
+  const trimmed = subdir.replace(/^[/\\]+|[/\\]+$/g, "").trim();
+  if (!trimmed) return undefined;
+  if (trimmed.split(/[/\\]/).some((seg) => seg === "..")) {
+    throw new Error("fold_subdir_invalid: '..' segments not allowed");
+  }
+  return trimmed.replace(/\\/g, "/");
+}
 
 // ---------------------------------------------------------------------------
 // Status
@@ -55,9 +67,18 @@ export async function foldAttach(params: {
   description?: string;
   include?: string[];
   exclude?: string[];
+  /**
+   * Subdirectory within the workspace to index (e.g. "fold").
+   * If provided, Fold's `root_path` is `<localPath>/<subdir>` and the watcher
+   * only notifies Fold for changes inside that subdirectory.
+   * Omit for legacy behaviour (index workspace root).
+   */
+  subdir?: string;
 }): Promise<FoldProject> {
   const client = getFoldClient();
   if (!client) throw new Error("fold_not_configured");
+
+  const subdir = normaliseSubdir(params.subdir);
 
   const db = getDb();
   const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(params.workspaceId) as Record<string, unknown> | undefined;
@@ -76,21 +97,63 @@ export async function foldAttach(params: {
   const wsSlug = row.slug as string;
   const localPath = row.localPath as string;
 
+  // If a subdir was requested, ensure it exists before Fold tries to scan it.
+  // Fold tolerates missing dirs but yields an empty index until something appears.
+  const indexedRoot = subdir ? path.join(localPath, subdir) : localPath;
+  if (subdir) {
+    try { fs.mkdirSync(indexedRoot, { recursive: true }); } catch { /* best effort */ }
+  }
+
   const project = await client.createProject({
     slug: params.slug || wsSlug,
     name: params.name || wsName,
     description: params.description || `Workspace: ${wsName}`,
     provider: "local",
-    root_path: toFoldPath(localPath),
+    root_path: toFoldPath(indexedRoot),
     include: params.include ?? ["**/*"],
     exclude: params.exclude,
   });
 
-  // Store the Fold project ID on the workspace row
+  // Store the Fold project ID + subdir on the workspace row
   const now = new Date().toISOString();
-  db.prepare("UPDATE workspaces SET foldProjectId = ?, updatedAt = ? WHERE id = ?").run(project.id, now, params.workspaceId);
+  db.prepare("UPDATE workspaces SET foldProjectId = ?, foldSubdir = ?, updatedAt = ? WHERE id = ?")
+    .run(project.id, subdir ?? null, now, params.workspaceId);
 
   return project;
+}
+
+// ---------------------------------------------------------------------------
+// Idempotent auto-attach for all `kind === 'agent'` workspaces.
+// Called at plugin startup. Skips silently when Fold is not configured, when
+// a workspace is already attached, or when attach fails (best effort -- never
+// blocks startup). Uses `subdir: "fold"` so the indexed corpus is the
+// `fold/` subdirectory the bootstrap creates.
+// ---------------------------------------------------------------------------
+
+export async function ensureFoldAttachedForAgentWorkspaces(
+  logger?: { info?: (msg: string) => void; warn?: (msg: string) => void },
+): Promise<{ attached: number; skipped: number; failed: number }> {
+  if (!isFoldConfigured()) return { attached: 0, skipped: 0, failed: 0 };
+
+  const db = getDb();
+  const rows = db
+    .prepare("SELECT id, name, foldProjectId FROM workspaces WHERE kind = 'agent' AND (foldProjectId IS NULL OR foldProjectId = '')")
+    .all() as Array<{ id: string; name: string; foldProjectId: string | null }>;
+
+  let attached = 0;
+  let failed = 0;
+  for (const row of rows) {
+    try {
+      await foldAttach({ workspaceId: row.id, subdir: "fold" });
+      attached++;
+      logger?.info?.(`[fold-auto-attach] attached agent workspace ${row.name} (${row.id}) to fold/`);
+    } catch (err) {
+      failed++;
+      logger?.warn?.(`[fold-auto-attach] failed to attach ${row.name} (${row.id}): ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  return { attached, skipped: 0, failed };
 }
 
 // ---------------------------------------------------------------------------
@@ -113,7 +176,7 @@ export async function foldDetach(workspaceId: string): Promise<{ detached: true 
   }
 
   const now = new Date().toISOString();
-  db.prepare("UPDATE workspaces SET foldProjectId = NULL, updatedAt = ? WHERE id = ?").run(now, workspaceId);
+  db.prepare("UPDATE workspaces SET foldProjectId = NULL, foldSubdir = NULL, updatedAt = ? WHERE id = ?").run(now, workspaceId);
 
   return { detached: true };
 }

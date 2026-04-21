@@ -1483,6 +1483,18 @@ const teamOrchestration = {
             if (result.cleanedUp > 0) api.logger.info(`[workspace] cleaned up ${result.cleanedUp} duplicate agent workspace row(s)`);
             const mainEntry = (config?.agents?.list ?? []).find((a: any) => a.default);
             if (mainEntry?.id) await workspaceAutoPinMain(mainEntry.id);
+
+            // Auto-attach Fold to every agent workspace's `fold/` subdir if it
+            // isn't already attached. Best-effort; never blocks startup. Skips
+            // silently when Fold is not configured (no FOLD_URL).
+            try {
+              const { ensureFoldAttachedForAgentWorkspaces } = await import("./src/tools/fold-manager.js");
+              const fa = await ensureFoldAttachedForAgentWorkspaces(api.logger);
+              if (fa.attached > 0) api.logger.info(`[workspace] auto-attached Fold to ${fa.attached} agent workspace(s)`);
+              if (fa.failed > 0) api.logger.warn(`[workspace] Fold auto-attach failed for ${fa.failed} workspace(s)`);
+            } catch (err) {
+              api.logger.warn(`[workspace] Fold auto-attach pass failed: ${err instanceof Error ? err.message : String(err)}`);
+            }
           }
 
           const allAgentIds = (config?.agents?.list ?? []).filter((a: any) => a.id).map((a: any) => a.id as string);

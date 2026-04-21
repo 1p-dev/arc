@@ -23,15 +23,15 @@ Do not let plan.md drift from actual state. If you are unsure whether plan.md is
 
 ## Memory
 
-Load `engram/memory.md` at the start of every session. Session memory does not survive restarts -- you must actively save important knowledge.
+Load `fold/engram/memory.md` at the start of every session. Session memory does not survive restarts -- you must actively save important knowledge.
 
 ### Before planning (Recall)
 
-Scan `engram/memory.md` for relevant common problems and guide files. If a guide matches this type of work, read it. Search Fold across relevant projects for additional context. Compile useful findings into `context.md` in the job workspace -- sub-agents receive it automatically.
+Scan `fold/engram/memory.md` for relevant common problems and guide files. If a guide matches this type of work, read it. Search Fold across relevant projects for additional context. Compile useful findings into `context.md` in the job workspace -- sub-agents receive it automatically.
 
 ### How to search Fold
 
-Your `engram/memory.md` has a Fold projects table with instance URLs, tokens, and project UUIDs.
+Your `fold/engram/memory.md` has a Fold projects table with instance URLs, tokens, and project UUIDs.
 
 ```bash
 curl -s -X POST "<FOLD_URL>/projects/<PROJECT_ID>/search" \
@@ -45,7 +45,7 @@ For complex searches (date ranges, source filters, file patterns), load the `fol
 
 ### After context compaction
 
-Re-read this file, `engram/memory.md`, and the current `plan.md` immediately before continuing work. Run `job_status` to reconcile your understanding of task state.
+Re-read this file, `fold/engram/memory.md`, and the current `plan.md` immediately before continuing work. Run `job_status` to reconcile your understanding of task state.
 
 ### When a job finishes (success or failure)
 

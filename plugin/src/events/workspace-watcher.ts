@@ -10,7 +10,7 @@ import { createFoldChangeNotifier, type FoldChangeNotifier, type FoldChangeNotif
 const DEBOUNCE_MS = 3000;
 const SKIP_PREFIXES = ["/tmp", "/var/tmp"];
 
-type WorkspaceEntry = { id: string; localPath: string; foldProjectId?: string };
+type WorkspaceEntry = { id: string; localPath: string; foldProjectId?: string; foldSubdir?: string };
 
 function isSkipped(resolved: string): boolean {
   return SKIP_PREFIXES.some((p) => resolved === p || resolved.startsWith(p + nodePath.sep));
@@ -73,11 +73,16 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
 
         // Only notify Fold for workspaces that have a Fold project attached,
         // and skip changes inside jobs/ directories (job data should not be indexed).
+        // When foldSubdir is set, the Fold index root is <localPath>/<foldSubdir>;
+        // changes outside that subtree must not trigger reindex notifications.
         if (ws.foldProjectId) {
           const rel = nodePath.relative(ws.localPath, changed).replace(/\\/g, "/");
-          if (!rel.startsWith("jobs/") && rel !== "jobs") {
-            foldNotifier.recordChange(ws.id, ws.localPath, changed, eventType as "rename" | "change");
+          if (rel.startsWith("jobs/") || rel === "jobs") return;
+          if (ws.foldSubdir) {
+            const subdir = ws.foldSubdir.replace(/^\/+|\/+$/g, "");
+            if (rel !== subdir && !rel.startsWith(subdir + "/")) return;
           }
+          foldNotifier.recordChange(ws.id, ws.localPath, changed, eventType as "rename" | "change");
         }
       });
       watcher.on("error", (err) => {
@@ -172,7 +177,7 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
       workspaceGet(event.workspaceId)
         .then((ws) => {
           if (ws?.localPath && ws.kind !== "files") {
-            addWorkspace({ id: ws.id, localPath: ws.localPath, foldProjectId: ws.foldProjectId });
+            addWorkspace({ id: ws.id, localPath: ws.localPath, foldProjectId: ws.foldProjectId, foldSubdir: ws.foldSubdir });
           }
         })
         .catch(() => undefined);
@@ -187,7 +192,7 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
         // Skip agent config directories -- they don't need watching or indexing
         if (ws.kind === "files") continue;
         if (ws.localPath && fs.existsSync(ws.localPath)) {
-          valid.push({ id: ws.id, localPath: ws.localPath, foldProjectId: ws.foldProjectId });
+          valid.push({ id: ws.id, localPath: ws.localPath, foldProjectId: ws.foldProjectId, foldSubdir: ws.foldSubdir });
         }
       }
       setupWatchers(valid);

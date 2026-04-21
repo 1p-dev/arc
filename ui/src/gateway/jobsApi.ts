@@ -186,6 +186,13 @@ export type NamedWorkspace = {
   git?: GitStatus | null;
   /** Fold project ID if semantic indexing is attached. */
   foldProjectId?: string;
+  /**
+   * Subdirectory within the workspace that Fold actually indexes (e.g. "fold").
+   * When set, only `<localPath>/<foldSubdir>` is searchable; the rest is
+   * working state. Null/undefined means legacy behaviour: indexes the whole
+   * workspace. Auto-set to "fold" when Fold attaches to an agent workspace.
+   */
+  foldSubdir?: string;
   /** Whether the workspace is pinned to the top of the list. */
   isPinned?: boolean;
   /** ISO timestamp of last user interaction. */

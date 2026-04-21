@@ -47,6 +47,14 @@ export type Workspace = {
   kind?: "workspace" | "agent" | "files";
   /** Fold project ID if semantic indexing is attached to this workspace. */
   foldProjectId?: string;
+  /**
+   * Subdirectory within `localPath` that Fold indexes (relative path, no leading slash).
+   * When set, Fold's `root_path` is `<localPath>/<foldSubdir>` instead of `<localPath>` and
+   * the workspace watcher only notifies Fold for changes inside that subdirectory.
+   * `null`/undefined means legacy behaviour: index the whole workspace.
+   * Default for new `kind === 'agent'` workspaces is `"fold"`.
+   */
+  foldSubdir?: string;
   /** Whether the workspace is pinned to the top of the list. */
   isPinned: boolean;
   /** ISO timestamp of last user interaction (navigation, file access, etc.). */
