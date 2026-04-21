@@ -28,30 +28,67 @@ export interface TriggerSubscription {
 }
 
 export interface FlowRun {
-  runId: string;
+  id: string;
   flowName: string;
+  flowPath?: string;
   status: "pending" | "running" | "suspended" | "awaiting_child" | "completed" | "failed" | "cancelled";
+  parentRunId?: string | null;
+  currentStep?: string | null;
   [key: string]: unknown;
 }
 
 /**
- * Write a `.flow.md` into a workspace and ask the runtime to
- * re-scan so the trigger registry picks up any `## Trigger` block.
- * Returns the flow name (derived from the file path).
+ * Write a flow into a workspace using the V2 layout
+ * (`flows/<flowName>/FLOW.md`) and hot-reload its triggers so the
+ * registry picks them up without a gateway restart. Returns the
+ * flow name so the caller can look up its subscriptions.
  */
 export async function createTestFlow(
   client: GatewayTestClient,
   workspaceId: string,
   content: string,
   flowName = `test-flow-${Date.now()}`,
-): Promise<{ flowName: string; path: string }> {
-  const path = `flows/${flowName}.flow.md`;
-  await client.invokeTool("workspace_write_file", { workspaceId, path, content });
-  // Invalidate so the registry re-parses and re-registers subscriptions.
-  await client.request("flowdown.invalidateFlowIndex", { workspaceId }).catch(() => {
-    // Best-effort -- some installs auto-reload on file change.
-  });
-  return { flowName, path };
+): Promise<{ flowName: string; path: string; registered: number }> {
+  const path = `flows/${flowName}/FLOW.md`;
+  // parseFlow requires a `# Flow: <name>` header to set parsed.name;
+  // without it the trigger registry records 0 subs and every downstream
+  // assertion fails silently. Inject the header if the caller didn't
+  // provide one so test authors can focus on the trigger/steps sections.
+  const hasHeader = /^#\s+Flow:/m.test(content);
+  const body = hasHeader ? content : `# Flow: ${flowName}\n\n${content.replace(/^#\s+[^\n]*\n+/, "")}`;
+  await client.invokeTool("workspace_write_file", { workspaceId, path, content: body });
+  // Invalidate the resolver cache AND re-register triggers. Bootstrap
+  // only scans at startup, so without reregisterFlow no sub gets added
+  // for flows written after boot (every test harness needs this).
+  await client.request("flowdown.invalidateFlowIndex", { workspaceId }).catch(() => {});
+  // Don't swallow the reregister error: if the RPC is missing on the
+  // gateway (plugin not deployed / wrong version), the test author
+  // needs to know immediately rather than seeing mysterious empty
+  // subscription lists later.
+  const result = await client.request<{ registered: number; errors: string[] }>(
+    "flowdown.triggers.reregisterFlow",
+    { workspaceId, flowName },
+  );
+  return { flowName, path, registered: result.registered };
+}
+
+/** Explicitly re-register a flow's triggers from disk. Exposed for
+ *  tests that edit an existing flow file without going through
+ *  createTestFlow. */
+export async function reregisterFlowTriggers(
+  client: GatewayTestClient,
+  workspaceId: string,
+  flowName: string,
+): Promise<{ flowName: string; registered: number; errors: string[] }> {
+  return client.request("flowdown.triggers.reregisterFlow", { workspaceId, flowName });
+}
+
+/** Remove every trigger registered by a flow (irrespective of file state). */
+export async function unregisterFlowTriggers(
+  client: GatewayTestClient,
+  flowName: string,
+): Promise<{ flowName: string; removed: number }> {
+  return client.request("flowdown.triggers.unregisterFlow", { flowName });
 }
 
 /** List all trigger subscriptions the runtime currently knows about. */
@@ -150,9 +187,10 @@ export async function dispatchChannelEvent(
   return client.request("flowdown.dispatch_channel_event", { message });
 }
 
-/** Fetch a flow run's current state. */
+/** Fetch a flow run's current state. Unwraps the `{ run }` envelope. */
 export async function getFlowRun(client: GatewayTestClient, runId: string): Promise<FlowRun> {
-  return client.request<FlowRun>("flowdown.getRun", { runId });
+  const result = await client.request<{ run: FlowRun }>("flowdown.getRun", { runId });
+  return result.run;
 }
 
 /** List flow runs, optionally filtered by flowName / status / workspaceId. */
@@ -164,15 +202,25 @@ export async function listFlowRuns(
   return result.runs ?? [];
 }
 
+export interface FlowEventRecord {
+  id: string;
+  runId: string;
+  parentRunId?: string | null;
+  dispatchId?: string | null;
+  ts: number;
+  kind: string;
+  step?: string | null;
+  attemptNo?: number | null;
+  payload?: unknown;
+  triggeredBy?: string | null;
+}
+
 /** Append-only event log for a run. Useful for audit-trail assertions. */
 export async function getFlowRunEvents(
   client: GatewayTestClient,
   runId: string,
-): Promise<Array<{ type: string; at: string; [key: string]: unknown }>> {
-  const result = await client.request<{ events: Array<{ type: string; at: string }> }>(
-    "flowdown.getRunEvents",
-    { runId },
-  );
+): Promise<FlowEventRecord[]> {
+  const result = await client.request<{ events: FlowEventRecord[] }>("flowdown.getRunEvents", { runId });
   return result.events ?? [];
 }
 
@@ -213,15 +261,22 @@ export async function waitForFlowRun(
   );
 }
 
-/** Delete a test flow file. Best-effort cleanup. */
+/** Delete a test flow (V2 layout) and unregister its triggers. Best-effort. */
 export async function deleteTestFlow(
   client: GatewayTestClient,
   workspaceId: string,
   flowName: string,
 ): Promise<void> {
-  const path = `flows/${flowName}.flow.md`;
+  // Unregister triggers first so a lingering scheduler timer can't
+  // fire a run after the FLOW.md has been deleted.
+  await client
+    .request("flowdown.triggers.unregisterFlow", { flowName })
+    .catch(() => {});
   try {
-    await client.invokeTool("workspace_delete_file", { workspaceId, path });
+    await client.invokeTool("workspace_delete_file", {
+      workspaceId,
+      path: `flows/${flowName}/FLOW.md`,
+    });
     await client.request("flowdown.invalidateFlowIndex", { workspaceId }).catch(() => {});
   } catch {
     // Best-effort

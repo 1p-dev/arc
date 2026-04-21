@@ -61,6 +61,8 @@ export {
 export {
   createTestFlow,
   deleteTestFlow,
+  reregisterFlowTriggers,
+  unregisterFlowTriggers,
   listTriggerSubscriptions,
   findSubscriptionsForFlow,
   forceFireTrigger,
@@ -77,6 +79,7 @@ export type {
   TriggerSubscription,
   TriggerFireOutcome,
   FlowRun,
+  FlowEventRecord,
   DispatchOutcome,
   DispatchReport,
 } from "./flow-fixtures.js";
