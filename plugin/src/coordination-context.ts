@@ -1,0 +1,312 @@
+/**
+ * Helpers for the job-coordination pipeline: deriving run status,
+ * resolving workspaces, making canonical coordinator/subagent session
+ * keys, and building the system-prompt context strings that coordinator
+ * and worker agents see when they spawn.
+ */
+
+import * as fs from "fs/promises";
+import * as path from "path";
+import { buildSandboxConstraints } from "./sandbox.js";
+import { getDb } from "./db.js";
+import { saveJob, updateRun } from "./registry.js";
+import { initLocalWorkspace } from "./workspace.js";
+import type { Job, Run, Task, WorkspaceRef } from "./types.js";
+
+export function deriveRunStatus(run: Run, tasks: Task[]): Run["status"] {
+  if (run.status === "planned") return "planned";
+
+  const runTasks = tasks.filter((task) => task.runId === run.id);
+  if (runTasks.length === 0) {
+    if (run.status === "active") return "active";
+    if (run.status === "done") return "done";
+    if (run.status === "failed") return "failed";
+    return "pending";
+  }
+  if (runTasks.every((task) => task.status === "done")) return "done";
+  if (runTasks.some((task) => ["planning", "approved", "claimed"].includes(task.status))) return "active";
+  if (runTasks.some((task) => task.status === "failed")) return "failed";
+  return "pending";
+}
+
+export function workspaceErrorMessage(error: unknown): string {
+  if (!(error instanceof Error)) return "workspace_operation_failed";
+  switch (error.message) {
+    case "invalid_workspace_path":
+      return "Invalid workspace path.";
+    case "workspace_path_not_directory":
+      return "Requested path is not a directory.";
+    case "workspace_path_not_file":
+      return "Requested path is not a file.";
+    case "workspace_file_too_large":
+      return "File is too large to download via API.";
+    case "workspace_upload_too_large":
+      return "File is too large to upload via API.";
+    case "workspace_file_exists":
+      return "Target file already exists.";
+    case "invalid_workspace_config":
+      return "Workspace configuration is invalid for this job.";
+    case "invalid_workspace_selector":
+      return "Invalid workspace selector. Provide a valid workspaceIndex or workspaceLabel.";
+    default:
+      if (error.message.startsWith("unsupported_workspace_provider:")) {
+        return `Unsupported workspace provider: ${error.message.split(":")[1] ?? "unknown"}`;
+      }
+      return error.message || "workspace_operation_failed";
+  }
+}
+
+export async function ensureJobWorkspace(job: any): Promise<{ provider: string; uri: string; mountPath?: string }> {
+  return ensureJobWorkspaceSelection(job).then((result) => result.workspace);
+}
+
+export function isActiveJob(job: Job): boolean {
+  return job.status !== "completed" && job.status !== "archived";
+}
+
+export function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function makeCoordinationSessionKey(coordinatorId: string, jobId: string, runId: string): string {
+  return `agent:${coordinatorId}:subagent:job-${jobId}-${runId}`;
+}
+
+export function normaliseLocalPath(localPath: string): string {
+  return path.resolve(localPath).replace(/[\\/]+$/, "");
+}
+
+export function resolveWorkspaceIdForLocalPathSync(localPath: string): string | null {
+  const target = normaliseLocalPath(localPath);
+  const db = getDb();
+  const rows = db.prepare("SELECT id, localPath FROM workspaces").all() as Array<{
+    id?: string;
+    localPath?: string;
+  }>;
+  for (const row of rows) {
+    if (!row.id || !row.localPath) continue;
+    if (normaliseLocalPath(row.localPath) === target) {
+      return row.id;
+    }
+  }
+  return null;
+}
+
+function shouldBackfillRunSession(run: Run): boolean {
+  return run.status === "active" || run.status === "done" || run.status === "failed";
+}
+
+export async function backfillRunSessionKeys(job: Job, runs: Run[]): Promise<void> {
+  const coordinatorId = job.team?.coordinator?.agentId?.trim();
+  if (!coordinatorId) return;
+
+  for (const run of runs) {
+    if (run.coordinatorSessionKey?.trim()) continue;
+    if (!shouldBackfillRunSession(run)) continue;
+    const sk = makeCoordinationSessionKey(coordinatorId, job.id, run.id);
+    run.coordinatorSessionKey = sk;
+    await updateRun(run.id, { coordinatorSessionKey: sk });
+  }
+}
+
+/** Extract the Status block and the active phase from a plan for worker context injection. */
+function extractPlanContext(plan: string | undefined, taskTitle: string): string {
+  if (!plan?.trim()) return "";
+
+  const lines = plan.split("\n");
+  const parts: string[] = [];
+
+  // Extract Status block (## Status until next ##)
+  let inStatus = false;
+  for (const line of lines) {
+    if (/^## Status\b/i.test(line)) { inStatus = true; parts.push(line); continue; }
+    if (inStatus && /^## /.test(line)) { inStatus = false; break; }
+    if (inStatus) parts.push(line);
+  }
+
+  // Find the phase containing this task (match by task title substring)
+  const normTitle = taskTitle.toLowerCase().trim();
+  let phaseStart = -1;
+  let phaseEnd = lines.length;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^### Phase \d/i.test(lines[i])) {
+      if (phaseStart >= 0 && phaseEnd === lines.length) phaseEnd = i;
+      // Check if this phase contains our task
+      for (let j = i + 1; j < lines.length && !/^### Phase \d/i.test(lines[j]); j++) {
+        if (lines[j].toLowerCase().includes(normTitle)) {
+          phaseStart = i;
+          phaseEnd = lines.length;
+          break;
+        }
+      }
+    }
+  }
+  // Find end of matched phase
+  if (phaseStart >= 0) {
+    for (let i = phaseStart + 1; i < lines.length; i++) {
+      if (/^### Phase \d/i.test(lines[i]) || /^## /.test(lines[i])) { phaseEnd = i; break; }
+    }
+    parts.push("", ...lines.slice(phaseStart, phaseEnd));
+  }
+
+  if (parts.length === 0) return "";
+  const excerpt = parts.join("\n").trim();
+  // Cap at 800 chars to keep worker context lean
+  const capped = excerpt.length > 800 ? excerpt.slice(0, 800) + "\n..." : excerpt;
+  return `\n\n## Plan Context\n\n${capped}`;
+}
+
+export async function readPlanFile(workspaceUri: string): Promise<string | null> {
+  try {
+    return await fs.readFile(path.join(workspaceUri, "plan.md"), "utf-8");
+  } catch {
+    return null;
+  }
+}
+
+async function readContextFile(workspaceUri: string): Promise<string | null> {
+  try {
+    return await fs.readFile(path.join(workspaceUri, "context.md"), "utf-8");
+  } catch {
+    return null;
+  }
+}
+
+export async function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs: WorkspaceRef[]): Promise<string> {
+  const indexes = task.workspaceIndexes?.length ? task.workspaceIndexes : [0];
+  const workspaceLines = indexes
+    .map((index) => workspaceRefs[index])
+    .filter((workspace): workspace is WorkspaceRef => Boolean(workspace))
+    .map((workspace, idx) => {
+      const realIndex = indexes[idx] ?? 0;
+      const label = workspace.label?.trim() ? ` (${workspace.label.trim()})` : "";
+      return `- [${realIndex}] ${workspace.provider}:${workspace.uri}${label}${workspace.mountPath ? ` [mount: ${workspace.mountPath}]` : ""}`;
+    });
+
+  const sandboxBlock = job.team.config.sandbox?.enabled
+    ? buildSandboxConstraints(job.team.config.sandbox, workspaceRefs)
+    : "";
+
+  const primaryUri = workspaceRefs[0]?.uri;
+  const [planText, contextText] = await Promise.all([
+    primaryUri ? readPlanFile(primaryUri) : null,
+    primaryUri ? readContextFile(primaryUri) : null,
+  ]);
+  const planContext = extractPlanContext(planText ?? undefined, task.title);
+
+  return [
+    "## Task Assignment",
+    "",
+    `Job: ${job.title} (${job.id})`,
+    `Task: ${task.title} (${task.id})`,
+    `Run: ${task.runId}`,
+    "",
+    task.description ? `Task details: ${task.description}` : "Task details: (none provided)",
+    "",
+    "Task workspaces:",
+    ...(workspaceLines.length > 0 ? workspaceLines : ["- [0] primary workspace"]),
+    "",
+    ...(sandboxBlock ? [sandboxBlock, ""] : []),
+    ...(contextText ? ["## Memory Context", "", contextText.trim(), ""] : []),
+    "WORKSPACE OBLIGATION: Save ALL output files, deliverables, and artifacts to the job workspace listed above. Use `workspace_write_file` with the workspace ID, or write directly to the filesystem path shown. Do NOT save outputs to your own agent workspace or any other location. The operator and other agents can only see files in the job workspace. For scratch/temporary files, use `workspace_write_file` with `temp: true` to write to the default workspace's tmp/ folder.",
+    "FILE LINK OBLIGATION: When you mention a file you wrote or read in your messages, ALWAYS use the `workspaceLink` value from the `workspace_write_file` response. This renders as a clickable link in the UI. Example: \"Your report is ready: [report.md](workspace://wsId/basePath/report.md)\". Never reference workspace files as plain text.",
+    "TASK COMPLETION OBLIGATION: You MUST call `task_complete(taskId, jobId, result)` when finished, or `task_fail(taskId, jobId, reason)` if blocked.",
+    "PLAN UPDATE OBLIGATION: After completing or failing, update the living plan. Read the `plan-update` skill, then use `workspace_read_file` and `workspace_write_file` to update `plan.md` in the job workspace.",
+    ...(planContext ? [planContext] : []),
+  ].join("\n");
+}
+
+export function buildCoordinatorContext(job: Job, tasks: Task[], agentId: string): string {
+  const myTasks = tasks.filter((task) => task.assignedTo === agentId);
+  const pendingCount = tasks.filter((task) => task.status === "pending").length;
+  const inProgressCount = tasks.filter((task) => ["planning", "approved", "claimed"].includes(task.status)).length;
+  const doneCount = tasks.filter((task) => task.status === "done").length;
+  const role = job.team.members.find((member) => member.agentId === agentId)?.role ?? "member";
+
+  const lines: string[] = [
+    "## Job System",
+    "",
+    "You are in a job coordination session. Use the delegation workflow and keep work moving until completion.",
+    "",
+    `### Job: ${job.title} (ID: ${job.id})`,
+    `Role: coordinator (${job.team.coordinator.role || role})`,
+    `Tasks: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done`,
+    "",
+    "As coordinator, use the delegation workflow: task_claim -> sessions_spawn (include taskId+jobId+runId and task_complete/task_fail instruction) -> task_link_session. After each announcement, call job_status and proceed to the next task. Do NOT stop until all tasks are done. Use task_retry to re-queue failed tasks.",
+    "NEVER do task work yourself. You coordinate and delegate only. Spawn specialist agents (coder, researcher, designer, general) to do the work.",
+    "Always call sessions_spawn -- the gateway is correctly configured for agent spawning. Do NOT assume spawn will fail.",
+    "If sessions_spawn returns status: \"error\" or \"forbidden\": call task_fail, then teammate_message(toAgentId: \"operator\", inputNeeded: true).",
+  ];
+
+  if (myTasks.length > 0) {
+    lines.push("");
+    lines.push("Current assigned tasks:");
+    for (const task of myTasks) {
+      lines.push(`- [${task.status}] ${task.title} (ID: ${task.id}, Run: ${task.runId})`);
+    }
+  }
+
+  lines.push("");
+  lines.push("Available job tools: job_create, job_list, job_status, job_run, run_create, run_start, run_complete, task_add, task_claim, task_complete, task_fail, task_retry, task_log, task_attach, task_link_session, teammate_message, teammate_broadcast, teammate_inbox, task_submit_plan, task_approve_plan, task_reject_plan");
+
+  return lines.join("\n");
+}
+
+export async function ensureJobWorkspaceSelection(
+  job: Job,
+  selector?: { workspaceIndex?: number; workspaceLabel?: string },
+): Promise<{ workspace: WorkspaceRef; workspaceIndex: number; workspaces: WorkspaceRef[] }> {
+  let workspaces = Array.isArray(job.workspaces) ? [...job.workspaces] : [];
+  let changed = false;
+
+  if (workspaces.length === 0) {
+    workspaces = [await initLocalWorkspace(job.id)];
+    changed = true;
+  }
+
+  const ensured: WorkspaceRef[] = [];
+  const primaryLocal = workspaces.find((workspace) => workspace.provider === "local" && workspace.uri.trim().length > 0);
+
+  for (let index = 0; index < workspaces.length; index += 1) {
+    const workspace = workspaces[index];
+    if (!workspace || typeof workspace.provider !== "string" || typeof workspace.uri !== "string") {
+      throw new Error("invalid_workspace_config");
+    }
+
+    if (workspace.provider === "local") {
+      const hasUri = workspace.uri.trim().length > 0;
+      const defaultUri = primaryLocal?.uri ? path.join(primaryLocal.uri, `workspace-${index + 1}`) : undefined;
+      const localWorkspace = await initLocalWorkspace(
+        hasUri ? job.id : `${job.id}-${index + 1}`,
+        hasUri ? workspace.uri : index === 0 ? undefined : defaultUri,
+      );
+      ensured.push({ ...localWorkspace, mountPath: workspace.mountPath, label: workspace.label });
+      ensured[ensured.length - 1].workspaceId = workspace.workspaceId;
+      if (!hasUri) changed = true;
+    } else {
+      if (workspace.uri.trim().length === 0) throw new Error("invalid_workspace_config");
+      ensured.push(workspace);
+    }
+  }
+
+  let resolvedIndex = typeof selector?.workspaceIndex === "number" ? selector.workspaceIndex : 0;
+  if (selector?.workspaceLabel) {
+    const byLabel = ensured.findIndex(
+      (workspace) => workspace.label?.toLowerCase() === selector.workspaceLabel?.toLowerCase(),
+    );
+    if (byLabel < 0) throw new Error("invalid_workspace_selector");
+    resolvedIndex = byLabel;
+  }
+
+  if (!Number.isInteger(resolvedIndex) || resolvedIndex < 0 || resolvedIndex >= ensured.length) {
+    throw new Error("invalid_workspace_selector");
+  }
+
+  if (changed) {
+    job.workspaces = ensured;
+    job.updatedAt = new Date().toISOString();
+    await saveJob(job);
+  }
+
+  return { workspace: ensured[resolvedIndex], workspaceIndex: resolvedIndex, workspaces: ensured };
+}
