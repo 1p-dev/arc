@@ -359,13 +359,16 @@ export function createAgentCreateTool() {
       const avatarCopied = await copyAvatarToWorkspace(workspace, domain);
       if (avatarCopied) result.filesWritten.push(AVATAR_FILENAME);
 
-      // --- e) Register as named workspaces (agent working dir + config dir) ---
+      // --- e) Register the agent's working directory as a named workspace.
+      // We used to also register the agent's config dir (~/.openclaw/agents/<id>)
+      // as a second "files" workspace, but that cluttered the operator's
+      // workspace picker with internal config paths they never want to
+      // browse -- and doubled the row count on provisioning races. The
+      // working-dir (kind="agent") is the only user-facing surface.
       let agentWorkspaceId: string | null = null;
       try {
         const db = getDb();
         const now = new Date().toISOString();
-
-        // Agent working directory (kind = "agent")
         const ws = await ensureNamedWorkspaceForLocalPath({
           localPath: workspace,
           name,
@@ -375,16 +378,6 @@ export function createAgentCreateTool() {
           normalised, now, ws.id,
         );
         agentWorkspaceId = ws.id as string;
-
-        // Agent config directory (kind = "files")
-        const filesWs = await ensureNamedWorkspaceForLocalPath({
-          localPath: agDir,
-          name: `${name} (Files)`,
-          description: `Config files for the ${name} agent`,
-        });
-        db.prepare("UPDATE workspaces SET agentId = ?, kind = 'files', updatedAt = ? WHERE id = ?").run(
-          normalised, now, filesWs.id,
-        );
       } catch {
         // Non-fatal: workspace registration failure should not block agent creation
       }
