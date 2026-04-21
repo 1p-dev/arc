@@ -40,6 +40,9 @@ export const RULES: Rule[] = [
 
   // Triggers (v2 -- structured ## Trigger blocks)
   { code: 'T1', severity: 'warning', pass: 1, description: 'Structured trigger block parses' },
+  { code: 'T5', severity: 'error',   pass: 1, description: 'Event trigger: text and textRegex are mutually exclusive' },
+  { code: 'T6', severity: 'error',   pass: 1, description: 'Event trigger: only source="channel" is supported' },
+  { code: 'T7', severity: 'error',   pass: 1, description: 'Event trigger: filter is required (use {} to match all)' },
 
   // Capability (requirements)
   { code: 'C1', severity: 'warning', pass: 1, description: 'Declared requirements are used' },

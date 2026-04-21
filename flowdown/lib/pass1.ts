@@ -447,6 +447,68 @@ CHECKERS.T1 = (flow) => {
   )];
 };
 
+// T5: event trigger cannot specify both filter.text and filter.textRegex.
+// Picking one forces the author to commit to glob-or-exact matching or
+// full regex.
+CHECKERS.T5 = (flow) => {
+  const errs: LintResult[] = [];
+  for (const t of flow.triggers) {
+    if (t.type !== 'event') continue;
+    const filter = t.raw.filter as Record<string, unknown> | undefined;
+    if (filter && filter.text !== undefined && filter.textRegex !== undefined) {
+      errs.push(error(
+        'T5',
+        'Event trigger filter has both "text" and "textRegex" -- pick one',
+        null,
+        t.line,
+        'Remove one of filter.text / filter.textRegex',
+      ));
+    }
+  }
+  return errs;
+};
+
+// T6: event trigger's `source` field (defaults to "channel") is the
+// extensibility knob for future non-channel event sources. Today only
+// "channel" is supported.
+CHECKERS.T6 = (flow) => {
+  const errs: LintResult[] = [];
+  for (const t of flow.triggers) {
+    if (t.type !== 'event') continue;
+    const source = (t.raw.source as string | undefined) ?? 'channel';
+    if (source !== 'channel') {
+      errs.push(error(
+        'T6',
+        `Event trigger source "${source}" is not supported; v1 only accepts "channel"`,
+        null,
+        t.line,
+        'Set "source": "channel" (or omit the field -- "channel" is the default)',
+      ));
+    }
+  }
+  return errs;
+};
+
+// T7: event trigger without a `filter` field is almost certainly a
+// bug. Require the author to write `"filter": {}` to assert "match
+// every message" intentionally.
+CHECKERS.T7 = (flow) => {
+  const errs: LintResult[] = [];
+  for (const t of flow.triggers) {
+    if (t.type !== 'event') continue;
+    if (!('filter' in t.raw)) {
+      errs.push(error(
+        'T7',
+        'Event trigger has no "filter" field; add `"filter": {}` to match every message, or specify filter fields',
+        null,
+        t.line,
+        'Add a "filter" object with at least one of: channel, messageType, chatId, from, text, textRegex',
+      ));
+    }
+  }
+  return errs;
+};
+
 CHECKERS.C6 = (flow) => {
   // Every entry in ## Requires must have a non-empty description after the
   // dash. Entries without descriptions are parsed (so C2/C3 don't false-

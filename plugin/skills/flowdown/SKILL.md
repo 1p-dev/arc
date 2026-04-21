@@ -149,14 +149,48 @@ section:
 ]
 ```
 
-Supported types today: `manual`, `cron`. (`webhook` and `poller`
-ship in later releases; see `planning/flowdown-triggers/`.)
+Supported types today: `manual`, `cron`, `poller`, `event`.
+(`webhook` ships in a later release; see
+`planning/flowdown-triggers/`.)
 
 Every declaration must have a `type`. The runtime parses this block
 at flow-load time, validates it, and subscribes the flow to the
 relevant primitive. Invalid JSON or a missing `type` field is a
 lint warning (T1). Prose-only `## Trigger` sections remain
 supported but fire only on manual invocation.
+
+Pick a primitive:
+
+- `cron` — fires on a schedule. Use when the flow should run at
+  specific times regardless of external state.
+- `poller` — fires when an HTTP probe's response changes between
+  ticks. Use for external services without push delivery.
+- `event` — fires when an inbound channel message matches a filter
+  (Telegram, WhatsApp, webchat, …). Use for keyword / command
+  handling without a round-trip through an agent session.
+
+Example `event` trigger (fires when a Telegram user sends
+`/order <anything>`):
+
+```json
+[
+  {
+    "type": "event",
+    "source": "channel",
+    "filter": { "channel": "telegram", "text": "/order *" },
+    "inputMapping": {
+      "text":    "$.text",
+      "sender":  "$.senderId",
+      "chatId":  "$.chatId",
+      "channel": "$.channel"
+    }
+  }
+]
+```
+
+`filter` is required (use `{}` to match every message, but almost
+always you want at least `channel` or `text`). Full field list and
+matching semantics live in the `trigger-setup` skill.
 
 ## Inputs
 - `input_name` - description of what this input is

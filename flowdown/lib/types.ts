@@ -14,7 +14,7 @@ export interface FlowInput {
  * poller.probe, etc.) separately when the subscription is registered.
  * The parser only guarantees that `type` is present and understood.
  */
-export type TriggerKind = "manual" | "cron" | "webhook" | "poller";
+export type TriggerKind = "manual" | "cron" | "webhook" | "poller" | "event";
 
 export interface TriggerDeclaration {
   /** The primitive kind. Unknown kinds fall through to T1 warnings. */
