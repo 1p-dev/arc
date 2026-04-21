@@ -45,6 +45,64 @@ function coerceTarget(obj: Record<string, unknown>): Record<string, string> {
   return out;
 }
 
+interface FlowdownEventDispatchDedupe {
+  keys: Set<string>;
+  timers: Map<string, ReturnType<typeof setTimeout>>;
+}
+
+function getFlowdownEventDispatchDedupe(): FlowdownEventDispatchDedupe {
+  const globalKey = "__flowdownEventDispatchDedupe";
+  const existing = (globalThis as any)[globalKey] as FlowdownEventDispatchDedupe | undefined;
+  if (existing) return existing;
+  const created: FlowdownEventDispatchDedupe = {
+    keys: new Set<string>(),
+    timers: new Map<string, ReturnType<typeof setTimeout>>(),
+  };
+  (globalThis as any)[globalKey] = created;
+  return created;
+}
+
+function normaliseFlowdownEventChatKey(channel: string, value: string | undefined): string {
+  if (!value) return "";
+  const parts = value.split(":").filter(Boolean);
+  const channelIdx = parts.findIndex((part) => part === channel);
+  if (channelIdx >= 0 && parts[channelIdx + 1]) return parts[channelIdx + 1];
+  return value;
+}
+
+function flowdownEventTextKey(text: string | undefined): string {
+  if (!text) return "";
+  return `${text.length}:${text.slice(0, 160)}`;
+}
+
+function rememberFlowdownEventDispatch(key: string, ttlMs = 5_000): boolean {
+  if (!key) return true;
+  const dedupe = getFlowdownEventDispatchDedupe();
+  if (dedupe.keys.has(key)) return false;
+  dedupe.keys.add(key);
+  const timer = setTimeout(() => {
+    dedupe.keys.delete(key);
+    dedupe.timers.delete(key);
+  }, ttlMs);
+  timer.unref();
+  dedupe.timers.set(key, timer);
+  return true;
+}
+
+function buildFlowdownEventDispatchKey(args: {
+  channel: string;
+  chatId?: string;
+  text?: string;
+}): string {
+  const channel = args.channel.trim();
+  if (!channel) return "";
+  return [
+    channel,
+    normaliseFlowdownEventChatKey(channel, args.chatId),
+    flowdownEventTextKey(args.text),
+  ].join("|");
+}
+
 export function setupOperatorChannel(api: OpenClawPluginApi): void {
   // OpenClaw's own openclaw.json has a strict Zod schema that rejects unknown
   // top-level keys; writing `operator` there crashes the gateway on boot. We
@@ -521,10 +579,16 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
         const messageType = typeof event?.messageType === "string"
           ? event.messageType
           : (text ? "text" : "unknown");
+        const chatId = pick(
+          event?.chatId,
+          meta.chatId ?? meta.threadId ?? meta.conversationId ?? event?.conversationId ?? event?.from,
+        );
+        const dispatchKey = buildFlowdownEventDispatchKey({ channel, chatId, text });
+        if (!rememberFlowdownEventDispatch(dispatchKey)) return;
         await dispatcher.dispatchChannelMessage({
           channel,
           accountId: pick(event?.accountId, meta.accountId),
-          chatId: pick(event?.conversationId, meta.threadId ?? meta.conversationId ?? meta.chatId ?? event?.from),
+          chatId,
           senderId: pick(event?.senderId, meta.senderId),
           messageId: pick(event?.messageId, meta.messageId),
           messageType,
@@ -550,11 +614,10 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
   // a fallback dispatch into EventDispatcher so channel-message
   // triggers fire regardless of which inbound path the message took.
   //
-  // Deduplicated against the message_received listener via a small
-  // recently-dispatched set keyed on `${channel}:${sessionKey}:${promptHash}`.
-  // Dedup between the two listeners (message_received + before_agent_start)
-  // since a single Telegram message can fire both on some code paths.
-  const recentDispatchKeys = new Set<string>();
+  // Deduplicated against the message_received listener via a shared
+  // global short-window set. The global store is intentional: OpenClaw
+  // evaluates plugin exports more than once per boot, so closure-local
+  // Sets do not protect against duplicate hook effects.
   api.on(
     "before_agent_start",
     async (event: any, ctx: any) => {
@@ -566,10 +629,6 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
         const prompt = typeof event?.prompt === "string" ? event.prompt : "";
         if (!prompt) return;
         const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "";
-        const key = `${channel}:${sessionKey}:${prompt.length}:${prompt.slice(0, 40)}`;
-        if (recentDispatchKeys.has(key)) return;
-        recentDispatchKeys.add(key);
-        setTimeout(() => recentDispatchKeys.delete(key), 5_000).unref();
 
         // Derive chatId from sessionKey where possible -- format varies per
         // channel. Typical shapes: "<channel>:<chat>", "<channel>:<chat>:<thread>",
@@ -582,6 +641,13 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
           if (chanIdx >= 0 && parts[chanIdx + 1]) chatId = parts[chanIdx + 1];
           else if (parts.length > 1) chatId = parts[parts.length - 1];
         }
+
+        const dispatchKey = buildFlowdownEventDispatchKey({
+          channel,
+          chatId: chatId ?? sessionKey,
+          text: prompt,
+        });
+        if (!rememberFlowdownEventDispatch(dispatchKey)) return;
 
         await dispatcher.dispatchChannelMessage({
           channel,
