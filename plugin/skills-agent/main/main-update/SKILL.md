@@ -1,6 +1,6 @@
 ---
 name: main-update
-description: Platform update walkthrough. Load when the system prompt shows a "Platform update pending" directive, when the user asks to run platform updates on a disabled host, or when the user asks to rerun a specific version range ("from X to Y", "process X and Y"). Reads update-db.json, scans the shipped version-updates folder for anything newer (semver), plans the full set with supersession awareness, and walks the user through each release note. Three invocation modes: (1) Automatic via directive, (2) Manual check with no range, (3) Explicit range rerun -- the user's range overrides the db filter and the db bump is opt-in at the end. Five load-bearing rules shape the flow: (A) sweep every agent for agent-scoped actions, (B) read-all-and-plan before writing, (C) updates are dangerous -- search Fold/skills/docs before assuming, (D) short confirmation before any change/removal that might touch operator work (default to merge), (E) gateway restarts happen with a user heads-up first. Skip path with mandatory safety warning via site_admin(clear_update).
+description: Platform update walkthrough. Load when the system prompt shows a "Platform update pending" directive, when the user asks to run platform updates on a disabled host, or when the user asks to rerun a specific version range ("from X to Y", "process X and Y"). Reads update-db.json, scans the shipped version-updates folder for anything newer (semver), plans the full set with supersession + conflict awareness, walks the user through each release note oldest-first, and verifies each update landed before moving to the next. Three invocation modes: (1) Automatic via directive, (2) Manual check with no range, (3) Explicit range rerun -- the user's range overrides the db filter and the db bump is opt-in at the end. Six load-bearing rules: (A) sweep every agent for agent-scoped actions, (B) read-all-and-plan before writing, classifying each action as supersession / conflict / dependency / independent, (C) updates are dangerous -- search Fold/skills/docs before assuming, (D) short confirmation before any change/removal that might touch operator work (default to merge), (E) gateway restarts happen with a user heads-up first, (F) verify each action before moving on (read the file back, re-read config, spot-check multi-agent sweeps) -- never mark an update done on faith. Skip path with mandatory safety warning via site_admin(clear_update).
 metadata:
   openclaw:
     emoji: "\U0001F504"
@@ -59,9 +59,9 @@ If you were invoked **without** a directive (manual run on a disabled host, or t
 
 The plugin version is shown in the system prompt's update directive (`from X to Y`). You do not need to fetch it separately.
 
-## Five rules that shape the whole flow
+## Six rules that shape the whole flow
 
-Before the step-by-step flow, internalise these five rules. Getting any of them wrong will produce a broken update pass. Updates touch shared platform state across every agent -- the cost of a mistake is high, the cost of being careful is a few extra searches and a short question to the operator. Be careful.
+Before the step-by-step flow, internalise these six rules. Getting any of them wrong will produce a broken update pass. Updates touch shared platform state across every agent -- the cost of a mistake is high, the cost of being careful is a few extra searches and a short question to the operator. Be careful.
 
 ### Rule A -- Apply updates to every agent, not just yourself
 
@@ -74,20 +74,35 @@ Release notes are written in second-person ("read your `AGENTS.md`", "clean stal
 
 When reporting progress to the user, summarise per-action ("cleaned 42 stale references across 18 workspaces") rather than per-agent-per-action spam.
 
-### Rule B -- Read the full set first, then plan with supersession in mind
+### Rule B -- Read the full set first, then plan with supersession AND conflicts in mind
 
-Updates are released in order, and order still matters for *dependencies* (a later update may rely on state an earlier one set up). But a later update can also **supersede** an earlier one -- rename a thing the earlier update was going to have you add, remove a thing the earlier update was going to have you migrate, replace an approach entirely. In those cases, doing the earlier action is busy-work at best and destabilising at worst.
+Updates are released in order, and order still matters for *dependencies* (a later update may rely on state an earlier one set up). But reading the whole set upfront also lets you catch two other things that will bite you if you take the updates one-at-a-time:
+
+**Supersession** -- a later update makes an earlier one pointless or contradictory. Doing the earlier one is busy-work at best, destabilising at worst. Common patterns:
+- Older says "add X" and newer says "remove X" -> skip the add.
+- Older says "rename foo -> bar" and newer says "remove bar" -> just remove `foo`.
+- Older introduces a config key that a newer one restructures -> apply only the final shape.
+
+**Conflicts** -- two updates touch the same thing for *different* purposes, and doing them naively will produce a broken end state. They don't cancel, but they collide:
+- Both updates add sections to the same file (`AGENTS.md`, `engram/memory.md`, `prompt-config.json`) -- the second add may overwrite the first if you're sloppy about merge.
+- Both updates modify the same config key with different values or shapes.
+- Update X depends on a version of a skill that update Y later replaces -- X still needs to run but against the new skill shape.
+- Update X and update Y both rewrite the same prose paragraph differently -- the final state depends on order, but only one "winner" is right.
+- Update X removes a reference that update Y expects to still be there -- processing Y first, then X, is silently wrong.
 
 Before touching anything:
 
 1. Read the full content of **every** pending update file.
-2. Work through them as a sequence and note where a newer update cancels, replaces, or obsoletes an older one. Common patterns:
-   - Older update says "add X" and a newer one says "remove X" -> skip the addition.
-   - Older update says "rename foo -> bar" and a newer one says "remove bar" -> just remove `foo`.
-   - Older update introduces a config key that a newer one restructures -> apply only the final shape.
-3. Flag any case you're unsure about to the user during the walkthrough ("0.1.7 would have you add `X`, but 0.1.9 removes it -- I'm going to skip the addition. OK?"). Transparency over cleverness.
+2. Walk the sequence oldest -> newest. For each action an update would have you perform, classify:
+   - **Supersession**: a later update obsoletes this action -> mark skipped, record why.
+   - **Conflict**: a later update collides with this one -> note the specific collision and plan a merged approach. Flag to the user in Step 3 or 4 before executing.
+   - **Dependency**: this action's state is assumed by a later update -> do in order, do not skip.
+   - **Independent**: no interaction -> execute normally at the right scope.
+3. Surface the conclusions to the user in Step 4 alongside the update summary: "0.1.7 would have you add X, but 0.1.9 removes it -- skipping." or "0.1.8 and 0.1.10 both modify the `heartbeats` section of `AGENTS.md`. I'll merge their intents rather than apply sequentially."
 
-Dependencies still matter when actions don't cancel. If an older update sets up scaffolding that a newer one builds on, do them in order. Supersession only applies when the later update renders the earlier action pointless or contradictory.
+Transparency beats cleverness. When you're not sure whether something is supersession, conflict, or dependency, say so and ask. The user would rather answer one clarifying question than find out after the fact that you interleaved two edits into a broken state.
+
+Dependencies still matter when actions don't cancel. If an older update sets up scaffolding a newer one builds on, do them in order. Supersession only applies when the later update renders the earlier action pointless or contradictory. Conflicts need a merge plan -- don't just do both blindly.
 
 ### Rule C -- Updates are dangerous. Search before you assume
 
@@ -125,6 +140,24 @@ Some updates are only fully applied after a gateway restart (config changes that
 - If the update explicitly says "no restart needed", trust it -- don't restart defensively.
 - The system-prompt update directive itself never requires a restart (it reads `update-db.json` on every turn). Only restart if the update's content says to.
 
+### Rule F -- Verify each update before moving on
+
+Applying an instruction is not the same as confirming it took effect. Between "I edited the file" and "the change is actually on disk the way the update wanted" there are plenty of failure modes: the wrong match got replaced, a tool returned success but the write didn't persist, a multi-agent sweep completed some agents and silently failed others, a config got overwritten by a concurrent write, a regex replace matched nothing. You do not advance to the next update until the current one is verifiably applied.
+
+**After each action within an update:**
+- **File edits** -- read the file back. Confirm the target text is (or is no longer) present, and confirm you didn't accidentally edit something unrelated. For multi-agent sweeps, spot-check at least two agents, plus the main workspace -- if the sample fails, check all of them.
+- **Config changes** -- re-read via `site_admin(action: "get_config", section: "...")` or by reading the file directly. Confirm the new shape matches what the update wanted.
+- **Tool calls** -- check the return value for success, then verify the state the tool was supposed to change. "Tool returned ok" isn't the same as "the change landed" -- e.g. `site_admin(update_agent)` returns success but you still read the config back to confirm the field actually shifted.
+- **Skill changes** -- `skills_load` the changed skill after editing, read the first section, confirm the new content is in place.
+- **Removals** -- confirm the thing is *actually* gone (file unlinked, config key absent, reference deleted from every sweep target). Partial removals are the most insidious failure mode.
+
+**At the end of each update** (before moving to the next one):
+- Summarise to the user what was applied and what you verified: "0.1.8 done -- added the Heartbeats section to AGENTS.md across 18 workspaces; spot-checked 3, all good."
+- If anything couldn't be verified: say so explicitly. Options: (1) retry (often transient), (2) investigate and fix (different action needed), (3) skip this update and flag to the user for a manual follow-up, (4) bail on the walkthrough entirely via Step 6 skip path. Pick with the user; do not decide silently.
+- Never mark an update "done" without the verification line. Never start the next update while the current one is only partially applied.
+
+Verification is where most silent-corruption bugs get caught. A small amount of extra reading per action saves the operator from discovering six months later that a sweep missed five workspaces.
+
 Follow these steps one at a time. Do not skip ahead. Do not parallelise.
 
 ### Step 1 -- Read state and the full pending set
@@ -145,9 +178,16 @@ Identify the invocation mode (see "Invocation modes" above) first, then:
 With every pending update in hand, before you touch anything on disk:
 
 1. Enumerate the agents once via `site_admin(action: "list_agents")`. Note each agent's id and workspace path. You'll use this for every agent-scoped action in Step 4.
-2. Walk the sequence from oldest to newest and apply **Rule B (supersession)**. For each action an update would have you perform, decide: is it still needed after the later updates land? If a later update cancels, replaces, or obsoletes it, mark it skipped and record *why* -- you'll mention this to the user in Step 4.
+2. Walk the sequence from oldest to newest and apply **Rule B**. For each action an update would have you perform, classify it as one of:
+   - **Supersession** (a later update obsoletes this action) -- mark skipped, record why.
+   - **Conflict** (a later update touches the same thing differently, not as replacement but as collision) -- note the exact collision (which file / config / skill / paragraph) and plan a merged approach. Flag to the user before executing.
+   - **Dependency** (this action sets up state a later update relies on) -- do in order, never skip.
+   - **Independent** -- execute normally at the right scope.
 3. For each action that remains, decide scope with **Rule A (all-agents)**. Platform-level (openclaw.json, plugin config, shipped files) = do once. Agent-workspace (`AGENTS.md`, `engram/memory.md`, `prompt-config.json`, workspace skills) = sweep all agents.
-4. Keep this plan in mind for Step 4. Do not persist it to disk.
+4. List the verification each remaining action will need (Rule F): which file to read back, which config section to re-read, which tool to re-check. Keep this in mind so you don't skip the check in the heat of the walkthrough.
+5. Keep this plan in mind for Step 4. Do not persist it to disk.
+
+If the plan reveals conflicts you don't know how to merge, stop here and ask the operator before greeting. Better to pause than to enter the walkthrough with an unresolved collision.
 
 ### Step 3 -- Greet the user
 
@@ -162,22 +202,26 @@ Wait for a reply.
 
 ### Step 4 -- Walk through each update
 
-For each update file in version order (oldest first):
+**Oldest first, one at a time. Finish and verify the current one before starting the next.** Do not interleave actions across updates. Do not skip ahead because something looks simple.
 
-1. Summarise it for the user in plain language: what changed, why it matters, anything they should know. Include any supersession decisions from Step 2 ("0.1.7 would have you add X, but 0.1.9 removes it -- skipping the addition.").
+For each update file in version order:
+
+1. Summarise it for the user in plain language: what changed, why it matters, anything they should know. Include any Step 2 classifications that affect this update ("0.1.7 would have you add X, but 0.1.9 removes it -- skipping the addition." or "0.1.8 and 0.1.10 both modify the `heartbeats` section -- I'll merge rather than apply sequentially.").
 2. If the update says **you** need to do something (edit a file, clean up a stale reference, run a tool, migrate config): do it now, at the right scope.
    - Agent-workspace action -> sweep every agent from Step 2's list. One pass, reporting the aggregate ("cleaned X stale refs across Y workspaces").
    - Platform-level action -> do once.
-   - Don't defer, don't skip silently. Report what you did in a single short line.
-3. If the update says **the user** needs to do or decide something: ask and wait.
-4. When that update is understood and any actions are done, move to the next file.
+   - Don't defer, don't skip silently.
+3. **Verify per Rule F**. After each action: read the file back, re-read the config, confirm the tool call's effect. For multi-agent sweeps: spot-check at least two agents plus main. If verification fails, do not proceed -- surface the failure and decide with the user (retry / investigate / skip this update / bail).
+4. If the update says **the user** needs to do or decide something: ask and wait.
+5. Close the update with a short verification line to the user: "0.1.8 done -- added Heartbeats section to AGENTS.md across 18 workspaces; spot-checked 3, all good." Only then move to the next file.
+6. Do not move on until step 5 is satisfied. A half-applied update stays in the current iteration -- either finish it, or stop the walkthrough.
 
 Tone rules:
 - Don't dump raw markdown at them.
 - Don't ask "any questions?" after every item -- once at the end is enough.
-- Keep momentum. This should feel like a briefing, not an interrogation.
+- Keep momentum. This should feel like a briefing, not an interrogation. Verification lines are short; they're confirmation, not narration.
 
-If a step in an update fails (file you're supposed to edit is missing, tool errors, user declines an action, a specific agent's workspace is unreachable): tell the user plainly, ask how to handle it (skip this one, fix and carry on, or bail on the whole walkthrough). Don't silently swallow failures. If the failure is per-agent (e.g. one workspace is broken), continue with the other agents and flag the failed one at the end.
+If a step in an update fails (file you're supposed to edit is missing, tool errors, verification comes back wrong, user declines an action, a specific agent's workspace is unreachable): tell the user plainly, ask how to handle it (skip this one, fix and carry on, or bail on the whole walkthrough). Don't silently swallow failures. If the failure is per-agent (e.g. one workspace is broken), continue with the other agents and flag the failed one at the end -- but still verify the ones that succeeded.
 
 ### Step 5 -- Record completion
 
@@ -234,4 +278,4 @@ If the user wants to skip the walkthrough (at any point in Steps 3 or 4), you **
 - **Never** re-prompt about updates in the same conversation after they've skipped -- the gate is closed for this version.
 - **Don't** edit `update-db.json` by hand for skips. `site_admin(clear_update)` is the correct exit.
 - **Manual run** (user-initiated on a disabled host): same flow applies. Walk through Steps 1-5. If there's nothing to apply (Step 1 filter is empty), just tell the user and stop.
-- **Rules A through E are not optional.** Agent-workspace actions must sweep every agent (A). Pending updates must be read and planned as a set before any disk writes (B). Search Fold / skills / docs before acting on any instruction (C). Changes or removals that might touch operator-authored work need a short confirmation question first, with a merge default (D). Gateway restarts get a user heads-up before the `site_admin(restart)` call, never after (E). Doing it one-update-at-a-time, main-only, without searching, and without asking the operator is the exact shape that corrupts the system.
+- **Rules A through F are not optional.** Agent-workspace actions must sweep every agent (A). Pending updates must be read and planned as a set before any disk writes, classifying each action as supersession / conflict / dependency / independent (B). Search Fold / skills / docs before acting on any instruction (C). Changes or removals that might touch operator-authored work need a short confirmation question first, with a merge default (D). Gateway restarts get a user heads-up before the `site_admin(restart)` call, never after (E). Each update's actions are verified after application -- read the file back, re-read the config, spot-check multi-agent sweeps -- before moving to the next update (F). Doing it one-update-at-a-time, main-only, without searching, without asking the operator, and without verification is the exact shape that corrupts the system.
