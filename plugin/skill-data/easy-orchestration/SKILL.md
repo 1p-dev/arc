@@ -1,149 +1,108 @@
 ---
 name: easy-orchestration
-description: "Job orchestration system: jobs, tasks, runs, coordinator agent, planning, delegation, auto-resume."
+description: "Jobs, tasks, and the coordinator: how to delegate multi-agent work, when to use a job vs. a flow, how plans and approval gates work, how the operator stays in the loop."
 metadata:
   openclaw:
     emoji: "🎯"
 disable-model-invocation: true
 ---
 
-# Job Orchestration
+# Jobs and orchestration
 
-The orchestration system manages multi-agent work through jobs, tasks, and runs. A coordinator agent plans and delegates; worker agents execute. The system follows the community RFC `openclaw/openclaw#10036` data model.
+When work is too big for a single turn — spans multiple agents, takes minutes or hours, needs planning, or wants operator approval along the way — run it as a **job**. A job is the platform's way of coordinating multi-agent work with a plan, a team, a timeline, and an audit trail.
 
-## Data model
+## The model
 
-### Jobs
+- **Job** — the top-level piece of work. Has a title, description, team of agents, and one or more workspaces.
+- **Run** — an execution phase inside a job. Runs can depend on each other so you get sequential phases with parallel tasks inside.
+- **Task** — a unit of work inside a run, assigned to a specific agent.
+- **Activity** — the audit trail. Every state change leaves a row.
+- **Message (mailbox)** — inter-agent messages within the job. `"operator"` is a sentinel for messages to the human.
 
-Top-level work unit. Created by `job_create` tool or `job.run` gateway RPC.
+Status flows: `planned → active → done` (or `failed`). Tasks also have `planning` and `approved` states so plans can be reviewed before execution.
 
-```
-Job {
-  id, title, description, status, strategy,
-  team: AgentRef[],           # agents assigned to the job
-  workspaces: WorkspaceRef[], # workspace references (provider, uri, mountPath, workspaceId, basePath)
-  orchestrator?: {            # auto-resume state
-    needsResume?, needsResumeReason?, needsResumeSince?,
-    lastResumedAt?, resumeAttempts?
-  },
-  createdAt, updatedAt
-}
-```
+## Who does what
 
-**Status flow**: `planned` -> `active` -> `done` / `failed`
+- **Main** creates jobs on the user's behalf.
+- **Coordinator** plans, delegates, and monitors — but does NOT execute work itself. Pure orchestration.
+- **Workers** (Jake, Iris, Zoe, Mia, Rex, Sam, etc.) claim tasks and actually do them.
+- **Operator** (the human) approves gated plans, steps in when asked, and sees the plan evolve in real time.
 
-### Tasks
+## How a job runs
 
-Individual units of work within a job.
+1. **Create.** Main calls `job_create` with a title, description, and initial team.
+2. **Plan.** The coordinator breaks the job into runs and tasks using rolling-wave planning — next phase in detail, later phases sketched.
+3. **Approve (optional).** Irreversible or sensitive phases can be gated with `task_approve_plan` / `task_reject_plan` so the operator has the final say.
+4. **Delegate.** The coordinator picks an agent based on their **strengths** text (positive matching only; no anti-patterns), then calls `task_claim` and spawns a worker session.
+5. **Execute.** Workers do the task and call `task_complete` (or `task_fail` with a reason).
+6. **Iterate.** The coordinator updates the living `plan.md` in the job workspace after every state change.
+7. **Finish.** The job moves to `done` once all runs complete.
 
-```
-Task {
-  id, jobId, title, description, status, assignedAgent?,
-  workspaceIndexes?: number[],  # which job workspaces this task can access
-  parentTaskId?,                # for sub-tasks
-  createdAt, updatedAt
-}
-```
+Throughout, the operator can read `plan.md`, intervene in chat, send messages to specific agents (`teammate_message`) or all of them (`broadcast`), or cancel the job.
 
-**Status flow**: `pending` -> `claimed` -> `done` / `failed` (also: `planning`, `approved`)
+## When to use a job
 
-### Runs
+Use a job when the work:
 
-Execution phases within a job. Support dependencies for sequencing.
+- Involves **two or more agents** with different strengths
+- Spans **multiple phases** that depend on each other
+- Needs an **approval gate** from the operator
+- Should leave a **full audit trail** (who did what, when)
+- Might take **longer than a single chat turn**
 
-```
-Run {
-  id, jobId, title, status, phase?,
-  dependsOn?: string[],  # run IDs that must complete first
-  createdAt, updatedAt
-}
-```
+Use a quick chat handoff or a Flowdown flow when the work is smaller or more repeatable.
 
-**Status flow**: `planned` -> `active` -> `done` / `failed`
+## Job vs. flow — how to choose
 
-### Activities
+| You want… | Use |
+|-----------|-----|
+| A written, repeatable, auditable process that can fire on a schedule or event | **Flow** (Flowdown) |
+| A one-off piece of coordinated multi-agent work with planning and approval gates | **Job** |
+| A short linear sequence you can run inline without spawning sessions | The `flow_step` inline tool — still Flowdown, stays in-session |
+| A small hand-off from one agent to another | `sessions_spawn` — no job overhead |
 
-Audit trail. All state-changing tools + gateway approve/reject handlers emit activities automatically. `task_claim` auto-links sessions via `ctx.sessionKey`.
+Jobs and flows compose: a flow can call `**RUN JOB:**` to hand off a chunk to a coordinator-run job, then continue.
 
-### Messages (Mailbox)
+## Auto-resume and health
 
-Inter-agent communication within a job. Sent via `teammate_message` / `broadcast` tools. `"operator"` is a sentinel for messages to the human.
+A background service watches jobs for stuck work:
 
-## Storage
+- **Startup recovery** resets tasks whose sessions died back to `pending`.
+- **Stuck detection** flags tasks that have been `claimed` too long or coordinators that have gone quiet.
+- **Auto-resume** nudges the coordinator back to work with a bounded retry count before alerting the operator.
 
-SQLite database at `~/.openclaw/jobs/orchestration.db`. 6 tables: `jobs`, `tasks`, `runs`, `activities`, `messages`, `meta`. Uses `node:sqlite` `DatabaseSync` API (Node 22+). Complex objects stored as JSON text columns. No foreign key constraints (application logic manages integrity).
+The operator sees alerts in the UI and can drive manual resumes from there.
 
-## Coordinator agent
+## Agent-facing tools
 
-The coordinator is a dedicated agent (`role: "coordinator"`) that orchestrates jobs. It does NOT do work itself -- it plans, delegates, and monitors.
+Tools agents invoke to participate in orchestration:
 
-### Core principles
+| Tool | Who uses it | What it does |
+|------|-------------|--------------|
+| `job_create` | Main | Creates a new job and starts the coordinator |
+| `job_status` | Any | Summary of a job plus task states |
+| `task_add` | Coordinator | Adds a task to a job |
+| `task_claim` | Coordinator | Claims a task for a worker and links the session |
+| `task_complete` / `task_fail` | Worker | Marks the task done or failed with a reason |
+| `task_log` | Any | Appends a note to the task's activity trail |
+| `task_attach` | Worker | Attaches an artifact (file, URL) to a task |
+| `sessions_spawn` | Coordinator | Spawns a worker session with task context |
+| `session_digest` | Any | Reads a session transcript as clean markdown |
+| `teammate_message` | Any | Sends a direct message to another agent |
+| `broadcast` | Coordinator | Sends a message to every agent on a job |
+| `task_approve_plan` / `task_reject_plan` | Operator (via UI) | Gates on planned tasks |
 
-1. **Fire-and-forget dispatch** -- spawn a worker, move on to the next task
-2. **Continuous activity** -- always be spawning, checking, or planning
-3. **Persistent retry** -- retry failed tasks up to limits before escalating
-4. **Complete tracking** -- update plan.md after every state change
+## Creative compositions
 
-### Planning protocol
+- **Plan with Iris, build with Jake, write with Mia.** A job where the researcher scopes the problem, the coder implements, the writer documents. Each agent does what they're best at, the coordinator keeps them in sync.
+- **Gated refactor.** Kick off a coder job with an approval gate on the destructive phases. The operator reviews the plan before anything is deleted.
+- **Flow-triggered job.** A Flowdown flow runs nightly, detects a condition, and calls `**RUN JOB:**` to spin up a coordinated fix. Flows for detection; jobs for heavy lifting.
+- **Debug follow-up.** When a job fails, the coordinator can hand the failure to the Debugger agent as a sub-task; the debugger produces a retry plan.
+- **Team-of-one.** You can run a job with a single worker agent when you want the plan / approval / audit trail without multi-agent coordination.
 
-- **Rolling-wave methodology**: plan the next phase in detail, sketch later phases
-- **Pipeline decomposition**: break work into sequential phases (runs) with parallel tasks within each
-- **Approval gates**: irreversible phases require operator approval via `task_approve_plan` / `task_reject_plan`
-- **Living plan**: `plan.md` in the job workspace is the source of truth, updated after every task completion
+## Related skills
 
-### Task lifecycle (coordinator-owned)
-
-1. Coordinator selects agent based on strengths (capabilities matching via `profile.json`)
-2. Calls `task_claim` (marks task as `claimed`, links session)
-3. Calls `sessions_spawn` with task context and sessionKey
-4. Worker executes, calls `task_complete` or `task_fail`
-5. Coordinator verifies completion, updates plan
-
-### Agent selection
-
-Strengths-only routing. Each agent has a `profile.json` with strengths. The coordinator matches task requirements to agent strengths. No anti-patterns or capability lists -- just positive matching.
-
-## Central orchestration service
-
-Background service that detects and recovers stuck work. Architecture: "service = brain, UI = muscle".
-
-- **Startup recovery**: resets `claimed`/`planning` tasks from dead sessions to `pending`/`approved`
-- **30s poll cycle**: detects stuck claimed (>10min), stuck planning, unhandled failures, idle coordinators
-- **Auto-resume**: sets `needsResume` flag on the job; UI polls `job.healthCheck` every 15s and fires coordinator resumes
-- **Cooldown**: 90s between resume attempts, max 3 before operator alert
-
-## Gateway RPC methods
-
-| Method | Purpose |
-|--------|---------|
-| `job.list` | List all jobs (returns plain array) |
-| `job.get` | Get job with tasks, messages, runs (returns `{ job, tasks, messages, runs }`) |
-| `job.run` | Start a job -- returns `{ coordinatorAgentId, prompt, sessionKey }` (two-step pattern: UI fires the agent call) |
-| `job.healthCheck` | Returns alerts for jobs needing resume |
-| `team.retryTask` | Reset failed task with escalation to coordinator |
-| `team.operatorInbox` | Cross-team scan for messages to "operator" |
-
-## Agent tools (orchestration)
-
-| Tool | Used by | Purpose |
-|------|---------|---------|
-| `job_create` | Main agent | Create a new job (auto-runs after 30s delay) |
-| `job_status` | Any | Get job status and task summary |
-| `task_add` | Coordinator | Add a task to a job |
-| `task_claim` | Coordinator | Claim a task for a worker |
-| `task_complete` | Worker | Mark task as done |
-| `task_fail` | Worker | Mark task as failed with reason |
-| `task_log` | Any | Add activity log to a task |
-| `task_attach` | Worker | Attach an artifact to a task |
-| `sessions_spawn` | Coordinator | Spawn a worker session |
-| `session_digest` | Any | Read session transcript (clean markdown) |
-| `teammate_message` | Any | Send a message to another agent |
-| `broadcast` | Coordinator | Send a message to all agents on a job |
-
-## Key files
-
-- `plugin/src/registry.ts` -- job/task/run persistence (SQLite)
-- `plugin/src/job-prompt.ts` -- coordinator system prompt builders
-- `plugin/prompts/coordinator-system.md` -- coordinator prompt template
-- `plugin/src/tools/` -- individual tool implementations
-- `plugin/workspace-templates/coordinator/AGENTS.md` -- coordinator bootstrap
+- `easy-agents` — who is on the team and how to forge a new agent
+- `easy-workspaces` — workspaces the job team works inside
+- `easy-flows` — Flowdown; how flows and jobs interoperate
+- `work-router` — the routing skill coordinators use to pick the right tier

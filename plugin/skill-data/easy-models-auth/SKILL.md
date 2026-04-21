@@ -1,131 +1,74 @@
 ---
 name: easy-models-auth
-description: "LLM providers, authentication methods (OAuth, API keys, tokens), model selection, freshness filtering, default models."
+description: "Which LLMs the platform can run, how the operator authenticates with providers, and how to change the model per session, per agent, or platform-wide."
 metadata:
   openclaw:
     emoji: "🔑"
 disable-model-invocation: true
 ---
 
-# Models & Authentication
+# Models and authentication
 
-The platform supports multiple LLM providers with different authentication methods. Models are selected per-session, per-agent, or globally.
-
-## Onboarding (two stages)
-
-### Stage 1: Provider Auth (OnboardingGate)
-
-Blocks the UI until valid LLM credentials exist. `onboard.status` RPC checks `auth-profiles.json`.
-
-**Authentication methods**:
-
-| Method | How it works | Providers |
-|--------|-------------|-----------|
-| **Token paste** | User pastes an API token directly | Anthropic, OpenAI, Google, xAI |
-| **Browser OAuth (PKCE)** | Redirects to provider sign-in page | Anthropic (code flow), OpenAI Codex (redirect flow) |
-| **CLI auth** | Run `openclaw auth` in terminal | Any provider with CLI support |
-| **API key** | Custom environment variable name | Any provider |
-| **Custom provider** | OpenAI-compatible endpoint URL | Any OpenAI-compatible API |
-
-**Auth RPCs**: `onboard.auth.token` (paste), `onboard.oauth.start` / `onboard.oauth.callback` (OAuth).
-
-### Stage 2: User Bootstrap (BOOTSTRAP.md)
-
-Collects user identity via a form: name, agent name + emoji, role, work types, writing language, communication style, timezone, preferences. Agent updates IDENTITY.md, USER.md, SOUL.md, and `openclaw.json`.
-
-**Status check**: `onboarding.status` gateway RPC; client caches in localStorage key `aa:onboarded`.
+Easy is model-agnostic. The operator connects provider accounts, and any agent can run on any provider. Agents can swap models per session on the fly.
 
 ## Supported providers
 
-OpenClaw supports 30+ model providers. The main ones used:
+The platform runs on 30+ providers. The ones most commonly used:
 
-| Provider | Config key | Auth method | Default model |
-|----------|-----------|-------------|---------------|
-| Anthropic | `anthropic` | Token / OAuth PKCE | `anthropic/claude-opus-4-7` |
-| OpenAI | `openai-codex` | Token / OAuth (redirect) | `openai-codex/gpt-5.4` |
-| OpenRouter | `openrouter` | Token | `openrouter/anthropic/claude-opus-4-7` |
-| Google | `google` | Token / CLI | `google/gemini-3.1-pro-preview` |
-| Google Vertex | `google-vertex` | CLI / Service account | (same as Google) |
-| xAI | `xai` | Token | `xai/grok-3` |
-| Custom | (user-defined) | API key + base URL | (user-specified) |
+| Provider | Typical auth | Notes |
+|----------|-------------|-------|
+| **Anthropic** | Paste token or browser OAuth (PKCE) | Claude Opus / Sonnet / Haiku |
+| **OpenAI / Codex** | Paste token or browser OAuth | GPT-5.x family |
+| **OpenRouter** | Token | Aggregator — routes to many backends |
+| **Google (AI Studio)** | Token or CLI | Gemini 3.x / 2.5 |
+| **Google Vertex** | CLI or service account | Enterprise Gemini |
+| **xAI** | Token | Grok family |
+| **Custom OpenAI-compatible** | API key + base URL | For self-hosted or niche endpoints |
 
-**Important**: `env.vars` in config are NOT injected into the process environment. `onboard.status` checks real env vars, so keys stored only in `env.vars` are invisible to provider detection.
+The operator connects providers through **Settings → Providers**. Freshness filtering hides superseded / old models so the picker only shows models the operator is likely to actually run today.
 
-## Auth profiles
+## Authentication methods
 
-Credentials stored in `auth-profiles.json` (one per agent directory). All agents share credentials via symlinked files pointing to a canonical copy.
+Four paths depending on the provider:
 
-### Symlink centralisation
+- **Paste token.** The operator copies a key from the provider's dashboard and pastes it into the UI.
+- **Browser OAuth.** Redirect to the provider's sign-in page; no raw key ever touches the platform.
+- **CLI auth.** Run a CLI command in a terminal; some providers support this for service-account-style access.
+- **Custom API key.** Name an environment variable and point the model config at it.
 
-All `auth-profiles.json` files symlink to a single canonical file. Prevents credential divergence across agents. Self-healing reconciliation runs on every startup.
+Credentials are stored per-agent but shared by default across every agent so they stay consistent. Tokens auto-refresh before expiry; expired tokens can be refreshed manually from the UI.
 
-### Known issues (11 root causes found)
+## Changing the model
 
-OAuth token death was a recurring problem. Key fixes:
-- Global refresh lock + cache clear prevents concurrent refresh races
-- Proactive refresh (2h before expiry) prevents expired-token errors
-- Manual refresh RPC available via UI
-- Cross-volume Docker symlink write loss can silently break credential sharing
-- ESM debug log was causing import-time side effects
+Three scopes for switching models, lowest wins:
 
-## Model selection
+1. **Session** — in chat, type `/model provider/model-id`. Takes effect immediately for the current conversation.
+2. **Agent** — Settings → Agent detail → model. Every new session for that agent uses this model.
+3. **Global default** — Settings → Models. The fallback for agents with no override.
 
-### Resolution chain
+The **Model picker** in the chat composer is the fastest way to browse. Search by name, filter by provider, pick a model, done. A cookie toggle enables Google Vertex entries for operators who use enterprise Gemini.
 
-```
-Session override (via /model command) > Per-agent model > Global default (agents.defaults.model.primary)
-```
+## Reasoning models
 
-### How to change models
+For models that emit reasoning content (thinking blocks, `<think>` tags), the platform extracts and displays reasoning in a collapsible activity group in the UI. The final answer is what the user sees; the reasoning is there if they want it.
 
-1. **In chat**: type `/model provider/model-id` -- switches immediately for the current session
-2. **Per-agent**: Settings > Agent Detail > model field, or `agents.update` RPC
-3. **Global default**: Settings > Models section, or `config.patch` for `agents.defaults.model`
+## Credential testing
 
-**Config gotcha**: always send model in object form `{ primary: "..." }` via `config.patch` to bypass legacy migration that creates unwanted catalogue entries. `agents.update` writes directly without migrations.
+The **Passthrough** agent is a bare LLM relay — no system prompt, no tools. Settings → Providers uses it to send a minimal probe to each connected provider and confirm credentials work. This lets the operator verify a provider without committing an agent to it.
 
-### Model selector UI
+## Onboarding
 
-- **ModelPickerModal**: full-screen picker, multi-column layout (one per provider), tier-based sorting, search
-- **ModelSelectorButton**: compact button in composer footer showing active model
-- **SlashCommandPalette**: `/model`, `/verbose`, and other commands
-- **ChatModelContext**: provides `activeModel` state and `selectModel()`, wires to AgentRuntimeProvider
+On first run the platform blocks the UI until at least one provider has valid credentials. Once a provider is connected, onboarding moves on to the user bootstrap (name, preferred language, timezone, how they work). After that the platform is fully open.
 
-### Freshness filtering
+## Creative compositions
 
-`FRESHNESS_RULES` in `ModelPickerModal.tsx` -- per-provider regex rules that hide superseded/old models:
+- **Mix models per agent.** Put Jake (coder) on a strong reasoning model, put Mia (writer) on a model you prefer for prose. Strengths-based routing picks the right agent; each runs on the model that suits them.
+- **Session-override for experiments.** Try a new model for a specific conversation with `/model`, without changing the agent's default.
+- **Provider failover.** Connect multiple providers. If one is down, switch the agent's default model and keep working.
+- **Cost-aware defaulting.** Set a cheap default globally; switch to a premium model per session when the task warrants it.
 
-- **Anthropic**: keeps latest Claude models
-- **OpenAI**: keeps latest GPT models
-- **OpenRouter**: ~115 kept from ~280 (latest flagships), ~165 removed
-- **Google**: keeps Gemini 3.x all, Gemini 2.5 Pro/Flash GA; blocks Gemini 1.5, 2.0, dated previews
-- **xAI**: keeps grok-4.20 (beta), grok-4.1 (fast), grok-code; removes old grok-4 variants
+## Related skills
 
-### GCP toggle
-
-Cookie-backed checkbox (`agency-show-gcp`) in model picker. Off by default. Filters out all `google-vertex` models when off.
-
-### Reasoning extraction
-
-`parseAssistantTaggedText()` extracts `<think>...</think>` blocks and `{"type":"thinking","thinking":"..."}` JSON blocks as reasoning content. `<final>` tags are stripped (inner content kept). Reasoning appears in collapsible activity groups in the UI.
-
-## Passthrough agent (credential testing)
-
-Used to test provider credentials without the overhead of a full agent:
-- No system prompt (overridden to `"."` via `before_prompt_build`)
-- All tools denied: `tools: { deny: ["*"] }`
-- Session key format: `agent:passthrough:test:<provider>/<model>`
-
-## Credential testing UI
-
-Settings > Providers tab. Tests each connected provider by sending a minimal message to the passthrough agent. Fast-fail + failover disabled during tests. Cooldown reset after provider changes.
-
-## Key files
-
-- `plugin/src/onboard-auth.ts` -- OAuth flows, credential storage, `defaultModelForProvider()`
-- `ui/src/components/setup/ProviderSetupScreen.tsx` -- onboarding UI
-- `ui/src/components/ModelPickerModal.tsx` -- model picker with freshness rules
-- `ui/src/contexts/ChatModelContext.tsx` -- model selection state
-- `ui/src/components/settings/ModelsSection.tsx` -- global model config
-- `engram/concepts/decisions/anthropic-oauth-pkce.md` -- OAuth PKCE reference
-- `engram/concepts/decisions/onboarding-system.md` -- full onboarding reference
+- `easy-agents` — set per-agent models
+- `easy-gateway` — underlying RPCs the model picker uses
+- `things-we-can-do` — high-level feature discovery

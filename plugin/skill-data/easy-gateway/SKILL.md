@@ -1,127 +1,64 @@
 ---
 name: easy-gateway
-description: "OpenClaw gateway protocol v3: WebSocket connection, authentication, RPC methods, events, session keys."
+description: "How the UI (and voice bot) talk to Easy: one persistent connection, auth, live events. Read this when answering a user question about connectivity, auth, or why the UI behaves the way it does."
 metadata:
   openclaw:
     emoji: "🔌"
 disable-model-invocation: true
 ---
 
-# OpenClaw Gateway
+# How the UI talks to Easy
 
-The UI and voice bot communicate with the OpenClaw gateway over WebSocket using protocol v3. The gateway handles agent sessions, LLM routing, tool execution, and plugin-registered RPC methods.
+The browser stays connected to the platform over a single persistent WebSocket. Every interactive feature — chat, agent lists, voice orb, job state, preview, skills, model picker — runs over that one connection. The voice service uses its own second connection for audio.
 
-## Connection flow
+From the user's perspective this just works; they open the page and everything is live. This skill exists so you can answer connectivity / auth / live-state questions without making things up.
 
-1. Open WebSocket to gateway URL (e.g. `wss://host/ws`)
-2. Receive challenge from server
-3. Send `connect` request with client identity, role (`operator`), scopes, auth token, optional device token
-4. Receive `hello-ok` with server info, snapshot (presence, health, agents), gateway policy
-5. Connection established -- can send requests, receive events
+## Connection at a glance
 
-**Client identity**: `client.id: "gateway-client"`, `client.mode: "backend"` (avoids `controlUi.allowedOrigins` check).
+- One WebSocket from the browser to the platform.
+- The UI shows a connection indicator: `connecting → connected` on success, `reconnecting` on drop, `error` or `pairing-required` on auth failure.
+- Automatic reconnect with exponential backoff if the link drops.
+- A heartbeat keeps the connection alive; if heartbeats stop, the UI treats it as dropped.
+- All requests have a timeout so a slow or unresponsive call surfaces as an error rather than hanging the UI.
 
 ## Authentication
 
-- **Auth token**: 48-hex-char token (192 bits entropy) stored in `openclaw.json`
-- **No token** -> `NOT_PAIRED` error
-- **Wrong token** -> token mismatch
-- **Skip handshake** -> first request must be `connect`
-- All auth failures close socket with code 1008
-- Rate limiting per client IP
+- The platform uses a long-lived auth token stored with the UI on first pairing.
+- **Device pairing**: a fresh device triggers an approval flow — the operator approves the new device before it can connect.
+- Once paired, the token is reused automatically on every reconnect.
+- Lost token or rejected pairing → the UI surfaces a clear pairing-required state.
 
-### Device pairing
+For the user: if they ever see a "pairing required" or auth-failed state, the fix is to re-pair from Settings (or, in a self-hosted deployment, approve the pairing request from their ops terminal).
 
-Fresh Ed25519 keypairs trigger a pairing approval flow. For automated/test scenarios, approve via SSH: `clawdbot approveDevicePairing <deviceId>`.
+## What flows over the connection
 
-## Request/response pattern
+Two traffic classes:
 
-- Requests carry a UUID correlation ID
-- 30-second timeout per request
-- Frame types: `req`, `res`, `event`
+- **Requests and responses.** The UI asks the platform for something; the platform answers. Any interactive surface (agent list, job detail, model picker, workspace file tree) fetches its data through these.
+- **Events.** The platform pushes notifications the UI subscribes to — agent lifecycle, token streams, tool calls, job state changes, flow run updates. This is why the UI feels live rather than poll-driven.
 
-### Dual-response pattern
+Some long calls send two replies: an immediate acknowledgement so the UI knows the request was received, then a later result (or late error) when the underlying work finishes. The UI handles both transparently.
 
-Some RPCs (agent calls) send two frames:
-1. **Immediate ack** -- confirms the request was received
-2. **Delayed error** (if applicable) -- sent as a `res:error` synthetic event
+## Reach from agents
 
-The UI listens for `res:error` events keyed by correlation ID to catch late failures (e.g. provider errors that surface after the initial ack).
+Agents don't call the gateway directly — they use their tools. The gateway is the contract the **UI and voice service** speak. When a user asks "how does the UI know about this?" or "why did it just update?", the answer is almost always "the gateway pushed an event".
 
-## Events
+## Creative compositions
 
-- **`health`** -- broadcast when agent state changes. Contains agent list with session counts.
-- **`agent`** events -- double-wrapped: `{ type: "event", event: "agent", payload: { sessionKey, event, ... } }`
+- **Live everything.** Because every surface runs on events, you can kick off work (a flow run, a job, a file write) and the relevant UI pane updates without the user refreshing. Lean on this — don't tell users to hit refresh.
+- **Multi-tab coherence.** The same operator can have multiple tabs open; each maintains its own connection and stays in sync via events.
+- **Background work with live feedback.** Start a long job or flow; the user can navigate elsewhere in the UI and the progress indicator updates in the background.
 
-Agent event streams inside payload:
-- `{ stream: "lifecycle", data: { phase: "start"|"end" } }`
-- `{ stream: "tool", data: { phase: "start"|"result", name: "tool_name" } }` (requires `"tool-events"` in `caps` during connect)
-- `{ stream: "assistant", data: { text, delta } }`
+## Failure modes the user might see
 
-## Session key canonicalisation
+- **Reconnecting** — transient network drop. Usually clears on its own in seconds.
+- **Pairing required** — the device's auth is not recognised. Operator re-pairs from the UI.
+- **Error** — a hard failure; the error text tells the operator what happened. Often followed by auto-reconnect.
+- **Stale data** — very rare. The fix is a page refresh; the connection reinitialises and re-fetches snapshots.
 
-Gateway prepends `agent:<agentId>:` to all session keys. When subscribing to agent events, use the canonical form (`agent:main:${sessionKey}`), not the raw key sent in RPC calls.
+## Related skills
 
-## Core RPC methods
-
-### Agents
-
-| Method | Params | Returns |
-|--------|--------|---------|
-| `agents.list` | `{}` | Full agent detail (name, theme, emoji, avatar, model, heartbeat) |
-| `agents.update` | `{ agentId, model?, name?, workspace?, avatar? }` | Updated agent |
-
-### Models
-
-| Method | Params | Returns |
-|--------|--------|---------|
-| `models.list` | `{}` | `{ models: { id, name, provider, contextWindow?, reasoning? }[] }` |
-
-### Skills
-
-| Method | Params | Returns |
-|--------|--------|---------|
-| `skills.status` | `{}` | All skills with state, requirements, install specs |
-| `skills.update` | `{ name, enabled?, apiKey?, envVars? }` | Updated skill |
-| `skills.install` | `{ name }` | Install result (ok:true if command exits 0) |
-
-### Sessions
-
-| Method | Params | Returns |
-|--------|--------|---------|
-| `sessions.preview` | `{ keys: string[], limit?, maxChars? }` | Preview items with role and text |
-
-### Config
-
-| Method | Params | Returns |
-|--------|--------|---------|
-| `config.get` | `{}` | `{ config: { ... }, hash: "..." }` (no key-based filtering) |
-| `config.patch` | `{ path, value }` | Updated config |
-
-**Important**: `env.vars` in config are NOT injected into the actual process environment. `onboard.status` checks real env vars, so keys in `env.vars` only are invisible to provider detection.
-
-### Orchestration
-
-See the `easy-orchestration` child skill for full details. Key methods: `job.list`, `job.get`, `job.run`, `job.healthCheck`, `team.retryTask`, `team.operatorInbox`.
-
-## Client features (GatewayClient)
-
-- Automatic reconnection with exponential backoff (1s to 30s)
-- Tick heartbeat monitoring
-- Sequence gap detection
-- Event subscriptions via `on(event, handler)`
-- Settings persistence in localStorage (`oc:gateway` for config, `oc:device-token` for device token)
-
-## Connection status states
-
-`disconnected` -> `connecting` -> `challenge` -> `authenticating` -> `connected`
-
-Error states: `error`, `pairing-required`, `reconnecting`
-
-## Key files
-
-- `ui/src/gateway/client.ts` -- GatewayClient WebSocket implementation
-- `ui/src/gateway/types.ts` -- ConnectionStatus, HelloPayload, GatewaySnapshot, AgentInfo
-- `ui/src/gateway/store.ts` -- reactive state store
-- `ui/src/gateway/hooks.ts` -- React hooks for gateway state
-- `engram/concepts/apis/openclaw-gateway-protocol.md` -- full protocol reference
+- `easy-models-auth` — provider credential auth (separate from connection auth)
+- `easy-agents` — the agent list the UI is showing
+- `easy-voice` — voice uses its own WebSocket channel
+- `troubleshooting` — operator-facing connection diagnostics

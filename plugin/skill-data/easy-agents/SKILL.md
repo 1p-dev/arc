@@ -1,6 +1,6 @@
 ---
 name: easy-agents
-description: "Agent types, roles, built-in profiles, tool access control, Agent Forge (creating new agents), and cron jobs."
+description: "The team: which agents ship out of the box, how to forge new ones, how tool profiles and sandboxing work, and how cron jobs keep agents on schedule."
 metadata:
   openclaw:
     emoji: "🤖"
@@ -9,140 +9,98 @@ disable-model-invocation: true
 
 # Agents
 
-The platform ships with 10 built-in agent profiles. New agents can be created at runtime via the Agent Forge (the `agent_create` tool). Each agent has a role, tool profile, workspace, and optional model override.
+Easy runs a team of named agents. The operator chats with any of them. Each agent has a role, a personality, a workspace, a set of strengths, and a tool profile that controls what they can and cannot do.
 
-## Built-in agents
+## The default team
 
-| Agent ID | Name | Role | Domain | Preloaded skills |
-|----------|------|------|--------|-----------------|
-| `main` | Agency | worker | general | (none) |
-| `coder` | Jake - Coder | worker | code | job-worker-code |
-| `researcher` | Iris - Researcher | worker | research | job-worker-research, fact-checker, jina-reader, web-tools |
-| `designer` | Zoe - Designer | worker | creative | job-worker-creative, frontend-design, laws-of-ux |
-| `writer` | Mia - Writer | worker | writing | job-worker-writing, british-writing-style |
-| `sysadmin` | Rex - Sysadmin | worker | sysadmin | job-worker-sysadmin, toolbox |
-| `general` | Sam - General | worker | general | web-tools |
-| `debugger` | Debugger | worker | debugging | job-debugger |
-| `coordinator` | Coordinator | coordinator | orchestration | work-router |
-| `passthrough` | Passthrough | passthrough | utility | (none) |
-
-Profiles are defined in `plugin/src/agent-registry.ts`. Runtime-created agents are stored in a separate Map and persisted to `~/.openclaw/agents/<id>/profile.json`.
+| Agent | Role | Good at |
+|-------|------|---------|
+| **Agency** (`main`) | Main agent | The everything agent. First point of contact. Full tool access. Spawns jobs, builds things, delegates. |
+| **Jake** (`coder`) | Worker | Writing, reading, refactoring code. Running shells. |
+| **Iris** (`researcher`) | Worker | Fact-checking, web research, reading long material. |
+| **Zoe** (`designer`) | Worker | Visual / UX design, frontend design, layout. |
+| **Mia** (`writer`) | Worker | Long-form writing, British style, editing. |
+| **Rex** (`sysadmin`) | Worker | System administration, toolbox work, infra. |
+| **Sam** (`general`) | Worker | Generalist fallback with web tools. |
+| **Debugger** | Worker | Diagnosing stuck work or broken agents. |
+| **Coordinator** | Planner | Plans jobs, delegates, does NOT execute. |
+| **Passthrough** | Utility | No identity, no prompts, used as a raw LLM relay for credential testing. |
 
 ## Agent roles
 
-- **worker**: executes tasks. Appears in the coordinator's agent selection block. Gets `coding` tool profile + plugin tools.
-- **coordinator**: plans and delegates work. Gets `messaging` tool profile + orchestration tools. Does NOT execute tasks.
-- **passthrough**: no system prompt, no tools, no identity. Used for credential testing and as an LLM relay endpoint.
-- **main**: special worker with full tool access (no profile restriction). First point of contact for all conversations.
+- **main** — the front-door agent. Full access, first responder, can do anything the platform supports.
+- **worker** — does the actual work on a task. Appears in the coordinator's agent list.
+- **coordinator** — plans and delegates. Never executes. Can see orchestration tools + messaging; cannot read or write files directly.
+- **passthrough** — stripped down to nothing. Used for credential checks.
 
-## Tool profiles and access control
+## Forge (creating new agents)
 
-Tool access is controlled via profiles, allow-lists, and deny-lists. Defined in `plugin/src/agent-provision.ts`.
+New agents can be created at runtime with the `agent_create` tool (the Agent Forge). A forged agent gets:
 
-### OpenClaw built-in profiles
+- An ID, name, avatar, and strengths text
+- A fresh workspace bootstrapped from a worker template
+- A tool profile + allow list + deny list
+- A security group for shared credentials
+- An entry in the agent list the coordinator can delegate to
 
-| Profile | Tools | Token cost |
-|---------|-------|------------|
-| `full` | all (~60) | ~24k tokens |
-| `coding` | file, shell, memory, sessions (~16) | ~6k tokens |
-| `messaging` | sessions + message (~5) | minimal |
-| `minimal` | oc_session_status only (~1) | minimal |
+Main and the coordinator can forge agents. Use this when the user asks for a focused assistant ("make me a customer-support agent that knows our refund policy", "spin up a daily briefing agent") rather than stretching an existing agent outside its strengths.
 
-### Role compositions
+## Tool profiles (what an agent can touch)
 
-| Role | Profile | Additional tools |
-|------|---------|-----------------|
-| **main** | (none -- full access) | all tools |
-| **coordinator** | `messaging` | + ORCHESTRATION + WORKER_TASK + COMMUNICATION + WORKSPACE_USE + WORKSPACE_MANAGE + SEARCH (~47 tools) |
-| **workers** | `coding` | + WORKER_TASK + COMMUNICATION + WORKSPACE_USE + SEARCH (~42 tools) |
-| **passthrough** | deny all | no tools |
+Every agent starts from a base profile and gets additional tools added on top:
 
-### Plugin tool groups
+| Profile | Scope |
+|---------|-------|
+| **Full** | All tools. Used by main only. |
+| **Coding** | File / shell / memory / session tools. Used by workers. |
+| **Messaging** | Just sessions + messages. Used by coordinator. |
+| **Minimal** | Status-check only. Used by passthrough. |
 
-| Group | Tools |
-|-------|-------|
-| `TOOLS_COMMUNICATION` | teammate_message, broadcast, inbox |
-| `TOOLS_WORKSPACE_USE` | workspace_list_files, read_file, write_file, search, show |
-| `TOOLS_WORKSPACE_MANAGE` | workspace_create, delete, get, list, update |
-| `TOOLS_SEARCH` | fold_search, fold_memories, search_query |
-| `TOOLS_WORKER_TASK` | task_add, claim, complete, fail, submit_plan, log, attach, link_session, retry, session_digest |
-| `TOOLS_ORCHESTRATION` | job_create, list, status, workspace_repair, run, run_create, start, complete, task_approve_plan, reject_plan, debug tools |
-| `TOOLS_MANAGEMENT` | fold_status, stats, attach, detach, reindex, search_index_status, reindex |
-| `TOOLS_PROVISIONING` | agent_create, avatar_set, site_admin |
+Profiles are additive. A worker gets `coding` plus task tools, communication tools, workspace-use tools, and search. A coordinator gets `messaging` plus orchestration + delegation. Main gets everything.
 
-### alsoAllow gotcha
+## Sandboxing
 
-The `coding` profile uses an allowlist. Plugin-registered tools are NOT in that allowlist. Workers need `alsoAllow: ["group:plugins", "web_search", "web_fetch", "browser", "oc_message", "oc_agents_list"]` to access plugin tools. Without this, agents lose all job management tools.
+Tool access is enforced at the profile level, plus deny lists for sensitive tools. The model:
 
-### Deny lists
+1. **Profile** limits what the agent starts with.
+2. **Allow list** adds specific extra tools the profile doesn't include.
+3. **Deny list** removes tools even if the profile or allow list grants them.
+4. **Security group** scopes credentials — agents in the same group share a `CREDENTIALS.md`; agents in different groups cannot see each other's secrets.
 
-- `MANAGEMENT_TOOLS`: fold/search management tools denied for all non-main agents
-- `COORDINATOR_DENIED_TOOLS`: file/shell/provisioning + management tools denied for coordinators
-- A sweep in `ensureCoreAgents` catches dynamically-created agents missing deny lists
-
-## Agent Forge (creating new agents)
-
-The `agent_create` tool creates new agents at runtime. Steps:
-
-1. Creates agent entry in `openclaw.json`
-2. Creates workspace at `~/.openclaw/workspaces/<agentId>/`
-3. Writes bootstrap files from `plugin/workspace-templates/worker/` (seed-once model via `writeIfMissing`)
-4. Sets tool profile + alsoAllow + deny lists
-5. Assigns to default security group
-6. Registers the agent workspace as a named workspace
-7. Hydrates agent profile into `profile.json`
-
-New agents appear in the UI immediately. The main agent or coordinator can create agents.
-
-## Security groups
-
-Shared credential scopes. Each agent belongs to one group; agents in the same group share `CREDENTIALS.md` via symlink.
-
-- DB tables: `security_groups`, `agent_security_groups`
-- Secure directory: `~/.openclaw/secure/<group-name>/CREDENTIALS.md`
-- Each agent workspace gets a symlink: `<workspace>/CREDENTIALS.md` -> secure group file
-- "default" group always exists. Passthrough and messaging-profile agents are excluded.
-- Symlink reconciliation self-heals on every gateway startup.
+When forging a sandboxed agent (e.g. a customer-facing assistant that must not see billing secrets), put them in their own security group, deny the tools they shouldn't have, and keep their workspace isolated. Read `sandboxed-agent` and `agent-security` skills for the full ruleset.
 
 ## Agent capability matching
 
-Strengths-only routing for task delegation. Each agent's `profile.json` contains strengths text. The coordinator reads profiles via `buildAgentSelectionBlock()` which shows `[model: x]` tag for agents with per-agent model overrides.
+When the coordinator delegates a task, it matches the task to an agent based on the agent's **strengths** text (written in their profile). Positive matching only — there are no anti-patterns. If you want an agent to be chosen for a kind of work, say so in their strengths.
 
-Profiles are:
-- Hydrated from `BUILTIN_PROFILES` on startup
-- Written to `~/.openclaw/agents/<id>/profile.json`
-- Gated by `profilesReady` promise (prevents RPC race conditions)
+## Cron jobs (scheduled agent nudges)
 
-## Cron jobs
+Cron jobs fire an agent on a schedule, an interval, or as a one-shot. Two execution modes:
 
-Scheduled tasks that run on a cron expression, interval, or one-shot basis. For full delivery rules, validation guardrails, and common pitfalls, read the **cron-scheduling** skill (`~/.openclaw/skills/cron-scheduling/SKILL.md`).
+- **Isolated session** — creates a new session for the job. Right for output-producing tasks ("generate the nightly report").
+- **Main session injection** — pushes a message into the main agent's live session. Right for nudges and state updates ("remind me to check the deploy").
 
-### Execution modes
+Payload can be an agent message or a system event. Common presets: morning briefing, health check, reminder, nightly report, weekly digest.
 
-- **Isolated session**: creates a new session for the job (for output-producing tasks)
-- **Main session injection**: injects into the main agent's session (for nudges/state updates)
+Delivery options:
+- `none` — the agent runs and leaves output in its workspace / chat
+- `announce` — output is posted to a configured channel (Telegram, Slack, email) — requires `delivery.channel` when multiple channels exist
+- `webhook` — output is POSTed to an external URL
 
-### Payload types
+Full cron rules, schedule syntax, and guardrails live in the `cron-scheduling` skill. The Cron Jobs page in the UI is the operator surface for creating and managing them.
 
-- **Agent message**: sent as a user message to the target agent
-- **System event**: sent as a system event (only for main session injection)
+## Things you can do creatively
 
-### Configuration
+- **Persona-driven workflows.** Route writing through Mia, review through Iris, visual polish through Zoe. Each agent builds memory about what the user tends to prefer.
+- **Focused sub-agents.** Forge a *GitHub triage* agent whose profile only includes `github` tools + a triage skill. Point the coordinator at it for the relevant work.
+- **Isolated customer assistants.** Put a customer-facing agent in its own security group with a tight deny list. Safe to hand a link to a user.
+- **Scheduled nudges.** Use a cron job with main-session injection to have the main agent remind itself to check long-running jobs.
+- **Operator-only coordination.** Keep the coordinator scoped to messaging + orchestration so it can never accidentally run a file write itself.
 
-- Schedule: cron expression, fixed interval, or one-shot datetime
-- Agent: optional specific agent, or defaults to the default agent
-- Presets: morning briefing, health check, reminder, nightly report, weekly digest
-- **Delivery**: `none`, `announce` (to a channel), or `webhook`. `announce` requires explicit `delivery.channel` when multiple outbound channels are configured.
+## Related skills
 
-### UI
-
-`ui/src/components/cron/CronJobForm.tsx` -- full CRUD form with schedule builder, agent selector, payload config. Accessible from the Cron Jobs page.
-
-## Key files
-
-- `plugin/src/agent-registry.ts` -- built-in profiles, runtime profile store
-- `plugin/src/agent-provision.ts` -- tool profiles, security groups, workspace bootstrap
-- `plugin/src/tools/agent-create.ts` -- Agent Forge implementation
-- `plugin/src/security-groups.ts` -- credential scope management
-- `ui/src/components/cron/CronJobForm.tsx` -- cron job UI
-- `ui/src/components/cron/cron-utils.ts` -- scheduling utilities and presets
+- `easy-workspaces` — how the workspace an agent is provisioned into works
+- `easy-orchestration` — how the coordinator uses the team to run jobs
+- `easy-skills-prompts` — how to add new skills to an agent
+- `sandboxed-agent` / `agent-security` — sandboxing ruleset
+- `cron-scheduling` — cron expression rules and delivery guardrails

@@ -1,175 +1,129 @@
 ---
 name: easy-skills-prompts
-description: "Skills system (SKILL.md, tiering, search, preloading) and prompt assembly pipeline (bootstrap, hooks, prompt config, updates)."
+description: "Skills (how agents acquire expertise), the learning loop (skills improve over time), and how the operator controls what an agent sees in its prompt via per-agent prompt config and update delivery."
 metadata:
   openclaw:
     emoji: "📜"
 disable-model-invocation: true
 ---
 
-# Skills & Prompt Assembly
+# Skills, learning, and prompt control
 
-Two interconnected systems: skills give agents domain expertise via SKILL.md files; the prompt assembly pipeline controls what the LLM sees each turn.
+Skills are how agents acquire domain expertise without hard-coding behaviour. The prompt-config system is how the operator shapes what an agent sees each turn. Together they're the main mechanism for specialising agents on this platform.
 
-## Skills system
+## What is a skill?
 
-### What is a skill?
+A short instructional document with a name, a description, and a markdown body. Agents load skills into their prompt when relevant. A skill teaches one thing: how to write in a particular voice, how to use a tool, how to handle a class of problem, how to author a Flowdown flow.
 
-A SKILL.md file in a named directory. YAML frontmatter defines metadata; markdown body provides instructions. Skills are the primary way to give agents domain expertise without hard-coding behaviour into the system prompt.
+Skills have a frontmatter block that declares the name, a short description (used for search), and optional metadata (emoji, tier, tags).
 
-### SKILL.md frontmatter
+## How an agent finds skills
 
-```yaml
----
-name: skill-name                # Must match directory name
-description: "One-line summary" # Shown in prompt and search results
-tier: deferred                  # "core" (default) or "deferred"
-tags: [keyword1, keyword2]      # Optional, improves search relevance
-metadata:
-  openclaw:
-    emoji: "📖"
-    category: "research"
-disable-model-invocation: true  # Prevents model treating as tool
----
-```
+Three ways a skill reaches an agent:
 
-### Skill sources (precedence order)
+1. **Force-loaded** — the skill is always in the prompt for this role. Used for small, essential rules (the nano-skills) and for core routing skills.
+2. **Hinted** — the skill name + description is in the prompt, so the agent knows it exists and can decide to read it. Used for commonly-relevant skills like `things-we-can-do`, `context-search`, `user-prompt`, `easy-system`.
+3. **Searched** — the skill is discovered via the `skills_search` tool (or the unified `context_search`). Used for long-tail / domain skills.
 
-| Priority | Source | Path |
-|----------|--------|------|
-| 1 | Workspace | `~/.openclaw/workspaces/<id>/skills/` |
-| 2 | Project agents | Project `agents/<name>/skills/` |
-| 3 | Personal agents | `~/.openclaw/agents/<name>/skills/` |
-| 4 | Managed | `~/.openclaw/skills/` (plugin writes here) |
-| 5 | Bundled | OpenClaw built-in `skills/` |
-| 6 | Extra/Plugin | Extension directories |
+The default is to keep skills lean and searchable. Only promote a skill to hinted or force-loaded if it's genuinely always-useful for the role.
 
-Higher-priority sources shadow same-named skills from lower sources.
+## Tiers
 
-### Tiered loading
+Skills are split by tier:
 
-**Core** (always in prompt): ~50-100 tokens each. Used for mandatory routing, high-frequency handlers, and router skills. Current core skills: `work-router`, `job-worker`, `google-workspace`, `fold-search`, `workspace-guide`, `toolbox`, `skill-catalogue`, `easy-system`, and others.
+- **Core** — always in the prompt as a short stub (name + description). About 50-100 tokens each.
+- **Deferred** — zero cost until searched. The vast majority of skills.
 
-**Deferred** (search-only): zero tokens until searched. Found via the `skills_search` tool. Used for domain-specific skills, sub-skills, and anything used in fewer than ~20% of sessions.
+Child skills (sub-skills of a router like `easy-system` or `google-workspace`) sit under their parent's data directory and aren't discovered by the scanner — the parent router dispatches to them.
 
-**Token savings**: ~2,500-5,000 tokens per session vs listing all 65+ skills.
+## Skill precedence
 
-### Discovery flow
+When multiple sources supply the same skill name, higher priority wins:
 
-1. Agent scans prompt skills (core tier)
-2. If a core skill matches, reads and follows it
-3. If nothing matches, reads `skill-catalogue`
-4. Catalogue tells agent to call `skills_search` tool
-5. Tool returns matching skills with file paths
-6. Agent reads the SKILL.md and follows instructions
+1. **Workspace skills** (inside the current workspace's `skills/`)
+2. **Agent skills** (the agent's own `skills/`)
+3. **Managed skills** (shipped with the platform)
+4. **Built-in OpenClaw skills**
 
-### Child skills
+This lets the operator override a managed skill per-workspace or per-agent without forking the platform.
 
-Children of a router skill (e.g. Google Workspace sub-skills). Stored in `plugin/skill-data/` (not `plugin/skills/`) to avoid OpenClaw's scanner adding them to the prompt. Excluded from search index. The parent router handles discovery.
+## The learning loop
 
-### Search index
+Skills aren't static. The platform is designed so agents improve their skills from experience.
 
-Built at startup by `skills-sync.ts`. Word-overlap scoring: +1 per query word in combined text, +2 bonus for name matches, +1 for tag matches. Normalised by query word count. Capped at 20 results.
+- `skill-learning` — the authoring guide for improving skills. Force-loaded for main.
+- `skill-builder` — used when the agent needs to create a new skill from scratch.
+- `save_memory` / the memory framework — captures surprising-and-reusable learnings. If a learning applies broadly, the learning is promoted into a skill edit rather than a memory entry.
 
-Two interfaces: `skills_search` tool (agents) and `skills.search` RPC (UI). Both call the same `searchSkills()` function.
+In practice: a user teaches you a non-obvious rule, you try it, it works, you update the skill that governs that area so future sessions already know. Tool-description issues roll into skill edits — don't patch tool schemas from agent code.
 
-### Per-agent preloading
+## Per-agent prompt configuration
 
-Agents can have skills auto-loaded at session start via `preloadSkills` in their profile. On the first turn, `before_prompt_build` injects a directive telling the agent to read those SKILL.md files.
+Every agent has a `prompt-config.json` in its workspace root. The operator edits it through the **Prompt** tab in the agent's settings. It controls:
 
-### Snapshot caching
+- **Base prompt mode** — `full`, `minimal`, `none`, or a custom string.
+- **Bootstrap files** — toggle which standard files (AGENTS.md, ROLE.md, USER.md, ENGRAM.md, etc.) are injected; add custom files.
+- **Plugin injection** — toggle job context, update delivery, skill preloading, custom prepend / append text.
+- **Force-loaded and hinted skill lists** — override the role defaults for this agent.
 
-OpenClaw caches each agent's skill list in its session store (`skillsSnapshot` in `sessions.json`). Survives gateway restarts. Refresh by bumping `snapshotVersion` (file watcher) or clearing manually.
+Changing `prompt-config.json` takes effect on the next turn. Operators use this to make an agent narrower (strip everything except its job), broader (add skills), or fully bespoke (custom system prompt).
 
----
+## Bootstrap files
 
-## Prompt assembly pipeline
+Files at the root of an agent's workspace that get injected into the system prompt:
 
-OpenClaw builds the final LLM prompt through three layers every turn.
+- **AGENTS.md** — agent instructions, the first thing the model reads.
+- **ROLE.md** — who this agent is (replaces legacy SOUL.md / IDENTITY.md / TOOLS.md).
+- **USER.md** — what the operator wants from this agent.
+- **HEARTBEAT.md** — long-lived background notes.
+- **ENGRAM.md / memory.md** — memory index.
+- **BOOTSTRAP.md** — one-off initialisation content, only injected for new workspaces.
 
-### Layer 1: Base system prompt
+Sub-agent sessions spawned by a coordinator see a **minimal** set (AGENTS.md, ROLE.md, USER.md) so their context stays focused.
 
-Built by `buildAgentSystemPrompt()` in `openclaw/src/agents/system-prompt.ts`. Fixed sections: tooling, safety, skills, self-update, workspace, docs, sandbox, date/time, reply tags, heartbeats, runtime, reasoning.
+## Update delivery
 
-Three modes:
-- `full` -- primary agent sessions
-- `minimal` -- sub-agent sessions
-- `none` -- skip entirely
+One-time messages that ship to agents on their next session start. Useful for:
 
-### Layer 2: Bootstrap file injection ("Project Context")
+- Announcing a new feature to every agent
+- Correcting a behaviour cluster-wide without a redeploy
+- Emergency notices (those fire first)
 
-Handled by `loadWorkspaceBootstrapFiles()` in `openclaw/src/agents/workspace.ts`. Files read from agent workspace root.
+There are two scopes: **system** updates go to the main agent only; **agent** updates go to every agent. Each update fires exactly once per agent and is tracked so it survives restarts. After delivery, the update file is archived.
 
-**Always injected**: AGENTS.md, SOUL.md, TOOLS.md, IDENTITY.md, USER.md, HEARTBEAT.md
+## Structure of a custom skill
 
-**Conditional**: BOOTSTRAP.md (new workspaces only), MEMORY.md / memory.md (if present)
-
-**Sub-agents only get**: AGENTS.md, ROLE.md, USER.md (via `MINIMAL_BOOTSTRAP_ALLOWLIST` at workspace.ts:535). All other bootstrap files are filtered out.
-
-**Caps**: per-file `bootstrapMaxChars` (default 20,000), total `bootstrapTotalMaxChars` (default 150,000).
-
-**Hook**: `agent:bootstrap` can intercept and mutate files before injection.
-
-### Layer 3: Plugin hook injection (`before_prompt_build`)
-
-Fires every turn. Returns:
-- `systemPrompt` -- full override (replaces entire system prompt)
-- `prependSystemContext` -- prepended to system prompt (cache-friendly)
-- `appendSystemContext` -- appended to system prompt (job/task context goes here)
-- `prependContext` -- prepended to user message (pollutes history, avoid)
-
-### Final prompt layout
+When you author a skill:
 
 ```
-SYSTEM PROMPT
-  +-- prependSystemContext (plugin hook)
-  +-- Base system prompt (Layer 1)
-  |   +-- Project Context (Layer 2: bootstrap files)
-  +-- appendSystemContext (plugin hook)
-MESSAGE HISTORY
-CURRENT USER MESSAGE
+skills/my-skill/
+  SKILL.md              # required — frontmatter + body
+  references/           # optional — big reference material
+    syntax.md
+    examples.md
+  scripts/              # optional — helper scripts you document
+    run-check.mjs
 ```
 
-## Prompt config system
+Keep SKILL.md short. Push long material into `references/` and link from the body. The agent only reads the body until it explicitly follows a link.
 
-Per-agent, UI-driven control over prompt assembly. Stored as `prompt-config.json` in each agent's workspace root.
+Frontmatter rules:
 
-### What it controls
+- `name` must match the directory name.
+- `description` is used for search — write it to be specific, not vague.
+- `disable-model-invocation: true` keeps the skill out of the model's tool list (skills aren't tools).
 
-- **Base prompt mode**: full, minimal, none, or custom text
-- **Bootstrap files**: toggle individual standard files on/off; add custom files
-- **Plugin injection**: toggle job context, updates, skill preloading, custom prepend/append text
-- **Force-disabled files**: SOUL.md, IDENTITY.md, TOOLS.md always stripped (ROLE.md used instead)
+## Creative compositions
 
-### ROLE.md
+- **Persona skill.** Pair an agent with a `voice-of-X` skill to anchor its writing style. Combine with the writer role.
+- **Project-specific skill pack.** Drop a skill into a workspace's `skills/` directory. The agent loads it when working there, forgets it elsewhere.
+- **Custom agent + custom skill bundle.** Forge a new agent, point its `preloadSkills` at a set of skills that form its operating manual. The agent shows up knowing its job.
+- **Update-driven rollout.** Write a `plugin/updates/agent/<date>-foo.md` style announcement so every agent sees the new rule on their next turn. No redeploy.
 
-ROLE.md replaces SOUL.md/IDENTITY.md/TOOLS.md. It is injected via the `agent:bootstrap` hook as a custom file. A gateway patch also adds it as a backup.
+## Related skills
 
-### LLM Input Capture
-
-The `llm_input` hook captures the full payload sent to the LLM (system prompt, user prompt, history count, provider, model). Stored in-memory (`globalThis.__llmInputCache`) and persisted to `.prompt-capture.json`. Viewable in the UI's Prompt tab.
-
-### UI
-
-`PromptTab.tsx` -- combined config editor + inspector. Shows token breakdown (bootstrap, tools, skills, total), captured LLM input, and toggle switches for all config options.
-
-## Update delivery system
-
-One-time messages pushed to agents via `before_prompt_build` injection.
-
-- Markdown files in `plugin/updates/system/` (main agent only) and `plugin/updates/agent/` (all agents)
-- Scanned on startup, checked against `applied_updates` DB table
-- Unapplied updates injected on first turn of each session
-- Emergency updates (filename contains "emergency") run first
-- Completed updates archived to `completed/` subfolder with timestamp prefix
-
-## Key files
-
-- `plugin/src/skills-sync.ts` -- discovery, sync, search index
-- `plugin/docs/skills-system.md` -- full skills documentation
-- `plugin/src/prompt-config.ts` -- types, defaults, read/write/cache
-- `plugin/src/updates.ts` -- update scanning and injection
-- `plugin/index.ts` -- all hooks (agent:bootstrap, before_prompt_build, llm_input)
-- `openclaw/src/agents/system-prompt.ts` -- base system prompt builder
-- `openclaw/src/agents/workspace.ts` -- bootstrap file loading
-- `ui/src/components/PromptTab.tsx` -- prompt config editor + inspector
+- `skill-builder` — create new skills from scratch
+- `skill-learning` — when and how to improve existing skills
+- `things-we-can-do` — discover which skills to reach for
+- `easy-agents` — forge an agent and attach skills to it
+- `easy-memory-search` — memory framework (skills vs. memory)

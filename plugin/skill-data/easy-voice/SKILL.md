@@ -1,142 +1,64 @@
 ---
 name: easy-voice
-description: "Voice chat system: Pipecat pipeline, STT/TTS (ElevenLabs), WebSocket transport, VoiceOrb UI, session lifecycle."
+description: "Voice chat on Easy: what the voice experience feels like, how to start a voice session, and how it composes with chat, flows, and memory."
 metadata:
   openclaw:
     emoji: "🎙️"
 disable-model-invocation: true
 ---
 
-# Voice Chat
+# Voice chat
 
-Real-time voice conversations with agents via Pipecat (Python). OpenClaw remains the LLM brain; Pipecat handles the voice pipeline (STT -> LLM -> TTS). Transport is WebSocket with protobuf wire format.
+Every agent on Easy can be spoken to. The voice experience is not a separate product — it's the same agent, same skills, same memory, same tools, reached through a real-time voice channel.
 
-## Architecture
+## What the operator experiences
 
-```
-Browser (AudioWorklet)
-  │
-  └── WebSocket (protobuf frames) ──> Voice Bot (Pipecat)
-                                        ├── STT: ElevenLabs Realtime
-                                        ├── LLM: via OpenClaw session
-                                        └── TTS: ElevenLabs
-```
+- A voice orb in the UI that pulses in time with audio.
+- Word captions under the orb as the agent speaks.
+- Natural interrupt — the user can talk at any time and the agent stops and listens.
+- A hold sound when the agent needs more than a moment to think, so the line never feels dead.
+- Graceful empty-response handling — the agent recovers and tries again instead of going silent.
+- A mute control, a disconnect control, heartbeat / connection status visible in the orb.
 
-- **Voice bot**: Python process (`voice-bot/`), runs Pipecat 0.0.105
-- **Transport**: `FastAPIWebsocketTransport` + `ProtobufFrameSerializer` (replaced LiveKit WebRTC in Phase 7, 2026-03-20)
-- **No external services needed**: no LiveKit server, no Redis, no UDP ports
+## Speech pipeline
 
-## Pipeline order
+Voice goes through a dedicated Python service running a streaming speech-to-text → LLM → text-to-speech pipeline. Speech recognition and voice synthesis are handled by ElevenLabs. The LLM turn runs through the same agent session as text chat, so the agent's memory and tool calls are identical.
 
-```
-transport.input -> stt -> phase_processor -> user_aggregator -> message_buffer_processor -> llm -> first_token_tracker -> error_speaker -> tts -> transport.output -> assistant_aggregator -> context_reset
-```
+Per-agent voice settings (which voice, speed, style) are stored with the agent. The first time an operator taps voice on a new agent, a lightweight setup runs automatically to pick a default voice.
 
-## Wire format
+## How interrupts work
 
-Protobuf `Frame` messages (oneof: `TextFrame`, `AudioRawFrame`, `TranscriptionFrame`, `MessageFrame`).
-- Audio: PCM16 in `AudioRawFrame`
-- Mic capture: 16kHz
-- Playback: 24kHz
+User speech always wins. If the agent is mid-sentence and the user starts speaking, the LLM call is cancelled, the partial response is remembered (so the agent knows "you were interrupted while saying X"), and the pipeline reorients around the new user input. This keeps voice interaction feeling natural rather than turn-based.
 
-RTVI messages travel as JSON inside protobuf `MessageFrame` (bot-output, user-transcription, etc.).
+## How it composes with the rest of the platform
 
-## Session lifecycle
+- **Voice + flow.** Ask an agent on voice to kick off a long-running Flowdown flow. The flow runs in the background; the agent reports back when it's done.
+- **Voice + preview.** Talk to the agent while watching the preview canvas update. Good for design review, document editing, and live dashboards.
+- **Voice + job.** Use voice to tell main to create a job; the coordinator takes over and runs the team. You can come back later on voice or chat and ask for a status.
+- **Voice + cron.** Scheduled nudges can include an "announce via voice" delivery so the daily briefing actually talks to you.
+- **Voice + operator channel.** If an agent hits `ASK OPERATOR:` while you're on voice, the orb asks the question live.
 
-1. Browser calls `/start` (via `/voice-bot/start`). Server registers session, returns `wsUrl: "/voice-ws/ws/{session_id}"`
-2. Browser connects WebSocket to the `wsUrl`. Server runs pipeline inline in the WS handler
-3. Pipeline sends greeting on `on_client_connected`
-4. On disconnect or cancel, pipeline cleans up and WS handler returns
+## When to suggest voice
 
-**Stale pipeline cancellation**: `_agent_tasks` dict maps `agent_id` to `(session_id, asyncio.Task)`. New `/start` for the same agent cancels the old handler task.
+Voice is the right channel when the user wants to:
 
-## Voice session auth
+- Think out loud while the agent listens
+- Keep their hands free (driving, cooking, walking)
+- Feel less like they're using a computer and more like they're talking to someone
+- Have a quick check-in on a long-running job instead of typing
 
-Voice bot authenticates to the gateway plugin with `Authorization: Bearer {token}` using `VOICE_CHAT_API_KEY` / `OPENCLAW_GATEWAY_TOKEN`.
+## Voice setup at a glance
 
-**Gotcha**: the UI pre-creates voice sessions via the gateway directly (`preparedSession: true`), so the voice bot never calls `start` -- only `end`. If the voice bot token does not match the gateway's, the mismatch is invisible until `end` returns 401.
+1. Open the voice orb in the UI
+2. Grant microphone access
+3. Pick an agent (or stay on the default)
+4. Talk
 
-## Key design decisions
+If ElevenLabs credentials aren't connected, the operator is prompted to add them; otherwise the first tap just works.
 
-### Interrupt-to-cancel model
+## Related skills
 
-User speech always wins. Pipecat's native `broadcast_interruption()` cancels in-flight LLM calls. **Never suppress interruptions.** If latency causes UX problems, solve with hold sounds or message buffering.
-
-### Context management
-
-OpenClaw owns conversation history via session key. Voice bot sends only `[system, user]` per turn. `ContextResetProcessor` at pipeline end resets to initial messages after each turn.
-
-### Hold sound
-
-After 5s waiting for first token, loops `hold-loop.mp3` (decoded to 24kHz PCM at startup). Stops on first token, interruption, or response end.
-
-### Interrupted-text tracking
-
-`_InterruptedTextTracker` accumulates LLM output during each response. On interruption, saves partial text. `MessageBufferProcessor` injects it as a system message: `[You were interrupted while saying: "..."]`. Lets the LLM continue naturally.
-
-## Custom processors
-
-| Processor | Position | Purpose |
-|-----------|----------|---------|
-| `_FirstTokenGate` | shared state | Tracks first-token latency, carries interruption flag |
-| `FirstTokenTrackerProcessor` | after LLM | Opens/closes gate, hold sound, empty response detection |
-| `MessageBufferProcessor` | before LLM | Enriches prompts with buffered messages from failed turns |
-| `ContextResetProcessor` | end of pipeline | Resets LLM context after each turn |
-| `ErrorSpeakProcessor` | after LLM | Speaks error phrases with cooldown |
-
-## Empty response handling
-
-1. First empty: random retry phrase + automatic retry
-2. Second consecutive: "The system is no longer responding. Please try again later."
-3. Third+: "Still not responding. Please try again later."
-
-## Dynamic voice credentials
-
-`plugin/src/voice-credentials.ts` manages speech provider credentials (ElevenLabs).
-- Voice session start resolves `sttCredentialId` / `ttsCredentialId` into runtime API keys
-- Browser payloads never include raw secrets
-- Credentials discovered by scanning all agent auth stores
-
-## Voice setup (first run)
-
-Hidden LLM instruction on first voice tap triggers `voice_setup` tool (4 actions). Sets per-agent voice config and default ElevenLabs voice assignments.
-
-## Browser client
-
-- `ui/src/components/voice/wsClient.ts` -- `WebSocketVoiceClient` (AudioWorklet + protobuf)
-- `ui/src/lib/pipecat-ws/frames.ts` -- vendored protobuf frame types
-- `ui/src/components/voice/VoiceOrb.tsx` -- audio-reactive pulsing orb with word captions
-- `ui/src/pages/Voice.tsx` -- standalone voice page
-
-### VoiceOrb features
-
-- CSS + Canvas rendering (no WebGL)
-- Audio-reactive pulsing
-- Word captions with 3D zoom-away animation
-- Mute squircle, waiting bars
-- Inline chat mode (renders inside chat thread)
-- Error visibility: heartbeat + disconnect detection
-
-## Startup warmup
-
-`app.py` lifespan `_warmup()` runs before accepting requests:
-1. Deferred bot import (avoids blocking uvicorn health checks)
-2. Hold sound pre-decode (ffmpeg, cached in module globals)
-3. Silero VAD pre-load (ONNX model into OS page cache)
-
-## Deployment
-
-- **Routing**: Traefik strips `/voice-ws` prefix, routes to voice-bot port 7860
-- **Browser connects**: `wss://<host>/voice-ws/ws/{session_id}`
-- **Docker**: `voice-bot` service in deployment configs
-- **UI rebuild required**: after voice-bot deployment, rebuild UI to match wire format
-
-## Key files
-
-- `voice-bot/src/voice_bot/bot.py` -- Pipecat pipeline implementation
-- `voice-bot/src/voice_bot/app.py` -- FastAPI server + warmup
-- `plugin/src/voice-credentials.ts` -- credential management
-- `ui/src/components/voice/wsClient.ts` -- browser WebSocket client
-- `ui/src/components/voice/VoiceOrb.tsx` -- voice orb UI
-- `engram/concepts/projects/voice-runtime.md` -- detailed reference
-- `engram/concepts/projects/voice-pipeline.md` -- pipeline architecture
+- `easy-agents` — each agent can have its own voice configuration
+- `easy-flows` — voice conversations can spawn flows
+- `easy-orchestration` — voice can kick off a job; the coordinator reports back
+- `communication` — operator-reach channels (voice is one of several)

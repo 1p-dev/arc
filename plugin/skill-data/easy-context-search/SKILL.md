@@ -1,69 +1,91 @@
 ---
 name: easy-context-search
-description: "Unified context search system: architecture, providers, source management, query modes."
+description: "The unified `context_search` tool: one natural-language search that fans out to memory, full-text, skills, tools, flows, and semantic (Fold). How to query it and when to reach for narrower tools."
 metadata:
   openclaw:
     emoji: "🔍"
 disable-model-invocation: true
 ---
 
-# Unified Context Search System
+# Unified context search
 
-`context_search` is the single entry point for all search and context retrieval. It replaces direct calls to `fold.search`, `search_query`, and `skills_search` with one tool that fans out to all sources in parallel.
+`context_search` is the one read tool every agent calls first. It replaces a dozen narrower search tools (memory search, skill search, Fold search, FTS query, etc.) with a single natural-language entry point that fans out in parallel and returns an interleaved, deduplicated result set.
 
-## Providers
+## What it searches
 
-| Type | Provider | Query input | What it searches |
-|------|----------|-------------|-----------------|
-| Keyword | FTS5 | `keywords` (or `query` fallback) | 7 doc types: job, task, session, session_message, workspace_file, agent, skill |
-| Keyword | Skills stemmer | `keywords` (or `query` fallback) | SKILL.md files via Snowball stemming |
-| Semantic | Fold | `query` (natural language) | Source code, commits, agent memories per Fold project |
+In one call:
 
-## Query routing
+- **Engram memory** — concept notes, event digests, the tiered `memory.md`.
+- **Full-text search index** — sessions, jobs, tasks, workspaces, agents, skills, per-message content. Keyword-match via FTS5.
+- **Skill catalogue** — live skill metadata with stemmed matching.
+- **Tool catalogue** — so an agent can ask "what tool do I have for X" and get hits.
+- **Flow matches** — Flowdown flows in the workspace and shared locations.
+- **Fold** — semantic vector search over attached projects (code, docs, notes).
 
-| Input provided | Semantic (Fold) | Keyword (FTS5, skills) |
-|---------------|-----------------|----------------------|
+Agent-local flows get a boost over shared / default flows so "local process for X" surfaces the right one.
+
+## How to query
+
+Two inputs, either or both:
+
+- `query` — natural language. Used for the semantic (Fold) layer and also accepted by the keyword layers as fallback.
+- `keywords` — explicit keywords. Used for the keyword layers (full-text, skills). Supply this when you care about exact tokens rather than meaning.
+
+Behaviour:
+
+| Input | Fold (semantic) | Keyword layers |
+|-------|-----------------|----------------|
 | `query` only | Uses `query` | Uses `query` as keywords |
-| `keywords` only | **Skipped** | Uses `keywords` |
+| `keywords` only | Skipped | Uses `keywords` |
 | Both | Uses `query` | Uses `keywords` |
 
-## Dynamic sources (Fold)
+Other knobs the agent rarely needs, but useful for tuning:
 
-Fold projects are discovered from all configured endpoints, stored in `context_sources` table, and selected per-agent via `agent_context_defaults`. A platform may have hundreds of Fold projects across multiple endpoints; each agent selects which to include.
+- `limit` — overall result cap.
+- `timeout` — milliseconds before a slow source gets dropped (default 2000).
+- `types` — narrow the full-text layer to specific document types (e.g. `sessions`, `workspace_file`).
+- `after` / `before` — ISO dates for time-range filtering. Disables skill search (skills have no timestamps).
+- `providers` — per-provider limits, or 0 to skip a source.
+- `sources` — specific Fold project IDs to include.
 
-### Multi-endpoint support
+## Result shape
 
-Endpoints are configured in `env.vars`:
-- `FOLD_URL` + `FOLD_TOKEN` -- default/local Fold instance
-- `FOLD_ENDPOINTS` -- JSON array for additional remotes:
-  `[{ "url": "https://fold.example.com", "tokenVar": "FOLD_REMOTE_TOKEN", "label": "remote" }]`
+Each hit tells you:
 
-Each source's config stores the endpoint `url` and `tokenVar` (the name of the env var holding the API key). Credentials are never stored in the DB -- they are resolved from env vars at search time.
+- The source it came from
+- A score
+- A path or ID you can use to follow up (read the file, open the session, read the skill)
 
-## Data model
+Results are grouped for readability: Fold uses dynamic score banding (clusters of similar-score hits stay together rather than being truncated mid-band); keyword sources return ranked lists.
 
-**`context_sources`**: `id` (PK, e.g. `fold:agency-agent`), `type`, `name`, `description`, `config` (JSON: `{ slug, projectId, url, tokenVar }`), `createdAt`, `updatedAt`.
+Errors and timeouts from any source are shown inline — the agent still gets results from the sources that answered in time.
 
-**`agent_context_defaults`**: `agentId` + `sourceId` (composite PK), `included`, `maxResults`, `priority`.
+## When to reach for narrower tools
 
-## Parameters
+After `context_search` has pointed at the target:
 
-Search: `query`, `keywords`, `sources` (dynamic source IDs), `limit`, `timeout` (default 2000ms), `types` (FTS5 filter), `after`/`before` (ISO date -- time-range filter, disables skills search which has no timestamps), `providers: { fold, fts5, skills }` (per-provider limits, 0 = skip).
+- Need the file content? Call the file read tool.
+- Want to paginate a specific source? Use its narrower tool (`fold_search`, `memory_search`, `skills_search`).
+- Want to run a semantic query over a specific Fold project you already know? Call `fold_search` with that project ID.
 
-Management: `action` (`sources` / `sync` / `set_defaults`), `sourceIds`.
+The rule: **`context_search` first for discovery, then narrow as needed.**
 
-## Execution
+## Creative compositions
 
-Resolves sources (built-ins + agent defaults or explicit override), fans out via `Promise.allSettled` with per-provider timeout, deduplicates by file path, interleaves across providers for diversity, caps to limit. Errors and timeouts shown inline in results.
+- **"What have we done about X?"** One `context_search` call surfaces past sessions, job plans, flows, and skill references that touch X — across every indexed source.
+- **Agent onboarding to a new workspace.** First turn after switching workspaces: `context_search` for the workspace's domain, read the top few hits, now the agent has context.
+- **Skill discovery without guessing.** An agent about to attempt something unfamiliar can search for a matching skill or flow before inventing from scratch.
+- **Finding prior precedents.** For a customer workspace with a Fold-attached archive of past work, `context_search` finds the closest past example by meaning, not keyword.
+- **Scoped debug.** Use `types` + `after` to find recent failing sessions touching a specific agent without trawling the full index.
 
-## Score banding (Fold)
+## Sandbox variant
 
-Fold results use dynamic trimming based on score distribution rather than a hard cap. Results are grouped into bands by score proximity (gap > 0.05 starts a new band). Complete bands are returned until the soft cap (default 5) is reached -- bands are never split. If 9 results cluster at the same score, all 9 are returned. Hard ceiling of 10 per source. Tuning: `FOLD_BAND_WIDTH` (0.05), `FOLD_HARD_CEILING` (10), `DEFAULT_FOLD_LIMIT` (5).
+Sandboxed agents see a clamped `context_search` — workspace files only, no Fold, no skills, no cross-workspace. The same ergonomics; a tighter boundary.
 
-## Key files
+## Related skills
 
-- `plugin/src/tools/context-search.ts` -- tool implementation
-- `plugin/src/context-sources.ts` -- source CRUD, sync, agent defaults
-- `plugin/src/db.ts` -- schema
-- `plugin/skills/context-search/SKILL.md` -- force-loaded agent skill
-- `planning/unified-context-search/README.md` -- design document
+- `context-search` — force-loaded short skill summarising day-to-day usage
+- `easy-memory-search` — the full memory framework this tool plugs into
+- `easy-workspaces` — workspaces and Fold attachment
+- `easy-flows` — flows `context_search` surfaces
+- `fold-search` — Fold-specific direct calls when you already know the target

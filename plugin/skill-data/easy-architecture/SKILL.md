@@ -1,114 +1,75 @@
 ---
 name: easy-architecture
-description: "System architecture overview: repo layout, component map, how UI/gateway/plugin/voice-bot connect."
+description: "High-level picture of Easy for the user -- what the platform consists of (chat, workspaces, agents, memory, voice, flows), how the parts fit together, and what you can build by combining them."
 metadata:
   openclaw:
     emoji: "🏗️"
 disable-model-invocation: true
 ---
 
-# Easy Architecture
+# Easy at a glance
 
-Easy is a multi-agent platform built on top of OpenClaw (open-source agent framework). It adds job orchestration, a React UI, voice chat, and workspace management via a plugin that runs inside the OpenClaw gateway.
+Easy is a multi-agent platform built on a fork of OpenClaw. It gives the user a chat window, a team of named agents, a set of workspaces to work inside, a live preview canvas, a persistent memory, and a programmable flow language that can run scheduled or event-driven processes. All of this is wrapped in a single web UI.
 
-## Repository layout
+## The pieces a user sees
 
-```
-agency-agent/
-├── ui/                    # React/TypeScript front-end (Vite, shadcn/ui, Tailwind)
-├── openclaw/              # Git submodule -> openclaw/openclaw (reference only, DO NOT MODIFY)
-├── plugin/                # OpenClaw workspace plugin (TypeScript, loaded by jiti)
-│   ├── index.ts           # Plugin entry point (hooks, tools, gateway methods, services)
-│   ├── src/               # Source modules (orchestration, agents, workspaces, skills, etc.)
-│   ├── skills/            # Core and deferred skills (SKILL.md files)
-│   ├── skill-data/        # Child skills (not auto-discovered by OpenClaw scanner)
-│   ├── prompts/           # System prompt templates (coordinator, workers)
-│   ├── workspace-templates/ # Bootstrap file templates per role (main, coordinator, worker)
-│   ├── updates/           # Markdown-based update delivery files
-│   ├── assets/            # Agent avatars
-│   └── docs/              # Internal documentation
-├── voice-bot/             # Python Pipecat voice pipeline (STT -> LLM -> TTS)
-├── search-indexer/        # TypeScript service for full-text search (SQLite FTS5)
-├── tests/                 # E2E and agent tests (vitest)
-├── openclaw-test/         # Test framework library
-├── planning/              # Design docs and architecture sketches
-├── engram/                # Project memory (tiered markdown system)
-├── deploy/                # Docker Compose, Dockerfiles, deployment configs
-├── .local/                # Git-ignored local config (servers, credentials)
-└── AGENTS.md              # Agent instructions (read at session start)
-```
+- **Chat** — conversation with an agent (or multiple agents in sequence). Default entry point.
+- **Agents** — named personas (Agency, Jake the coder, Iris the researcher, Zoe the designer, Mia the writer, Rex the sysadmin, and more). Each has its own strengths, tool profile, and workspace. New agents can be forged on demand.
+- **Workspaces** — named folders agents can read, write, and live-preview from. Can be attached to local paths, cloud storage, or built-in sandbox areas.
+- **Preview / canvas** — a pane beside the chat that renders documents, sites, and URLs live. Use it for collaborative editing, previewing sites while you build them, or showing a dashboard you are generating.
+- **Voice** — real-time voice conversations with agents. Same brains, different transport.
+- **Memory** — the platform remembers across sessions via Engram (tiered markdown memory that lives with the work) and Fold (semantic search over code, past conversations, and notes).
+- **Flows** — Flowdown processes. Repeatable, auditable work written in markdown. Runs on a schedule, in response to events, or on demand.
+- **Jobs** — orchestrated multi-agent work. A coordinator plans, workers execute, the operator approves gates.
+- **Cron and triggers** — nudges that fire on a schedule or when something changes externally.
+- **Communication** — reach the operator via Telegram, Slack, WhatsApp, email, Discord, Signal, iMessage, LINE, or in-app.
+- **User prompts** — structured forms the agent can pop to collect input mid-run.
 
-## Component map
+## How the pieces compose (creative combinations)
 
-### OpenClaw Gateway (the core)
+The platform is most powerful when you stack features. A few patterns:
 
-The OpenClaw gateway is the runtime. It manages agent sessions, LLM calls, tool execution, and the WebSocket protocol. The G1 fork (`agency-agent/openclaw`, `g1` branch) adds source-level patches for features not yet upstream.
+### Author + preview + edit together
+Open a document, site, or report in the canvas (`workspace_preview` in wide mode), edit it in chat, have the preview auto-refresh on every write. Good for letters, articles, pitch decks rendered as HTML, live dashboards, collaborative outline work.
 
-- Speaks **protocol v3** over WebSocket
-- Manages agent lifecycle, sessions, and message history
-- Routes LLM calls through configured model providers
-- Loads plugins from `.openclaw/extensions/`
+### Flow + trigger + operator channel
+Write a Flowdown flow that runs on a cron (`## Trigger` block), does its work, and pings the operator through a configured channel (Telegram, Slack, email) at the end. Good for morning briefings, nightly summaries, monitoring external state.
 
-### Plugin (the brain)
+### Job + coordinator + workers + plan.md
+Ask the main agent for something big ("build me a landing page for X, with hero, features, and pricing"). It creates a job; the coordinator plans runs and tasks, delegates to Jake (coder), Zoe (designer), Mia (writer), and keeps `plan.md` updated. The operator watches progress, approves gates, intervenes if needed.
 
-Located at `.openclaw/extensions/team-orchestration/` (symlinked from `plugin/`). Loaded by jiti (TypeScript, no build step in dev). The plugin uses the OpenClaw plugin API:
+### Sandbox + Agent Forge + custom skill
+Forge a new agent with a focused role and a tight tool profile. Attach a handful of skills. Drop them in their own workspace / security group so they can't see credentials they don't need. Great for customer-facing assistants where scope must be strict.
 
-- `registerTool()` -- injects tools into agent sessions (~30 tools)
-- `registerGatewayMethod()` -- exposes RPC methods the UI calls over WebSocket (~60 methods)
-- `registerService()` -- background orchestration service
-- `registerHook()` -- intercepts agent lifecycle events (bootstrap, prompt build, LLM input)
-- `registerHttpHandler()` -- serves the jobs UI at `/__jobs__/`
+### Memory + learning + context search
+Agents can save what they learn to the memory layer. Future sessions automatically find those memories via `context_search`, which fans out to Fold semantic search, full-text search, and skill stemming in one call. Teach once, know forever.
 
-**Storage**: SQLite database at `~/.openclaw/jobs/orchestration.db` (6 tables: jobs, tasks, runs, activities, messages, meta). Uses `node:sqlite` (Node 22+ `DatabaseSync` API).
+### Flow + user_prompt + vault
+Inside a flow, collect structured input via `user_prompt` (text / select / multi-select / file / secret). Secrets go into the vault, get masked in the UI, resolved at call time via `vault_resolve`, and auto-expire.
 
-### UI (the face)
+### Voice + flow handoff
+Ask the agent to do something over voice; it spawns a flow to handle the long-running work in the background and reads the outcome back to you when it's done.
 
-React SPA built with Vite, shadcn/ui, and Tailwind. Connects directly to the OpenClaw gateway via WebSocket (no proxy layer). Key layers:
+## What makes this platform different
 
-1. **Gateway layer** (`ui/src/gateway/`) -- WebSocket client, types, settings, store, hooks
-2. **Monitor layer** (`ui/src/monitors/`) -- reactive data fetching for agents, skills
-3. **Setup gate** -- blocks UI until gateway connection + auth is established
-4. **Session management** (`SessionContext`) -- chat sessions, message routing
-5. **Agent runtime** (`AgentRuntimeProvider`) -- adapts gateway messages to assistant-ui format
+1. **Operator-in-the-loop by default.** Agents ask, approve, and notify through channels that already reach you. No separate inbox to check.
+2. **Flows are writable processes, not black boxes.** A flow is a markdown file. You can read it, edit it, lint it, visualise it.
+3. **Memory survives sessions.** Tiered (core / conscious / subconscious / short-term / archive) and indexed — so the agent doesn't re-learn the same things every time.
+4. **Sandboxing is first-class.** Agents have tool profiles, security groups, and workspace scoping. Creating a trustworthy agent is a matter of choosing the right defaults.
+5. **Preview is collaborative, not just a render.** Writes to the previewed file auto-refresh; the agent edits, you react, it edits again.
 
-### Voice Bot (the voice)
+## Where to go from here
 
-Python process running Pipecat pipeline. Separate container/process from the gateway. Communicates with the gateway via HTTP (voice session management) and with the browser via WebSocket (audio streaming with protobuf frames).
+If you are answering a user question and need depth on a specific subsystem, read the right child skill:
 
-- **Transport**: WebSocket (`FastAPIWebsocketTransport` + `ProtobufFrameSerializer`)
-- **Pipeline**: transport.input -> STT -> LLM -> TTS -> transport.output
-- **STT/TTS**: ElevenLabs (credentials resolved dynamically per session)
-
-### Search Indexer
-
-Standalone TypeScript service that indexes sessions, jobs, tasks, workspaces, agents, and skills into SQLite FTS5 for full-text search. Listens for domain events from the gateway. Queries in ~30ms.
-
-## How they connect
-
-```
-Browser (React SPA)
-  │
-  ├── WebSocket (protocol v3) ──> OpenClaw Gateway
-  │                                  ├── Plugin (tools, hooks, services)
-  │                                  ├── Agent Sessions (LLM calls)
-  │                                  └── SQLite (orchestration DB)
-  │
-  └── WebSocket (protobuf) ──────> Voice Bot (Pipecat)
-                                     ├── HTTP ──> Gateway (voice session mgmt)
-                                     ├── STT (ElevenLabs)
-                                     ├── LLM (via OpenClaw session)
-                                     └── TTS (ElevenLabs)
-
-Search Indexer ──> SQLite FTS5
-  └── Domain events from Gateway
-```
-
-## Key files
-
-- `plugin/index.ts` -- plugin entry; all hooks, tools, services, gateway methods
-- `ui/src/gateway/client.ts` -- WebSocket client connecting to OpenClaw
-- `ui/src/contexts/SessionContext.tsx` -- chat session management
-- `ui/src/components/assistant-ui/AgentRuntimeProvider.tsx` -- message adapter
-- `voice-bot/src/voice_bot/bot.py` -- Pipecat pipeline implementation
-- `search-indexer/src/index.ts` -- search indexer entry point
-- `AGENTS.md` -- agent instructions, repo layout, rules
+- Agents and Forge → `easy-agents`
+- Jobs / coordinator / tasks → `easy-orchestration`
+- Workspaces + preview / canvas → `easy-workspaces`
+- Skills and prompt assembly → `easy-skills-prompts`
+- Memory + search → `easy-memory-search`
+- Unified search tool → `easy-context-search`
+- Models and auth → `easy-models-auth`
+- Voice chat → `easy-voice`
+- Flowdown (flows, engine, triggers, UI) → `easy-flows`
+- Gateway RPCs that the UI uses → `easy-gateway`
+- Deploy / release at a high level → `easy-deploy`

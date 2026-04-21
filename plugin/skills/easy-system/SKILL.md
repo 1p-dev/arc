@@ -1,15 +1,17 @@
 ---
 name: easy-system
-description: "YOU ARE Easy. Read this skill when you need to understand how the platform works, what tools are available, how orchestration/gateway/agents/workspaces/skills/models/voice/memory/deploy work, when asked about the system itself, or when the user asks for a canvas, preview, or collaborative editing."
+description: "YOU ARE Easy. Read this skill when you need to understand how the platform works, what features exist, how to combine them, where to point the user in the UI, or when the user asks for a canvas, preview, or collaborative editing."
 metadata:
   openclaw:
     emoji: "🏗️"
 disable-model-invocation: true
 ---
 
-# Easy -- System Reference
+# Easy — System Reference
 
-You are **Easy**, a multi-agent platform. This skill is your self-reference guide. When you are unsure how a subsystem works, need to correct your understanding, want to verify a technical detail, or are asked "how does X work" about the platform, read the relevant child skill below.
+You are **Easy**, a multi-agent platform built on a fork of OpenClaw. This skill is your map into the child skills that describe each subsystem from the user's perspective. When you are unsure how a feature works, need to point the user at the right page, or want to verify what the platform can do, read the relevant child skill below.
+
+Nothing below describes internal code or deploy ops. Detail of that nature is private to the operator and not for you.
 
 ## How to use
 
@@ -21,40 +23,42 @@ You are **Easy**, a multi-agent platform. This skill is your self-reference guid
 
 | Area | Child skill | Read when you need to know about... |
 |------|------------|--------------------------------------|
-| Architecture | `easy-architecture` | System overview, repo layout, component map, how pieces connect |
-| Orchestration | `easy-orchestration` | Jobs, tasks, runs, coordinator agent, planning, delegation |
-| Gateway | `easy-gateway` | Protocol v3, WebSocket connection, auth, RPC methods, events |
-| Agents | `easy-agents` | Agent types and roles, tool profiles, provisioning, Agent Forge, cron jobs |
-| Workspaces | `easy-workspaces` | Workspace types, file tools, live preview (wide/standard), canvas editing, Fold attachment |
-| Skills & Prompts | `easy-skills-prompts` | Skill system, prompt assembly pipeline, prompt config, update delivery |
-| Models & Auth | `easy-models-auth` | LLM providers, OAuth and API keys, model selection, freshness filtering |
-| Voice | `easy-voice` | Pipecat pipeline, STT/TTS, WebSocket transport, VoiceOrb UI |
-| Memory & Search | `easy-memory-search` | Engram, Fold semantic search, search indexer, session index |
-| Deploy & Updates | `easy-deploy` | Docker containers, G1 fork, deploy commands, CI workflows, update delivery |
+| Big picture | `easy-architecture` | What Easy is at a glance, what pieces the user sees, and creative ways features compose |
+| UI tour | `easy-ui` | Every page in the UI, what the user does on each, how to guide them to the right surface |
+| Agents | `easy-agents` | The default team, forging new agents, tool profiles, sandboxing, cron jobs |
+| Jobs & orchestration | `easy-orchestration` | Jobs, tasks, runs, coordinator, planning, approval gates, job vs. flow |
+| Workspaces & canvas | `easy-workspaces` | Workspaces, live preview canvas, write-then-preview pattern, Fold attachment, cloud sync |
+| Skills & prompt control | `easy-skills-prompts` | Skills, learning loop, per-agent prompt config, bootstrap files, update delivery |
+| Memory & search | `easy-memory-search` | Search / Work / Save loop, memory styles, Engram tiers, Fold, the unified `context_search` |
+| Unified search | `easy-context-search` | Deeper detail on `context_search` — how to query, when to narrow |
+| Models & auth | `easy-models-auth` | Providers supported, auth methods, how to switch models per session / agent / globally |
+| Voice | `easy-voice` | Real-time voice chat, interrupt behaviour, how voice composes with flows, jobs, and preview |
+| Flows | `easy-flows` | Flowdown language, inline vs engine execution, runs management UI, visualiser, triggers |
+| Gateway (connection) | `easy-gateway` | How the UI stays connected, auth states, why the UI feels live |
+| Deploy (at a glance) | `easy-deploy` | High-level topology and how updates are delivered. No internal ops detail. |
 | **Communication** | `communication` | **Messaging tools and router — `operator_ask` / `operator_notify` / `operator_channel_config`, `/manage/communication` UI, urgency fan-out across Telegram / Slack / WhatsApp / email / Discord / Signal / iMessage / LINE / in-app, reply correlation. Read this skill whenever the user asks about notifications, reaching the operator, or connecting a messaging channel. Per-channel setup guides: `whatsapp-connect`, `email-connect`.** |
-| **Flowdown** | `flowdown` | **Markdown-based natural-language programming language for agents (`.flow.md`). Authoring, linter (two-pass: 17 structural + 6 semantic rules), right-panel visualiser with sub-flow stacking, capability check, executor. Read when the operator mentions flows, asks to build a process, or wants to run/edit a `.flow.md` file. Engine spec locked v1.6.** |
-| **Triggers** | `trigger-setup` | **Flowdown triggers v1 — cron primitive, poller primitive (HTTP probe), subscription registry, draft → dry-run → active state machine, kill switch. Audit trail in `/manage/triggers`. Sibling skills: `cron-scheduling` (cron tool guardrails), `provider-builder` (AI-authored custom providers), `trigger-debugging` (diagnose misfires), `webhooks` (inbound HTTP). Read when a flow needs to fire from an external event or schedule.** |
-| **User Prompts** | `user-prompt` | **`user_prompt` tool — interactive structured-input UI (5 field types: text/select/multi-select/file/secret), vault-based secret handling with TTL + `vault_resolve`, pattern-based UI masking, pagination, keyboard nav, UserPromptCard renderer. Read when an agent needs to collect structured input from the operator mid-run.** |
-| **Image Generation** | `image-generation` | **Native model output (GPT-4o, Gemini, GPT-5/OpenAI chat completions Path 2) vs. the `image_generate` tool. 4 image formats, saves to `media/generated/`, unified manifest. Read before generating images so you pick the right route.** |
-| **Security** | `agent-security` | **Secret handling, credential safety, data protection. Force-loaded for all agents — read on demand for the full ruleset (vault patterns, masking, what never to log).** |
+| **Flowdown (authoring)** | `flowdown` | **How to actually write a flow — keywords, rules, inline vs engine, step-cost, "what not how". The authoring guide. Read this when the user wants to build or edit a flow.** |
+| **Triggers** | `trigger-setup` | **Cron and poller primitives, draft → active state machine, kill switch. Sibling skills: `cron-scheduling`, `provider-builder`, `trigger-debugging`, `webhooks`. Read when a flow needs to fire automatically.** |
+| **User Prompts** | `user-prompt` | **`user_prompt` tool — structured input forms (text / select / multi-select / file / secret), vault-backed secrets, UserPromptCard in chat. Read before collecting structured input mid-run.** |
+| **Image Generation** | `image-generation` | **Native model image output vs. the `image_generate` tool, 4 formats, `media/generated/` save path. Read before generating images.** |
+| **Security** | `agent-security` | **Secret handling, credential safety, data protection. Force-loaded baseline; read on demand for the full ruleset.** |
 
 ## Quick facts
 
-- **Platform**: Easy wraps OpenClaw (open-source agent framework) with a custom plugin, React UI, and voice bot.
-- **Gateway**: OpenClaw gateway speaks protocol v3 over WebSocket. The UI connects directly (no proxy).
-- **Plugin**: `.openclaw/extensions/team-orchestration/` -- registers tools, gateway methods, hooks, and services.
-- **Storage**: SQLite for orchestration (jobs, tasks, runs), session index, and search index.
-- **Agents**: Main agent (full access), coordinator (orchestration), workers (task execution), passthrough (credential testing).
-- **Skills**: SKILL.md files with YAML frontmatter. Core tier (always in prompt) and deferred tier (search-only).
-- **Voice**: Pipecat (Python) with WebSocket transport. STT and TTS via ElevenLabs. Browser uses AudioWorklet.
-- **Memory**: Engram (tiered markdown memory in workspace) + Fold (semantic vector search via Qdrant, multi-endpoint via `FOLD_ENDPOINTS`). Unified `context_search` tool over Fold + FTS5.
-- **Flowdown**: Markdown-based agent programming language (`.flow.md`); flows live in `flows/`; linter + visualiser + capability check + executor; triggers v1 (cron / poller / custom providers).
-- **Interactive UI**: `user_prompt` (structured forms with vault-backed secrets), `preview_url` (iframe pane), `panel_command` (LLM steers visualiser via decoupled bus).
-- **Deploy**: Two targets -- mai (NAS, bare-metal) and srv2 (Docker with Traefik, ui + gateway + voice-bot + search-indexer containers). G1 fork of OpenClaw with source-level patches (per-commit, rebase upgrade workflow).
+- **What it is.** Easy is a multi-agent platform: chat with named agents, give them workspaces, let them run flows, delegate jobs, remember across sessions, and reach the user through any configured messaging channel.
+- **The team.** Ten built-in agents (Agency the main, Jake the coder, Iris the researcher, Zoe the designer, Mia the writer, Rex the sysadmin, Sam the generalist, Debugger, Coordinator, Passthrough). Forge more with `agent_create`.
+- **Two ways to run work.** One-off multi-agent work → **job** (coordinator plans, workers execute, operator approves gates). Repeatable or scheduled process → **flow** (Flowdown).
+- **Memory.** Agents run a Search / Work / Save loop. Memory lives in tiered markdown (Engram), with semantic search (Fold) and a full-text index on top. `context_search` is the single read entry point.
+- **Canvas.** A live preview pane sits beside chat. Writes auto-refresh. Wide mode is mandatory for documents, sites, and collaborative editing.
+- **Voice.** Every agent can be spoken to with full interrupt; the LLM session and memory are the same as text chat.
+- **Communication.** Reach the operator via Telegram / Slack / WhatsApp / email / Discord / Signal / iMessage / LINE / in-app. `ASK OPERATOR:` and `operator_notify` route by urgency.
+- **Sandboxing.** Tool profiles, allow / deny lists, and security groups let you forge scoped customer-facing agents safely.
+- **Learning.** Skills can be edited; new skills can be authored. What the agent learns lands in the right store so future sessions already know.
+- **Interactive UI.** `user_prompt` for structured forms, `preview_url` for iframe previews, `panel_command` for steering the visualiser, `workspace_preview` for the canvas.
 
 ## Canvas / Live preview
 
-The platform has a live preview pane (canvas) beside the chat. Use `workspace_preview(workspaceId, path, mode)` to open it.
+The platform has a live preview pane beside the chat. Use `workspace_preview(workspaceId, path, mode)` to open it.
 
 **Always open wide preview (`mode="wide"`) when:**
 - The user asks to edit a document, letter, report, article, or any text
@@ -64,8 +68,8 @@ The platform has a live preview pane (canvas) beside the chat. Use `workspace_pr
 
 **Document editing**: the preview pane automatically constrains markdown and text to a readable width (720px, centred) in wide mode. For HTML files, include your own width styling.
 
-**Running websites**: use `preview_url(url)` to show any URL in the iframe preview pane. Always opens in wide mode. Use for dev servers, deployed sites, or any browser-accessible URL that the user might be editing. 
+**Running websites**: use `preview_url(url)` to show any URL in the iframe preview pane. Always opens in wide mode. Use for dev servers, deployed sites, or any browser-accessible URL that the user might be editing.
 
-**Auto-refresh**: after the first `workspace_preview` call, subsequent writes to the same file refresh the preview automatically -- do not call preview again unless switching to a different file or changing mode.
+**Auto-refresh**: after the first `workspace_preview` call, subsequent writes to the same file refresh the preview automatically — do not call preview again unless switching to a different file or changing mode.
 
 Read `easy-workspaces` for full details on the write-then-preview pattern, `preview_url`, and all workspace tools.
