@@ -70,9 +70,21 @@ function normaliseFlowdownEventChatKey(channel: string, value: string | undefine
   return value;
 }
 
-function flowdownEventTextKey(text: string | undefined): string {
+function normaliseFlowdownEventText(text: string | undefined): string {
   if (!text) return "";
-  return `${text.length}:${text.slice(0, 160)}`;
+  const metadataEnd = "\n```\n\n";
+  const markerIdx = text.lastIndexOf(metadataEnd);
+  if (markerIdx >= 0) {
+    const candidate = text.slice(markerIdx + metadataEnd.length).trim();
+    if (candidate) return candidate;
+  }
+  return text.trim();
+}
+
+function flowdownEventTextKey(text: string | undefined): string {
+  const normalised = normaliseFlowdownEventText(text);
+  if (!normalised) return "";
+  return `${normalised.length}:${normalised.slice(0, 160)}`;
 }
 
 function rememberFlowdownEventDispatch(key: string, ttlMs = 5_000): boolean {
@@ -628,6 +640,7 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
         if (!channel) return;  // UI / in-app agent calls have no channelId; skip
         const prompt = typeof event?.prompt === "string" ? event.prompt : "";
         if (!prompt) return;
+        const text = normaliseFlowdownEventText(prompt);
         const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "";
 
         // Derive chatId from sessionKey where possible -- format varies per
@@ -645,7 +658,7 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
         const dispatchKey = buildFlowdownEventDispatchKey({
           channel,
           chatId: chatId ?? sessionKey,
-          text: prompt,
+          text,
         });
         if (!rememberFlowdownEventDispatch(dispatchKey)) return;
 
@@ -653,7 +666,7 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
           channel,
           chatId,
           messageType: "text",
-          text: prompt,
+          text,
           raw: { event, ctx },
         });
       } catch (err) {

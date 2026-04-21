@@ -7723,6 +7723,76 @@ function coerceTarget(obj: Record<string, unknown>): Record<string, string> {
   return out;
 }
 
+interface FlowdownEventDispatchDedupe {
+  keys: Set<string>;
+  timers: Map<string, ReturnType<typeof setTimeout>>;
+}
+
+function getFlowdownEventDispatchDedupe(): FlowdownEventDispatchDedupe {
+  const globalKey = "__flowdownEventDispatchDedupe";
+  const existing = (globalThis as any)[globalKey] as FlowdownEventDispatchDedupe | undefined;
+  if (existing) return existing;
+  const created: FlowdownEventDispatchDedupe = {
+    keys: new Set<string>(),
+    timers: new Map<string, ReturnType<typeof setTimeout>>(),
+  };
+  (globalThis as any)[globalKey] = created;
+  return created;
+}
+
+function normaliseFlowdownEventChatKey(channel: string, value: string | undefined): string {
+  if (!value) return "";
+  const parts = value.split(":").filter(Boolean);
+  const channelIdx = parts.findIndex((part) => part === channel);
+  if (channelIdx >= 0 && parts[channelIdx + 1]) return parts[channelIdx + 1];
+  return value;
+}
+
+function normaliseFlowdownEventText(text: string | undefined): string {
+  if (!text) return "";
+  const metadataEnd = "\n```\n\n";
+  const markerIdx = text.lastIndexOf(metadataEnd);
+  if (markerIdx >= 0) {
+    const candidate = text.slice(markerIdx + metadataEnd.length).trim();
+    if (candidate) return candidate;
+  }
+  return text.trim();
+}
+
+function flowdownEventTextKey(text: string | undefined): string {
+  const normalised = normaliseFlowdownEventText(text);
+  if (!normalised) return "";
+  return `${normalised.length}:${normalised.slice(0, 160)}`;
+}
+
+function rememberFlowdownEventDispatch(key: string, ttlMs = 5_000): boolean {
+  if (!key) return true;
+  const dedupe = getFlowdownEventDispatchDedupe();
+  if (dedupe.keys.has(key)) return false;
+  dedupe.keys.add(key);
+  const timer = setTimeout(() => {
+    dedupe.keys.delete(key);
+    dedupe.timers.delete(key);
+  }, ttlMs);
+  timer.unref();
+  dedupe.timers.set(key, timer);
+  return true;
+}
+
+function buildFlowdownEventDispatchKey(args: {
+  channel: string;
+  chatId?: string;
+  text?: string;
+}): string {
+  const channel = args.channel.trim();
+  if (!channel) return "";
+  return [
+    channel,
+    normaliseFlowdownEventChatKey(channel, args.chatId),
+    flowdownEventTextKey(args.text),
+  ].join("|");
+}
+
 function setupOperatorChannel(api: OpenClawPluginApi): void {
   // OpenClaw's own openclaw.json has a strict Zod schema that rejects unknown
   // top-level keys; writing `operator` there crashes the gateway on boot. We
@@ -8180,24 +8250,42 @@ function setupOperatorChannel(api: OpenClawPluginApi): void {
   // stay separated: operator-channel is about routing replies to
   // pending operator_requests; this is about firing declared flow
   // triggers. A single message can do both independently.
+  //
+  // The plugin-hook event shape (openclaw/src/plugins/types.ts --
+  // PluginHookMessageReceivedEvent) only surfaces { from, content,
+  // timestamp, metadata }. Channel/account/sender/conversation live
+  // under `metadata`. We also accept the richer top-level fields as a
+  // fallback for any code path that delivers the inbound_claim-style
+  // shape (which does surface them flat).
   api.on(
     "message_received",
     async (event: any) => {
       try {
         const dispatcher = getEventDispatcher();
         if (!dispatcher) return;
-        const channel = typeof event?.channel === "string" ? event.channel : "";
+        const meta = (event && typeof event.metadata === "object" && event.metadata) || {};
+        const pick = (top: unknown, nested: unknown): string | undefined =>
+          typeof top === "string" && top ? top :
+          typeof nested === "string" && nested ? nested :
+          undefined;
+        const channel = pick(event?.channel, meta.originatingChannel ?? meta.provider);
         if (!channel) return;
         const text = typeof event?.content === "string" ? event.content : undefined;
         const messageType = typeof event?.messageType === "string"
           ? event.messageType
           : (text ? "text" : "unknown");
+        const chatId = pick(
+          event?.chatId,
+          meta.chatId ?? meta.threadId ?? meta.conversationId ?? event?.conversationId ?? event?.from,
+        );
+        const dispatchKey = buildFlowdownEventDispatchKey({ channel, chatId, text });
+        if (!rememberFlowdownEventDispatch(dispatchKey)) return;
         await dispatcher.dispatchChannelMessage({
           channel,
-          accountId: typeof event?.accountId === "string" ? event.accountId : undefined,
-          chatId: typeof event?.conversationId === "string" ? event.conversationId : undefined,
-          senderId: typeof event?.senderId === "string" ? event.senderId : undefined,
-          messageId: typeof event?.messageId === "string" ? event.messageId : undefined,
+          accountId: pick(event?.accountId, meta.accountId),
+          chatId,
+          senderId: pick(event?.senderId, meta.senderId),
+          messageId: pick(event?.messageId, meta.messageId),
           messageType,
           text,
           raw: event,
@@ -8205,6 +8293,54 @@ function setupOperatorChannel(api: OpenClawPluginApi): void {
       } catch (err) {
         api.logger.warn(
           `[flowdown-event-trigger] message_received dispatch failed: ${(err as Error).message}`,
+        );
+      }
+    },
+    { priority: 150 },
+  );
+
+  // -- before_agent_start hook: event-trigger fallback --------------------
+  // Some direct channel routes enter the agent runner without a typed
+  // message_received event. Keep this as a fallback, deduped with the
+  // message_received listener through the global short-window set above.
+  api.on(
+    "before_agent_start",
+    async (event: any, ctx: any) => {
+      try {
+        const dispatcher = getEventDispatcher();
+        if (!dispatcher) return;
+        const channel = typeof ctx?.channelId === "string" ? ctx.channelId : undefined;
+        if (!channel) return;
+        const prompt = typeof event?.prompt === "string" ? event.prompt : "";
+        if (!prompt) return;
+        const text = normaliseFlowdownEventText(prompt);
+        const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "";
+
+        let chatId: string | undefined;
+        if (sessionKey) {
+          const parts = sessionKey.split(":").filter(Boolean);
+          const chanIdx = parts.findIndex((p) => p === channel);
+          if (chanIdx >= 0 && parts[chanIdx + 1]) chatId = parts[chanIdx + 1];
+          else if (parts.length > 1) chatId = parts[parts.length - 1];
+        }
+
+        const dispatchKey = buildFlowdownEventDispatchKey({
+          channel,
+          chatId: chatId ?? sessionKey,
+          text,
+        });
+        if (!rememberFlowdownEventDispatch(dispatchKey)) return;
+
+        await dispatcher.dispatchChannelMessage({
+          channel,
+          chatId,
+          messageType: "text",
+          text,
+          raw: { event, ctx },
+        });
+      } catch (err) {
+        api.logger.warn(
+          `[flowdown-event-trigger] before_agent_start dispatch failed: ${(err as Error).message}`,
         );
       }
     },
