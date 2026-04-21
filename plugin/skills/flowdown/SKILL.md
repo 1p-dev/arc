@@ -112,6 +112,8 @@ Read this skill when:
 
 Skip this skill for ad-hoc one-off instructions that don't need to be reusable or visualisable.
 
+**Before authoring a new flow from scratch, read `creative-path`.** It's a short lateral-thinking pass that asks whether an existing flow already covers this (extend it instead), whether a trigger + flow wiring skips the agent turn, or whether the task is better done as a job, specialist hand-off, or one-off inline. Skip only when the operator has explicitly asked for a new flow file.
+
 ---
 
 ## What a flow is

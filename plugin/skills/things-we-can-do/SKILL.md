@@ -31,6 +31,7 @@ Each row gives you keywords to use, not a literal command -- pick the ones that 
 A handful of skills exist to *route* a class of request to the right place. Worth knowing by name -- everything else stays behind `context_search`.
 
 - **`work-router`** -- classify any ambiguous work request (answer / inline / job / flow).
+- **`creative-path`** -- scan the primitives for a smarter composition before creating a job, flow, agent, skill, trigger, or multi-step plan.
 - **`create-agent`** -- any request to make a new agent.
 - **`hyperframes-router`** -- anything video / animation / motion.
 - **`google-workspace`** -- anything in Gmail, Calendar, Drive, Docs, Sheets, etc.

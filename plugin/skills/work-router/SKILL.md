@@ -52,6 +52,8 @@ Use `context_search` with a description of the work. It fans out to flows, skill
 
 5. **Check for operator preferences.** If you have context about the operator's preferred working style (from memory, USER.md, or prior conversation), factor it in. Some operators prefer to be consulted on anything beyond trivial; others want you to get on with it.
 
+6. **Scan for a smarter composition.** If the request is about creating or setting up a platform primitive (job, flow, agent, skill, trigger, channel binding) or a multi-step plan, read `creative-path` before classifying. It's a short lateral-thinking pass that catches "a trigger removes the need to ask", "an existing flow already covers this", "a specialist beats doing it inline". Skip for ANSWER-tier questions and trivial inline fixes.
+
 ---
 
 ## Step 1: Classify the work

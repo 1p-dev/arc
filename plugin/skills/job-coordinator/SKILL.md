@@ -261,6 +261,8 @@ When resuming after a restart or interruption:
 
 ## Planning
 
+Before you commit to a plan structure, read `creative-path`. It's a short lateral-thinking pass that asks whether the job should actually be a flow (repeatable, auditable), whether a trigger removes the need to run it at all, whether an existing flow already covers this, or whether the right answer is a single specialist instead of a multi-agent plan. Skip it only if the operator has explicitly asked for a specific structure.
+
 ### Plan format
 
 Use this structure for `plan.md`. GFM checkboxes: `- [ ]` pending, `- [x]` done. Task lines: `- [ ] Title [agent-type] -- description`. Phase statuses: `done`, `active`, `ready`, `sketch`.
