@@ -1,6 +1,6 @@
 ---
 name: main-update
-description: Platform update walkthrough. Load when the system prompt shows a "Platform update pending" directive, or when the user asks you to run platform updates on a disabled host. Reads update-db.json, scans the shipped version-updates folder for anything newer (semver), plans the full set with supersession awareness, and walks the user through each release note. Five load-bearing rules shape the flow: (A) sweep every agent for agent-scoped actions, (B) read-all-and-plan before writing, (C) updates are dangerous -- search Fold/skills/docs before assuming, (D) short confirmation before any change/removal that might touch operator work (default to merge), (E) gateway restarts happen with a user heads-up first. Skip path with mandatory safety warning via site_admin(clear_update).
+description: Platform update walkthrough. Load when the system prompt shows a "Platform update pending" directive, when the user asks to run platform updates on a disabled host, or when the user asks to rerun a specific version range ("from X to Y", "process X and Y"). Reads update-db.json, scans the shipped version-updates folder for anything newer (semver), plans the full set with supersession awareness, and walks the user through each release note. Three invocation modes: (1) Automatic via directive, (2) Manual check with no range, (3) Explicit range rerun -- the user's range overrides the db filter and the db bump is opt-in at the end. Five load-bearing rules shape the flow: (A) sweep every agent for agent-scoped actions, (B) read-all-and-plan before writing, (C) updates are dangerous -- search Fold/skills/docs before assuming, (D) short confirmation before any change/removal that might touch operator work (default to merge), (E) gateway restarts happen with a user heads-up first. Skip path with mandatory safety warning via site_admin(clear_update).
 metadata:
   openclaw:
     emoji: "\U0001F504"
@@ -10,12 +10,43 @@ disable-model-invocation: true
 
 # Platform update walkthrough
 
-Load this skill when either of these is true:
+Load this skill when any of these is true:
 
 - Your system prompt shows a **"Platform update pending"** directive at the top. The platform has been upgraded since you last caught up and there are release notes to walk the user through.
 - The user asks you to check for or run platform updates (e.g. on a host where `OPENCLAW_UPDATE_GATE=off` disables the automatic directive).
+- The user asks you to **rerun a specific version range** -- "run update from 0.1.10 to 0.1.13", "process 0.1.11 and 0.1.12", "rerun 0.1.8 through 0.1.10", etc. See **Invocation modes** below; the flow is the same but the filter in Step 1 is derived from the user's words instead of `update-db.json`.
 
 This is a coordination task, not silent work. The user should feel informed, not surprised.
+
+## Invocation modes
+
+Three ways this skill gets called. The flow (Steps 1-6) is the same in all three; what differs is how Step 1's **filter** (the set of release-note files to walk through) is derived.
+
+### Mode 1 -- Automatic (directive present)
+
+The "Platform update pending" directive fired from `before_prompt_build`. Filter = shipped files with version strictly greater than `db.lastVersion` and not greater than `currentVersion` (the directive's "from X to Y" values). Default mode on enabled hosts. At the end of Step 5, bump `update-db.json` to the latest version processed.
+
+### Mode 2 -- Manual check (no range specified)
+
+User said something like *"run the platform updates"*, *"check for updates"*, *"catch up on any pending notes"*. Treat it like Mode 1 except there's no directive, so resolve the paths from the manual-run fallback (bare-metal first, Docker second -- see Paths section). Filter is still `db.lastVersion -> currentVersion`. Bump `update-db.json` at the end.
+
+### Mode 3 -- Explicit range (rerun / targeted run)
+
+User said something like *"run update from 0.1.10 to 0.1.13"*, *"process 0.1.11 and 0.1.12"*, *"rerun 0.1.8 through 0.1.10"*, *"apply 0.1.9"*. Parse the range from their prompt:
+
+- "**from X to Y**" / "**X through Y**" / "**between X and Y**" -> filter is `(X, Y]` (strictly greater than X, up to and including Y).
+- "**process V1 and V2**" / "**apply V1, V2, V3**" -> filter is exactly those versions.
+- "**rerun X**" / "**apply X**" (single version) -> filter is `{X}`.
+
+**Override the db filter with the user's range.** Do NOT use `db.lastVersion` in Mode 3 -- the user has told you what to process. If a requested version has no shipped file, tell them and skip it (don't guess). If the range covers versions the db already has applied, that's fine -- this is rerun mode.
+
+**Db persistence is opt-in for Mode 3.** At the end of Step 5, do not automatically bump `update-db.json`. Ask the user once:
+
+> "Walkthrough complete. Should I also record this as applied (bump `update-db.json` to 0.1.13), or leave the state file alone for this rerun?"
+
+Default to leaving it alone if they don't specify -- reruns and persistence are often distinct intents. Only bump if they explicitly say so. If they don't care, leaving it alone is safer (a later Mode 1 run will re-process, which is idempotent for well-written release notes).
+
+**Ambiguous parsing**: if you're not sure what range the user meant ("run the last few", "redo the recent ones"), ask before proceeding. Do not guess a range.
 
 ## Paths
 
@@ -98,11 +129,15 @@ Follow these steps one at a time. Do not skip ahead. Do not parallelise.
 
 ### Step 1 -- Read state and the full pending set
 
-1. Read the **update state file** at the path shown in the directive (or manual-run fallback: `~/.openclaw/workspaces/main/.openclaw/update-db.json`). Note `lastVersion`. If the file does not exist, assume `"0.0.0"`.
+Identify the invocation mode (see "Invocation modes" above) first, then:
+
+1. **Mode 1 or 2:** Read the **update state file** at the path shown in the directive (or manual-run fallback: `~/.openclaw/workspaces/main/.openclaw/update-db.json`). Note `lastVersion`. If the file does not exist, assume `"0.0.0"`. **Mode 3:** skip this -- the user's range is your filter.
 2. List files under the **shipped updates folder** from the directive (recursively through year folders). Collect filenames that match `<semver>.md`.
 3. Sort them by semver (ascending). `0.1.9.md` comes after `0.1.8.md`. `0.1.10.md` comes after `0.1.9.md` (numeric compare, not lexicographic).
-4. Keep only files whose version is **strictly greater than** `lastVersion`.
-5. If that filtered list is empty, there's nothing to apply. Tell the user briefly ("Already up to date") and stop. Do not touch `update-db.json`.
+4. Apply the filter:
+   - **Mode 1 or 2:** keep files whose version is **strictly greater than** `lastVersion` and **not greater than** `currentVersion`.
+   - **Mode 3:** keep files that match the user's explicit range (per "Invocation modes" parsing). If a requested version has no shipped file, note it to report in Step 4 -- do not guess.
+5. If the filtered list is empty, there's nothing to apply. Tell the user briefly ("Already up to date" for Mode 1/2; "No shipped files match that range" for Mode 3) and stop. Do not touch `update-db.json`.
 6. Read the **full content** of every file in the filtered list (not just the filenames). You need the whole picture before Step 2.
 
 ### Step 2 -- Plan across the full set
@@ -146,7 +181,9 @@ If a step in an update fails (file you're supposed to edit is missing, tool erro
 
 ### Step 5 -- Record completion
 
-Once you've walked through every new update:
+Once you've walked through every new update, branch by mode:
+
+**Mode 1 or 2** -- automatically bump the db:
 
 1. The latest version is the filename of the highest-sorted update you processed (e.g. `0.1.9.md` -> `"0.1.9"`).
 2. Write the update state file (same absolute path you read in Step 1):
@@ -160,6 +197,16 @@ Once you've walked through every new update:
 4. Tell the user you're done. One sentence.
 
 The "Platform update pending" directive at the top of your system prompt will stop appearing on your next turn (it reads the same `update-db.json` you just wrote). No restart required.
+
+**Mode 3** -- ask before bumping the db:
+
+1. Summarise what you did: "Walked through 0.1.11 and 0.1.12 (2 files). All agent-workspace actions applied across <N> workspaces. Any platform-level actions applied once."
+2. Ask once:
+   > "Should I also record this as applied (bump `update-db.json` to 0.1.13), or leave the state file alone for this rerun?"
+3. If they say bump: write the db as in Mode 1/2 above. If they say leave it (or don't specify): do not touch `update-db.json`.
+4. Tell the user you're done. One sentence.
+
+Default to leaving it alone on silence -- reruns and persistence are distinct intents, and a later Mode 1 run will re-process anything that's now behind, which is idempotent for well-written release notes.
 
 ### Step 6 -- Skip path (user bails)
 
