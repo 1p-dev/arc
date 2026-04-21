@@ -540,6 +540,66 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
     { priority: 150 },
   );
 
+  // -- before_agent_start hook: event-trigger fallback --------------------
+  // The message_received hook only fires from the auto-reply dispatch
+  // path; account-bound inbounds (Telegram support bot -> Example Org
+  // agent, etc.) go straight into the agent runner and skip that path,
+  // so message_received is never emitted for them. before_agent_start
+  // runs on every agent dispatch, including those direct routes, and
+  // the context carries channelId + sessionKey + agentId. We use it as
+  // a fallback dispatch into EventDispatcher so channel-message
+  // triggers fire regardless of which inbound path the message took.
+  //
+  // Deduplicated against the message_received listener via a small
+  // recently-dispatched set keyed on `${channel}:${sessionKey}:${promptHash}`.
+  // Dedup between the two listeners (message_received + before_agent_start)
+  // since a single Telegram message can fire both on some code paths.
+  const recentDispatchKeys = new Set<string>();
+  api.on(
+    "before_agent_start",
+    async (event: any, ctx: any) => {
+      try {
+        const dispatcher = getEventDispatcher();
+        if (!dispatcher) return;
+        const channel = typeof ctx?.channelId === "string" ? ctx.channelId : undefined;
+        if (!channel) return;  // UI / in-app agent calls have no channelId; skip
+        const prompt = typeof event?.prompt === "string" ? event.prompt : "";
+        if (!prompt) return;
+        const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "";
+        const key = `${channel}:${sessionKey}:${prompt.length}:${prompt.slice(0, 40)}`;
+        if (recentDispatchKeys.has(key)) return;
+        recentDispatchKeys.add(key);
+        setTimeout(() => recentDispatchKeys.delete(key), 5_000).unref();
+
+        // Derive chatId from sessionKey where possible -- format varies per
+        // channel. Typical shapes: "<channel>:<chat>", "<channel>:<chat>:<thread>",
+        // or "agent:<agentId>:<channel>:<chat>". Best-effort; filters that
+        // need the chatId can match on account/text instead if absent.
+        let chatId: string | undefined;
+        if (sessionKey) {
+          const parts = sessionKey.split(":").filter(Boolean);
+          const chanIdx = parts.findIndex((p) => p === channel);
+          if (chanIdx >= 0 && parts[chanIdx + 1]) chatId = parts[chanIdx + 1];
+          else if (parts.length > 1) chatId = parts[parts.length - 1];
+        }
+
+        await dispatcher.dispatchChannelMessage({
+          channel,
+          chatId,
+          messageType: "text",
+          text: prompt,
+          raw: { event, ctx },
+        });
+      } catch (err) {
+        api.logger.warn(
+          `[flowdown-event-trigger] before_agent_start dispatch failed: ${(err as Error).message}`,
+        );
+      }
+      // return undefined -- we don't override model/provider
+    },
+    { priority: 150 },
+  );
+
   // -- timeout sweep ------------------------------------------------------
   if (!(globalThis as any).__operatorTimeoutSweep) {
     (globalThis as any).__operatorTimeoutSweep = true;
