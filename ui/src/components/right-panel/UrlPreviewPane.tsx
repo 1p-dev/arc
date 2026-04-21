@@ -1,12 +1,19 @@
 import { useCallback, useRef, useState } from "react";
-import { GripVertical, Loader2, Minimize2, RefreshCw, X } from "lucide-react";
+import { ExternalLink, GripVertical, Loader2, RefreshCw, ShieldAlert, X } from "lucide-react";
 
 interface UrlPreviewPaneProps {
   url: string;
   onClose: () => void;
+  /**
+   * Set when the gateway's pre-check detected that the target site blocks
+   * iframe embedding (X-Frame-Options or a restrictive CSP frame-ancestors).
+   * When present, the pane skips the iframe and renders a fallback card
+   * instead of letting the browser fail silently.
+   */
+  block?: { reason: string; header?: string } | null;
 }
 
-export default function UrlPreviewPane({ url, onClose }: UrlPreviewPaneProps) {
+export default function UrlPreviewPane({ url, onClose, block }: UrlPreviewPaneProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [loading, setLoading] = useState(true);
 
@@ -54,14 +61,16 @@ export default function UrlPreviewPane({ url, onClose }: UrlPreviewPaneProps) {
         style={{ top: topOffset, right: rightOffset }}
       >
         <GripVertical className="h-3.5 w-3.5 text-white/50" />
-        <button
-          type="button"
-          onClick={handleRefresh}
-          className="inline-flex h-7 w-7 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white"
-          title="Refresh"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-        </button>
+        {!block && (
+          <button
+            type="button"
+            onClick={handleRefresh}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+            title="Refresh"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+          </button>
+        )}
         <button
           type="button"
           onClick={onClose}
@@ -72,22 +81,60 @@ export default function UrlPreviewPane({ url, onClose }: UrlPreviewPaneProps) {
         </button>
       </div>
 
-      {/* Loading overlay */}
-      {loading && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center bg-card/80">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
-      )}
+      {block ? (
+        <BlockedCard url={url} block={block} />
+      ) : (
+        <>
+          {loading && (
+            <div className="absolute inset-0 z-10 flex items-center justify-center bg-card/80">
+              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+            </div>
+          )}
 
-      {/* Iframe */}
-      <iframe
-        ref={iframeRef}
-        src={url}
-        onLoad={() => setLoading(false)}
-        className="flex-1 min-h-0 w-full border-0"
-        sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
-        title="URL Preview"
-      />
+          <iframe
+            ref={iframeRef}
+            src={url}
+            onLoad={() => setLoading(false)}
+            className="flex-1 min-h-0 w-full border-0"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+            title="URL Preview"
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
+function BlockedCard({ url, block }: { url: string; block: { reason: string; header?: string } }) {
+  const reasonText =
+    block.reason === "x-frame-options"
+      ? "This site sets X-Frame-Options to refuse iframe embedding."
+      : block.reason === "csp-frame-ancestors"
+        ? "This site's Content-Security-Policy frame-ancestors directive refuses iframe embedding."
+        : "This site's response headers block iframe embedding.";
+
+  return (
+    <div className="flex h-full min-h-0 flex-col items-center justify-center gap-4 p-8 text-center">
+      <div className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-amber-500/10 text-amber-500">
+        <ShieldAlert className="h-6 w-6" />
+      </div>
+      <div className="max-w-md space-y-2">
+        <h3 className="text-base font-medium text-foreground">Preview blocked by the site</h3>
+        <p className="text-sm text-muted-foreground">{reasonText}</p>
+        <p className="break-all text-xs text-muted-foreground/80">{url}</p>
+        {block.header && (
+          <p className="break-all font-mono text-[11px] text-muted-foreground/60">{block.header}</p>
+        )}
+      </div>
+      <a
+        href={url}
+        target="_blank"
+        rel="noreferrer noopener"
+        className="inline-flex items-center gap-2 rounded-md border border-border bg-background px-3 py-1.5 text-sm font-medium text-foreground shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground"
+      >
+        <ExternalLink className="h-3.5 w-3.5" />
+        Open in new tab
+      </a>
     </div>
   );
 }

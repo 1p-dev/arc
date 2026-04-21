@@ -128,12 +128,28 @@ export interface RightPanelContextValue {
   previewTarget: PreviewTarget | null;
   /** URL preview target (external/served URL for iframe). */
   previewUrl: string | null;
+  /**
+   * Server-detected reason the URL cannot be embedded in an iframe (e.g. the
+   * origin sets `X-Frame-Options: SAMEORIGIN` or a restrictive
+   * `Content-Security-Policy: frame-ancestors`). When set, `UrlPreviewPane`
+   * renders a fallback card with an "Open in new tab" button instead of the
+   * iframe — otherwise the browser would block the load silently.
+   */
+  previewUrlBlock: { reason: string; header?: string } | null;
   /** Preview display mode: standard (60/40) or wide (20/80 + sidebar collapse). */
   previewMode: PreviewMode;
   /** Open a workspace file in the preview pane. */
   openPreview: (target: PreviewTarget, mode?: PreviewMode) => void;
-  /** Open a URL in an iframe preview pane (wide by default, or standard if specified). */
-  openUrlPreview: (url: string, mode?: PreviewMode) => void;
+  /**
+   * Open a URL in an iframe preview pane (wide by default, or standard if
+   * specified). `block` marks the URL as known-unembeddable up front, so the
+   * pane skips the iframe and shows the operator an explicit fallback card.
+   */
+  openUrlPreview: (
+    url: string,
+    mode?: PreviewMode,
+    block?: { reason: string; header?: string } | null,
+  ) => void;
   setPreviewMode: (mode: PreviewMode) => void;
 
   // --- Flowdown visualiser ---
@@ -202,6 +218,7 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
   const [state, setState] = useState<RightPanelState>({ mode: "closed" });
   const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewUrlBlock, setPreviewUrlBlock] = useState<{ reason: string; header?: string } | null>(null);
   const [previewMode, setPreviewMode] = useState<PreviewMode>("standard");
   const [flowdownTarget, setFlowdownTarget] = useState<FlowdownTarget | null>(null);
   const [forgeDraft, setForgeDraftState] = useState<AgentDraft | null>(null);
@@ -264,16 +281,21 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
   const openPreview = useCallback((target: PreviewTarget, mode?: PreviewMode) => {
     setPreviewTarget(target);
     setPreviewUrl(null);
+    setPreviewUrlBlock(null);
     if (mode) setPreviewMode(mode);
     setState({ mode: "active", tool: "preview" });
   }, []);
 
-  const openUrlPreview = useCallback((url: string, mode?: PreviewMode) => {
-    setPreviewUrl(url);
-    setPreviewTarget(null);
-    setPreviewMode(mode ?? "wide");
-    setState({ mode: "active", tool: "url-preview" });
-  }, []);
+  const openUrlPreview = useCallback(
+    (url: string, mode?: PreviewMode, block?: { reason: string; header?: string } | null) => {
+      setPreviewUrl(url);
+      setPreviewUrlBlock(block ?? null);
+      setPreviewTarget(null);
+      setPreviewMode(mode ?? "wide");
+      setState({ mode: "active", tool: "url-preview" });
+    },
+    [],
+  );
 
   const openFlowdown = useCallback((target: PreviewTarget, flowName?: string) => {
     setFlowdownTarget({
@@ -352,6 +374,7 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     hasWorkspace,
     previewTarget,
     previewUrl,
+    previewUrlBlock,
     previewMode,
     openPreview,
     openUrlPreview,
@@ -381,6 +404,7 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     state,
     previewTarget,
     previewUrl,
+    previewUrlBlock,
     previewMode,
     openPreview,
     openUrlPreview,

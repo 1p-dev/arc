@@ -119,6 +119,29 @@ function clipContent(input: string, max = 4000): string {
   return `${input.slice(0, max)}\n...[truncated]`;
 }
 
+interface PreviewUrlResult {
+  embeddable?: boolean;
+  blockReason?: string;
+  blockHeader?: string;
+}
+
+// Plugin tool results arrive as `{ content: [{ type: "text", text: "<json>" }] }`
+// (OpenClaw shape). Pull the structured preview_url payload out of that envelope
+// so the UI can see the gateway's embeddability verdict.
+function parsePreviewUrlResult(result: unknown): PreviewUrlResult | null {
+  if (!result || typeof result !== "object") return null;
+  const envelope = result as { content?: Array<{ type?: string; text?: string }> };
+  const text = envelope.content?.find((c) => c?.type === "text")?.text;
+  if (!text) return null;
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed === "object") return parsed as PreviewUrlResult;
+  } catch {
+    /* not JSON — ignore */
+  }
+  return null;
+}
+
 function shouldIncludeArtifactContent(userText: string): boolean {
   return /(update|edit|modify|change|revise|refactor|improve|fix|continue|iterate|adjust|tweak)/i.test(
     userText,
@@ -530,7 +553,11 @@ function ChatArtifactWorkspaceView({
       const url = info.args?.url as string | undefined;
       if (!url) return;
       const mode = (info.args?.mode as "standard" | "wide") || undefined;
-      openUrlPreview(url, mode);
+      const parsed = parsePreviewUrlResult(info.result);
+      const block = parsed && parsed.embeddable === false && parsed.blockReason
+        ? { reason: parsed.blockReason, header: parsed.blockHeader }
+        : null;
+      openUrlPreview(url, mode, block);
       deferExpandRef.current = !isMobile;
       if (isMobile) setMobileTab("canvas");
       return;

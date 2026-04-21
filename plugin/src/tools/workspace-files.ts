@@ -689,6 +689,68 @@ export function createPanelCommandTool() {
 // preview_url — open a URL in the operator's iframe preview pane
 // ---------------------------------------------------------------------------
 
+type EmbedBlockReason = "x-frame-options" | "csp-frame-ancestors";
+
+interface EmbedCheck {
+  embeddable: boolean;
+  blockReason?: EmbedBlockReason;
+  blockHeader?: string;
+}
+
+async function checkUrlEmbeddable(url: string, timeoutMs = 4000): Promise<EmbedCheck> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    let res: Response;
+    try {
+      res = await fetch(url, { method: "HEAD", redirect: "follow", signal: controller.signal });
+    } catch {
+      // Some origins reject HEAD outright — retry with GET.
+      res = await fetch(url, { method: "GET", redirect: "follow", signal: controller.signal });
+    }
+    if (!res.ok && (res.status === 405 || res.status === 501)) {
+      res = await fetch(url, { method: "GET", redirect: "follow", signal: controller.signal });
+    }
+
+    const xfo = res.headers.get("x-frame-options")?.trim().toLowerCase();
+    if (xfo === "deny" || xfo === "sameorigin" || xfo?.startsWith("allow-from")) {
+      return {
+        embeddable: false,
+        blockReason: "x-frame-options",
+        blockHeader: `X-Frame-Options: ${xfo}`,
+      };
+    }
+
+    const csp = res.headers.get("content-security-policy") || "";
+    const frameAncestors = csp
+      .split(";")
+      .map((d) => d.trim())
+      .find((d) => d.toLowerCase().startsWith("frame-ancestors"));
+    if (frameAncestors) {
+      const tokens = frameAncestors
+        .split(/\s+/)
+        .slice(1)
+        .map((t) => t.toLowerCase());
+      const permissive = tokens.includes("*") || tokens.includes("https:") || tokens.includes("http:");
+      if (!permissive) {
+        return {
+          embeddable: false,
+          blockReason: "csp-frame-ancestors",
+          blockHeader: `Content-Security-Policy: ${frameAncestors}`,
+        };
+      }
+    }
+
+    return { embeddable: true };
+  } catch {
+    // Check itself failed (DNS, network, timeout). We don't know — let the
+    // iframe try; the worst case is the existing silent-failure behaviour.
+    return { embeddable: true };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function createPreviewUrlTool() {
   return {
     name: "preview_url",
@@ -696,14 +758,32 @@ export function createPreviewUrlTool() {
     description:
       "Open a URL in the operator's live preview pane (iframe, always wide mode). " +
       "Use this for websites, web apps, or any running service the operator should see. " +
-      "The URL must be accessible from the operator's browser.",
+      "The URL must be accessible from the operator's browser. " +
+      "If the target site sets X-Frame-Options or a restrictive Content-Security-Policy " +
+      "frame-ancestors directive, browsers will block the embed — the tool detects this " +
+      "and the operator sees an 'Open in new tab' fallback card instead of the page.",
     parameters: PreviewUrlInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const url = params.url as string;
       if (!url) return err("missing_url", "url is required.");
+      const check = await checkUrlEmbeddable(url);
+      if (!check.embeddable) {
+        return ok({
+          action: "preview_url",
+          url,
+          embeddable: false,
+          blockReason: check.blockReason,
+          blockHeader: check.blockHeader,
+          message:
+            `The target site blocks iframe embedding (${check.blockHeader ?? check.blockReason}). ` +
+            `The operator has been shown a fallback card with an 'Open in new tab' button — the page cannot render inline. ` +
+            `Tell the operator plainly that embedding is blocked by the site's headers and offer to open it in a new tab.`,
+        });
+      }
       return ok({
         action: "preview_url",
         url,
+        embeddable: true,
         message: `Preview opened: ${url}`,
       });
     },
