@@ -195,6 +195,17 @@ When building the frontend, also load the `frontend-design` skill. It provides a
 | Multi-page site, npm packages, routing, assets | This skill (full dev server workflow) |
 | Existing project the user wants to preview | Just `preview_url` with the running server URL |
 
+### Known limitation: `workspace_preview` and sibling assets
+
+`workspace_preview` serves HTML through a query-string endpoint, so **relative references to sibling files (`href="styles.css"`, `src="script.js"`, `src="logo.png"`) fail to load** — they 404 inside the preview iframe. The HTML renders unstyled.
+
+Until the fix lands, pick one:
+
+- **Inline everything** into the single HTML file (`<style>` and `<script>` blocks) — fine for quick demos, not for real pages.
+- **Use the full dev-server workflow above** (Vite or `npx serve`) — relative assets resolve correctly because the dev server is a real web server.
+
+Do not use absolute production URLs (`https://example.com/styles.css`) as a workaround — it leaks the prod domain into the workspace source.
+
 ## Troubleshooting
 
 **Preview pane shows nothing:**
