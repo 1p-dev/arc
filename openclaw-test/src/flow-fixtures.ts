@@ -12,15 +12,18 @@ import type { GatewayTestClient } from "./gateway-client.js";
 
 export interface TriggerSubscription {
   id: string;
-  flow: string;
-  index: number;
+  flowName: string;
+  flowPath?: string;
+  workspaceId?: string;
   type: "cron" | "poller" | "event" | "webhook";
   state: "draft" | "active" | "disabled";
   fireCount?: number;
+  registeredAt?: string;
   lastFiredAt?: string;
   lastRunId?: string;
   lastError?: string;
-  nextFireAt?: string;
+  nextFireAt?: string | null;
+  declaration?: unknown;
   [key: string]: unknown;
 }
 
@@ -63,28 +66,33 @@ export async function listTriggerSubscriptions(
 }
 
 /**
- * Find the subscription a flow registered. Useful right after
+ * Find every subscription registered by a flow. Useful right after
  * `createTestFlow` to get the sub id for `forceFireTrigger` /
- * `setTriggerState`.
+ * `setTriggerState`. Pass `type` to filter by primitive.
  */
-export async function findSubscriptionForFlow(
+export async function findSubscriptionsForFlow(
   client: GatewayTestClient,
   flowName: string,
-  index = 0,
-): Promise<TriggerSubscription | null> {
+  type?: TriggerSubscription["type"],
+): Promise<TriggerSubscription[]> {
   const subs = await listTriggerSubscriptions(client);
-  return subs.find((s) => s.flow === flowName && s.index === index) ?? null;
+  return subs.filter((s) => s.flowName === flowName && (!type || s.type === type));
+}
+
+export interface TriggerFireOutcome {
+  ok: boolean;
+  runId?: string;
+  error?: string;
+  [key: string]: unknown;
 }
 
 /** Force-fire a subscription regardless of state (bypasses scheduler + matcher). */
 export async function forceFireTrigger(
   client: GatewayTestClient,
   subId: string,
-  inputs: Record<string, unknown> = {},
-): Promise<{ runId: string }> {
-  return client.request<{ runId: string }>("flowdown.triggers.testFire", {
+): Promise<{ outcome: TriggerFireOutcome }> {
+  return client.request<{ outcome: TriggerFireOutcome }>("flowdown.triggers.testFire", {
     id: subId,
-    inputs,
   });
 }
 
@@ -110,18 +118,35 @@ export async function killAllTriggers(client: GatewayTestClient): Promise<void> 
  * real channel connection. Requires the `flowdown.dispatch_channel_event`
  * gateway RPC to be registered (added in Phase 2).
  */
+export interface DispatchOutcome {
+  subscriptionId: string;
+  flowName: string;
+  matched: boolean;
+  fired: boolean;
+  runId?: string;
+  error?: string;
+}
+
+export interface DispatchReport {
+  total: number;
+  matched: number;
+  fired: number;
+  outcomes: DispatchOutcome[];
+}
+
 export async function dispatchChannelEvent(
   client: GatewayTestClient,
   message: {
     channel: string;
-    chatId: string;
+    chatId?: string;
     senderId?: string;
+    messageId?: string;
     messageType?: "text" | "photo" | "voice" | "document" | string;
     text?: string;
     accountId?: string;
-    raw?: unknown;
+    raw?: Record<string, unknown>;
   },
-): Promise<{ fired: Array<{ subId: string; runId: string }>; skipped: Array<{ subId: string; reason: string }> }> {
+): Promise<{ report: DispatchReport }> {
   return client.request("flowdown.dispatch_channel_event", { message });
 }
 

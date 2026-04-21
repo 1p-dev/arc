@@ -62,7 +62,7 @@ export {
   createTestFlow,
   deleteTestFlow,
   listTriggerSubscriptions,
-  findSubscriptionForFlow,
+  findSubscriptionsForFlow,
   forceFireTrigger,
   setTriggerState,
   killAllTriggers,
@@ -70,7 +70,13 @@ export {
   getFlowRun,
   waitForFlowRun,
 } from "./flow-fixtures.js";
-export type { TriggerSubscription, FlowRun } from "./flow-fixtures.js";
+export type {
+  TriggerSubscription,
+  TriggerFireOutcome,
+  FlowRun,
+  DispatchOutcome,
+  DispatchReport,
+} from "./flow-fixtures.js";
 
 // Mock HTTP server for poller tests
 export { MockHttpServer } from "./mock-http-server.js";

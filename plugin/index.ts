@@ -311,7 +311,7 @@ import { createFlowdownRunScriptTool } from "./src/tools/flowdown-run-script.js"
 import { createFlowStepTool } from "./src/tools/flow-step.js";
 import { FlowEngine, type DispatchAdapter, type TimerAdapter, type FlowRegistryAdapter, type WorkspaceAdapter } from "../flowdown/lib/engine.js";
 import { recoverRuns } from "../flowdown/lib/recovery.js";
-import { bootstrapTriggers, getTriggerRegistry, getCronScheduler, getPollScheduler } from "./src/triggerBoot.js";
+import { bootstrapTriggers, getTriggerRegistry, getCronScheduler, getPollScheduler, getEventDispatcher } from "./src/triggerBoot.js";
 import { formatDispatchContext } from "../flowdown/lib/dispatch.js";
 import {
   applyTransition as flowApplyTransition,
@@ -2462,6 +2462,27 @@ const teamOrchestration = {
       } finally {
         if (prev !== "active") reg.setState(id, prev);
       }
+    });
+
+    api.registerGatewayMethod("flowdown.dispatch_channel_event", async ({ params, respond }: any) => {
+      // Programmatic entry point to the event-trigger matcher --
+      // lets tests and the Triggers UI exercise the full
+      // filter + fire pipeline without a real channel connection.
+      // Once the channel-plugin inbound hook lands, real messages
+      // will also flow through EventDispatcher.dispatchChannelMessage;
+      // this RPC remains useful for dry-run firing.
+      const dispatcher = getEventDispatcher();
+      if (!dispatcher) return respond(false, { error: "event_dispatcher_not_ready" });
+      const msg = params?.message as Record<string, unknown> | undefined;
+      if (!msg || typeof msg !== "object") return respond(false, { error: "missing_message" });
+      if (typeof msg.channel !== "string" || !msg.channel) {
+        return respond(false, { error: "invalid_message", message: "message.channel required" });
+      }
+      // NormalisedChannelMessage requires channel + messageType; default messageType to "text"
+      // so simple test payloads don't have to spell it out.
+      const normalised = { messageType: "text", ...msg };
+      const report = await dispatcher.dispatchChannelMessage(normalised as any);
+      respond(true, { report });
     });
 
     // Resolve a flow name (or workspace-relative path) to a concrete file
