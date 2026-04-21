@@ -203,7 +203,7 @@ async def lifespan(app: FastAPI):
             _running_tasks.clear()
 
 
-app = FastAPI(title="Agency Agent Voice Bot", lifespan=lifespan)
+app = FastAPI(title="Easy Voice Bot", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,

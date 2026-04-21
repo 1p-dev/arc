@@ -1,5 +1,5 @@
 ---
-name: agency-voice
+name: easy-voice
 description: "Voice chat system: Pipecat pipeline, STT/TTS (ElevenLabs), WebSocket transport, VoiceOrb UI, session lifecycle."
 metadata:
   openclaw:

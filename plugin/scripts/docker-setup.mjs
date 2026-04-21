@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * docker-setup.mjs -- Pre-flight setup for the Agency Agent container.
+ * docker-setup.mjs -- Pre-flight setup for the Easy container.
  *
  * Runs BEFORE the gateway starts (called from deploy/start.sh).
  * Handles config seeding/migration, auth centralisation, workspace

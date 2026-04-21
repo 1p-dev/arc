@@ -48,7 +48,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 30;
 
 type TypeFilter = "manual" | "job" | "agent" | "all";
 
@@ -204,15 +204,11 @@ function FoldOverviewCard({
   workspaces,
   foldStatus,
   foldProjects,
-  onAttachAll,
 }: {
   workspaces: NamedWorkspace[];
   foldStatus: FoldStatus | null;
   foldProjects: FoldProject[];
-  onAttachAll: () => void;
 }) {
-  const [attaching, setAttaching] = useState(false);
-
   if (!foldStatus?.configured) return null;
 
   const totalMemories = foldProjects.reduce((sum, p) => sum + (p.memory_count ?? 0), 0);
@@ -241,17 +237,6 @@ function FoldOverviewCard({
           )}
         </div>
       </div>
-      {unattached > 0 && (
-        <button
-          type="button"
-          onClick={(e) => { e.stopPropagation(); setAttaching(true); onAttachAll(); }}
-          disabled={attaching}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md bg-violet-600 text-white hover:bg-violet-700 transition-colors disabled:opacity-50 cursor-pointer shrink-0"
-        >
-          {attaching ? <Loader2 className="h-3 w-3 animate-spin" /> : <Link2 className="h-3 w-3" />}
-          <span className="hidden sm:inline">Attach all</span>
-        </button>
-      )}
     </div>
   );
 }
@@ -408,25 +393,6 @@ export default function WorkspaceSelector() {
     [navigate],
   );
 
-  const handleAttachAll = useCallback(async () => {
-    const unattached = workspaces.filter((ws) => !ws.foldProjectId);
-    if (unattached.length === 0) return;
-    let attached = 0;
-    for (const ws of unattached) {
-      try {
-        await api.foldAttach({ workspaceId: ws.id });
-        attached++;
-      } catch {
-        // Skip workspaces that fail
-      }
-    }
-    if (attached > 0) {
-      toast.success(`Attached Fold to ${attached} workspace${attached !== 1 ? "s" : ""}.`);
-      void load();
-      void loadFold();
-    }
-  }, [api, workspaces, load, loadFold]);
-
   const handleAttachOne = useCallback(async (wsId: string) => {
     try {
       await api.foldAttach({ workspaceId: wsId });
@@ -480,59 +446,13 @@ export default function WorkspaceSelector() {
   }
 
   const stickyHeader = (
-    <div className="pt-4 pb-4 space-y-3">
-      <div className="flex items-center gap-2">
-        {remotes.map((remote) => (
-          <Popover key={remote.id}>
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/60 px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
-              >
-                <Cloud className="h-3 w-3" />
-                {providerLabel(remote.provider)}
-              </button>
-            </PopoverTrigger>
-            <PopoverContent align="start" className="w-56 p-3 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-foreground">{providerLabel(remote.provider)}</span>
-              </div>
-              <div className="space-y-1 text-xs text-muted-foreground">
-                {remote.label && <div>{remote.label}</div>}
-                <div>Remote: <span className="text-foreground">{remote.remoteName}</span></div>
-                <div>Connected: <span className="text-foreground">{relativeTime(remote.createdAt)}</span></div>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="destructive"
-                className="w-full h-7 text-xs"
-                disabled={Boolean(disconnectingRemoteId)}
-                onClick={() => void disconnectRemote(remote)}
-              >
-                <Unplug className="h-3 w-3" />
-                {disconnectingRemoteId === remote.id ? "Disconnecting..." : "Disconnect"}
-              </Button>
-            </PopoverContent>
-          </Popover>
-        ))}
-        <div className="ml-auto flex items-center gap-2 shrink-0">
-          <div className="hidden md:block"><ConnectStorageButton onConnected={() => void load()} /></div>
-          <Button type="button" size="sm" onClick={() => setShowCreate(true)} className="hidden md:inline-flex">
-            <Plus className="h-3.5 w-3.5" />
-            New workspace
-          </Button>
-          <Button type="button" size="icon" variant="outline" onClick={() => setShowCreate(true)} className="md:hidden w-8 h-8" title="New workspace">
-            <Plus className="h-4 w-4" />
-          </Button>
-        </div>
-      </div>
+    <div className="py-2 flex flex-wrap items-center gap-x-2 gap-y-2">
       <div className="flex items-center gap-1.5">
         {typeFilters.map((tf) => (
           <button
             key={tf.value}
             onClick={() => { setTypeFilter(tf.value); setPage(0); }}
-            className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
+            className={`h-8 inline-flex items-center px-3 rounded-md text-xs font-medium transition-colors ${
               typeFilter === tf.value
                 ? "bg-primary text-primary-foreground"
                 : "bg-muted text-muted-foreground hover:text-foreground"
@@ -541,35 +461,77 @@ export default function WorkspaceSelector() {
             {tf.label}
           </button>
         ))}
+      </div>
+      {remotes.length > 0 && (
+        <div className="flex items-center gap-1.5">
+          {remotes.map((remote) => (
+            <Popover key={remote.id}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className="h-8 inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/60 px-3 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
+                >
+                  <Cloud className="h-3 w-3" />
+                  {providerLabel(remote.provider)}
+                </button>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-56 p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-foreground">{providerLabel(remote.provider)}</span>
+                </div>
+                <div className="space-y-1 text-xs text-muted-foreground">
+                  {remote.label && <div>{remote.label}</div>}
+                  <div>Remote: <span className="text-foreground">{remote.remoteName}</span></div>
+                  <div>Connected: <span className="text-foreground">{relativeTime(remote.createdAt)}</span></div>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  className="w-full h-7 text-xs"
+                  disabled={Boolean(disconnectingRemoteId)}
+                  onClick={() => void disconnectRemote(remote)}
+                >
+                  <Unplug className="h-3 w-3" />
+                  {disconnectingRemoteId === remote.id ? "Disconnecting..." : "Disconnect"}
+                </Button>
+              </PopoverContent>
+            </Popover>
+          ))}
+        </div>
+      )}
+      <div className="ml-auto flex items-center gap-2 shrink-0">
         {filteredWorkspaces.length > 0 && (
-          <span className="ml-auto text-xs text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             {filteredWorkspaces.length} workspace{filteredWorkspaces.length !== 1 ? "s" : ""}
           </span>
         )}
+        <div className="hidden md:block"><ConnectStorageButton onConnected={() => void load()} className="h-8 text-xs" /></div>
+        <Button type="button" size="sm" onClick={() => setShowCreate(true)} className="hidden md:inline-flex h-8 text-xs">
+          <Plus className="h-3.5 w-3.5" />
+          New workspace
+        </Button>
+        <Button type="button" size="icon" variant="outline" onClick={() => setShowCreate(true)} className="md:hidden w-8 h-8" title="New workspace">
+          <Plus className="h-4 w-4" />
+        </Button>
       </div>
     </div>
   );
 
   return (
     <PageShell stickyHeader={stickyHeader}>
-      <div className="space-y-5">
+      <div className="space-y-3">
         {/* Loading state */}
         {loading && workspaces.length === 0 && (
-          <div className="space-y-2">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="rounded-lg border border-border bg-card p-4" style={{ height: 110.5 }}>
-                <div className="flex items-center gap-2.5">
-                  <Skeleton className="h-4 w-4 rounded" />
-                  <Skeleton className="h-4 flex-1 max-w-[180px]" />
-                  <Skeleton className="h-3 w-14 ml-auto" />
-                </div>
-                <div className="mt-2">
-                  <Skeleton className="h-3 w-2/3 ml-6.5" />
-                </div>
-                <div className="flex items-center gap-1.5 ml-6.5 mt-3">
-                  <Skeleton className="h-5 w-14 rounded" />
-                  <Skeleton className="h-5 w-24 rounded" />
-                </div>
+          <div className="rounded-lg border border-border bg-card overflow-hidden">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-3 px-3 py-2.5 border-b border-border/50 last:border-0">
+                <Skeleton className="h-4 w-4 rounded shrink-0" />
+                <Skeleton className="h-4 flex-1 max-w-[220px]" />
+                <Skeleton className="h-4 w-16 hidden md:block" />
+                <Skeleton className="h-4 w-14 hidden lg:block" />
+                <Skeleton className="h-4 w-14 hidden lg:block" />
+                <Skeleton className="h-3 w-14 ml-auto" />
               </div>
             ))}
           </div>
@@ -583,98 +545,132 @@ export default function WorkspaceSelector() {
         {/* Fold overview */}
         {foldLoading && !(loading && workspaces.length === 0) && <FoldOverviewSkeleton />}
         {!foldLoading && (
-          <FoldOverviewCard workspaces={workspaces} foldStatus={foldStatus} foldProjects={foldProjects} onAttachAll={() => void handleAttachAll()} />
+          <FoldOverviewCard workspaces={workspaces} foldStatus={foldStatus} foldProjects={foldProjects} />
         )}
 
-        {/* Workspace cards */}
-        <div className="space-y-2">
-          {pagedWorkspaces.map((ws) => {
-            const wsDetail = details.get(ws.id);
-            const mountCount = wsDetail?.mounts.length ?? 0;
-            return (
-              <button
-                key={ws.id}
-                onClick={() => { void api.touchWorkspace(ws.id); navigate(`/workspaces/${ws.id}`); }}
-                className="w-full text-left rounded-lg border border-border bg-card p-4 hover:bg-accent transition-colors group"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  {ws.agentId
-                    ? <Bot className="h-4 w-4 shrink-0 text-violet-500" />
-                    : <FolderOpen className="h-4 w-4 shrink-0 text-muted-foreground" />}
-                  <span className="text-sm font-medium text-foreground truncate flex-1">{ws.name}</span>
-                  {ws.isDefault && <Star className="h-3 w-3 text-amber-500 fill-amber-500 shrink-0" />}
-                  <span
-                    role="button"
-                    tabIndex={0}
-                    onClick={(e) => { e.stopPropagation(); void handleTogglePin(ws.id, !ws.isPinned); }}
-                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.stopPropagation(); e.preventDefault(); void handleTogglePin(ws.id, !ws.isPinned); } }}
-                    className={`shrink-0 p-0.5 rounded transition-colors cursor-pointer ${
-                      ws.isPinned
-                        ? "text-primary hover:text-primary/70"
-                        : "text-muted-foreground/40 opacity-0 group-hover:opacity-100 hover:text-foreground"
-                    }`}
-                    title={ws.isPinned ? "Unpin" : "Pin to top"}
-                  >
-                    {ws.isPinned ? <Pin className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
-                  </span>
-                  {ws.lastUsedAt && <span className="text-xs text-muted-foreground shrink-0">{relativeTime(ws.lastUsedAt)}</span>}
-                  {!ws.lastUsedAt && ws.updatedAt && <span className="text-xs text-muted-foreground shrink-0">{relativeTime(ws.updatedAt)}</span>}
-                </div>
-                {ws.description && (
-                  <p className="text-xs text-muted-foreground mt-1.5 ml-6.5 line-clamp-2">{ws.description}</p>
-                )}
-                <div className="flex items-center gap-1.5 mt-2.5 ml-6.5 flex-wrap">
-                  {ws.isDefault && (
-                    <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                      Default
-                    </span>
-                  )}
-                  {ws.agentId && (
-                    <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-600 dark:text-violet-400">
-                      Agent
-                    </span>
-                  )}
-                  {!ws.isDefault && !ws.isManual && !ws.agentId && (
-                    <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
-                      Job
-                    </span>
-                  )}
-                  {mountCount > 0 && (
-                    <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-info/15 text-info">
-                      {mountCount} cloud folder{mountCount !== 1 ? "s" : ""}
-                    </span>
-                  )}
-                  {ws.git && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                      <GitBranch className="h-3 w-3" />
-                      {ws.git.branch ?? "detached"}
-                      {ws.git.dirty > 0 && (
-                        <span className="text-orange-500">+{ws.git.dirty}</span>
-                      )}
-                    </span>
-                  )}
-                  {ws.foldProjectId ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-600 dark:text-violet-400">
-                      <Brain className="h-3 w-3" />
-                      Fold
-                    </span>
-                  ) : (
-                    <span
-                      role="button"
-                      tabIndex={0}
-                      onClick={(e) => { e.stopPropagation(); void handleAttachOne(ws.id); }}
-                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.stopPropagation(); e.preventDefault(); void handleAttachOne(ws.id); } }}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.5 rounded bg-muted text-muted-foreground hover:bg-violet-500/15 hover:text-violet-600 dark:hover:text-violet-400 transition-colors cursor-pointer"
+        {/* Workspace table */}
+        {pagedWorkspaces.length > 0 && (
+          <div className="rounded-lg border border-border bg-card overflow-hidden">
+            <table className="w-full text-sm table-fixed">
+              <thead className="bg-muted/30 border-b border-border text-xs text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2 text-left font-medium">Name</th>
+                  <th className="px-3 py-2 text-left font-medium w-24 hidden md:table-cell">Type</th>
+                  <th className="px-3 py-2 text-left font-medium w-24 hidden lg:table-cell">Mounts</th>
+                  <th className="px-3 py-2 text-left font-medium w-32 hidden lg:table-cell">Git</th>
+                  <th className="px-3 py-2 text-left font-medium w-24 hidden md:table-cell">Fold</th>
+                  <th className="px-3 py-2 text-left font-medium w-20">Last used</th>
+                  <th className="px-3 py-2 w-8"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {pagedWorkspaces.map((ws) => {
+                  const wsDetail = details.get(ws.id);
+                  const mountCount = wsDetail?.mounts.length ?? 0;
+                  const typeLabel = ws.isDefault
+                    ? "Default"
+                    : ws.agentId
+                      ? "Agent"
+                      : ws.isManual
+                        ? "Manual"
+                        : "Job";
+                  const typeClass = ws.isDefault
+                    ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                    : ws.agentId
+                      ? "bg-violet-500/15 text-violet-600 dark:text-violet-400"
+                      : ws.isManual
+                        ? "bg-muted text-muted-foreground"
+                        : "bg-muted text-muted-foreground";
+                  return (
+                    <tr
+                      key={ws.id}
+                      onClick={() => { void api.touchWorkspace(ws.id); navigate(`/workspaces/${ws.id}`); }}
+                      className="border-b border-border/50 last:border-0 hover:bg-accent transition-colors cursor-pointer group"
                     >
-                      <Link2 className="h-3 w-3" />
-                      Attach Fold
-                    </span>
-                  )}
-                </div>
-              </button>
-            );
-          })}
-        </div>
+                      <td className="px-3 py-2 min-w-0">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {ws.agentId
+                            ? <Bot className="h-4 w-4 shrink-0 text-violet-500" />
+                            : <FolderOpen className="h-4 w-4 shrink-0 text-muted-foreground" />}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-sm font-medium text-foreground truncate">{ws.name}</span>
+                              {ws.isDefault && <Star className="h-3 w-3 text-amber-500 fill-amber-500 shrink-0" />}
+                            </div>
+                            {ws.description && (
+                              <div className="text-xs text-muted-foreground truncate">{ws.description}</div>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-3 py-2 hidden md:table-cell">
+                        <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded ${typeClass}`}>
+                          {typeLabel}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 hidden lg:table-cell text-xs text-muted-foreground">
+                        {mountCount > 0 ? `${mountCount} folder${mountCount !== 1 ? "s" : ""}` : "—"}
+                      </td>
+                      <td className="px-3 py-2 hidden lg:table-cell">
+                        {ws.git ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 max-w-full">
+                            <GitBranch className="h-3 w-3 shrink-0" />
+                            <span className="truncate">{ws.git.branch ?? "detached"}</span>
+                            {ws.git.dirty > 0 && <span className="text-orange-500 shrink-0">+{ws.git.dirty}</span>}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 hidden md:table-cell">
+                        {ws.foldProjectId ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-600 dark:text-violet-400">
+                            <Brain className="h-3 w-3" />
+                            Attached
+                          </span>
+                        ) : (
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            onClick={(e) => { e.stopPropagation(); void handleAttachOne(ws.id); }}
+                            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.stopPropagation(); e.preventDefault(); void handleAttachOne(ws.id); } }}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.5 rounded bg-muted text-muted-foreground hover:bg-violet-500/15 hover:text-violet-600 dark:hover:text-violet-400 transition-colors cursor-pointer"
+                          >
+                            <Link2 className="h-3 w-3" />
+                            Attach
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-xs text-muted-foreground whitespace-nowrap">
+                        {ws.lastUsedAt
+                          ? relativeTime(ws.lastUsedAt)
+                          : ws.updatedAt
+                            ? relativeTime(ws.updatedAt)
+                            : "—"}
+                      </td>
+                      <td className="px-3 py-2 w-8">
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          onClick={(e) => { e.stopPropagation(); void handleTogglePin(ws.id, !ws.isPinned); }}
+                          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.stopPropagation(); e.preventDefault(); void handleTogglePin(ws.id, !ws.isPinned); } }}
+                          className={`inline-flex shrink-0 p-0.5 rounded transition-colors cursor-pointer ${
+                            ws.isPinned
+                              ? "text-primary hover:text-primary/70"
+                              : "text-muted-foreground/40 opacity-0 group-hover:opacity-100 hover:text-foreground"
+                          }`}
+                          title={ws.isPinned ? "Unpin" : "Pin to top"}
+                        >
+                          {ws.isPinned ? <Pin className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
 
         {/* Pagination */}
         {totalPages > 1 && (

@@ -1,1 +1,1 @@
-"""Agency Agent voice bot package."""
+"""Easy voice bot package."""

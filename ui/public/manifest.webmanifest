@@ -1,6 +1,6 @@
 {
-  "name": "Agency Agent",
-  "short_name": "Agency",
+  "name": "Easy",
+  "short_name": "Easy",
   "description": "AI agent orchestration platform",
   "start_url": "/",
   "display": "standalone",

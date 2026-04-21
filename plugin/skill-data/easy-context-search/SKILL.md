@@ -1,5 +1,5 @@
 ---
-name: agency-context-search
+name: easy-context-search
 description: "Unified context search system: architecture, providers, source management, query modes."
 metadata:
   openclaw:

@@ -18,6 +18,7 @@ interface ConnectStorageButtonProps {
   /** If provided, prompt for a cloud folder path and create a mount point on this workspace. */
   workspaceId?: string;
   onConnected?: () => void;
+  className?: string;
 }
 
 const PROVIDERS: Array<{ id: OAuthProvider; label: string }> = [
@@ -124,7 +125,7 @@ function MountSetupForm({ provider, remoteId, workspaceId, onDone, onSkip }: Mou
 // Main button
 // ---------------------------------------------------------------------------
 
-export default function ConnectStorageButton({ jobId, workspaceId, onConnected }: ConnectStorageButtonProps) {
+export default function ConnectStorageButton({ jobId, workspaceId, onConnected, className }: ConnectStorageButtonProps) {
   const api = useJobsApi();
   const { connect } = useOAuthConnect();
   const [connecting, setConnecting] = useState<OAuthProvider | null>(null);
@@ -181,7 +182,7 @@ export default function ConnectStorageButton({ jobId, workspaceId, onConnected }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" size="sm" variant="outline" disabled={Boolean(connecting)}>
+        <Button type="button" size="sm" variant="outline" disabled={Boolean(connecting)} className={className}>
           {connecting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Cloud className="h-4 w-4" />}
           {connecting ? "Waiting for authorisation..." : "Connect storage"}
         </Button>

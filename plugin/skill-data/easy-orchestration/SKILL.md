@@ -1,5 +1,5 @@
 ---
-name: agency-orchestration
+name: easy-orchestration
 description: "Job orchestration system: jobs, tasks, runs, coordinator agent, planning, delegation, auto-resume."
 metadata:
   openclaw:

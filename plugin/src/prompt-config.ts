@@ -121,7 +121,7 @@ const COMMON_HINTS = [
   "context-search",
   "agent-ops",
   "agent-memory",
-  "agency-system",
+  "easy-system",
   "user-prompt",
   "skill-learning",
   "fold-search",

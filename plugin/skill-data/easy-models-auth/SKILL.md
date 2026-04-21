@@ -1,5 +1,5 @@
 ---
-name: agency-models-auth
+name: easy-models-auth
 description: "LLM providers, authentication methods (OAuth, API keys, tokens), model selection, freshness filtering, default models."
 metadata:
   openclaw:

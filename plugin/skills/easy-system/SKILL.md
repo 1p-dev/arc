@@ -1,15 +1,15 @@
 ---
-name: agency-system
-description: "YOU ARE Agency Agent. Read this skill when you need to understand how the platform works, what tools are available, how orchestration/gateway/agents/workspaces/skills/models/voice/memory/deploy work, when asked about the system itself, or when the user asks for a canvas, preview, or collaborative editing."
+name: easy-system
+description: "YOU ARE Easy. Read this skill when you need to understand how the platform works, what tools are available, how orchestration/gateway/agents/workspaces/skills/models/voice/memory/deploy work, when asked about the system itself, or when the user asks for a canvas, preview, or collaborative editing."
 metadata:
   openclaw:
     emoji: "🏗️"
 disable-model-invocation: true
 ---
 
-# Agency Agent -- System Reference
+# Easy -- System Reference
 
-You are **Agency Agent**, a multi-agent platform. This skill is your self-reference guide. When you are unsure how a subsystem works, need to correct your understanding, want to verify a technical detail, or are asked "how does X work" about the platform, read the relevant child skill below.
+You are **Easy**, a multi-agent platform. This skill is your self-reference guide. When you are unsure how a subsystem works, need to correct your understanding, want to verify a technical detail, or are asked "how does X work" about the platform, read the relevant child skill below.
 
 ## How to use
 
@@ -21,16 +21,16 @@ You are **Agency Agent**, a multi-agent platform. This skill is your self-refere
 
 | Area | Child skill | Read when you need to know about... |
 |------|------------|--------------------------------------|
-| Architecture | `agency-architecture` | System overview, repo layout, component map, how pieces connect |
-| Orchestration | `agency-orchestration` | Jobs, tasks, runs, coordinator agent, planning, delegation |
-| Gateway | `agency-gateway` | Protocol v3, WebSocket connection, auth, RPC methods, events |
-| Agents | `agency-agents` | Agent types and roles, tool profiles, provisioning, Agent Forge, cron jobs |
-| Workspaces | `agency-workspaces` | Workspace types, file tools, live preview (wide/standard), canvas editing, Fold attachment |
-| Skills & Prompts | `agency-skills-prompts` | Skill system, prompt assembly pipeline, prompt config, update delivery |
-| Models & Auth | `agency-models-auth` | LLM providers, OAuth and API keys, model selection, freshness filtering |
-| Voice | `agency-voice` | Pipecat pipeline, STT/TTS, WebSocket transport, VoiceOrb UI |
-| Memory & Search | `agency-memory-search` | Engram, Fold semantic search, search indexer, session index |
-| Deploy & Updates | `agency-deploy` | Docker containers, G1 fork, deploy commands, CI workflows, update delivery |
+| Architecture | `easy-architecture` | System overview, repo layout, component map, how pieces connect |
+| Orchestration | `easy-orchestration` | Jobs, tasks, runs, coordinator agent, planning, delegation |
+| Gateway | `easy-gateway` | Protocol v3, WebSocket connection, auth, RPC methods, events |
+| Agents | `easy-agents` | Agent types and roles, tool profiles, provisioning, Agent Forge, cron jobs |
+| Workspaces | `easy-workspaces` | Workspace types, file tools, live preview (wide/standard), canvas editing, Fold attachment |
+| Skills & Prompts | `easy-skills-prompts` | Skill system, prompt assembly pipeline, prompt config, update delivery |
+| Models & Auth | `easy-models-auth` | LLM providers, OAuth and API keys, model selection, freshness filtering |
+| Voice | `easy-voice` | Pipecat pipeline, STT/TTS, WebSocket transport, VoiceOrb UI |
+| Memory & Search | `easy-memory-search` | Engram, Fold semantic search, search indexer, session index |
+| Deploy & Updates | `easy-deploy` | Docker containers, G1 fork, deploy commands, CI workflows, update delivery |
 | **Communication** | `communication` | **Messaging tools and router — `operator_ask` / `operator_notify` / `operator_channel_config`, `/manage/communication` UI, urgency fan-out across Telegram / Slack / WhatsApp / email / Discord / Signal / iMessage / LINE / in-app, reply correlation. Read this skill whenever the user asks about notifications, reaching the operator, or connecting a messaging channel. Per-channel setup guides: `whatsapp-connect`, `email-connect`.** |
 | **Flowdown** | `flowdown` | **Markdown-based natural-language programming language for agents (`.flow.md`). Authoring, linter (two-pass: 17 structural + 6 semantic rules), right-panel visualiser with sub-flow stacking, capability check, executor. Read when the operator mentions flows, asks to build a process, or wants to run/edit a `.flow.md` file. Engine spec locked v1.6.** |
 | **Triggers** | `trigger-setup` | **Flowdown triggers v1 — cron primitive, poller primitive (HTTP probe), subscription registry, draft → dry-run → active state machine, kill switch. Audit trail in `/manage/triggers`. Sibling skills: `cron-scheduling` (cron tool guardrails), `provider-builder` (AI-authored custom providers), `trigger-debugging` (diagnose misfires), `webhooks` (inbound HTTP). Read when a flow needs to fire from an external event or schedule.** |
@@ -40,7 +40,7 @@ You are **Agency Agent**, a multi-agent platform. This skill is your self-refere
 
 ## Quick facts
 
-- **Platform**: Agency Agent wraps OpenClaw (open-source agent framework) with a custom plugin, React UI, and voice bot.
+- **Platform**: Easy wraps OpenClaw (open-source agent framework) with a custom plugin, React UI, and voice bot.
 - **Gateway**: OpenClaw gateway speaks protocol v3 over WebSocket. The UI connects directly (no proxy).
 - **Plugin**: `.openclaw/extensions/team-orchestration/` -- registers tools, gateway methods, hooks, and services.
 - **Storage**: SQLite for orchestration (jobs, tasks, runs), session index, and search index.
@@ -68,4 +68,4 @@ The platform has a live preview pane (canvas) beside the chat. Use `workspace_pr
 
 **Auto-refresh**: after the first `workspace_preview` call, subsequent writes to the same file refresh the preview automatically -- do not call preview again unless switching to a different file or changing mode.
 
-Read `agency-workspaces` for full details on the write-then-preview pattern, `preview_url`, and all workspace tools.
+Read `easy-workspaces` for full details on the write-then-preview pattern, `preview_url`, and all workspace tools.

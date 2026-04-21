@@ -1,5 +1,5 @@
 ---
-name: agency-architecture
+name: easy-architecture
 description: "System architecture overview: repo layout, component map, how UI/gateway/plugin/voice-bot connect."
 metadata:
   openclaw:
@@ -7,9 +7,9 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Agency Agent Architecture
+# Easy Architecture
 
-Agency Agent is a multi-agent platform built on top of OpenClaw (open-source agent framework). It adds job orchestration, a React UI, voice chat, and workspace management via a plugin that runs inside the OpenClaw gateway.
+Easy is a multi-agent platform built on top of OpenClaw (open-source agent framework). It adds job orchestration, a React UI, voice chat, and workspace management via a plugin that runs inside the OpenClaw gateway.
 
 ## Repository layout
 

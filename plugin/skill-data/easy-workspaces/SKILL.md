@@ -1,5 +1,5 @@
 ---
-name: agency-workspaces
+name: easy-workspaces
 description: "Workspace types, file tools, protected paths, Fold attachment, cloud sync. Read when working with files or understanding workspace architecture."
 metadata:
   openclaw:

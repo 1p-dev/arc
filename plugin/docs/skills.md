@@ -1,6 +1,6 @@
 # Skills System
 
-How skills work in the Agency Agent platform, from discovery through to agent prompts.
+How skills work in the Easy platform, from discovery through to agent prompts.
 
 ## Skill tiers
 

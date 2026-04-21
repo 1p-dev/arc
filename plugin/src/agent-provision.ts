@@ -22,6 +22,7 @@ import { applyDynamicTools, resolveTools, sameResolvedConfig, type ResolvedToolC
 import { getAgentToolConfig } from "./agent-tool-config.js";
 import { listToolsForAgent } from "./dynamic-tools/catalogue.js";
 import { isActiveSandboxMode } from "./agent-sandbox.js";
+import { BUILTIN_PROFILES, type AgentProfile } from "./agent-registry.js";
 
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
@@ -78,22 +79,20 @@ function resolveAgentTools(
   return applyDynamicTools(base, dynamicNames);
 }
 
-type AgentDef = {
-  id: string;
-  name: string;
-  domain: string;
-  description: string;
-  skills: string[];
-  /** Filename inside plugin/assets/avatars/ */
-  avatarAsset: string;
-  emoji: string;
-  role: AgentRole;
-  /** Default voice config seeded into voice-config.json on first bootstrap. */
-  voice?: { ttsVoiceId: string; ttsVoiceName: string };
-};
-
 /**
- * Agents provisioned automatically on every plugin start.
+ * Provisioning view over `BUILTIN_PROFILES` — the subset that needs an
+ * on-disk workspace + openclaw.json entry spun up at plugin boot.
+ *
+ * Source of truth for the agent data is `agent-registry.ts` — provisioning
+ * fields (description, avatarAsset, emoji, voice) live on `AgentProfile`
+ * alongside the runtime routing fields (capabilities, strengths,
+ * antiPatterns, preloadSkills). This file just narrows the shape down
+ * to what `ensureCoreAgents` needs and filters to profiles that carry
+ * an `avatarAsset` (the marker that means "please provision this").
+ *
+ * The `main` agent is provisioned by OpenClaw itself via its
+ * `default: true` slot and so does not carry an avatarAsset in the
+ * registry — that's why it falls out of this list naturally.
  *
  * **Post-Forge-redesign scope**: fresh installs get `coordinator`,
  * `passthrough`, and a lightweight `general` worker. Every specialist
@@ -108,46 +107,32 @@ type AgentDef = {
  * resolves tools / groups / skills for them using stored config, so they
  * continue working exactly as before. The only behavioural change is that
  * fresh installs no longer get them out of the box.
- *
- * The `main` (default) agent is provisioned by OpenClaw itself via its
- * `default: true` slot -- not from this list.
  */
-const CORE_AGENTS: AgentDef[] = [
-  {
-    id: "coordinator",
-    name: "Coordinator",
-    domain: "orchestration",
-    description:
-      "Autonomous job orchestration process. Delegates all work to specialist agents, monitors progress, handles failures, and drives jobs to completion. Never performs task work directly.",
-    skills: ["skill-catalogue-coordinator"],
-    avatarAsset: "coordinator.webp",
-    emoji: "🎬",
-    role: "coordinator",
-    voice: { ttsVoiceId: "onwK4e9ZLuTAKqWW03F9", ttsVoiceName: "Daniel" },
-  },
-  {
-    id: "general",
-    name: "Sam - General",
-    domain: "general",
-    description:
-      "Lightweight generic worker. Stand-in for basic tasks that don't need main's full context -- quick lookups, small file edits, throwaway research, anything that's routine and cheap. Main can delegate to keep its own session short.",
-    skills: ["web-tools"],
-    avatarAsset: "general.webp",
-    emoji: "🙂",
-    role: "worker",
-  },
-  {
-    id: "passthrough",
-    name: "Passthrough",
-    domain: "utility",
-    description:
-      "System-level passthrough that supplies a clear endpoint for other services. No system prompt or tools.",
-    skills: [],
-    avatarAsset: "passthrough.webp",
-    emoji: "⚡",
-    role: "passthrough",
-  },
-];
+type AgentDef = {
+  id: string;
+  name: string;
+  domain: string;
+  description: string;
+  skills: string[];
+  avatarAsset: string;
+  emoji: string;
+  role: AgentRole;
+  voice?: { ttsVoiceId: string; ttsVoiceName: string };
+};
+
+const CORE_AGENTS: AgentDef[] = BUILTIN_PROFILES.filter(
+  (p): p is AgentProfile & { avatarAsset: string } => Boolean(p.avatarAsset),
+).map((p) => ({
+  id: p.agentId,
+  name: p.name,
+  domain: p.domain,
+  description: p.description ?? "",
+  skills: p.preloadSkills ?? [],
+  avatarAsset: p.avatarAsset,
+  emoji: p.emoji ?? "",
+  role: p.role as AgentRole,
+  voice: p.voice,
+}));
 
 function agentWorkspaceDir(agentId: string): string {
   return path.join(OPENCLAW_DIR, "workspaces", agentId);

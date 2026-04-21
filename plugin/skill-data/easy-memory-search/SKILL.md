@@ -1,5 +1,5 @@
 ---
-name: agency-memory-search
+name: easy-memory-search
 description: "Memory framework for Easy and the agency platform -- Search/Work/Save loop, seven routing patterns, per-agent memory styles (memory-main / memory-worker / memory-project / sandbox-remember), AGENTS.md priming slot, engram tiers, Fold, context_search, session index."
 metadata:
   openclaw:
@@ -132,7 +132,7 @@ Sandbox variant: `context_search` clamps to FTS5 workspace files only -- no Fold
 
 Semantic indexing service over project repos. Backed by Qdrant vectors. The `## Fold projects` table in `engram/memory.md` lists slugs for this workspace.
 
-Fold tools are covered by the `fold-search` child skill in `agency-system`. You usually reach Fold via `context_search` fan-out rather than directly.
+Fold tools are covered by the `fold-search` child skill in `easy-system`. You usually reach Fold via `context_search` fan-out rather than directly.
 
 ## Search indexer -- FTS5 layer
 

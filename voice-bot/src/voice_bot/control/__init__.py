@@ -1,1 +1,1 @@
-"""Control-plane helpers for Agency Agent integrations."""
+"""Control-plane helpers for Easy integrations."""

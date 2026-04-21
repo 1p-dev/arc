@@ -1,6 +1,6 @@
-# Agency Agent UI
+# Easy UI
 
-React/TypeScript front-end for the Agency Agent platform.
+React/TypeScript front-end for the Easy platform.
 
 ## Stack
 

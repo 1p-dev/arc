@@ -285,7 +285,7 @@ export function PromptConfigEditor({
       <Section title="Base System Prompt">
         <div className="space-y-2">
           <p className="text-xs text-muted-foreground">
-            Agency Agent uses a custom system prompt built by the plugin. Leave blank to use the default builder, or override below.
+            Easy uses a custom system prompt built by the plugin. Leave blank to use the default builder, or override below.
           </p>
           <textarea
             value={draft.basePrompt.customText ?? ""}

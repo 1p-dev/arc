@@ -1,5 +1,5 @@
 ---
-name: agency-agents
+name: easy-agents
 description: "Agent types, roles, built-in profiles, tool access control, Agent Forge (creating new agents), and cron jobs."
 metadata:
   openclaw:

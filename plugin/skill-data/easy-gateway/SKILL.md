@@ -1,5 +1,5 @@
 ---
-name: agency-gateway
+name: easy-gateway
 description: "OpenClaw gateway protocol v3: WebSocket connection, authentication, RPC methods, events, session keys."
 metadata:
   openclaw:
@@ -102,7 +102,7 @@ Gateway prepends `agent:<agentId>:` to all session keys. When subscribing to age
 
 ### Orchestration
 
-See the `agency-orchestration` child skill for full details. Key methods: `job.list`, `job.get`, `job.run`, `job.healthCheck`, `team.retryTask`, `team.operatorInbox`.
+See the `easy-orchestration` child skill for full details. Key methods: `job.list`, `job.get`, `job.run`, `job.healthCheck`, `team.retryTask`, `team.operatorInbox`.
 
 ## Client features (GatewayClient)
 

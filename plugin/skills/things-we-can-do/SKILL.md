@@ -35,7 +35,7 @@ A handful of skills exist to *route* a class of request to the right place. Wort
 - **`hyperframes-router`** -- anything video / animation / motion.
 - **`google-workspace`** -- anything in Gmail, Calendar, Drive, Docs, Sheets, etc.
 - **`communication`** -- reach the operator across any channel; configure channels.
-- **`agency-system`** -- explain what the platform is, how the pieces fit together.
+- **`easy-system`** -- explain what the platform is, how the pieces fit together.
 
 If a request matches one of these cleanly, jump straight to the router and let it dispatch. Otherwise use the catalogue below + `context_search` to find the actual implementation.
 
@@ -209,7 +209,7 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
   Keywords: *troubleshooting checklist, refresh, reconnect*
 - **Run pending platform updates.**
   Keywords: *platform updates, version updates, release notes*
-- **Explain what Agency Agent / OpenClaw is and how it works.**
+- **Explain what Easy / OpenClaw is and how it works.**
   Keywords: *agency agent platform, openclaw, architecture*
 
 ---
