@@ -7,7 +7,7 @@
 
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, ChevronDown, ChevronRight, RefreshCw, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, Pencil, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -22,6 +22,7 @@ import { getOrchestrationEventStream } from "@/gateway/orchestrationEvents";
 import { useFlowdownFile } from "@/components/flowdown/useFlowdownFile";
 import { FlowCanvas, type FlowCanvasHandle } from "@/components/flowdown/FlowCanvas";
 import { cancelFlowRun, type FlowRun, type FlowRunStatus } from "@/hooks/useFlowRuns";
+import { useSession } from "@/contexts/SessionContext";
 import type { FlowEvent, FlowStepState } from "@flowdown/types.js";
 
 const STATUS_CLASS: Record<FlowRunStatus, string> = {
@@ -111,6 +112,7 @@ export default function FlowRunDetail() {
   const { runId } = useParams<{ runId: string }>();
   const navigate = useNavigate();
   const gw = useContext(GatewayContext);
+  const { resetChat } = useSession();
 
   const [run, setRun] = useState<FlowRun | null>(null);
   const [events, setEvents] = useState<FlowEvent[]>([]);
@@ -194,6 +196,19 @@ export default function FlowRunDetail() {
     }
   };
 
+  const openFlowEditor = () => {
+    if (!run) return;
+    const sessionKey = `agent:main:aa:${crypto.randomUUID()}`;
+    resetChat();
+    const relPath = toWorkspaceRelative(run.flowPath);
+    const params = new URLSearchParams({
+      flowEdit: relPath,
+      wsId: run.workspaceId,
+      flowName: run.flowName,
+    });
+    navigate(`/chat/${sessionKey.replaceAll(":", "/")}?${params}`);
+  };
+
   // Build a set of card ids corresponding to the active / recently-active
   // step so FlowCanvas can flash them. Cards whose stepName matches the
   // current step get flashed.
@@ -244,25 +259,38 @@ export default function FlowRunDetail() {
           <Button
             variant="ghost"
             size="icon"
+            className="h-8 w-8"
             onClick={() => navigate("/manage/flows")}
             aria-label="Back to flows"
           >
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="mr-auto">
-            <div className="text-base font-semibold">{run?.flowName ?? runId}</div>
+            <div className="text-base font-semibold leading-tight">{run?.flowName ?? runId}</div>
             <div className="text-xs text-muted-foreground truncate max-w-[60vw]">
               {run ? formatFlowLocation(run.flowPath, run.flowName) : "\u00A0"}
             </div>
           </div>
           {run && (
-            <Badge variant="outline" className={STATUS_CLASS[run.status]}>
+            <Badge variant="outline" className={`${STATUS_CLASS[run.status]} text-xs px-2 py-0.5`}>
               {run.status.replace(/_/g, " ")}
             </Badge>
+          )}
+          {run && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8"
+              onClick={openFlowEditor}
+            >
+              <Pencil className="h-3.5 w-3.5 mr-1" />
+              Edit
+            </Button>
           )}
           <Button
             variant="outline"
             size="icon"
+            className="h-8 w-8"
             onClick={() => void load()}
             disabled={loading}
             aria-label="Refresh"
@@ -273,8 +301,8 @@ export default function FlowRunDetail() {
             <Button
               variant="outline"
               size="sm"
+              className="h-8 text-rose-600 border-rose-500/40"
               onClick={() => setCancelOpen(true)}
-              className="text-rose-600 border-rose-500/40"
             >
               <X className="h-4 w-4 mr-1" />
               Cancel
