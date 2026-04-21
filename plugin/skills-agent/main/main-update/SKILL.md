@@ -1,6 +1,6 @@
 ---
 name: main-update
-description: Platform update walkthrough. Load when the system prompt shows a "Platform update pending" directive, when the user asks to run platform updates on a disabled host, or when the user asks to rerun a specific version range ("from X to Y", "process X and Y"). Reads update-db.json, scans the shipped version-updates folder for anything newer (semver), plans the full set with supersession + conflict awareness, walks the user through each release note oldest-first, and verifies each update landed before moving to the next. Three invocation modes: (1) Automatic via directive, (2) Manual check with no range, (3) Explicit range rerun -- the user's range overrides the db filter and the db bump is opt-in at the end. Six load-bearing rules: (A) sweep every agent for agent-scoped actions, (B) read-all-and-plan before writing, classifying each action as supersession / conflict / dependency / independent, (C) updates are dangerous -- search Fold/skills/docs before assuming, (D) short confirmation before any change/removal that might touch operator work (default to merge), (E) gateway restarts happen with a user heads-up first, (F) verify each action before moving on (read the file back, re-read config, spot-check multi-agent sweeps) -- never mark an update done on faith. Skip path with mandatory safety warning via site_admin(clear_update).
+description: Platform update walkthrough. Load when the system prompt shows a "Platform update pending" directive, when the user asks to run platform updates on a disabled host, or when the user asks to rerun a specific version range ("from X to Y", "process X and Y"). Reads update-db.json, scans the shipped version-updates folder for anything newer (semver), plans the full set with supersession + conflict awareness, walks the user through each release note oldest-first, verifies each update landed before moving to the next, and writes an indexable markdown report to <main_workspace>/fold/update-reports/ so future sessions can semantically search "what changed in X" across Fold. Three invocation modes: (1) Automatic via directive, (2) Manual check with no range, (3) Explicit range rerun -- the user's range overrides the db filter and the db bump is opt-in at the end. Six load-bearing rules: (A) sweep every agent for agent-scoped actions, (B) read-all-and-plan before writing, classifying each action as supersession / conflict / dependency / independent, (C) updates are dangerous -- search Fold/skills/docs before assuming, (D) short confirmation before any change/removal that might touch operator work (default to merge), (E) gateway restarts happen with a user heads-up first, (F) verify each action before moving on (read the file back, re-read config, spot-check multi-agent sweeps) -- never mark an update done on faith. Skip path with mandatory safety warning via site_admin(clear_update); skipped walkthroughs still produce a report so the audit trail is complete.
 metadata:
   openclaw:
     emoji: "\U0001F504"
@@ -225,7 +225,73 @@ If a step in an update fails (file you're supposed to edit is missing, tool erro
 
 ### Step 5 -- Record completion
 
-Once you've walked through every new update, branch by mode:
+Once you've walked through every new update, do the db bump (if applicable) **and** write an update report so the walkthrough is preserved for future sessions.
+
+#### 5a -- Write the update report (all modes, always)
+
+Every walkthrough produces a markdown report at:
+
+```
+<main_workspace>/fold/update-reports/<YYYY-MM-DD>-<HHMM>-<mode>-<fromVersion>-to-<toVersion>.md
+```
+
+Placing it under `fold/` means Fold indexes it automatically (per update 0.1.14, `fold/` is main's indexed corpus). Future sessions can `context_search` for things like "what changed in 0.1.11" or "when did we remove skill X" and the report will surface as a hit.
+
+Filename examples:
+- `2026-04-21-1730-auto-0.1.10-to-0.1.13.md` (Mode 1)
+- `2026-04-21-1815-manual-0.1.10-to-0.1.13.md` (Mode 2)
+- `2026-04-21-1920-rerun-0.1.8-to-0.1.10.md` (Mode 3)
+
+Create the folder (`mkdir -p <main_workspace>/fold/update-reports/`) if it doesn't exist yet. The date + time in the filename is local-sortable and uniquely distinguishes reruns of the same range.
+
+**Report shape** -- YAML frontmatter + prose body:
+
+```markdown
+---
+mode: auto | manual | rerun
+from_version: 0.1.10
+to_version: 0.1.13
+ran_at: 2026-04-21T17:30:00Z
+versions_applied: [0.1.11, 0.1.12, 0.1.13]
+versions_superseded: [0.1.9]
+versions_conflicts_merged: [0.1.8, 0.1.10]
+versions_skipped: []
+agents_swept: 18
+db_bumped: true
+outcome: complete | partial | bailed | skipped
+---
+
+# Update walkthrough: 0.1.10 -> 0.1.13
+
+## Summary
+<One paragraph: what was in scope, what happened, headline outcomes.>
+
+## Per-version details
+### 0.1.11
+- Changes: <one-line summary of the release note's content>
+- Actions taken (platform): <list, with verification>
+- Actions taken (per-agent): <aggregate, e.g. "cleaned 42 stale refs across 18 workspaces; spot-checked 3 agents">
+- Supersession / conflict notes: <if any from Step 2's plan>
+- Open issues: <anything the operator should know>
+
+### 0.1.12
+...
+
+## Verification
+<List what was spot-checked or re-read to confirm each action landed.>
+
+## Open issues / follow-ups
+<Anything left for the operator, e.g. one workspace failed a sweep and needs manual repair, an update was skipped due to unresolved conflict, a stored config ID still needs replacing.>
+
+## Operator decisions
+<Any merge / skip / keep-theirs choices the operator made during the walkthrough, with brief rationale. This is the most useful section for future sessions.>
+```
+
+Keep it factual and indexable. No prose flourishes. Each section is optional if empty (drop the heading rather than write "none"). The frontmatter fields are machine-readable; the body is for humans and semantic search.
+
+Report **before** the db bump (5b) -- if the bump fails, the report still exists and tells the operator what was done. A missing report is worse than a missing db bump.
+
+#### 5b -- Branch by mode for the db
 
 **Mode 1 or 2** -- automatically bump the db:
 
@@ -238,16 +304,16 @@ Once you've walked through every new update, branch by mode:
    }
    ```
 3. **Verify:** read the file back and confirm `lastVersion` is what you wrote. If it's wrong, write it again.
-4. Tell the user you're done. One sentence.
+4. Tell the user you're done, and mention the report path so they can read it later. One sentence.
 
 The "Platform update pending" directive at the top of your system prompt will stop appearing on your next turn (it reads the same `update-db.json` you just wrote). No restart required.
 
 **Mode 3** -- ask before bumping the db:
 
-1. Summarise what you did: "Walked through 0.1.11 and 0.1.12 (2 files). All agent-workspace actions applied across <N> workspaces. Any platform-level actions applied once."
+1. Summarise what you did: "Walked through 0.1.11 and 0.1.12 (2 files). All agent-workspace actions applied across <N> workspaces. Report at `<path>`."
 2. Ask once:
    > "Should I also record this as applied (bump `update-db.json` to 0.1.13), or leave the state file alone for this rerun?"
-3. If they say bump: write the db as in Mode 1/2 above. If they say leave it (or don't specify): do not touch `update-db.json`.
+3. If they say bump: write the db as in Mode 1/2 above, then update the report's `db_bumped` field to `true`. If they say leave it (or don't specify): do not touch `update-db.json`, keep `db_bumped: false`.
 4. Tell the user you're done. One sentence.
 
 Default to leaving it alone on silence -- reruns and persistence are distinct intents, and a later Mode 1 run will re-process anything that's now behind, which is idempotent for well-written release notes.
@@ -268,7 +334,9 @@ If the user wants to skip the walkthrough (at any point in Steps 3 or 4), you **
    ```
    That action writes the current version to `update-db.json`. The directive in your system prompt will stop appearing on the next turn.
 
-4. Confirm to the user in one sentence: "Skipped. Let me know if anything seems off and I'll walk through it."
+4. **Write a skip report** at `<main_workspace>/fold/update-reports/<YYYY-MM-DD>-<HHMM>-skipped-<fromVersion>-to-<toVersion>.md` (same shape as Step 5a but with `outcome: skipped`, `versions_applied: []`, and a body that just records the skip + the operator's stated reason if any). Skipped walkthroughs still matter for future sessions -- the next operator asking "was 0.1.13 ever applied?" should find this report via `context_search` and learn that it was explicitly skipped, not forgotten.
+
+5. Confirm to the user in one sentence: "Skipped. Let me know if anything seems off and I'll walk through it."
 
 ### Hard rules
 
