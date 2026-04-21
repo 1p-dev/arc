@@ -68,6 +68,9 @@ export {
   killAllTriggers,
   dispatchChannelEvent,
   getFlowRun,
+  listFlowRuns,
+  getFlowRunEvents,
+  cancelFlowRun,
   waitForFlowRun,
 } from "./flow-fixtures.js";
 export type {

@@ -155,6 +155,32 @@ export async function getFlowRun(client: GatewayTestClient, runId: string): Prom
   return client.request<FlowRun>("flowdown.getRun", { runId });
 }
 
+/** List flow runs, optionally filtered by flowName / status / workspaceId. */
+export async function listFlowRuns(
+  client: GatewayTestClient,
+  filter: { flowName?: string; status?: FlowRun["status"]; workspaceId?: string; limit?: number } = {},
+): Promise<FlowRun[]> {
+  const result = await client.request<{ runs: FlowRun[] }>("flowdown.listRuns", filter);
+  return result.runs ?? [];
+}
+
+/** Append-only event log for a run. Useful for audit-trail assertions. */
+export async function getFlowRunEvents(
+  client: GatewayTestClient,
+  runId: string,
+): Promise<Array<{ type: string; at: string; [key: string]: unknown }>> {
+  const result = await client.request<{ events: Array<{ type: string; at: string }> }>(
+    "flowdown.getRunEvents",
+    { runId },
+  );
+  return result.events ?? [];
+}
+
+/** Cancel a flow run. Cascades to child runs per engine semantics. */
+export async function cancelFlowRun(client: GatewayTestClient, runId: string, reason?: string): Promise<void> {
+  await client.request("flowdown.cancelRun", { runId, reason: reason ?? "test cleanup" });
+}
+
 /**
  * Poll the run until it reaches `expectedStatus` (or a terminal
  * status), or until `timeoutMs` elapses. Throws with the last known
