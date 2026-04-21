@@ -40,6 +40,37 @@ function credTypeBadge(meta: ProviderMeta): string {
 }
 
 // ---------------------------------------------------------------------------
+// Per-model recommendation badges
+// ---------------------------------------------------------------------------
+
+/**
+ * Inline badge shown next to a model name in the picker. Used to steer
+ * operators towards the stable default (Opus 4.6) and flag newer or
+ * provisional releases without removing them from the list.
+ */
+function getRecommendation(
+  modelId: string,
+): { label: string; tooltip: string; className: string } | null {
+  if (/(^|\/)claude-opus-4[.\-]6(\b|$)/i.test(modelId)) {
+    return {
+      label: "Recommended",
+      tooltip:
+        "Opus 4.6 is the current recommended default. Stable behaviour with the full platform.",
+      className: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
+    };
+  }
+  if (/(^|\/)claude-opus-4[.\-]7(\b|$)/i.test(modelId)) {
+    return {
+      label: "Preview",
+      tooltip:
+        "Opus 4.7 is available but not yet the recommended default -- behaviour is still stabilising. Use when you specifically need 4.7.",
+      className: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
+    };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
 // GCP toggle -- persisted via cookie, off by default
 // ---------------------------------------------------------------------------
 
@@ -577,6 +608,7 @@ export function ModelPickerModal({
                       const selected =
                         currentModel === qualifiedId ||
                         currentModel === m.id;
+                      const recommendation = getRecommendation(m.id);
                       return (
                         <button
                           key={m.id}
@@ -589,12 +621,20 @@ export function ModelPickerModal({
                           }`}
                         >
                           <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="text-[13px] font-medium text-foreground truncate">
                                 {m.name}
                               </span>
                               {m.reasoning && (
                                 <Brain className="w-3 h-3 text-violet-500 shrink-0" title="reasoning" />
+                              )}
+                              {recommendation && (
+                                <span
+                                  className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full shrink-0 ${recommendation.className}`}
+                                  title={recommendation.tooltip}
+                                >
+                                  {recommendation.label}
+                                </span>
                               )}
                             </div>
                             <div className="flex items-center gap-2 mt-0.5">
