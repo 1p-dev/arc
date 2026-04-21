@@ -311,7 +311,15 @@ import { createFlowdownRunScriptTool } from "./src/tools/flowdown-run-script.js"
 import { createFlowStepTool } from "./src/tools/flow-step.js";
 import { FlowEngine, type DispatchAdapter, type TimerAdapter, type FlowRegistryAdapter, type WorkspaceAdapter } from "../flowdown/lib/engine.js";
 import { recoverRuns } from "../flowdown/lib/recovery.js";
-import { bootstrapTriggers, getTriggerRegistry, getCronScheduler, getPollScheduler, getEventDispatcher } from "./src/triggerBoot.js";
+import {
+  bootstrapTriggers,
+  getTriggerRegistry,
+  getCronScheduler,
+  getPollScheduler,
+  getEventDispatcher,
+  reregisterFlow,
+  unregisterFlowTriggers,
+} from "./src/triggerBoot.js";
 import { formatDispatchContext } from "../flowdown/lib/dispatch.js";
 import {
   applyTransition as flowApplyTransition,
@@ -2446,22 +2454,88 @@ const teamOrchestration = {
       // Force-fire a subscription regardless of its state. Useful for
       // the UI "test fire" action. Still goes through the registry's
       // fire callback so the audit trail records it.
+      //
+      // For event subs, synthesise a NormalisedChannelMessage from the
+      // declaration's filter (so the flow receives a plausible payload
+      // via inputMapping) and run it through EventDispatcher, which
+      // applies the filter + inputMapping just like a real message.
+      // The operator may pass `params.message` to override the synth.
       const reg = getTriggerRegistry();
       if (!reg) return respond(false, { error: "triggers_not_ready" });
       const id = params?.id as string | undefined;
       if (!id) return respond(false, { error: "missing_id" });
       const sub = reg.getSubscription(id);
       if (!sub) return respond(false, { error: "subscription_not_found" });
-      // Temporarily elevate to active for the call if the sub is
-      // draft/disabled -- the operator explicitly asked to fire it.
+
       const prev = sub.state;
       if (prev !== "active") reg.setState(id, "active");
       try {
-        const outcome = await reg.fire(id, { payload: { testFire: true, manual: true } });
-        respond(true, { outcome });
+        if (sub.declaration.type === "event") {
+          const dispatcher = getEventDispatcher();
+          if (!dispatcher) return respond(false, { error: "event_dispatcher_not_ready" });
+          const filter = (sub.declaration.raw.filter as Record<string, unknown> | undefined) ?? {};
+          const synthesized = {
+            channel: (filter.channel as string | undefined) && filter.channel !== "*"
+              ? (filter.channel as string)
+              : "testfire",
+            accountId: (filter.accountId as string | undefined) ?? "testfire",
+            chatId: (filter.chatId as string | undefined) ?? "testfire-chat",
+            senderId: Array.isArray(filter.from) && filter.from.length > 0
+              ? String(filter.from[0])
+              : "testfire-sender",
+            messageId: `testfire-${Date.now()}`,
+            messageType: (filter.messageType as string | undefined) && filter.messageType !== "*"
+              ? (filter.messageType as string)
+              : "text",
+            text: typeof (filter.text as unknown) === "string" && !(filter.text as string).includes("*") && !(filter.text as string).includes("?")
+              ? (filter.text as string)
+              : "testfire sample message",
+            raw: { testFire: true },
+          };
+          const override = params?.message as Record<string, unknown> | undefined;
+          const message = override && typeof override === "object"
+            ? { ...synthesized, ...override }
+            : synthesized;
+          const report = await dispatcher.dispatchChannelMessage(message as any);
+          const outcome = report.outcomes.find((o) => o.subscriptionId === id) ?? null;
+          respond(true, { outcome, report });
+        } else {
+          const outcome = await reg.fire(id, { payload: { testFire: true, manual: true } });
+          respond(true, { outcome });
+        }
       } finally {
         if (prev !== "active") reg.setState(id, prev);
       }
+    });
+
+    api.registerGatewayMethod("flowdown.triggers.reregisterFlow", async ({ params, respond }: any) => {
+      // Hot-reload a flow's trigger registration without restarting
+      // the gateway. Used by the Triggers UI's edit-flow path and by
+      // test harnesses that write flow files after boot. Reads
+      // flows/<flowName>/FLOW.md from the workspace, cancels any old
+      // subs across every primitive, then registers fresh.
+      const workspaceId = params?.workspaceId as string | undefined;
+      const flowName = params?.flowName as string | undefined;
+      if (!workspaceId || !flowName) return respond(false, { error: "missing_params" });
+      try {
+        const log = (msg: string) => (api as any).log?.info?.(msg);
+        const result = await reregisterFlow({ workspaceId, flowName, log });
+        respond(true, result);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        respond(false, { error: "reregister_failed", message: msg });
+      }
+    });
+
+    api.registerGatewayMethod("flowdown.triggers.unregisterFlow", async ({ params, respond }: any) => {
+      // Explicit unregister path for when a flow file has been
+      // deleted or the operator wants to stop every trigger on a
+      // flow without touching the file. Idempotent.
+      const flowName = params?.flowName as string | undefined;
+      if (!flowName) return respond(false, { error: "missing_flow_name" });
+      const log = (msg: string) => (api as any).log?.info?.(msg);
+      const removed = unregisterFlowTriggers(flowName, log);
+      respond(true, { flowName, removed });
     });
 
     api.registerGatewayMethod("flowdown.dispatch_channel_event", async ({ params, respond }: any) => {
@@ -8093,6 +8167,48 @@ function setupOperatorChannel(api: OpenClawPluginApi): void {
       }
     },
     { priority: 100 },
+  );
+
+  // -- message_received hook: event-trigger dispatch ----------------------
+  // Pass-through fan-out to the Flowdown event primitive. Every inbound
+  // normalised message is offered to EventDispatcher, which iterates
+  // active "event"-type subscriptions, evaluates each filter, and fires
+  // matching flows. Does not claim the message -- the operator-channel
+  // hook above and the agent pipeline still see it unchanged.
+  //
+  // Registered separately from the operator-channel hook so concerns
+  // stay separated: operator-channel is about routing replies to
+  // pending operator_requests; this is about firing declared flow
+  // triggers. A single message can do both independently.
+  api.on(
+    "message_received",
+    async (event: any) => {
+      try {
+        const dispatcher = getEventDispatcher();
+        if (!dispatcher) return;
+        const channel = typeof event?.channel === "string" ? event.channel : "";
+        if (!channel) return;
+        const text = typeof event?.content === "string" ? event.content : undefined;
+        const messageType = typeof event?.messageType === "string"
+          ? event.messageType
+          : (text ? "text" : "unknown");
+        await dispatcher.dispatchChannelMessage({
+          channel,
+          accountId: typeof event?.accountId === "string" ? event.accountId : undefined,
+          chatId: typeof event?.conversationId === "string" ? event.conversationId : undefined,
+          senderId: typeof event?.senderId === "string" ? event.senderId : undefined,
+          messageId: typeof event?.messageId === "string" ? event.messageId : undefined,
+          messageType,
+          text,
+          raw: event,
+        });
+      } catch (err) {
+        api.logger.warn(
+          `[flowdown-event-trigger] message_received dispatch failed: ${(err as Error).message}`,
+        );
+      }
+    },
+    { priority: 150 },
   );
 
   // -- timeout sweep ------------------------------------------------------
