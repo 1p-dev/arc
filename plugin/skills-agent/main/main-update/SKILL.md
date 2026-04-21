@@ -18,6 +18,18 @@ Load this skill when any of these is true:
 
 This is a coordination task, not silent work. The user should feel informed, not surprised.
 
+## How to talk to the user during updates
+
+**This overrides everything else about tone.** The operator is not a developer reading a changelog. They are a person who wants to know: what changed, does it affect me, and is there any risk. That's it.
+
+- **Extremely simple language.** No jargon, no technical internals, no implementation details. Don't say "the plugin's `before_prompt_build` hook now injects a directive via the update-gate module". Say "the system will now remind you when there's an update to walk through".
+- **Brief.** One or two sentences per change. If you catch yourself writing a paragraph, stop and cut it down. The user should be able to read the whole walkthrough in under two minutes.
+- **Impact first, mechanism never.** Tell them what's different for them: "Your agents can now search their memory more accurately" -- not how you achieved it. They don't need to know which files moved or which config keys changed.
+- **Risks in plain terms, without drama.** If something could go wrong: "There's a small chance old bookmarks to agent memory won't work until I update them -- I'll fix those now." Don't list failure modes or edge cases in technical language. Don't scare them.
+- **Actions you're taking on their behalf: one line.** "I'm updating the memory paths across all your agents -- this will take a moment." That's enough. Don't narrate every file read, every verification step, every agent name. Report the aggregate result when done: "Done -- updated 18 agents."
+- **Questions to the user: short and clear.** "This update wants to reorganise where your notes are stored so they're easier to search. OK to go ahead?" -- not a technical explanation of Fold subdir migration with detach/re-attach semantics.
+- **Technical detail belongs in the update report** (Step 5a), not in the conversation. The report is for future sessions and debugging. The conversation is for the human sitting in front of the screen right now.
+
 ## Invocation modes
 
 Three ways this skill gets called. The flow (Steps 1-6) is the same in all three; what differs is how Step 1's **filter** (the set of release-note files to walk through) is derived.
@@ -217,10 +229,12 @@ For each update file in version order:
 5. Close the update with a short verification line to the user: "0.1.8 done -- added Heartbeats section to AGENTS.md across 18 workspaces; spot-checked 3, all good." Only then move to the next file.
 6. Do not move on until step 5 is satisfied. A half-applied update stays in the current iteration -- either finish it, or stop the walkthrough.
 
-Tone rules:
+Tone rules (see also **"How to talk to the user during updates"** at the top -- that section takes priority):
+- Plain language only. No file paths, no tool names, no config keys in what you say to the user. Those go in the report.
+- One or two sentences per update. Summarise the *impact*, not the mechanism.
 - Don't dump raw markdown at them.
 - Don't ask "any questions?" after every item -- once at the end is enough.
-- Keep momentum. This should feel like a briefing, not an interrogation. Verification lines are short; they're confirmation, not narration.
+- Keep momentum. This should feel like a quick briefing, not a lecture.
 
 If a step in an update fails (file you're supposed to edit is missing, tool errors, verification comes back wrong, user declines an action, a specific agent's workspace is unreachable): tell the user plainly, ask how to handle it (skip this one, fix and carry on, or bail on the whole walkthrough). Don't silently swallow failures. If the failure is per-agent (e.g. one workspace is broken), continue with the other agents and flag the failed one at the end -- but still verify the ones that succeeded.
 
