@@ -44,7 +44,7 @@ export {
   expectDbTablesExist,
 } from "./server-assertions.js";
 
-// Fixtures
+// Fixtures -- jobs / runs / tasks
 export {
   createTestJob,
   createTestRun,
@@ -56,6 +56,25 @@ export {
   completeTestTask,
   cleanupJob,
 } from "./fixtures.js";
+
+// Fixtures -- flows / triggers
+export {
+  createTestFlow,
+  deleteTestFlow,
+  listTriggerSubscriptions,
+  findSubscriptionForFlow,
+  forceFireTrigger,
+  setTriggerState,
+  killAllTriggers,
+  dispatchChannelEvent,
+  getFlowRun,
+  waitForFlowRun,
+} from "./flow-fixtures.js";
+export type { TriggerSubscription, FlowRun } from "./flow-fixtures.js";
+
+// Mock HTTP server for poller tests
+export { MockHttpServer } from "./mock-http-server.js";
+export type { MockResponse } from "./mock-http-server.js";
 
 // Types
 export type {
