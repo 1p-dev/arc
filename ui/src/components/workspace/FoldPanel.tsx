@@ -210,84 +210,93 @@ export default function FoldPanel({
             </div>
           ) : (
             <>
-              {/* Project info + actions bar */}
-              <div className="flex items-center gap-2 flex-wrap">
+              {/* Meta row: slug + stats inline + actions on the right */}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
                 {project && (
-                  <span className="text-xs text-muted-foreground font-mono bg-muted px-1.5 py-0.5 rounded">
+                  <span className="font-mono text-muted-foreground truncate max-w-[200px]" title={project.slug}>
                     {project.slug}
                   </span>
                 )}
-                <div className="flex-1" />
-                <button
-                  type="button"
-                  onClick={() => void handleReindex()}
-                  disabled={reindexing}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
-                  title="Trigger reindex"
-                >
-                  <RefreshCw className={`h-3 w-3 ${reindexing ? "animate-spin" : ""}`} />
-                  Reindex
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleDetach()}
-                  disabled={detaching}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 text-xs text-destructive hover:text-destructive/80 transition-colors cursor-pointer disabled:opacity-50"
-                  title="Detach Fold"
-                >
-                  {detaching ? <Loader2 className="h-3 w-3 animate-spin" /> : <Unlink className="h-3 w-3" />}
-                  Detach
-                </button>
+                {project?.root_path && (
+                  <span
+                    className="font-mono text-muted-foreground truncate max-w-[280px]"
+                    title={`Indexed root: ${project.root_path}\n\nAnything inside this directory is searchable across sessions via context_search. Anything outside is working state.`}
+                  >
+                    🧠 {project.root_path.split(/[/\\]/).slice(-2).join("/")}
+                  </span>
+                )}
+                {stats && (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-muted-foreground">
+                    <span>
+                      <span className="font-medium text-foreground">{stats.total_memories.toLocaleString()}</span>
+                      {" "}memories
+                    </span>
+                    <span>
+                      <span className="font-medium text-foreground">{stats.total_vectors.toLocaleString()}</span>
+                      {" "}vectors
+                    </span>
+                    <span>
+                      <span className="font-medium text-foreground">{stats.total_links.toLocaleString()}</span>
+                      {" "}links
+                    </span>
+                    {(() => {
+                      const sources = Object.entries(stats.memories_by_source)
+                        .filter(([, v]) => v > 0)
+                        .map(([k, v]) => `${k} ${v}`)
+                        .join(", ");
+                      return sources ? <span className="truncate max-w-[240px]" title={sources}>{sources}</span> : null;
+                    })()}
+                  </div>
+                )}
+                <div className="ml-auto flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => void handleReindex()}
+                    disabled={reindexing}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer disabled:opacity-50"
+                    title="Trigger reindex"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${reindexing ? "animate-spin" : ""}`} />
+                    Reindex
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDetach()}
+                    disabled={detaching}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-destructive hover:bg-destructive/10 transition-colors cursor-pointer disabled:opacity-50"
+                    title="Detach Fold"
+                  >
+                    {detaching ? <Loader2 className="h-3 w-3 animate-spin" /> : <Unlink className="h-3 w-3" />}
+                    Detach
+                  </button>
+                </div>
               </div>
 
-              {/* Stats grid */}
-              {stats && (
-                <div className="grid grid-cols-4 gap-2 text-xs">
-                  <StatCard label="Memories" value={stats.total_memories} />
-                  <StatCard label="Vectors" value={stats.total_vectors} />
-                  <StatCard label="Links" value={stats.total_links} />
-                  <StatCard
-                    label="Sources"
-                    value={Object.entries(stats.memories_by_source)
-                      .filter(([, v]) => v > 0)
-                      .map(([k, v]) => `${k}: ${v}`)
-                      .join(", ") || "none"}
-                  />
-                </div>
-              )}
-
-              {/* Search */}
-              <form onSubmit={(e) => void handleSearch(e)} className="flex items-center gap-1.5">
-                <div className="relative flex-1">
-                  <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
+              {/* Search (Enter to submit; no separate button) */}
+              <form onSubmit={(e) => void handleSearch(e)}>
+                <div className="relative">
+                  <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Semantic search..."
-                    className="w-full pl-7 pr-2 py-1.5 text-xs rounded-md border border-border bg-background focus:outline-none focus:ring-1 focus:ring-violet-500"
+                    className="w-full h-8 pl-7 pr-8 text-xs rounded-md border border-border bg-background focus:outline-none focus:ring-1 focus:ring-violet-500"
                   />
-                  {searchQuery && (
+                  {(searchQuery || searchResults !== null) && (
                     <button
                       type="button"
                       onClick={() => {
                         setSearchQuery("");
                         setSearchResults(null);
                       }}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer p-0.5"
+                      title="Clear"
                     >
-                      <X className="h-3 w-3" />
+                      {searching ? <Loader2 className="h-3 w-3 animate-spin" /> : <X className="h-3 w-3" />}
                     </button>
                   )}
                 </div>
-                <button
-                  type="submit"
-                  disabled={searching || !searchQuery.trim()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border border-border hover:bg-muted transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  {searching ? <Loader2 className="h-3 w-3 animate-spin" /> : <Search className="h-3 w-3" />}
-                  Search
-                </button>
               </form>
 
               {/* Search results */}
@@ -313,10 +322,13 @@ export default function FoldPanel({
                 <button
                   type="button"
                   onClick={() => void handleLoadMemories()}
-                  className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border border-border text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
                 >
                   <Database className="h-3 w-3" />
-                  Browse memories ({stats?.total_memories ?? "..."})
+                  Browse memories
+                  {stats?.total_memories != null && (
+                    <span className="text-muted-foreground/70">({stats.total_memories.toLocaleString()})</span>
+                  )}
                 </button>
               ) : (
                 <div className="space-y-1">
@@ -358,17 +370,6 @@ export default function FoldPanel({
 // ---------------------------------------------------------------------------
 // Sub-components
 // ---------------------------------------------------------------------------
-
-function StatCard({ label, value }: { label: string; value: number | string }) {
-  return (
-    <div className="bg-muted/50 rounded-md px-2 py-1.5">
-      <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</div>
-      <div className="font-medium text-foreground truncate">
-        {typeof value === "number" ? value.toLocaleString() : value}
-      </div>
-    </div>
-  );
-}
 
 function SearchResultCard({ result }: { result: FoldSearchResult }) {
   const filePath = (result.metadata?.file_path as string) || undefined;

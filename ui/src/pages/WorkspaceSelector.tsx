@@ -624,7 +624,12 @@ export default function WorkspaceSelector() {
                       </td>
                       <td className="px-3 py-2 hidden md:table-cell">
                         {ws.foldProjectId ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-600 dark:text-violet-400">
+                          <span
+                            className="inline-flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-600 dark:text-violet-400"
+                            title={ws.foldSubdir
+                              ? `Indexed by Fold -- searchable across sessions. Indexed root: <workspace>/${ws.foldSubdir}/`
+                              : "Indexed by Fold -- searchable across sessions."}
+                          >
                             <Brain className="h-3 w-3" />
                             Attached
                           </span>
