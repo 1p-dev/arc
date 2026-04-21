@@ -76,6 +76,8 @@ interface ChatArtifactWorkspaceProps {
   workspaces?: WorkspaceRef[];
   /** Open the Forge gallery on mount. Passed as a prop from the parent. */
   forgeGallery?: boolean;
+  /** Open the Flowdown visualiser on mount for editing a flow. */
+  flowEditTarget?: { workspaceId: string; path: string; flowName?: string };
   /** Named workspace to show in the right panel (e.g. agent workspace). */
   namedWorkspaceId?: string;
   /** When set, scroll to the message at this index after load and briefly highlight it. */
@@ -306,6 +308,7 @@ function ChatArtifactWorkspaceView({
   hideVoiceCall,
   onRunComplete,
   forgeGallery,
+  flowEditTarget,
 }: {
   agentName: string;
   sessionKey?: string;
@@ -337,6 +340,7 @@ function ChatArtifactWorkspaceView({
   hideVoiceCall?: boolean;
   onRunComplete?: (info: RunCompleteInfo) => void;
   forgeGallery?: boolean;
+  flowEditTarget?: { workspaceId: string; path: string; flowName?: string };
 }) {
   const isMobile = useIsMobile();
   const navigate = useNavigate();
@@ -363,6 +367,32 @@ function ChatArtifactWorkspaceView({
     }, 60);
     return () => clearTimeout(t);
   }, [forgeGallery, openForgeGallery, isMobile, gw, sessionKey]);
+
+  // Open the Flowdown visualiser when the parent marks this as a flow-edit session.
+  // Also activate the server-side flow-editor context so main gets the flowdown
+  // skill and a directive with the flow file path in its system prompt.
+  const flowEditOpenedRef = useRef(false);
+  useEffect(() => {
+    if (!flowEditTarget || flowEditOpenedRef.current) return;
+    flowEditOpenedRef.current = true;
+    if (gw && sessionKey) {
+      gw.request("flowEditor.session.activate", {
+        sessionKey,
+        workspaceId: flowEditTarget.workspaceId,
+        flowPath: flowEditTarget.path,
+        flowName: flowEditTarget.flowName,
+      }).catch(() => {});
+    }
+    const t = setTimeout(() => {
+      openFlowdown(
+        { workspaceId: flowEditTarget.workspaceId, path: flowEditTarget.path },
+        flowEditTarget.flowName,
+      );
+      deferExpandRef.current = !isMobile;
+      if (isMobile) setMobileTab("canvas");
+    }, 60);
+    return () => clearTimeout(t);
+  }, [flowEditTarget, openFlowdown, isMobile, gw, sessionKey]);
 
   // Form handoff (AgentForge.tsx → sessionStorage draft)
   useEffect(() => {
@@ -1337,6 +1367,7 @@ export default function ChatArtifactWorkspace({
   hideVoiceCall,
   onRunComplete,
   forgeGallery,
+  flowEditTarget,
 }: ChatArtifactWorkspaceProps) {
   // Voice mode -- global singleton ensures only one voice session site-wide.
   const voiceOwnerId = useId();
@@ -1449,6 +1480,7 @@ export default function ChatArtifactWorkspace({
         hideVoiceCall={hideVoiceCall}
         onRunComplete={onRunComplete}
         forgeGallery={forgeGallery}
+        flowEditTarget={flowEditTarget}
       />
     </RightPanelProvider>
     </ChatModelProvider>

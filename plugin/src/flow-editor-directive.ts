@@ -1,0 +1,71 @@
+/**
+ * Flow-editor session state + system-prompt directive.
+ *
+ * Mirrors the forge-directive pattern: a process-local map tracks sessions
+ * that were opened via the "Edit flow" button on the Flows management page.
+ * The `before_prompt_build` hook reads this to inject flow-editing context
+ * into the system prompt and force-load the `flowdown` skill.
+ */
+
+import * as nodePath from "path";
+import * as os from "os";
+import { sessionIndexGet } from "./session-index.js";
+
+export interface FlowEditorSessionState {
+  workspaceId: string;
+  /** Workspace-relative path to the FLOW.md file. */
+  flowPath: string;
+  flowName: string;
+  ts: number;
+}
+
+export const flowEditorSessions = new Map<string, FlowEditorSessionState>();
+
+export function isFlowEditorSession(sessionKey: string): boolean {
+  if (!sessionKey) return false;
+  if (flowEditorSessions.has(sessionKey)) return true;
+  return sessionIndexGet(sessionKey)?.kind === "flow-editor";
+}
+
+export function getFlowEditorState(sessionKey: string): FlowEditorSessionState | undefined {
+  return flowEditorSessions.get(sessionKey);
+}
+
+export function buildFlowEditorDirective(sessionKey: string): string {
+  const state = flowEditorSessions.get(sessionKey);
+  const openclawHome = nodePath.join(os.homedir(), ".openclaw");
+  const flowdownSkillPath = nodePath.join(openclawHome, "skills", "flowdown", "SKILL.md");
+
+  const lines = [
+    "## Flow editor session",
+    `This session is a **flow editor**. The operator opened it from the Flows management page to view and edit a specific flow. Stay in flow-editing mode; use the flowdown skill for authoring guidance.`,
+    "",
+    "**Required first step (before replying)**:",
+    `1. \`read_file\` \`${flowdownSkillPath}\` -- the full Flowdown authoring/editing spec.`,
+  ];
+
+  if (state) {
+    lines.push(
+      `2. Open the flow in the visualiser: \`workspace_preview({ workspaceId: "${state.workspaceId}", path: "${state.flowPath}", mode: "wide" })\``,
+      `3. \`read_file\` the flow source so you understand its current content.`,
+      "",
+      "**Flow being edited:**",
+      `- Name: **${state.flowName}**`,
+      `- Path: \`${state.flowPath}\``,
+      `- Workspace: \`${state.workspaceId}\``,
+    );
+  } else {
+    lines.push(
+      "",
+      "No flow target published yet -- the operator just opened the editor. Read the skill above and wait for them to describe what they want.",
+    );
+  }
+
+  lines.push(
+    "",
+    "When editing the flow file, always write the full updated FLOW.md back. After each edit the visualiser auto-refreshes so the operator sees changes immediately.",
+    "If the operator asks to run/test the flow, use `flowdown_run` (engine mode) or `flow_step` (inline mode) as appropriate.",
+  );
+
+  return lines.join("\n");
+}

@@ -7,7 +7,7 @@
 
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronLeft, ChevronRight, RefreshCw, Search, SlidersHorizontal, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pencil, RefreshCw, Search, SlidersHorizontal, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,6 +22,7 @@ import {
 import PageShell from "@/components/PageShell";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { GatewayContext } from "@/gateway/store";
+import { useSession } from "@/contexts/SessionContext";
 import {
   useFlowRuns,
   cancelFlowRun,
@@ -63,6 +64,11 @@ const STATUS_CLASS: Record<FlowRunStatus, string> = {
  * non-standard we fall back to a shortened path (home collapsed to `~`,
  * the openclaw/workspaces prefix abbreviated to `./`).
  */
+function toWorkspaceRelative(flowPath: string): string {
+  const m = flowPath.match(/\/workspaces\/[^/]+\/(.+)$/i);
+  return m ? m[1] : flowPath;
+}
+
 function formatFlowLocation(flowPath: string, flowName: string): string {
   const m = flowPath.match(/\/workspaces\/([^/]+)\/flows\/([^/]+)\/FLOW\.md$/i);
   if (m) {
@@ -108,6 +114,7 @@ function formatDuration(startIso: string, endIso: string | null): string {
 export default function FlowRuns() {
   const navigate = useNavigate();
   const gw = useContext(GatewayContext);
+  const { resetChat } = useSession();
 
   const [filter, setFilter] = useState<StatusFilter>("all");
   const [query, setQuery] = useState("");
@@ -159,6 +166,18 @@ export default function FlowRuns() {
       toast.error(res.error ?? "Failed to cancel run");
     }
   }, [cancelTarget, gw, refresh]);
+
+  const openFlowEditor = useCallback((run: FlowRun) => {
+    const sessionKey = `agent:main:aa:${crypto.randomUUID()}`;
+    resetChat();
+    const relPath = toWorkspaceRelative(run.flowPath);
+    const params = new URLSearchParams({
+      flowEdit: relPath,
+      wsId: run.workspaceId,
+      flowName: run.flowName,
+    });
+    navigate(`/chat/${sessionKey.replaceAll(":", "/")}?${params}`);
+  }, [resetChat, navigate]);
 
   return (
     <PageShell
@@ -270,7 +289,19 @@ export default function FlowRuns() {
                     <td className="px-2 py-1 text-muted-foreground tabular-nums">
                       {r.eventCount}
                     </td>
-                    <td className="px-2 py-1 text-right">
+                    <td className="px-2 py-1 text-right whitespace-nowrap">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-6 w-6"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openFlowEditor(r);
+                        }}
+                        title="Edit flow"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
                       {active && (
                         <Button
                           variant="ghost"

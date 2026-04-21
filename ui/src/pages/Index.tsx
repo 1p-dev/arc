@@ -314,6 +314,9 @@ export default function Dashboard() {
   const { "*": chatPath } = useParams();
   const [searchParams] = useSearchParams();
   const isForgeBootstrap = searchParams.get("forge") === "gallery";
+  const flowEditPath = searchParams.get("flowEdit");
+  const flowEditWsId = searchParams.get("wsId");
+  const flowEditName = searchParams.get("flowName");
   const scrollToMsg = searchParams.get("msg");
   const scrollToMessageIndex = scrollToMsg != null ? parseInt(scrollToMsg, 10) : null;
   const { activeSession, chatNonce, continueSession, clearSession, resetChat } = useSession();
@@ -348,13 +351,13 @@ export default function Dashboard() {
       if (idx >= 0) setSelectedIndex(idx);
     }
 
-    // Skip continueSession for brand-new Forge gallery sessions. These
+    // Skip continueSession for brand-new Forge/flow-edit sessions. These
     // have no server-side history yet, and calling continueSession would
     // reset initialMessages and wipe any in-progress conversation.
-    if (!isForgeBootstrap) {
+    if (!isForgeBootstrap && !flowEditPath) {
       void continueSession(sessionKeyFromPath);
     }
-  }, [sessionKeyFromPath, agents, continueSession, isForgeBootstrap]);
+  }, [sessionKeyFromPath, agents, continueSession, isForgeBootstrap, flowEditPath]);
 
 
   // Helper: reset chat and clear session from URL
@@ -422,6 +425,11 @@ export default function Dashboard() {
 
   const isForgeSession = isForgeBootstrap || persistedSessionKind === "forge";
 
+  const flowEditTarget = useMemo(() => {
+    if (!flowEditPath || !flowEditWsId) return undefined;
+    return { workspaceId: flowEditWsId, path: flowEditPath, flowName: flowEditName ?? undefined };
+  }, [flowEditPath, flowEditWsId, flowEditName]);
+
   // Resolve the agent's named workspace for the right panel
   const [agentWorkspaceId, setAgentWorkspaceId] = useState<string | undefined>();
   useEffect(() => {
@@ -459,6 +467,7 @@ export default function Dashboard() {
           namedWorkspaceId={agentWorkspaceId}
           scrollToMessageIndex={scrollToMessageIndex}
           forgeGallery={isForgeSession}
+          flowEditTarget={flowEditTarget}
           onNewChat={handleResetChat}
           onChatStarted={handleChatStarted}
           onVoiceSessionCreated={(key) => {
@@ -478,7 +487,7 @@ export default function Dashboard() {
           }}
           centerOnEmpty={!chatPath}
           welcomeMessage={
-            isForgeSession ? null : (
+            isForgeSession || flowEditTarget ? null : (
               <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
                 <h2 className="text-sm font-medium text-muted-foreground">
                   <RotatingPhrase />
@@ -501,7 +510,7 @@ export default function Dashboard() {
           composerExtra={
             <AgentSelector agents={agents} selectedIndex={safeIndex} onSelect={handleAgentSelect} />
           }
-          placeholder={isForgeSession ? "Write to the forge..." : `Ask ${name} something...`}
+          placeholder={isForgeSession ? "Write to the forge..." : flowEditTarget ? "Edit this flow..." : `Ask ${name} something...`}
         />
       ) : agentsLoading ? (
         <div className="flex flex-col items-center justify-center flex-1 gap-3">

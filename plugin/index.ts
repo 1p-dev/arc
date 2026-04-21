@@ -146,6 +146,11 @@ import {
   type ForgeSessionState,
 } from "./src/forge-directive.js";
 import {
+  buildFlowEditorDirective,
+  flowEditorSessions,
+  isFlowEditorSession,
+} from "./src/flow-editor-directive.js";
+import {
   backfillRunSessionKeys,
   buildCoordinatorContext,
   buildTaskWorkerContext,
@@ -2276,6 +2281,22 @@ const teamOrchestration = {
           }
         }
 
+        // Flow-editor session: inject the flowdown skill so the LLM has
+        // the full authoring spec from the first turn.
+        const flowEditorActive = isFlowEditorSession(sessionKey);
+        if (flowEditorActive) {
+          const flowEditorSkillNames = ["flowdown"];
+          const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map(s => s.name));
+          for (const name of flowEditorSkillNames) {
+            if (alreadyLoaded.has(name)) continue;
+            const content = await readSkillContent(name);
+            if (content) {
+              const skillPath = nodePath.join(os.homedir(), ".openclaw", "skills", name, "SKILL.md");
+              skillsVisibility.forceLoaded.push({ name, content, path: skillPath });
+            }
+          }
+        }
+
         console.log(`[skills-visibility] agent=${agentId} force=${skillsVisibility.forceLoaded.map(s => s.name).join(",")} hinted=${skillsVisibility.hinted.map(s => s.name).join(",")} discoverable=${skillsVisibility.discoverable.length}`);
         skillsPrompt = [
           buildForceLoadedSection(skillsVisibility.forceLoaded),
@@ -2307,6 +2328,9 @@ const teamOrchestration = {
         : "";
       const forgeSessionDirective = isForgeSession(sessionKey)
         ? buildForgeSessionDirective(sessionKey)
+        : "";
+      const flowEditorDirective = isFlowEditorSession(sessionKey)
+        ? buildFlowEditorDirective(sessionKey)
         : "";
 
       // --- Bootstrap files (rendered ourselves under custom mode) ----------
@@ -2382,6 +2406,7 @@ const teamOrchestration = {
           updateGateDirective, // main-only; empty unless platform is stale -- top so main sees it first
           customPrepend,
           forgeSessionDirective,
+          flowEditorDirective,
           skillsPrompt,        // nano-* are anchored first inside; load before anything else
           systemPaths,
           bootstrapBlock,      // ROLE.md, USER.md, AGENTS.md, memory dumps
@@ -3531,6 +3556,46 @@ const teamOrchestration = {
         });
       }
       respond(true, { ok: true });
+    });
+
+    // --- Flow editor: session activation ---------------------------------
+    // Called by the UI when the operator clicks "Edit flow" on the Flows page.
+    // Marks the session so `before_prompt_build` injects the flowdown skill
+    // and a directive with the flow file path.
+    api.registerGatewayMethod("flowEditor.session.activate", ({ params, respond }: any) => {
+      const sessionKey = params?.sessionKey as string | undefined;
+      if (!sessionKey) { respond(false, { error: "missing sessionKey" }); return; }
+      const workspaceId = params?.workspaceId as string | undefined;
+      const flowPath = params?.flowPath as string | undefined;
+      const flowName = params?.flowName as string | undefined;
+      if (!workspaceId || !flowPath) { respond(false, { error: "missing workspaceId or flowPath" }); return; }
+
+      flowEditorSessions.set(sessionKey, {
+        workspaceId,
+        flowPath,
+        flowName: flowName || flowPath.split("/").slice(-2, -1)[0] || "flow",
+        ts: Date.now(),
+      });
+
+      const existing = sessionIndexGet(sessionKey);
+      const pristine = !existing || existing.messageCount === 0;
+      if (pristine) {
+        sessionIndexSetKind(sessionKey, "flow-editor");
+        if (!existing?.title) {
+          sessionIndexSetTitle(sessionKey, `Edit: ${flowName || "flow"}`);
+        }
+        emitSessionIndexUpdated(sessionKey, {
+          action: "kind",
+          kind: "flow-editor",
+          agentId: parseAgentIdFromKey(sessionKey) ?? "main",
+        });
+      }
+
+      const cutoff = Date.now() - 3600_000;
+      for (const [k, v] of flowEditorSessions) {
+        if (v.ts < cutoff) flowEditorSessions.delete(k);
+      }
+      respond(true, { ok: true, kindApplied: pristine });
     });
 
     // --- Forge: commit an AgentDraft (Phase G of the Forge redesign) ---
