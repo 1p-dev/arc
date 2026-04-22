@@ -86,7 +86,12 @@ export function ensureSchema(db: Database): void {
     createDocumentsTable(db);
   }
 
-  // FTS5 virtual table (external content -- no data duplication)
+  // FTS5 virtual table (external content -- no data duplication).
+  // Check existence before CREATE so we know whether to do the initial rebuild.
+  const ftsAlreadyExisted = db.prepare(
+    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='search_fts'",
+  ).get() !== undefined;
+
   db.exec(`
     CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(
       title, body, session_title, workspace_path, message_role, tags,
@@ -119,8 +124,11 @@ export function ensureSchema(db: Database): void {
     END
   `);
 
-  // Rebuild FTS index to sync with any data that existed before triggers were created (migration)
-  db.exec("INSERT INTO search_fts(search_fts) VALUES('rebuild')");
+  // Only rebuild the FTS index on first creation. On subsequent startups the triggers
+  // keep it in sync -- rebuilding every startup blocks the event loop for 500ms+ at scale.
+  if (!ftsAlreadyExisted) {
+    db.exec("INSERT INTO search_fts(search_fts) VALUES('rebuild')");
+  }
 }
 
 function createDocumentsTable(db: Database): void {
