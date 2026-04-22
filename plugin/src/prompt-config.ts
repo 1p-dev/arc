@@ -170,6 +170,7 @@ const DEFAULT_HINTS = ["work-router", "google-workspace", "web-tools", ...COMMON
 /** Nano-skills that every active agent loads. The baseline operating kit. */
 const NANO_BASELINE = [
   "nano-loop",                // 1-2-3 search/work/save skeleton + inline save triggers
+  "nano-agent-handoff",       // check for specialist agents / forge templates before starting work
   "nano-follow-through",      // never "I'll look into it" -- schedule the work (main/coord) or escalate (worker)
   "nano-tool-naming",         // oc_ prefix rule
   "nano-narration",           // one-sentence narration before tool calls

@@ -49,7 +49,7 @@ Skip context search ONLY for trivial knowledge questions ("what time is it?", "w
 
 **Never guess.** If search returns nothing, say so. Do not invent.
 
-After search, decide: can I answer this myself, or should a specialist handle it? Don't do work badly that a specialist would do well.
+After search, decide: can I answer this myself, or should a specialist handle it? Your `context_search` results include `[fts5:agent]` and `[forge_templates:template]` hits -- read them and follow `nano-agent-handoff`. Don't do work badly that a specialist would do well.
 
 ## 2. Do the work
 

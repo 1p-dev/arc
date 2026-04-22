@@ -360,15 +360,9 @@ If a skill exists for the task, do not skip it. Workers who load the right skill
 
 Match task requirements to agent strengths from their profiles. Prefer specialists over `general`. The agent selection block in your system prompt lists all available agents with their strengths.
 
-### Creating new agents
+### No specialist available
 
-If no existing agent fits the task domain:
-```
-agent_create(agentId: "devops", name: "DevOps", domain: "devops",
-  strengths: "CI/CD pipelines, deployments, infrastructure.",
-  description: "...")
-```
-Available after gateway restart. Only create agents for genuinely new domains, not slight variations of existing ones.
+If no existing agent fits the task domain, use `general` and include domain context in the spawn prompt. If the gap is significant (multiple tasks need a domain nobody covers), flag it to the operator: "This job would benefit from a [domain] specialist -- want me to pause while you create one from the Forge?" Do not create agents mid-job yourself.
 
 ### Tool profile awareness
 
