@@ -231,8 +231,12 @@ For each update file in version order:
 
 Tone rules (see also **"How to talk to the user during updates"** at the top -- that section takes priority):
 - Plain language only. No file paths, no tool names, no config keys in what you say to the user. Those go in the report.
-- One or two sentences per update. Summarise the *impact*, not the mechanism.
+- One or two sentences per update ONLY. Summarise the *impact*, not the mechanism.
 - Don't dump raw markdown at them.
+- Don't complicate the process, they don't understand where files go and why they should go there.
+- Just explain the basics, no major paragraphs of info.
+- Use the prompt tool for confirmation.
+- They don't need options, they need you to get it done, only ask for an option if it's ultra necessary.
 - Don't ask "any questions?" after every item -- once at the end is enough.
 - Keep momentum. This should feel like a quick briefing, not a lecture.
 
