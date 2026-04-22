@@ -40,6 +40,15 @@ const BUILD_VERSION = (() => {
 })();
 
 // ---------------------------------------------------------------------------
+// Event-loop helpers
+// ---------------------------------------------------------------------------
+
+/** Yield back to the event loop so HTTP handlers can interleave with long work. */
+function yieldEventLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+// ---------------------------------------------------------------------------
 // FTS5 search helpers
 // ---------------------------------------------------------------------------
 
@@ -220,12 +229,18 @@ export function createServer(params: {
 }): http.Server & { runFullReindex: () => Promise<{ ok: boolean; indexed: number; deleted: number; skipped?: boolean }> } {
 
   async function runFullReindex(): Promise<{ ok: boolean; indexed: number; deleted: number; skipped?: boolean }> {
-    const documents = collectAllDocuments(params.config);
+    const documents = await collectAllDocuments(params.config);
     normalizeDocumentsInPlace(documents);
+    await yieldEventLoop();
+
     const existingStates = loadExistingDocumentStates(params.db);
+    await yieldEventLoop();
+
     const documentsToUpsert: SearchDocument[] = [];
     const activeIds = new Set<string>();
-    for (const doc of documents) {
+    const DIFF_YIELD_EVERY = 1000;
+    for (let i = 0; i < documents.length; i++) {
+      const doc = documents[i];
       activeIds.add(doc.id);
       const existing = existingStates.get(doc.id);
       if (!existing) {
@@ -236,8 +251,12 @@ export function createServer(params: {
           documentsToUpsert.push(doc);
         }
       }
+      if ((i + 1) % DIFF_YIELD_EVERY === 0) {
+        await yieldEventLoop();
+      }
     }
-    const staleIds = deleteStaleDocumentRows({ db: params.db, activeIds, existingIds: existingStates });
+
+    const staleIds = await deleteStaleDocumentRows({ db: params.db, activeIds, existingIds: existingStates });
 
     if (documentsToUpsert.length === 0 && staleIds.length === 0) {
       return { ok: true, indexed: 0, deleted: 0, skipped: true };
@@ -648,14 +667,20 @@ function stringValue(value: unknown): string | undefined {
   return undefined;
 }
 
-function collectAllDocuments(config: SearchIndexerConfig): SearchDocument[] {
+async function collectAllDocuments(config: SearchIndexerConfig): Promise<SearchDocument[]> {
   const deletedSessionKeys = readDeletedSessionKeys(config.pluginDbPath);
+  await yieldEventLoop();
+
   const docs = readPluginDocuments(config.pluginDbPath, config.workspaceBasePath);
+  await yieldEventLoop();
+
   docs.push(...readOpenClawDocuments({
     configPath: config.openclawConfigPath,
     stateDir: config.openclawStateDir,
     homeDir: config.homeDir,
   }));
+  await yieldEventLoop();
+
   if (deletedSessionKeys.size === 0) return docs;
   return docs.filter((doc) => {
     if (doc.type !== "session" && doc.type !== "session_message") return true;

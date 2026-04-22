@@ -168,11 +168,13 @@ export async function upsertDocumentRows(params: {
   }
 }
 
-export function deleteStaleDocumentRows(params: {
+const DELETE_BATCH_SIZE = 200;
+
+export async function deleteStaleDocumentRows(params: {
   db: Database;
   activeIds: Set<string>;
   existingIds?: Map<string, unknown> | Set<string>;
-}): string[] {
+}): Promise<string[]> {
   const knownIds = params.existingIds instanceof Set
     ? params.existingIds
     : params.existingIds
@@ -184,15 +186,21 @@ export function deleteStaleDocumentRows(params: {
   }
   if (staleIds.length === 0) return [];
   const stmt = params.db.prepare("DELETE FROM search_documents WHERE doc_id = ?");
-  params.db.exec("BEGIN");
-  try {
-    for (const id of staleIds) {
-      stmt.run(id);
+  for (let start = 0; start < staleIds.length; start += DELETE_BATCH_SIZE) {
+    const end = Math.min(start + DELETE_BATCH_SIZE, staleIds.length);
+    params.db.exec("BEGIN");
+    try {
+      for (let i = start; i < end; i++) {
+        stmt.run(staleIds[i]);
+      }
+      params.db.exec("COMMIT");
+    } catch (err) {
+      params.db.exec("ROLLBACK");
+      throw err;
     }
-    params.db.exec("COMMIT");
-  } catch (err) {
-    params.db.exec("ROLLBACK");
-    throw err;
+    if (end < staleIds.length) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
   }
   return staleIds;
 }
