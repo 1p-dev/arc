@@ -310,22 +310,20 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
         const { baseUrl, api } = selected.providerConfig;
         const providerId = selected.id;
 
-        // Fetch available models (direct fetch -- may fail with CORS for cloud providers)
+        // Fetch available models via gateway proxy (avoids CORS)
         let models: Array<{ id: string; name: string }> = [];
         try {
-          const headers: Record<string, string> = {};
-          if (apiKey.trim()) headers["Authorization"] = `Bearer ${apiKey.trim()}`;
           const tagsUrl = api === "ollama" ? `${baseUrl}/api/tags` : `${baseUrl}/v1/models`;
-          const res = await fetch(tagsUrl, { headers });
-          if (res.ok) {
-            const data = await res.json();
-            if (api === "ollama" && Array.isArray(data.models)) {
-              models = data.models.map((m: { name: string }) => ({ id: m.name, name: m.name }));
-            } else if (Array.isArray(data.data)) {
-              models = data.data.map((m: { id: string }) => ({ id: m.id, name: m.id }));
+          const listRes = await gw.request("provider.test", { url: tagsUrl, authKey: apiKey.trim() || undefined });
+          if (listRes.ok) {
+            const listData = (listRes.payload as { data: Record<string, unknown> }).data;
+            if (api === "ollama" && Array.isArray(listData.models)) {
+              models = (listData.models as Array<{ name: string }>).map((m) => ({ id: m.name, name: m.name }));
+            } else if (Array.isArray((listData as { data?: unknown[] }).data)) {
+              models = ((listData as { data: Array<{ id: string }> }).data).map((m) => ({ id: m.id, name: m.id }));
             }
           }
-        } catch { /* CORS or network failure -- fall through to fallback */ }
+        } catch { /* fall through to fallback */ }
 
         if (models.length === 0 && providerId === "cloud-ollama") {
           models = [...CLOUD_OLLAMA_FALLBACK_MODELS];
@@ -663,7 +661,6 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
                   name: "Custom provider",
                   description: "OpenAI-compatible API (base URL + key)",
                   color: "bg-muted text-muted-foreground",
-                  auth: "api-key",
                 }}
                 icon={<Globe className="w-4 h-4" />}
                 onClick={() => {
