@@ -140,7 +140,8 @@ export function buildVisualGraph(flow: ParsedFlow): FlowGraph {
   for (const step of flow.steps) {
     const rawCards = extractCardsForStep(step);
     const afterIfs = collapseSimpleIfs(rawCards);
-    const stepCards = inlineHandlers(afterIfs);
+    const afterElse = collapseElseWithSingleChild(afterIfs);
+    const stepCards = inlineHandlers(afterElse);
     cards.push(...stepCards);
 
     const group: FlowStepGroup = {
@@ -350,6 +351,37 @@ function collapseSimpleIfs(cards: FlowCard[]): FlowCard[] {
 }
 
 /**
+ * Collapse a bare `else` card and its branch-item children into a single
+ * card. The ELSE keyword alone is just a label; rendering it separately
+ * leaves a floating "ELSE" card that reads as orphaned. Merged form:
+ *
+ *   ELSE
+ *   → action 1
+ *   → action 2
+ *
+ * Bails out if the combined text is very long (keep the per-bullet layout
+ * for multi-paragraph ELSE bodies).
+ */
+function collapseElseWithSingleChild(cards: FlowCard[]): FlowCard[] {
+  const MAX_COMBINED_CHARS = 400;
+  const drop = new Set<string>();
+  for (const elseCard of cards) {
+    if (elseCard.kind !== 'else') continue;
+    const children = cards.filter(
+      (c) => c.kind === 'branch-item' && c.parentId === elseCard.id,
+    );
+    if (children.length === 0) continue;
+    const bodies = children.map((c) => c.text.replace(/^-\s+/, '').trim());
+    const combined = bodies.join('\n');
+    if (combined.length > MAX_COMBINED_CHARS) continue;
+    elseCard.text = `${elseCard.text}\n${bodies.map((b) => `→ ${b}`).join('\n')}`;
+    for (const c of children) drop.add(c.id);
+  }
+  if (drop.size === 0) return cards;
+  return cards.filter((c) => !drop.has(c.id));
+}
+
+/**
  * Inline `error` and `timeout` handler cards into the step entry card.
  *
  * ON ERROR / ON TIMEOUT handlers are always attached to a specific action
@@ -470,14 +502,44 @@ function collectProse(
   lines: { text: string; lineNum: number }[],
   start: number,
 ): Collected {
-  const parts: string[] = [lines[start].text.trim()];
+  const first = lines[start].text.trim();
+  const parts: string[] = [first];
   let i = start + 1;
+  // Treat fenced code blocks as opaque: once opened, swallow every line
+  // (including blanks and list items) until the closing fence. Prevents
+  // templates embedded in prose from being chopped into separate cards.
+  let inFence = /^```/.test(first);
   while (i < lines.length) {
-    const trimmed = lines[i].text.trim();
-    if (!trimmed) break;
+    const raw = lines[i].text;
+    const trimmed = raw.trim();
+    if (inFence) {
+      parts.push(raw);
+      i++;
+      if (/^```\s*$/.test(trimmed)) inFence = false;
+      continue;
+    }
+    if (!trimmed) {
+      // Blank line usually ends prose. Exception: if the next non-blank line
+      // opens a code fence, absorb it -- a template fence introduced by
+      // "Build X:" belongs in the same card.
+      let j = i + 1;
+      while (j < lines.length && !lines[j].text.trim()) j++;
+      if (j < lines.length && /^```/.test(lines[j].text.trim())) {
+        parts.push('');
+        i = j;
+        continue;
+      }
+      break;
+    }
     if (trimmed.startsWith('>')) break;
     if (trimmed.startsWith('- ')) break;
     if (/^\*\*(IF|ELSE\s+IF|ELSE)\*\*/i.test(trimmed)) break;
+    if (/^```/.test(trimmed)) {
+      inFence = true;
+      parts.push(raw);
+      i++;
+      continue;
+    }
     parts.push(trimmed);
     i++;
   }
@@ -636,15 +698,72 @@ function findMainExit(
 
 function mainExitTerminates(
   exit: FlowCard,
-  _cardById: Map<string, FlowCard>,
+  cardById: Map<string, FlowCard>,
   _allCards: FlowCard[],
-  _group: FlowStepGroup,
+  group: FlowStepGroup,
 ): boolean {
-  // The step terminates (no step-to-step edge needed) if the main exit
-  // card's text contains STOP / RETURN at top level, OR if it has an
-  // unconditional **GOTO** at top level.
   const t = exit.text;
-  if (/\*\*(STOP|RETURN)\*\*/.test(t)) return true;
-  if (/^\*\*GOTO\*\*/m.test(t)) return true;
-  return false;
+  const hasTerminatorText = /\*\*(STOP|RETURN)\*\*/.test(t) || /\*\*GOTO\*\*/.test(t);
+
+  // Plain prose / list / run-script cards: the text alone tells us.
+  if (exit.kind !== 'if' && exit.kind !== 'else') return hasTerminatorText;
+
+  // For IF / ELSE the picture is more complex: the step only terminates
+  // if EVERY branch (including the implicit FALSE branch when no ELSE
+  // exists) reaches a terminator. Otherwise there is a fall-through path
+  // to the next step in document order, and the visualiser must draw
+  // that edge.
+  const groupCards = group.cardIds
+    .map((id) => cardById.get(id))
+    .filter((c): c is FlowCard => Boolean(c));
+
+  if (exit.kind === 'if') {
+    // IF alone always has an implicit FALSE fall-through, so only a
+    // paired ELSE whose branch also terminates closes the step.
+    if (!hasTerminatorText) return false;
+    const elseCard = findFollowingElse(exit, groupCards);
+    if (!elseCard) return false;
+    return branchCardTerminates(elseCard, groupCards);
+  }
+
+  // kind === 'else': need the preceding IF's branch to terminate too.
+  if (!hasTerminatorText) return false;
+  const ifCard = findPrecedingIf(exit, groupCards);
+  if (!ifCard) return false;
+  return branchCardTerminates(ifCard, groupCards);
+}
+
+function findFollowingElse(ifCard: FlowCard, groupCards: FlowCard[]): FlowCard | null {
+  const idx = groupCards.findIndex((c) => c.id === ifCard.id);
+  for (let j = idx + 1; j < groupCards.length; j++) {
+    const c = groupCards[j];
+    if (c.kind === 'else') return c;
+    if (c.kind === 'branch-item' || c.kind === 'error' || c.kind === 'timeout') continue;
+    return null; // prose / run-script / another if broke the pairing
+  }
+  return null;
+}
+
+function findPrecedingIf(elseCard: FlowCard, groupCards: FlowCard[]): FlowCard | null {
+  const idx = groupCards.findIndex((c) => c.id === elseCard.id);
+  for (let j = idx - 1; j >= 0; j--) {
+    const c = groupCards[j];
+    if (c.kind === 'if') return c;
+    if (c.kind === 'branch-item' || c.kind === 'error' || c.kind === 'timeout') continue;
+    return null;
+  }
+  return null;
+}
+
+function branchCardTerminates(card: FlowCard, groupCards: FlowCard[]): boolean {
+  // After collapseSimpleIfs / collapseElseWithSingleChild the branch action
+  // is inlined into the card's text. Otherwise inspect the branch-items.
+  if (/\*\*(STOP|RETURN)\*\*/.test(card.text) || /\*\*GOTO\*\*/.test(card.text)) return true;
+  const children = groupCards.filter(
+    (c) => c.kind === 'branch-item' && c.parentId === card.id,
+  );
+  if (children.length === 0) return false;
+  return children.every(
+    (c) => /\*\*(STOP|RETURN)\*\*/.test(c.text) || /\*\*GOTO\*\*/.test(c.text),
+  );
 }

@@ -689,9 +689,20 @@ The operator sees breadcrumbs (`inbound-email-triage > handle-new-enquiry`) and 
 
 ## Linter
 
-The Flowdown linter validates flow files against structural, error-coverage, logic, reference, and style rules. Run it after writing a flow to catch problems.
+The Flowdown linter validates flow files against structural, error-coverage, logic, reference, and style rules.
 
-Rules to know by heart (the ones that fail most often):
+### When you MUST lint
+
+Flowdown's whole point is unambiguous execution. A flow with structural or logic errors must never reach the runtime. Call `flowdown_lint` in these situations — every time, without exception:
+
+1. **Before saving a flow** to any `flows/` directory. If the lint returns errors, do not write the file. Fix the issues and re-lint first.
+2. **Before running a flow** via `flowdown_run` or `flow_step`. If lint errors exist, refuse to run and surface the errors to the operator.
+3. **After any major edit** — adding / removing / reordering steps, changing branch structure, rewriting decision logic, renaming a step referenced by GOTO. Small wording tweaks to prose do not require a re-lint; structural changes do.
+
+Linting is cheap (sub-second for a typical flow) and catches the class of bug that can silently corrupt a run — missing ELSE branches, unreachable steps, infinite loops, dangling GOTOs, unbalanced code fences, ambiguous decision chains.
+
+### Rules to know by heart (the ones that fail most often)
+
 - **S5**: flow must have `## On Flow Error` — no exceptions
 - **E1**: every step must have ON ERROR OR be caught by On Flow Error
 - **E2**: every WAIT must have at least one ON TIMEOUT with a specific time
@@ -699,9 +710,11 @@ Rules to know by heart (the ones that fail most often):
 - **L3**: every GOTO must target an existing step name
 - **L5**: no infinite loops — backward GOTOs need a bounded exit
 - **L6**: every branch path must terminate
+- **L10**: a bare `**ELSE**` must not follow multiple standalone `**IF**` blocks — use `**ELSE IF**` to chain them, or split into separate decisions
+- **L11**: `**RETURN**` and `**STOP**` are flow terminators, not English — they must start a line (or follow an `**IF**`/`**ELSE**` preamble) and must not share a line with "do not terminate" / "must complete" / "continue to next" language
+- **M1**: code fences must be balanced (every ``` opener has a closer)
+- **K1**: steps must not carry large bulleted guidance blocks (voice, tone, style rules, domain reference). Those belong in a skill; the step says "**RUN SKILL:** `name`" or "following the `name` skill" and trusts the skill for the detail. Thresholds: >8 top-level bullets or >500 chars of top-level bullet content
 - **Y1**: keywords must be UPPERCASE and bold
-
-If the user has a linter command available, run it and fix any errors before opening the flow in the visualiser.
 
 ---
 

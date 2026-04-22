@@ -79,6 +79,18 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
     return s;
   }, [graph]);
 
+  const stepEntryIds = useMemo(() => {
+    const s = new Set<string>();
+    if (graph) for (const g of graph.stepGroups) if (g.entryId) s.add(g.entryId);
+    return s;
+  }, [graph]);
+
+  const flowEntryId = useMemo(() => {
+    if (!graph) return null;
+    for (const g of graph.stepGroups) if (g.entryId) return g.entryId;
+    return null;
+  }, [graph]);
+
   // ---- Hub detection ----
   //
   // A "hub" is a card with many incoming GOTOs. Drawing them all as lines
@@ -496,6 +508,8 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
               }
               hubColours={hubColours}
               onHubClick={toggleHub}
+              isStepEntry={stepEntryIds.has(card.id)}
+              isFlowEntry={card.id === flowEntryId}
               style={{
                 left: `${pos.x}px`,
                 top: `${pos.y}px`,

@@ -161,6 +161,8 @@ export interface LintOptions {
   quiet?: boolean;
   /** Absolute path to the flow file being linted. Required for layout checks (S9, S10, R5). */
   filePath?: string;
+  /** Raw file content. Required for markdown sanity checks (M1). */
+  rawContent?: string;
 }
 
 /**

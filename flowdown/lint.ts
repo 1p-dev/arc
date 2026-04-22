@@ -105,7 +105,7 @@ async function lintFile(filePath: string, opts: CLIOptions, allFlows: ParsedFlow
   const flow = parseFlow(content, filename);
 
   const flowsDir = opts.flowsDir || path.dirname(filePath);
-  const pass1Results = runPass1(flow, { flowsDir, allFlows: allFlows ?? undefined, filePath });
+  const pass1Results = runPass1(flow, { flowsDir, allFlows: allFlows ?? undefined, filePath, rawContent: content });
 
   let pass2Results: LintResult[] | null = null;
   if (!opts.structuralOnly) {

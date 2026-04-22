@@ -33,6 +33,8 @@ const KIND_BORDER: Record<FlowCardKind, string> = {
 };
 
 const SELECTED_BORDER = "#4f6ef7";
+const ENTRY_BORDER = "#10b981"; // emerald-500
+const EXIT_BORDER = "#dc2626";  // red-600
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 export type FlashKind = null | "added" | "changed" | "removed";
@@ -51,6 +53,11 @@ interface FlowCardProps {
   hubColours?: Map<string, string>;
   /** Toggle-reveal a hub's hidden paths. */
   onHubClick?: (targetId: string) => void;
+  /** This card is the first (entry) card of its step group -- render the
+   *  step name as a title above the body. */
+  isStepEntry?: boolean;
+  /** This card is the flow's single entry point (first card of first step). */
+  isFlowEntry?: boolean;
   style?: React.CSSProperties;
   onInnerClick?: (
     target:
@@ -67,11 +74,19 @@ function FlowCardImpl({
   hubBadge,
   hubColours,
   onHubClick,
+  isStepEntry,
+  isFlowEntry,
   style,
   onInnerClick,
 }: FlowCardProps) {
   const html = highlight(card.text, { stepNames, hubColours });
-  const isExit = /\*\*RETURN\*\*|\*\*STOP\*\*/i.test(card.text);
+  // Full exit = every path through this card terminates. For `if` / `else`
+  // cards the RETURN/STOP is only inside one branch; the other branch falls
+  // through. Only treat plain prose / list / branch-item cards that contain
+  // a terminator as full exits.
+  const isExit =
+    (card.kind === 'prose' || card.kind === 'list' || card.kind === 'branch-item') &&
+    /\*\*RETURN\*\*|\*\*STOP\*\*/i.test(card.text);
   const rootRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
 
@@ -93,11 +108,15 @@ function FlowCardImpl({
       while (svg.firstChild) svg.removeChild(svg.firstChild);
 
       const rc = rough.svg(svg);
-      const stroke = selected ? SELECTED_BORDER : KIND_BORDER[card.kind];
+      let stroke = KIND_BORDER[card.kind];
+      if (selected) stroke = SELECTED_BORDER;
+      else if (isExit) stroke = EXIT_BORDER;
+      else if (isFlowEntry) stroke = ENTRY_BORDER;
+      const emphasised = selected || isExit || isFlowEntry;
       const pad = 2;
       const node = rc.rectangle(pad, pad, w - pad * 2, h - pad * 2, {
         stroke,
-        strokeWidth: selected ? 2 : 1.4,
+        strokeWidth: emphasised ? 2 : 1.4,
         roughness: 1.2,
         bowing: 1,
         fill: undefined,
@@ -111,7 +130,7 @@ function FlowCardImpl({
     const ro = new ResizeObserver(draw);
     ro.observe(root);
     return () => ro.disconnect();
-  }, [card.id, card.kind, selected]);
+  }, [card.id, card.kind, selected, isExit, isFlowEntry]);
 
   const handleInnerClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!onInnerClick) return;
@@ -154,6 +173,11 @@ function FlowCardImpl({
         >
           ← {hubBadge.count}
         </span>
+      )}
+      {isFlowEntry && <span className="fc-edge-badge fc-edge-badge--entry">ENTRY</span>}
+      {isExit && <span className="fc-edge-badge fc-edge-badge--exit">EXIT</span>}
+      {isStepEntry && card.stepName && (
+        <div className="fc-title">{card.stepName}</div>
       )}
       <div
         className="fc-body"

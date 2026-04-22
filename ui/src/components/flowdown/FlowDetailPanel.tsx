@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Pencil, StickyNote, X } from "lucide-react";
 import type { FlowStep } from "@flowdown/types.js";
+import type { FlowCard } from "@flowdown/visualGraph.js";
 import { highlight } from "./highlight";
 
 // ---------------------------------------------------------------------------
@@ -23,11 +24,33 @@ interface FlowDetailPanelProps {
    *  selected (the panel still mounts to reserve its column but renders
    *  an empty state). */
   step: FlowStep | null;
+  /** Cards belonging to this step, in document order. Drives the
+   *  per-card rendering of the body so a click on the canvas can scroll
+   *  the matching block into focus on the right. */
+  cardsForStep?: FlowCard[];
+  /** Id of the currently-selected card (or null). The matching block in
+   *  the body preview is scrolled into view and flashed. */
+  selectedCardId?: string | null;
   onClose: () => void;
   onSaveStepBody?: (stepName: string, newBody: string) => Promise<void>;
+  /** Invoked when a GOTO or RUN FLOW chip inside the rendered body is
+   *  clicked. Mirrors FlowCard's inner-click contract so the canvas and
+   *  panel have the same navigation behaviour. */
+  onInnerClick?: (
+    target:
+      | { kind: "goto"; stepName: string }
+      | { kind: "runflow"; flowName: string },
+  ) => void;
 }
 
-function FlowDetailPanelImpl({ step, onClose, onSaveStepBody }: FlowDetailPanelProps) {
+function FlowDetailPanelImpl({
+  step,
+  cardsForStep,
+  selectedCardId,
+  onClose,
+  onSaveStepBody,
+  onInnerClick,
+}: FlowDetailPanelProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
@@ -91,13 +114,38 @@ function FlowDetailPanelImpl({ step, onClose, onSaveStepBody }: FlowDetailPanelP
 
   const stepNames = useMemo(() => new Set<string>(), []); // filled in future if needed
 
-  const bodyPreview = useMemo(() => {
-    if (!step) return "";
-    // Render the whole step body via the inline highlighter so chips
-    // (GOTO, RUN FLOW, STOP) appear styled. The graph canvas is the
-    // primary reading surface; this is a reference view.
-    return highlight(step.body ?? "", { stepNames });
-  }, [step, stepNames]);
+  // Per-card HTML for the body preview. Each card gets its own block
+  // with data-card-id, so we can scroll the clicked card into view and
+  // flash it. Falls back to rendering the whole body as one blob if no
+  // per-step cards have been supplied.
+  const cardBlocks = useMemo(() => {
+    if (!step) return [];
+    if (!cardsForStep || cardsForStep.length === 0) {
+      return [{ id: `${step.name}:body`, html: highlight(step.body ?? "", { stepNames }) }];
+    }
+    return cardsForStep.map((c) => ({
+      id: c.id,
+      html: highlight(c.text, { stepNames }),
+    }));
+  }, [step, cardsForStep, stepNames]);
+
+  // Scroll the selected card's block into view and flash it when the
+  // selection changes.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!selectedCardId || editing) return;
+    const root = bodyRef.current;
+    if (!root) return;
+    const el = root.querySelector<HTMLElement>(
+      `[data-card-id="${cssEscape(selectedCardId)}"]`,
+    );
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.classList.remove("fd-detail-card--flash");
+    // Force reflow so the animation restarts on repeated clicks of the same card.
+    void el.offsetWidth;
+    el.classList.add("fd-detail-card--flash");
+  }, [selectedCardId, editing]);
 
   if (!step) {
     return (
@@ -209,9 +257,34 @@ function FlowDetailPanelImpl({ step, onClose, onSaveStepBody }: FlowDetailPanelP
 
         {!editing && (
           <div
+            ref={bodyRef}
             className="fd-detail-md"
-            dangerouslySetInnerHTML={{ __html: bodyPreview }}
-          />
+            onClick={(e) => {
+              if (!onInnerClick) return;
+              const el = (e.target as HTMLElement).closest<HTMLElement>(
+                "[data-goto], [data-runflow]",
+              );
+              if (!el) return;
+              e.stopPropagation();
+              const goto = el.getAttribute("data-goto");
+              const runflow = el.getAttribute("data-runflow");
+              if (goto) onInnerClick({ kind: "goto", stepName: goto });
+              else if (runflow) onInnerClick({ kind: "runflow", flowName: runflow });
+            }}
+          >
+            {cardBlocks.map((b) => (
+              <div
+                key={b.id}
+                data-card-id={b.id}
+                className={
+                  selectedCardId === b.id
+                    ? "fd-detail-card fd-detail-card--selected"
+                    : "fd-detail-card"
+                }
+                dangerouslySetInnerHTML={{ __html: b.html }}
+              />
+            ))}
+          </div>
         )}
 
         {editing && (
@@ -238,3 +311,9 @@ function FlowDetailPanelImpl({ step, onClose, onSaveStepBody }: FlowDetailPanelP
 }
 
 export const FlowDetailPanel = memo(FlowDetailPanelImpl);
+
+function cssEscape(v: string): string {
+  const g = globalThis as unknown as { CSS?: { escape?: (s: string) => string } };
+  if (typeof g.CSS?.escape === "function") return g.CSS.escape(v);
+  return v.replace(/(["\\])/g, "\\$1");
+}

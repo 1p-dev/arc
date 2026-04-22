@@ -558,8 +558,16 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
           {selectedStep && (
             <FlowDetailPanel
               step={selectedStep}
+              cardsForStep={flowGraph?.cards.filter(
+                (c) => c.stepName === selectedStep.name,
+              )}
+              selectedCardId={selectedCardId}
               onClose={() => handleSelectCard(null)}
               onSaveStepBody={handleSaveStepBody}
+              onInnerClick={(target) => {
+                if (target.kind === "goto") navigateToStep(target.stepName);
+                else if (target.kind === "runflow") handleRunFlow(target.flowName);
+              }}
             />
           )}
         </>

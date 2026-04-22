@@ -135,6 +135,45 @@
   z-index: 1;
 }
 
+.fc-title {
+  position: relative;
+  z-index: 1;
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 1.3;
+  color: hsl(var(--foreground));
+  margin: 0 0 8px 0;
+  letter-spacing: 0.2px;
+}
+
+/* ENTRY / EXIT badges -- hang off the card edge. Position corners and
+   colours are set per-variant below. */
+.fc-edge-badge {
+  position: absolute;
+  z-index: 3;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  color: #fff;
+  pointer-events: none;
+  line-height: 1.2;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+}
+
+.fc-edge-badge--entry {
+  top: -8px;
+  right: -6px;
+  background: #10b981;
+}
+
+.fc-edge-badge--exit {
+  bottom: -8px;
+  right: -6px;
+  background: #dc2626;
+}
+
 /* Exit card (contains RETURN / STOP) -- dark flat header so the operator
    can see at a glance where a branch exits the flow. */
 .fc--exit {
@@ -674,7 +713,51 @@
   font-size: 12px;
   line-height: 1.65;
   color: hsl(var(--foreground));
+}
+
+/* Per-card block in the panel body. Each card renders as its own div so
+   clicking a card in the canvas can scroll the matching block into view
+   and flash it. The flash uses an opacity fade on a positioned
+   pseudo-element (GPU-composited, no paints per frame) rather than
+   animating background-color. */
+.fd-detail-card {
+  position: relative;
+  isolation: isolate; /* contain z-index of ::before to this card */
   white-space: pre-wrap;
+  padding: 6px 8px;
+  margin: 0 -8px;
+  border-radius: 4px;
+  border-left: 2px solid transparent;
+  transition: border-color 0.15s ease;
+}
+
+.fd-detail-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(79, 110, 247, 0.28);
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  z-index: -1; /* behind the card's content; isolation keeps it local */
+  will-change: opacity;
+}
+
+.fd-detail-card--selected {
+  border-left-color: #4f6ef7;
+}
+
+.fd-detail-card--selected::before {
+  opacity: 0.45;
+}
+
+.fd-detail-card--flash::before {
+  animation: fd-detail-flash 0.9s ease-out forwards;
+}
+
+@keyframes fd-detail-flash {
+  0%   { opacity: 1; }
+  100% { opacity: 0.45; }
 }
 .fd-detail-empty {
   padding: 40px 16px;

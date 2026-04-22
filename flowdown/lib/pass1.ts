@@ -590,6 +590,204 @@ CHECKERS.Y3 = (flow) => {
   return errs;
 };
 
+// ---- L10: ELSE ambiguity ----
+//
+// A bare `**ELSE**` must attach to exactly one IF chain. If multiple
+// standalone `**IF**` blocks precede the ELSE without being linked via
+// `**ELSE IF**` (and without unrelated content breaking them into
+// independent chains), the ELSE's target is ambiguous. Flowdown's whole
+// point is zero ambiguity -- error, not warning.
+
+CHECKERS.L10 = (flow) => {
+  const errs: LintResult[] = [];
+  for (const s of flow.steps) {
+    let openIfs = 0;
+    let firstIfLine = 0;
+    for (const bl of s.bodyLines) {
+      const t = bl.text.trim();
+      if (/^\*\*ELSE\s+IF\*\*/i.test(t)) {
+        // Chain continues; don't touch openIfs.
+        continue;
+      }
+      if (/^\*\*ELSE\*\*/i.test(t)) {
+        if (openIfs === 0) {
+          errs.push(fail(
+            'L10',
+            `"${s.name}": ELSE has no preceding IF`,
+            s.name, bl.lineNum,
+            'Remove the ELSE or add an IF above it',
+          ));
+        } else if (openIfs > 1) {
+          errs.push(fail(
+            'L10',
+            `"${s.name}": ELSE is ambiguous - ${openIfs} standalone IF blocks precede it (first at line ${firstIfLine}). The ELSE could attach to any of them.`,
+            s.name, bl.lineNum,
+            'Change all but the first **IF** in the chain to **ELSE IF**, or split the decisions into separate chains each with their own ELSE',
+          ));
+        }
+        openIfs = 0;
+        continue;
+      }
+      if (/^\*\*IF\*\*/i.test(t)) {
+        if (openIfs === 0) firstIfLine = bl.lineNum;
+        openIfs++;
+        continue;
+      }
+      // Any other non-blank, non-branch-item line that isn't part of the
+      // IF header itself closes the chain -- the next IF will be independent.
+      if (t && !t.startsWith('- ') && !t.startsWith('>')) {
+        openIfs = 0;
+      }
+    }
+  }
+  return errs;
+};
+
+// ---- L11: RETURN / STOP must be terminators, not prose ----
+//
+// Flowdown's `**RETURN**` and `**STOP**` terminate the flow unconditionally.
+// Authors sometimes write them as English ("in this step's result **RETURN**
+// X") or contradict their effect ("**RETURN** X -- do not terminate here").
+// Either is a bug: the engine will end the flow at that keyword regardless
+// of the surrounding prose.
+//
+// Two patterns flagged:
+//   (a) The keyword appears mid-line after other prose. A valid terminator
+//       must start the line (optionally after `- ` / `> `) or follow an
+//       `**IF** ...` / `**ELSE IF** ...` / `**ELSE**` preamble on the same
+//       line (compact branch form).
+//   (b) The keyword is on a line that also contains language explicitly
+//       negating termination ("do not terminate", "must complete
+//       normally", "continue to", "next step must/can/will").
+
+CHECKERS.L11 = (flow) => {
+  const errs: LintResult[] = [];
+  const CONTRADICTIONS = /\b(do\s+not\s+terminate|don['’]?t\s+terminate|must\s+complete|completes?\s+normally|continue\s+to\s+(the\s+)?next|next\s+step\s+(can|will|must|should))\b/i;
+  const KW = /\*\*(RETURN|STOP)\*\*/i;
+  const PREAMBLE = /^\*\*(IF|ELSE\s+IF|ELSE)\*\*/i;
+
+  for (const s of flow.steps) {
+    for (const bl of s.bodyLines) {
+      const raw = bl.text;
+      const stripped = raw.replace(/^\s*(?:[->]\s+)?/, '');
+      const m = stripped.match(KW);
+      if (!m) continue;
+
+      // (a) Mid-prose keyword -- anything before it that isn't an IF/ELSE preamble.
+      if (m.index! > 0) {
+        const before = stripped.slice(0, m.index!).trim();
+        if (before && !PREAMBLE.test(before)) {
+          const snippet = before.length > 40 ? '...' + before.slice(-40) : before;
+          errs.push(fail(
+            'L11',
+            `"${s.name}": **${m[1].toUpperCase()}** appears mid-prose ("${snippet} **${m[1].toUpperCase()}**..."). Flowdown terminators must start the line or bullet; anything else ends the flow unexpectedly.`,
+            s.name, bl.lineNum,
+            `Move **${m[1].toUpperCase()}** to the start of its own line, or drop the bold/keyword formatting if you meant the word as English prose`,
+          ));
+          continue;
+        }
+      }
+
+      // (b) Contradicting language on the same line.
+      if (CONTRADICTIONS.test(raw)) {
+        errs.push(fail(
+          'L11',
+          `"${s.name}": **${m[1].toUpperCase()}** is paired with language that negates termination ("do not terminate" / "must complete" / "continue to next"). **${m[1].toUpperCase()}** ends the flow unconditionally -- the contradicting text will not prevent that.`,
+          s.name, bl.lineNum,
+          `Remove **${m[1].toUpperCase()}** if you want the step to fall through to the next step; or remove the contradicting language if you really do want to terminate here`,
+        ));
+      }
+    }
+  }
+  return errs;
+};
+
+// ---- K1: Knowledge extraction ----
+//
+// Flow steps should contain flow LOGIC: decisions, invocations, transitions.
+// Voice/tone/style guides, domain reference tables, brand rules, provider
+// URLs -- anything that would read the same across many flows -- belongs
+// in a skill, not baked into a step body.
+//
+// Signal: a top-level bulleted list (bullets that are NOT branch-items
+// hanging off an IF/ELSE IF/ELSE) that's large -- lots of items and/or
+// many characters. Branch-items are fine; those encode real decision
+// outcomes. Top-level guidance bullets are the smell.
+
+CHECKERS.K1 = (flow) => {
+  const errs: LintResult[] = [];
+  const MAX_GUIDANCE_BULLETS = 8;
+  const MAX_GUIDANCE_CHARS = 500;
+
+  for (const s of flow.steps) {
+    let guidanceBullets = 0;
+    let guidanceChars = 0;
+    let firstGuidanceLine = -1;
+    let inBranch = false; // true after **IF**/**ELSE**/**ELSE IF** until a non-bullet, non-blank line breaks it
+
+    for (const bl of s.bodyLines) {
+      const t = bl.text.trim();
+      if (!t) continue;
+      if (t.startsWith('>')) continue; // blockquotes are advisory, not guidance bullets
+      if (/^\*\*(IF|ELSE\s+IF|ELSE)\*\*/i.test(t)) {
+        inBranch = true;
+        continue;
+      }
+      if (t.startsWith('- ')) {
+        if (inBranch) continue; // branch-item under a decision -- legitimate
+        if (firstGuidanceLine < 0) firstGuidanceLine = bl.lineNum;
+        guidanceBullets++;
+        guidanceChars += t.length;
+        continue;
+      }
+      // Any other non-blank line (prose, RUN SCRIPT, RETURN, etc.) breaks the branch context.
+      inBranch = false;
+    }
+
+    if (guidanceBullets > MAX_GUIDANCE_BULLETS || guidanceChars > MAX_GUIDANCE_CHARS) {
+      errs.push(warn(
+        'K1',
+        `"${s.name}": step contains ${guidanceBullets} top-level guidance bullet(s) (${guidanceChars} chars starting at line ${firstGuidanceLine}). Large guidance lists usually describe voice/tone/style/domain reference that belongs in a skill, not a flow step. A step body should describe WHAT to do (flow logic); a skill describes HOW (voice, style, rules).`,
+        s.name, firstGuidanceLine,
+        `Extract the guidance to a skill (e.g. \`skills/<name>/SKILL.md\`) and replace these bullets with "**RUN SKILL:** \`<name>\`" or prose like "following the \`<name>\` skill"`,
+      ));
+    }
+  }
+  return errs;
+};
+
+// ---- Markdown sanity ----
+
+CHECKERS.M1 = (_flow, options) => {
+  const raw = options.rawContent;
+  if (!raw) return [];
+  const errs: LintResult[] = [];
+  let inFence = false;
+  let fenceOpenLine = -1;
+  const lines = raw.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    if (/^```/.test(lines[i].trim())) {
+      if (inFence) {
+        inFence = false;
+        fenceOpenLine = -1;
+      } else {
+        inFence = true;
+        fenceOpenLine = i + 1;
+      }
+    }
+  }
+  if (inFence) {
+    errs.push(fail(
+      'M1',
+      `Unclosed code fence opened at line ${fenceOpenLine}`,
+      null,
+      fenceOpenLine,
+      'Add a closing ``` on its own line after the fenced content',
+    ));
+  }
+  return errs;
+};
+
 // ---------------------------------------------------------------------------
 // Utility
 // ---------------------------------------------------------------------------

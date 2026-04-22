@@ -397,13 +397,39 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
       });
     }
 
-    // ---- STOP / RETURN (anywhere, but not on ON ERROR / ON TIMEOUT lines) ----
+    // ---- STOP / RETURN (only in keyword positions, not in English prose) ----
+    //
+    // Valid positions: start of line (optionally after "- " bullet or "> " quote),
+    // or immediately after an IF/ELSE IF/ELSE preamble on the same line. Matching
+    // `\bRETURN\b` anywhere produced false-positive Y1 warnings for English uses
+    // like "return the value", "the request returns", etc.
     const isHandlerLine = /^ON\s+(ERROR|TIMEOUT):/i.test(trimmed);
-    if (!isHandlerLine && /\bSTOP\b/i.test(trimmed)) {
-      kw.STOP.push({ ...base, text: rawTrimmed, uppercase: /\bSTOP\b/.test(trimmed), bold: isBold('STOP') });
-    }
-    if (!isHandlerLine && /\bRETURN\b/i.test(trimmed)) {
-      kw.RETURN.push({ ...base, text: rawTrimmed, uppercase: /\bRETURN\b/.test(trimmed), bold: isBold('RETURN') });
+    const atKeywordPosition = (kwName: string): RegExpMatchArray | null => {
+      // Start of line (after optional bullet/quote markers).
+      const startRe = new RegExp(`^\\s*(?:-\\s+)?(?:>\\s+)?(?:\\*\\*)?${kwName}(?:\\*\\*)?\\b`, 'i');
+      const m1 = trimmed.match(startRe);
+      if (m1) return m1;
+      // After an IF / ELSE IF / ELSE preamble on the same line.
+      const afterBranchRe = new RegExp(`\\*\\*(?:IF|ELSE(?:\\s+IF)?|ELSE)\\*\\*[^*\\n]*?(?:,\\s+|\\s+)(?:\\*\\*)?${kwName}(?:\\*\\*)?\\b`, 'i');
+      const m2 = trimmed.match(afterBranchRe);
+      if (m2) return m2;
+      return null;
+    };
+    if (!isHandlerLine) {
+      // Only treat as a keyword when the author has already signalled intent
+      // via bold markup or all-caps. Sentence-cased "Return" / "Stop" at the
+      // start of a line is normal English; flagging Y1 on it would pressure
+      // the author to over-format prose or force an awkward reword.
+      const stopM = atKeywordPosition('STOP');
+      if (stopM) {
+        const styled = /STOP/.test(stopM[0]) || isBold('STOP');
+        if (styled) kw.STOP.push({ ...base, text: rawTrimmed, uppercase: /STOP/.test(stopM[0]), bold: isBold('STOP') });
+      }
+      const retM = atKeywordPosition('RETURN');
+      if (retM) {
+        const styled = /RETURN/.test(retM[0]) || isBold('RETURN');
+        if (styled) kw.RETURN.push({ ...base, text: rawTrimmed, uppercase: /RETURN/.test(retM[0]), bold: isBold('RETURN') });
+      }
     }
 
     // ---- WAIT (line start) ----

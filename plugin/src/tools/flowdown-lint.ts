@@ -143,7 +143,7 @@ function lintFile(
   const content = nodeFs.readFileSync(filePath, "utf-8");
   const filename = nodePath.basename(filePath);
   const flow = parseFlow(content, filename);
-  const pass1Results = runPass1(flow, { flowsDir, allFlows: allFlows ?? undefined, filePath });
+  const pass1Results = runPass1(flow, { flowsDir, allFlows: allFlows ?? undefined, filePath, rawContent: content });
   const all = pass1Results;
   return {
     filename,
