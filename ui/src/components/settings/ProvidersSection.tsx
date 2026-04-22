@@ -49,6 +49,7 @@ const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
   deepseek: { name: "DeepSeek", color: "bg-indigo-500/10 text-indigo-600" },
   groq: { name: "Groq", color: "bg-red-500/10 text-red-600" },
   xai: { name: "Grok (xAI)", color: "bg-neutral-500/10 text-neutral-600" },
+  "cloud-ollama": { name: "Ollama Cloud", color: "bg-sky-500/10 text-sky-600" },
 };
 
 /** Map from ProviderInfo.provider to ProviderSetupScreen's ProviderDef id. */
@@ -193,10 +194,30 @@ export function ProvidersSection() {
       void (async () => {
         setRemoving(profileId);
         try {
-          const res = await gw.request("onboard.auth.remove", { profileId });
-          if (res.ok) {
-            setProviders(prev => prev.filter(p => p.id !== profileId));
-            setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
+          const provider = providers.find(p => p.id === profileId);
+          const isConfigProvider = profileId.endsWith(":config");
+
+          if (isConfigProvider && provider) {
+            // Config-based provider: remove from models.providers via config.patch
+            const configRes = await gw.request("config.get", {});
+            if (configRes.ok) {
+              const configPayload = configRes.payload as { config?: Record<string, unknown>; hash?: string };
+              const baseHash = configPayload.hash;
+              const raw = JSON.stringify({ models: { providers: { [provider.provider]: null } } });
+              const patchParams: Record<string, unknown> = { raw };
+              if (baseHash) patchParams.baseHash = baseHash;
+              const patchRes = await gw.request("config.patch", patchParams);
+              if (patchRes.ok) {
+                setProviders(prev => prev.filter(p => p.id !== profileId));
+                setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
+              }
+            }
+          } else {
+            const res = await gw.request("onboard.auth.remove", { profileId });
+            if (res.ok) {
+              setProviders(prev => prev.filter(p => p.id !== profileId));
+              setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
+            }
           }
         } finally {
           setRemoving(null);
@@ -207,7 +228,7 @@ export function ProvidersSection() {
       if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
       confirmTimerRef.current = setTimeout(() => setConfirmRemove(null), 3000);
     }
-  }, [gw, confirmRemove]);
+  }, [gw, confirmRemove, providers]);
 
   const handleTest = useCallback(async (p: ProviderInfo) => {
     const startMs = Date.now();
@@ -480,19 +501,21 @@ export function ProvidersSection() {
                         <span className="text-xs">Test</span>
                       </button>
 
-                      {/* Refresh / Re-auth button -- tries token refresh first, falls back to re-auth modal */}
-                      <button
-                        onClick={() => void handleRefresh(p)}
-                        disabled={refreshing === p.id}
-                        className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors disabled:opacity-50"
-                        title="Refresh token (re-authenticates if refresh fails)"
-                      >
-                        {refreshing === p.id ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <RefreshCw className="w-4 h-4" />
-                        )}
-                      </button>
+                      {/* Refresh / Re-auth button -- only for OAuth providers */}
+                      {p.type === "oauth" && (
+                        <button
+                          onClick={() => void handleRefresh(p)}
+                          disabled={refreshing === p.id}
+                          className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors disabled:opacity-50"
+                          title="Refresh token (re-authenticates if refresh fails)"
+                        >
+                          {refreshing === p.id ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <RefreshCw className="w-4 h-4" />
+                          )}
+                        </button>
+                      )}
 
                       {/* Remove button (two-step) */}
                       <button

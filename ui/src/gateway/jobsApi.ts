@@ -1996,7 +1996,6 @@ export function useProviderUsage(): {
     (force?: boolean) => {
       const reason = force ? "force-refetch" : prevStatusRef.current !== status ? `status: ${prevStatusRef.current} -> ${status}` : "mount/dep-change";
       prevStatusRef.current = status;
-      console.warn("[usage-debug] useProviderUsage.doFetch:", reason, "status:", status);
 
       if (status !== "connected") {
         setData(null);

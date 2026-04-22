@@ -21,6 +21,7 @@ const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
   deepseek: { name: "DeepSeek", color: "bg-indigo-500/10 text-indigo-600" },
   groq: { name: "Groq", color: "bg-red-500/10 text-red-600" },
   xai: { name: "Grok (xAI)", color: "bg-neutral-500/10 text-neutral-600" },
+  "cloud-ollama": { name: "Ollama Cloud", color: "bg-sky-500/10 text-sky-600" },
 };
 
 function providerDisplayName(provider: string): string {

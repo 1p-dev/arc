@@ -32,7 +32,7 @@ let usageCache: { data: ProviderUsageSummary; fetchedAt: number } | null = null;
 let usageInflight: Promise<ProviderUsageSummary | null> | null = null;
 let lastTimeoutAt = 0;
 
-const dbg = (...args: unknown[]) => console.warn("[usage-debug]", new Date().toISOString(), ...args);
+const dbg = (..._args: unknown[]) => {};
 
 export function getCachedProviderUsage(): ProviderUsageSummary | null {
   return usageCache?.data ?? null;

@@ -11,6 +11,8 @@ import {
   Loader2,
   Sparkles,
   Terminal,
+  X,
+  Zap,
 } from "lucide-react";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
@@ -42,21 +44,43 @@ interface ProviderDef {
   cliHint?: string;
   /** Default model to set as agents.defaults.model.primary when this is the first provider connected. */
   defaultModel?: string;
+  /** For providers that need a models.providers config entry (e.g. Ollama Cloud). */
+  providerConfig?: {
+    baseUrl: string;
+    api: string;
+  };
 }
 
 /** Provider IDs that use subsidised subscription pricing (not per-token API billing). */
 const SUBSCRIPTION_PROVIDER_IDS = new Set(["claude-code", "codex"]);
 
-const PROVIDERS: ProviderDef[] = [
+/** Fallback models when the browser can't fetch the catalogue (CORS). */
+const CLOUD_OLLAMA_FALLBACK_MODELS = [
+  { id: "deepseek-v3.2", name: "DeepSeek V3.2" },
+  { id: "qwen3.5:397b", name: "Qwen 3.5 397B" },
+  { id: "qwen3-coder:480b", name: "Qwen 3 Coder 480B" },
+  { id: "mistral-large-3:675b", name: "Mistral Large 3 675B" },
+  { id: "kimi-k2.6", name: "Kimi K2.6" },
+  { id: "glm-5.1", name: "GLM 5.1" },
+  { id: "nemotron-3-super", name: "Nemotron 3 Super" },
+  { id: "devstral-2:123b", name: "Devstral 2 123B" },
+  { id: "cogito-2.1:671b", name: "Cogito 2.1 671B" },
+  { id: "gpt-oss:120b", name: "GPT-OSS 120B" },
+];
+
+const PROVIDERS_SUBSCRIPTION: ProviderDef[] = [
   {
-    id: "openrouter",
-    name: "OpenRouter",
-    description: "Access many models with one API key",
-    color: "bg-violet-500/10 text-violet-600",
-    auth: "api-key",
-    envVar: "OPENROUTER_API_KEY",
-    placeholder: "sk-or-...",
-    defaultModel: "openrouter/anthropic/claude-opus-4-6",
+    id: "codex",
+    name: "ChatGPT Subscription",
+    description: "ChatGPT Plus/Pro via OpenAI",
+    color: "bg-emerald-500/10 text-emerald-600",
+    auth: "browser-oauth",
+    oauthProvider: "openai-codex",
+    oauthInstructions: [
+      "Click the button below to sign in with OpenAI.",
+      "After signing in, your browser will redirect to localhost -- this is expected to fail.",
+      "Copy the full URL from your browser address bar and paste it below.",
+    ],
   },
   {
     id: "claude-code",
@@ -71,20 +95,35 @@ const PROVIDERS: ProviderDef[] = [
       "Copy the code and paste it below.",
     ],
   },
+];
+
+const PROVIDERS_OTHER: ProviderDef[] = [
   {
-    id: "codex",
-    name: "ChatGPT Subscription",
-    description: "ChatGPT Plus/Pro via OpenAI",
-    color: "bg-emerald-500/10 text-emerald-600",
-    auth: "browser-oauth",
-    oauthProvider: "openai-codex",
-    oauthInstructions: [
-      "Click the button below to sign in with OpenAI.",
-      "After signing in, your browser will redirect to localhost -- this is expected to fail.",
-      "Copy the full URL from your browser address bar and paste it below.",
-    ],
+    id: "cloud-ollama",
+    name: "Ollama Cloud",
+    description: "Cloud-hosted open models (DeepSeek, Qwen, Gemma, Mistral)",
+    color: "bg-sky-500/10 text-sky-600",
+    auth: "api-key",
+    placeholder: "Ollama API key",
+    defaultModel: "cloud-ollama/deepseek-v3.2",
+    providerConfig: {
+      baseUrl: "https://ollama.com",
+      api: "ollama",
+    },
+  },
+  {
+    id: "openrouter",
+    name: "OpenRouter",
+    description: "Access many models with one API key",
+    color: "bg-violet-500/10 text-violet-600",
+    auth: "api-key",
+    envVar: "OPENROUTER_API_KEY",
+    placeholder: "sk-or-...",
+    defaultModel: "openrouter/anthropic/claude-opus-4-6",
   },
 ];
+
+const PROVIDERS: ProviderDef[] = [...PROVIDERS_SUBSCRIPTION, ...PROVIDERS_OTHER];
 
 const API_KEY_PROVIDERS: ProviderDef[] = [
   {
@@ -110,7 +149,7 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
   {
     id: "google-api",
     name: "Google Gemini API key",
-    description: "Direct API access",
+    description: "Direct API access (usage-based billing)",
     color: "bg-blue-500/10 text-blue-600",
     auth: "api-key",
     envVar: "GEMINI_API_KEY",
@@ -120,7 +159,7 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
   {
     id: "xai-api",
     name: "xAI (Grok)",
-    description: "Direct API access to Grok models",
+    description: "Direct API access (usage-based billing)",
     color: "bg-neutral-500/10 text-neutral-600",
     auth: "api-key",
     envVar: "XAI_API_KEY",
@@ -180,10 +219,15 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
   const [cpBaseUrl, setCpBaseUrl] = useState("");
   const [cpApiKey, setCpApiKey] = useState("");
   const [cpModelId, setCpModelId] = useState("");
+  const [cpApiType, setCpApiType] = useState<"openai" | "ollama">("openai");
+  const [cpTestStatus, setCpTestStatus] = useState<"idle" | "testing" | "ok" | "fail">("idle");
+  const [cpTestMessage, setCpTestMessage] = useState("");
+  const [cpTestRaw, setCpTestRaw] = useState<string | null>(null);
+  const [cpTestShowRaw, setCpTestShowRaw] = useState(false);
 
   const isOther = selected?.id === "__other";
   const envVarName = isOther ? customEnvVar.trim() : selected?.envVar ?? "";
-  const canSaveKey = envVarName.length > 0 && apiKey.trim().length > 0;
+  const canSaveKey = (envVarName.length > 0 || !!selected?.providerConfig) && apiKey.trim().length > 0;
   const canSaveToken = tokenValue.trim().length > 0;
 
   // Auto-select provider on mount when initialProviderId is set.
@@ -245,8 +289,8 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
   };
 
   // Save API key via config.patch (env var injection).
-  // When the provider has a modelsProvider config, also write a
-  // models.providers entry so the gateway can use the key directly.
+  // When the provider has a providerConfig, write a models.providers entry
+  // with the API key, base URL, and fetched model catalogue instead.
   const handleSaveKey = useCallback(async () => {
     if (!canSaveKey) return;
     setPhase("saving");
@@ -260,9 +304,46 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
       const configPayload = configRes.payload as { config?: Record<string, unknown>; hash?: string };
       const baseHash = configPayload.hash;
 
-      const patch: Record<string, unknown> = {
-        env: { vars: { [envVarName]: apiKey.trim() } },
-      };
+      const patch: Record<string, unknown> = {};
+
+      if (selected?.providerConfig) {
+        const { baseUrl, api } = selected.providerConfig;
+        const providerId = selected.id;
+
+        // Fetch available models (direct fetch -- may fail with CORS for cloud providers)
+        let models: Array<{ id: string; name: string }> = [];
+        try {
+          const headers: Record<string, string> = {};
+          if (apiKey.trim()) headers["Authorization"] = `Bearer ${apiKey.trim()}`;
+          const tagsUrl = api === "ollama" ? `${baseUrl}/api/tags` : `${baseUrl}/v1/models`;
+          const res = await fetch(tagsUrl, { headers });
+          if (res.ok) {
+            const data = await res.json();
+            if (api === "ollama" && Array.isArray(data.models)) {
+              models = data.models.map((m: { name: string }) => ({ id: m.name, name: m.name }));
+            } else if (Array.isArray(data.data)) {
+              models = data.data.map((m: { id: string }) => ({ id: m.id, name: m.id }));
+            }
+          }
+        } catch { /* CORS or network failure -- fall through to fallback */ }
+
+        if (models.length === 0 && providerId === "cloud-ollama") {
+          models = [...CLOUD_OLLAMA_FALLBACK_MODELS];
+        }
+
+        patch.models = {
+          providers: {
+            [providerId]: {
+              baseUrl,
+              api,
+              apiKey: apiKey.trim(),
+              models,
+            },
+          },
+        };
+      } else {
+        patch.env = { vars: { [envVarName]: apiKey.trim() } };
+      }
 
       // Set default model if none is configured and this provider has one.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -290,7 +371,66 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
   }, [gw, envVarName, apiKey, selected, canSaveKey]);
 
   // Save custom provider (base URL + API key + model) via config.patch.
-  const canSaveCustom = cpName.trim().length > 0 && cpBaseUrl.trim().length > 0 && cpApiKey.trim().length > 0 && cpModelId.trim().length > 0;
+  const canSaveCustom = cpName.trim().length > 0 && cpBaseUrl.trim().length > 0;
+  const canTestCustom = cpBaseUrl.trim().length > 0;
+
+  const handleTestCustomProvider = useCallback(async () => {
+    if (!canTestCustom) return;
+    setCpTestStatus("testing");
+    setCpTestMessage("");
+    setCpTestRaw(null);
+    setCpTestShowRaw(false);
+    const startMs = Date.now();
+
+    try {
+      const base = cpBaseUrl.trim().replace(/\/+$/, "");
+      const key = cpApiKey.trim() || undefined;
+      const isOllama = cpApiType === "ollama";
+
+      // Auto-discover a model to test with
+      const listUrl = isOllama ? `${base}/api/tags` : `${base}/v1/models`;
+      const listRes = await gw.request("provider.test", { url: listUrl, authKey: key });
+      if (!listRes.ok) {
+        const e = listRes.payload as Record<string, unknown> | undefined;
+        const r = listRes.error as Record<string, unknown> | undefined;
+        setCpTestRaw(JSON.stringify(listRes, null, 2));
+        throw new Error(String(e?.message ?? r?.message ?? e?.error ?? r?.error ?? "Could not list models"));
+      }
+      const listData = (listRes.payload as { data: Record<string, unknown> }).data;
+      const availableModels = isOllama
+        ? (listData.models as Array<{ name: string }> ?? []).map((m) => m.name)
+        : (listData.data as Array<{ id: string }> ?? []).map((m) => m.id);
+      if (availableModels.length === 0) throw new Error("No models available");
+      const testModelId = availableModels[0];
+
+      // Send a test completion
+      const chatUrl = isOllama ? `${base}/api/chat` : `${base}/v1/chat/completions`;
+      const chatBody = isOllama
+        ? { model: testModelId, messages: [{ role: "user", content: "Reply with only the word OK." }], stream: false }
+        : { model: testModelId, messages: [{ role: "user", content: "Reply with only the word OK." }], max_tokens: 10, stream: false };
+
+      const res = await gw.request("provider.test", { url: chatUrl, authKey: key, body: chatBody });
+      if (!res.ok) {
+        const e = res.payload as Record<string, unknown> | undefined;
+        const r = res.error as Record<string, unknown> | undefined;
+        setCpTestRaw(JSON.stringify(res, null, 2));
+        throw new Error(String(e?.message ?? r?.message ?? e?.error ?? r?.error ?? "Failed"));
+      }
+
+      const data = (res.payload as { data: Record<string, unknown> }).data;
+      const latencyMs = Date.now() - startMs;
+      const reply = isOllama
+        ? (data.message as { content?: string })?.content?.trim() ?? "(empty)"
+        : (data.choices as Array<{ message?: { content?: string } }> | undefined)?.[0]?.message?.content?.trim() ?? "(empty)";
+
+      setCpTestStatus("ok");
+      setCpTestMessage(`${testModelId}: "${reply}" · ${latencyMs}ms`);
+    } catch (err) {
+      setCpTestStatus("fail");
+      setCpTestMessage(err instanceof Error ? err.message : String(err));
+    }
+  }, [gw, cpBaseUrl, cpApiKey, cpApiType, canTestCustom]);
+
   const handleSaveCustomProvider = useCallback(async () => {
     if (!canSaveCustom) return;
     setPhase("saving");
@@ -303,15 +443,38 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
       const baseHash = configPayload.hash;
 
       const providerId = cpName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-      const modelId = cpModelId.trim();
+      const base = cpBaseUrl.trim().replace(/\/+$/, "");
+      const key = cpApiKey.trim() || undefined;
+
+      // Fetch available models via gateway proxy
+      let models: Array<{ id: string; name: string }> = [];
+      try {
+        const isOllama = cpApiType === "ollama";
+        const listUrl = isOllama ? `${base}/api/tags` : `${base}/v1/models`;
+        const listRes = await gw.request("provider.test", { url: listUrl, authKey: key });
+        if (listRes.ok) {
+          const listData = (listRes.payload as { data: Record<string, unknown> }).data;
+          if (isOllama && Array.isArray(listData.models)) {
+            models = (listData.models as Array<{ name: string }>).map((m) => ({ id: m.name, name: m.name }));
+          } else if (Array.isArray((listData as { data?: unknown[] }).data)) {
+            models = ((listData as { data: Array<{ id: string }> }).data).map((m) => ({ id: m.id, name: m.id }));
+          }
+        }
+      } catch { /* fall through with empty models */ }
+
+      const providerCfg: Record<string, unknown> = {
+        apiKey: key,
+        baseUrl: base,
+        models,
+      };
+      if (cpApiType === "ollama") {
+        providerCfg.api = "ollama";
+      }
+
       const patch: Record<string, unknown> = {
         models: {
           providers: {
-            [providerId]: {
-              apiKey: cpApiKey.trim(),
-              baseUrl: cpBaseUrl.trim().replace(/\/+$/, ""),
-              models: [{ id: modelId, name: modelId }],
-            },
+            [providerId]: providerCfg,
           },
         },
       };
@@ -319,8 +482,8 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
       // Set default model if none is configured.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const currentPrimary = (configPayload.config as any)?.agents?.defaults?.model?.primary;
-      if (!currentPrimary) {
-        patch.agents = { defaults: { model: { primary: `${providerId}/${modelId}` } } };
+      if (!currentPrimary && models.length > 0) {
+        patch.agents = { defaults: { model: { primary: `${providerId}/${models[0].id}` } } };
       }
 
       const raw = JSON.stringify(patch);
@@ -335,7 +498,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [gw, cpName, cpBaseUrl, cpApiKey, cpModelId, canSaveCustom]);
+  }, [gw, cpName, cpBaseUrl, cpApiKey, cpModelId, cpApiType, canSaveCustom]);
 
   // Save token via onboard.auth.token RPC (writes to auth-profiles.json).
   const handleSaveToken = useCallback(async () => {
@@ -469,7 +632,11 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
           {/* Phase: select provider */}
           {phase === "select" && (
             <div className="space-y-2">
-              {PROVIDERS.map((p) => (
+              {PROVIDERS_SUBSCRIPTION.map((p) => (
+                <ProviderCard key={p.id} provider={p} onClick={() => handleSelect(p)} />
+              ))}
+              <div className="py-2"><div className="border-t border-border" /></div>
+              {PROVIDERS_OTHER.map((p) => (
                 <ProviderCard key={p.id} provider={p} onClick={() => handleSelect(p)} />
               ))}
               <div className="pt-2">
@@ -501,19 +668,9 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
                 icon={<Globe className="w-4 h-4" />}
                 onClick={() => {
                   setCpName(""); setCpBaseUrl(""); setCpApiKey(""); setCpModelId("");
+                  setCpApiType("openai"); setCpTestStatus("idle"); setCpTestMessage("");
                   setErrorMsg(null); setPhase("custom-provider");
                 }}
-              />
-              <ProviderCard
-                provider={{
-                  id: "__other",
-                  name: "Other provider",
-                  description: "Custom environment variable",
-                  color: "bg-muted text-muted-foreground",
-                  auth: "api-key",
-                }}
-                icon={<Terminal className="w-4 h-4" />}
-                onClick={handleSelectOther}
               />
               <div className="pt-2">
                 <button
@@ -874,26 +1031,58 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
                 />
               </div>
               <div className="space-y-2">
+                <label className="text-sm font-medium text-foreground">API type</label>
+                <div className="flex gap-1 p-0.5 bg-muted rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => { setCpApiType("openai"); setCpTestStatus("idle"); setCpTestMessage(""); }}
+                    className={`flex-1 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                      cpApiType === "openai" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    OpenAI-compatible
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setCpApiType("ollama"); setCpTestStatus("idle"); setCpTestMessage(""); }}
+                    className={`flex-1 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                      cpApiType === "ollama" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    Ollama
+                  </button>
+                </div>
+              </div>
+              <div className="space-y-2">
                 <label className="text-sm font-medium text-foreground">Base URL</label>
                 <input
                   type="text"
                   value={cpBaseUrl}
                   onChange={(e) => setCpBaseUrl(e.target.value)}
-                  placeholder="https://api.example.com/v1"
+                  placeholder={cpApiType === "ollama" ? "https://my-domain.com:11434" : "https://api.example.com/v1"}
                   className={inputCls + " font-mono text-xs"}
                 />
                 <p className="text-xs text-muted-foreground">
-                  OpenAI-compatible chat completions endpoint (without /chat/completions).
+                  {cpApiType === "ollama"
+                    ? "Base URL only, without /api (e.g. https://my-server:11434)."
+                    : "OpenAI-compatible chat completions endpoint (without /chat/completions)."}
                 </p>
+                {cpApiType === "ollama" && (
+                  <p className="text-xs text-muted-foreground italic">
+                    Note: there is an Ollama Cloud provider also, use that if needed.
+                  </p>
+                )}
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-medium text-foreground">API key</label>
+                <label className="text-sm font-medium text-foreground">
+                  API key
+                </label>
                 <div className="relative">
                   <input
                     type={showKey ? "text" : "password"}
                     value={cpApiKey}
                     onChange={(e) => setCpApiKey(e.target.value)}
-                    placeholder="sk-..."
+                    placeholder={cpApiType === "ollama" ? "a1b2c3d4e5f6..." : "sk-..."}
                     className={inputCls + " pr-10 font-mono"}
                   />
                   <button
@@ -906,16 +1095,55 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
                   </button>
                 </div>
               </div>
+              {/* Test connection */}
               <div className="space-y-2">
-                <label className="text-sm font-medium text-foreground">Model ID</label>
-                <input
-                  type="text"
-                  value={cpModelId}
-                  onChange={(e) => setCpModelId(e.target.value)}
-                  placeholder="e.g. gpt-4o, llama-3-70b"
-                  className={inputCls + " font-mono"}
-                />
+                <button
+                  type="button"
+                  onClick={() => void handleTestCustomProvider()}
+                  disabled={!canTestCustom || cpTestStatus === "testing"}
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-border text-sm font-medium hover:bg-accent transition-colors disabled:opacity-40"
+                >
+                  {cpTestStatus === "testing" ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : cpTestStatus === "ok" ? (
+                    <Check className="w-3.5 h-3.5 text-green-500" />
+                  ) : cpTestStatus === "fail" ? (
+                    <X className="w-3.5 h-3.5 text-destructive" />
+                  ) : (
+                    <Zap className="w-3.5 h-3.5" />
+                  )}
+                  Test connection
+                </button>
+                {cpTestStatus === "ok" && (
+                  <div className="flex items-center gap-1.5 px-1">
+                    <Check className="w-3 h-3 text-green-500 shrink-0" />
+                    <span className="text-[11px] text-green-600">{cpTestMessage}</span>
+                  </div>
+                )}
+                {cpTestStatus === "fail" && (
+                  <div className="space-y-1 px-1">
+                    <div className="flex items-center gap-1.5">
+                      <X className="w-3 h-3 text-destructive shrink-0" />
+                      <span className="text-[11px] text-destructive">{cpTestMessage}</span>
+                      {cpTestRaw && (
+                        <button
+                          type="button"
+                          onClick={() => setCpTestShowRaw((v) => !v)}
+                          className="text-[10px] text-muted-foreground hover:text-foreground underline ml-1"
+                        >
+                          {cpTestShowRaw ? "hide" : "debug"}
+                        </button>
+                      )}
+                    </div>
+                    {cpTestShowRaw && cpTestRaw && (
+                      <pre className="text-[10px] text-muted-foreground bg-muted rounded p-2 overflow-x-auto max-h-40 whitespace-pre-wrap break-all">
+                        {cpTestRaw}
+                      </pre>
+                    )}
+                  </div>
+                )}
               </div>
+
               <div className="flex gap-3">
                 <button
                   onClick={handleBackToMore}

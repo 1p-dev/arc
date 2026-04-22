@@ -1722,6 +1722,33 @@ const teamOrchestration = {
       }
     });
 
+    // Proxy a provider connection test from the UI (avoids CORS).
+    api.registerGatewayMethod("provider.test", async ({ params, respond }: any) => {
+      const { url, authKey, body, method: httpMethod } = params ?? {};
+      if (!url) return respond(false, { error: "missing_params", message: "url required" });
+      try {
+        const headers: Record<string, string> = {};
+        const isPost = body !== undefined && body !== null;
+        if (isPost) headers["Content-Type"] = "application/json";
+        if (authKey) headers["Authorization"] = `Bearer ${authKey}`;
+        const res = await fetch(url, {
+          method: httpMethod ?? (isPost ? "POST" : "GET"),
+          headers,
+          body: isPost ? JSON.stringify(body) : undefined,
+          signal: AbortSignal.timeout(60_000),
+        });
+        const text = await res.text();
+        if (!res.ok) {
+          let errMsg = `${res.status} ${res.statusText}`;
+          try { const j = JSON.parse(text); errMsg = j.error?.message || j.error || errMsg; } catch {}
+          return respond(false, { error: "provider_error", message: errMsg });
+        }
+        respond(true, { data: JSON.parse(text) });
+      } catch (e: any) {
+        respond(false, { error: "fetch_failed", message: e?.message ?? String(e) });
+      }
+    });
+
     // Drop the flow registry cache for a workspace (e.g. after the LLM
     // writes a new flow file). The resolver already has a 60s TTL so this
     // is only needed for immediate visibility.
