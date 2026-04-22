@@ -48,12 +48,13 @@ export function readPluginDocuments(pluginDbPath: string, workspaceBasePath: str
     const docs: SearchDocument[] = [];
     const jobs = selectAll(db, "jobs");
     const runs = selectAll(db, "runs");
-    const activities = selectAll(db, "activities", "ORDER BY timestamp ASC");
 
     const jobsById = new Map(jobs.map((row) => [String(row.id), row]));
     const runsById = new Map(runs.map((row) => [String(row.id), row]));
     const runsByJobId = groupBy(runs, (row) => String(row.jobId));
-    const activitiesByTaskId = groupBy(activities, (row) => String(row.taskId));
+    const activitiesByTaskId = hasTable(db, "activities")
+      ? groupByQuery(db, "SELECT * FROM activities ORDER BY timestamp ASC", (row) => String(row.taskId))
+      : new Map<string, Array<Record<string, unknown>>>();
 
     for (const row of jobs) {
       const jobId = String(row.id);
@@ -200,6 +201,15 @@ function groupBy<T>(items: T[], keyFn: (item: T) => string): Map<string, T[]> {
     }
   }
   return groups;
+}
+
+function groupByQuery(
+  db: DatabaseLike,
+  sql: string,
+  keyFn: (row: Record<string, unknown>) => string,
+): Map<string, Array<Record<string, unknown>>> {
+  const rows = db.prepare(sql).all();
+  return groupBy(rows, keyFn);
 }
 
 function buildJobBody(

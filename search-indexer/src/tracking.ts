@@ -161,9 +161,17 @@ export function upsertDocumentRows(params: {
 export function deleteStaleDocumentRows(params: {
   db: Database;
   activeIds: Set<string>;
+  existingIds?: Map<string, unknown> | Set<string>;
 }): string[] {
-  const existingIds = loadExistingDocumentIds(params.db);
-  const staleIds = [...existingIds].filter((id) => !params.activeIds.has(id));
+  const knownIds = params.existingIds instanceof Set
+    ? params.existingIds
+    : params.existingIds
+      ? new Set(params.existingIds.keys())
+      : loadExistingDocumentIds(params.db);
+  const staleIds: string[] = [];
+  for (const id of knownIds) {
+    if (!params.activeIds.has(id)) staleIds.push(id);
+  }
   if (staleIds.length === 0) return [];
   const stmt = params.db.prepare("DELETE FROM search_documents WHERE doc_id = ?");
   params.db.exec("BEGIN");

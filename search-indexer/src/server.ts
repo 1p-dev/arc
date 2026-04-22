@@ -189,6 +189,27 @@ function formatHit(row: Record<string, unknown>): Record<string, unknown> {
   };
 }
 
+/**
+ * Collapse chunk hits: when multiple chunks of the same message match,
+ * keep only the first (best-ranked) hit.  Keyed on session_key + message_index
+ * so non-chunked docs and non-session types pass through unchanged.
+ */
+export function deduplicateChunkHits(hits: Record<string, unknown>[]): Record<string, unknown>[] {
+  const seen = new Set<string>();
+  const out: Record<string, unknown>[] = [];
+  for (const hit of hits) {
+    if (hit.type !== "session_message" || hit.message_index == null) {
+      out.push(hit);
+      continue;
+    }
+    const key = `${hit.session_key}:${hit.message_index}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(hit);
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // HTTP server
 // ---------------------------------------------------------------------------
@@ -199,17 +220,24 @@ export function createServer(params: {
 }): http.Server & { runFullReindex: () => Promise<{ ok: boolean; indexed: number; deleted: number; skipped?: boolean }> } {
 
   function runFullReindex(): Promise<{ ok: boolean; indexed: number; deleted: number; skipped?: boolean }> {
-    const documents = normalizeDocuments(collectAllDocuments(params.config));
+    const documents = collectAllDocuments(params.config);
+    normalizeDocumentsInPlace(documents);
     const existingStates = loadExistingDocumentStates(params.db);
-    const documentsToUpsert = documents.filter((doc) => {
+    const documentsToUpsert: SearchDocument[] = [];
+    const activeIds = new Set<string>();
+    for (const doc of documents) {
+      activeIds.add(doc.id);
       const existing = existingStates.get(doc.id);
-      if (!existing) return true;
-      const nextStalenessKey = resolveStalenessKey(doc);
-      if (existing.stalenessKey) return existing.stalenessKey !== nextStalenessKey;
-      return existing.contentHash !== hashDocument(doc);
-    });
-    const activeIds = new Set(documents.map((doc) => doc.id));
-    const staleIds = deleteStaleDocumentRows({ db: params.db, activeIds });
+      if (!existing) {
+        documentsToUpsert.push(doc);
+      } else {
+        const nextStalenessKey = resolveStalenessKey(doc);
+        if (existing.stalenessKey ? existing.stalenessKey !== nextStalenessKey : existing.contentHash !== hashDocument(doc)) {
+          documentsToUpsert.push(doc);
+        }
+      }
+    }
+    const staleIds = deleteStaleDocumentRows({ db: params.db, activeIds, existingIds: existingStates });
 
     if (documentsToUpsert.length === 0 && staleIds.length === 0) {
       return Promise.resolve({ ok: true, indexed: 0, deleted: 0, skipped: true });
@@ -337,7 +365,7 @@ export function createServer(params: {
               configPath: params.config.openclawConfigPath,
               stateDir: params.config.openclawStateDir,
             });
-            documents = normalizeDocuments(documents);
+            normalizeDocumentsInPlace(documents);
             deleteDocumentsByType({ db: params.db, types: ["session", "session_message"] });
             if (documents.length > 0) {
               upsertDocumentRows({ db: params.db, documents });
@@ -354,7 +382,7 @@ export function createServer(params: {
               configPath: params.config.openclawConfigPath,
               stateDir: params.config.openclawStateDir,
             });
-            documents = normalizeDocuments(documents);
+            normalizeDocumentsInPlace(documents);
             deleteDocumentsByType({ db: params.db, types: ["agent"] });
             if (documents.length > 0) {
               upsertDocumentRows({ db: params.db, documents });
@@ -372,7 +400,7 @@ export function createServer(params: {
               stateDir: params.config.openclawStateDir,
               homeDir: params.config.homeDir,
             });
-            documents = normalizeDocuments(documents);
+            normalizeDocumentsInPlace(documents);
             deleteDocumentsByType({ db: params.db, types: ["skill"] });
             if (documents.length > 0) {
               upsertDocumentRows({ db: params.db, documents });
@@ -477,14 +505,20 @@ export function createServer(params: {
       sql += " LIMIT ? OFFSET ?";
       sqlParams.push(limit, offset);
 
-      const rows = params.db.prepare(sql).all(...sqlParams);
+      // Fetch extra rows to account for chunk deduplication
+      const fetchLimit = limit + Math.ceil(limit * 0.5);
+      const fetchSql = sql.replace(/LIMIT \? OFFSET \?$/, "LIMIT ? OFFSET ?");
+      sqlParams[sqlParams.length - 2] = fetchLimit;
+      const rows = params.db.prepare(fetchSql).all(...sqlParams);
+      const allHits = rows.map(formatHit);
+      const deduped = deduplicateChunkHits(allHits).slice(0, limit);
       const processingTimeMs = Math.round(performance.now() - start);
 
       const result = {
-        hits: rows.map(formatHit),
+        hits: deduped,
         query,
         processingTimeMs,
-        estimatedTotalHits: rows.length,
+        estimatedTotalHits: deduped.length,
         offset,
         limit,
       };
@@ -604,14 +638,12 @@ function stringValue(value: unknown): string | undefined {
 
 function collectAllDocuments(config: SearchIndexerConfig): SearchDocument[] {
   const deletedSessionKeys = readDeletedSessionKeys(config.pluginDbPath);
-  const docs = [
-    ...readPluginDocuments(config.pluginDbPath, config.workspaceBasePath),
-    ...readOpenClawDocuments({
-      configPath: config.openclawConfigPath,
-      stateDir: config.openclawStateDir,
-      homeDir: config.homeDir,
-    }),
-  ];
+  const docs = readPluginDocuments(config.pluginDbPath, config.workspaceBasePath);
+  docs.push(...readOpenClawDocuments({
+    configPath: config.openclawConfigPath,
+    stateDir: config.openclawStateDir,
+    homeDir: config.homeDir,
+  }));
   if (deletedSessionKeys.size === 0) return docs;
   return docs.filter((doc) => {
     if (doc.type !== "session" && doc.type !== "session_message") return true;
@@ -632,6 +664,14 @@ function normalizeDocuments(documents: SearchDocument[]): SearchDocument[] {
     created_at_ts: doc.created_at_ts ?? isoToEpoch(doc.created_at),
     updated_at_ts: doc.updated_at_ts ?? isoToEpoch(doc.updated_at ?? doc.message_created_at),
   }));
+}
+
+export function normalizeDocumentsInPlace(documents: SearchDocument[]): void {
+  for (const doc of documents) {
+    doc.id = normalizeDocumentId(doc.id);
+    doc.created_at_ts = doc.created_at_ts ?? isoToEpoch(doc.created_at);
+    doc.updated_at_ts = doc.updated_at_ts ?? isoToEpoch(doc.updated_at ?? doc.message_created_at);
+  }
 }
 
 function normalizeDocumentId(value: string): string {

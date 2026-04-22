@@ -351,6 +351,8 @@ function sessionStoreToDocs(params: {
   return docs;
 }
 
+const SESSION_SUMMARY_MESSAGES = 12;
+
 function sessionEntryToDocs(params: {
   sessionKey: string;
   entry: SessionEntry;
@@ -366,16 +368,23 @@ function sessionEntryToDocs(params: {
   });
   const transcriptUpdatedAt = safeFileMtimeIso(transcriptPath);
   const messages = readTranscriptMessages(transcriptPath);
+  const resolvedAgentId = deriveAgentIdFromSessionKey(sessionKey) || agentId;
   const messageDocs = buildSessionMessageDocuments({
     sessionKey,
     messages,
     scopeKey: `session:${sessionKey}`,
-    agentId: deriveAgentIdFromSessionKey(sessionKey) || agentId,
+    agentId: resolvedAgentId,
     fallbackUpdatedAt: transcriptUpdatedAt,
   });
-  const body = messageDocs
-    .map((message) => `${message.message_role ?? "unknown"}: ${message.body}`)
-    .join("\n");
+
+  const bodyParts: string[] = [];
+  if (entry.displayName?.trim()) bodyParts.push(entry.displayName.trim());
+  if (entry.subject?.trim()) bodyParts.push(entry.subject.trim());
+  const summaryCount = Math.min(messageDocs.length, SESSION_SUMMARY_MESSAGES);
+  for (let i = 0; i < summaryCount; i++) {
+    bodyParts.push(`${messageDocs[i].message_role ?? "unknown"}: ${messageDocs[i].body}`);
+  }
+
   const title =
     entry.displayName?.trim() ||
     entry.subject?.trim() ||
@@ -386,21 +395,19 @@ function sessionEntryToDocs(params: {
     type: "session",
     source_id: sessionKey,
     title,
-    body: [entry.displayName?.trim(), entry.subject?.trim(), body].filter(Boolean).join("\n"),
+    body: bodyParts.join("\n"),
     scope_key: `session:${sessionKey}`,
     updated_at:
       typeof entry.updatedAt === "number"
         ? new Date(entry.updatedAt).toISOString()
         : transcriptUpdatedAt,
     session_key: sessionKey,
-    agent_id: deriveAgentIdFromSessionKey(sessionKey) || agentId,
+    agent_id: resolvedAgentId,
     tags: ["session"],
   });
   for (const doc of messageDocs) {
-    docs.push({
-      ...doc,
-      session_title: title,
-    });
+    doc.session_title = title;
+    docs.push(doc);
   }
 
   return docs;
@@ -425,10 +432,15 @@ function resolveTranscriptPath(params: {
 function readTranscriptMessages(filePath: string): TranscriptMessage[] {
   if (!fs.existsSync(filePath)) return [];
   try {
-    const lines = fs.readFileSync(filePath, "utf8").split(/\r?\n/);
+    const raw = fs.readFileSync(filePath, "utf8");
     const out: TranscriptMessage[] = [];
-    for (const line of lines) {
-      if (!line.trim()) continue;
+    let start = 0;
+    while (start < raw.length) {
+      let end = raw.indexOf("\n", start);
+      if (end === -1) end = raw.length;
+      const line = raw.slice(start, end).trim();
+      start = end + 1;
+      if (!line) continue;
       const parsed = JSON.parse(line) as { message?: TranscriptMessage };
       if (parsed?.message) out.push(parsed.message);
     }
@@ -450,6 +462,25 @@ function extractMessageText(message: TranscriptMessage): string {
   return "";
 }
 
+const CHUNK_SIZE_CHARS = 4_000;
+
+export function chunkText(text: string, maxChars: number): string[] {
+  if (text.length <= maxChars) return [text];
+  const chunks: string[] = [];
+  let offset = 0;
+  while (offset < text.length) {
+    let end = offset + maxChars;
+    if (end < text.length) {
+      const lastNewline = text.lastIndexOf("\n", end);
+      if (lastNewline > offset) end = lastNewline;
+    }
+    chunks.push(text.slice(offset, end));
+    offset = end;
+    if (text[offset] === "\n") offset++;
+  }
+  return chunks;
+}
+
 function buildSessionMessageDocuments(params: {
   sessionKey: string;
   messages: TranscriptMessage[];
@@ -462,21 +493,29 @@ function buildSessionMessageDocuments(params: {
     const text = extractMessageText(message);
     if (!text) return;
     const messageCreatedAt = coerceTimestamp(message) ?? params.fallbackUpdatedAt;
-    docs.push({
-      id: `session_message:${params.sessionKey}:${index}`,
-      type: "session_message",
-      source_id: `${params.sessionKey}:${message.id ?? index}`,
-      title: buildSessionMessageTitle(params.sessionKey, index, message.role),
-      body: text,
-      scope_key: params.scopeKey,
-      session_key: params.sessionKey,
-      agent_id: params.agentId,
-      message_index: index,
-      message_role: message.role ?? "unknown",
-      message_created_at: messageCreatedAt,
-      updated_at: messageCreatedAt,
-      tags: ["session_message", message.role ?? "unknown"],
-    });
+    const chunks = chunkText(text, CHUNK_SIZE_CHARS);
+    for (let ci = 0; ci < chunks.length; ci++) {
+      const isChunked = chunks.length > 1;
+      docs.push({
+        id: isChunked
+          ? `session_message:${params.sessionKey}:${index}:c${ci}`
+          : `session_message:${params.sessionKey}:${index}`,
+        type: "session_message",
+        source_id: `${params.sessionKey}:${message.id ?? index}`,
+        title: buildSessionMessageTitle(params.sessionKey, index, message.role),
+        body: chunks[ci],
+        scope_key: params.scopeKey,
+        session_key: params.sessionKey,
+        agent_id: params.agentId,
+        message_index: index,
+        message_role: message.role ?? "unknown",
+        message_created_at: messageCreatedAt,
+        updated_at: messageCreatedAt,
+        tags: isChunked
+          ? ["session_message", message.role ?? "unknown", `chunk:${ci}:${chunks.length}`]
+          : ["session_message", message.role ?? "unknown"],
+      });
+    }
   });
   return docs;
 }

@@ -105,8 +105,11 @@ function hitRoute(hit: SearchHit): string {
     case "skill":
       return `/skills`;
     case "session":
-    case "session_message":
       return `/?session=${encodeURIComponent(hit.session_key ?? hit.source_id)}`;
+    case "session_message": {
+      const base = `/?session=${encodeURIComponent(hit.session_key ?? hit.source_id)}`;
+      return hit.message_index != null ? `${base}&msg=${hit.message_index}` : base;
+    }
     default:
       return `/`;
   }
