@@ -1,0 +1,57 @@
+import type { ReactNode } from "react";
+import { cn } from "@/lib/utils";
+
+const PROVIDER_LOGOS: Record<string, { src: string; backgroundClassName?: string }> = {
+  anthropic: { src: "/claude-logo.png" },
+  "anthropic-api": { src: "/claude-logo.png" },
+  "claude-code": { src: "/claude-logo.png" },
+  codex: { src: "/chatgpt-logo.png" },
+  openai: { src: "/chatgpt-logo.png" },
+  "openai-api": { src: "/chatgpt-logo.png" },
+  "openai-codex": { src: "/chatgpt-logo.png" },
+  gemini: { src: "/google-logo.png" },
+  google: { src: "/google-logo.png" },
+  "google-api": { src: "/google-logo.png" },
+  "google-vertex": { src: "/google-logo.png" },
+  ollama: { src: "/ollama-logo.png" },
+  "cloud-ollama": { src: "/ollama-logo.png" },
+  xai: { src: "/grok-logo.png", backgroundClassName: "bg-neutral-950" },
+  "xai-api": { src: "/grok-logo.png", backgroundClassName: "bg-neutral-950" },
+};
+
+function providerInitials(name: string): string {
+  return name.trim().slice(0, 2).toUpperCase() || "?";
+}
+
+export function ProviderLogo({
+  providerId,
+  name,
+  className,
+  fallback,
+  fallbackClassName,
+}: {
+  providerId?: string;
+  name: string;
+  className?: string;
+  fallback?: ReactNode;
+  fallbackClassName?: string;
+}) {
+  const logo = providerId ? PROVIDER_LOGOS[providerId] : undefined;
+
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "flex shrink-0 items-center justify-center overflow-hidden rounded-lg text-xs font-bold",
+        logo ? cn(logo.backgroundClassName ?? "bg-white", "ring-1 ring-border/70") : (fallbackClassName ?? "bg-muted text-muted-foreground"),
+        className,
+      )}
+    >
+      {logo ? (
+        <img src={logo.src} alt="" className="h-full w-full object-contain" />
+      ) : (
+        fallback ?? providerInitials(name)
+      )}
+    </span>
+  );
+}

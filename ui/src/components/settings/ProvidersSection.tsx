@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw } from "lucide-react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
+import { ProviderLogo } from "@/components/ProviderLogo";
 import { isModelFresh } from "@/components/ModelPickerModal";
 
 // ---------------------------------------------------------------------------
@@ -426,27 +427,31 @@ export function ProvidersSection() {
       ) : (
         <div className="space-y-1.5">
           {providers.map((p) => {
-            const initials = providerDisplayName(p.provider).slice(0, 2).toUpperCase();
+            const providerName = providerDisplayName(p.provider);
             const test = testResults[p.id] ?? { status: "idle" as const };
             return (
               <div
                 key={p.id}
-                className="rounded-lg border border-border"
+                className="overflow-hidden rounded-lg border border-border"
               >
-                  <div className="flex items-center gap-2 px-3 py-2.5">
-                    <span className={`shrink-0 w-7 h-7 rounded text-xs font-bold flex items-center justify-center ${providerColor(p.provider)}`}>
-                      {p.source === "env" ? (
-                        <Globe className="w-4 h-4" />
+                  <div className="flex min-h-14 items-center gap-3 pr-3">
+                    <ProviderLogo
+                      providerId={p.provider}
+                      name={providerName}
+                      className="h-14 w-14 rounded-none border-r border-border ring-0"
+                      fallbackClassName={providerColor(p.provider)}
+                      fallback={p.source === "env" ? (
+                        <Globe className="w-8 h-8" />
                       ) : p.type === "oauth" ? (
-                        <Shield className="w-4 h-4" />
+                        <Shield className="w-8 h-8" />
                       ) : (
-                        initials
+                        undefined
                       )}
-                    </span>
+                    />
 
                     <div className="flex-1 min-w-0">
                       <div className="text-sm font-medium text-foreground truncate">
-                        {providerDisplayName(p.provider)}
+                        {providerName}
                       </div>
                       <div className="flex items-center gap-2 mt-0.5">
                         <span className="text-[11px] text-muted-foreground font-mono truncate">

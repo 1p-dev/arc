@@ -12,6 +12,7 @@ import {
   Sparkles,
   Terminal,
 } from "lucide-react";
+import { ProviderLogo } from "@/components/ProviderLogo";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 
 // ---------------------------------------------------------------------------
@@ -1058,11 +1059,13 @@ function ProviderCard({
       className="w-full flex items-center justify-between gap-3 rounded-lg border border-border px-4 py-3 text-left hover:bg-accent transition-colors"
     >
       <div className="flex items-center gap-3 min-w-0">
-        <div
-          className={`w-9 h-9 rounded-lg ${provider.color} flex items-center justify-center shrink-0 text-xs font-bold`}
-        >
-          {icon ?? initials}
-        </div>
+        <ProviderLogo
+          providerId={provider.id}
+          name={provider.name}
+          className="w-9 h-9"
+          fallbackClassName={provider.color}
+          fallback={icon ?? initials}
+        />
         <div className="min-w-0">
           <div className="text-sm font-medium text-foreground">{provider.name}</div>
           <div className="text-xs text-muted-foreground truncate">{provider.description}</div>
