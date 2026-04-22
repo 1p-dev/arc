@@ -1064,12 +1064,12 @@ function GalleryRow({
   const scrollByTiles = useCallback((direction: 1 | -1) => {
     const el = scrollerRef.current;
     if (!el) return;
-    // A tile is 320px wide + 12px gap -- scroll 2 tiles at a time.
-    el.scrollBy({ left: direction * (320 + 12) * 2, behavior: "smooth" });
+    // A tile is 448px wide + 16px gap -- scroll 2 tiles at a time.
+    el.scrollBy({ left: direction * (448 + 16) * 2, behavior: "smooth" });
   }, []);
 
   return (
-    <div className="py-3">
+    <div className="py-5">
       <div className="px-5 pb-2 flex items-baseline gap-2">
         <h3 className={`text-sm font-semibold tracking-tight flex items-center gap-1.5 ${category === "Public-facing" ? "text-amber-600 dark:text-amber-400" : ""}`}>
           {category === "Public-facing" && <Shield className="w-3.5 h-3.5 self-center" />}
@@ -1084,7 +1084,7 @@ function GalleryRow({
           <button
             onClick={() => scrollByTiles(-1)}
             aria-label="Scroll left"
-            className="absolute left-2 top-12 -translate-y-1/2 z-10 w-12 h-12 rounded-full bg-foreground text-background hover:scale-110 shadow-xl flex items-center justify-center opacity-0 group-hover/row:opacity-100 transition-opacity duration-300"
+            className="absolute left-2 top-[4.5rem] -translate-y-1/2 z-10 w-12 h-12 rounded-full bg-foreground text-background hover:scale-110 shadow-xl flex items-center justify-center opacity-0 group-hover/row:opacity-100 transition-opacity duration-300"
           >
             <ChevronLeft className="w-6 h-6" strokeWidth={2.5} />
           </button>
@@ -1093,21 +1093,21 @@ function GalleryRow({
           <button
             onClick={() => scrollByTiles(1)}
             aria-label="Scroll right"
-            className="absolute right-2 top-12 -translate-y-1/2 z-10 w-12 h-12 rounded-full bg-foreground text-background hover:scale-110 shadow-xl flex items-center justify-center opacity-0 group-hover/row:opacity-100 transition-opacity duration-300"
+            className="absolute right-2 top-[4.5rem] -translate-y-1/2 z-10 w-12 h-12 rounded-full bg-foreground text-background hover:scale-110 shadow-xl flex items-center justify-center opacity-0 group-hover/row:opacity-100 transition-opacity duration-300"
           >
             <ChevronRight className="w-6 h-6" strokeWidth={2.5} />
           </button>
         )}
         <div
           ref={scrollerRef}
-          className="flex gap-3 overflow-x-auto pb-1 scroll-smooth [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent [&::-webkit-scrollbar-thumb]:transition-colors [&::-webkit-scrollbar-thumb]:duration-200 group-hover/row:[&::-webkit-scrollbar-thumb]:bg-foreground [scrollbar-color:transparent_transparent] group-hover/row:[scrollbar-color:hsl(var(--foreground))_transparent]"
+          className="flex gap-4 overflow-x-auto pb-1 scroll-smooth [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent [&::-webkit-scrollbar-thumb]:transition-colors [&::-webkit-scrollbar-thumb]:duration-200 group-hover/row:[&::-webkit-scrollbar-thumb]:bg-foreground [scrollbar-color:transparent_transparent] group-hover/row:[scrollbar-color:hsl(var(--foreground))_transparent]"
         >
         {showCreateNew && (
           <button
             onClick={onStartBlank}
-            className="shrink-0 w-80 h-24 rounded-xl border-2 border-dashed border-border bg-muted/20 hover:border-primary hover:bg-primary/5 transition-colors flex items-stretch overflow-hidden text-left text-muted-foreground hover:text-primary"
+            className="shrink-0 w-[28rem] h-36 rounded-xl border-2 border-dashed border-border bg-muted/20 hover:border-primary hover:bg-primary/5 transition-colors flex items-stretch overflow-hidden text-left text-muted-foreground hover:text-primary"
           >
-            <div className="w-24 h-24 bg-background/70 flex items-center justify-center shrink-0">
+            <div className="w-36 h-36 bg-background/70 flex items-center justify-center shrink-0">
               <Plus className="w-8 h-8" />
             </div>
             <div className="flex-1 min-w-0 px-3 py-2 flex flex-col justify-center">
@@ -1132,9 +1132,9 @@ function GalleryTile({ template, onSelect }: { template: TemplateSummary; onSele
   return (
     <button
       onClick={onSelect}
-      className="shrink-0 w-80 h-24 rounded-xl border border-border bg-card hover:border-primary hover:shadow-md transition-all overflow-hidden flex items-stretch text-left group"
+      className="shrink-0 w-[28rem] h-36 rounded-xl border border-border bg-card hover:border-primary hover:shadow-md transition-all overflow-hidden flex items-stretch text-left group"
     >
-      <div className="w-24 h-24 shrink-0 relative bg-muted/40 overflow-hidden">
+      <div className="w-36 h-36 shrink-0 relative bg-muted/40 overflow-hidden">
         {template.avatarDataUrl ? (
           <img
             src={template.avatarDataUrl}
@@ -1152,11 +1152,11 @@ function GalleryTile({ template, onSelect }: { template: TemplateSummary; onSele
           </span>
         )}
       </div>
-      <div className="flex-1 min-w-0 px-3 py-2 flex flex-col justify-center">
-        <div className={`text-sm font-semibold truncate ${template.sandbox ? "text-amber-600 dark:text-amber-400" : ""}`}>{template.name || template.title}</div>
-        <div className="text-xs text-muted-foreground truncate">{template.title}</div>
+      <div className="flex-1 min-w-0 px-3 py-2.5 flex flex-col justify-center">
+        <div className={`text-base font-semibold truncate ${template.sandbox ? "text-amber-600 dark:text-amber-400" : ""}`}>{template.name || template.title}</div>
+        <div className="text-sm text-muted-foreground truncate">{template.title}</div>
         {template.description && (
-          <div className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2 leading-snug">
+          <div className="text-xs text-muted-foreground mt-1 line-clamp-3 leading-snug">
             {template.description}
           </div>
         )}
