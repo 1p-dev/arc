@@ -416,7 +416,7 @@ export default function FlowRunDetail() {
                 {events.length === 0 && (
                   <div className="text-xs text-muted-foreground">No events yet.</div>
                 )}
-                {events.slice().reverse().map((ev) => {
+                {events.slice().map((ev) => {
                   const clickable = !!ev.step && stepToCardId.has(ev.step.toLowerCase());
                   const isSelected = !!ev.step && selectedStepName?.toLowerCase() === ev.step.toLowerCase();
                   return (
