@@ -219,7 +219,7 @@ export function createServer(params: {
   db: Database;
 }): http.Server & { runFullReindex: () => Promise<{ ok: boolean; indexed: number; deleted: number; skipped?: boolean }> } {
 
-  function runFullReindex(): Promise<{ ok: boolean; indexed: number; deleted: number; skipped?: boolean }> {
+  async function runFullReindex(): Promise<{ ok: boolean; indexed: number; deleted: number; skipped?: boolean }> {
     const documents = collectAllDocuments(params.config);
     normalizeDocumentsInPlace(documents);
     const existingStates = loadExistingDocumentStates(params.db);
@@ -240,14 +240,14 @@ export function createServer(params: {
     const staleIds = deleteStaleDocumentRows({ db: params.db, activeIds, existingIds: existingStates });
 
     if (documentsToUpsert.length === 0 && staleIds.length === 0) {
-      return Promise.resolve({ ok: true, indexed: 0, deleted: 0, skipped: true });
+      return { ok: true, indexed: 0, deleted: 0, skipped: true };
     }
 
     const runId = createRunId();
     beginRun({ db: params.db, runId, runType: "full", source: "all" });
-    upsertDocumentRows({ db: params.db, documents: documentsToUpsert });
+    await upsertDocumentRows({ db: params.db, documents: documentsToUpsert });
     completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documentsToUpsert.length, deleted: staleIds.length, errors: 0 } });
-    return Promise.resolve({ ok: true, indexed: documentsToUpsert.length, deleted: staleIds.length });
+    return { ok: true, indexed: documentsToUpsert.length, deleted: staleIds.length };
   }
 
   const server = http.createServer(async (req: http.IncomingMessage, res: http.ServerResponse) => {
@@ -305,7 +305,7 @@ export function createServer(params: {
         }
 
         deleteScopeRows({ db: params.db, scopeKey });
-        upsertDocumentRows({ db: params.db, documents });
+        await upsertDocumentRows({ db: params.db, documents });
 
         completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted: 0, errors: 0 } });
         res.writeHead(200, { "content-type": "application/json" });
@@ -368,7 +368,7 @@ export function createServer(params: {
             normalizeDocumentsInPlace(documents);
             deleteDocumentsByType({ db: params.db, types: ["session", "session_message"] });
             if (documents.length > 0) {
-              upsertDocumentRows({ db: params.db, documents });
+              await upsertDocumentRows({ db: params.db, documents });
             }
             completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted: 0, errors: 0 } });
             res.writeHead(200, { "content-type": "application/json" });
@@ -385,7 +385,7 @@ export function createServer(params: {
             normalizeDocumentsInPlace(documents);
             deleteDocumentsByType({ db: params.db, types: ["agent"] });
             if (documents.length > 0) {
-              upsertDocumentRows({ db: params.db, documents });
+              await upsertDocumentRows({ db: params.db, documents });
             }
             completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted: 0, errors: 0 } });
             res.writeHead(200, { "content-type": "application/json" });
@@ -403,7 +403,7 @@ export function createServer(params: {
             normalizeDocumentsInPlace(documents);
             deleteDocumentsByType({ db: params.db, types: ["skill"] });
             if (documents.length > 0) {
-              upsertDocumentRows({ db: params.db, documents });
+              await upsertDocumentRows({ db: params.db, documents });
             }
             completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted: 0, errors: 0 } });
             res.writeHead(200, { "content-type": "application/json" });
@@ -424,7 +424,7 @@ export function createServer(params: {
         }
         deleteScopeRows({ db: params.db, scopeKey });
         if (documents.length > 0) {
-          upsertDocumentRows({ db: params.db, documents });
+          await upsertDocumentRows({ db: params.db, documents });
         }
         completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted, errors: 0 } });
         res.writeHead(200, { "content-type": "application/json" });
@@ -536,10 +536,22 @@ export function createServer(params: {
 }
 
 // ---------------------------------------------------------------------------
-// Admin status
+// Admin status (cached to avoid COUNT(*) scans on every request)
 // ---------------------------------------------------------------------------
 
+const ADMIN_STATUS_CACHE_MS = 5_000;
+let adminStatusCache: { at: number; value: Record<string, unknown> } | null = null;
+
 function getAdminStatus(db: Database): Record<string, unknown> {
+  if (adminStatusCache && Date.now() - adminStatusCache.at < ADMIN_STATUS_CACHE_MS) {
+    return adminStatusCache.value;
+  }
+  const value = computeAdminStatus(db);
+  adminStatusCache = { at: Date.now(), value };
+  return value;
+}
+
+function computeAdminStatus(db: Database): Record<string, unknown> {
   const documentsRow = db.prepare(`
     SELECT COUNT(*) AS total_documents, MAX(indexed_at) AS last_indexed_at
     FROM search_documents

@@ -71,10 +71,12 @@ export function loadExistingDocumentStates(db: Database): Map<string, { stalenes
   );
 }
 
-export function upsertDocumentRows(params: {
+const UPSERT_BATCH_SIZE = 200;
+
+export async function upsertDocumentRows(params: {
   db: Database;
   documents: SearchDocument[];
-}): void {
+}): Promise<void> {
   if (params.documents.length === 0) return;
   const now = new Date().toISOString();
   const stmt = params.db.prepare(
@@ -116,45 +118,53 @@ export function upsertDocumentRows(params: {
        status = 'indexed',
        last_error = NULL`,
   );
-  params.db.exec("BEGIN");
-  try {
-    for (const doc of params.documents) {
-      const contentHash = hashDocument(doc);
-      const stalenessKey = resolveStalenessKey(doc, contentHash);
-      stmt.run(
-        doc.id,
-        doc.type,
-        doc.source_id,
-        doc.title ?? "",
-        doc.body ?? "",
-        doc.scope_key ?? null,
-        stalenessKey,
-        contentHash,
-        doc.created_at ?? null,
-        doc.updated_at ?? null,
-        doc.job_id ?? null,
-        doc.run_id ?? null,
-        doc.task_id ?? null,
-        doc.agent_id ?? null,
-        doc.workspace_id ?? null,
-        doc.workspace_path ?? null,
-        doc.skill_key ?? null,
-        doc.session_key ?? null,
-        doc.session_title ?? null,
-        doc.message_index ?? null,
-        doc.message_role ?? null,
-        doc.message_created_at ?? null,
-        doc.tags ? JSON.stringify(doc.tags) : null,
-        doc.created_at_ts ?? null,
-        doc.updated_at_ts ?? null,
-        doc.updated_at ?? null,
-        now,
-      );
+
+  for (let start = 0; start < params.documents.length; start += UPSERT_BATCH_SIZE) {
+    const end = Math.min(start + UPSERT_BATCH_SIZE, params.documents.length);
+    params.db.exec("BEGIN");
+    try {
+      for (let i = start; i < end; i++) {
+        const doc = params.documents[i];
+        const contentHash = hashDocument(doc);
+        const stalenessKey = resolveStalenessKey(doc, contentHash);
+        stmt.run(
+          doc.id,
+          doc.type,
+          doc.source_id,
+          doc.title ?? "",
+          doc.body ?? "",
+          doc.scope_key ?? null,
+          stalenessKey,
+          contentHash,
+          doc.created_at ?? null,
+          doc.updated_at ?? null,
+          doc.job_id ?? null,
+          doc.run_id ?? null,
+          doc.task_id ?? null,
+          doc.agent_id ?? null,
+          doc.workspace_id ?? null,
+          doc.workspace_path ?? null,
+          doc.skill_key ?? null,
+          doc.session_key ?? null,
+          doc.session_title ?? null,
+          doc.message_index ?? null,
+          doc.message_role ?? null,
+          doc.message_created_at ?? null,
+          doc.tags ? JSON.stringify(doc.tags) : null,
+          doc.created_at_ts ?? null,
+          doc.updated_at_ts ?? null,
+          doc.updated_at ?? null,
+          now,
+        );
+      }
+      params.db.exec("COMMIT");
+    } catch (err) {
+      params.db.exec("ROLLBACK");
+      throw err;
     }
-    params.db.exec("COMMIT");
-  } catch (err) {
-    params.db.exec("ROLLBACK");
-    throw err;
+    if (end < params.documents.length) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
   }
 }
 
