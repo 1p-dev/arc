@@ -361,6 +361,12 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
         throw new Error(patchRes.error?.message ?? "Failed to update gateway config");
       }
 
+      // New model providers need a full gateway restart (not just SIGUSR1)
+      // so that model discovery re-runs and models.list exposes them.
+      if (selected?.providerConfig) {
+        await gw.request("gateway.restart", {}).catch(() => {});
+      }
+
       setPhase("restarting");
     } catch (err) {
       setPhase("error");
@@ -490,6 +496,9 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
 
       const patchRes = await gw.request("config.patch", patchParams);
       if (!patchRes.ok) throw new Error(patchRes.error?.message ?? "Failed to update gateway config");
+
+      // Custom providers need a full restart for model discovery
+      await gw.request("gateway.restart", {}).catch(() => {});
 
       setPhase("restarting");
     } catch (err) {
