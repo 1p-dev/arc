@@ -964,6 +964,24 @@ function formatResults(opts: {
   lines.push(`context_search: ${queryStr} | ${flags.join(" | ")}`);
   lines.push("");
 
+  // Handoff nudge: if agent or template results are present, remind the
+  // model to offer handoff before proceeding. Placed in the tool result
+  // (not the system prompt) so it lands in the model's immediate context.
+  const allResults = opts.buckets.flatMap((b) => b.results);
+  const hasAgentHits = allResults.some(
+    (r) => r.provider === "fts5" && r.type === "agent",
+  );
+  const hasTemplateHits = allResults.some(
+    (r) => r.provider === "forge_templates",
+  );
+  if (hasAgentHits || hasTemplateHits) {
+    const parts: string[] = [];
+    if (hasAgentHits) parts.push("[fts5:agent] team agents");
+    if (hasTemplateHits) parts.push("[forge_templates] gallery templates");
+    lines.push(`⚠️ HANDOFF CHECK: ${parts.join(" and ")} found. You MUST offer to hand off to a matching agent or forge a new one before loading skills yourself. See nano-handoff.`);
+    lines.push("");
+  }
+
   for (let i = 0; i < opts.buckets.length; i++) {
     const b = opts.buckets[i];
 
