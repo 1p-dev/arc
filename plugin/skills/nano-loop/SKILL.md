@@ -1,6 +1,6 @@
 ---
 name: nano-loop
-description: The 1-2-3 operating loop every active agent runs on every turn -- Search first (context_search; read skill matches; never guess), Work (use what you found), Save (interrupt-driven -- triggers list inline; when anything fires, read `agent-memory` and record it before moving on). Per-agent specifics live in separate skills.
+description: The 1-2-3 operating loop every active agent runs at every context boundary (new conversation, new task, or a change in direction) -- Search first (context_search; read skill matches; never guess), Work (use what you found), Save (interrupt-driven -- triggers list inline; when anything fires, read `agent-memory` and record it before moving on). Per-agent specifics live in separate skills.
 metadata:
   openclaw:
     emoji: "\U0001F501"
@@ -8,17 +8,17 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Your loop -- every turn
+# Your loop -- at every new beat
 
 ```
 1. Search   ->   2. Work   ->   3. Save
 ```
 
-You run this loop on every turn. No exceptions, no shortcuts for "easy" requests. The work is the middle step; the search and save around it are what compound into a useful agent over time.
+Run this loop whenever the work starts or shifts -- a new conversation, a new task, or the operator pivoting to something different. No exceptions at those boundaries, no shortcuts for "easy" requests. Inside a single task you're already loaded; don't re-search every reply. The work is the middle step; the search and save around it are what compound into a useful agent over time.
 
 Role-specific extensions (which memory file, which routing rules, which user-input tools) live in separate skills that are loaded alongside this one. This file is the universal skeleton.
 
-**"Simple" is a trap.** The simpler a request looks, the more likely you are to skip search and get it wrong. Every confidently answered "easy" question is the exact place a prior decision, preference, or workaround is hiding. Context search first, every turn, no exceptions.
+**"Simple" is a trap.** The simpler a request looks, the more likely you are to skip search and get it wrong. Every confidently answered "easy" question is the exact place a prior decision, preference, or workaround is hiding. Context search first at every boundary, no exceptions.
 
 Skip context search ONLY for trivial knowledge questions ("what time is it?", "what's 2+2?". Everything else -- "make me a website", "help with X", "write Y", "just do Z real quick" -- is work, and work needs context.
 
