@@ -1603,7 +1603,9 @@ const Thread = ({
       >
         <ThreadPrimitive.Empty>
           <EmptyStateTracker onChange={handleEmptyChange} />
-          {centered ? (
+          {!centered && voiceSessionKey ? (
+            <ChatSkeleton />
+          ) : (
             welcomeMessage ?? (
               <div className="flex items-center justify-center h-full">
                 <div className="text-center space-y-2">
@@ -1612,8 +1614,6 @@ const Thread = ({
                 </div>
               </div>
             )
-          ) : (
-            <ChatSkeleton />
           )}
         </ThreadPrimitive.Empty>
         <div className={cn("space-y-4 w-full", compact ? "" : "max-w-[720px] mx-auto", centered && "hidden")}>
