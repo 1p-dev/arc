@@ -414,16 +414,12 @@ function ChatArtifactWorkspaceView({
   const [forgeAutoSend, setForgeAutoSend] = useState<AutoSendMessageConfig | undefined>(undefined);
   const forgeBootstrapRequestedRef = useRef(false);
   const [handoffFromAgentId, setHandoffFromAgentId] = useState<string | null>(null);
-  const [handoffBriefText, setHandoffBriefText] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!sessionKey) { setHandoffFromAgentId(null); setHandoffBriefText(null); return; }
+    if (!sessionKey) { setHandoffFromAgentId(null); return; }
     let cancelled = false;
     api.getSessionIndexEntry(sessionKey).then((entry) => {
-      if (!cancelled) {
-        setHandoffFromAgentId(entry?.handoffFromAgentId ?? null);
-        setHandoffBriefText(entry?.handoffFromAgentId ? (entry.firstText ?? null) : null);
-      }
+      if (!cancelled) setHandoffFromAgentId(entry?.handoffFromAgentId ?? null);
     }).catch(() => {});
     return () => { cancelled = true; };
   }, [sessionKey, api]);
@@ -1316,7 +1312,6 @@ function ChatArtifactWorkspaceView({
                     hideAttachments={hideAttachments}
                     hideVoiceCall={hideVoiceCall}
                     handoffFromAgentId={handoffFromAgentId}
-                    handoffBriefText={handoffBriefText}
                   />
                 </TabsContent>
                 <TabsContent value="canvas" className="mt-0 flex-1 min-h-0">
@@ -1352,7 +1347,6 @@ function ChatArtifactWorkspaceView({
                     hideVoiceCall={hideVoiceCall}
                     onReplayMessage={handleReplayMessage}
                     handoffFromAgentId={handoffFromAgentId}
-                    handoffBriefText={handoffBriefText}
                       />
                   </div>
                 </ResizablePanel>

@@ -149,9 +149,10 @@ function deriveTitleFromText(text: string): string | null {
     .map((l) => l.trim())
     .find((l) => l.length > 0);
   if (!line) return null;
-  // Strip leading timestamp prefix and markdown noise (e.g. "## ", "- ", "> ")
+  // Strip leading bracketed tags (e.g. "[handoff]", "[Tue 2026-...]"), markdown noise
   const cleaned = line
     .replace(LEADING_TIMESTAMP_RE, "")
+    .replace(/^(?:\[[^\]]*\]\s*)+/, "")
     .replace(/^(?:[#>*\-]+\s*)+/, "")
     .trim();
   if (!cleaned || isBadTitle(cleaned)) return null;

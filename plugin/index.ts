@@ -2425,11 +2425,14 @@ const teamOrchestration = {
 
       // --- Compact runtime footer (replaces OpenClaw's verbose ## Runtime).
       // One line. Full status is available via oc_session_status / /status.
+      // Includes the agent's friendly name so the LLM knows what to call
+      // itself even when ROLE.md is empty or doesn't carry an identity anchor.
+      const agentFriendlyName = agentEntry?.identity?.name ?? agentEntry?.name ?? agentId;
       const runtimeFooter = (() => {
         const source = sessionKey ? (sessionKey.includes(":aa:") ? "webchat" : sessionKey.includes(":voice:") ? "voice" : sessionKey.includes(":subagent:") ? "subagent" : "channel") : "unknown";
         const tz = process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
         const now = new Date().toISOString();
-        return `## Runtime\nagent=\`${agentId}\` | ws=\`${workspaceDir}\` | channel=\`${source}\` | tz=\`${tz}\` | now=\`${now}\``;
+        return `## Runtime\nname=\`${agentFriendlyName}\` | agent=\`${agentId}\` | ws=\`${workspaceDir}\` | channel=\`${source}\` | tz=\`${tz}\` | now=\`${now}\``;
       })();
 
       // Whether to build a complete custom systemPrompt (the new default) or
@@ -3787,9 +3790,20 @@ const teamOrchestration = {
         const newAgentId = parsed.agentId as string;
         const workspaceDir = parsed.workspace as string;
 
-        // 2) Overwrite ROLE.md with the draft body.
+        // 2) Overwrite ROLE.md with the draft body, prepended with a
+        //    first-person identity anchor so the agent knows its own name.
+        //    Pack ROLE.md files are written in impersonal third person
+        //    ("Builds responsive web apps...") -- without this header the
+        //    agent refers to itself in the third person or ignores its name.
         try {
-          await fs.writeFile(nodePath.join(workspaceDir, "ROLE.md"), roleBody + "\n", "utf-8");
+          const identityHeader = [
+            "# Identity",
+            "",
+            `You are **${name || title}**. Speak in the first person; never refer to yourself in the third person.`,
+            "",
+          ].join("\n");
+          const fullRole = roleBody ? `${identityHeader}${roleBody}` : identityHeader;
+          await fs.writeFile(nodePath.join(workspaceDir, "ROLE.md"), fullRole + "\n", "utf-8");
         } catch (err) {
           api.logger.warn(`[forge.commit] failed to write ROLE.md for ${newAgentId}: ${err}`);
         }

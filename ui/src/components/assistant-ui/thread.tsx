@@ -109,7 +109,7 @@ const mediaSanitizeSchema = {
 // Thread's `components` prop which would create new inline arrow functions on
 // every render, causing assistant-ui to unmount/remount all messages.
 const ArtifactStreamingContext = createContext(false);
-const HandoffContext = createContext<{ fromAgentId: string | null; briefText: string | null; claimedRef: { current: boolean } }>({ fromAgentId: null, briefText: null, claimedRef: { current: false } });
+const HandoffContext = createContext<{ fromAgentId: string | null }>({ fromAgentId: null });
 
 
 interface MessageCallbacks {
@@ -1403,6 +1403,26 @@ function EmptyStateTracker({ onChange }: { onChange: (empty: boolean) => void })
   return null;
 }
 
+function ChatSkeleton() {
+  return (
+    <div className="w-full max-w-[720px] mx-auto space-y-5 p-4 animate-pulse">
+      {/* User bubble */}
+      <div className="flex justify-end">
+        <div className="bg-muted rounded-2xl px-4 py-2.5 max-w-[65%] space-y-1.5">
+          <div className="h-3 bg-muted-foreground/10 rounded w-48" />
+          <div className="h-3 bg-muted-foreground/10 rounded w-32" />
+        </div>
+      </div>
+      {/* Assistant block */}
+      <div className="space-y-2">
+        <div className="h-3 bg-muted-foreground/10 rounded w-72" />
+        <div className="h-3 bg-muted-foreground/10 rounded w-56" />
+        <div className="h-3 bg-muted-foreground/10 rounded w-64" />
+      </div>
+    </div>
+  );
+}
+
 interface ThreadProps {
   welcomeMessage?: ReactNode;
   composerExtra?: ReactNode;
@@ -1442,9 +1462,8 @@ interface ThreadProps {
   hideAttachments?: boolean;
   /** Hide the voice call (AudioLines) button in the composer. */
   hideVoiceCall?: boolean;
-  /** When set, renders a "Handed over from" arrival card at the top of the thread. */
+  /** When set, the first user message with [handoff] prefix renders as an arrival card. */
   handoffFromAgentId?: string | null;
-  handoffBriefText?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1510,7 +1529,6 @@ const Thread = ({
   hideAttachments,
   hideVoiceCall,
   handoffFromAgentId,
-  handoffBriefText,
 }: ThreadProps) => {
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
   const threadIsRunning = useAuiState((s) => s.thread.isRunning);
@@ -1567,10 +1585,7 @@ const Thread = ({
 
   return (
     <ArtifactStreamingContext.Provider value={!!artifactStreaming}>
-    <HandoffContext.Provider value={useMemo(() => {
-      const claimedRef = { current: false };
-      return { fromAgentId: handoffFromAgentId ?? null, briefText: handoffBriefText ?? null, claimedRef };
-    }, [handoffFromAgentId, handoffBriefText])}>
+    <HandoffContext.Provider value={useMemo(() => ({ fromAgentId: handoffFromAgentId ?? null }), [handoffFromAgentId])}>
     <MessageCallbacksContext.Provider value={callbacks}>
     <ThreadPrimitive.Root className="flex flex-col h-full">
     <ComposerPrimitive.AttachmentDropzone className="dropzone-mesh flex flex-col flex-1 min-h-0 relative justify-center border-2 border-transparent data-[dragging]:border-dashed data-[dragging]:border-primary/40 transition-colors">
@@ -1588,13 +1603,17 @@ const Thread = ({
       >
         <ThreadPrimitive.Empty>
           <EmptyStateTracker onChange={handleEmptyChange} />
-          {welcomeMessage ?? (
-            <div className="flex items-center justify-center h-full">
-              <div className="text-center space-y-2">
-                <p className="text-sm text-muted-foreground">No messages yet.</p>
-                <p className="text-xs text-muted-foreground/60">Start a conversation with this agent.</p>
+          {centered ? (
+            welcomeMessage ?? (
+              <div className="flex items-center justify-center h-full">
+                <div className="text-center space-y-2">
+                  <p className="text-sm text-muted-foreground">No messages yet.</p>
+                  <p className="text-xs text-muted-foreground/60">Start a conversation with this agent.</p>
+                </div>
               </div>
-            </div>
+            )
+          ) : (
+            <ChatSkeleton />
           )}
         </ThreadPrimitive.Empty>
         <div className={cn("space-y-4 w-full", compact ? "" : "max-w-[720px] mx-auto", centered && "hidden")}>
@@ -3176,12 +3195,15 @@ function parseInterruptPrefix(text: string): { interruptedAt: string | null; cle
 const UserMessage = () => {
   const message = useMessage();
   const handoff = useContext(HandoffContext);
+  const rawText = typeof message.content === "string"
+    ? message.content
+    : extractMessageText(getUserContentParts(message.content));
 
-  if (handoff.fromAgentId && !handoff.claimedRef.current) {
-    handoff.claimedRef.current = true;
+  if (handoff.fromAgentId && rawText.startsWith("[handoff]")) {
+    const briefText = rawText.replace(/^\[handoff\]\s*/, "");
     return (
       <MessagePrimitive.Root>
-        <HandoffArrivalCard fromAgentId={handoff.fromAgentId} briefText={handoff.briefText} />
+        <HandoffArrivalCard fromAgentId={handoff.fromAgentId} briefText={briefText || null} />
       </MessagePrimitive.Root>
     );
   }
