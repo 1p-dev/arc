@@ -20,6 +20,7 @@
 
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
+import * as nodeOs from "node:os";
 import { fileURLToPath } from "node:url";
 
 // ---------------------------------------------------------------------------
@@ -72,21 +73,55 @@ let _cache: ForgeTemplate[] | null = null;
 let _warned = false;
 
 /**
- * Resolve the shipped CATALOGUE.md path relative to this file.
+ * Find CATALOGUE.md by trying multiple paths in priority order:
  *
- * Layout:
- *   plugin/src/forge-templates.ts          (this file)
- *   plugin/skills-agent/main/forge/CATALOGUE.md
+ * 1. Source tree relative to the bundled dist (import.meta.url → dist/ → ../)
+ *    Works on scp deploys where the full plugin directory is copied.
+ * 2. Skills-sync runtime destination (~/.openclaw/skills-main/forge/CATALOGUE.md)
+ *    Works on Docker and any deploy where skills-sync has already run.
+ * 3. Explicit override via AGENCY_BUNDLED_TEMPLATES_DIR env var.
  *
- * So we walk two levels up from plugin/src/ to plugin/, then into
- * skills-agent/main/forge. `AGENCY_BUNDLED_TEMPLATES_DIR` isn't the right
- * knob here (that points at plugin/templates), so we use import.meta.url
- * directly. Tests override via `loadForgeTemplates(path)`.
+ * Returns the first path that exists, or the first candidate (so the
+ * warning message names the expected location).
  */
-function defaultCataloguePath(): string {
-  const thisFile = fileURLToPath(import.meta.url);
-  const pluginRoot = nodePath.resolve(nodePath.dirname(thisFile), "..");
-  return nodePath.join(pluginRoot, "skills-agent", "main", "forge", "CATALOGUE.md");
+function resolveCataloguePath(): string {
+  const candidates: string[] = [];
+
+  // 1. Source tree: dist/index.js → ../skills-agent/main/forge/CATALOGUE.md
+  try {
+    const thisFile = fileURLToPath(import.meta.url);
+    const pluginRoot = nodePath.resolve(nodePath.dirname(thisFile), "..");
+    candidates.push(
+      nodePath.join(pluginRoot, "skills-agent", "main", "forge", "CATALOGUE.md"),
+    );
+  } catch {
+    // import.meta.url can fail under CJS (build-time index generator)
+  }
+
+  // 2. Skills-sync runtime destination
+  const home = nodeOs.homedir();
+  candidates.push(
+    nodePath.join(home, ".openclaw", "skills-main", "forge", "CATALOGUE.md"),
+  );
+
+  // 3. AGENCY_BUNDLED_TEMPLATES_DIR override (used by the build script)
+  const override = process.env.AGENCY_BUNDLED_TEMPLATES_DIR;
+  if (override) {
+    candidates.push(
+      nodePath.join(override, "..", "skills-agent", "main", "forge", "CATALOGUE.md"),
+    );
+  }
+
+  for (const p of candidates) {
+    try {
+      nodeFs.accessSync(p, nodeFs.constants.R_OK);
+      return p;
+    } catch {
+      // try next
+    }
+  }
+
+  return candidates[0] ?? "CATALOGUE.md";
 }
 
 // ---------------------------------------------------------------------------
@@ -103,7 +138,11 @@ export function loadForgeTemplates(cataloguePath?: string): ForgeTemplate[] {
     return parseCatalogueFile(cataloguePath);
   }
   if (_cache) return _cache;
-  _cache = parseCatalogueFile(defaultCataloguePath());
+  const resolved = resolveCataloguePath();
+  _cache = parseCatalogueFile(resolved);
+  if (_cache.length > 0) {
+    console.log(`[forge-templates] loaded ${_cache.length} templates from ${resolved}`);
+  }
   return _cache;
 }
 
@@ -415,22 +454,28 @@ function tokenise(query: string): string[] {
 }
 
 function scoreTemplate(t: ForgeTemplate, tokens: string[]): number {
-  // Every token must hit somewhere. We accumulate the best-weighted hit per
-  // token and sum. Cheaper than the spec's "sum of hits" because a token
-  // repeated in the description shouldn't mask another token that only hits
-  // in a capability; but it preserves the ranking: title-hits weigh most.
-  let total = 0;
+  // Coverage-weighted scoring: templates matching all tokens score highest;
+  // partial matches still appear but ranked lower. A template must match at
+  // least one token in a primary field (weight >= 3) to qualify at all.
+  let rawTotal = 0;
+  let matched = 0;
+  let hasPrimaryHit = false;
   for (const tok of tokens) {
     const hit = bestFieldHit(t, tok);
-    if (hit === 0) return 0; // missing token => no match
-    total += hit;
+    if (hit > 0) {
+      rawTotal += hit;
+      matched++;
+      if (hit >= 3) hasPrimaryHit = true;
+    }
   }
-  return total;
+  if (matched === 0 || !hasPrimaryHit) return 0;
+  const coverage = matched / tokens.length;
+  return rawTotal * coverage;
 }
 
 function bestFieldHit(t: ForgeTemplate, tok: string): number {
-  // Weight 5: title or name
-  if (contains(t.title, tok) || contains(t.name, tok)) return 5;
+  // Weight 5: title, name, or id (id is kebab-case but still meaningful)
+  if (contains(t.title, tok) || contains(t.name, tok) || contains(t.id, tok)) return 5;
 
   // Weight 3: description, strengths, category, domain
   if (

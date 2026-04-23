@@ -107,12 +107,15 @@ describe("searchForgeTemplates", () => {
       8,
       fixturePath,
     );
-    // customer-support hits on "customer support" but misses "telegram";
-    // telegram-support-bot hits all three non-stopword tokens so it must
-    // be the only template returned.
+    // telegram-support-bot hits all three non-stopword tokens (full coverage);
+    // customer-support hits "customer" and "support" but misses "telegram" so
+    // its coverage-weighted score is lower.
     expect(hits[0].template.id).toBe("telegram-support-bot");
-    const ids = hits.map((h) => h.template.id);
-    expect(ids).not.toContain("customer-support");
+    const tgScore = hits[0].score;
+    const cust = hits.find((h) => h.template.id === "customer-support");
+    if (cust) {
+      expect(cust.score).toBeLessThan(tgScore);
+    }
   });
 
   it("applies the limit parameter", () => {
@@ -127,10 +130,18 @@ describe("searchForgeTemplates", () => {
     expect(hits).toEqual([]);
   });
 
-  it("drops a template when at least one query token has no hit", () => {
-    // "telegram" exists only in telegram-support-bot; "quantum" hits nowhere.
-    // The all-tokens-must-hit rule must leave us with zero results.
+  it("returns partial matches but requires at least one primary-field hit", () => {
+    // "telegram" hits telegram-support-bot in a primary field (title/id);
+    // "quantum" misses everywhere. Coverage is 50% so score is halved but
+    // telegram-support-bot still appears.
     const hits = searchForgeTemplates("telegram quantum", 8, fixturePath);
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits[0].template.id).toBe("telegram-support-bot");
+  });
+
+  it("returns nothing when no token hits a primary field", () => {
+    // Both tokens miss everything.
+    const hits = searchForgeTemplates("xyzzy quantum", 8, fixturePath);
     expect(hits).toEqual([]);
   });
 });

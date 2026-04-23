@@ -231,7 +231,7 @@ export function createContextSearchTool(
               ...p,
               types: ["workspace_file"],
               sources: [],
-              providers: { fts5: p.providers?.fts5 ?? DEFAULT_FTS5_LIMIT, fold: 0, skills: 0, flows: 0 },
+              providers: { fts5: p.providers?.fts5 ?? DEFAULT_FTS5_LIMIT, fold: 0, skills: 0, flows: 0, forge_templates: 0 },
               sandbox: { filter: filterClause },
             } as ContextSearchParams & { sandbox?: { filter: string } };
             return handleSearch(agentId, clamped, workspaceDir);

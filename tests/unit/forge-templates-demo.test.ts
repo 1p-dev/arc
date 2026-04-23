@@ -53,4 +53,13 @@ describe("forge-templates real catalogue", () => {
     expect(hits.length).toBeGreaterThan(0);
     expect(hits[0].template.id).toBe("data-engineer");
   });
+
+  it("returns website-related templates for 'website builder'", () => {
+    showHits("website builder");
+    invalidateForgeTemplateCache();
+    const hits = searchForgeTemplates("website builder", 8, realCatalogue);
+    expect(hits.length).toBeGreaterThan(0);
+    const ids = hits.map((h) => h.template.id);
+    expect(ids).toContain("website-concierge");
+  });
 });
