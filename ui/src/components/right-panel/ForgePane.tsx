@@ -29,7 +29,6 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   ArrowLeft,
-  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -39,6 +38,7 @@ import {
   Shield,
   Shuffle,
   Sparkles,
+  Star,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -208,13 +208,46 @@ function titleCaseSection(sectionKey: string): string {
     .replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
+function looksLikeSkillSlug(value: string): boolean {
+  return /^[a-z0-9]+(?:[-_][a-z0-9]+)+$/.test(value.trim());
+}
+
+function formatSkillToken(token: string): string {
+  const specialTokens: Record<string, string> = {
+    ai: "AI",
+    api: "API",
+    crm: "CRM",
+    cro: "CRO",
+    devops: "DevOps",
+    ga4: "GA4",
+    hr: "HR",
+    icp: "ICP",
+    qa: "QA",
+    pr: "PR",
+    revops: "RevOps",
+    seo: "SEO",
+    sre: "SRE",
+    ui: "UI",
+    ux: "UX",
+    vfx: "VFX",
+    youtube: "YouTube",
+    linkedin: "LinkedIn",
+    tiktok: "TikTok",
+  };
+  const lowered = token.toLowerCase();
+  if (specialTokens[lowered]) return specialTokens[lowered];
+  return token.charAt(0).toUpperCase() + token.slice(1).toLowerCase();
+}
+
 function formatSkillTitle(slug: string, explicitName?: string): string {
   const trimmedName = explicitName?.trim();
-  if (trimmedName) return trimmedName;
-  return slug
+  const source = trimmedName && !looksLikeSkillSlug(trimmedName) ? trimmedName : slug;
+  return source
     .trim()
-    .replace(/[-_]+/g, " ")
-    .replace(/\b\w/g, (char) => char.toUpperCase());
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map(formatSkillToken)
+    .join(" ");
 }
 
 function previewThemeForSection(sectionKey: string): PreviewCardTheme {
@@ -1379,13 +1412,7 @@ function ForgePreview({ templateId, fetchTemplate, onBack, onPublishSummary, onF
           title="Primary skill"
           theme={PREVIEW_CARD_THEMES.forcedSkills}
           headerAside={(
-            <div className={`flex h-4 w-4 items-center justify-center rounded-sm ${PREVIEW_CARD_THEMES.forcedSkills.marker}`}>
-              {meta?.emoji ? (
-                <span className="text-[10px] leading-none">{meta.emoji}</span>
-              ) : (
-                <Check className="h-2.5 w-2.5" />
-              )}
-            </div>
+            <Star className="h-3 w-3 fill-current text-rose-700 dark:text-rose-200" />
           )}
         >
           <div className="min-w-0 space-y-1 text-sm leading-6">
@@ -1407,15 +1434,6 @@ function ForgePreview({ templateId, fetchTemplate, onBack, onPublishSummary, onF
           key={`available-${slug}`}
           title="Skill"
           theme={PREVIEW_CARD_THEMES.availableSkills}
-          headerAside={(
-            <div className={`flex h-4 w-4 items-center justify-center rounded-sm ${PREVIEW_CARD_THEMES.availableSkills.marker}`}>
-              {meta?.emoji ? (
-                <span className="text-[10px] leading-none">{meta.emoji}</span>
-              ) : (
-                <span className="text-[10px] leading-none">+</span>
-              )}
-            </div>
-          )}
         >
           <div className="min-w-0 space-y-1 text-sm leading-6">
             <div className="break-words font-semibold text-foreground">{formatSkillTitle(slug, meta?.name)}</div>
