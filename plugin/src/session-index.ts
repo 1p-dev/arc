@@ -387,6 +387,19 @@ export function sessionIndexSetTitle(sessionKey: string, title: string | null): 
   ).run(...sqlParams(title, title, ts, sessionKey));
 }
 
+/** Record a handoff cross-link on the target session. */
+export function sessionIndexSetHandoff(
+  targetSessionKey: string,
+  sourceSessionKey: string,
+  sourceAgentId: string,
+): void {
+  const db = getDb();
+  const ts = now();
+  db.prepare(
+    `UPDATE session_index SET handoffFromSessionKey = ?, handoffFromAgentId = ?, updatedAt = ? WHERE sessionKey = ?`,
+  ).run(...sqlParams(sourceSessionKey, sourceAgentId, ts, targetSessionKey));
+}
+
 /** Update kind on a session. Creates the row first if needed. */
 export function sessionIndexSetKind(sessionKey: string, kind: string | null): void {
   const db = getDb();

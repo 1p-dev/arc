@@ -494,7 +494,7 @@ function SidebarRecentChats() {
 type NavGroup = NavItem & { children?: NavItem[] };
 
 const navItems: NavGroup[] = [
-  { to: "/", label: "Chat", icon: MessageSquare },
+  { to: "/", label: "New Chat", icon: MessageSquare },
   { to: "/jobs", label: "Jobs", icon: CheckSquare, children: [
     { to: "/activity", label: "Messages", icon: Activity },
   ]},

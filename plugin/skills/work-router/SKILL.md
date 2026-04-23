@@ -43,8 +43,9 @@ Use `context_search` with a description of the work. It fans out to flows, skill
 
    Frame it as a suggestion, not a redirect: "There is an existing session on [agent] from [time] that was working on [topic] -- would you like to continue there? It already has [context] loaded." Let the operator decide.
 
-4. **Check whether you are the right agent.** Not every request needs orchestration -- sometimes it just needs a different agent. Your `context_search` results already include `[fts5:agent]` hits (agents on the team) and `[forge_templates:template]` hits (catalogue templates that can be created). Read them. Follow the `nano-agent-handoff` skill for how to act on matches:
-   - If a specialist agent already exists, suggest the operator swaps to it via the sidebar.
+4. **Check whether you are the right agent.** Not every request needs orchestration -- sometimes it just needs a different agent. Your `context_search` results already include `[fts5:agent]` hits (agents on the team) and `[forge_templates:template]` hits (catalogue templates that can be created). Read them. Follow `nano-handoff`:
+   - If a specialist agent exists **and** this conversation has meaningful context (decisions, files, constraints), call the `handoff` tool to create a linked session with a brief and give the operator a clickable card.
+   - If a specialist exists but the context is trivial, suggest the operator swaps via the sidebar.
    - If no agent exists but a matching catalogue template does, offer to create one from the Forge.
    - If the work needs coordination across multiple agents, that is a JOB -- do not hand off, classify it in Step 1.
 

@@ -63,6 +63,7 @@ import { cn } from "@/lib/utils";
 import { describeChatAttachmentUploadError } from "@/lib/chat-attachment-store";
 import { useChatComposer, useChatUploadProgress, useMessageWindow } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { UserPromptCard } from "@/components/chat/UserPromptCard";
+import { HandoffCard } from "@/components/chat/HandoffCard";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
 import ReactMarkdown from "react-markdown";
@@ -3331,7 +3332,8 @@ function useMessageSegments(message: ReturnType<typeof useMessage>) {
     | { kind: "text"; texts: Array<{ text: string }> }
     | { kind: "activity"; parts: ActivityPart[] }
     | { kind: "media"; parts: UserContentPart[] }
-    | { kind: "user-prompt"; args: Record<string, unknown>; result: unknown; isRunning: boolean };
+    | { kind: "user-prompt"; args: Record<string, unknown>; result: unknown; isRunning: boolean }
+    | { kind: "handoff"; args: Record<string, unknown>; result: unknown; isRunning: boolean };
 
   const segments: Segment[] = [];
 
@@ -3358,6 +3360,13 @@ function useMessageSegments(message: ReturnType<typeof useMessage>) {
       // user_prompt tool calls get their own segment for inline form rendering
       segments.push({
         kind: "user-prompt",
+        args: (part.args ?? {}) as Record<string, unknown>,
+        result: part.result,
+        isRunning: !part.result && !part.isError && isRunning,
+      });
+    } else if (part.type === "tool-call" && part.toolName === "handoff") {
+      segments.push({
+        kind: "handoff",
         args: (part.args ?? {}) as Record<string, unknown>,
         result: part.result,
         isRunning: !part.result && !part.isError && isRunning,
@@ -3480,6 +3489,27 @@ const AssistantMessage = () => {
                       agentId={agentName}
                     />
                   );
+                }
+                if (seg.kind === "handoff") {
+                  let parsed: any = null;
+                  try {
+                    parsed = typeof seg.result === "string"
+                      ? JSON.parse(seg.result)
+                      : seg.result;
+                  } catch { /* ignore */ }
+                  if (parsed?.ok) {
+                    return (
+                      <HandoffCard
+                        key={`ho-${i}`}
+                        targetAgentId={parsed.targetAgentId}
+                        url={parsed.url}
+                        briefSummary={parsed.briefSummary}
+                        reason={parsed.reason}
+                        isRunning={seg.isRunning}
+                      />
+                    );
+                  }
+                  return null;
                 }
                 if (seg.kind === "media") {
                   const fileParts = extractFileParts(seg.parts);

@@ -447,13 +447,11 @@ export default function Dashboard() {
   // When a session is active, derive the agent from the session key (not the dropdown)
   const effectiveAgentId = parseAgentIdFromKey(renderSessionKey ?? "") ?? selected?.id ?? "none";
 
-  // When user switches agents manually, clear any loaded session
+  // When user switches agents manually, start a fresh chat
   const handleAgentSelect = (index: number) => {
     setSelectedIndex(index);
-    if (activeSession) {
-      clearSession();
-      navigate("/", { replace: true });
-    }
+    resetChat();
+    navigate("/", { replace: true });
   };
 
   return (

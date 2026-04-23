@@ -57,6 +57,7 @@ import {
   sessionIndexUsage,
   sessionIndexBulkUpsert,
   sessionIndexReconcile,
+  sessionIndexSetHandoff,
   type SessionIndexBulkEntry,
 } from "./src/session-index.js";
 import {
@@ -104,6 +105,7 @@ import { createJobCloseTool } from "./src/tools/job-close.js";
 import { createJobCreateTool } from "./src/tools/job-create.js";
 import { createJobListTool } from "./src/tools/job-list.js";
 import { createJobStatusTool } from "./src/tools/job-status.js";
+import { createHandoffTool } from "./src/tools/handoff.js";
 import { createJobRunTool } from "./src/tools/job-run.js";
 import { createRunCreateTool } from "./src/tools/run-create.js";
 import { createRunStartTool } from "./src/tools/run-start.js";
@@ -762,6 +764,31 @@ const teamOrchestration = {
     // --- Agent provisioning ---
     api.registerTool((_ctx: any) => createAgentCreateTool());
     api.registerTool((_ctx: any) => createAvatarSetTool());
+
+    // --- Handoff (linked session transfer between agents, web UI only) ---
+    api.registerTool((ctx: any) => {
+      const spawnSession = async (sessionKey: string, message: string, agentId: string) => {
+        const { sessionId, filePath, created } = await ensureAppendableSession(sessionKey);
+        const timestamp = Date.now();
+        SessionManager.open(filePath).appendMessage(
+          buildAppendedTranscriptMessage({
+            role: "user" as const,
+            message,
+            timestamp,
+          }) as any,
+        );
+        sessionIndexOnStart({ sessionKey, sessionId, agentId });
+        sessionIndexOnMessage({ sessionKey, text: message, role: "user", agentId });
+        emitSessionIndexUpdated(sessionKey, { action: "handoff_created" });
+        return { sessionId, created };
+      };
+      return createHandoffTool(
+        ctx.agentId,
+        ctx.sessionKey,
+        spawnSession,
+        sessionIndexSetHandoff,
+      );
+    });
 
     // --- Sandbox workspace sharing (owner-only; caller agent id gates the share) ---
     api.registerTool((ctx: any) => createSandboxWorkspaceShareTool(ctx.agentId));
