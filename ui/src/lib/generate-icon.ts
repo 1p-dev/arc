@@ -84,12 +84,12 @@ export async function updateAppIcons(
     const meta = document.querySelector<HTMLMetaElement>(
       'meta[name="apple-mobile-web-app-title"]',
     );
-    if (meta) meta.content = siteName || "Agency";
+    if (meta) meta.content = siteName || "Easy";
 
     // 3. Dynamic manifest with data-URL icons
     const manifest = {
-      name: `${siteName || "Agency"} Agent`,
-      short_name: siteName || "Agency",
+      name: siteName || "Easy",
+      short_name: siteName || "Easy",
       description: siteDescription || "AI agent orchestration platform",
       start_url: "/",
       display: "standalone",

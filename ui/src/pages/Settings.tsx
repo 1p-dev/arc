@@ -808,7 +808,7 @@ function SiteSection({ uiVersion, pluginVersion, gatewayVersion, buildCommit, bu
         </div>
         <div className="mt-2 text-xs text-muted-foreground">
           <Globe className="w-3 h-3 inline mr-1" />
-          Tab title: <span className="font-medium text-foreground">{settings.siteName || "Agency"} Agent</span>
+          Tab title: <span className="font-medium text-foreground">{settings.siteName || "Agency"}</span>
         </div>
       </div>
     </div>
