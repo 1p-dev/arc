@@ -82,6 +82,19 @@ export type SearchQueryResult = {
   limit?: number;
 };
 
+type PendingSessionReindex = {
+  agentId?: string;
+  dirty: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+  inFlight?: Promise<void>;
+};
+
+type PendingWorkspaceReindex = {
+  dirty: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+  inFlight?: Promise<void>;
+};
+
 export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink | null {
   const config = resolveConfig();
   if (!config.url) {
@@ -91,39 +104,125 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
 
   // Debounce session reindexing: collect session keys and flush after 10s idle
   const SESSION_DEBOUNCE_MS = 10_000;
-  const pendingSessions = new Map<string, { agentId?: string; timer: ReturnType<typeof setTimeout> }>();
+  const pendingSessions = new Map<string, PendingSessionReindex>();
+
+  function maybeDeletePendingSession(sessionKey: string): void {
+    const state = pendingSessions.get(sessionKey);
+    if (!state) return;
+    if (state.dirty || state.timer || state.inFlight) return;
+    pendingSessions.delete(sessionKey);
+  }
+
+  function armSessionTimer(sessionKey: string): void {
+    const state = pendingSessions.get(sessionKey);
+    if (!state || state.inFlight) return;
+    if (state.timer) clearTimeout(state.timer);
+    state.timer = setTimeout(() => {
+      const current = pendingSessions.get(sessionKey);
+      if (!current) return;
+      current.timer = undefined;
+      void flushSessionReindex(sessionKey);
+    }, SESSION_DEBOUNCE_MS);
+  }
+
+  async function flushSessionReindex(sessionKey: string): Promise<void> {
+    const state = pendingSessions.get(sessionKey);
+    if (!state) return;
+    if (state.inFlight || !state.dirty) {
+      maybeDeletePendingSession(sessionKey);
+      return;
+    }
+
+    state.dirty = false;
+    const agentId = state.agentId;
+    logger?.info?.(`[events] search-indexer: flushing session reindex for ${sessionKey}`);
+    const run = reindexScope(config, { scope: "session", sessionKey, agentId })
+      .catch((err) => {
+        logger?.warn?.(`[events] search indexer session reindex failed for ${sessionKey}: ${err instanceof Error ? err.message : String(err)}`);
+      })
+      .finally(() => {
+        const current = pendingSessions.get(sessionKey);
+        if (!current || current.inFlight !== run) return;
+        current.inFlight = undefined;
+        if (current.dirty) {
+          armSessionTimer(sessionKey);
+          return;
+        }
+        maybeDeletePendingSession(sessionKey);
+      });
+    state.inFlight = run;
+    await run;
+  }
 
   function scheduleSessionReindex(sessionKey: string, agentId?: string): void {
-    const existing = pendingSessions.get(sessionKey);
-    if (existing) clearTimeout(existing.timer);
-    pendingSessions.set(sessionKey, {
-      agentId,
-      timer: setTimeout(() => {
-        pendingSessions.delete(sessionKey);
-        logger?.info?.(`[events] search-indexer: flushing session reindex for ${sessionKey}`);
-        reindexScope(config, { scope: "session", sessionKey, agentId }).catch((err) => {
-          logger?.warn?.(`[events] search indexer session reindex failed for ${sessionKey}: ${err instanceof Error ? err.message : String(err)}`);
-        });
-      }, SESSION_DEBOUNCE_MS),
-    });
+    const state = pendingSessions.get(sessionKey) ?? { dirty: false };
+    if (state.timer) clearTimeout(state.timer);
+    state.dirty = true;
+    state.agentId = agentId ?? state.agentId;
+    pendingSessions.set(sessionKey, state);
+    if (state.inFlight) return;
+    armSessionTimer(sessionKey);
   }
 
   // Debounce workspace file reindexing (10s) -- prevents constant re-indexing of large workspaces
   const WORKSPACE_DEBOUNCE_MS = 10_000;
-  const pendingWorkspaces = new Map<string, ReturnType<typeof setTimeout>>();
+  const pendingWorkspaces = new Map<string, PendingWorkspaceReindex>();
+
+  function maybeDeletePendingWorkspace(workspaceId: string): void {
+    const state = pendingWorkspaces.get(workspaceId);
+    if (!state) return;
+    if (state.dirty || state.timer || state.inFlight) return;
+    pendingWorkspaces.delete(workspaceId);
+  }
+
+  function armWorkspaceTimer(workspaceId: string): void {
+    const state = pendingWorkspaces.get(workspaceId);
+    if (!state || state.inFlight) return;
+    if (state.timer) clearTimeout(state.timer);
+    state.timer = setTimeout(() => {
+      const current = pendingWorkspaces.get(workspaceId);
+      if (!current) return;
+      current.timer = undefined;
+      void flushWorkspaceReindex(workspaceId);
+    }, WORKSPACE_DEBOUNCE_MS);
+  }
+
+  async function flushWorkspaceReindex(workspaceId: string): Promise<void> {
+    const state = pendingWorkspaces.get(workspaceId);
+    if (!state) return;
+    if (state.inFlight || !state.dirty) {
+      maybeDeletePendingWorkspace(workspaceId);
+      return;
+    }
+
+    state.dirty = false;
+    logger?.info?.(`[events] search-indexer: flushing workspace reindex for ${workspaceId}`);
+    const run = buildWorkspaceFileSearchDocuments(workspaceId)
+      .then((docs) => replaceScope(config, `workspace_files:${workspaceId}`, docs))
+      .catch((err) => {
+        logger?.warn?.(`[events] search indexer workspace reindex failed for ${workspaceId}: ${err instanceof Error ? err.message : String(err)}`);
+      })
+      .finally(() => {
+        const current = pendingWorkspaces.get(workspaceId);
+        if (!current || current.inFlight !== run) return;
+        current.inFlight = undefined;
+        if (current.dirty) {
+          armWorkspaceTimer(workspaceId);
+          return;
+        }
+        maybeDeletePendingWorkspace(workspaceId);
+      });
+    state.inFlight = run;
+    await run;
+  }
 
   function scheduleWorkspaceReindex(workspaceId: string): void {
-    const existing = pendingWorkspaces.get(workspaceId);
-    if (existing) clearTimeout(existing);
-    pendingWorkspaces.set(workspaceId, setTimeout(() => {
-      pendingWorkspaces.delete(workspaceId);
-      logger?.info?.(`[events] search-indexer: flushing workspace reindex for ${workspaceId}`);
-      buildWorkspaceFileSearchDocuments(workspaceId).then((docs) => {
-        return replaceScope(config, `workspace_files:${workspaceId}`, docs);
-      }).catch((err) => {
-        logger?.warn?.(`[events] search indexer workspace reindex failed for ${workspaceId}: ${err instanceof Error ? err.message : String(err)}`);
-      });
-    }, WORKSPACE_DEBOUNCE_MS));
+    const state = pendingWorkspaces.get(workspaceId) ?? { dirty: false };
+    if (state.timer) clearTimeout(state.timer);
+    state.dirty = true;
+    pendingWorkspaces.set(workspaceId, state);
+    if (state.inFlight) return;
+    armWorkspaceTimer(workspaceId);
   }
 
   // Debounce skills/agents reindexing (60s debounce)
@@ -201,13 +300,13 @@ function resolveConfig(): SearchIndexerConfig {
 async function reindexScope(config: SearchIndexerConfig, body: { scope: string; sessionKey?: string; agentId?: string }): Promise<void> {
   if (!config.url) return;
   const endpoint = new URL("/ingest/reindex-scope", config.url);
-  await requestJson(endpoint, body, config.apiKey);
+  await requestJson(endpoint, body, config.apiKey, "POST", WRITE_REQUEST_TIMEOUT_MS);
 }
 
 async function replaceScope(config: SearchIndexerConfig, scopeKey: string, documents: unknown[]): Promise<void> {
   if (!config.url) return;
   const endpoint = new URL("/ingest/replace", config.url);
-  await requestJson(endpoint, { scopeKey, documents }, config.apiKey);
+  await requestJson(endpoint, { scopeKey, documents }, config.apiKey, "POST", WRITE_REQUEST_TIMEOUT_MS);
 }
 
 export async function getSearchIndexerStatus(): Promise<SearchIndexerStatusResult> {
@@ -222,7 +321,7 @@ export async function getSearchIndexerStatus(): Promise<SearchIndexerStatusResul
 
   try {
     const endpoint = new URL("/admin/status", config.url);
-    const payload = await requestJson<SearchIndexerStatusResult>(endpoint, undefined, config.apiKey, "GET");
+    const payload = await requestJson<SearchIndexerStatusResult>(endpoint, undefined, config.apiKey, "GET", READ_REQUEST_TIMEOUT_MS);
     return {
       configured: true,
       ok: payload?.ok === true,
@@ -258,7 +357,7 @@ export async function triggerSearchIndexerFullReindex(): Promise<SearchIndexerRe
     indexed?: number;
     deleted?: number;
     error?: string;
-  }>(endpoint, {}, config.apiKey, "POST");
+  }>(endpoint, {}, config.apiKey, "POST", FULL_REINDEX_REQUEST_TIMEOUT_MS);
 
   return {
     ok: payload?.ok === true,
@@ -283,7 +382,7 @@ export async function querySearchIndex(params: SearchQueryParams): Promise<Searc
   if (typeof params.offset === "number") endpoint.searchParams.set("offset", String(params.offset));
   if (params.sort?.length) endpoint.searchParams.set("sort", params.sort.join(","));
 
-  const payload = await requestJson<SearchQueryResult>(endpoint, undefined, config.apiKey, "GET");
+  const payload = await requestJson<SearchQueryResult>(endpoint, undefined, config.apiKey, "GET", READ_REQUEST_TIMEOUT_MS);
   return {
     hits: Array.isArray(payload?.hits) ? payload.hits : [],
     query: payload?.query ?? params.q,
@@ -294,13 +393,22 @@ export async function querySearchIndex(params: SearchQueryParams): Promise<Searc
   };
 }
 
-const REQUEST_TIMEOUT_MS = 10_000;
+function readTimeoutMs(envName: string, fallbackMs: number): number {
+  const raw = process.env[envName];
+  const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
+  return Number.isFinite(parsed) && parsed >= 1_000 ? parsed : fallbackMs;
+}
+
+const READ_REQUEST_TIMEOUT_MS = readTimeoutMs("SEARCH_INDEXER_READ_TIMEOUT_MS", 10_000);
+const WRITE_REQUEST_TIMEOUT_MS = readTimeoutMs("SEARCH_INDEXER_WRITE_TIMEOUT_MS", 60_000);
+const FULL_REINDEX_REQUEST_TIMEOUT_MS = readTimeoutMs("SEARCH_INDEXER_FULL_REINDEX_TIMEOUT_MS", 180_000);
 
 async function requestJson<T>(
   url: URL,
   body: unknown,
   apiKey?: string,
   method: "GET" | "POST" = "POST",
+  timeoutMs = READ_REQUEST_TIMEOUT_MS,
 ): Promise<T> {
   const payload = body === undefined ? "" : JSON.stringify(body);
   const client = url.protocol === "https:" ? https : http;
@@ -311,9 +419,9 @@ async function requestJson<T>(
       if (!settled) {
         settled = true;
         req.destroy();
-        reject(new Error(`search_indexer_timeout: ${method} ${url.pathname} did not respond within ${REQUEST_TIMEOUT_MS}ms`));
+        reject(new Error(`search_indexer_timeout: ${method} ${url.pathname} did not respond within ${timeoutMs}ms`));
       }
-    }, REQUEST_TIMEOUT_MS);
+    }, timeoutMs);
 
     const req = client.request(
       {
