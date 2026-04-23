@@ -665,7 +665,7 @@ function ChatArtifactWorkspaceView({
         case "forge.select_template":
         case "forge.back_to_gallery":
         case "forge.start_building": {
-          const ensureForgeOpen = forgeMode == null;
+          const ensureForgeOpen = state.mode !== "active" || (state.mode === "active" && (state as { tool?: string }).tool !== "forge");
           if (ensureForgeOpen) {
             openForgeGallery();
             deferExpandRef.current = !isMobile;
