@@ -2155,6 +2155,16 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
     }
   }, [isRunning, composerIsEmpty, queueComposerDraft]);
 
+  // Mobile: submit when the keyboard is dismissed (iOS checkmark / swipe-down).
+  // These fire blur with no relatedTarget. Ignore blur when focus moves to
+  // another element inside the composer (attachment button, model selector, etc.).
+  const handleComposerBlur = useCallback((e: React.FocusEvent<HTMLTextAreaElement>) => {
+    if (composerIsEmpty) return;
+    if (!window.matchMedia("(max-width: 768px)").matches) return;
+    if (e.relatedTarget && composerRef.current?.contains(e.relatedTarget as Node)) return;
+    queueComposerDraft();
+  }, [composerIsEmpty, queueComposerDraft]);
+
   // Convert large plain-text clipboard pastes into a synthetic text-file
   // attachment rather than dumping sprawling text into the composer.
   const handleComposerPaste = useCallback(async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
@@ -2330,7 +2340,9 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
             minRows={minRows}
             maxRows={16}
             autoFocus
+            enterKeyHint="send"
             onKeyDown={handleComposerKeyDown}
+            onBlur={handleComposerBlur}
             onPaste={handleComposerPaste}
           />
           <div className="flex items-center justify-between px-3 pb-2.5 min-w-0">
