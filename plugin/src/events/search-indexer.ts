@@ -61,6 +61,9 @@ export type SearchIndexerReindexResult = {
   runId?: string;
   indexed?: number;
   deleted?: number;
+  accepted?: boolean;
+  alreadyRunning?: boolean;
+  skipped?: boolean;
   error?: string;
 };
 
@@ -356,6 +359,9 @@ export async function triggerSearchIndexerFullReindex(): Promise<SearchIndexerRe
     runId?: string;
     indexed?: number;
     deleted?: number;
+    accepted?: boolean;
+    alreadyRunning?: boolean;
+    skipped?: boolean;
     error?: string;
   }>(endpoint, {}, config.apiKey, "POST", FULL_REINDEX_REQUEST_TIMEOUT_MS);
 
@@ -364,6 +370,9 @@ export async function triggerSearchIndexerFullReindex(): Promise<SearchIndexerRe
     runId: payload?.runId,
     indexed: payload?.indexed,
     deleted: payload?.deleted,
+    accepted: payload?.accepted === true,
+    alreadyRunning: payload?.alreadyRunning === true,
+    skipped: payload?.skipped === true,
     error: payload?.error,
   };
 }

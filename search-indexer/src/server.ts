@@ -237,45 +237,118 @@ export function createServer(params: {
   db: Database;
 }): http.Server & { runFullReindex: () => Promise<{ ok: boolean; indexed: number; deleted: number; skipped?: boolean }> } {
 
-  async function runFullReindex(): Promise<{ ok: boolean; indexed: number; deleted: number; skipped?: boolean }> {
-    const documents = await collectAllDocuments(params.config);
-    normalizeDocumentsInPlace(documents);
-    await yieldEventLoop();
+  type FullReindexResult = {
+    ok: boolean;
+    runId: string;
+    indexed: number;
+    deleted: number;
+    skipped?: boolean;
+  };
 
-    const existingStates = loadExistingDocumentStates(params.db);
-    await yieldEventLoop();
+  type ActiveFullReindex = {
+    runId: string;
+    promise: Promise<FullReindexResult>;
+  };
 
-    const documentsToUpsert: SearchDocument[] = [];
-    const activeIds = new Set<string>();
-    const DIFF_YIELD_EVERY = 1000;
-    for (let i = 0; i < documents.length; i++) {
-      const doc = documents[i];
-      activeIds.add(doc.id);
-      const existing = existingStates.get(doc.id);
-      if (!existing) {
-        documentsToUpsert.push(doc);
-      } else {
-        const nextStalenessKey = resolveStalenessKey(doc);
-        if (existing.stalenessKey ? existing.stalenessKey !== nextStalenessKey : existing.contentHash !== hashDocument(doc)) {
+  let activeFullReindex: ActiveFullReindex | null = null;
+
+  async function runFullReindexTask(runId: string): Promise<FullReindexResult> {
+    let processedCount = 0;
+    let upsertedCount = 0;
+    let deletedCount = 0;
+    beginRun({ db: params.db, runId, runType: "full", source: "all" });
+    invalidateAdminStatusCache();
+
+    try {
+      const documents = await collectAllDocuments(params.config);
+      normalizeDocumentsInPlace(documents);
+      processedCount = documents.length;
+      await yieldEventLoop();
+
+      const existingStates = loadExistingDocumentStates(params.db);
+      await yieldEventLoop();
+
+      const documentsToUpsert: SearchDocument[] = [];
+      const activeIds = new Set<string>();
+      const DIFF_YIELD_EVERY = 1000;
+      for (let i = 0; i < documents.length; i++) {
+        const doc = documents[i];
+        activeIds.add(doc.id);
+        const existing = existingStates.get(doc.id);
+        if (!existing) {
           documentsToUpsert.push(doc);
+        } else {
+          const nextStalenessKey = resolveStalenessKey(doc);
+          if (existing.stalenessKey ? existing.stalenessKey !== nextStalenessKey : existing.contentHash !== hashDocument(doc)) {
+            documentsToUpsert.push(doc);
+          }
+        }
+        if ((i + 1) % DIFF_YIELD_EVERY === 0) {
+          await yieldEventLoop();
         }
       }
-      if ((i + 1) % DIFF_YIELD_EVERY === 0) {
-        await yieldEventLoop();
+
+      const staleIds = await deleteStaleDocumentRows({ db: params.db, activeIds, existingIds: existingStates });
+      deletedCount = staleIds.length;
+      upsertedCount = documentsToUpsert.length;
+
+      if (documentsToUpsert.length === 0 && staleIds.length === 0) {
+        completeRun({
+          db: params.db,
+          runId,
+          status: "done",
+          stats: { processed: processedCount, upserted: 0, deleted: 0, errors: 0 },
+        });
+        invalidateAdminStatusCache();
+        return { ok: true, runId, indexed: 0, deleted: 0, skipped: true };
       }
+
+      await upsertDocumentRows({ db: params.db, documents: documentsToUpsert });
+      completeRun({
+        db: params.db,
+        runId,
+        status: "done",
+        stats: { processed: processedCount, upserted: upsertedCount, deleted: deletedCount, errors: 0 },
+      });
+      invalidateAdminStatusCache();
+      return { ok: true, runId, indexed: upsertedCount, deleted: deletedCount };
+    } catch (error) {
+      completeRun({
+        db: params.db,
+        runId,
+        status: "failed",
+        stats: { processed: processedCount, upserted: upsertedCount, deleted: deletedCount, errors: 1 },
+        errorText: error instanceof Error ? error.message : String(error),
+      });
+      invalidateAdminStatusCache();
+      throw error;
     }
+  }
 
-    const staleIds = await deleteStaleDocumentRows({ db: params.db, activeIds, existingIds: existingStates });
-
-    if (documentsToUpsert.length === 0 && staleIds.length === 0) {
-      return { ok: true, indexed: 0, deleted: 0, skipped: true };
+  function ensureFullReindexRunning(): ActiveFullReindex & { alreadyRunning: boolean } {
+    if (activeFullReindex) {
+      return { ...activeFullReindex, alreadyRunning: true };
     }
 
     const runId = createRunId();
-    beginRun({ db: params.db, runId, runType: "full", source: "all" });
-    await upsertDocumentRows({ db: params.db, documents: documentsToUpsert });
-    completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documentsToUpsert.length, deleted: staleIds.length, errors: 0 } });
-    return { ok: true, indexed: documentsToUpsert.length, deleted: staleIds.length };
+    const promise = runFullReindexTask(runId).finally(() => {
+      if (activeFullReindex?.runId === runId) {
+        activeFullReindex = null;
+      }
+    });
+    activeFullReindex = { runId, promise };
+    return { runId, promise, alreadyRunning: false };
+  }
+
+  async function runFullReindex(): Promise<{ ok: boolean; indexed: number; deleted: number; skipped?: boolean }> {
+    const { promise } = ensureFullReindexRunning();
+    const result = await promise;
+    return {
+      ok: result.ok,
+      indexed: result.indexed,
+      deleted: result.deleted,
+      skipped: result.skipped,
+    };
   }
 
   const server = http.createServer(async (req: http.IncomingMessage, res: http.ServerResponse) => {
@@ -299,9 +372,14 @@ export function createServer(params: {
         return;
       }
       try {
-        const result = await runFullReindex();
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify(result));
+        const { runId, alreadyRunning } = ensureFullReindexRunning();
+        res.writeHead(202, { "content-type": "application/json" });
+        res.end(JSON.stringify({
+          ok: true,
+          accepted: true,
+          alreadyRunning,
+          runId,
+        }));
       } catch (error) {
         res.writeHead(500, { "content-type": "application/json" });
         res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
@@ -596,6 +674,10 @@ export function createServer(params: {
 
 const ADMIN_STATUS_CACHE_MS = 5_000;
 let adminStatusCache: { at: number; value: Record<string, unknown> } | null = null;
+
+function invalidateAdminStatusCache(): void {
+  adminStatusCache = null;
+}
 
 function getAdminStatus(db: Database): Record<string, unknown> {
   if (adminStatusCache && Date.now() - adminStatusCache.at < ADMIN_STATUS_CACHE_MS) {

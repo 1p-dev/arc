@@ -568,6 +568,9 @@ export type SearchIndexerReindexResult = {
   runId?: string;
   indexed?: number;
   deleted?: number;
+  accepted?: boolean;
+  alreadyRunning?: boolean;
+  skipped?: boolean;
   error?: string;
 };
 

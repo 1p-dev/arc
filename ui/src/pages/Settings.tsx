@@ -97,9 +97,30 @@ export default function Settings() {
       setReindexResult(result);
       const nextStatus = await jobsApi.getSearchIndexerStatus();
       setSearchStatus(nextStatus);
+      if (result.ok && result.accepted) {
+        window.setTimeout(() => {
+          void loadSearchStatus();
+        }, 1_500);
+      }
     } finally {
       setReindexing(false);
     }
+  }
+
+  function describeFullReindexResult(result: SearchIndexerReindexResult): string {
+    if (!result.ok) {
+      return `Full reindex failed: ${result.error ?? "unknown error"}`;
+    }
+    if (result.accepted) {
+      if (result.alreadyRunning) {
+        return `Full reindex already running. Run ${result.runId ?? "unknown"} is still in progress.`;
+      }
+      return `Full reindex queued. Run ${result.runId ?? "unknown"} is now running in the background.`;
+    }
+    if (result.skipped) {
+      return `Full reindex completed. Run ${result.runId ?? "unknown"} found no changes.`;
+    }
+    return `Full reindex completed. Run ${result.runId ?? "unknown"} indexed ${result.indexed ?? 0} documents and deleted ${result.deleted ?? 0}.`;
   }
 
   const loadSessionIndexStats = useCallback(async () => {
@@ -505,9 +526,7 @@ export default function Settings() {
 
               {reindexResult ? (
                 <div className={`rounded-lg border px-3 py-2 text-sm ${reindexResult.ok ? "border-border text-foreground" : "border-destructive/40 text-destructive"}`}>
-                  {reindexResult.ok
-                    ? `Full reindex completed. Run ${reindexResult.runId ?? "unknown"} indexed ${reindexResult.indexed ?? 0} documents and deleted ${reindexResult.deleted ?? 0}.`
-                    : `Full reindex failed: ${reindexResult.error ?? "unknown error"}`}
+                  {describeFullReindexResult(reindexResult)}
                 </div>
               ) : null}
 
