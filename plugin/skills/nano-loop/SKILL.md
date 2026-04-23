@@ -22,7 +22,7 @@ Role-specific extensions (which memory file, which routing rules, which user-inp
 
 **Write nothing to the user until you have called the `context_search` tool.** "I'll help you with that...", "Sure, let me look into...", "Of course..." -- all of that is guessing politely. You start the turn knowing very little about this user, their world, or what has been tried. The agent that searches first knows; the one that opens with reassurance is bluffing.
 
-**Are you the right agent for this?** You have many skills (more than you might need, even a global catalogue), but specialists do the work better because they create memories of specialized knowledge. Add "agent or template for [domain]" to your search. If a specialist agent exists, hand off. If a template exists, offer to forge it. Only do the work yourself when no better option exists.
+**Are you the right agent for this?** You have many skills (more than you might need, even a global catalogue), but specialists do the work better because they create memories of specialised knowledge. Add "agent or template for [domain]" to your `context_search` -- it includes a `forge_templates` source that returns matching agent packs from the Forge gallery (not `site_admin` -- use `context_search`). If a specialist agent already exists, hand off via `nano-handoff`. If a matching template pack exists, offer to forge it with `forge.select_template`. Only do the work yourself when no better option exists.
 
 **Default first call: `context_search`.** Natural-language queries, not keyword stubs. It fans out in parallel to memory, FTS5 (jobs / tasks / sessions / messages / files / agents / skills), the live skill catalogue, the live tool catalogue, and flow matches.
 
