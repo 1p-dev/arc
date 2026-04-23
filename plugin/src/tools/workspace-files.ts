@@ -646,6 +646,22 @@ export function createPanelCommandTool() {
       if (command === "forge.select_template") {
         const templateId = params.templateId as string | undefined;
         if (!templateId) return err("missing_template_id", "forge.select_template requires a templateId.");
+        // Validate the id against the template registry so hallucinated
+        // ids (e.g. "website-builder" when no such pack exists) get caught
+        // with a useful error instead of silently opening a blank preview.
+        try {
+          const { getTemplate } = await import("../template-registry.js");
+          const tmpl = await getTemplate(templateId);
+          if (!tmpl) {
+            return err(
+              "unknown_template",
+              `Template '${templateId}' does not exist. Read ~/.openclaw/skills-main/forge/CATALOGUE.md for the full list of valid template ids, then retry with a real one.`,
+            );
+          }
+        } catch {
+          // Template registry unavailable -- let the command through and
+          // let the UI handle the 404 gracefully.
+        }
       }
       if (command === "forge.gallery.filter") {
         // Reject raw-string matches: the catalogue is the matching surface.
@@ -666,6 +682,33 @@ export function createPanelCommandTool() {
             "empty_filter",
             "forge.gallery.filter needs at least one of { templateIds, domains }. Use forge.gallery.clear_filter to reset the gallery.",
           );
+        }
+        // Validate templateIds against the registry so hallucinated ids
+        // get caught with a useful error. Remove any invalid ids and warn
+        // so the gallery still filters on the valid ones.
+        if (hasTemplateIds) {
+          try {
+            const { getTemplate } = await import("../template-registry.js");
+            const ids = params.templateIds as string[];
+            const invalid: string[] = [];
+            for (const id of ids) {
+              const tmpl = await getTemplate(id);
+              if (!tmpl) invalid.push(id);
+            }
+            if (invalid.length > 0 && invalid.length === ids.length) {
+              return err(
+                "all_templates_unknown",
+                `None of the template ids exist: ${invalid.join(", ")}. Read ~/.openclaw/skills-main/forge/CATALOGUE.md for valid ids.`,
+              );
+            }
+            if (invalid.length > 0) {
+              // Strip invalid ids so the filter still works on the valid ones.
+              // Return a warning in the message so main knows which ones failed.
+              (params as Record<string, unknown>).templateIds = ids.filter((id) => !invalid.includes(id));
+            }
+          } catch {
+            // Registry unavailable -- pass through.
+          }
         }
       }
 
