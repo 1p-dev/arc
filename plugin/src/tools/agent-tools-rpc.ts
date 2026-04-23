@@ -179,6 +179,12 @@ async function readCurrentAgentTools(agentId: string): Promise<ResolvedToolConfi
 /** Best-effort guess of the group for an agent that has no stored override. */
 function inferGroupFromConfig(tools: ResolvedToolConfig): ToolGroup {
   if (tools.deny?.includes("*")) return "passthrough";
+  if (
+    tools.allow?.includes("onboarding_complete") ||
+    tools.sandbox?.tools?.allow?.includes("onboarding_complete")
+  ) {
+    return "support";
+  }
   if (tools.profile === "messaging") return "coordinator";
   if (tools.profile === "full") return "main";
   return "worker";
@@ -236,7 +242,7 @@ async function reconcileAgentTools(
   try {
     await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");
     logger.info(
-      `agent.tools.set: wrote ${agentId} (${target.profile ?? "no-profile"}, ${(target.alsoAllow ?? []).length} allow, ${(target.deny ?? []).length} deny)`,
+      `agent.tools.set: wrote ${agentId} (${target.profile ?? "no-profile"}, ${((target.allow ?? target.alsoAllow) ?? []).length} allow, ${(target.deny ?? []).length} deny)`,
     );
   } catch (err) {
     logger.warn(`agent.tools.set: failed to write openclaw.json: ${String(err)}`);

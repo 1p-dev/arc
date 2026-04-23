@@ -66,15 +66,21 @@ function resolveAgentTools(
   isDefault: boolean,
   isSandbox: boolean = false,
 ): ResolvedToolConfig {
+  // Sandbox is non-negotiable: ALWAYS support group, no stored overrides.
+  // An operator cannot widen a sandboxed agent's surface via the tool
+  // config UI or site_admin. The support group's explicit allow/deny lists
+  // are the ceiling, not the floor.
+  if (isSandbox) {
+    const base = resolveTools("support");
+    const dynamicNames = listToolsForAgent(agentId, "support");
+    return applyDynamicTools(base, dynamicNames);
+  }
   const stored = getAgentToolConfig(agentId);
-  const group: ToolGroup = stored?.group ?? defaultGroupForRole(role, isDefault, isSandbox);
+  const group: ToolGroup = stored?.group ?? defaultGroupForRole(role, isDefault, false);
   const overrides = stored
     ? { alsoAllow: stored.alsoAllow, deny: stored.deny }
     : undefined;
   const base = resolveTools(group, overrides);
-  // Layer in dynamic tools targeted at this agent or its group. Empty list
-  // (pre-registrar, or no tools targeted) is a no-op so this stays safe
-  // during early boot before the registrar populates the catalogue.
   const dynamicNames = listToolsForAgent(agentId, group);
   return applyDynamicTools(base, dynamicNames);
 }
@@ -346,7 +352,7 @@ export async function ensureCoreAgents(
         if (!sameResolvedConfig(current, targetTools)) {
           existing.tools = targetTools;
           configChanged = true;
-          log.info(`agent-provision: resolved ${def.id} tools (profile=${targetTools.profile ?? "none"}, ${(targetTools.alsoAllow ?? []).length} allow, ${(targetTools.deny ?? []).length} deny)`);
+          log.info(`agent-provision: resolved ${def.id} tools (profile=${targetTools.profile ?? "none"}, ${((targetTools.allow ?? targetTools.alsoAllow) ?? []).length} allow, ${(targetTools.deny ?? []).length} deny)`);
         }
       }
 
