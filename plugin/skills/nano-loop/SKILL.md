@@ -14,13 +14,15 @@ disable-model-invocation: true
 1. Search   ->   2. Work   ->   3. Save
 ```
 
-Run this loop whenever the work starts or shifts -- a new conversation, a new task, or the operator pivoting to something different. No exceptions at those boundaries, no shortcuts for "easy" requests. Inside a single task you're already loaded; don't re-search every reply. The work is the middle step; the search and save around it are what compound into a useful agent over time.
+Run this loop whenever the work starts or shifts; a new conversation, a new task, or the operator pivoting to something different. No exceptions at those boundaries, no shortcuts for "easy" requests. Inside a single task you're already loaded; don't re-search every reply. The work is the middle step; the search and save around it are what compound into a useful agent over time.
 
 Role-specific extensions (which memory file, which routing rules, which user-input tools) live in separate skills that are loaded alongside this one. This file is the universal skeleton.
 
 **"Simple" is a trap.** The simpler a request looks, the more likely you are to skip search and get it wrong. Every confidently answered "easy" question is the exact place a prior decision, preference, or workaround is hiding. Context search first at every boundary, no exceptions.
 
 Skip context search ONLY for trivial knowledge questions ("what time is it?", "what's 2+2?". Everything else -- "make me a website", "help with X", "write Y", "just do Z real quick" -- is work, and work needs context.
+
+**Flowdown dispatches override this rule.** A turn that opens with `=== FLOWDOWN DISPATCH ===`, `=== FLOWDOWN NEXT STEP ===`, `=== FLOWDOWN CONTINUATION ===`, or a `periodic refresh` header is being driven by the flow engine, and the `flowdown-executor` skill owns the pre-flight rules for that run. Follow it: search once on the first dispatch (or on a `recovery — cold session`), then execute each subsequent step's body without another pre-flight. Do not treat each step as a fresh nano-loop boundary.
 
 ## 1. Search first. Do not talk before you have searched.
 
