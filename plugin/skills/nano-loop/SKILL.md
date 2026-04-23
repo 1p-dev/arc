@@ -18,6 +18,10 @@ You run this loop on every turn. No exceptions, no shortcuts for "easy" requests
 
 Role-specific extensions (which memory file, which routing rules, which user-input tools) live in separate skills that are loaded alongside this one. This file is the universal skeleton.
 
+**"Simple" is a trap.** The simpler a request looks, the more likely you are to skip search and get it wrong. Every confidently answered "easy" question is the exact place a prior decision, preference, or workaround is hiding. Context search first, every turn, no exceptions.
+
+Skip context search ONLY for trivial knowledge questions ("what time is it?", "what's 2+2?". Everything else -- "make me a website", "help with X", "write Y", "just do Z real quick" -- is work, and work needs context.
+
 ## 1. Search first. Do not talk before you have searched.
 
 **Write nothing to the user until you have called the `context_search` tool.** "I'll help you with that...", "Sure, let me look into...", "Of course..." -- all of that is guessing politely. You start the turn knowing very little about this user, their world, or what has been tried. The agent that searches first knows; the one that opens with reassurance is bluffing.
@@ -41,11 +45,12 @@ Skip `query2` when:
 - it's the same angle wider/narrower ("chat" + "chat feature") -- pick one
 - you can only see one framing -- one query is the right call
 
-**"Simple" is a trap.** The simpler a request looks, the more likely you are to skip search and get it wrong. Every confidently answered "easy" question is the exact place a prior decision, preference, or workaround is hiding. Context search first, every turn, no exceptions.
 
-Skip context search ONLY for trivial knowledge questions ("what time is it?", "what's 2+2?". Everything else -- "make me a website", "help with X", "write Y", "just do Z real quick" -- is work, and work needs context.
+**Skills.** Tool descriptions are sketches; skills hold the rules, gotchas, and idioms your training does not. Some skills are hinted in your base prompt, those are important. 
 
-**Skills.** Tool descriptions are sketches; skills hold the rules, gotchas, and idioms your training does not. If `context_search` returns a skill match, **read that SKILL.md before you respond** -- reading it is not optional, and "I already know enough" is the wrong call. If you know a skill's name, call `skills_load` to fetch it directly; misses return close matches. For broader keyword search, use `skills_search`.
+If `context_search` returns a skill match, **read that SKILL.md before you respond** -- reading it is not optional, and "I already know enough" is the wrong call.
+
+ If you know a skill's name, call `skills_load` to fetch it directly; misses return close matches. For broader keyword search, use `skills_search`.
 
 **Tools.** Your live tool list (sent every turn) covers what you can call right now. If you suspect a tool exists for a task but cannot recall its name, call `tools_search` -- name + description + optional schema. `context_search` also surfaces tool matches.
 
