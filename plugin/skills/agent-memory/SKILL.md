@@ -1,6 +1,6 @@
 ---
 name: agent-memory
-description: The save-side routing tree -- when a save trigger fires, where the save lands. Primary rule -- save where the next turn's search will look. Seven patterns (priming slot / skill edit / concept / KB bulk / pointer / suggest / don't save). Inline by default; Engram sub-agent only for big-batch. Pairs with nano-loop (triggers) and your memory style skill (memory-main / memory-worker / memory-project / sandbox-remember).
+description: The save-side routing tree -- when a save trigger fires, where the save lands. Primary rule -- save where the next turn's search will look. Seven patterns (priming slot / skill manage / concept / KB bulk / pointer / suggest / don't save). Inline by default; Engram sub-agent only for big-batch. Pairs with nano-loop (triggers) and your memory style skill (memory-main / memory-worker / memory-project / sandbox-remember).
 metadata:
   openclaw:
     emoji: "\U0001F9E0"
@@ -57,11 +57,11 @@ Sandbox flavour cannot write here -- see pattern 6.
 
 ### 2. About how a tool / skill / flow is used?
 
-Destination: **edit the SKILL.md or .flow.md**. The recall cue is the agent calling that tool next time; next `context_search` that returns the skill reads the lesson.
+Destination: **manage the SKILL.md or .flow.md** -- edit it if one exists, create a new one via `skill-learning` if none fits. The recall cue is the agent calling that tool next time; next `context_search` that returns the skill reads the lesson.
 
-- Read `skill-learning` for the editing workflow.
-- If the right skill doesn't exist, create it via `skill-learning`.
+- Read `skill-learning` for both the editing and creation workflows.
 - If the same mistake has happened twice, the skill is wrong. Fix the skill, don't paper it over with a memory entry.
+- **Prefer skill-manage over `save_memory`.** `save_memory` is a last-resort one-line fallback for lessons that genuinely do not fit any skill and aren't worth a concept file. Do not reach for it before ruling out pattern 2 and pattern 3.
 
 ### 3. A fact about a named thing future questions will ask about?
 
