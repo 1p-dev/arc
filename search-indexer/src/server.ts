@@ -14,12 +14,13 @@ import {
 import type { SearchIndexerConfig } from "./config.js";
 import {
   beginRun,
+  classifyDocumentsToUpsert,
   completeRun,
   createRunId,
-  deleteScopeRows,
   deleteDocumentsByType,
   deleteStaleDocumentRows,
   loadExistingDocumentStates,
+  loadScopeDocumentStates,
   resolveStalenessKey,
   upsertDocumentRows,
 } from "./tracking.js";
@@ -410,12 +411,28 @@ export function createServer(params: {
           doc.scope_key = scopeKey;
         }
 
-        const deleted = await deleteScopeRows({ db: params.db, scopeKey });
-        await upsertDocumentRows({ db: params.db, documents });
+        const existingStates = loadScopeDocumentStates(params.db, scopeKey);
+        const { activeIds, documentsToUpsert } = classifyDocumentsToUpsert({
+          documents,
+          existingStates,
+        });
+        const staleIds = await deleteStaleDocumentRows({
+          db: params.db,
+          activeIds,
+          existingIds: existingStates,
+        });
+        if (documentsToUpsert.length > 0) {
+          await upsertDocumentRows({ db: params.db, documents: documentsToUpsert });
+        }
 
-        completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted, errors: 0 } });
+        completeRun({
+          db: params.db,
+          runId,
+          status: "done",
+          stats: { processed: documents.length, upserted: documentsToUpsert.length, deleted: staleIds.length, errors: 0 },
+        });
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ ok: true, scopeKey, indexed: documents.length, deleted }));
+        res.end(JSON.stringify({ ok: true, scopeKey, indexed: documentsToUpsert.length, deleted: staleIds.length }));
       } catch (error) {
         res.writeHead(500, { "content-type": "application/json" });
         res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
@@ -528,13 +545,23 @@ export function createServer(params: {
         for (const doc of documents) {
           doc.scope_key = scopeKey;
         }
-        deleted = await deleteScopeRows({ db: params.db, scopeKey });
-        if (documents.length > 0) {
-          await upsertDocumentRows({ db: params.db, documents });
+        const existingStates = loadScopeDocumentStates(params.db, scopeKey);
+        const { activeIds, documentsToUpsert } = classifyDocumentsToUpsert({
+          documents,
+          existingStates,
+        });
+        const staleIds = await deleteStaleDocumentRows({
+          db: params.db,
+          activeIds,
+          existingIds: existingStates,
+        });
+        deleted = staleIds.length;
+        if (documentsToUpsert.length > 0) {
+          await upsertDocumentRows({ db: params.db, documents: documentsToUpsert });
         }
-        completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted, errors: 0 } });
+        completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documentsToUpsert.length, deleted, errors: 0 } });
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ ok: true, scope, scopeKey, indexed: documents.length, deleted }));
+        res.end(JSON.stringify({ ok: true, scope, scopeKey, indexed: documentsToUpsert.length, deleted }));
       } catch (error) {
         res.writeHead(500, { "content-type": "application/json" });
         res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));

@@ -99,6 +99,53 @@ export function loadExistingDocumentStates(db: Database): Map<string, { stalenes
   );
 }
 
+export function loadScopeDocumentStates(
+  db: Database,
+  scopeKey: string,
+): Map<string, { stalenessKey?: string; contentHash?: string }> {
+  const rows = db.prepare(
+    "SELECT doc_id, staleness_key, content_hash FROM search_documents WHERE scope_key = ?",
+  ).all(scopeKey);
+
+  return new Map(
+    rows.map((row) => [
+      String(row.doc_id),
+      {
+        stalenessKey: row.staleness_key != null ? String(row.staleness_key) : undefined,
+        contentHash: row.content_hash != null ? String(row.content_hash) : undefined,
+      },
+    ]),
+  );
+}
+
+export function classifyDocumentsToUpsert(params: {
+  documents: SearchDocument[];
+  existingStates: Map<string, { stalenessKey?: string; contentHash?: string }>;
+}): {
+  activeIds: Set<string>;
+  documentsToUpsert: SearchDocument[];
+} {
+  const activeIds = new Set<string>();
+  const documentsToUpsert: SearchDocument[] = [];
+
+  for (const doc of params.documents) {
+    activeIds.add(doc.id);
+    const existing = params.existingStates.get(doc.id);
+    if (!existing) {
+      documentsToUpsert.push(doc);
+      continue;
+    }
+
+    const contentHash = hashDocument(doc);
+    const nextStalenessKey = resolveStalenessKey(doc, contentHash);
+    if (existing.stalenessKey ? existing.stalenessKey !== nextStalenessKey : existing.contentHash !== contentHash) {
+      documentsToUpsert.push(doc);
+    }
+  }
+
+  return { activeIds, documentsToUpsert };
+}
+
 export async function upsertDocumentRows(params: {
   db: Database;
   documents: SearchDocument[];

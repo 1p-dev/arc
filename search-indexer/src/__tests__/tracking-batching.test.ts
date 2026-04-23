@@ -4,8 +4,11 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ensureSchema, openDatabase } from "../db.js";
 import {
+  classifyDocumentsToUpsert,
   deleteDocumentsByType,
+  deleteStaleDocumentRows,
   deleteScopeRows,
+  loadScopeDocumentStates,
   upsertDocumentRows,
 } from "../tracking.js";
 import type { Database } from "../db.js";
@@ -52,6 +55,67 @@ describe("batched delete helpers", () => {
       expect(deleted).toBe(205);
       expect(countRows(db, "SELECT COUNT(*) AS n FROM search_documents WHERE type = ?", ["session_message"])).toBe(0);
       expect(countRows(db, "SELECT COUNT(*) AS n FROM search_documents WHERE type = ?", ["job"])).toBe(5);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("scope replace planning only upserts changed docs and deletes stale docs", async () => {
+    const db = createTestDb();
+    try {
+      await seedDocuments(db, [
+        ...makeDocuments(3, { prefix: "scope-a", scope_key: "workspace:a", type: "workspace_file" }),
+        ...makeDocuments(1, { prefix: "scope-b", scope_key: "workspace:b", type: "workspace_file" }),
+      ]);
+
+      const incoming: SearchDocument[] = [
+        {
+          id: "scope-a-0",
+          type: "workspace_file",
+          source_id: "workspace_file-0",
+          title: "Document 0",
+          body: "Body 0",
+          scope_key: "workspace:a",
+          tags: ["workspace_file"],
+        },
+        {
+          id: "scope-a-1",
+          type: "workspace_file",
+          source_id: "workspace_file-1",
+          title: "Document 1 changed",
+          body: "Body 1 changed",
+          scope_key: "workspace:a",
+          tags: ["workspace_file"],
+        },
+        {
+          id: "scope-a-3",
+          type: "workspace_file",
+          source_id: "workspace_file-3",
+          title: "Document 3",
+          body: "Body 3",
+          scope_key: "workspace:a",
+          tags: ["workspace_file"],
+        },
+      ];
+
+      const existingStates = loadScopeDocumentStates(db, "workspace:a");
+      const { activeIds, documentsToUpsert } = classifyDocumentsToUpsert({
+        documents: incoming,
+        existingStates,
+      });
+
+      expect(documentsToUpsert.map((doc) => doc.id)).toEqual(["scope-a-1", "scope-a-3"]);
+
+      const staleIds = await deleteStaleDocumentRows({
+        db,
+        activeIds,
+        existingIds: existingStates,
+      });
+      await upsertDocumentRows({ db, documents: documentsToUpsert });
+
+      expect(staleIds).toEqual(["scope-a-2"]);
+      expect(countRows(db, "SELECT COUNT(*) AS n FROM search_documents WHERE scope_key = ?", ["workspace:a"])).toBe(3);
+      expect(countRows(db, "SELECT COUNT(*) AS n FROM search_documents WHERE scope_key = ?", ["workspace:b"])).toBe(1);
     } finally {
       db.close();
     }
