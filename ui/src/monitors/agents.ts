@@ -132,13 +132,14 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
   // preserve identity from the previous snapshot and never surface a
   // newly-forged agent's fresh avatar URL until a manual reload.
   private orchestrationUnsub: (() => void) | null = null;
+  private refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
   override start(gateway: GatewayClient): void {
     super.start(gateway);
     this.orchestrationUnsub?.();
     this.orchestrationUnsub = getOrchestrationEventStream(gateway).subscribe((event) => {
       if (event.type === "agents.updated") {
-        void this.refresh();
+        this.debouncedRefresh();
       }
     });
   }
@@ -146,7 +147,19 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
   override stop(): void {
     this.orchestrationUnsub?.();
     this.orchestrationUnsub = null;
+    if (this.refreshTimer) {
+      clearTimeout(this.refreshTimer);
+      this.refreshTimer = null;
+    }
     super.stop();
+  }
+
+  private debouncedRefresh(): void {
+    if (this.refreshTimer) return;
+    this.refreshTimer = setTimeout(() => {
+      this.refreshTimer = null;
+      void this.refresh();
+    }, 300);
   }
 
   protected async fetchData(gw: GatewayClient): Promise<AgentsState> {

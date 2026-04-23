@@ -64,13 +64,14 @@ export class SkillsMonitor extends ResourceMonitor<SkillsState> {
   // Also refresh on agents.updated because agent creation installs pack
   // skills as a side effect.
   private orchestrationUnsub: (() => void) | null = null;
+  private refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
   override start(gateway: GatewayClient): void {
     super.start(gateway);
     this.orchestrationUnsub?.();
     this.orchestrationUnsub = getOrchestrationEventStream(gateway).subscribe((event) => {
       if (event.type === "skills.updated" || event.type === "agents.updated") {
-        void this.refresh();
+        this.debouncedRefresh();
       }
     });
   }
@@ -78,7 +79,19 @@ export class SkillsMonitor extends ResourceMonitor<SkillsState> {
   override stop(): void {
     this.orchestrationUnsub?.();
     this.orchestrationUnsub = null;
+    if (this.refreshTimer) {
+      clearTimeout(this.refreshTimer);
+      this.refreshTimer = null;
+    }
     super.stop();
+  }
+
+  private debouncedRefresh(): void {
+    if (this.refreshTimer) return;
+    this.refreshTimer = setTimeout(() => {
+      this.refreshTimer = null;
+      void this.refresh();
+    }, 300);
   }
 
   protected async fetchData(gw: GatewayClient): Promise<SkillsState> {

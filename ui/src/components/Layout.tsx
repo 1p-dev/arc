@@ -1,7 +1,7 @@
 import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot, Loader2 } from "lucide-react";
 import { useMemo, useState, useEffect, useRef, useCallback, useContext } from "react";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { useAgentList, useSkillList, usePinnedSessions, renameSession } from "@/monitors/hooks";
+import { useAgentList, usePinnedSessions, renameSession } from "@/monitors/hooks";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { formatAge } from "@/components/SessionRow";
 import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, useSessionUsage, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot } from "@/gateway/jobsApi";
@@ -278,7 +278,6 @@ export default function Layout() {
   const location = useLocation();
 
   const agents = useAgentList();
-  const skills = useSkillList();
   useJobHealthCheck();
   const jobsApi = useJobsApi();
   const agentIds = useMemo(() => agents.map((a) => a.id), [agents]);
@@ -304,7 +303,7 @@ export default function Layout() {
   const dynamicInfo: Record<string, { title: string; subtitle?: string }> = {
     "/": { title: "Search Chats", subtitle: startSubtitle },
     "/agents": { title: "Agents", subtitle: `${agents.length} agent${agents.length !== 1 ? "s" : ""} configured` },
-    "/skills": { title: "Skills", subtitle: `${skills.length} skill${skills.length !== 1 ? "s" : ""} configured` },
+    "/skills": { title: "Skills" },
     "/usage": { title: "Usage", subtitle: usageSubtitle },
   };
 
