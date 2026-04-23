@@ -647,39 +647,80 @@ function ChatArtifactWorkspaceView({
         case "flowdown.pop_subflow":
           popFlowdownSubflow();
           break;
+        // Forge commands: if the Forge pane isn't already open, open the
+        // gallery first so the dispatch has a subscriber. Without this,
+        // `forge.select_template` from a normal chat fires into the void
+        // because ForgePane isn't mounted and no-one is listening on the
+        // panelCommandBus. The 60ms delay mirrors the gallery-open effect
+        // in the forgeGallery bootstrap above, giving React one tick to
+        // mount ForgePane before we dispatch the command.
         case "forge.set_field":
-          if (field) panelCommandBus.dispatch({ kind: "forge", type: "set_field", field, value });
-          break;
         case "forge.add_skill":
-          if (skill) panelCommandBus.dispatch({ kind: "forge", type: "add_skill", skill });
-          break;
         case "forge.remove_skill":
-          if (skill) panelCommandBus.dispatch({ kind: "forge", type: "remove_skill", skill });
-          break;
         case "forge.suggest":
-          if (field) panelCommandBus.dispatch({ kind: "forge", type: "suggest", field, value });
-          break;
         case "forge.highlight":
-          if (section) panelCommandBus.dispatch({ kind: "forge", type: "highlight", section });
-          break;
         case "forge.commit_request":
-          panelCommandBus.dispatch({ kind: "forge", type: "commit_request", reason });
-          break;
         case "forge.gallery.filter":
-          panelCommandBus.dispatch({ kind: "forge", type: "gallery_filter", query, domains, templateIds });
-          break;
         case "forge.gallery.clear_filter":
-          panelCommandBus.dispatch({ kind: "forge", type: "gallery_clear_filter" });
-          break;
         case "forge.select_template":
-          if (templateId) panelCommandBus.dispatch({ kind: "forge", type: "select_template", templateId });
-          break;
         case "forge.back_to_gallery":
-          panelCommandBus.dispatch({ kind: "forge", type: "back_to_gallery" });
+        case "forge.start_building": {
+          const ensureForgeOpen = forgeMode == null;
+          if (ensureForgeOpen) {
+            openForgeGallery();
+            deferExpandRef.current = !isMobile;
+            if (isMobile) setMobileTab("canvas");
+            // Activate server-side forge session for skill injection
+            if (gw && sessionKey) {
+              gw.request("forge.session.activate", { sessionKey }).catch(() => {});
+            }
+          }
+          // Dispatch the actual command (delayed if we just opened the pane
+          // so ForgePane has time to mount and subscribe to the bus).
+          const dispatch = () => {
+            switch (command) {
+              case "forge.set_field":
+                if (field) panelCommandBus.dispatch({ kind: "forge", type: "set_field", field, value });
+                break;
+              case "forge.add_skill":
+                if (skill) panelCommandBus.dispatch({ kind: "forge", type: "add_skill", skill });
+                break;
+              case "forge.remove_skill":
+                if (skill) panelCommandBus.dispatch({ kind: "forge", type: "remove_skill", skill });
+                break;
+              case "forge.suggest":
+                if (field) panelCommandBus.dispatch({ kind: "forge", type: "suggest", field, value });
+                break;
+              case "forge.highlight":
+                if (section) panelCommandBus.dispatch({ kind: "forge", type: "highlight", section });
+                break;
+              case "forge.commit_request":
+                panelCommandBus.dispatch({ kind: "forge", type: "commit_request", reason });
+                break;
+              case "forge.gallery.filter":
+                panelCommandBus.dispatch({ kind: "forge", type: "gallery_filter", query, domains, templateIds });
+                break;
+              case "forge.gallery.clear_filter":
+                panelCommandBus.dispatch({ kind: "forge", type: "gallery_clear_filter" });
+                break;
+              case "forge.select_template":
+                if (templateId) panelCommandBus.dispatch({ kind: "forge", type: "select_template", templateId });
+                break;
+              case "forge.back_to_gallery":
+                panelCommandBus.dispatch({ kind: "forge", type: "back_to_gallery" });
+                break;
+              case "forge.start_building":
+                panelCommandBus.dispatch({ kind: "forge", type: "start_building" });
+                break;
+            }
+          };
+          if (ensureForgeOpen) {
+            setTimeout(dispatch, 80);
+          } else {
+            dispatch();
+          }
           break;
-        case "forge.start_building":
-          panelCommandBus.dispatch({ kind: "forge", type: "start_building" });
-          break;
+        }
         case "panel.close":
           close();
           break;
