@@ -3694,8 +3694,19 @@ const teamOrchestration = {
       const description = (draft.description ?? "").trim();
       const roleBody = (draft.roleBody ?? "").trim();
 
-      if (!title || !description || !roleBody) {
-        respond(false, { error: "missing_fields", message: "title, description, and roleBody are all required" });
+      // Sandboxed agents don't require roleBody -- their operating contract
+      // comes from the sandbox-agent-core kernel skill, not ROLE.md. The
+      // pack's ROLE.md is supplementary character description, so it's
+      // fine when it's empty (e.g. operator typed a sandbox request via
+      // set_field in preview mode without a pack's body populated).
+      const requiresRoleBody = !draft.sandbox;
+      const missing: string[] = [];
+      if (!title) missing.push("title");
+      if (!description) missing.push("description");
+      if (requiresRoleBody && !roleBody) missing.push("roleBody");
+      if (missing.length > 0) {
+        api.logger.warn(`[forge.commit] missing fields: ${missing.join(", ")} for draft id=${draftId} title="${title}" sandbox=${!!draft.sandbox}`);
+        respond(false, { error: "missing_fields", message: `Required fields missing: ${missing.join(", ")}` });
         return;
       }
 
