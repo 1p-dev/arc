@@ -2,6 +2,34 @@ import crypto from "node:crypto";
 import type { Database } from "./db.js";
 import type { SearchDocument, SearchRunSource, SearchRunStats } from "./types.js";
 
+function readPositiveIntEnv(envName: string, fallback: number): number {
+  const raw = process.env[envName];
+  const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+const MAX_UPSERT_BATCH_SIZE = readPositiveIntEnv("SEARCH_INDEXER_UPSERT_BATCH_SIZE", 200);
+const MAX_DELETE_BATCH_SIZE = readPositiveIntEnv("SEARCH_INDEXER_DELETE_BATCH_SIZE", 200);
+const TARGET_BATCH_MS = readPositiveIntEnv("SEARCH_INDEXER_TARGET_BATCH_MS", 40);
+const BATCH_CHECK_EVERY = readPositiveIntEnv("SEARCH_INDEXER_BATCH_CHECK_EVERY", 25);
+const PROFILE_WRITE_BATCHES = process.env.SEARCH_INDEXER_PROFILE_WRITE_BATCHES === "1";
+const SLOW_WRITE_BATCH_MS = readPositiveIntEnv("SEARCH_INDEXER_SLOW_WRITE_BATCH_MS", 250);
+
+function logWriteBatch(kind: "upsert" | "delete", params: {
+  start: number;
+  end: number;
+  total: number;
+  elapsedMs: number;
+  label?: string;
+}): void {
+  if (!PROFILE_WRITE_BATCHES && params.elapsedMs < SLOW_WRITE_BATCH_MS) return;
+  const label = params.label ? `:${params.label}` : "";
+  console.log(
+    `[write-batch] ${kind}${label} batch=${params.start + 1}-${params.end}/${params.total} `
+      + `size=${params.end - params.start} elapsed=${Math.round(params.elapsedMs)}ms`,
+  );
+}
+
 export function createRunId(): string {
   return crypto.randomUUID();
 }
@@ -71,8 +99,6 @@ export function loadExistingDocumentStates(db: Database): Map<string, { stalenes
   );
 }
 
-const UPSERT_BATCH_SIZE = 200;
-
 export async function upsertDocumentRows(params: {
   db: Database;
   documents: SearchDocument[];
@@ -119,12 +145,13 @@ export async function upsertDocumentRows(params: {
        last_error = NULL`,
   );
 
-  for (let start = 0; start < params.documents.length; start += UPSERT_BATCH_SIZE) {
-    const end = Math.min(start + UPSERT_BATCH_SIZE, params.documents.length);
+  for (let start = 0; start < params.documents.length;) {
+    let end = start;
+    const batchStartedAt = performance.now();
     params.db.exec("BEGIN");
     try {
-      for (let i = start; i < end; i++) {
-        const doc = params.documents[i];
+      for (; end < params.documents.length; end++) {
+        const doc = params.documents[end];
         const contentHash = hashDocument(doc);
         const stalenessKey = resolveStalenessKey(doc, contentHash);
         stmt.run(
@@ -156,19 +183,34 @@ export async function upsertDocumentRows(params: {
           doc.updated_at ?? null,
           now,
         );
+
+        const processed = end - start + 1;
+        if (processed >= MAX_UPSERT_BATCH_SIZE) {
+          end += 1;
+          break;
+        }
+        if (processed % BATCH_CHECK_EVERY === 0 && performance.now() - batchStartedAt >= TARGET_BATCH_MS) {
+          end += 1;
+          break;
+        }
       }
       params.db.exec("COMMIT");
     } catch (err) {
       params.db.exec("ROLLBACK");
       throw err;
     }
-    if (end < params.documents.length) {
+    logWriteBatch("upsert", {
+      start,
+      end,
+      total: params.documents.length,
+      elapsedMs: performance.now() - batchStartedAt,
+    });
+    start = end;
+    if (start < params.documents.length) {
       await new Promise<void>((resolve) => setImmediate(resolve));
     }
   }
 }
-
-const DELETE_BATCH_SIZE = 200;
 
 export async function deleteStaleDocumentRows(params: {
   db: Database;
@@ -184,41 +226,89 @@ export async function deleteStaleDocumentRows(params: {
   for (const id of knownIds) {
     if (!params.activeIds.has(id)) staleIds.push(id);
   }
-  if (staleIds.length === 0) return [];
+  await deleteDocumentIdsInBatches({
+    db: params.db,
+    docIds: staleIds,
+    label: "stale",
+  });
+  return staleIds;
+}
+
+async function deleteDocumentIdsInBatches(params: {
+  db: Database;
+  docIds: string[];
+  label?: string;
+}): Promise<void> {
+  if (params.docIds.length === 0) return;
   const stmt = params.db.prepare("DELETE FROM search_documents WHERE doc_id = ?");
-  for (let start = 0; start < staleIds.length; start += DELETE_BATCH_SIZE) {
-    const end = Math.min(start + DELETE_BATCH_SIZE, staleIds.length);
+  for (let start = 0; start < params.docIds.length;) {
+    let end = start;
+    const batchStartedAt = performance.now();
     params.db.exec("BEGIN");
     try {
-      for (let i = start; i < end; i++) {
-        stmt.run(staleIds[i]);
+      for (; end < params.docIds.length; end++) {
+        stmt.run(params.docIds[end]);
+        const processed = end - start + 1;
+        if (processed >= MAX_DELETE_BATCH_SIZE) {
+          end += 1;
+          break;
+        }
+        if (processed % BATCH_CHECK_EVERY === 0 && performance.now() - batchStartedAt >= TARGET_BATCH_MS) {
+          end += 1;
+          break;
+        }
       }
       params.db.exec("COMMIT");
     } catch (err) {
       params.db.exec("ROLLBACK");
       throw err;
     }
-    if (end < staleIds.length) {
+    logWriteBatch("delete", {
+      start,
+      end,
+      total: params.docIds.length,
+      elapsedMs: performance.now() - batchStartedAt,
+      label: params.label,
+    });
+    start = end;
+    if (start < params.docIds.length) {
       await new Promise<void>((resolve) => setImmediate(resolve));
     }
   }
-  return staleIds;
 }
 
-export function deleteScopeRows(params: {
+export async function deleteScopeRows(params: {
   db: Database;
   scopeKey: string;
-}): void {
-  params.db.prepare("DELETE FROM search_documents WHERE scope_key = ?").run(params.scopeKey);
+}): Promise<number> {
+  const docIds = params.db
+    .prepare("SELECT doc_id FROM search_documents WHERE scope_key = ?")
+    .all(params.scopeKey)
+    .map((row) => String(row.doc_id));
+  await deleteDocumentIdsInBatches({
+    db: params.db,
+    docIds,
+    label: "scope",
+  });
+  return docIds.length;
 }
 
-export function deleteDocumentsByType(params: {
+export async function deleteDocumentsByType(params: {
   db: Database;
   types: string[];
-}): void {
-  if (params.types.length === 0) return;
+}): Promise<number> {
+  if (params.types.length === 0) return 0;
   const placeholders = params.types.map(() => "?").join(", ");
-  params.db.prepare(`DELETE FROM search_documents WHERE type IN (${placeholders})`).run(...params.types);
+  const docIds = params.db
+    .prepare(`SELECT doc_id FROM search_documents WHERE type IN (${placeholders})`)
+    .all(...params.types)
+    .map((row) => String(row.doc_id));
+  await deleteDocumentIdsInBatches({
+    db: params.db,
+    docIds,
+    label: "type",
+  });
+  return docIds.length;
 }
 
 function hashDocument(doc: SearchDocument): string {

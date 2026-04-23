@@ -48,6 +48,15 @@ function yieldEventLoop(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));
 }
 
+function readPositiveIntEnv(envName: string, fallback: number): number {
+  const raw = process.env[envName];
+  const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+const PROFILE_SEARCH = process.env.SEARCH_INDEXER_PROFILE_SEARCH === "1";
+const SLOW_SEARCH_MS = readPositiveIntEnv("SEARCH_INDEXER_SLOW_SEARCH_MS", 250);
+
 // ---------------------------------------------------------------------------
 // FTS5 search helpers
 // ---------------------------------------------------------------------------
@@ -323,12 +332,12 @@ export function createServer(params: {
           doc.scope_key = scopeKey;
         }
 
-        deleteScopeRows({ db: params.db, scopeKey });
+        const deleted = await deleteScopeRows({ db: params.db, scopeKey });
         await upsertDocumentRows({ db: params.db, documents });
 
-        completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted: 0, errors: 0 } });
+        completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted, errors: 0 } });
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ ok: true, scopeKey, indexed: documents.length }));
+        res.end(JSON.stringify({ ok: true, scopeKey, indexed: documents.length, deleted }));
       } catch (error) {
         res.writeHead(500, { "content-type": "application/json" });
         res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
@@ -385,13 +394,13 @@ export function createServer(params: {
               stateDir: params.config.openclawStateDir,
             });
             normalizeDocumentsInPlace(documents);
-            deleteDocumentsByType({ db: params.db, types: ["session", "session_message"] });
+            deleted = await deleteDocumentsByType({ db: params.db, types: ["session", "session_message"] });
             if (documents.length > 0) {
               await upsertDocumentRows({ db: params.db, documents });
             }
-            completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted: 0, errors: 0 } });
+            completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted, errors: 0 } });
             res.writeHead(200, { "content-type": "application/json" });
-            res.end(JSON.stringify({ ok: true, scope, indexed: documents.length }));
+            res.end(JSON.stringify({ ok: true, scope, indexed: documents.length, deleted }));
             return;
           }
           case "agents": {
@@ -402,13 +411,13 @@ export function createServer(params: {
               stateDir: params.config.openclawStateDir,
             });
             normalizeDocumentsInPlace(documents);
-            deleteDocumentsByType({ db: params.db, types: ["agent"] });
+            deleted = await deleteDocumentsByType({ db: params.db, types: ["agent"] });
             if (documents.length > 0) {
               await upsertDocumentRows({ db: params.db, documents });
             }
-            completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted: 0, errors: 0 } });
+            completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted, errors: 0 } });
             res.writeHead(200, { "content-type": "application/json" });
-            res.end(JSON.stringify({ ok: true, scope, indexed: documents.length }));
+            res.end(JSON.stringify({ ok: true, scope, indexed: documents.length, deleted }));
             return;
           }
           case "skills": {
@@ -420,13 +429,13 @@ export function createServer(params: {
               homeDir: params.config.homeDir,
             });
             normalizeDocumentsInPlace(documents);
-            deleteDocumentsByType({ db: params.db, types: ["skill"] });
+            deleted = await deleteDocumentsByType({ db: params.db, types: ["skill"] });
             if (documents.length > 0) {
               await upsertDocumentRows({ db: params.db, documents });
             }
-            completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted: 0, errors: 0 } });
+            completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted, errors: 0 } });
             res.writeHead(200, { "content-type": "application/json" });
-            res.end(JSON.stringify({ ok: true, scope, indexed: documents.length }));
+            res.end(JSON.stringify({ ok: true, scope, indexed: documents.length, deleted }));
             return;
           }
           default:
@@ -441,13 +450,13 @@ export function createServer(params: {
         for (const doc of documents) {
           doc.scope_key = scopeKey;
         }
-        deleteScopeRows({ db: params.db, scopeKey });
+        deleted = await deleteScopeRows({ db: params.db, scopeKey });
         if (documents.length > 0) {
           await upsertDocumentRows({ db: params.db, documents });
         }
         completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted, errors: 0 } });
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ ok: true, scope, scopeKey, indexed: documents.length }));
+        res.end(JSON.stringify({ ok: true, scope, scopeKey, indexed: documents.length, deleted }));
       } catch (error) {
         res.writeHead(500, { "content-type": "application/json" });
         res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
@@ -456,6 +465,13 @@ export function createServer(params: {
     }
 
     if (req.method === "GET" && url.pathname === "/search") {
+      const profile = {
+        buildMs: 0,
+        sqlMs: 0,
+        formatMs: 0,
+        dedupMs: 0,
+        jsonMs: 0,
+      };
       const query = url.searchParams.get("q") ?? "";
       const type = url.searchParams.get("type") ?? undefined;
       const filterParam = url.searchParams.get("filter") ?? undefined;
@@ -483,6 +499,7 @@ export function createServer(params: {
         : "";
       const combinedFts = [ftsQuery, ftsTypeClause].filter(Boolean).join(" ") || "";
       const parsed = parseMeiliFilter(remainingFilters.length > 0 ? remainingFilters : undefined);
+      profile.buildMs = performance.now() - start;
 
       const sqlParams: unknown[] = [];
       let sql: string;
@@ -528,11 +545,18 @@ export function createServer(params: {
       const fetchLimit = limit + Math.ceil(limit * 0.5);
       const fetchSql = sql.replace(/LIMIT \? OFFSET \?$/, "LIMIT ? OFFSET ?");
       sqlParams[sqlParams.length - 2] = fetchLimit;
+      const sqlStart = performance.now();
       const rows = params.db.prepare(fetchSql).all(...sqlParams);
+      profile.sqlMs = performance.now() - sqlStart;
+      const formatStart = performance.now();
       const allHits = rows.map(formatHit);
+      profile.formatMs = performance.now() - formatStart;
+      const dedupStart = performance.now();
       const deduped = deduplicateChunkHits(allHits).slice(0, limit);
+      profile.dedupMs = performance.now() - dedupStart;
       const processingTimeMs = Math.round(performance.now() - start);
 
+      const jsonStart = performance.now();
       const result = {
         hits: deduped,
         query,
@@ -541,9 +565,21 @@ export function createServer(params: {
         offset,
         limit,
       };
+      const responseBody = JSON.stringify(result);
+      profile.jsonMs = performance.now() - jsonStart;
+
+      if (PROFILE_SEARCH || processingTimeMs >= SLOW_SEARCH_MS) {
+        console.log(
+          `[search-profile] total=${processingTimeMs}ms build=${Math.round(profile.buildMs)}ms `
+            + `sql=${Math.round(profile.sqlMs)}ms format=${Math.round(profile.formatMs)}ms `
+            + `dedup=${Math.round(profile.dedupMs)}ms json=${Math.round(profile.jsonMs)}ms `
+            + `rows=${rows.length} hits=${deduped.length} fetchLimit=${fetchLimit} `
+            + `fts=${hasFts ? "yes" : "no"} q=${JSON.stringify(query).slice(0, 120)}`,
+        );
+      }
 
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify(result));
+      res.end(responseBody);
       return;
     }
 

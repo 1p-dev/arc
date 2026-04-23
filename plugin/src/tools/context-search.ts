@@ -45,6 +45,7 @@ import {
 // ---------------------------------------------------------------------------
 
 const DEFAULT_TIMEOUT_MS = 2000;
+const DEFAULT_FTS5_TIMEOUT_MS = 5000;
 const DEFAULT_FTS5_LIMIT = 5;
 const DEFAULT_SKILLS_LIMIT = 2;
 const DEFAULT_FLOWS_LIMIT = 2;
@@ -149,7 +150,7 @@ export function createContextSearchTool(
         timeout: {
           type: "number",
           description:
-            "Per-provider timeout in ms (default: 2000). Lower for fast answers, higher for completeness.",
+            "Override all provider timeouts in ms. Default is 2000, except the fts5 provider which uses 5000.",
         },
         types: {
           type: "array",
@@ -470,6 +471,7 @@ async function handleSearch(
   type TaggedSearch = {
     bucketIdx: number;
     label: string;
+    timeoutMs: number;
     promise: Promise<UnifiedResult[]>;
   };
   const searches: TaggedSearch[] = [];
@@ -493,6 +495,7 @@ async function handleSearch(
       searches.push({
         bucketIdx: idx,
         label: "fts5",
+        timeoutMs: params.timeout ?? DEFAULT_FTS5_TIMEOUT_MS,
         promise: searchFts5(keywords, types, limits.fts5, after, before, params.sandbox?.filter),
       });
     }
@@ -501,6 +504,7 @@ async function handleSearch(
       searches.push({
         bucketIdx: idx,
         label: "skills",
+        timeoutMs,
         promise: searchSkillsProvider(keywords, limits.skills, workspaceDir, agentRole, hintedSkills),
       });
     }
@@ -509,6 +513,7 @@ async function handleSearch(
       searches.push({
         bucketIdx: idx,
         label: "tools",
+        timeoutMs,
         promise: searchToolsProvider(keywords, limits.tools),
       });
     }
@@ -517,6 +522,7 @@ async function handleSearch(
       searches.push({
         bucketIdx: idx,
         label: "flows",
+        timeoutMs,
         promise: searchFlowsProvider(keywords, limits.flows, workspaceDir),
       });
     }
@@ -525,6 +531,7 @@ async function handleSearch(
       searches.push({
         bucketIdx: idx,
         label: "forge_templates",
+        timeoutMs,
         promise: searchForgeTemplatesProvider(keywords, limits.forge_templates),
       });
     }
@@ -533,6 +540,7 @@ async function handleSearch(
       searches.push({
         bucketIdx: idx,
         label: "agents",
+        timeoutMs,
         promise: searchAgentsProvider(keywords),
       });
     }
@@ -542,6 +550,7 @@ async function handleSearch(
         searches.push({
           bucketIdx: idx,
           label: source.id,
+          timeoutMs,
           promise: searchFoldSource(source, query, limits.fold, after, before),
         });
       }
@@ -550,7 +559,7 @@ async function handleSearch(
 
   // Single fan-out across all buckets' searches
   const settled = await Promise.allSettled(
-    searches.map(({ promise }) => withTimeout(promise, timeoutMs)),
+    searches.map(({ promise, timeoutMs: providerTimeoutMs }) => withTimeout(promise, providerTimeoutMs)),
   );
 
   for (let i = 0; i < settled.length; i++) {
@@ -1158,7 +1167,7 @@ function formatResults(opts: {
         "  limit: 20                   -- total result cap",
       );
       lines.push(
-        "  timeout: 5000               -- per-provider timeout in ms (default: 2000)",
+        "  timeout: 5000               -- override all provider timeouts in ms (default: 2000; fts5 uses 5000)",
       );
       lines.push(
         '  types: ["job", "task"]      -- restrict FTS5 to specific document types',
