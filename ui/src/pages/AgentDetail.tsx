@@ -443,16 +443,6 @@ export default function AgentDetail() {
                 <p className="text-sm text-muted-foreground leading-relaxed">{agent.profile.strengths}</p>
               )}
               <div className="flex flex-wrap items-center gap-3 mt-2.5">
-                <SecurityGroupLabel
-                  groups={securityGroups}
-                  currentGroup={agentGroup}
-                  saving={secGroupSaving}
-                  onChange={handleSecurityGroupChange}
-                  newGroupName={newGroupName}
-                  onNewGroupNameChange={setNewGroupName}
-                  onCreateGroup={handleCreateGroup}
-                  creatingGroup={creatingGroup}
-                />
                 <AgentTagsEditor
                   currentTags={agentTagsList}
                   allTags={allTagsList}
