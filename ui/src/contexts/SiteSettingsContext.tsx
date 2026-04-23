@@ -10,7 +10,7 @@ export interface SiteSettings {
 const STORAGE_KEY = "aa:site-settings";
 
 const defaults: SiteSettings = {
-  siteName: "Agency",
+  siteName: "Easy",
   siteDescription: "AI agent orchestration platform",
   userName: "User",
 };
@@ -66,7 +66,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
 
   // Keep document title and OG meta tags in sync
   useEffect(() => {
-    const fullTitle = `${settings.siteName} Agent`;
+    const fullTitle = settings.siteName;
     document.title = fullTitle;
     setMeta('meta[property="og:title"]', fullTitle);
     setMeta('meta[name="twitter:title"]', fullTitle);
