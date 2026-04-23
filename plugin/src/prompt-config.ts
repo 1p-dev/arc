@@ -57,6 +57,19 @@ export interface PromptConfig {
   skills?: SkillsConfig;
 }
 
+export type SkillsRoleHint =
+  | "main"
+  | "coordinator"
+  | "general"
+  | "coder"
+  | "writer"
+  | "designer"
+  | "researcher"
+  | "sysadmin"
+  | "debugger"
+  | "passthrough"
+  | "sandbox";
+
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
@@ -152,6 +165,7 @@ export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
   researcher: ["academic-deep-research", "literature-review", "fact-checker", "jina-reader", "synthesize", ...COMMON_HINTS],
   sysadmin: ["git-workspace", "web-tools", ...COMMON_HINTS],
   debugger: ["job-debugger", ...COMMON_HINTS],
+  passthrough: [],
 };
 
 const DEFAULT_HINTS = ["work-router", "google-workspace", "web-tools", ...COMMON_HINTS];
@@ -247,6 +261,7 @@ export const ROLE_FORCE_DEFAULTS: Record<string, string[]> = {
   sysadmin: [...NANO_BASELINE, ...NANO_WORKER, ...NANO_CONFIG, "nano-services", ...SECURITY, "job-worker-sysadmin"],
   debugger: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "job-debugger"],
   general: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY],
+  passthrough: [],
   /** Sandboxed agents (any sandbox=true). Keyed by the literal 'sandbox'
    *  pseudo-role so callers can request it when they know the agent is
    *  sandboxed. See getDefaultForceLoadedSkillsForAgent(). */
@@ -394,6 +409,208 @@ function defaultPassthroughConfig(): PromptConfig {
 }
 
 export type AgentRoleHint = "main" | "coordinator" | "worker" | "passthrough" | "sandbox";
+
+function normaliseRoleText(value: string | undefined): string {
+  return value?.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() ?? "";
+}
+
+function includesAny(haystack: string, needles: readonly string[]): boolean {
+  const paddedHaystack = ` ${haystack} `;
+  return needles.some((needle) => {
+    const normalisedNeedle = normaliseRoleText(needle);
+    if (!normalisedNeedle) return false;
+    return paddedHaystack.includes(` ${normalisedNeedle} `);
+  });
+}
+
+/**
+ * Infer which curated worker stack best matches an agent's identity text.
+ *
+ * Forge-created agents have friendly IDs like `stella` that do not line up with
+ * ROLE_*_DEFAULTS keys. We infer from the human-facing fields instead so blank
+ * Forge agents can still inherit the right default stack.
+ */
+export function inferSkillsRoleHint(params: {
+  agentId?: string;
+  domain?: string;
+  title?: string;
+  description?: string;
+  sandbox?: boolean;
+}): SkillsRoleHint {
+  if (params.sandbox) return "sandbox";
+
+  const directId = normaliseRoleText(params.agentId);
+  switch (directId) {
+    case "main":
+    case "coordinator":
+    case "general":
+    case "coder":
+    case "writer":
+    case "designer":
+    case "researcher":
+    case "sysadmin":
+    case "debugger":
+    case "passthrough":
+      return directId;
+  }
+
+  const haystack = normaliseRoleText(
+    [params.agentId, params.domain, params.title, params.description]
+      .filter(Boolean)
+      .join(" "),
+  );
+
+  if (!haystack) return "general";
+
+  if (
+    includesAny(haystack, [
+      "sysadmin",
+      "devops",
+      "site reliability",
+      "sre",
+      "platform engineer",
+      "infrastructure",
+      "infra",
+      "kubernetes",
+      "cloud",
+      "security engineer",
+      "security",
+    ])
+  ) {
+    return "sysadmin";
+  }
+
+  if (
+    includesAny(haystack, [
+      "debugger",
+      "quality assurance",
+      "qa",
+      "test engineer",
+      "testing",
+      "troubleshoot",
+      "incident",
+      "bug",
+    ])
+  ) {
+    return "debugger";
+  }
+
+  if (
+    includesAny(haystack, [
+      "designer",
+      "design",
+      "ux",
+      "ui",
+      "creative",
+      "brand",
+      "motion",
+      "video",
+      "illustration",
+    ])
+  ) {
+    return "designer";
+  }
+
+  if (
+    includesAny(haystack, [
+      "writer",
+      "writing",
+      "copywriter",
+      "copy",
+      "editorial",
+      "content",
+      "seo",
+      "blog",
+      "social media",
+    ])
+  ) {
+    return "writer";
+  }
+
+  if (
+    includesAny(haystack, [
+      "researcher",
+      "research",
+      "analyst",
+      "analytics",
+      "data",
+      "bi",
+      "business intelligence",
+      "insight",
+      "insights",
+    ])
+  ) {
+    return "researcher";
+  }
+
+  if (
+    includesAny(haystack, [
+      "coder",
+      "developer",
+      "engineer",
+      "software",
+      "frontend",
+      "backend",
+      "fullstack",
+      "mobile",
+      "web",
+      "app",
+      "code",
+    ])
+  ) {
+    return "coder";
+  }
+
+  return "general";
+}
+
+export function inferPromptConfigRoleHint(params: {
+  agentId?: string;
+  domain?: string;
+  title?: string;
+  description?: string;
+  sandbox?: boolean;
+}): AgentRoleHint {
+  const skillRole = inferSkillsRoleHint(params);
+  if (
+    skillRole === "main" ||
+    skillRole === "coordinator" ||
+    skillRole === "passthrough" ||
+    skillRole === "sandbox"
+  ) {
+    return skillRole;
+  }
+  return "worker";
+}
+
+export function buildForgedSkillsConfig(params: {
+  agentId?: string;
+  domain?: string;
+  title?: string;
+  description?: string;
+  sandbox?: boolean;
+  forceLoaded?: string[];
+  hinted?: string[];
+}): SkillsConfig {
+  const roleHint = inferSkillsRoleHint(params);
+  const explicitForceLoaded = Array.isArray(params.forceLoaded)
+    ? params.forceLoaded.map(String).filter(Boolean)
+    : [];
+  const explicitHinted = Array.isArray(params.hinted)
+    ? params.hinted.map(String).filter(Boolean)
+    : [];
+
+  const roleForceDefaults = getDefaultForceLoadedSkillsForAgent(
+    roleHint,
+    !!params.sandbox,
+  );
+  const roleHintDefaults = params.sandbox ? [] : getDefaultHintedSkills(roleHint);
+
+  return {
+    forceLoaded: [...new Set([...roleForceDefaults, ...explicitForceLoaded])],
+    hinted: [...new Set([...explicitHinted, ...roleHintDefaults])],
+  };
+}
 
 /** Get the default PromptConfig for a given role. */
 export function getDefaultConfig(role: AgentRoleHint): PromptConfig {

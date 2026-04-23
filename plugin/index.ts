@@ -38,7 +38,7 @@ import {
 } from "./src/registry.js";
 import { buildJobResumePrompt, buildJobSystemPrompt } from "./src/job-prompt.js";
 import { isCoordinatorAgent, isOrchestrationAgent } from "./src/tool-schemas.js";
-import { getPreloadSkills, loadPreloadSkillsFromConfig, setPreloadSkills, registerAgent } from "./src/agent-registry.js";
+import { getAgentProfile, getPreloadSkills, loadPreloadSkillsFromConfig, setPreloadSkills, registerAgent } from "./src/agent-registry.js";
 import { getDb, sqlParams } from "./src/db.js";
 import {
   sessionIndexOnStart,
@@ -79,6 +79,9 @@ import {
   getCustomBasePrompt,
   clearPromptConfigCache,
   FORCE_DISABLED_FILES,
+  inferPromptConfigRoleHint,
+  inferSkillsRoleHint,
+  buildForgedSkillsConfig,
   getDefaultHintedSkills,
   getDefaultForceLoadedSkills,
 } from "./src/prompt-config.js";
@@ -3873,42 +3876,36 @@ const teamOrchestration = {
         const hinted = Array.isArray(draft.skills?.hinted)
           ? (draft.skills!.hinted as string[]).map(String).filter(Boolean)
           : [];
-        if (forceLoaded.length > 0 || hinted.length > 0) {
-          try {
-            const {
-              readPromptConfig,
-              writePromptConfig,
-              getDefaultConfig,
-              getDefaultForceLoadedSkillsForAgent,
-              getDefaultHintedSkills,
-            } = await import("./src/prompt-config.js");
-            const existing = await readPromptConfig(workspaceDir);
-            const base = existing ?? getDefaultConfig(draft.sandbox ? "sandbox" : "worker");
-            // Merge pack skills WITH role defaults so forged workers still
-            // get the nano-baseline + agent-security force-loads and the
-            // common hinted skills (things-we-can-do, google-workspace,
-            // git-workspace, engram, etc.). Pack skills come after defaults
-            // so they appear second in the prompt; dedupe preserves order
-            // of first occurrence. Sandboxed agents get their own sandbox
-            // force-load set (kernel only) plus empty hinted -- hints leak
-            // platform internals to customer-facing LLMs.
-            const roleForceDefaults = getDefaultForceLoadedSkillsForAgent(
-              newAgentId,
-              !!draft.sandbox,
-            );
-            const roleHintDefaults = draft.sandbox ? [] : getDefaultHintedSkills(newAgentId);
-            const mergedForceLoaded = [...new Set([...roleForceDefaults, ...forceLoaded])];
-            const mergedHinted = [...new Set([...hinted, ...roleHintDefaults])];
-            await writePromptConfig(workspaceDir, {
-              ...base,
-              skills: {
-                forceLoaded: mergedForceLoaded,
-                hinted: mergedHinted,
-              },
-            });
-          } catch (err) {
-            api.logger.warn(`[forge.commit] failed to persist skills for ${newAgentId}: ${err}`);
-          }
+        try {
+          const {
+            readPromptConfig,
+            writePromptConfig,
+            getDefaultConfig,
+          } = await import("./src/prompt-config.js");
+          const existing = await readPromptConfig(workspaceDir);
+          const promptRoleHint = inferPromptConfigRoleHint({
+            agentId: draft.sourceTemplateId ?? draftId ?? newAgentId,
+            domain: draft.domain,
+            title,
+            description,
+            sandbox: !!draft.sandbox,
+          });
+          const base = existing ?? getDefaultConfig(promptRoleHint);
+          const mergedSkillsConfig = buildForgedSkillsConfig({
+            agentId: draft.sourceTemplateId ?? draftId ?? newAgentId,
+            domain: draft.domain,
+            title,
+            description,
+            sandbox: !!draft.sandbox,
+            forceLoaded,
+            hinted,
+          });
+          await writePromptConfig(workspaceDir, {
+            ...base,
+            skills: mergedSkillsConfig,
+          });
+        } catch (err) {
+          api.logger.warn(`[forge.commit] failed to persist skills for ${newAgentId}: ${err}`);
         }
 
         // 4.5) Tag the new agent. Fresh installs only seed Management +
@@ -4398,10 +4395,23 @@ const teamOrchestration = {
 
     /** Map agentId to a role hint for default config selection. */
     const resolveRoleHint = (agentId: string): AgentRoleHint => {
-      if (agentId === "passthrough") return "passthrough";
-      if (agentId === "coordinator") return "coordinator";
-      if (agentId === "main") return "main";
-      return "worker";
+      const profile = getAgentProfile(agentId);
+      return inferPromptConfigRoleHint({
+        agentId,
+        domain: profile?.domain,
+        title: profile?.name,
+        description: profile?.strengths,
+      });
+    };
+
+    const resolveSkillsRoleHint = (agentId: string): string => {
+      const profile = getAgentProfile(agentId);
+      return inferSkillsRoleHint({
+        agentId,
+        domain: profile?.domain,
+        title: profile?.name,
+        description: profile?.strengths,
+      });
     };
 
     /** Resolve an agent's workspace directory from config. */
@@ -4459,9 +4469,10 @@ const teamOrchestration = {
     api.registerGatewayMethod("prompt-config.skill-defaults", async ({ params, respond }: any) => {
       const agentId = params?.agentId;
       if (!agentId) return respond(false, { error: "missing_agent_id" });
+      const skillsRole = resolveSkillsRoleHint(agentId);
       respond(true, {
-        forceLoaded: getDefaultForceLoadedSkills(agentId),
-        hinted: getDefaultHintedSkills(agentId),
+        forceLoaded: getDefaultForceLoadedSkills(skillsRole),
+        hinted: getDefaultHintedSkills(skillsRole),
       });
     });
 
