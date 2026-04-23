@@ -11,7 +11,7 @@ export const FlowdownCheckCapabilitiesInput = {
     path: {
       type: "string",
       description:
-        "Path to a .flow.md file. Relative to the workspace root unless absolute.",
+        "Path to a FLOW.md file (V2 layout: `flows/<name>/FLOW.md`). Relative to the workspace root unless absolute.",
     },
     available: {
       type: "array",
@@ -35,7 +35,7 @@ export function createFlowdownCheckCapabilitiesTool(workspaceDir: string) {
     name: "flowdown_check_capabilities",
     label: "Flowdown Check Capabilities",
     description:
-      "Verify a Flowdown (.flow.md) file's required tools and skills are " +
+      "Verify a Flowdown flow's required tools and skills are " +
       "available. Reads the ## Requires section and also derives implicit " +
       "needs from RUN SKILL, ASK OPERATOR, and RUN JOB keywords. Returns a " +
       "JSON report indicating which capabilities are missing.",

@@ -582,7 +582,7 @@ export function createPanelCommandTool() {
       "'flowdown.zoom_in' / 'flowdown.zoom_out', " +
       "'flowdown.reset_view' (restores 100% zoom and origin pan), " +
       "'flowdown.clear_selection' (deselects the currently selected step), " +
-      "'flowdown.open' (requires workspaceId + path to a .flow.md file - opens a flow in the visualiser), " +
+      "'flowdown.open' (requires workspaceId + path to a FLOW.md file - opens a flow in the visualiser), " +
       "'flowdown.push_subflow' (requires workspaceId + path - stacks a sub-flow on top of the current), " +
       "'flowdown.pop_subflow' (returns to the previous sub-flow). " +
       "Forge commands (only meaningful while the Forge pane is open). Three active modes: " +
@@ -618,8 +618,9 @@ export function createPanelCommandTool() {
         if (!workspaceId || !path) {
           return err("missing_target", `${command} requires workspaceId and path.`);
         }
-        if (!/\.flow\.md$/i.test(path)) {
-          return err("bad_path", "path must end in .flow.md");
+        // V2 layout: flows live at `flows/<name>/FLOW.md`.
+        if (!/(?:^|[\\/])FLOW\.md$/.test(path)) {
+          return err("bad_path", "path must point at a FLOW.md file (V2 layout: flows/<name>/FLOW.md)");
         }
       }
       if (command === "forge.set_field" || command === "forge.suggest") {

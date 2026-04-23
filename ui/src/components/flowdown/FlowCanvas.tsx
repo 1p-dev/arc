@@ -366,7 +366,16 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
       const visibleWidth = Math.max(100, vw - DETAIL_PANEL_WIDTH);
       const visibleCentreX = visibleWidth / 2;
       const visibleTop = TOOLBAR_TOP_INSET;
-      const targetY = visibleTop + (vh - visibleTop) / 3;
+      const visibleBottom = vh;
+      const targetY = visibleTop + Math.max(0, visibleBottom - visibleTop) / 3;
+
+      // Vertical context bounds -- when the whole graph fits inside the
+      // viewport we centre the graph instead of pushing its edges off
+      // screen to place the node at targetY. Mirrors the horizontal
+      // clamp below.
+      const graphTop = layout.bounds.minY * z;
+      const graphBottom = layout.bounds.maxY * z;
+      const graphHeight = graphBottom - graphTop;
 
       // Horizontal anchor: prefer keeping connected cards (parents, children,
       // branch targets) in view -- they carry the flow context. Row siblings
@@ -411,7 +420,26 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
         panX = visibleWidth - EDGE_PAD - (pos.x + pos.w) * z;
       }
 
-      commitView(panX, targetY - pos.y * z, z, true);
+      // Vertical pan. Prefer centring the graph when it fits in the
+      // viewport. The toolbar-top inset only matters when the graph is
+      // too tall to fit -- at that point we need room for the floating
+      // info icon. When the graph fits, centre in the full wrap height
+      // (same as zoomToFit) so the graph doesn't sit visually low.
+      let panY: number;
+      if (graphHeight + EDGE_PAD * 2 <= vh) {
+        panY = (vh - graphHeight) / 2 - graphTop;
+      } else {
+        panY = targetY - pos.y * z;
+        const topScreen = graphTop + panY;
+        const bottomScreen = graphBottom + panY;
+        if (topScreen > visibleTop + EDGE_PAD) {
+          panY = visibleTop + EDGE_PAD - graphTop;
+        } else if (bottomScreen < visibleBottom - EDGE_PAD) {
+          panY = visibleBottom - EDGE_PAD - graphBottom;
+        }
+      }
+
+      commitView(panX, panY, z, true);
     },
     [layout, commitView],
   );

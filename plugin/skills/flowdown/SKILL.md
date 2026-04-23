@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 You are here because the operator needs a **repeatable, auditable process** -- not a one-off task, but something that will run the same way every time with explicit error handling, decision branches, and an audit trail. Your objective is to help them build that process as a Flowdown flow, or to execute an existing one correctly.
 
-Flowdown is a markdown-based language for writing strict, executable processes that LLMs follow more exactly. Flow files live in the workspace as `.flow.md` files and the operator sees them rendered as an interactive flowchart in the right-panel Flowdown visualiser.
+Flowdown is a markdown-based language for writing strict, executable processes that LLMs follow more exactly. Every flow is a directory at `flows/<kebab-name>/FLOW.md` inside the workspace, and the operator sees them rendered as an interactive flowchart in the right-panel Flowdown visualiser.
 
 This skill tells you: how to author flows, how to open them in the visualiser, how to edit them live, how to steer the operator's attention with `panel_command`, **and -- critically -- how to execute a flow correctly by handing it to the engine instead of running it in your head.**
 
@@ -231,7 +231,7 @@ This is the catch-all. REQUIRED - every flow must have one.
 
 Steps are identified by **name**, not number. Names are unique within a flow. Execution order follows document order unless `**GOTO**` redirects.
 
-File convention: `.flow.md` extension, kebab-case filename matching the flow name. Flows live in the workspace's `flows/` directory (this is where the execution engine's flow registry looks for them -- writing elsewhere means the LLM can view the flow but the engine will not find it when asked to run). Sub-directories are allowed for organisation, e.g. `flows/onboarding/enterprise-setup.flow.md`.
+File convention (V2 layout, the only supported one): every flow is a directory at `flows/<kebab-name>/FLOW.md` inside the workspace. See "Flow layout on disk" below. Writing elsewhere means the LLM can view the flow but the engine will not find it when asked to run.
 
 ---
 
@@ -599,7 +599,7 @@ When you write or modify a `.flow.md` file, **always open it in the visualiser**
 ```
 workspace_preview({
   workspaceId: "<workspace-id>",
-  path: "flows/my-flow.flow.md",
+  path: "flows/my-flow/FLOW.md",
   mode: "wide"
 })
 ```
@@ -637,7 +637,7 @@ After making changes, use the `panel_command` tool to guide the operator's eye t
 When the operator has the Flowdown visualiser open, every user message you receive silently includes context in the system prompt like:
 
 ```
-The operator is viewing Flowdown flow "inbound-email-triage" at flows/inbound-email-triage.flow.md in workspace ws_xxxxx.
+The operator is viewing Flowdown flow "inbound-email-triage" at flows/inbound-email-triage/FLOW.md in workspace ws_xxxxx.
 They currently have step "Route by category" selected in the detail panel.
 ```
 
@@ -654,7 +654,7 @@ When the operator asks for a new flow or changes to an existing one:
 
 1. **Clarify intent.** What is the trigger? What are the inputs? What's the happy path? What can go wrong? If anything is ambiguous, ask one pointed question and move on.
 2. **Plan the steps mentally.** Name each step with a short verb phrase ("Spam check", "Route by category", "Send kickoff message"). Document-order = execution order.
-3. **Write the file.** Use `workspace_write_file` to drop the `.flow.md` into the workspace's `flows/` directory. Use kebab-case filename matching the flow name. IMPORTANT: it MUST be `flows/` — the execution engine's registry only looks there.
+3. **Write the file.** Use `workspace_write_file` to create `flows/<kebab-name>/FLOW.md` inside the workspace. Directory name is kebab-case and matches the `# Flow: <name>` header (S10 enforces this). IMPORTANT: it MUST be under `flows/` — the execution engine's registry only looks there.
 4. **Open it.** Call `workspace_preview` with `mode: "wide"` — the visualiser renders it.
 5. **Focus the key step.** Call `panel_command` with `flowdown.focus_step` on the most important step (the one the user cares about, or a decision node).
 6. **Talk about it.** Explain what the flow does, where the branches go, where it terminates. The operator is looking at your work in real time.
@@ -678,7 +678,7 @@ When you reference a sub-flow in a flow file, you can also push it onto the visu
 panel_command({
   command: "flowdown.push_subflow",
   workspaceId: "<workspace-id>",
-  path: "flows/handle-new-enquiry.flow.md",
+  path: "flows/handle-new-enquiry/FLOW.md",
   flowName: "handle-new-enquiry"
 })
 ```
@@ -723,7 +723,7 @@ Linting is cheap (sub-second for a typical flow) and catches the class of bug th
 - **Do not create a flow for trivial one-off instructions.** Flows are for reusable, repeatable processes. For a single-file fix, just do the work inline.
 - **Do not use plain prose for decisions** — always use `**IF**` / `**ELSE**` so the linter can verify the branches.
 - **Do not forget ON ERROR.** A flow without error coverage is invalid.
-- **Do not reference flow files by path in `RUN FLOW:`** — use the flow name in backticks: `` `handle-new-enquiry` ``, not `` `flows/handle-new-enquiry.flow.md` ``. The engine's resolver indexes every `.flow.md` in `<workspace>/flows/` by its `# Flow:` header, so the bare name is enough.
+- **Do not reference flow files by path in `RUN FLOW:`** — use the flow name in backticks: `` `handle-new-enquiry` ``, not `` `flows/handle-new-enquiry/FLOW.md` ``. The engine's resolver indexes every `FLOW.md` under `<workspace>/flows/` by its `# Flow:` header, so the bare name is enough.
 - **Do not number your steps.** Step headers are `### Step Name`, not `### Step 1: Name` (v1.2 format).
 - **Do not skip opening the visualiser** after authoring. The operator needs to see the result. Use `workspace_preview` with `mode: "wide"`.
 

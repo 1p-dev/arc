@@ -696,13 +696,32 @@ function findMainExit(
   return null;
 }
 
+/**
+ * Strip inlined error / timeout handler content from a card's text. After
+ * `inlineHandlers` runs, a step-entry card's text can look like:
+ *
+ *   **RUN FLOW:** sub
+ *   ↳ **ON ERROR:** record and **STOP**
+ *
+ * When we scan the text for main-flow terminators (STOP / RETURN / GOTO)
+ * we MUST exclude the handler section -- otherwise a `**STOP**` inside
+ * `> **ON ERROR:**` looks like a main-flow STOP and the visualiser
+ * wrongly treats the step as terminating, suppressing the sequential
+ * edge to the next step. Same rule the runtime's `flow-step.ts` applies
+ * via the parser's `blockquote` flag; here we do it by text split.
+ */
+function stripInlinedHandlers(text: string): string {
+  const idx = text.indexOf('\n↳ ');
+  return idx < 0 ? text : text.slice(0, idx);
+}
+
 function mainExitTerminates(
   exit: FlowCard,
   cardById: Map<string, FlowCard>,
   _allCards: FlowCard[],
   group: FlowStepGroup,
 ): boolean {
-  const t = exit.text;
+  const t = stripInlinedHandlers(exit.text);
   const hasTerminatorText = /\*\*(STOP|RETURN)\*\*/.test(t) || /\*\*GOTO\*\*/.test(t);
 
   // Plain prose / list / run-script cards: the text alone tells us.
@@ -758,12 +777,16 @@ function findPrecedingIf(elseCard: FlowCard, groupCards: FlowCard[]): FlowCard |
 function branchCardTerminates(card: FlowCard, groupCards: FlowCard[]): boolean {
   // After collapseSimpleIfs / collapseElseWithSingleChild the branch action
   // is inlined into the card's text. Otherwise inspect the branch-items.
-  if (/\*\*(STOP|RETURN)\*\*/.test(card.text) || /\*\*GOTO\*\*/.test(card.text)) return true;
+  // Strip any inlined handler text so a STOP/RETURN inside an error
+  // handler doesn't count as a branch terminator.
+  const cardText = stripInlinedHandlers(card.text);
+  if (/\*\*(STOP|RETURN)\*\*/.test(cardText) || /\*\*GOTO\*\*/.test(cardText)) return true;
   const children = groupCards.filter(
     (c) => c.kind === 'branch-item' && c.parentId === card.id,
   );
   if (children.length === 0) return false;
-  return children.every(
-    (c) => /\*\*(STOP|RETURN)\*\*/.test(c.text) || /\*\*GOTO\*\*/.test(c.text),
-  );
+  return children.every((c) => {
+    const t = stripInlinedHandlers(c.text);
+    return /\*\*(STOP|RETURN)\*\*/.test(t) || /\*\*GOTO\*\*/.test(t);
+  });
 }

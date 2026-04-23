@@ -78,7 +78,7 @@ export const FlowdownLintInput = {
     path: {
       type: "string",
       description:
-        "Path to a .flow.md file or a directory containing them. Relative to the workspace root.",
+        "Path to a FLOW.md file (V2 layout: `flows/<name>/FLOW.md`), a flow directory, or the parent `flows/` directory to lint every flow. Relative to the workspace root unless absolute.",
     },
     structuralOnly: {
       type: "boolean",
@@ -88,32 +88,27 @@ export const FlowdownLintInput = {
     flowsDir: {
       type: "string",
       description:
-        "Directory to resolve RUN FLOW references against. Defaults to the directory containing the input file.",
+        "Directory to resolve RUN FLOW references against. Defaults to the parent `flows/` directory for V2 layouts -- i.e. the grandparent of the FLOW.md file.",
     },
   },
 };
 
 function findFlowFiles(target: string): string[] {
-  // V2 layout: flows are directories containing FLOW.md. Accept:
+  // V2 layout only: flows live at `flows/<name>/FLOW.md`. Accept:
   //  - absolute path to a FLOW.md file
   //  - absolute path to a flow directory (resolve to its FLOW.md)
-  //  - a parent directory containing multiple flow directories (walk)
-  //  - legacy `.flow.md` flat files (kept for UI back-compat during rollout)
-  // The original implementation follows below with the FLOW.md-aware
-  // branches added first.
+  //  - a parent `flows/` directory (walk for every FLOW.md)
   try {
     const stat = nodeFs.statSync(target, { throwIfNoEntry: false });
     if (!stat) return [];
     if (stat.isFile()) {
-      const base = nodePath.basename(target);
-      if (base === "FLOW.md" || base.endsWith(".flow.md")) return [target];
-      return [];
+      return nodePath.basename(target) === "FLOW.md" ? [target] : [];
     }
     if (stat.isDirectory()) {
       // Directory with FLOW.md directly? Treat as a single flow.
       const direct = nodePath.join(target, "FLOW.md");
       if (nodeFs.existsSync(direct)) return [direct];
-      // Walk for FLOW.md files and legacy .flow.md files.
+      // Otherwise walk subdirectories for FLOW.md files.
       const out: string[] = [];
       const visit = (dir: string) => {
         let entries: nodeFs.Dirent[];
@@ -121,7 +116,7 @@ function findFlowFiles(target: string): string[] {
         catch { return; }
         for (const e of entries) {
           const full = nodePath.join(dir, e.name);
-          if (e.isFile() && (e.name === "FLOW.md" || e.name.endsWith(".flow.md"))) {
+          if (e.isFile() && e.name === "FLOW.md") {
             out.push(full);
           } else if (e.isDirectory() && !e.name.startsWith(".") && e.name !== "scripts" && e.name !== "node_modules") {
             visit(full);
@@ -131,8 +126,19 @@ function findFlowFiles(target: string): string[] {
       visit(target);
       return out;
     }
-  } catch { /* fall through to legacy behaviour */ }
+  } catch { /* empty result */ }
   return [];
+}
+
+/**
+ * Default `flowsDir` for a given FLOW.md file. V2 layout puts every
+ * flow at `flows/<name>/FLOW.md`, so the parent-of-parent is the
+ * canonical root for RUN FLOW reference resolution. Using `dirname(f)`
+ * (the flow's own folder) breaks R1 because sub-flows live as siblings,
+ * not as children.
+ */
+function defaultFlowsDir(file: string): string {
+  return nodePath.dirname(nodePath.dirname(file));
 }
 
 function lintFile(
@@ -187,7 +193,7 @@ export function createFlowdownLintTool(workspaceDir: string) {
       }
 
       const results = files.map((f) =>
-        lintFile(f, flowsDir || nodePath.dirname(f), allFlows),
+        lintFile(f, flowsDir || defaultFlowsDir(f), allFlows),
       );
 
       const output = results.length === 1
@@ -222,7 +228,7 @@ export async function handleFlowdownLint({ params, respond }: any) {
   }
 
   const results = files.map((f) =>
-    lintFile(f, flowsDir || nodePath.dirname(f), allFlows),
+    lintFile(f, flowsDir || defaultFlowsDir(f), allFlows),
   );
 
   const output = results.length === 1

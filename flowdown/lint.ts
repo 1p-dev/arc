@@ -66,24 +66,31 @@ function findFlowFiles(target: string): string[] {
   const stat = fs.statSync(target, { throwIfNoEntry: false });
   if (!stat) return [];
   if (stat.isFile()) {
-    // Accept any file named FLOW.md, plus legacy `<name>.flow.md`
-    // so the linter can still flag legacy files via S9.
-    const base = path.basename(target);
-    return base === 'FLOW.md' || base.endsWith('.flow.md') ? [target] : [];
+    // V2 layout: flows live at `flows/<name>/FLOW.md`. Only FLOW.md files
+    // are valid flow entrypoints.
+    return path.basename(target) === 'FLOW.md' ? [target] : [];
   }
   if (stat.isDirectory()) {
-    // Treat a directory as "a flow directory" if it has FLOW.md directly,
-    // otherwise recurse to find FLOW.md files (and legacy .flow.md files).
+    // Directory with FLOW.md directly = one flow.
     const directFlow = path.join(target, 'FLOW.md');
     if (fs.existsSync(directFlow)) return [directFlow];
+    // Otherwise walk for FLOW.md under subdirectories.
     try {
       const entries = fs.readdirSync(target, { recursive: true }) as string[];
       return entries
-        .filter(e => path.basename(e) === 'FLOW.md' || e.endsWith('.flow.md'))
+        .filter(e => path.basename(e) === 'FLOW.md')
         .map(e => path.join(target, e));
     } catch { return []; }
   }
   return [];
+}
+
+// V2 layout: `flows/<name>/FLOW.md`. The canonical `flowsDir` for
+// sub-flow reference resolution (R1) is the parent of the flow's
+// directory -- NOT the flow's own directory, which would only see
+// itself and its scripts/ sibling.
+function defaultFlowsDir(file: string): string {
+  return path.dirname(path.dirname(file));
 }
 
 // ---------------------------------------------------------------------------
@@ -104,7 +111,7 @@ async function lintFile(filePath: string, opts: CLIOptions, allFlows: ParsedFlow
   const filename = path.basename(filePath);
   const flow = parseFlow(content, filename);
 
-  const flowsDir = opts.flowsDir || path.dirname(filePath);
+  const flowsDir = opts.flowsDir || defaultFlowsDir(filePath);
   const pass1Results = runPass1(flow, { flowsDir, allFlows: allFlows ?? undefined, filePath, rawContent: content });
 
   let pass2Results: LintResult[] | null = null;

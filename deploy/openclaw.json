@@ -20,6 +20,11 @@
       "maxSkillsInPrompt": 0
     }
   },
+  "tools": {
+    "sessions": {
+      "visibility": "all"
+    }
+  },
   "plugins": {
     "load": {
       "paths": ["/app/team-orchestration", "/app/email"]
