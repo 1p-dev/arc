@@ -45,6 +45,9 @@ export interface ForgeSessionState {
     owner?: string;
     channel?: string;
     roleBody?: string;
+    skills?: { forceLoaded?: string[]; hinted?: string[] };
+    knowledgeCount?: number;
+    toolsCount?: number;
   } | null;
   ts: number;
 }
@@ -62,7 +65,7 @@ export function buildForgeSessionDirective(sessionKey?: string): string {
     "## Forge session",
     "This session is the Agent Forge. The operator is choosing, shaping, or creating an agent. Stay in forge-flow mode; don't drift into generic assistant chat.",
     "",
-    "**Modes**: `gallery` (browse templates) → `preview` (one tile selected) → operator clicks **Forge this** and the commit fires. `blank` is a separate form for building from scratch. There is no editable building-card step between preview and commit -- any overrides main wants (sandbox toggle, channel, owner) go through `forge.set_field` while the pane is in preview, and are applied at commit time.",
+    "**Modes**: `gallery` (browse templates) → `preview` (one tile selected) → operator clicks **Forge this** to seed an editable card. `blank` is the same card language but empty. `building` is the live editable draft card, and the operator presses **Create agent** there to commit.",
     "",
     "**Required first step (before replying)**:",
     `1. \`read_file\` \`${forgeSkillPath}\` -- the governing behaviour spec (modes, panel_command verbs, operator patterns).`,
@@ -100,14 +103,16 @@ export function buildForgeSessionDirective(sessionKey?: string): string {
     if (t.description) base.push(`- Description: ${t.description}`);
     if (t.sandbox) base.push(`- Customer-facing (sandboxed) by default`);
     base.push("");
-    base.push(`Refer to them by name ("${t.name}") in replies. If the operator wants overrides (sandboxed variant, channel, owner), apply them via \`forge.set_field\` BEFORE they press Forge this -- set_field in preview mode stashes values for the commit payload, so sandbox/channel/etc. get applied when the button fires. Do NOT call \`forge.start_building\` (legacy, no-op). The operator presses "Forge this"; do not commit on their behalf.`);
+    base.push(`Refer to them by name ("${t.name}") in replies. If the operator wants overrides (sandboxed variant, channel, owner, identity tweaks), apply them via \`forge.set_field\` BEFORE they press Forge this -- set_field in preview mode stages values for the editable draft card. If they clearly pick this template in chat, call \`forge.start_building\`. Do not commit on their behalf.`);
   } else if (state.mode === "blank" && state.draft) {
     const d = state.draft;
-    base.push(`- Blank form state:`);
+    base.push(`- Blank forge card state:`);
     base.push(`  - Name: ${d.name || "(empty)"}`);
     base.push(`  - Role: ${d.title || "(empty)"}`);
     base.push(`  - Purpose: ${d.description || "(empty)"}`);
     base.push(`  - Audience: ${d.sandbox ? "Customer-facing (sandboxed)" : "Internal"}`);
+    if (d.skills?.forceLoaded?.length) base.push(`  - skills.forceLoaded: ${d.skills.forceLoaded.join(", ")}`);
+    if (d.skills?.hinted?.length) base.push(`  - skills.hinted: ${d.skills.hinted.join(", ")}`);
     if (d.roleBody?.trim()) {
       base.push(`  - Personality / Approach / Role body:`);
       base.push("```markdown");
@@ -125,6 +130,10 @@ export function buildForgeSessionDirective(sessionKey?: string): string {
     if (d.sandbox) base.push(`  - Customer-facing (sandboxed)`);
     if (d.channel) base.push(`  - Channel: ${d.channel}`);
     if (state.selectedTemplate) base.push(`  - Seeded from: ${state.selectedTemplate.name}`);
+    if (d.skills?.forceLoaded?.length) base.push(`  - skills.forceLoaded: ${d.skills.forceLoaded.join(", ")}`);
+    if (d.skills?.hinted?.length) base.push(`  - skills.hinted: ${d.skills.hinted.join(", ")}`);
+    if (d.knowledgeCount) base.push(`  - Knowledge files queued: ${d.knowledgeCount}`);
+    if (d.toolsCount) base.push(`  - Pending tools queued: ${d.toolsCount}`);
     if (d.roleBody?.trim()) {
       base.push("");
       base.push("Current ROLE.md body:");

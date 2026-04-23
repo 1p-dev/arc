@@ -463,7 +463,7 @@ function ChatArtifactWorkspaceView({
           "Respond as the Agent Forge.",
           "Do not mention the hidden bootstrap turn, system wiring, or any implementation detail.",
           "Give a brief opening response in this shape:",
-          "\"We can create any type of agent in the Forge. Start with a template on the right, or we can start from scratch. Let me know what job you want done and we'll narrow it down.\"",
+          "\"What would you like this agent to do? You can start from a template on the right, or we can shape one from scratch.\"",
           "Keep it natural, concise, and close to that wording.",
         ].join("\n"),
         suppressPreview: true,
@@ -474,6 +474,32 @@ function ChatArtifactWorkspaceView({
       cancelled = true;
     };
   }, [forgeGallery, sessionKey, hydration.messages, gw, api]);
+
+  const forgeBlankPromptedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!sessionKey) return;
+    if (state.mode !== "active" || state.tool !== "forge") return;
+    if (forgeMode !== "blank" || !forgeDraft) return;
+    if (forgeDraft.sourceTemplateId) return;
+    if (forgeDraft.version !== 1) return;
+
+    const key = `${sessionKey}:blank:${forgeDraft.version}`;
+    if (forgeBlankPromptedRef.current === key) return;
+    forgeBlankPromptedRef.current = key;
+
+    setForgeAutoSend({
+      text: buildForgeBootstrapMessage("Let's shape a new agent."),
+      extraSystemPrompt: [
+        "## Blank forge card",
+        "This is an automatic invisible bootstrap turn fired because the operator clicked Create new in the Forge.",
+        "The right pane is an empty editable forge card with Anonymous and blank Purpose, Personality, Approach, Role, Skills, and Settings cards.",
+        "Respond with exactly one short visible question:",
+        "\"What would you like this agent to do?\"",
+        "Do not mention the hidden bootstrap turn or any implementation detail.",
+      ].join("\n"),
+      suppressPreview: true,
+    });
+  }, [sessionKey, state, forgeMode, forgeDraft]);
 
   // Fork handler -- forks the current session keeping messages up to the given transcript seqs.
   const handleForkAtMessage = useCallback((transcriptSeqs: number[]) => {
@@ -1034,16 +1060,24 @@ function ChatArtifactWorkspaceView({
             }
           } else if (ctx.mode === "blank" && ctx.draft) {
             const d = ctx.draft;
-            lines.push("The Forge pane is open in **blank form mode**. The operator is building an agent from scratch via a simple form.");
+            lines.push("The Forge pane is open in **blank card mode**. The operator is shaping an agent from scratch on an empty forge card.");
             lines.push("");
-            lines.push("Current form state:");
+            lines.push("Current card state:");
             lines.push(`- Name: ${d.name || "(empty)"}`);
             lines.push(`- Role: ${d.title || "(empty)"}`);
             lines.push(`- Purpose: ${d.description || "(empty)"}`);
             lines.push(`- Audience: ${d.sandbox ? "Customer-facing (sandboxed)" : "Internal"}`);
+            const forced = d.skills.forceLoaded ?? [];
+            if (forced.length > 0) {
+              lines.push(`- skills.forceLoaded: ${forced.join(", ")}`);
+            }
+            const hinted = d.skills.hinted ?? [];
+            if (hinted.length > 0) {
+              lines.push(`- skills.hinted: ${hinted.join(", ")}`);
+            }
             if (d.roleBody) {
               lines.push("");
-              lines.push("The three body fields (Personality / Approach / Role):");
+              lines.push("The current Personality / Approach / Role body:");
               lines.push("```markdown");
               lines.push(d.roleBody);
               lines.push("```");
@@ -1051,11 +1085,11 @@ function ChatArtifactWorkspaceView({
               lines.push("- Personality / Approach / Role: all empty");
             }
             lines.push("");
-            lines.push("Help the operator fill in the form. You can suggest values via `panel_command`");
-            lines.push("`forge.set_field` (fields: `name`, `title`, `description`, `sandbox`) or");
-            lines.push("`forge.suggest` for a soft proposal they accept with one click.");
-            lines.push("When the operator is happy and the form is filled, they press \"Create agent\"");
-            lines.push("at the bottom -- you cannot commit for them.");
+            lines.push("Help the operator fill in the card. You can mutate it via `panel_command`");
+            lines.push("`forge.set_field`, `forge.add_skill`, `forge.remove_skill`, `forge.suggest`,");
+            lines.push("`forge.highlight`, or `forge.commit_request`.");
+            lines.push("When the operator is happy, they press \"Create agent\" at the bottom --");
+            lines.push("you cannot commit for them.");
           } else if (ctx.mode === "preview") {
             const t = ctx.selectedTemplate;
             if (t) {
@@ -1069,11 +1103,11 @@ function ChatArtifactWorkspaceView({
               lines.push("The Forge pane is open in **preview mode**. Template info is still loading.");
             }
             lines.push("");
-            lines.push("The buttons on the preview card have been removed -- the chat drives the flow.");
+            lines.push("Preview is browse-only until the operator picks this direction.");
             lines.push("If the operator signals intent (*'yes this one' / 'lets do this one' / 'use this' / 'build this'*),");
-            lines.push("call `panel_command` with `forge.start_building` to flip into building mode. If they want to keep");
-            lines.push("browsing, `forge.back_to_gallery`. Always refer to the template by their **name** in replies");
-            lines.push(`(e.g. *"Building ${t?.name ?? "them"} now"*), never the raw id.`);
+            lines.push("call `panel_command` with `forge.start_building` to seed the editable forge card from this template.");
+            lines.push("If they want to keep browsing, `forge.back_to_gallery`. Always refer to the template by their");
+            lines.push(`**name** in replies (e.g. *"I'll open ${t?.name ?? "them"} up so we can tweak it"*), never the raw id.`);
           } else if (ctx.mode === "building" && ctx.draft) {
             const d = ctx.draft;
             lines.push("The Forge pane is open in **building mode**. The operator is designing a new agent. Current draft:");

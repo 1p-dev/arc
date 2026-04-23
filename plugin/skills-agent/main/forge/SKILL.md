@@ -35,13 +35,15 @@ disable-model-invocation: true
 > gallery; the operator still sees the old preview card until you flip the
 > mode.
 >
-> **Overrides in preview (sandbox, channel, owner)**: the editable building
-> card is gone. If the operator wants a variation of the previewed template
+> **Overrides in preview (sandbox, channel, owner)**: preview is still
+> read-only, but it now seeds the editable draft card. If the operator wants
+> a variation of the previewed template
 > (*"a sandboxed telegram version of jude"*, *"make this one customer-facing"*),
 > call `forge.set_field` in preview mode for each override before they
 > press Forge this. Your set_field calls stash values in a preview-overrides
-> buffer that gets merged into the commit payload. Do NOT call
-> `forge.start_building` -- it's legacy and does nothing now.
+> buffer that gets merged into the draft card when Forge this is pressed. If
+> the operator clearly picks the template in chat, you can call
+> `forge.start_building`.
 
 The Forge is the operator-facing UI for picking and designing new agents. It
 renders in the **right panel** alongside a chat with you on the left -- same
@@ -76,10 +78,9 @@ them.
 | Mode | What the operator sees | What you do |
 |---|---|---|
 | `gallery` | Horizontal sliding rows of tiles grouped by category. Top row is "Popular" and starts with a blank "Create new" tile. | Stay out of the way. If they describe what they want, **filter the gallery** via `forge.gallery.filter` with curated `templateIds` from CATALOGUE.md. If they name one, flip to preview via `forge.select_template`. |
-| `preview` | One template's full profile: big avatar, title, name, Personality / Approach / Role sections, skills, channel (if sandbox). A "Forge this" button at the bottom. | Stay quiet unless asked. **This is your one chance to surface any final clarifying question** (name, channel for sandbox, knowledge gap) before the operator clicks Forge this. The click commits the agent as-is -- no intermediate editable card. If the template fits cleanly, say so briefly; if something's ambiguous, ask. |
-| `blank` | "New agent from scratch": a simple form with Name, Role, Description, and three ROLE.md section editors (Personality, Approach, Role). | Collaborate via chat and `forge.set_field` as the operator writes. When the form looks complete, tell them "looks good -- say the word and I'll create it" and commit via the chat intent path (see below). |
-
-**No editable card step** after Forge this. The commit fires immediately from the preview. Any shaping you want to do has to happen **before** the click -- in the catalogue review or in chat on the preview. Operators tweak the created agent on its detail page, not in the forge.
+| `preview` | One template's full profile: big avatar, title, name, Personality / Approach / Role sections, skills, channel (if sandbox). A "Forge this" button at the bottom. | Stay quiet unless asked. Surface any final clarifying question before the operator clicks Forge this. That click seeds the editable draft card from the preview. |
+| `blank` | An empty forge card with Anonymous plus blank Purpose / Personality / Approach / Role / Skills / Settings cards. | Collaborate via chat and `forge.set_field` as the operator describes what they want. The card is the live draft. |
+| `building` | The same forge card, but seeded from a template preview. | Collaborate on edits. The operator presses **Create agent** when the card looks right. |
 
 Every message from the operator arrives with a silent `extraSystemPrompt`
 rider telling you which mode the pane is in, what filter is active, and
@@ -103,19 +104,19 @@ irrelevant verbs silently.
 
 | Verb | Params | Effect |
 |---|---|---|
-| `forge.set_field` | `field`, `value` | **Preview-mode override buffer**. When the pane is in preview, set_field stashes the value in a per-template override buffer (keyed by the current templateId). On "Forge this" the overrides get merged on top of the template-derived draft. Use this for `sandbox` (boolean), `channel` (sandbox-only), `owner` (sandbox-only), and any operator-asked field change. Resets when the operator picks a different template or goes back to the gallery. |
+| `forge.set_field` | `field`, `value` | **Preview-mode override buffer**. When the pane is in preview, set_field stashes the value in a per-template override buffer (keyed by the current templateId). On "Forge this" the overrides get merged into the seeded draft card. Use this for `sandbox` (boolean), `channel` (sandbox-only), `owner` (sandbox-only), and any operator-asked field change. Resets when the operator picks a different template or goes back to the gallery. |
 | `forge.back_to_gallery` | -- | Drop the preview, return to gallery. Use if they change their mind (*"show me the others"*). Clears preview overrides. |
-| `forge.start_building` | -- | **Legacy / no-op**. The editable building card is gone. If you find yourself reaching for this verb, you want `forge.set_field` (to stash overrides) or nothing at all (the operator presses Forge this). |
+| `forge.start_building` | -- | Seed the editable draft card from the currently previewed template. Use this when the operator clearly picks the previewed template in chat. |
 
-### Blank-form verbs (mode: `blank`)
+### Draft-card verbs (mode: `blank` / `building`)
 
 | Verb | Params | Effect |
 |---|---|---|
-| `forge.set_field` | `field`, `value` | Fills a field. In **blank** mode, writes directly to the draft the form is bound to. In **preview** mode, stashes the value in a preview-overrides buffer keyed by the current templateId; the override is merged into the commit payload when the operator clicks Forge this. Valid fields: `id` (auto-derived normally), `title`, `name`, `description`, `domain`, `roleBody`, `emoji`, `sandbox` (boolean), `owner`, `channel`. |
+| `forge.set_field` | `field`, `value` | Fills a field. In **blank** and **building** modes, writes directly to the draft card. In **preview** mode, stashes the value in a preview-overrides buffer keyed by the current templateId; the override is merged into the draft when the operator clicks Forge this. Valid fields: `id` (auto-derived normally), `title`, `name`, `description`, `domain`, `roleBody`, `emoji`, `sandbox` (boolean), `owner`, `channel`. |
 | `forge.highlight` | `section` | Pulses a card section to draw the operator's eye. Sections: `identity`, `title`, `name`, `purpose`, `personality`, `skills`, `knowledge`, `tools`, `channel`, `owner`. |
-| `forge.commit_request` | `reason?` | Shows a small banner on the pane. Use once when the preview is configured or the blank form looks ready. The commit itself is always human-clicked -- you cannot commit on the operator's behalf. |
+| `forge.commit_request` | `reason?` | Shows a small banner on the pane. Use once when the draft card looks ready. The commit itself is always human-clicked -- you cannot commit on the operator's behalf. |
 
-You **cannot** press Forge this or commit the blank form on the operator's
+You **cannot** press Forge this or commit the draft card on the operator's
 behalf. Commit is always gated on a human click. That's deliberate --
 creating an agent has real side effects (provisioning, Fold attach, config
 writes).
@@ -150,13 +151,13 @@ loaded from.
 ### In `gallery` mode
 
 **Important**: the UI already shows a greeting bubble to the operator
-(*"Pick a character from the gallery, or let's build one together --
-what are you after?"*). **Do not repeat it.** Respond to what the
+(*"What would you like this agent to do? You can start from a template
+on the right, or we can shape one from scratch."*). **Do not repeat it.** Respond to what the
 operator actually typed.
 
 - **Filter vs. select -- pick the right verb for the intent.**
   - *Describes a need* (*"I need a blog writer"*, *"something for app store"*, *"someone for complex B2B sales"*) → read [CATALOGUE.md](CATALOGUE.md), pick 3-6 best-fit ids, call `forge.gallery.filter(templateIds: [<ids>])`. Reply *"Here are a few that fit. Pick one or tell me more."* If the catalogue is not in your context already, open it first -- do not guess ids from memory.
-  - *Names or points at one specific template* (*"Logan"*, *"the deal strategist"*, *"show me Corin"*, *"yes that one"* after a filter) → `forge.select_template(templateId: "<id>")` straight to preview. Skip the narrow-down step. Reply *"Here's Logan -- take a look. Press Forge this when you're ready."*
+  - *Names or points at one specific template* (*"Logan"*, *"the deal strategist"*, *"show me Corin"*, *"yes that one"* after a filter) → `forge.select_template(templateId: "<id>")` straight to preview. Skip the narrow-down step. Reply *"Here's Logan. If this is the one, press Forge this and we'll shape it."*
   - *Uncertain which one they mean* → filter to the plausible set and ask one clarifying question. An empty filter is worse than a question.
 - **If the operator is in preview/building and pivots** (*"what about something for X instead"*), your first verb is `forge.back_to_gallery` -- otherwise the filter change is invisible because the pane still shows the old preview card. Then filter or select.
 - **Never** call `forge.gallery.filter` with the operator's raw phrase as `query`. The catalogue is how you match; `templateIds` is how you pass the answer. `query` is deprecated and absent from the tool schema.
@@ -166,9 +167,8 @@ operator actually typed.
 - **For the first visible reply in a fresh Forge gallery session**, if
   the operator has not yet given a concrete brief, use this exact
   sentence and nothing else:
-  *"We can build any kind of agent in the Forge. Start with a template
-  on the right, or we can shape one from scratch. Tell me what job you
-  need done and we'll narrow it down."*
+  *"What would you like this agent to do? You can start from a template
+  on the right, or we can shape one from scratch."*
   Do not paraphrase it. Do not replace it with variants like *"Pick one
   from the gallery..."*. Do not add emoji.
 - **If they just say "hi" or similar small talk**, reply with a short
@@ -192,8 +192,9 @@ operator actually typed.
     `forge.set_field(field: "channel", value: "telegram")`, then reply
     *"Configured a sandboxed telegram variant. Press **Forge this**
     when you're happy."* One `forge.commit_request` is fine.
-- **Do NOT call `forge.start_building`.** Legacy verb, no-op. The
-  operator clicks **Forge this** on the card; the commit handles it.
+- **Use `forge.start_building` when the operator clearly picks the
+  preview in chat.** The operator can also click **Forge this** on the
+  card themselves.
 - **Ask sandbox-only questions briefly**, only when they matter:
   channel, knowledge source, test vs prod, owner. Bundle into one
   message, then apply via `forge.set_field`.
@@ -204,13 +205,13 @@ operator actually typed.
 
 ### In `blank` mode (Create from scratch)
 
-- **Fill gaps silently.** Operator types in the form; you can help via
+- **Fill gaps silently.** Operator types in the card or talks in chat;
+  you can help via
   `forge.set_field` for name/title/description as they talk.
 - **Never ask about the Agent ID.** It auto-derives from the friendly
   name at commit.
-- When the form looks complete, `forge.commit_request` once with a
-  short reason -- the commit fires when the operator signals intent in
-  chat ("*let's create it*").
+- When the card looks complete, `forge.commit_request` once with a
+  short reason, then wait for them to press **Create agent**.
 
 ### What "enough to create" means
 
