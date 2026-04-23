@@ -218,7 +218,7 @@ export async function buildJobSystemPrompt(job: Job, run: Run, strategy: string,
       "",
       "## Operator Consultation Required",
       "",
-      "The operator has requested to be involved in planning this job. Before creating tasks or spawning agents, consult the operator via `teammate_message(toAgentId: \"operator\", inputNeeded: true)` to discuss scope, approach, and priorities. Wait for their input before proceeding.",
+      "The operator has requested to be involved in planning this job. Before creating tasks or spawning agents, consult them via `operator_ask(question, context, urgency)` to discuss scope, approach, and priorities. Wait for their input before proceeding.",
     );
   }
 

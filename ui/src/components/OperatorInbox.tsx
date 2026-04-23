@@ -254,16 +254,11 @@ export default function OperatorInbox() {
         .map((runId) => detail.runs.find((run) => run.id === runId)?.coordinatorSessionKey)
         .find((key): key is string => Boolean(key));
 
-      const coordAgentId = detail.job.team.coordinator.agentId;
-      const startedStatuses = new Set(["active", "done", "failed"]);
       const bestRun = [...detail.runs]
         .sort((a, b) => (runPriority[b.status] - runPriority[a.status]) || b.order - a.order)
-        .find((run) => Boolean(run.coordinatorSessionKey) || startedStatuses.has(run.status));
+        .find((run) => Boolean(run.coordinatorSessionKey));
 
-      const sessionFromRuns = bestRun?.coordinatorSessionKey
-        ?? (bestRun && startedStatuses.has(bestRun.status)
-          ? `agent:${coordAgentId}:subagent:job-${msg.jobId}-${bestRun.id}`
-          : undefined);
+      const sessionFromRuns = bestRun?.coordinatorSessionKey;
 
       const resolved =
         sessionFromReferencedRun ??

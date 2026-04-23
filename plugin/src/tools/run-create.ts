@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { RunCreateInput } from "../tool-schemas.js";
 import { getJob, listRuns, insertRun, appendJobRunId } from "../registry.js";
 import type { Run } from "../types.js";
+import { reactivateJobIfNeeded } from "./reactivate-job.js";
 
 export function createRunCreateTool() {
   return {
@@ -63,6 +64,7 @@ export function createRunCreateTool() {
       // No read-modify-write -- safe under concurrent calls.
       await insertRun(run);
       await appendJobRunId(jobId, run.id);
+      await reactivateJobIfNeeded(job, run.createdAt);
 
       return {
         content: [{

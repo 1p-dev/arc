@@ -30,14 +30,6 @@ const runPriority: Record<"planned" | "pending" | "active" | "done" | "failed", 
   failed: 1,
 };
 
-function isStartedRun(status: Run["status"]): boolean {
-  return status === "active" || status === "done" || status === "failed";
-}
-
-function inferRunSessionKey(coordinatorAgentId: string, jobId: string, runId: string): string {
-  return `agent:${coordinatorAgentId}:subagent:job-${jobId}-${runId}`;
-}
-
 
 export default function Jobs() {
   const { jobId: routeJobId } = useParams<{ jobId: string }>();
@@ -169,27 +161,17 @@ export default function Jobs() {
     runId?: string;
     runStatus?: Run["status"];
     runInstruction?: string;
-    inferred?: boolean;
   };
 
   const coordinatorSessions = useMemo<CoordinatorSessionEntry[]>(() => {
     if (!job) return [];
 
     const entries: CoordinatorSessionEntry[] = [];
-    const coordinatorKey = job.team.coordinator.sessionKey?.trim();
-    if (coordinatorKey) {
-      entries.push({
-        key: coordinatorKey,
-        source: "Coordinator (job record)",
-      });
-    }
-
     const sortedRuns = [...runs].sort(
       (a, b) => (runPriority[b.status] - runPriority[a.status]) || b.order - a.order,
     );
     for (const run of sortedRuns) {
-      const persisted = run.coordinatorSessionKey?.trim();
-      const key = persisted || (isStartedRun(run.status) ? inferRunSessionKey(job.team.coordinator.agentId, job.id, run.id) : "");
+      const key = run.coordinatorSessionKey?.trim();
       if (!key) continue;
       entries.push({
         key,
@@ -197,7 +179,14 @@ export default function Jobs() {
         runId: run.id,
         runStatus: run.status,
         runInstruction: run.instruction,
-        inferred: !persisted,
+      });
+    }
+
+    const coordinatorKey = job.team.coordinator.sessionKey?.trim();
+    if (coordinatorKey && entries.length === 0) {
+      entries.push({
+        key: coordinatorKey,
+        source: "Coordinator",
       });
     }
 
@@ -262,17 +251,22 @@ export default function Jobs() {
     // previous chat while we re-resolve.  Only clear on explicit failure.
 
     (async () => {
-      if (cancelled) return;
-
       const orderedKeys = [
         selectedCoordinatorSourceKey,
         ...coordinatorSessionKeyList.filter((key) => key !== selectedCoordinatorSourceKey),
       ];
 
-      let firstResolved: { sourceKey: string; resolvedKey: string; history: RichChatMessage[] } | null = null;
-      let firstWithMessages: { sourceKey: string; resolvedKey: string; history: RichChatMessage[] } | null = null;
-      let firstAny: { sourceKey: string; resolvedKey: string; history: RichChatMessage[] } | null = null;
+      type Candidate = {
+        sourceKey: string;
+        resolvedKey: string;
+        history: RichChatMessage[];
+        usable: boolean;
+      };
+
       const usabilityUpdates: Record<string, boolean> = {};
+      let selectedCandidate: Candidate | null = null;
+      let firstWithMessages: Candidate | null = null;
+      let firstUsableAlternate: Candidate | null = null;
 
       for (const sourceKey of orderedKeys) {
         try {
@@ -280,29 +274,32 @@ export default function Jobs() {
           const resolved = resolvedFromGateway ?? sourceKey;
           const history = await api.getChatHistory(resolved);
           const usable = Boolean(resolvedFromGateway) || history.length > 0;
-          const candidate = {
+          const candidate: Candidate = {
             sourceKey,
             resolvedKey: resolved,
             history,
+            usable,
           };
 
           usabilityUpdates[sourceKey] = usable;
-          if (!firstAny) {
-            firstAny = candidate;
-          }
-          if (usable && !firstResolved) {
-            firstResolved = candidate;
-          }
-          if (history.length > 0 && !firstWithMessages) {
-            firstWithMessages = candidate;
+          if (sourceKey === selectedCoordinatorSourceKey) {
+            selectedCandidate = candidate;
+          } else {
+            if (history.length > 0 && !firstWithMessages) {
+              firstWithMessages = candidate;
+            }
+            if (usable && !firstUsableAlternate) {
+              firstUsableAlternate = candidate;
+            }
           }
         } catch {
           usabilityUpdates[sourceKey] = false;
-          if (!firstAny) {
-            firstAny = {
+          if (sourceKey === selectedCoordinatorSourceKey) {
+            selectedCandidate = {
               sourceKey,
               resolvedKey: sourceKey,
               history: [],
+              usable: false,
             };
           }
         }
@@ -323,7 +320,10 @@ export default function Jobs() {
         });
       }
 
-      const fallback = firstResolved ?? firstWithMessages ?? firstAny;
+      const fallback = selectedCandidate?.usable
+        ? selectedCandidate
+        : firstWithMessages ?? firstUsableAlternate ?? selectedCandidate;
+
       if (!fallback) {
         setResolvedCoordinatorSessionKey(null);
         setCoordinatorMessages([]);
@@ -337,19 +337,6 @@ export default function Jobs() {
       setCoordinatorMessages(fallback.history);
       setCoordinatorRuntimeNonce((value) => value + 1);
     })()
-      .catch(() => {
-        if (cancelled) return;
-        // On error, fall back to using the raw source key so the chat is
-        // still usable (the user can send a message to create the session).
-        if (selectedCoordinatorSourceKey) {
-          setResolvedCoordinatorSessionKey(selectedCoordinatorSourceKey);
-          setCoordinatorMessages([]);
-          setCoordinatorRuntimeNonce((value) => value + 1);
-        } else {
-          setResolvedCoordinatorSessionKey(null);
-          setCoordinatorMessages([]);
-        }
-      })
       .finally(() => {
         if (cancelled) return;
         setCoordinatorResolving(false);
@@ -551,7 +538,6 @@ export default function Jobs() {
                 <option key={entry.key} value={entry.key}>
                   {entry.source}
                   {entry.runStatus ? ` (${entry.runStatus})` : ""}
-                  {entry.inferred ? " (inferred)" : ""}
                   {coordinatorSessionUsability[entry.key] === false ? " [stale]" : ""}
                 </option>
               ))}

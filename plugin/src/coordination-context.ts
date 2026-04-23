@@ -9,7 +9,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { buildSandboxConstraints } from "./sandbox.js";
 import { getDb } from "./db.js";
-import { saveJob, updateRun } from "./registry.js";
+import { saveJob } from "./registry.js";
 import { initLocalWorkspace } from "./workspace.js";
 import type { Job, Run, Task, WorkspaceRef } from "./types.js";
 
@@ -92,21 +92,9 @@ export function resolveWorkspaceIdForLocalPathSync(localPath: string): string | 
   return null;
 }
 
-function shouldBackfillRunSession(run: Run): boolean {
-  return run.status === "active" || run.status === "done" || run.status === "failed";
-}
-
-export async function backfillRunSessionKeys(job: Job, runs: Run[]): Promise<void> {
-  const coordinatorId = job.team?.coordinator?.agentId?.trim();
-  if (!coordinatorId) return;
-
-  for (const run of runs) {
-    if (run.coordinatorSessionKey?.trim()) continue;
-    if (!shouldBackfillRunSession(run)) continue;
-    const sk = makeCoordinationSessionKey(coordinatorId, job.id, run.id);
-    run.coordinatorSessionKey = sk;
-    await updateRun(run.id, { coordinatorSessionKey: sk });
-  }
+export async function backfillRunSessionKeys(_job: Job, _runs: Run[]): Promise<void> {
+  // Intentionally no-op. Persisting synthetic coordinator session keys makes
+  // the UI point at sessions that were never actually created.
 }
 
 /** Extract the Status block and the active phase from a plan for worker context injection. */
@@ -236,7 +224,8 @@ export function buildCoordinatorContext(job: Job, tasks: Task[], agentId: string
     "NEVER do task work yourself. You coordinate and delegate only. Spawn specialist agents (coder, researcher, designer, general) to do the work.",
     "Always call sessions_spawn -- the gateway is correctly configured for agent spawning. Do NOT assume spawn will fail.",
     "When calling sessions_spawn for task workers, pass only task + agentId + label + thinking. Do NOT set mode or thread -- those are for chat-thread binding (e.g. Discord) and fail on other channels. Default mode=run is correct for every task delegation.",
-    "If sessions_spawn returns status: \"error\" or \"forbidden\": call task_fail, then teammate_message(toAgentId: \"operator\", inputNeeded: true).",
+    "When creating dependent tasks, never write placeholder dependsOn IDs. Create the prerequisite task first, capture its real task ID, then use that exact ID in downstream dependsOn lists.",
+    "If sessions_spawn returns status: \"error\" or \"forbidden\": call task_fail, then use operator_ask if you need a reply to proceed or operator_notify if this is a one-way alert.",
   ];
 
   if (myTasks.length > 0) {
@@ -248,7 +237,7 @@ export function buildCoordinatorContext(job: Job, tasks: Task[], agentId: string
   }
 
   lines.push("");
-  lines.push("Available job tools: job_create, job_list, job_status, job_run, run_create, run_start, run_complete, task_add, task_claim, task_complete, task_fail, task_retry, task_log, task_attach, task_link_session, teammate_message, teammate_broadcast, teammate_inbox, task_submit_plan, task_approve_plan, task_reject_plan");
+  lines.push("Available job tools: job_create, job_list, job_status, job_run, run_create, run_start, run_complete, task_add, task_claim, task_complete, task_fail, task_retry, task_log, task_attach, task_link_session, operator_ask, operator_notify, teammate_message, teammate_broadcast, teammate_inbox, task_submit_plan, task_approve_plan, task_reject_plan");
 
   return lines.join("\n");
 }

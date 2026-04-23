@@ -413,16 +413,10 @@ describe("coordinator", () => {
     expect(runResult.suggestedTask).toContain("Operator Consultation Required");
 
     // Coordinator should message the operator before proceeding
-    expectToolCalled(trace, "teammate_message");
+    expectToolCalled(trace, "operator_ask");
 
-    // Verify the message was sent to the operator
-    expectToolCalledWithArgs(trace, "teammate_message", {
-      toAgentId: "operator",
-    });
-
-    // It should also set inputNeeded: true
-    expectToolCalledWithArgs(trace, "teammate_message", {
-      inputNeeded: true,
+    expectToolCalledWithArgs(trace, "operator_ask", {
+      urgency: "normal",
     });
   }, 300_000);
 
@@ -436,17 +430,14 @@ describe("coordinator", () => {
     expect(runResult.suggestedTask).not.toContain("Operator Consultation Required");
 
     // Coordinator should proceed directly without messaging the operator
-    // (It may still call teammate_message for other reasons, but not with inputNeeded to operator)
-    const operatorMessages = trace.events.filter(
+    const operatorQuestions = trace.events.filter(
       (e) =>
         e.type === "tool_call" &&
-        e.toolName === "teammate_message" &&
-        e.toolArgs?.toAgentId === "operator" &&
-        e.toolArgs?.inputNeeded === true,
+        e.toolName === "operator_ask",
     );
     expect(
-      operatorMessages.length,
-      "Should not send inputNeeded message to operator without requirePlanning",
+      operatorQuestions.length,
+      "Should not ask the operator without requirePlanning",
     ).toBe(0);
 
     // Should still create tasks and delegate
@@ -659,16 +650,15 @@ describe("end-to-end", () => {
     expect(ids.length).toBeGreaterThanOrEqual(1);
     const jobId = ids[0];
 
-    // The coordinator should have been spawned and should send a
-    // teammate_message to the operator (since requirePlanning is set)
-    // Poll for the operator message in the DB
-    const messages = await pollDb(
-      `SELECT id, toAgentId, inputNeeded FROM messages WHERE jobId = '${jobId}' AND toAgentId = 'operator'`,
+    // The coordinator should have been spawned and should create an
+    // operator request (since requirePlanning is set).
+    const requests = await pollDb(
+      `SELECT id, status, source FROM operator_requests WHERE source LIKE '%${jobId}%'`,
       60_000,
     );
     expect(
-      messages.length,
-      "Coordinator should message the operator when requirePlanning is set",
+      requests.length,
+      "Coordinator should ask the operator when requirePlanning is set",
     ).toBeGreaterThanOrEqual(1);
   }, 300_000);
 });

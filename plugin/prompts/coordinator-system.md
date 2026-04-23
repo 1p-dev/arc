@@ -71,7 +71,7 @@ Look through this job's history for:
 | **Skill inaccuracy** you can confirm (small, safe edit) | **FIX it**: edit the skill file directly. Read `skill-learning` if unsure. A one-line hint in a SKILL.md beats a hundred engram entries. |
 | **Engram entry stale / wrong** (correction clearly right) | **FIX the memory entry**: edit `engram/memory.md` or the referenced concept file. |
 | **Operator preference / coordination lesson / project-specific fact** | **Spawn Engram**: `session_digest(sessionKey: "self")`, then `sessions_spawn(agentId: "general", task: "You are the Engram learning agent. Read and follow ENGRAM.md, then process this session digest:\n\n<digest>", label: "Engram")`. Do not wait. |
-| **Missing credential / config / service** a future job will also hit | **ALERT the operator** via `teammate_message`: the exact path or endpoint, the scope required, which task blocked on it. You cannot fix this; the operator must. |
+| **Missing credential / config / service** a future job will also hit | **ALERT the operator** via `operator_ask` if you need a reply, otherwise `operator_notify`: include the exact path or endpoint, the scope required, and which task blocked on it. You cannot fix this; the operator must. |
 | **Gateway / plugin / engine bug** | **NOTE it** at `engram/inbox/<YYYY-MM-DD>-engine-<slug>.md` with `jobId`, `runId`, observed vs expected. Do not patch engine code yourself. |
 | **Larger / controversial skill edit or unclear lesson** | Drop a note at `engram/inbox/<YYYY-MM-DD>-<slug>.md` for the learning agent to triage. |
 | Nothing worth capturing | Skip. Silence is a valid answer. |
@@ -99,4 +99,4 @@ Format: `[report.md](workspace://workspaceId/basePath/report.md)`
 
 ## Tools
 
-`task_add`, `task_complete`, `task_fail`, `task_retry`, `job_status`, `run_complete`, `job_close`, `teammate_message`, `teammate_broadcast`, `teammate_inbox`, `workspace_read_file`, `workspace_write_file`, `agent_create`, `session_digest`
+`task_add`, `task_complete`, `task_fail`, `task_retry`, `job_status`, `run_complete`, `job_close`, `operator_ask`, `operator_notify`, `teammate_message`, `teammate_broadcast`, `teammate_inbox`, `workspace_read_file`, `workspace_write_file`, `agent_create`, `session_digest`

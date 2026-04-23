@@ -1,8 +1,9 @@
 import { randomUUID } from "crypto";
 import { TaskAddInput } from "../tool-schemas.js";
-import { appendActivity, buildActivity, getJob, listRuns, listTasks, saveJob, insertRun, updateRun, appendJobRunId, saveTasks } from "../registry.js";
+import { appendActivity, buildActivity, getJob, listRuns, listTasks, insertRun, updateRun, appendJobRunId, saveTasks } from "../registry.js";
 import { withJobLock } from "../job-mutex.js";
 import type { Run, Task } from "../types.js";
+import { reactivateJobIfNeeded } from "./reactivate-job.js";
 
 function fallbackRunInstruction(jobTitle: string): string {
   return `Legacy run for ${jobTitle}`;
@@ -108,6 +109,7 @@ export function createTaskAddTool(agentId?: string) {
 
         tasks.push(task);
         await saveTasks(input.jobId, tasks);
+        await reactivateJobIfNeeded(job, task.createdAt);
 
         const newTasks = [...run.tasks, task.id];
         await updateRun(run.id, { tasks: newTasks });

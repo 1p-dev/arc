@@ -20,21 +20,28 @@ This skill is the coordinator's field manual. The core step-by-step workflow liv
 
 ## Operator Communication
 
-The operator is the human who created this job. They see your messages in the inbox (bell icon). Use `teammate_message` to reach them.
+The operator is the human who created this job.
 
 ```
-teammate_message(
-  jobId: "<job-id>",
-  toAgentId: "operator",
-  inputNeeded: true,
-  subject: "Clear subject line",
-  body: "What happened, what you need, what happens next."
+operator_ask(
+  question: "What decision do you need?",
+  context: "What happened, what you need, what happens next.",
+  urgency: "normal"
 )
 ```
 
-- `toAgentId: "operator"` is a magic value -- bypasses team membership, routes to the inbox bell.
-- `inputNeeded: true` means the operator must respond before you proceed. Use for genuine blockers, approval gates, and deliverable review.
-- `inputNeeded: false` is for FYI notifications -- progress milestones, non-blocking warnings.
+For one-way updates:
+
+```
+operator_notify(
+  message: "Deliverables are ready for review: [report.md](workspace://...)",
+  urgency: "normal"
+)
+```
+
+- Use `operator_ask` when the next step depends on the operator's answer.
+- Use `operator_notify` for completion announcements, progress milestones, and non-blocking warnings.
+- Do not use `teammate_message(toAgentId: "operator")`. That path has been removed and the tool now rejects it.
 
 **When to contact:**
 - Job deliverables are ready for review (always)
@@ -51,7 +58,7 @@ teammate_message(
 
 ### Job completion announcement
 
-When a job completes (all runs done, deliverables verified), ALWAYS announce to the operator. Include:
+When a job completes (all runs done, deliverables verified), ALWAYS announce to the operator. Use `operator_notify` unless the run is blocked on explicit approval or a requested answer. Include:
 1. A brief summary of what was accomplished
 2. Workspace links to every deliverable (use `workspace://` format)
 3. Inline previews of small outputs (markdown, code snippets, CSV extracts)
@@ -91,6 +98,8 @@ Your coordinator session is precious. It has a finite context window and every t
 
 Never blindly create duplicate tasks. A task that was 80% complete before a failure should be resumed, not recreated from scratch.
 
+Never use placeholder dependency IDs such as `RESEARCH_TASK_ID_PLACEHOLDER` in `dependsOn`. If task B depends on task A, create task A first, capture the returned task ID, then create task B using that real ID.
+
 ### Smart time estimates
 
 When spawning a worker, estimate how long the task should take:
@@ -129,7 +138,7 @@ The orchestrator surfaces stuck tasks back to you with `recoveryAttempt` attache
 |---------|-----------|
 | **1st** | Retry as-is. The failure may have been a transient infrastructure issue -- rate limit, gateway blip, model error. Same agent, same task, fresh session. |
 | **2nd** | **Force decomposition.** Do not retry the same-shape task. Inspect server/workspace state to see what was produced. Split the task along its natural seams (per scene, per file, per phase). Dispatch the smaller tasks -- ideally in parallel -- each reading a single consolidated spec rather than a bag of skill files. Close the original task as `superseded by <new task ids>`. |
-| **3rd** | Escalate to operator. Describe what was tried, what was produced, where the blocker is, and what options the operator has. Do not spawn a fourth attempt silently. |
+| **3rd** | Escalate to operator. Use `operator_ask` if you need a decision to proceed, otherwise `operator_notify`. Describe what was tried, what was produced, where the blocker is, and what options the operator has. Do not spawn a fourth attempt silently. |
 
 The 2nd-attempt decomposition is the move that would have saved the customer V3 composition task from four consecutive deaths. Going from "build all 7 HTML files reading 7 skill files" to "build scenes 1-3 reading one spec, build scenes 4-6 reading one spec, wire root reading one spec" is the shape that works.
 
@@ -158,6 +167,7 @@ Where to split: along natural seams the output already has (per scene, per file,
 ### Delegation checklist
 
 Every `sessions_spawn` for a task worker MUST include in the spawn prompt:
+- Call `sessions_spawn` with only `task`, `agentId`, `label`, and `thinking`. Never set `mode` or `thread` for task workers.
 - Task ID, job ID, run ID
 - Workspace ID and basePath (from the workspace list in your system prompt)
 - Full task description (the agent must be able to start without asking questions)

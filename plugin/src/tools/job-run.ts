@@ -3,6 +3,7 @@ import { JobRunInput } from "../tool-schemas.js";
 import { getJob, listRuns, insertRun, updateRun, appendJobRunId } from "../registry.js";
 import { withJobLock } from "../job-mutex.js";
 import type { Run } from "../types.js";
+import { reactivateJobIfNeeded } from "./reactivate-job.js";
 
 const MIN_SPAWN_DEPTH = 2;
 
@@ -101,6 +102,8 @@ export function createJobRunTool(maxSpawnDepth?: number) {
           await insertRun(run);
           await appendJobRunId(jobId, run.id);
         }
+
+        await reactivateJobIfNeeded(job, new Date().toISOString());
 
         const sessionKey = run.coordinatorSessionKey!;
         return { run, sessionKey, reused };
