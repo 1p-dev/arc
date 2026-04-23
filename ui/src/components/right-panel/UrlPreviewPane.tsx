@@ -1,9 +1,11 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, GripVertical, Loader2, RefreshCw, ShieldAlert, X } from "lucide-react";
+import { buildPreviewRefreshUrl } from "./preview-utils";
 
 interface UrlPreviewPaneProps {
   url: string;
   onClose: () => void;
+  refreshNonce?: number;
   /**
    * Set when the gateway's pre-check detected that the target site blocks
    * iframe embedding (X-Frame-Options or a restrictive CSP frame-ancestors).
@@ -13,16 +15,32 @@ interface UrlPreviewPaneProps {
   block?: { reason: string; header?: string } | null;
 }
 
-export default function UrlPreviewPane({ url, onClose, block }: UrlPreviewPaneProps) {
+export default function UrlPreviewPane({
+  url,
+  onClose,
+  refreshNonce = 0,
+  block,
+}: UrlPreviewPaneProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [loading, setLoading] = useState(true);
+  const [frameSrc, setFrameSrc] = useState(url);
+  const seenRefreshNonceRef = useRef(refreshNonce);
 
   const handleRefresh = useCallback(() => {
-    if (iframeRef.current) {
-      setLoading(true);
-      iframeRef.current.src = url;
-    }
+    setLoading(true);
+    setFrameSrc(buildPreviewRefreshUrl(url, String(Date.now())));
   }, [url]);
+
+  useEffect(() => {
+    setLoading(true);
+    setFrameSrc(url);
+  }, [url]);
+
+  useEffect(() => {
+    if (refreshNonce === seenRefreshNonceRef.current) return;
+    seenRefreshNonceRef.current = refreshNonce;
+    handleRefresh();
+  }, [refreshNonce, handleRefresh]);
 
   // Draggable controls (same pattern as FilePreviewPane)
   const controlsRef = useRef<HTMLDivElement>(null);
@@ -93,7 +111,7 @@ export default function UrlPreviewPane({ url, onClose, block }: UrlPreviewPanePr
 
           <iframe
             ref={iframeRef}
-            src={url}
+            src={frameSrc}
             onLoad={() => setLoading(false)}
             className="flex-1 min-h-0 w-full border-0"
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups"

@@ -43,6 +43,11 @@ How to offer:
 
 For single-file HTML artifacts (one-shot, no dev server needed), use `workspace_preview` with `mode="wide"` instead. This skill is for projects that benefit from a real dev server (hot reload, multiple files, npm dependencies, routing).
 
+**Hard boundary:**
+- `workspace_preview` = single self-contained file only
+- `preview_url` = already-hosted/running site
+- If a page uses sibling assets, framework routing, or HMR, do not try to fake it with `workspace_preview`
+
 ## Workflow
 
 ### 1. Set up the workspace
@@ -191,13 +196,13 @@ When building the frontend, also load the `frontend-design` skill. It provides a
 
 | Scenario | Approach |
 |---|---|
-| Quick demo, single page, no dependencies | `workspace_write_file` + `workspace_preview(id, "index.html", "wide")` |
-| Multi-page site, npm packages, routing, assets | This skill (full dev server workflow) |
-| Existing project the user wants to preview | Just `preview_url` with the running server URL |
+| Quick demo, single self-contained page, no dependencies | `workspace_write_file` + `workspace_preview(id, "index.html", "wide")` |
+| Multi-page site, npm packages, routing, sibling assets, HMR | This skill (full dev server workflow) |
+| Existing running project the user wants to preview | `preview_url` with the running server URL |
 
 ### Known limitation: `workspace_preview` and sibling assets
 
-`workspace_preview` serves HTML through a query-string endpoint, so **relative references to sibling files (`href="styles.css"`, `src="script.js"`, `src="logo.png"`) fail to load** — they 404 inside the preview iframe. The HTML renders unstyled.
+`workspace_preview` serves HTML through a single-file preview path, so **relative references to sibling files (`href="styles.css"`, `src="script.js"`, `src="logo.png"`) fail to load** — they 404 inside the preview iframe. The HTML renders unstyled.
 
 Until the fix lands, pick one:
 

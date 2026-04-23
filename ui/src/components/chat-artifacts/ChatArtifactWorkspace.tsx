@@ -41,6 +41,7 @@ import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { panelCommandBus } from "@/components/flowdown/panelCommandBus";
 import { flowdownContextBus } from "@/components/flowdown/flowdownContextBus";
 import { forgeContextBus } from "@/components/right-panel/forgeContextBus";
+import { workspacePreviewPathsMatch } from "@/components/right-panel/preview-utils";
 
 const WORKSPACE_TRIGGER_TOOLS = new Set([
   "workspace_write_file",
@@ -206,10 +207,15 @@ const ARTIFACT_CAPABILITY_NOTE = [
   "  clamp to valid ranges, avoid runtime exceptions)",
   "- For updates to an existing artifact: reuse the same identifier",
   "- After writing files to a workspace, call workspace_preview(workspaceId, path)",
-  "  to open a live preview beside the chat. The preview updates in real time as",
-  "  you make further changes to the file. Use mode='wide' when the content benefits",
-  "  from more screen space (HTML pages, dashboards, documents) -- this collapses the",
-  "  navigation sidebar and gives the preview 70% of the screen.",
+  "  to open a live preview beside the chat for single files. The preview updates in",
+  "  real time as you make further changes to that file. For HTML, only use",
+  "  workspace_preview when the page is self-contained in one file.",
+  "- For multi-file websites, framework apps, routing, or dev servers, host the site",
+  "  and call preview_url(url) instead. preview_url is for already-running URLs, not",
+  "  raw workspace files.",
+  "- Use mode='wide' when the content benefits from more screen space (HTML pages,",
+  "  dashboards, documents) -- this collapses the navigation sidebar and gives the",
+  "  preview 70% of the screen.",
   "- You can also call workspace_show(workspaceId, path?) to open the file browser",
   "  instead, if you want the operator to browse multiple files",
   "- When mentioning workspace files in your response text, use clickable workspace",
@@ -347,7 +353,7 @@ function ChatArtifactWorkspaceView({
   const gw = useContext(GatewayContext);
   const api = useJobsApi();
   const { forkSession, continueSession } = useSession();
-  const { state, openTool, openLauncher, close, hasWorkspace, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, flowdownTarget, previewMode, forgeDraft, openForge, openForgeGallery, forgeMode, forgeFilter, forgeSelectedTemplateId, forgeSelectedTemplate } = useRightPanel();
+  const { state, openTool, openLauncher, close, hasWorkspace, previewTarget, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, refreshPreview, flowdownTarget, previewMode, forgeDraft, openForge, openForgeGallery, forgeMode, forgeFilter, forgeSelectedTemplateId, forgeSelectedTemplate } = useRightPanel();
 
   // Open the Forge gallery when the parent marks this as a Forge session.
   // This comes from the bootstrap `?forge=gallery` route or from the
@@ -783,6 +789,26 @@ function ChatArtifactWorkspaceView({
       return;
     }
 
+    if (info.toolName === "workspace_write_file") {
+      const workspaceId = info.args?.workspaceId as string | undefined;
+      const basePath = info.args?.basePath as string | undefined;
+      const rawPath = info.args?.path as string | undefined;
+      const effectivePath = basePath && rawPath ? `${basePath}/${rawPath}` : basePath || rawPath || undefined;
+
+      if (
+        workspaceId &&
+        effectivePath &&
+        previewTarget &&
+        state.mode === "active" &&
+        state.tool === "preview" &&
+        previewTarget.workspaceId === workspaceId &&
+        workspacePreviewPathsMatch(previewTarget.path, effectivePath)
+      ) {
+        refreshPreview();
+        return;
+      }
+    }
+
     if (!WORKSPACE_TRIGGER_TOOLS.has(info.toolName)) return;
 
     // Don't switch away from an active file/url preview (e.g. write followed by preview)
@@ -821,7 +847,7 @@ function ChatArtifactWorkspaceView({
     deferExpandRef.current = !isMobile;
     openTool("workspace");
     if (isMobile) setMobileTab("canvas");
-  }, [openTool, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, close, isMobile, nextWorkspaceRequestKey, setWorkspaceTarget, state]);
+  }, [openTool, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, close, isMobile, nextWorkspaceRequestKey, previewTarget, refreshPreview, setWorkspaceTarget, state]);
 
   // Workspace link click: open the workspace panel and navigate to the path.
   // If the link carries `?preview=standard|wide`, reactivate the preview pane

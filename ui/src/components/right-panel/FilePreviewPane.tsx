@@ -6,6 +6,7 @@ import { useGateway } from "@/gateway/hooks";
 import { useJobsApi } from "@/gateway/jobsApi";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import type { PreviewMode, PreviewTarget } from "./RightPanelContext";
+import { buildPreviewRefreshUrl, workspacePreviewPathsMatch } from "./preview-utils";
 
 // ---------------------------------------------------------------------------
 // MIME helpers (same logic as WorkspaceFileModal)
@@ -76,9 +77,18 @@ interface FilePreviewPaneProps {
   mode: PreviewMode;
   onToggleMode: () => void;
   onClose: () => void;
+  refreshNonce?: number;
 }
 
-export default function FilePreviewPane({ target, mode, onToggleMode, onClose }: FilePreviewPaneProps) {
+const EVENT_DEBOUNCE_MS = 250;
+
+export default function FilePreviewPane({
+  target,
+  mode,
+  onToggleMode,
+  onClose,
+  refreshNonce = 0,
+}: FilePreviewPaneProps) {
   const gateway = useGateway();
   const api = useJobsApi();
 
@@ -96,10 +106,11 @@ export default function FilePreviewPane({ target, mode, onToggleMode, onClose }:
     revisionTimerRef.current = setTimeout(() => {
       revisionTimerRef.current = null;
       setRevision((r) => r + 1);
-    }, 1000);
+    }, EVENT_DEBOUNCE_MS);
   }, []);
   const loadIdRef = useRef(0);
   const hasLoadedOnce = useRef(false);
+  const seenRefreshNonceRef = useRef(refreshNonce);
 
   const fileName = useMemo(() => {
     const parts = target.path.replace(/\\/g, "/").split("/");
@@ -119,12 +130,14 @@ export default function FilePreviewPane({ target, mode, onToggleMode, onClose }:
     const u = new URL("/__jobs__/workspace-file", base);
     u.searchParams.set("workspaceId", target.workspaceId);
     u.searchParams.set("path", target.path);
+    u.searchParams.set("__aa_preview_rev", String(revision));
 
     let cancelled = false;
     gateway.signedUrl(u.toString()).then((signed) => {
       if (!cancelled) {
-        setSignedUrl(signed);
+        setSignedUrl(buildPreviewRefreshUrl(signed, String(revision)));
         setMimeType(inferredMime);
+        hasLoadedOnce.current = true;
         setLoading(false);
       }
     });
@@ -164,17 +177,27 @@ export default function FilePreviewPane({ target, mode, onToggleMode, onClose }:
   // Reset loaded state when target changes
   useEffect(() => { hasLoadedOnce.current = false; }, [target.workspaceId, target.path]);
 
+  useEffect(() => {
+    if (refreshNonce === seenRefreshNonceRef.current) return;
+    seenRefreshNonceRef.current = refreshNonce;
+    setLoading(true);
+    setRevision((r) => r + 1);
+  }, [refreshNonce]);
+
   // Live reload: listen for workspace file change events (debounced)
-  const handleEvent = useCallback((event: { type: string; workspaceId?: string }) => {
-    if (event.type === "workspace.files.updated" && event.workspaceId === target.workspaceId) {
-      bumpRevision();
-    }
-  }, [target.workspaceId, bumpRevision]);
+  const handleEvent = useCallback((event: { type: string; workspaceId?: string; payload?: { path?: string } }) => {
+    if (event.type !== "workspace.files.updated") return;
+    if (event.workspaceId !== target.workspaceId) return;
+    const payloadPath = event.payload?.path;
+    if (payloadPath && !workspacePreviewPathsMatch(payloadPath, target.path)) return;
+    bumpRevision();
+  }, [target.workspaceId, target.path, bumpRevision]);
 
   useOrchestrationEvents(handleEvent);
 
   // Manual refresh
   const handleRefresh = useCallback(() => {
+    setLoading(true);
     setRevision((r) => r + 1);
   }, []);
 

@@ -138,6 +138,8 @@ export interface RightPanelContextValue {
   previewUrlBlock: { reason: string; header?: string } | null;
   /** Preview display mode: standard (60/40) or wide (20/80 + sidebar collapse). */
   previewMode: PreviewMode;
+  /** Incrementing token used to force the active preview pane to reload. */
+  previewRefreshNonce: number;
   /** Open a workspace file in the preview pane. */
   openPreview: (target: PreviewTarget, mode?: PreviewMode) => void;
   /**
@@ -150,6 +152,7 @@ export interface RightPanelContextValue {
     mode?: PreviewMode,
     block?: { reason: string; header?: string } | null,
   ) => void;
+  refreshPreview: () => void;
   setPreviewMode: (mode: PreviewMode) => void;
 
   // --- Flowdown visualiser ---
@@ -220,6 +223,7 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewUrlBlock, setPreviewUrlBlock] = useState<{ reason: string; header?: string } | null>(null);
   const [previewMode, setPreviewMode] = useState<PreviewMode>("standard");
+  const [previewRefreshNonce, setPreviewRefreshNonce] = useState(0);
   const [flowdownTarget, setFlowdownTarget] = useState<FlowdownTarget | null>(null);
   const [forgeDraft, setForgeDraftState] = useState<AgentDraft | null>(null);
   const [forgeMode, setForgeModeState] = useState<ForgeMode>("gallery");
@@ -365,6 +369,10 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     if (previewMode === "wide") setPreviewMode("standard");
   }, [previewMode]);
 
+  const refreshPreview = useCallback(() => {
+    setPreviewRefreshNonce((current) => current + 1);
+  }, []);
+
   const value = useMemo<RightPanelContextValue>(() => ({
     state,
     openTool: (tool) => setState({ mode: "active", tool }),
@@ -376,8 +384,10 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     previewUrl,
     previewUrlBlock,
     previewMode,
+    previewRefreshNonce,
     openPreview,
     openUrlPreview,
+    refreshPreview,
     setPreviewMode,
     flowdownTarget,
     openFlowdown,
@@ -406,8 +416,10 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     previewUrl,
     previewUrlBlock,
     previewMode,
+    previewRefreshNonce,
     openPreview,
     openUrlPreview,
+    refreshPreview,
     close,
     flowdownTarget,
     openFlowdown,

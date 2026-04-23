@@ -49,11 +49,15 @@ The platform has a live preview pane beside the chat. This is the canvas. Use it
 Opens a single workspace file in the preview pane.
 
 - **`mode="standard"`** (default) — preview takes ~40% of the screen, chat keeps ~60%. Use for code files, quick markdown, images.
-- **`mode="wide"`** — preview takes ~80%, sidebar collapses, chat goes edge-to-edge. Use for documents, reports, sites, dashboards, anything the user will read or iterate on.
+- **`mode="wide"`** — preview takes ~80%, sidebar collapses, chat goes edge-to-edge. Use for documents, reports, self-contained HTML pages, and dashboards the user will read or iterate on.
+- **HTML rule** — this is a **single-file preview tool**. Self-contained HTML is fine. Relative sibling assets like `styles.css`, `main.js`, `logo.png`, fonts, or framework routing are **not** fine here.
 
 ### `preview_url(url)`
 
-Opens any URL in the iframe preview pane. Always wide. Use for running websites, dev servers, deployed pages — any URL the operator's browser can reach.
+Opens any already-hosted URL in the iframe preview pane. Always wide. Use for running websites, dev servers, deployed pages, framework apps, and multi-file sites — any URL the operator's browser can reach.
+
+- **Hosted-site rule** — if the experience depends on multiple files, routing, a framework dev server, or HMR, use `preview_url`, not `workspace_preview`.
+- `preview_url` does **not** host files for you. Start or expose the site first, then preview the resulting URL.
 
 ### `workspace_show(workspaceId, path?)`
 
@@ -64,7 +68,7 @@ Opens the workspace file browser in the UI for the operator.
 Always open wide preview when the user:
 
 - Asks to edit a **document, letter, report, article** or any written text → `workspace_preview` wide
-- Asks to build a **website, page, landing page, or web app** → `preview_url` (or `workspace_preview` wide for a single HTML file)
+- Asks to build a **website, page, landing page, or web app** → `preview_url` for real/multi-file builds, `workspace_preview` wide only for a single self-contained HTML file
 - Says **"use a canvas", "let's edit together", "we'll work on this together"**, or similar → `workspace_preview` wide
 - Asks to build a **dashboard, visualisation, or interactive demo** → `preview_url` if multi-file, `workspace_preview` wide if single file
 
@@ -88,6 +92,7 @@ After the first preview call on a file, all subsequent writes auto-refresh. Only
 
 - Markdown and plain text files in wide mode get automatic readable width (~720px, centred). No special styling needed.
 - For HTML files, include your own readable width (e.g. `max-width: 720px; margin: 0 auto; padding: 2rem;`). HTML controls its own layout.
+- If the HTML needs sibling CSS/JS/images, stop and switch to a hosted preview flow with `preview_url`.
 - The preview pane is the user's editing surface. Treat it like a word processor.
 
 ## Workspace links in chat

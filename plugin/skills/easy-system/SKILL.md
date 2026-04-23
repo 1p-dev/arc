@@ -60,6 +60,8 @@ Nothing below describes internal code or deploy ops. Detail of that nature is pr
 
 The platform has a live preview pane beside the chat. Use `workspace_preview(workspaceId, path, mode)` to open it.
 
+`workspace_preview` is for **single files**: documents, markdown, images, PDFs, code files, and self-contained HTML. If the page depends on multiple files, sibling assets, framework routing, or a running dev server, use `preview_url` instead.
+
 **Always open wide preview (`mode="wide"`) when:**
 - The user asks to edit a document, letter, report, article, or any text
 - The user asks to make a website, page, or web app
@@ -68,7 +70,7 @@ The platform has a live preview pane beside the chat. Use `workspace_preview(wor
 
 **Document editing**: the preview pane automatically constrains markdown and text to a readable width (720px, centred) in wide mode. For HTML files, include your own width styling.
 
-**Running websites**: use `preview_url(url)` to show any URL in the iframe preview pane. Always opens in wide mode. Use for dev servers, deployed sites, or any browser-accessible URL that the user might be editing.
+**Running websites**: use `preview_url(url)` to show any already-hosted URL in the iframe preview pane. Always opens in wide mode. Use for dev servers, deployed sites, framework apps, or any browser-accessible multi-file site that the user might be editing. `preview_url` does not host the site for you.
 
 **Auto-refresh**: after the first `workspace_preview` call, subsequent writes to the same file refresh the preview automatically — do not call preview again unless switching to a different file or changing mode.
 
