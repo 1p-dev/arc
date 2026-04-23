@@ -73,6 +73,7 @@ export interface PromptConfig {
  */
 const ALWAYS_LOADED_FILES = [
   "BOOTSTRAP.md",
+  "ONBOARDING.md",
 ] as const;
 
 const USER_TOGGLEABLE_FILES = [

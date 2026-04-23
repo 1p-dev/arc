@@ -3819,6 +3819,39 @@ const teamOrchestration = {
           }
         }
 
+        // 3.5) Write ONBOARDING.md for sandboxed agents. This file is
+        //      always-loaded in the prompt (via ALWAYS_LOADED_FILES) when
+        //      present, so the agent's first response tells the customer it
+        //      needs configuring before it can help. Once onboarding is
+        //      complete, the agent (or the operator via main) deletes the
+        //      file and the instruction disappears from future sessions.
+        if (draft.sandbox) {
+          const onboardingPath = nodePath.join(workspaceDir, "ONBOARDING.md");
+          try {
+            await fs.writeFile(onboardingPath, [
+              "# Onboarding required",
+              "",
+              "You have not been configured yet. Before you can help anyone, you need",
+              "to understand what your job is and how to do it.",
+              "",
+              "**Do not attempt to answer user questions or perform tasks.** Instead:",
+              "",
+              "1. Introduce yourself briefly (your name and general role).",
+              "2. Explain that you need to be set up before you can help.",
+              "3. Ask what information, knowledge, or instructions you need to do",
+              "   your job well -- product details, FAQs, tone guidelines, escalation",
+              "   rules, anything the operator wants you to know.",
+              "4. Once the operator has provided what you need, save it to your",
+              "   KNOWLEDGE/ folder, then delete this file:",
+              "   `exec({ command: \"rm ONBOARDING.md\" })`",
+              "",
+              "After deleting this file you are fully operational and can serve users.",
+            ].join("\n") + "\n", "utf-8");
+          } catch (err) {
+            api.logger.warn(`[forge.commit] failed to write ONBOARDING.md for ${newAgentId}: ${err}`);
+          }
+        }
+
         // 4) Persist skills.forceLoaded to prompt-config.json. Without this,
         //    non-sandbox workers get the role-default force-load (based on
         //    agent id match in ROLE_FORCE_DEFAULTS) -- but a newly-forged
