@@ -250,6 +250,36 @@ function formatSkillTitle(slug: string, explicitName?: string): string {
     .join(" ");
 }
 
+function applyPreviewOverridesToTemplateSummary<
+  T extends {
+    name: string;
+    title: string;
+    description: string;
+    domain?: string;
+    sandbox?: boolean;
+  },
+>(base: T, overrides?: Partial<AgentDraft> | null): T {
+  if (!overrides) return base;
+  return {
+    ...base,
+    ...(typeof overrides.name === "string" ? { name: overrides.name } : {}),
+    ...(typeof overrides.title === "string" ? { title: overrides.title } : {}),
+    ...(typeof overrides.description === "string" ? { description: overrides.description } : {}),
+    ...(typeof overrides.domain === "string" ? { domain: overrides.domain } : {}),
+    ...(typeof overrides.sandbox === "boolean" ? { sandbox: overrides.sandbox } : {}),
+  };
+}
+
+function applyPreviewOverridesToTemplate(template: TemplateFull, overrides?: Partial<AgentDraft> | null): TemplateFull {
+  const merged = applyPreviewOverridesToTemplateSummary(template, overrides);
+  if (!overrides) return merged;
+  return {
+    ...merged,
+    ...(typeof overrides.owner === "string" ? { owner: overrides.owner } : {}),
+    ...(typeof overrides.channel === "string" ? { channel: overrides.channel } : {}),
+  };
+}
+
 function previewThemeForSection(sectionKey: string): PreviewCardTheme {
   const lowered = sectionKey.replace(/^_+/, "").toLowerCase();
   if (lowered === "personality") return PREVIEW_CARD_THEMES.personality;
@@ -316,6 +346,7 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
     forgeMode,
     forgeFilter,
     forgeSelectedTemplateId,
+    forgeSelectedTemplate,
     openForge,
     setForgeMode,
     setForgeFilter,
@@ -329,6 +360,27 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
 
   const [templates, setTemplates] = useState<TemplateSummary[] | null>(null);
   const [templatesLoading, setTemplatesLoading] = useState(false);
+  /** Overrides main accumulates via `forge.set_field` while the pane is in
+   *  preview mode. We no longer route operators through an editable building
+   *  card, but main still needs a way to pre-set a handful of commit-time
+   *  fields that can't come from the pack (sandbox toggle, channel for
+   *  customer-facing agents, owner override). These get merged on top of
+   *  the template-derived draft when "Forge this" fires. Keyed by the
+   *  current `forgeSelectedTemplateId`; if the operator picks a different
+   *  template the overrides reset so stale values can't leak across. */
+  const [previewOverrides, setPreviewOverrides] = useState<{
+    templateId: string | null;
+    overrides: Partial<AgentDraft>;
+  }>({ templateId: null, overrides: {} });
+
+  const activePreviewOverrides = useMemo(
+    () => (
+      forgeMode === "preview" && previewOverrides.templateId === forgeSelectedTemplateId
+        ? previewOverrides.overrides
+        : null
+    ),
+    [forgeMode, forgeSelectedTemplateId, previewOverrides],
+  );
 
   // Publish Forge state to the module-level bus on EVERY render. The
   // `transformUserMessage` in ChatArtifactWorkspace reads the bus
@@ -336,22 +388,28 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
   // during render guarantees the bus is always up to date no matter
   // when React re-renders, and survives HMR module replacement without
   // going stale. Same pattern Flowdown uses, just fired every render.
-  const currentSelectedTemplate = (() => {
+  const currentSelectedTemplate = useMemo(() => {
+    const selectedFromContext =
+      forgeSelectedTemplate && (!forgeSelectedTemplateId || forgeSelectedTemplate.id === forgeSelectedTemplateId)
+        ? forgeSelectedTemplate
+        : null;
     const selectedSummary = forgeSelectedTemplateId
       ? templates?.find((t) => t.id === forgeSelectedTemplateId)
       : null;
-    if (selectedSummary) {
-      return {
+    const base =
+      selectedFromContext ??
+      (selectedSummary ? {
         id: selectedSummary.id,
         name: selectedSummary.name,
         title: selectedSummary.title,
         description: selectedSummary.description,
         domain: selectedSummary.domain,
         sandbox: selectedSummary.sandbox,
-      };
-    }
-    return forgeContextBus.read().selectedTemplate ?? null;
-  })();
+      } : null) ??
+      forgeContextBus.read().selectedTemplate ??
+      null;
+    return base ? applyPreviewOverridesToTemplateSummary(base, activePreviewOverrides) : null;
+  }, [forgeSelectedTemplate, forgeSelectedTemplateId, templates, activePreviewOverrides]);
   {
     forgeContextBus.publish({
       mode: forgeMode,
@@ -396,7 +454,7 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
       }).catch(() => {});
     }, 200);
     return () => window.clearTimeout(t);
-  }, [gw, sessionKeyForForge, forgeMode, forgeDraft, forgeFilter, currentSelectedTemplate?.id]);
+  }, [gw, sessionKeyForForge, forgeMode, forgeDraft, forgeFilter, currentSelectedTemplate]);
 
   // NOTE: deliberately no unmount-clear. ForgePane gets remounted when
   // the chat session resolves (runtimeKey flips in Index.tsx on first
@@ -567,20 +625,6 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
   const [highlightedSection, setHighlightedSection] = useState<string | null>(null);
   const [commitPrompt, setCommitPrompt] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<Record<string, unknown>>({});
-
-  /** Overrides main accumulates via `forge.set_field` while the pane is in
-   *  preview mode. We no longer route operators through an editable building
-   *  card, but main still needs a way to pre-set a handful of commit-time
-   *  fields that can't come from the pack (sandbox toggle, channel for
-   *  customer-facing agents, owner override). These get merged on top of
-   *  the template-derived draft when "Forge this" fires. Keyed by the
-   *  current `forgeSelectedTemplateId`; if the operator picks a different
-   *  template the overrides reset so stale values can't leak across. */
-  const [previewOverrides, setPreviewOverrides] = useState<{
-    templateId: string | null;
-    overrides: Partial<AgentDraft>;
-  }>({ templateId: null, overrides: {} });
-
   useEffect(() => {
     if (!highlightedSection) return;
     const t = setTimeout(() => setHighlightedSection(null), 1400);
@@ -826,6 +870,7 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
         <ForgePreview
           templateId={forgeSelectedTemplateId}
           fetchTemplate={fetchTemplate}
+          previewOverrides={activePreviewOverrides}
           onBack={backToGallery}
           onPublishSummary={publishSelectedTemplateSummary}
           onForgeThis={forgeThis}
@@ -1351,6 +1396,7 @@ function GalleryTile({ template, onSelect }: { template: TemplateSummary; onSele
 interface ForgePreviewProps {
   templateId: string;
   fetchTemplate: (id: string) => Promise<TemplateFull | null>;
+  previewOverrides?: Partial<AgentDraft> | null;
   onBack: () => void;
   onPublishSummary: (t: TemplateFull) => void;
   /** Called when the operator clicks "Forge this" -- commits the agent
@@ -1360,7 +1406,15 @@ interface ForgePreviewProps {
   forging: boolean;
 }
 
-function ForgePreview({ templateId, fetchTemplate, onBack, onPublishSummary, onForgeThis, forging }: ForgePreviewProps) {
+function ForgePreview({
+  templateId,
+  fetchTemplate,
+  previewOverrides,
+  onBack,
+  onPublishSummary,
+  onForgeThis,
+  forging,
+}: ForgePreviewProps) {
   const [template, setTemplate] = useState<TemplateFull | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -1384,10 +1438,15 @@ function ForgePreview({ templateId, fetchTemplate, onBack, onPublishSummary, onF
     };
   }, [templateId, fetchTemplate, onPublishSummary]);
 
-  if (loading && !template) {
+  const displayTemplate = useMemo(
+    () => (template ? applyPreviewOverridesToTemplate(template, previewOverrides) : null),
+    [template, previewOverrides],
+  );
+
+  if (loading && !displayTemplate) {
     return <ForgePreviewSkeleton />;
   }
-  if (!template) {
+  if (!displayTemplate) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
         <span>Couldn't load that template.</span>
@@ -1398,14 +1457,14 @@ function ForgePreview({ templateId, fetchTemplate, onBack, onPublishSummary, onF
     );
   }
 
-  const sections = template.roleSections ?? {};
-  const order = template.sectionOrder ?? Object.keys(sections);
+  const sections = displayTemplate.roleSections ?? {};
+  const order = displayTemplate.sectionOrder ?? Object.keys(sections);
   const visibleSections = order.filter((k) => k !== "_preamble" && sections[k]?.trim());
   const previewCards: ReactNode[] = [];
 
-  if (template.skills?.forceLoaded?.length) {
-    for (const slug of template.skills.forceLoaded) {
-      const meta = template.skills?.meta?.[slug];
+  if (displayTemplate.skills?.forceLoaded?.length) {
+    for (const slug of displayTemplate.skills.forceLoaded) {
+      const meta = displayTemplate.skills?.meta?.[slug];
       previewCards.push(
         <PreviewCard
           key={`forced-${slug}`}
@@ -1426,9 +1485,9 @@ function ForgePreview({ templateId, fetchTemplate, onBack, onPublishSummary, onF
     }
   }
 
-  if (template.skills?.hinted?.length) {
-    for (const slug of template.skills.hinted) {
-      const meta = template.skills?.meta?.[slug];
+  if (displayTemplate.skills?.hinted?.length) {
+    for (const slug of displayTemplate.skills.hinted) {
+      const meta = displayTemplate.skills?.meta?.[slug];
       previewCards.push(
         <PreviewCard
           key={`available-${slug}`}
@@ -1458,19 +1517,19 @@ function ForgePreview({ templateId, fetchTemplate, onBack, onPublishSummary, onF
     );
   }
 
-  if (template.strengths && template.strengths.trim() && template.strengths.trim() !== template.description.trim()) {
+  if (displayTemplate.strengths && displayTemplate.strengths.trim() && displayTemplate.strengths.trim() !== displayTemplate.description.trim()) {
     previewCards.push(
       <PreviewCard
         key="strengths"
         title="Strengths"
         theme={PREVIEW_CARD_THEMES.strengths}
       >
-        <MarkdownCardBody content={template.strengths.trim()} />
+        <MarkdownCardBody content={displayTemplate.strengths.trim()} />
       </PreviewCard>,
     );
   }
 
-  if (template.capabilities?.length) {
+  if (displayTemplate.capabilities?.length) {
     previewCards.push(
       <PreviewCard
         key="capabilities"
@@ -1478,7 +1537,7 @@ function ForgePreview({ templateId, fetchTemplate, onBack, onPublishSummary, onF
         theme={PREVIEW_CARD_THEMES.capabilities}
       >
         <ul className="space-y-1.5 pl-5 text-sm leading-6 marker:text-blue-600 dark:marker:text-blue-300">
-          {template.capabilities.map((capability, index) => (
+          {displayTemplate.capabilities.map((capability, index) => (
             <li key={index}>{capability}</li>
           ))}
         </ul>
@@ -1486,7 +1545,7 @@ function ForgePreview({ templateId, fetchTemplate, onBack, onPublishSummary, onF
     );
   }
 
-  if (template.antiPatterns?.length) {
+  if (displayTemplate.antiPatterns?.length) {
     previewCards.push(
       <PreviewCard
         key="anti-patterns"
@@ -1494,7 +1553,7 @@ function ForgePreview({ templateId, fetchTemplate, onBack, onPublishSummary, onF
         theme={PREVIEW_CARD_THEMES.antiPatterns}
       >
         <ul className="space-y-1.5 pl-5 text-sm leading-6 text-foreground/85 marker:text-orange-600 dark:marker:text-orange-300">
-          {template.antiPatterns.map((pattern, index) => (
+          {displayTemplate.antiPatterns.map((pattern, index) => (
             <li key={index}>{pattern}</li>
           ))}
         </ul>
@@ -1502,8 +1561,8 @@ function ForgePreview({ templateId, fetchTemplate, onBack, onPublishSummary, onF
     );
   }
 
-  if (template.knowledge?.length) {
-    for (const file of template.knowledge) {
+  if (displayTemplate.knowledge?.length) {
+    for (const file of displayTemplate.knowledge) {
       previewCards.push(
         <PreviewCard
           key={`knowledge-${file.path}`}
@@ -1521,7 +1580,7 @@ function ForgePreview({ templateId, fetchTemplate, onBack, onPublishSummary, onF
     }
   }
 
-  if (template.tools?.length) {
+  if (displayTemplate.tools?.length) {
     previewCards.push(
       <PreviewCard
         key="tools"
@@ -1529,13 +1588,13 @@ function ForgePreview({ templateId, fetchTemplate, onBack, onPublishSummary, onF
         theme={PREVIEW_CARD_THEMES.tools}
       >
         <p className="text-sm leading-6 text-foreground/85">
-          {template.tools.length} dynamic tool{template.tools.length === 1 ? "" : "s"} bundled. These are not auto-installed. Main walks you through review before anything lands.
+          {displayTemplate.tools.length} dynamic tool{displayTemplate.tools.length === 1 ? "" : "s"} bundled. These are not auto-installed. Main walks you through review before anything lands.
         </p>
       </PreviewCard>,
     );
   }
 
-  if (template.sandbox && template.channel) {
+  if (displayTemplate.sandbox && displayTemplate.channel) {
     previewCards.push(
       <PreviewCard
         key="channel"
@@ -1543,13 +1602,13 @@ function ForgePreview({ templateId, fetchTemplate, onBack, onPublishSummary, onF
         theme={PREVIEW_CARD_THEMES.channel}
       >
         <div className="inline-flex rounded-xl border border-cyan-200/70 bg-white/65 px-3 py-2 text-sm font-mono dark:border-cyan-900/70 dark:bg-black/10">
-          {template.channel}
+          {displayTemplate.channel}
         </div>
       </PreviewCard>,
     );
   }
 
-  if (template.credit || template.sourceProject || template.sourceUrl) {
+  if (displayTemplate.credit || displayTemplate.sourceProject || displayTemplate.sourceUrl) {
     previewCards.push(
       <PreviewCard
         key="source"
@@ -1557,13 +1616,13 @@ function ForgePreview({ templateId, fetchTemplate, onBack, onPublishSummary, onF
         theme={PREVIEW_CARD_THEMES.source}
       >
         <div className="space-y-1.5 text-sm leading-6">
-          {template.credit ? <div><span className="font-semibold text-foreground">Credit:</span> {template.credit}</div> : null}
-          {template.sourceProject ? <div><span className="font-semibold text-foreground">Project:</span> <span className="font-mono">{template.sourceProject}</span></div> : null}
-          {template.sourceUrl ? (
+          {displayTemplate.credit ? <div><span className="font-semibold text-foreground">Credit:</span> {displayTemplate.credit}</div> : null}
+          {displayTemplate.sourceProject ? <div><span className="font-semibold text-foreground">Project:</span> <span className="font-mono">{displayTemplate.sourceProject}</span></div> : null}
+          {displayTemplate.sourceUrl ? (
             <div>
               <span className="font-semibold text-foreground">URL:</span>{" "}
-              <a href={template.sourceUrl} target="_blank" rel="noopener noreferrer" className="break-all text-primary hover:underline">
-                {template.sourceUrl}
+              <a href={displayTemplate.sourceUrl} target="_blank" rel="noopener noreferrer" className="break-all text-primary hover:underline">
+                {displayTemplate.sourceUrl}
               </a>
             </div>
           ) : null}
@@ -1578,25 +1637,25 @@ function ForgePreview({ templateId, fetchTemplate, onBack, onPublishSummary, onF
         {/* Header band: avatar + name/title + sandbox pill */}
         <div className="px-5 pt-5 pb-3 flex items-start gap-4">
           <div className="w-28 h-28 rounded-2xl overflow-hidden border-2 border-border bg-muted/30 flex items-center justify-center shrink-0">
-            {template.avatarDataUrl ? (
-              <img src={template.avatarDataUrl} alt="" className="w-full h-full object-cover" />
+            {displayTemplate.avatarDataUrl ? (
+              <img src={displayTemplate.avatarDataUrl} alt="" className="w-full h-full object-cover" />
             ) : (
-              <span className="text-6xl">{template.emoji || "\u{1F916}"}</span>
+              <span className="text-6xl">{displayTemplate.emoji || "\u{1F916}"}</span>
             )}
           </div>
           <div className="flex-1 min-w-0">
             <div className="text-xl font-semibold truncate">
-              {template.name || template.title}
+              {displayTemplate.name || displayTemplate.title}
             </div>
-            <div className="text-sm text-muted-foreground truncate">{template.title}</div>
-            {template.sandbox && (
+            <div className="text-sm text-muted-foreground truncate">{displayTemplate.title}</div>
+            {displayTemplate.sandbox && (
               <div className="mt-2 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/30 border border-amber-300/70 dark:border-amber-800 text-[11px] text-amber-900 dark:text-amber-200">
                 <Shield className="w-3 h-3" />
                 Customer-facing
               </div>
             )}
-            {template.description && (
-              <p className="mt-2 text-sm text-foreground/80 leading-snug">{template.description}</p>
+            {displayTemplate.description && (
+              <p className="mt-2 text-sm text-foreground/80 leading-snug">{displayTemplate.description}</p>
             )}
           </div>
         </div>
@@ -1632,7 +1691,7 @@ function ForgePreview({ templateId, fetchTemplate, onBack, onPublishSummary, onF
           )}
         </button>
         <p className="mt-2 text-[11px] text-muted-foreground text-center">
-          Creates {template.name || template.title} immediately. You can tweak anything on the agent's page after.
+          Creates {displayTemplate.name || displayTemplate.title} immediately. You can tweak anything on the agent's page after.
         </p>
       </div>
     </div>
