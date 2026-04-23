@@ -95,7 +95,7 @@ You are stateless across sessions. Unless you actively record something, it is g
 
 If you work around a failed tool call, record the workaround **before** returning the result. The workaround is the learning.
 
-### How to record
+### How to remember / record
 
 When a trigger fires, **immediately load two skills before writing anything**:
 
