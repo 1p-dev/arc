@@ -25,6 +25,8 @@ export type SessionIndexRow = {
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+  handoffFromSessionKey: string | null;
+  handoffFromAgentId: string | null;
 };
 
 export type SessionIndexListOptions = {
@@ -194,6 +196,8 @@ function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
     createdAt: String(row.createdAt ?? ""),
     updatedAt: String(row.updatedAt ?? ""),
     deletedAt: row.deletedAt != null ? String(row.deletedAt) : null,
+    handoffFromSessionKey: row.handoffFromSessionKey != null ? String(row.handoffFromSessionKey) : null,
+    handoffFromAgentId: row.handoffFromAgentId != null ? String(row.handoffFromAgentId) : null,
   };
 }
 
@@ -395,9 +399,15 @@ export function sessionIndexSetHandoff(
 ): void {
   const db = getDb();
   const ts = now();
+  const agentId = deriveAgentId(targetSessionKey);
   db.prepare(
-    `UPDATE session_index SET handoffFromSessionKey = ?, handoffFromAgentId = ?, updatedAt = ? WHERE sessionKey = ?`,
-  ).run(...sqlParams(sourceSessionKey, sourceAgentId, ts, targetSessionKey));
+    `INSERT INTO session_index (sessionKey, agentId, createdAt, updatedAt, handoffFromSessionKey, handoffFromAgentId)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(sessionKey) DO UPDATE SET
+       handoffFromSessionKey = excluded.handoffFromSessionKey,
+       handoffFromAgentId = excluded.handoffFromAgentId,
+       updatedAt = excluded.updatedAt`,
+  ).run(...sqlParams(targetSessionKey, agentId, ts, ts, sourceSessionKey, sourceAgentId));
 }
 
 /** Update kind on a session. Creates the row first if needed. */

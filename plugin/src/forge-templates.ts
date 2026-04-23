@@ -40,7 +40,7 @@ const DEFAULT_LIMIT = 8;
  *  "web", "landing-page", "frontend" should also match. Kept small and
  *  domain-specific -- this isn't a thesaurus, just bridging the most
  *  obvious gaps between operator language and pack vocabulary. */
-const SYNONYMS: Record<string, string[]> = {
+export const SYNONYMS: Record<string, string[]> = {
   // Web / engineering
   website: ["web", "frontend", "landing-page", "landing page", "webdev"],
   web: ["website", "frontend", "webdev"],

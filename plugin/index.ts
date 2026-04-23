@@ -767,20 +767,14 @@ const teamOrchestration = {
 
     // --- Handoff (linked session transfer between agents, web UI only) ---
     api.registerTool((ctx: any) => {
-      const spawnSession = async (sessionKey: string, message: string, agentId: string) => {
-        const { sessionId, filePath, created } = await ensureAppendableSession(sessionKey);
-        const timestamp = Date.now();
-        SessionManager.open(filePath).appendMessage(
-          buildAppendedTranscriptMessage({
-            role: "user" as const,
-            message,
-            timestamp,
-          }) as any,
-        );
-        sessionIndexOnStart({ sessionKey, sessionId, agentId });
-        sessionIndexOnMessage({ sessionKey, text: message, role: "user", agentId });
-        emitSessionIndexUpdated(sessionKey, { action: "handoff_created" });
-        return { sessionId, created };
+      const spawnSession = async (sessionKey: string, message: string, _agentId: string) => {
+        const { runId } = await api.runtime.subagent.run({
+          sessionKey,
+          message,
+          deliver: true,
+          idempotencyKey: randomUUID(),
+        });
+        return { sessionId: runId, created: true };
       };
       return createHandoffTool(
         ctx.agentId,

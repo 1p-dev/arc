@@ -592,6 +592,8 @@ export type SessionIndexRow = {
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+  handoffFromSessionKey?: string | null;
+  handoffFromAgentId?: string | null;
 };
 
 export type SessionIndexListParams = {

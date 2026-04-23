@@ -63,7 +63,7 @@ import { cn } from "@/lib/utils";
 import { describeChatAttachmentUploadError } from "@/lib/chat-attachment-store";
 import { useChatComposer, useChatUploadProgress, useMessageWindow } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { UserPromptCard } from "@/components/chat/UserPromptCard";
-import { HandoffCard } from "@/components/chat/HandoffCard";
+import { HandoffCard, HandoffArrivalCard } from "@/components/chat/HandoffCard";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
 import ReactMarkdown from "react-markdown";
@@ -109,6 +109,7 @@ const mediaSanitizeSchema = {
 // Thread's `components` prop which would create new inline arrow functions on
 // every render, causing assistant-ui to unmount/remount all messages.
 const ArtifactStreamingContext = createContext(false);
+const HandoffContext = createContext<{ fromAgentId: string | null; briefText: string | null; claimedRef: { current: boolean } }>({ fromAgentId: null, briefText: null, claimedRef: { current: false } });
 
 
 interface MessageCallbacks {
@@ -1441,6 +1442,9 @@ interface ThreadProps {
   hideAttachments?: boolean;
   /** Hide the voice call (AudioLines) button in the composer. */
   hideVoiceCall?: boolean;
+  /** When set, renders a "Handed over from" arrival card at the top of the thread. */
+  handoffFromAgentId?: string | null;
+  handoffBriefText?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1505,6 +1509,8 @@ const Thread = ({
   onReplayMessage,
   hideAttachments,
   hideVoiceCall,
+  handoffFromAgentId,
+  handoffBriefText,
 }: ThreadProps) => {
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
   const threadIsRunning = useAuiState((s) => s.thread.isRunning);
@@ -1561,6 +1567,10 @@ const Thread = ({
 
   return (
     <ArtifactStreamingContext.Provider value={!!artifactStreaming}>
+    <HandoffContext.Provider value={useMemo(() => {
+      const claimedRef = { current: false };
+      return { fromAgentId: handoffFromAgentId ?? null, briefText: handoffBriefText ?? null, claimedRef };
+    }, [handoffFromAgentId, handoffBriefText])}>
     <MessageCallbacksContext.Provider value={callbacks}>
     <ThreadPrimitive.Root className="flex flex-col h-full">
     <ComposerPrimitive.AttachmentDropzone className="dropzone-mesh flex flex-col flex-1 min-h-0 relative justify-center border-2 border-transparent data-[dragging]:border-dashed data-[dragging]:border-primary/40 transition-colors">
@@ -1620,6 +1630,7 @@ const Thread = ({
     </ComposerPrimitive.AttachmentDropzone>
     </ThreadPrimitive.Root>
     </MessageCallbacksContext.Provider>
+    </HandoffContext.Provider>
     </ArtifactStreamingContext.Provider>
   );
 };
@@ -3164,6 +3175,17 @@ function parseInterruptPrefix(text: string): { interruptedAt: string | null; cle
 
 const UserMessage = () => {
   const message = useMessage();
+  const handoff = useContext(HandoffContext);
+
+  if (handoff.fromAgentId && !handoff.claimedRef.current) {
+    handoff.claimedRef.current = true;
+    return (
+      <MessagePrimitive.Root>
+        <HandoffArrivalCard fromAgentId={handoff.fromAgentId} briefText={handoff.briefText} />
+      </MessagePrimitive.Root>
+    );
+  }
+
   const isSystem = isSystemOriginatedMessage(message.content);
   const contentParts = getUserContentParts(message.content);
   const audioUrls = extractAudioParts(contentParts);

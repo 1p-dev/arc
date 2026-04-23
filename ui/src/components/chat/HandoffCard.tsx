@@ -1,4 +1,4 @@
-import { ArrowRight, Bot } from "lucide-react";
+import { ArrowRight, Bot, GitMerge } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useAgentList } from "@/monitors/hooks";
 
@@ -72,5 +72,44 @@ export function HandoffCard({ targetAgentId, url, briefSummary, reason, isRunnin
         </div>
       </div>
     </button>
+  );
+}
+
+interface HandoffArrivalCardProps {
+  fromAgentId: string;
+  briefText?: string | null;
+}
+
+export function HandoffArrivalCard({ fromAgentId, briefText }: HandoffArrivalCardProps) {
+  const agents = useAgentList();
+  const agent = agents.find((a) => a.id === fromAgentId);
+
+  const displayName =
+    agent?.identity?.name || agent?.name || fromAgentId;
+  const avatarUrl = agent?.identity?.avatarUrl;
+
+  return (
+    <div className="w-full max-w-sm rounded-lg border border-border bg-card/50 p-3">
+      <div className="flex items-center gap-3">
+        <div className="flex-shrink-0 w-8 h-8 rounded-full bg-muted flex items-center justify-center overflow-hidden">
+          {avatarUrl ? (
+            <img src={avatarUrl} alt={displayName} className="w-full h-full object-cover" />
+          ) : (
+            <Bot className="w-4 h-4 text-muted-foreground" />
+          )}
+        </div>
+        <div className="flex-1 min-w-0 space-y-0.5">
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <GitMerge className="w-3 h-3" />
+            <span>Handed over from <strong className="text-foreground">{displayName}</strong></span>
+          </div>
+          {briefText && (
+            <p className="text-xs text-muted-foreground line-clamp-3 ml-4.5">
+              {briefText}
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }

@@ -31,6 +31,10 @@ import {
   searchForgeTemplates,
   type ForgeTemplateSearchResult,
 } from "../forge-templates.js";
+import {
+  getAllAgentProfiles,
+  type AgentProfile,
+} from "../agent-registry.js";
 import { workspaceGetDefault } from "./workspace-manager.js";
 import {
   type FoldSearchResult,
@@ -291,6 +295,9 @@ async function handleSources(agentId: string): Promise<string> {
   lines.push(
     "  forge_templates | Token-match over the Forge gallery catalogue (bundled agent packs)",
   );
+  lines.push(
+    "  agents    | Live agent profile matching (existing team agents)",
+  );
   lines.push("");
   lines.push("Dynamic (semantic/vector):");
 
@@ -522,6 +529,14 @@ async function handleSearch(
       });
     }
 
+    if (keywords && !hasTimeFilter) {
+      searches.push({
+        bucketIdx: idx,
+        label: "agents",
+        promise: searchAgentsProvider(keywords),
+      });
+    }
+
     if (query && limits.fold > 0) {
       for (const source of foldSources) {
         searches.push({
@@ -689,6 +704,75 @@ async function searchFlowsProvider(
       snippet: truncate(f.description || fallbackSnippet, 120),
     };
   });
+}
+
+async function searchAgentsProvider(
+  keywords: string,
+): Promise<UnifiedResult[]> {
+  const { tokenise, SYNONYMS } = await import("../forge-templates.js");
+  const profiles = getAllAgentProfiles();
+  if (profiles.length === 0) return [];
+
+  const tokens = tokenise(keywords);
+  if (tokens.length === 0) return [];
+
+  const scored: Array<{ profile: AgentProfile; score: number }> = [];
+  for (const p of profiles) {
+    if (p.role === "coordinator" || p.role === "orchestrator") continue;
+    const score = scoreAgent(p, tokens, SYNONYMS);
+    if (score > 0) scored.push({ profile: p, score });
+  }
+  scored.sort((a, b) => b.score - a.score || a.profile.agentId.localeCompare(b.profile.agentId));
+
+  return scored.slice(0, 5).map(({ profile: p, score }) => {
+    const label = p.name || p.agentId;
+    const domain = p.domain ? `[${p.domain}]` : "";
+    const desc = truncate(p.strengths || p.description || "", 150);
+    return {
+      provider: "agents",
+      type: "agent",
+      score,
+      path: `${label} ${domain} (${p.agentId})`,
+      snippet: desc,
+    };
+  });
+}
+
+function scoreAgent(
+  p: AgentProfile,
+  tokens: string[],
+  synonyms: Record<string, string[]>,
+): number {
+  let rawTotal = 0;
+  let matched = 0;
+  let hasPrimaryHit = false;
+
+  for (const tok of tokens) {
+    let hit = agentFieldHit(p, tok);
+    if (hit === 0 && synonyms[tok]) {
+      for (const syn of synonyms[tok]) {
+        const synHit = agentFieldHit(p, syn);
+        if (synHit > 0) { hit = Math.max(1, synHit - 1); break; }
+      }
+    }
+    if (hit > 0) {
+      rawTotal += hit;
+      matched++;
+      if (hit >= 3) hasPrimaryHit = true;
+    }
+  }
+  if (matched === 0 || !hasPrimaryHit) return 0;
+  const coverage = matched / tokens.length;
+  // Live agents get a 1.5x boost over forge templates so they rank first
+  return rawTotal * coverage * 1.5;
+}
+
+function agentFieldHit(p: AgentProfile, tok: string): number {
+  const c = (h: string | undefined) => h ? h.toLowerCase().includes(tok) : false;
+  if (c(p.name) || c(p.agentId)) return 5;
+  if (c(p.description) || c(p.strengths) || c(p.domain)) return 3;
+  if (p.capabilities) for (const cap of p.capabilities) if (c(cap)) return 2;
+  return 0;
 }
 
 async function searchForgeTemplatesProvider(
@@ -968,15 +1052,18 @@ function formatResults(opts: {
   // model to offer handoff before proceeding. Placed in the tool result
   // (not the system prompt) so it lands in the model's immediate context.
   const allResults = opts.buckets.flatMap((b) => b.results);
-  const hasAgentHits = allResults.some(
+  const hasLiveAgentHits = allResults.some(
+    (r) => r.provider === "agents",
+  );
+  const hasFts5AgentHits = allResults.some(
     (r) => r.provider === "fts5" && r.type === "agent",
   );
   const hasTemplateHits = allResults.some(
     (r) => r.provider === "forge_templates",
   );
-  if (hasAgentHits || hasTemplateHits) {
+  if (hasLiveAgentHits || hasFts5AgentHits || hasTemplateHits) {
     const parts: string[] = [];
-    if (hasAgentHits) parts.push("[fts5:agent] team agents");
+    if (hasLiveAgentHits || hasFts5AgentHits) parts.push("[agents] existing team agents");
     if (hasTemplateHits) parts.push("[forge_templates] gallery templates");
     lines.push(`⚠️ HANDOFF CHECK: ${parts.join(" and ")} found. You MUST offer to hand off to a matching agent or forge a new one before loading skills yourself. See nano-handoff.`);
     lines.push("");
