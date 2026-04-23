@@ -695,30 +695,22 @@ async function searchForgeTemplatesProvider(
   keywords: string,
   limit: number,
 ): Promise<UnifiedResult[]> {
-  const results: ForgeTemplateSearchResult[] = searchForgeTemplates(keywords, limit);
+  const results = await searchForgeTemplates(keywords, limit);
   return results.map(({ template: t, score }) => {
-    const namePart = t.name ? `${t.name}, ${t.title}` : t.title;
+    const namePart = t.name && t.name !== t.title ? `${t.name}, ${t.title}` : (t.title || t.name);
     const path = t.category ? `${namePart} (${t.category.toLowerCase()})` : namePart;
 
     const domainPrefix = t.domain ? `${t.domain} -- ` : "";
-    const sentence = firstSentence(t.description || t.strengths || "");
+    const sentence = firstSentence(t.description || "");
     const body = truncate(`${domainPrefix}${sentence}`, 220);
 
-    // Payload stays in the provider tag so the caller can parse it out of the
-    // result row. Main reads it and hands `templateIds` straight to
-    // forge.gallery.filter without re-scanning CATALOGUE.md.
     const topSkills = [
-      ...t.skills.forceLoaded.map((s) => s.slug),
-      ...t.skills.hinted.map((s) => s.slug),
+      ...(t.skills?.forceLoaded ?? []),
+      ...(t.skills?.hinted ?? []),
     ].slice(0, 3);
-    const payload = {
-      id: t.id,
-      category: t.category,
-      topSkills,
-    };
+    const payload = { id: t.id, category: t.category, topSkills };
 
     const snippet = `${body} | ${JSON.stringify(payload)}`;
-    // Keep the whole row under 400 chars (path + snippet + fixed framing).
     return {
       provider: "forge_templates",
       type: "template",

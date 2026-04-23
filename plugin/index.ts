@@ -6188,6 +6188,29 @@ const teamOrchestration = {
       });
     });
 
+    // --- Forge template search debug (trigger from ws-rpc) ---
+
+    api.registerGatewayMethod("debug.forge_search", async ({ params, respond }: any) => {
+      try {
+        const query = typeof params?.query === "string" ? params.query : "website builder";
+        const limit = typeof params?.limit === "number" ? params.limit : 8;
+        const { searchForgeTemplates } = await import("./src/forge-templates.js");
+        const results = await searchForgeTemplates(query, limit);
+        respond(true, {
+          query,
+          count: results.length,
+          results: results.map((r: any) => ({
+            id: r.template.id,
+            title: r.template.title,
+            name: r.template.name,
+            score: r.score,
+          })),
+        });
+      } catch (err: any) {
+        respond(false, { message: err?.message ?? String(err), stack: err?.stack });
+      }
+    });
+
     // --- CPU profiler (on-demand via inspector protocol) ---
 
     api.registerGatewayMethod("debug.profile.start", async ({ respond }: any) => {
