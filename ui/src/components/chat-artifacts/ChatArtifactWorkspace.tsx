@@ -1001,7 +1001,7 @@ function ChatArtifactWorkspaceView({
             const missingDeclared = caps.declared.filter((d) => !d.available);
             const missingImplicit = caps.implicit.filter((d) => !d.available);
             lines.push(
-              `Capability check: NOT READY. ${caps.missing} capability${caps.missing === 1 ? "" : "ies"} missing:`,
+              `Capability check: NOT READY. ${caps.missing} ${caps.missing === 1 ? "capability" : "capabilities"} missing:`,
             );
             for (const m of missingDeclared) lines.push(`  - declared: ${m.id} (${m.description})`);
             for (const m of missingImplicit) lines.push(`  - implicit: ${m.id} (${m.description})`);

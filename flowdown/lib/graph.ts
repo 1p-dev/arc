@@ -90,17 +90,29 @@ function getMainFlowLines(bodyLines: BodyLine[]): EnrichedLine[] {
 
   const nonBlank = enriched.filter(l => l.trimmed);
   if (nonBlank.length === 0) return [];
-  const baseIndent = Math.min(...nonBlank.map(l => l.indent >= 0 ? l.indent : Infinity));
 
-  let errorStart = enriched.length;
-  for (let i = enriched.length - 1; i >= 0; i--) {
-    if (/^ON\s+ERROR:/i.test(enriched[i].trimmed) && enriched[i].indent <= baseIndent + 1) {
-      errorStart = i;
-      break;
+  // Strip ON ERROR / ON TIMEOUT blockquote handlers from the main-flow
+  // line set. Per spec these are single-line directives placed as
+  // blockquotes, optionally followed by further blockquoted continuation
+  // lines. Anything NOT blockquoted after them returns to main flow --
+  // e.g. a root-level `**STOP**` below `> **ON ERROR:** ...` is a real
+  // step terminator, not part of the handler.
+  const isBlockquote = (l: EnrichedLine) => l.text.trim().startsWith('>');
+  const kept: EnrichedLine[] = [];
+  let skipping = false;
+  for (const l of enriched) {
+    if (!l.trimmed) { skipping = false; continue; }
+    if (!skipping && /^ON\s+(ERROR|TIMEOUT):/i.test(l.trimmed) && isBlockquote(l)) {
+      skipping = true;
+      continue; // drop the handler line itself
     }
+    if (skipping) {
+      if (isBlockquote(l)) continue; // drop blockquote continuation
+      skipping = false;              // root-level line => back to main flow
+    }
+    kept.push(l);
   }
-
-  return enriched.slice(0, errorStart).filter(l => l.trimmed);
+  return kept;
 }
 
 export function isTerminalLine(text: string): boolean {

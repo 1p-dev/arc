@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronUp, Info, Loader2, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronUp, Info, Loader2, Play, X } from "lucide-react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { toast } from "sonner";
 import { useGateway } from "@/gateway/hooks";
 import { useJobsApi } from "@/gateway/jobsApi";
@@ -10,6 +12,14 @@ import { useFlowdownFile } from "@/components/flowdown/useFlowdownFile";
 import { useFlowdownLintAndCaps } from "@/components/flowdown/useFlowdownLintAndCaps";
 import { panelCommandBus } from "@/components/flowdown/panelCommandBus";
 import { flowdownContextBus } from "@/components/flowdown/flowdownContextBus";
+import { Switch } from "@/components/ui/switch";
+import { Badge } from "@/components/ui/badge";
+import {
+  useFlows,
+  setTriggerState,
+  testFireTrigger,
+  type FlowTriggerSummary,
+} from "@/hooks/useFlows";
 import {
   useRightPanel,
   type FlowdownStackFrame,
@@ -33,6 +43,58 @@ interface FlowdownPaneProps {
   mode: PreviewMode;
   onToggleMode: () => void;
   onClose: () => void;
+}
+
+// Short description for a live trigger subscription. Shown in the
+// structured trigger list inside the info panel -- prefers concrete
+// details (schedule / channel) over the raw type string.
+function describeTrigger(t: FlowTriggerSummary): string {
+  const raw = t.declaration;
+  if (t.type === "cron") return `cron · ${(raw.schedule as string | undefined) ?? "—"}`;
+  if (t.type === "poller") {
+    const probe = (raw.probe as Record<string, unknown> | undefined)?.kind;
+    return `poller${probe ? ` · ${probe}` : ""}`;
+  }
+  if (t.type === "event") {
+    const filter = raw.filter as Record<string, unknown> | undefined;
+    const channel = filter?.channel as string | undefined;
+    const mtype = filter?.messageType as string | undefined;
+    return `event${channel ? ` · ${channel}` : ""}${mtype ? ` · ${mtype}` : ""}`;
+  }
+  return t.type;
+}
+
+// Remove any fenced ```json ... ``` block from trigger prose. The
+// structured trigger list already renders the declaration, so the
+// raw JSON is duplication noise; what remains is the author's
+// human-written context ("Fires every weekday at 9am to ...").
+function stripFencedJson(text: string): string {
+  return text
+    .replace(/```json[^`]*```/gi, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function formatRel(ms: number | undefined | null): string {
+  if (!ms) return "—";
+  const diff = Date.now() - ms;
+  if (diff < 0) {
+    const f = Math.abs(diff);
+    const s = Math.floor(f / 1000);
+    if (s < 60) return `in ${s}s`;
+    const m = Math.floor(s / 60);
+    if (m < 60) return `in ${m}m`;
+    const h = Math.floor(m / 60);
+    if (h < 24) return `in ${h}h`;
+    return `in ${Math.floor(h / 24)}d`;
+  }
+  const s = Math.floor(diff / 1000);
+  if (s < 45) return `${s}s ago`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  return `${Math.floor(h / 24)}d ago`;
 }
 
 export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: FlowdownPaneProps) {
@@ -59,6 +121,63 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
     frame.path,
   );
 
+  // Live trigger subs for this flow. useFlows fetches all flows but is
+  // cheap (single gateway call walking parsed files); filtering locally
+  // avoids adding a bespoke hook. Used both for the info icon's state
+  // dot and for the structured trigger list inside the info panel.
+  const { flows: allFlows, refresh: refreshFlows } = useFlows();
+  const flowTriggers = useMemo<FlowTriggerSummary[]>(() => {
+    if (!parsedFlow) return [];
+    const match = allFlows.find(
+      (f) => f.workspaceId === frame.workspaceId && f.name === parsedFlow.name,
+    );
+    return match?.triggers ?? [];
+  }, [allFlows, frame.workspaceId, parsedFlow]);
+
+  // Aggregate trigger state powers the icon dot colour.
+  //   "active"   -- at least one trigger active
+  //   "draft"    -- no active, at least one draft
+  //   "disabled" -- all disabled
+  //   null       -- no registered triggers for this flow
+  const aggregateTriggerState = useMemo<"active" | "draft" | "disabled" | null>(() => {
+    if (flowTriggers.length === 0) return null;
+    if (flowTriggers.some((t) => t.state === "active")) return "active";
+    if (flowTriggers.some((t) => t.state === "draft")) return "draft";
+    return "disabled";
+  }, [flowTriggers]);
+
+  const [triggerBusyIds, setTriggerBusyIds] = useState<Set<string>>(new Set());
+  const markTriggerBusy = useCallback((id: string, busy: boolean) => {
+    setTriggerBusyIds((prev) => {
+      const next = new Set(prev);
+      if (busy) next.add(id); else next.delete(id);
+      return next;
+    });
+  }, []);
+  const onToggleTrigger = useCallback(async (t: FlowTriggerSummary) => {
+    const target = t.state === "active" ? "disabled" : "active";
+    markTriggerBusy(t.subscriptionId, true);
+    const res = await setTriggerState(gateway, t.subscriptionId, target);
+    markTriggerBusy(t.subscriptionId, false);
+    if (res.ok) {
+      toast.success(target === "active" ? "Trigger enabled" : "Trigger disabled");
+      void refreshFlows();
+    } else {
+      toast.error(res.error ?? "Failed to change state");
+    }
+  }, [gateway, markTriggerBusy, refreshFlows]);
+  const onTestFireTrigger = useCallback(async (t: FlowTriggerSummary) => {
+    markTriggerBusy(t.subscriptionId, true);
+    const res = await testFireTrigger(gateway, t.subscriptionId);
+    markTriggerBusy(t.subscriptionId, false);
+    if (res.ok) {
+      toast.success("Test fire dispatched");
+      void refreshFlows();
+    } else {
+      toast.error(res.error ?? "Failed to test-fire");
+    }
+  }, [gateway, markTriggerBusy, refreshFlows]);
+
   // ---- Lint + capability check ----
   useEffect(() => {
     if (parsedFlow) setFileRevision((r) => r + 1);
@@ -69,6 +188,30 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
     frame.path,
     fileRevision,
   );
+
+  // Flat list of lint issues (errors + warnings) for the info-panel
+  // banner. Keeps the step context so operators can see "which step
+  // is broken" at a glance without expanding per-card details.
+  const lintIssues = useMemo<{ rule: string; message: string; status: "error" | "warning"; step?: string | null; line?: number | null }[]>(() => {
+    if (!lint) return [];
+    const out: { rule: string; message: string; status: "error" | "warning"; step?: string | null; line?: number | null }[] = [];
+    const push = (r: { rule: string; message: string; status: string; step?: string | null; line?: number | null }) => {
+      if (r.status !== "error" && r.status !== "warning") return;
+      out.push({
+        rule: r.rule,
+        message: r.message,
+        status: r.status as "error" | "warning",
+        step: r.step,
+        line: r.line,
+      });
+    };
+    for (const r of lint.pass1.results) push(r);
+    for (const r of lint.pass2.results) push(r);
+    return out;
+  }, [lint]);
+
+  const lintErrorCount = lintIssues.filter((i) => i.status === "error").length;
+  const lintWarningCount = lintIssues.filter((i) => i.status === "warning").length;
 
   const lintByStep = useMemo(() => {
     const map = new Map<string, { rule: string; message: string; fix?: string | null }[]>();
@@ -396,22 +539,51 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
 
       {flowGraph && parsedFlow && (
         <>
-          {!flowInfoOpen && (
+          {!flowInfoOpen && (() => {
+            const capsBroken = !!(capabilities && !capabilities.ready);
+            const lintBroken = lintErrorCount > 0;
+            const warn = capsBroken || lintBroken;
+            const titleParts: string[] = [];
+            if (capsBroken) titleParts.push(
+              `${capabilities!.missing} ${capabilities!.missing === 1 ? "capability" : "capabilities"} missing`,
+            );
+            if (lintBroken) titleParts.push(
+              `${lintErrorCount} lint error${lintErrorCount === 1 ? "" : "s"}`,
+            );
+            if (titleParts.length === 0 && aggregateTriggerState) {
+              titleParts.push(`triggers ${aggregateTriggerState}`);
+            }
+            const title = titleParts.length > 0
+              ? `${parsedFlow.name} · ${titleParts.join(" · ")}`
+              : parsedFlow.name;
+            return (
             <button
               type="button"
               className="fd-flow-info-toggle"
-              data-state={capabilities && !capabilities.ready ? "warn" : "info"}
+              data-state={warn ? "warn" : "info"}
               onClick={() => setFlowInfoOpen(true)}
               aria-label="Show flow info"
-              title={capabilities && !capabilities.ready
-                ? `${capabilities.missing} capability${capabilities.missing === 1 ? "" : "ies"} missing`
-                : parsedFlow.name}
+              title={title}
             >
-              {capabilities && !capabilities.ready
+              {warn
                 ? <AlertTriangle className="h-4 w-4" />
                 : <Info className="h-4 w-4" />}
+              {/* Disabled aggregate: big red X through the whole icon so
+                  the operator sees at a glance that no triggers are
+                  firing. Active/draft: small coloured corner dot. */}
+              {aggregateTriggerState === "disabled" && (
+                <X className="fd-flow-info-disabled-cross" aria-hidden="true" />
+              )}
+              {(aggregateTriggerState === "active" || aggregateTriggerState === "draft") && (
+                <span
+                  className="fd-flow-info-state-dot"
+                  data-state={aggregateTriggerState}
+                  aria-hidden="true"
+                />
+              )}
             </button>
-          )}
+            );
+          })()}
           {flowInfoOpen && (
           <div className="fd-flow-info">
             <button
@@ -424,11 +596,118 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
             </button>
             <h2>{parsedFlow.name}</h2>
             {parsedFlow.description && <p>{parsedFlow.description}</p>}
-            {parsedFlow.trigger && (
-              <div className="fd-flow-info-trigger">
-                <b>Trigger:</b> {parsedFlow.trigger}
+            {lintIssues.length > 0 && (
+              <div className="fd-flow-info-lint" data-severity={lintErrorCount > 0 ? "error" : "warning"}>
+                <div className="fd-flow-info-lint-head">
+                  {lintErrorCount > 0 && (
+                    <span className="fd-flow-info-lint-count fd-flow-info-lint-count--error">
+                      {lintErrorCount} error{lintErrorCount === 1 ? "" : "s"}
+                    </span>
+                  )}
+                  {lintWarningCount > 0 && (
+                    <span className="fd-flow-info-lint-count fd-flow-info-lint-count--warning">
+                      {lintWarningCount} warning{lintWarningCount === 1 ? "" : "s"}
+                    </span>
+                  )}
+                </div>
+                <ul className="fd-flow-info-lint-list">
+                  {lintIssues.slice(0, 6).map((i, idx) => (
+                    <li
+                      key={`${i.rule}:${i.step ?? ""}:${i.line ?? idx}`}
+                      className="fd-flow-info-lint-item"
+                      data-status={i.status}
+                    >
+                      <span className="fd-flow-info-lint-rule">{i.rule}</span>
+                      <span className="fd-flow-info-lint-msg">
+                        {i.message}
+                        {i.step ? ` (${i.step})` : ""}
+                        {i.line ? ` · line ${i.line}` : ""}
+                      </span>
+                    </li>
+                  ))}
+                  {lintIssues.length > 6 && (
+                    <li className="fd-flow-info-lint-more">
+                      …and {lintIssues.length - 6} more
+                    </li>
+                  )}
+                </ul>
               </div>
             )}
+            {flowTriggers.length > 0 && (
+              <div className="fd-flow-info-trigger-list">
+                {flowTriggers.map((t) => {
+                  const busy = triggerBusyIds.has(t.subscriptionId);
+                  const active = t.state === "active";
+                  return (
+                    <div
+                      key={t.subscriptionId}
+                      className="fd-flow-info-trigger-row"
+                      data-state={t.state}
+                    >
+                      <span
+                        className="fd-flow-info-trigger-dot"
+                        data-state={t.state}
+                        title={t.state}
+                        aria-label={t.state}
+                      />
+                      <div className="fd-flow-info-trigger-body">
+                        <div className="fd-flow-info-trigger-kind">
+                          {describeTrigger(t)}
+                          {t.lastError && (
+                            <span
+                              className="fd-flow-info-trigger-err"
+                              title={t.lastError}
+                            >
+                              !
+                            </span>
+                          )}
+                        </div>
+                        <div className="fd-flow-info-trigger-meta">
+                          {t.fireCount} fire{t.fireCount === 1 ? "" : "s"}
+                          {t.lastFiredAt ? ` · last ${formatRel(t.lastFiredAt)}` : ""}
+                          {t.nextFireAt ? ` · next ${formatRel(t.nextFireAt)}` : ""}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="fd-flow-info-trigger-action"
+                        disabled={busy}
+                        onClick={() => void onTestFireTrigger(t)}
+                        title="Test fire"
+                        aria-label="Test fire trigger"
+                      >
+                        <Play className="h-3 w-3" />
+                      </button>
+                      <Switch
+                        checked={active}
+                        disabled={busy}
+                        onCheckedChange={() => void onToggleTrigger(t)}
+                        aria-label={active ? "Disable trigger" : "Enable trigger"}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {(() => {
+              // Strip the fenced JSON when the structured list is
+              // already rendering it. Skip the whole block if nothing
+              // meaningful remains.
+              const prose = parsedFlow.trigger
+                ? (flowTriggers.length > 0
+                    ? stripFencedJson(parsedFlow.trigger)
+                    : parsedFlow.trigger)
+                : "";
+              if (!prose) return null;
+              return (
+                <div className="fd-flow-info-trigger">
+                  <b>Trigger:</b>
+                  <div className="fd-flow-info-trigger-md">
+                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{prose}</ReactMarkdown>
+                  </div>
+                </div>
+              );
+            })()}
 
             {capabilities && (
               <div
@@ -437,7 +716,7 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
                 title={
                   capabilities.ready
                     ? "All declared and implicit capabilities are available."
-                    : `${capabilities.missing} capability${capabilities.missing === 1 ? "" : "ies"} missing`
+                    : `${capabilities.missing} ${capabilities.missing === 1 ? "capability" : "capabilities"} missing`
                 }
               >
                 {capabilities.ready ? "✓ Ready" : `⚠ ${capabilities.missing} missing`}

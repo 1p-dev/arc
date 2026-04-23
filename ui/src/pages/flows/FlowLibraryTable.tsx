@@ -1,0 +1,623 @@
+// Flow Library table (Library tab of /manage/flows).
+//
+// Lists every FLOW.md the runtime knows about across every workspace,
+// with each flow's registered trigger subscriptions inline. Each flow
+// row expands to show:
+//   - trigger subs (type + state + next-fire + last-fired + fire-count)
+//   - step names + RUN FLOW / RUN SKILL / RUN JOB references so the
+//     operator can see what downstream work each trigger spawns
+//
+// Per-trigger actions (enable, disable, test-fire) mutate via
+// flowdown.triggers.* gateway methods, then refetch.
+
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { ChevronDown, ChevronRight, Play, RefreshCw, Search, ShieldAlert } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { GatewayContext } from "@/gateway/store";
+import { useSession } from "@/contexts/SessionContext";
+import {
+  useFlows,
+  setTriggerState,
+  testFireTrigger,
+  killAllTriggers,
+  type FlowSummary,
+  type FlowTriggerSummary,
+} from "@/hooks/useFlows";
+
+const STATE_CLASS: Record<FlowTriggerSummary["state"], string> = {
+  active:   "bg-emerald-500/12 text-emerald-700 border-emerald-500/30",
+  draft:    "bg-amber-500/12 text-amber-700 border-amber-500/30",
+  disabled: "bg-slate-500/12 text-slate-500 border-slate-500/30",
+};
+
+function formatRelative(ms: number | undefined | null): string {
+  if (!ms) return "—";
+  const diff = Date.now() - ms;
+  if (diff < 0) {
+    const f = Math.abs(diff);
+    const s = Math.floor(f / 1000);
+    if (s < 60) return `in ${s}s`;
+    const m = Math.floor(s / 60);
+    if (m < 60) return `in ${m}m`;
+    const h = Math.floor(m / 60);
+    if (h < 24) return `in ${h}h`;
+    return `in ${Math.floor(h / 24)}d`;
+  }
+  const s = Math.floor(diff / 1000);
+  if (s < 45) return `${s}s ago`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  return `${Math.floor(h / 24)}d ago`;
+}
+
+function describeTrigger(t: FlowTriggerSummary): string {
+  const raw = t.declaration;
+  if (t.type === "cron") return (raw.schedule as string | undefined) ?? "cron";
+  if (t.type === "poller") {
+    const probe = (raw.probe as Record<string, unknown> | undefined)?.kind;
+    return `poller${probe ? ` (${probe})` : ""}`;
+  }
+  if (t.type === "event") {
+    const filter = raw.filter as Record<string, unknown> | undefined;
+    const channel = filter?.channel as string | undefined;
+    const mtype = filter?.messageType as string | undefined;
+    return `event${channel ? ` · ${channel}` : ""}${mtype ? ` · ${mtype}` : ""}`;
+  }
+  return t.type;
+}
+
+function toWorkspaceRelative(flowPath: string): string {
+  const m = flowPath.match(/\/workspaces\/[^/]+\/(.+)$/i);
+  return m ? m[1] : flowPath;
+}
+
+export interface FlowLibraryTableProps {
+  onCountChange?: (count: number) => void;
+}
+
+export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProps) {
+  const navigate = useNavigate();
+  const gw = useContext(GatewayContext);
+  const { resetChat } = useSession();
+  const [searchParams] = useSearchParams();
+
+  const { flows, loading, error, refresh } = useFlows();
+  const [query, setQuery] = useState("");
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
+  const [killConfirm, setKillConfirm] = useState(false);
+  const [showDisabled, setShowDisabled] = useState(false);
+  const deepLinkedOnce = useRef(false);
+
+  // A flow is "disabled" when it has triggers but none are active. Flows
+  // with no triggers are always shown -- those are manual-only and still
+  // belong in the library.
+  const isDisabledFlow = (f: FlowSummary) =>
+    f.triggers.length > 0 && !f.triggers.some((t) => t.state === "active");
+
+  const searchFiltered = useMemo(() => {
+    if (!query) return flows;
+    const q = query.toLowerCase();
+    return flows.filter((f) => {
+      if (f.name.toLowerCase().includes(q)) return true;
+      if (f.description.toLowerCase().includes(q)) return true;
+      if (f.workspaceName.toLowerCase().includes(q)) return true;
+      if (f.triggers.some((t) => t.type.toLowerCase().includes(q))) return true;
+      return false;
+    });
+  }, [flows, query]);
+
+  const activeFlows = useMemo(
+    () => searchFiltered.filter((f) => !isDisabledFlow(f)),
+    [searchFiltered],
+  );
+  const disabledFlows = useMemo(
+    () => searchFiltered.filter(isDisabledFlow),
+    [searchFiltered],
+  );
+
+  // Primary rendering list (always active). Disabled flows live in a
+  // collapsed section below, toggled by the "view N disabled" button.
+  const filtered = activeFlows;
+
+  const toggle = (key: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  };
+
+  const flowKey = (f: FlowSummary) => `${f.workspaceId}::${f.name}`;
+
+  // Deep-link from the Cron page (/cron -> Flow triggers section):
+  // `/manage/flows/library?flow=<name>&ws=<workspaceId>`. Auto-expand
+  // the matching row once the flows list has loaded. Runs only once
+  // per mount so the user can still collapse it afterwards.
+  useEffect(() => {
+    if (deepLinkedOnce.current) return;
+    if (flows.length === 0) return;
+    const flowParam = searchParams.get("flow");
+    const wsParam = searchParams.get("ws");
+    if (!flowParam || !wsParam) return;
+    const key = `${wsParam}::${flowParam}`;
+    if (!flows.some((f) => flowKey(f) === key)) return;
+    deepLinkedOnce.current = true;
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      next.add(key);
+      return next;
+    });
+    // Scroll into view on the next paint so the table has rendered.
+    requestAnimationFrame(() => {
+      document
+        .querySelector(`[data-flow-row="${CSS.escape(key)}"]`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+  }, [flows, searchParams]);
+
+  const markBusy = useCallback((id: string, busy: boolean) => {
+    setBusyIds((prev) => {
+      const next = new Set(prev);
+      if (busy) next.add(id); else next.delete(id);
+      return next;
+    });
+  }, []);
+
+  const onToggleTrigger = useCallback(async (t: FlowTriggerSummary) => {
+    const target = t.state === "active" ? "disabled" : "active";
+    markBusy(t.subscriptionId, true);
+    const res = await setTriggerState(gw, t.subscriptionId, target);
+    markBusy(t.subscriptionId, false);
+    if (res.ok) {
+      toast.success(target === "active" ? "Trigger enabled" : "Trigger disabled");
+      void refresh();
+    } else {
+      toast.error(res.error ?? "Failed to change state");
+    }
+  }, [gw, markBusy, refresh]);
+
+  const onTestFire = useCallback(async (t: FlowTriggerSummary) => {
+    markBusy(t.subscriptionId, true);
+    const res = await testFireTrigger(gw, t.subscriptionId);
+    markBusy(t.subscriptionId, false);
+    if (res.ok) {
+      toast.success("Test fire dispatched");
+      void refresh();
+    } else {
+      toast.error(res.error ?? "Failed to test-fire");
+    }
+  }, [gw, markBusy, refresh]);
+
+  const onKillAll = useCallback(async () => {
+    setKillConfirm(false);
+    const res = await killAllTriggers(gw);
+    if (res.ok) {
+      toast.success(`Disabled ${res.disabled ?? 0} trigger${res.disabled === 1 ? "" : "s"}`);
+      void refresh();
+    } else {
+      toast.error(res.error ?? "Kill-all failed");
+    }
+  }, [gw, refresh]);
+
+  const openFlowEditor = useCallback((f: FlowSummary) => {
+    const sessionKey = `agent:main:aa:${crypto.randomUUID()}`;
+    resetChat();
+    const params = new URLSearchParams({
+      flowEdit: toWorkspaceRelative(f.path),
+      wsId: f.workspaceId,
+      flowName: f.name,
+    });
+    navigate(`/chat/${sessionKey.replaceAll(":", "/")}?${params}`);
+  }, [navigate, resetChat]);
+
+  // Bubble count up for the page title
+  if (onCountChange) onCountChange(flows.length);
+
+  const totalTriggers = flows.reduce((n, f) => n + f.triggers.length, 0);
+  const activeTriggers = flows.reduce(
+    (n, f) => n + f.triggers.filter((t) => t.state === "active").length,
+    0,
+  );
+
+  return (
+    <>
+      <div className="py-3 flex items-center gap-2 flex-wrap">
+        <div className="relative">
+          <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Input
+            className="pl-8 w-64"
+            placeholder="Search flow, workspace, trigger type"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+        <div className="text-xs text-muted-foreground ml-1 whitespace-nowrap">
+          {activeTriggers} active · {totalTriggers} total triggers
+        </div>
+        <div className="flex-1" />
+        <Button
+          variant="outline"
+          size="sm"
+          className="text-rose-700 hover:text-rose-700"
+          onClick={() => setKillConfirm(true)}
+          disabled={totalTriggers === 0}
+          title="Disable every trigger system-wide"
+        >
+          <ShieldAlert className="h-4 w-4 mr-1.5" />
+          Kill all
+        </Button>
+        <Button
+          variant="outline"
+          size="icon"
+          onClick={() => void refresh()}
+          aria-label="Refresh"
+          disabled={loading}
+        >
+          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+        </Button>
+      </div>
+
+      {error && (
+        <div className="mb-4 rounded-md border border-rose-500/40 bg-rose-500/8 px-3 py-2 text-sm text-rose-700">
+          {error}
+        </div>
+      )}
+
+      {!loading && filtered.length === 0 && (
+        <div className="py-16 text-center text-sm text-muted-foreground">
+          {query ? "No flows match your search." : "No flows defined in any workspace yet."}
+        </div>
+      )}
+
+      {filtered.length > 0 && (
+        <div className="overflow-hidden rounded-md border bg-card">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/40 text-[11px] uppercase tracking-wide text-muted-foreground">
+              <tr>
+                <th className="text-left font-medium px-2 py-1.5 w-6"></th>
+                <th className="text-left font-medium px-2 py-1.5">Flow</th>
+                <th className="text-left font-medium px-2 py-1.5">Workspace</th>
+                <th className="text-left font-medium px-2 py-1.5">Triggers</th>
+                <th className="text-left font-medium px-2 py-1.5">Steps</th>
+                <th className="w-10 px-2 py-1.5"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((f) => {
+                const key = flowKey(f);
+                const isOpen = expanded.has(key);
+                return (
+                  <FlowRow
+                    key={key}
+                    rowKey={key}
+                    flow={f}
+                    open={isOpen}
+                    onToggle={() => toggle(key)}
+                    onEdit={() => openFlowEditor(f)}
+                    onToggleTrigger={onToggleTrigger}
+                    onTestFire={onTestFire}
+                    busyIds={busyIds}
+                  />
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Disabled-flows expander. A flow is "disabled" when it has
+          triggers but none are active. Hidden by default so the list
+          reads as "what's firing". */}
+      {disabledFlows.length > 0 && (
+        <div className="mt-4">
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+            onClick={() => setShowDisabled((v) => !v)}
+          >
+            {showDisabled
+              ? <ChevronDown className="h-3 w-3" />
+              : <ChevronRight className="h-3 w-3" />}
+            {showDisabled ? "Hide" : "View"} {disabledFlows.length} disabled
+          </button>
+
+          {showDisabled && (
+            <div className="mt-3 overflow-hidden rounded-md border bg-card opacity-80">
+              <table className="w-full text-sm">
+                <tbody>
+                  {disabledFlows.map((f) => {
+                    const key = flowKey(f);
+                    const isOpen = expanded.has(key);
+                    return (
+                      <FlowRow
+                        key={key}
+                        rowKey={key}
+                        flow={f}
+                        open={isOpen}
+                        onToggle={() => toggle(key)}
+                        onEdit={() => openFlowEditor(f)}
+                        onToggleTrigger={onToggleTrigger}
+                        onTestFire={onTestFire}
+                        busyIds={busyIds}
+                      />
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      <AlertDialog open={killConfirm} onOpenChange={setKillConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Disable every trigger?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will disable all {totalTriggers} trigger subscription
+              {totalTriggers === 1 ? "" : "s"} across every workspace.
+              Flow files are untouched; you can re-enable individual triggers
+              or restart the runtime to reload declared states.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => void onKillAll()}
+              className="bg-rose-600 hover:bg-rose-700"
+            >
+              Disable all
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Row
+// ---------------------------------------------------------------------------
+
+interface FlowRowProps {
+  flow: FlowSummary;
+  rowKey: string;
+  open: boolean;
+  onToggle: () => void;
+  onEdit: () => void;
+  onToggleTrigger: (t: FlowTriggerSummary) => void | Promise<void>;
+  onTestFire: (t: FlowTriggerSummary) => void | Promise<void>;
+  busyIds: Set<string>;
+}
+
+function FlowRow({ flow, rowKey, open, onToggle, onEdit, onToggleTrigger, onTestFire, busyIds }: FlowRowProps) {
+  const hasDownstream = flow.steps.some(
+    (s) => s.runFlows.length + s.runSkills.length + s.runJobs.length > 0,
+  );
+  return (
+    <>
+      <tr
+        data-flow-row={rowKey}
+        className={`border-t ${open ? "bg-muted/20" : ""} hover:bg-muted/30 transition-colors cursor-pointer`}
+        onClick={onToggle}
+      >
+        <td className="px-2 py-1.5">
+          {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+        </td>
+        <td className="px-2 py-1.5 font-medium">
+          <div className="leading-tight truncate max-w-[260px]">{flow.name}</div>
+          <div className="text-[11px] leading-tight text-muted-foreground truncate max-w-[260px]">
+            {flow.description || flow.path.split(/[\\/]/).slice(-3).join("/")}
+          </div>
+        </td>
+        <td className="px-2 py-1.5 text-muted-foreground text-[12px] truncate max-w-[160px]">
+          {flow.workspaceName}
+        </td>
+        <td className="px-2 py-1.5">
+          {flow.triggers.length === 0 ? (
+            <span className="text-[12px] text-muted-foreground">none</span>
+          ) : (
+            <div className="flex flex-wrap gap-1">
+              {flow.triggers.map((t) => (
+                <Badge
+                  key={t.subscriptionId}
+                  variant="outline"
+                  className={`${STATE_CLASS[t.state]} text-[11px] px-1.5 py-0 font-mono`}
+                >
+                  {t.type}
+                  {t.state !== "active" ? ` · ${t.state}` : ""}
+                </Badge>
+              ))}
+              {flow.unregisteredTriggerCount > 0 && (
+                <Badge
+                  variant="outline"
+                  className="bg-rose-500/12 text-rose-700 border-rose-500/30 text-[11px] px-1.5 py-0"
+                >
+                  +{flow.unregisteredTriggerCount} unregistered
+                </Badge>
+              )}
+            </div>
+          )}
+        </td>
+        <td className="px-2 py-1.5 text-muted-foreground tabular-nums">
+          {flow.stepCount}
+          {hasDownstream && (
+            <span className="ml-1 text-[10px] text-muted-foreground/70">
+              (+refs)
+            </span>
+          )}
+        </td>
+        <td className="px-2 py-1.5 text-right">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 text-xs"
+            onClick={(e) => { e.stopPropagation(); onEdit(); }}
+          >
+            Edit
+          </Button>
+        </td>
+      </tr>
+      {open && (
+        <tr className="border-t bg-muted/10">
+          <td></td>
+          <td colSpan={5} className="px-3 py-3 space-y-3">
+            {flow.parseError && (
+              <div className="rounded border border-rose-500/40 bg-rose-500/8 px-2 py-1.5 text-[12px] text-rose-700">
+                Parse error: {flow.parseError}
+              </div>
+            )}
+            {flow.triggers.length > 0 && (
+              <TriggersBlock
+                triggers={flow.triggers}
+                busyIds={busyIds}
+                onToggleTrigger={onToggleTrigger}
+                onTestFire={onTestFire}
+              />
+            )}
+            {flow.steps.length > 0 && (
+              <StepsBlock steps={flow.steps} />
+            )}
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Expanded blocks
+// ---------------------------------------------------------------------------
+
+function TriggersBlock({
+  triggers,
+  busyIds,
+  onToggleTrigger,
+  onTestFire,
+}: {
+  triggers: FlowTriggerSummary[];
+  busyIds: Set<string>;
+  onToggleTrigger: (t: FlowTriggerSummary) => void | Promise<void>;
+  onTestFire: (t: FlowTriggerSummary) => void | Promise<void>;
+}) {
+  return (
+    <div>
+      <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1.5">
+        Triggers
+      </div>
+      <div className="space-y-1.5">
+        {triggers.map((t) => {
+          const busy = busyIds.has(t.subscriptionId);
+          const active = t.state === "active";
+          return (
+            <div
+              key={t.subscriptionId}
+              className="flex items-center gap-2 px-2 py-1.5 rounded border bg-background"
+            >
+              <Badge
+                variant="outline"
+                className={`${STATE_CLASS[t.state]} text-[11px] px-1.5 py-0 font-mono`}
+              >
+                {t.state}
+              </Badge>
+              <span className="font-mono text-[12px]">{describeTrigger(t)}</span>
+              <span className="text-[11px] text-muted-foreground ml-2">
+                fires: {t.fireCount}
+                {t.lastFiredAt ? ` · last ${formatRelative(t.lastFiredAt)}` : ""}
+                {t.nextFireAt ? ` · next ${formatRelative(t.nextFireAt)}` : ""}
+              </span>
+              {t.lastError && (
+                <span className="text-[11px] text-rose-600 truncate max-w-[240px]" title={t.lastError}>
+                  · {t.lastError}
+                </span>
+              )}
+              <div className="flex-1" />
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7"
+                disabled={busy}
+                onClick={() => void onTestFire(t)}
+                title="Test fire"
+              >
+                <Play className="h-3.5 w-3.5" />
+              </Button>
+              <Switch
+                checked={active}
+                disabled={busy}
+                onCheckedChange={() => void onToggleTrigger(t)}
+                aria-label={active ? "Disable trigger" : "Enable trigger"}
+                title={active ? "Disable" : "Enable"}
+              />
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function StepsBlock({ steps }: { steps: FlowSummary["steps"] }) {
+  return (
+    <div>
+      <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1.5">
+        Steps
+      </div>
+      <ol className="space-y-0.5 text-[12px]">
+        {steps.map((s, i) => {
+          const refs = [
+            ...s.runFlows.map((n) => ({ kind: "flow", name: n })),
+            ...s.runSkills.map((n) => ({ kind: "skill", name: n })),
+            ...s.runJobs.map((n) => ({ kind: "job", name: n })),
+          ];
+          return (
+            <li key={`${i}:${s.name}`} className="flex items-start gap-2">
+              <span className="tabular-nums text-muted-foreground w-5 text-right">
+                {i + 1}.
+              </span>
+              <span className="flex-1 truncate">{s.name}</span>
+              {refs.length > 0 && (
+                <span className="flex gap-1 flex-wrap">
+                  {refs.map((r, ri) => (
+                    <Badge
+                      key={`${ri}:${r.kind}:${r.name}`}
+                      variant="outline"
+                      className={
+                        r.kind === "job"
+                          ? "bg-violet-500/10 text-violet-700 border-violet-500/30 text-[10px] px-1 py-0"
+                          : r.kind === "flow"
+                            ? "bg-sky-500/10 text-sky-700 border-sky-500/30 text-[10px] px-1 py-0"
+                            : "bg-amber-500/10 text-amber-700 border-amber-500/30 text-[10px] px-1 py-0"
+                      }
+                    >
+                      {r.kind}: {r.name}
+                    </Badge>
+                  ))}
+                </span>
+              )}
+              {s.hasWait && (
+                <span className="text-[10px] text-muted-foreground">WAIT</span>
+              )}
+              {s.hasAskOperator && (
+                <span className="text-[10px] text-muted-foreground">ASK OP</span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+

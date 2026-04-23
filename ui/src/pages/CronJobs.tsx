@@ -21,6 +21,7 @@ import PageShell from "@/components/PageShell";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useAgentList } from "@/monitors/hooks";
 import { useCronJobs } from "@/hooks/useCronJobs";
+import FlowTriggersSection from "@/components/cron/FlowTriggersSection";
 import CronJobRow from "@/components/cron/CronJobRow";
 import CronJobForm from "@/components/cron/CronJobForm";
 import CronRunHistory from "@/components/cron/CronRunHistory";
@@ -61,8 +62,16 @@ export default function CronJobs() {
   const enabledCount = status?.enabledCount ?? jobs.filter((j) => j.enabled).length;
   usePageSubtitle(`${total} jobs, ${enabledCount} enabled`);
 
-  // Filtered jobs (client-side for responsiveness)
-  const filteredJobs = useMemo(() => {
+  // Disabled jobs are hidden behind a [view disabled] toggle by default
+  // so the scheduled-tasks list reads as "what's actually firing".
+  // The dropdown "disabled" option overrides this (it's an explicit
+  // request to see only disabled jobs).
+  const [showDisabled, setShowDisabled] = useState(false);
+
+  // Filtered jobs (client-side for responsiveness). We compute the
+  // search/sort-filtered list once, then split by enabled state so the
+  // render layer can show enabled + disabled independently.
+  const searchFiltered = useMemo(() => {
     let list = jobs;
     if (query) {
       const q = query.toLowerCase();
@@ -73,10 +82,24 @@ export default function CronJobs() {
           j.agentId?.toLowerCase().includes(q),
       );
     }
-    if (enabledFilter === "enabled") list = list.filter((j) => j.enabled);
-    if (enabledFilter === "disabled") list = list.filter((j) => !j.enabled);
     return list;
-  }, [jobs, query, enabledFilter]);
+  }, [jobs, query]);
+
+  const enabledJobs = useMemo(() => searchFiltered.filter((j) => j.enabled), [searchFiltered]);
+  const disabledJobs = useMemo(() => searchFiltered.filter((j) => !j.enabled), [searchFiltered]);
+
+  // The "primary" list the main section renders -- driven by the
+  // dropdown filter. `disabledJobs` below is always the full set of
+  // disabled-and-search-matching jobs so the expander count is stable.
+  const filteredJobs = useMemo(() => {
+    if (enabledFilter === "enabled") return enabledJobs;
+    if (enabledFilter === "disabled") return disabledJobs;
+    return enabledJobs; // "all" == show enabled up top, disabled behind the toggle
+  }, [enabledFilter, enabledJobs, disabledJobs]);
+
+  // The toggle only makes sense when disabled jobs aren't the primary
+  // list (i.e. the dropdown isn't already filtered to "disabled").
+  const showDisabledToggle = enabledFilter !== "disabled" && disabledJobs.length > 0;
 
   const refresh = useCallback(() => {
     loadJobs({ query, enabled: enabledFilter, sortBy, sortDir });
@@ -305,6 +328,41 @@ export default function CronJobs() {
             </div>
           )}
 
+          {/* Disabled-jobs expander. Hidden when the user has explicitly
+              filtered to "disabled" (the main list already shows them)
+              or when no disabled jobs match the search. */}
+          {showDisabledToggle && (
+            <div className="pt-4">
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                onClick={() => setShowDisabled((v) => !v)}
+              >
+                {showDisabled
+                  ? <SlidersHorizontal className="w-3 h-3 rotate-90" />
+                  : <SlidersHorizontal className="w-3 h-3" />}
+                {showDisabled ? "Hide" : "View"} {disabledJobs.length} disabled
+              </button>
+
+              {showDisabled && (
+                <div className="mt-3 space-y-2 opacity-80">
+                  {disabledJobs.map((job) => (
+                    <CronJobRow
+                      key={job.id}
+                      job={job}
+                      onToggle={(enabled) => handleToggle(job, enabled)}
+                      onRun={() => handleRun(job)}
+                      onEdit={() => handleEdit(job)}
+                      onClone={() => handleClone(job)}
+                      onRequestDelete={() => setDeleteTarget(job)}
+                      onShowRuns={() => handleShowRuns(job)}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Global run history link */}
           {filteredJobs.length > 0 && (
             <div className="pt-4 text-center">
@@ -319,6 +377,9 @@ export default function CronJobs() {
               </Button>
             </div>
           )}
+
+          {/* Flow-embedded cron triggers (read-only here, managed on /manage/flows) */}
+          <FlowTriggersSection />
         </>
       ) : (
         <CronRunHistory

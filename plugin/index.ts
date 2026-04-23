@@ -206,6 +206,7 @@ import { createFlowStateTool } from "./src/tools/flow-state.js";
 import { createFlowdownRunTool } from "./src/tools/flowdown-run.js";
 import { createFlowdownRunScriptTool } from "./src/tools/flowdown-run-script.js";
 import { createFlowStepTool } from "./src/tools/flow-step.js";
+import { createListFlowsTool, createFlowTriggersTool } from "./src/tools/flow-admin.js";
 import { FlowEngine, type DispatchAdapter, type TimerAdapter, type FlowRegistryAdapter, type WorkspaceAdapter } from "../flowdown/lib/engine.js";
 import { recoverRuns } from "../flowdown/lib/recovery.js";
 import {
@@ -217,6 +218,7 @@ import {
   reregisterFlow,
   unregisterFlowTriggers,
 } from "./src/triggerBoot.js";
+import { listFlows as flowListFlows } from "./src/flowList.js";
 import { formatDispatchContext } from "../flowdown/lib/dispatch.js";
 import {
   applyTransition as flowApplyTransition,
@@ -1002,6 +1004,8 @@ const teamOrchestration = {
     api.registerTool((ctx: any) => createFlowdownRunTool(ctx.workspaceDir, ctx.agentId));
     api.registerTool((ctx: any) => createFlowStepTool(ctx.workspaceDir, ctx.agentId));
     api.registerTool((_ctx: any) => createFlowdownRunScriptTool());
+    api.registerTool((_ctx: any) => createListFlowsTool());
+    api.registerTool((_ctx: any) => createFlowTriggersTool());
 
     // --- User prompt (interactive UI input) ---
     api.registerTool((_ctx: any) => createUserPromptTool());
@@ -1538,6 +1542,19 @@ const teamOrchestration = {
         respond(true, { cancelled: true });
       } catch (e: any) {
         respond(false, { error: "cancel_failed", message: e?.message ?? String(e) });
+      }
+    });
+
+    // --- Flow definitions (walks workspace flows/ dirs + joins triggers) ---
+
+    api.registerGatewayMethod("flowdown.listFlows", async ({ params, respond }: any) => {
+      try {
+        const flows = await flowListFlows({
+          workspaceId: typeof params?.workspaceId === "string" ? params.workspaceId : undefined,
+        });
+        respond(true, { flows });
+      } catch (e: any) {
+        respond(false, { error: "list_flows_failed", message: e?.message ?? String(e) });
       }
     });
 
