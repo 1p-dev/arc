@@ -180,6 +180,7 @@ import {
 import { createSuggestionRecordTool } from "./src/tools/suggestion-record.js";
 import { createSandboxAgentEditTool } from "./src/tools/sandbox-agent-edit.js";
 import { createAvatarSetTool } from "./src/tools/avatar-set.js";
+import { createOnboardingCompleteTool } from "./src/tools/onboarding-complete.js";
 import { createVoiceCredentialSaveTool } from "./src/tools/voice-credential-save.js";
 import { createServeFileTool, serveFileHttpHandler } from "./src/tools/serve-file.js";
 import { createWhatsAppConnectTool } from "./src/tools/whatsapp-connect.js";
@@ -764,6 +765,7 @@ const teamOrchestration = {
     // --- Agent provisioning ---
     api.registerTool((_ctx: any) => createAgentCreateTool());
     api.registerTool((_ctx: any) => createAvatarSetTool());
+    api.registerTool((ctx: any) => createOnboardingCompleteTool(ctx.agentId));
 
     // --- Handoff (linked session transfer between agents, web UI only) ---
     api.registerTool((ctx: any) => {
@@ -3850,8 +3852,8 @@ const teamOrchestration = {
               "   your job well -- product details, FAQs, tone guidelines, escalation",
               "   rules, anything the operator wants you to know.",
               "4. Once the operator has provided what you need, save it to your",
-              "   KNOWLEDGE/ folder, then delete this file:",
-              "   `exec({ command: \"rm ONBOARDING.md\" })`",
+              "   KNOWLEDGE/ folder, then call the `onboarding_complete` tool to",
+              "   mark setup as done (this deletes ONBOARDING.md for you).",
               "",
               "After deleting this file you are fully operational and can serve users.",
             ].join("\n") + "\n", "utf-8");
