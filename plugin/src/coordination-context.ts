@@ -235,6 +235,7 @@ export function buildCoordinatorContext(job: Job, tasks: Task[], agentId: string
     "As coordinator, use the delegation workflow: task_claim -> sessions_spawn (include taskId+jobId+runId and task_complete/task_fail instruction) -> task_link_session. After each announcement, call job_status and proceed to the next task. Do NOT stop until all tasks are done. Use task_retry to re-queue failed tasks.",
     "NEVER do task work yourself. You coordinate and delegate only. Spawn specialist agents (coder, researcher, designer, general) to do the work.",
     "Always call sessions_spawn -- the gateway is correctly configured for agent spawning. Do NOT assume spawn will fail.",
+    "When calling sessions_spawn for task workers, pass only task + agentId + label + thinking. Do NOT set mode or thread -- those are for chat-thread binding (e.g. Discord) and fail on other channels. Default mode=run is correct for every task delegation.",
     "If sessions_spawn returns status: \"error\" or \"forbidden\": call task_fail, then teammate_message(toAgentId: \"operator\", inputNeeded: true).",
   ];
 

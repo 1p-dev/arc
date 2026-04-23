@@ -303,6 +303,7 @@ import {
 import { jobsHttpHandler } from "./src/http-handler.js";
 import { handleWorkspaceOAuthCallback, parseSyncError, workspaceRemoteListDir, workspaceRemoteMkdir, workspaceSync } from "./src/tools/workspace-sync.js";
 import { ensureToolsDenied, registerToolDenyHook } from "./src/tool-deny.js";
+import { registerCoordinatorSpawnGuard } from "./src/coordinator-spawn-guard.js";
 import { getBuildInfo } from "./src/build-info.js";
 import { getGitStatus } from "./src/git-status.js";
 import { createWorkspaceCreateTool } from "./src/tools/workspace-create.js";
@@ -448,6 +449,7 @@ const teamOrchestration = {
     // Ensure denied tools are in the config (persisted) and register runtime guard
     ensureToolsDenied(api.logger).catch(() => {});
     registerToolDenyHook(api);
+    registerCoordinatorSpawnGuard(api);
 
     // Ensure orchestration skills are deployed and enabled
     ensureOrchestrationSkills(api.logger).catch(() => {});
@@ -1392,7 +1394,12 @@ const teamOrchestration = {
         for (const ws of workspaces) {
           if (resolved.startsWith(ws.localPath + nodePath.sep) || resolved === ws.localPath) {
             api.logger.info(`[after_tool_call] matched workspace=${ws.id} for ${tn} path=${filePath}`);
-            emitWorkspaceFilesUpdated(ws.id, { action: event.toolName, origin: "builtin_tool" });
+            const relativePath = nodePath.relative(ws.localPath, resolved).replace(/\\/g, "/");
+            emitWorkspaceFilesUpdated(ws.id, {
+              action: event.toolName,
+              origin: "builtin_tool",
+              ...(relativePath && relativePath !== "." ? { path: relativePath } : {}),
+            });
             break;
           }
         }

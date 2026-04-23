@@ -517,56 +517,63 @@ function checkStepForEscalation(step: FlowStep): string | null {
  *   null: flow completed (end of steps)
  *   -1: STOP
  *   -2: RETURN
+ *
+ * Terminator keywords (STOP, RETURN, GOTO) are only followed when they
+ * are on the active execution path:
+ *   - With branchId: scan only within that branch's line range.
+ *   - Without branchId: skip keywords that live inside an IF/ELSE branch
+ *     body OR inside a blockquote. Blockquote keywords belong to
+ *     `> **ON ERROR:**` / `> **ON TIMEOUT:**` handlers, which only fire
+ *     on the error/timeout path (routed separately via `handleFail`).
  */
-function resolveNext(
+export function resolveNext(
   run: InlineRun,
   currentStep: FlowStep,
   branchId?: string,
 ): number | null {
-  // Check for GOTO in the step or branch
-  const gotoKeywords = currentStep.keywords.GOTO;
-  if (gotoKeywords.length > 0) {
-    // If we're in a branch, only follow GOTOs from that branch
-    // For simplicity in v1, take the first GOTO
-    const target = gotoKeywords[0].target;
-    if (target) {
-      const targetIndex = run.flow.steps.findIndex(
-        (s) => s.name.toLowerCase() === target.toLowerCase(),
-      );
-      if (targetIndex >= 0) return targetIndex;
-    }
-  }
+  const allBranches = buildBranchMap(currentStep) ?? [];
 
-  // Check if a branch action contains STOP or RETURN
   if (branchId) {
-    const branches = buildBranchMap(currentStep);
-    if (branches) {
-      const branch = branches.find((b) => b.id === branchId);
-      if (branch) {
-        // Check the branch's lines for STOP/RETURN/GOTO keywords
-        const branchBody = currentStep.bodyLines
-          .filter((l) => l.lineNum >= branch.startLine && l.lineNum <= branch.endLine)
-          .map((l) => l.text)
-          .join("\n");
-        if (/\*\*STOP\*\*/.test(branchBody)) return -1;
-        if (/\*\*RETURN\*\*/.test(branchBody)) return -2;
-
-        // Check for GOTO within the branch
-        const gotoMatch = branchBody.match(/\*\*GOTO\*\*\s+(.+?)(?:\s*$|\s*\n)/m);
-        if (gotoMatch) {
-          const target = gotoMatch[1].trim().replace(/[`*]/g, "");
-          const targetIndex = run.flow.steps.findIndex(
-            (s) => s.name.toLowerCase() === target.toLowerCase(),
-          );
-          if (targetIndex >= 0) return targetIndex;
-        }
+    // A branch was taken -- only scan within that branch's line range.
+    // Never fall through to global keyword checks (they include keywords
+    // from branches the agent did NOT take).
+    const branch = allBranches.find((b) => b.id === branchId);
+    if (branch) {
+      const branchBody = currentStep.bodyLines
+        .filter((l) => l.lineNum >= branch.startLine && l.lineNum <= branch.endLine)
+        .map((l) => l.text)
+        .join("\n");
+      if (/\*\*STOP\*\*/.test(branchBody)) return -1;
+      if (/\*\*RETURN\*\*/.test(branchBody)) return -2;
+      const gotoMatch = branchBody.match(/\*\*GOTO\*\*\s+(.+?)(?:\s*$|\s*\n)/m);
+      if (gotoMatch) {
+        const target = gotoMatch[1].trim().replace(/[`*]/g, "");
+        const targetIndex = run.flow.steps.findIndex(
+          (s) => s.name.toLowerCase() === target.toLowerCase(),
+        );
+        if (targetIndex >= 0) return targetIndex;
       }
     }
-  }
+  } else {
+    // No branch was taken. Only follow keywords at root level -- exclude
+    // anything inside an IF/ELSE branch body (only fires when that branch
+    // is taken via action:'branch') or inside a blockquote (ON ERROR /
+    // ON TIMEOUT handler, routed via handleFail instead).
+    const branchRanges = allBranches.map((b) => ({ start: b.startLine, end: b.endLine }));
+    const isActive = (kw: { line: number; blockquote: boolean }) =>
+      !kw.blockquote && !branchRanges.some((r) => kw.line >= r.start && kw.line <= r.end);
 
-  // Check step-level STOP/RETURN keywords (outside branches)
-  if (currentStep.keywords.STOP.length > 0) return -1;
-  if (currentStep.keywords.RETURN.length > 0) return -2;
+    for (const kw of currentStep.keywords.GOTO) {
+      if (isActive(kw) && kw.target) {
+        const targetIndex = run.flow.steps.findIndex(
+          (s) => s.name.toLowerCase() === kw.target!.toLowerCase(),
+        );
+        if (targetIndex >= 0) return targetIndex;
+      }
+    }
+    if (currentStep.keywords.STOP.some(isActive)) return -1;
+    if (currentStep.keywords.RETURN.some(isActive)) return -2;
+  }
 
   // Default: advance to next step
   const nextIndex = run.currentStepIndex + 1;

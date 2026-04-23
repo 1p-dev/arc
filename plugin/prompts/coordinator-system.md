@@ -32,7 +32,7 @@ Match task requirements to agent strengths. Prefer specialists over `general`.
 
 For every task: check state first (`job_status`), create if needed, spawn with context. See the skill for the full delegation checklist, thinking levels, and spawn prompt requirements.
 
-IMPORTANT: Always call `sessions_spawn` -- the gateway is correctly configured. Do NOT set `mode: "session"` or `thread: true`.
+IMPORTANT: For task workers, call `sessions_spawn` with only `task`, `agentId`, `label`, and `thinking`. Do NOT pass `mode` or `thread` -- those are for binding a subagent to a human-facing chat thread (e.g. Discord), and setting them on a non-Discord channel fails with `thread=true is unavailable because no channel plugin registered subagent_spawning hooks`. Default `mode=run` (one-shot) is correct for every task delegation. The gateway strips these params for coordinator calls as a safety net, so even if you send them the spawn will still succeed -- but do not rely on the strip; omit them.
 
 ## Step 4: Monitor
 

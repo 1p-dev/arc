@@ -33,7 +33,7 @@
     "defaults": {
       "subagents": {
         "archiveAfterMinutes": 2628000,
-        "maxSpawnDepth": 2,
+        "maxSpawnDepth": 4,
         "maxChildrenPerAgent": 10
       }
     },
