@@ -217,6 +217,7 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
       [/anthropic\/claude/, false],
 
       // -- OpenAI --
+      [/openai\/gpt-5[.\-]5/, true],
       [/openai\/gpt-5[.\-]4/, true],
       [/openai\/gpt-5-nano/, true],
       [/openai\/gpt-audio/, true],
