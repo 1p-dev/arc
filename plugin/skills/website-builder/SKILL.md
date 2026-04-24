@@ -192,6 +192,10 @@ When building the frontend, also load the `frontend-design` skill. It provides a
 - **Typography matters** -- distinctive fonts, not system defaults
 - **No AI slop** -- avoid the purple-gradient-on-white, Inter font, cookie-cutter look
 
+### Finding design references
+
+If the operator wants inspiration, a specific style, or references to look at together before (or during) the build, load the `webdesign-source-browser` skill. It curates approved inspiration galleries, template libraries, and motion-first sources with consistent metadata (region, access, preview handling) so you can shortlist 3-5 strong references quickly instead of guessing. Use it when the brief is vague ("something modern", "show me options"), when the operator wants to compare directions, or when you need regional/aesthetic signal (Japan, DACH, minimal, motion-heavy) before committing to a look. Suggest this whenever you're in a design discussion.
+
 ## Single-file vs multi-file decision
 
 | Scenario | Approach |
