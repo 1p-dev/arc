@@ -323,10 +323,10 @@ export default function Agents() {
               <div onClick={() => navigate(`/agents/${agent.id}`)} className={`${cardColor(page * PAGE_SIZE + i)} h-44 flex items-center justify-center overflow-hidden relative`}>
                 {agent.identity?.avatarUrl ? (
                   <img src={agent.identity.avatarUrl} alt={name} className="w-full h-full object-cover" />
+                ) : emoji ? (
+                  <span className="leading-none" style={{ fontSize: "8rem" }}>{emoji}</span>
                 ) : (
-                  <div className="w-24 h-24 rounded-2xl bg-card/50 backdrop-blur flex items-center justify-center text-3xl font-bold text-foreground/60">
-                    {emoji || name[0]?.toUpperCase()}
-                  </div>
+                  <span className="font-bold text-foreground/60" style={{ fontSize: "6rem" }}>{name[0]?.toUpperCase()}</span>
                 )}
                 {agent.sandbox ? <AgentAvatarLock size="lg" className="!bottom-2 !right-2" /> : null}
               </div>

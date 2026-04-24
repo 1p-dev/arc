@@ -11,7 +11,8 @@ export interface TagWithCount {
   agentCount: number;
 }
 
-/** List all unique tags ordered by position, with agent counts. */
+/** List all unique tags ordered by position, with agent counts.
+ *  Filters out tag rows whose agent no longer has a workspace row (agent was deleted). */
 export function listTags(): TagWithCount[] {
   const db = getDb();
   const rows = db
@@ -19,6 +20,7 @@ export function listTags(): TagWithCount[] {
       `SELECT t.tag, COALESCE(o.position, 999999) AS position, COUNT(t.agentId) AS agentCount
        FROM agent_tags t
        LEFT JOIN tag_order o ON o.tag = t.tag
+       WHERE t.agentId IN (SELECT agentId FROM workspaces WHERE agentId IS NOT NULL)
        GROUP BY t.tag
        ORDER BY COALESCE(o.position, 999999), t.tag`,
     )

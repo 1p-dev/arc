@@ -4214,6 +4214,7 @@ const teamOrchestration = {
         }
         db.prepare("DELETE FROM workspaces WHERE agentId = ?").run(agentId);
         db.prepare("DELETE FROM applied_updates WHERE agentId = ?").run(agentId);
+        db.prepare("DELETE FROM agent_tags WHERE agentId = ?").run(agentId);
       } catch (err) {
         api.logger.warn(`agent.delete: DB cleanup error: ${err}`);
       }

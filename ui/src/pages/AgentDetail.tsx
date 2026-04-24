@@ -2091,8 +2091,8 @@ function AvatarEditable({
   size?: "md" | "lg";
 }) {
   const sizeClasses = size === "lg"
-    ? { box: "w-[136px] h-[136px] rounded-2xl", text: "text-5xl", icon: "w-7 h-7" }
-    : { box: "w-16 h-16 rounded-2xl", text: "text-2xl", icon: "w-5 h-5" };
+    ? { box: "w-[136px] h-[136px] rounded-2xl", text: "text-8xl leading-none", icon: "w-7 h-7" }
+    : { box: "w-16 h-16 rounded-2xl", text: "text-4xl leading-none", icon: "w-5 h-5" };
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [cropFile, setCropFile] = useState<File | null>(null);
