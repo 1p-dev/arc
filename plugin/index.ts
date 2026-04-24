@@ -348,6 +348,7 @@ import { ensureCoreAgents } from "./src/agent-provision.js";
 import { initUpdates, consumeUpdatesForAgent, hasPendingUpdates } from "./src/updates.js";
 import { checkUpdateGate, readUpdateStatus, clearUpdateGate, buildMainUpdateDirective } from "./src/update-gate.js";
 import { handleOnboardAuthToken, checkOnboardStatus, handleOnboardOAuthStart, handleOnboardOAuthCallback, handleOnboardAuthRemove, handleOnboardOAuthRefresh } from "./src/onboard-auth.js";
+import { createBrandingHttpHandler, registerSiteSettingsRpc } from "./src/site-settings.js";
 import { initializePluginEvents, getReindexSchedulerStats } from "./src/events/init.js";
 import { emitAgentsUpdated, emitJobDeleted, emitJobUpdated, emitSessionIndexUpdated, emitWorkspaceFilesUpdated } from "./src/events/publishers.js";
 import { findOwningWorkspaceIdForLocalPath } from "./src/events/search-documents.js";
@@ -382,6 +383,8 @@ const teamOrchestration = {
   register(api: OpenClawPluginApi) {
     const buildInfo = getBuildInfo();
     api.logger.info(`[plugin] build: ${buildInfo.commit} @ ${buildInfo.builtAt}`);
+    const stateDir = api.runtime.state.resolveStateDir();
+    setStateDir(stateDir);
 
     // ── Event loop lag monitor (singleton via globalThis) ─────────────
     // Plugin register() is called multiple times (hooks vs gateway methods
@@ -1059,6 +1062,12 @@ const teamOrchestration = {
     api.registerHttpRoute({
       path: "/__files__",
       handler: serveFileHttpHandler,
+      auth: "plugin",
+      match: "prefix",
+    });
+    api.registerHttpRoute({
+      path: "/__branding__",
+      handler: createBrandingHttpHandler(stateDir),
       auth: "plugin",
       match: "prefix",
     });
@@ -2688,9 +2697,6 @@ const teamOrchestration = {
       return {};
     });
 
-    const stateDir = api.runtime.state.resolveStateDir();
-    setStateDir(stateDir);
-
     // Prime the per-agent tool-config cache so the provisioning sweep
     // (ensureCoreAgents) sees operator overrides on startup.
     try {
@@ -3060,6 +3066,8 @@ const teamOrchestration = {
         });
       }
     });
+
+    registerSiteSettingsRpc(api, stateDir);
 
     // --- Onboard auth ---
     api.registerGatewayMethod("onboard.auth.token", async ({ params, respond }: any) => {

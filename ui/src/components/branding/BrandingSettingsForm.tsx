@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, Check, Upload, X } from "lucide-react";
 import { AvatarCropDialog } from "@/components/AvatarCropDialog";
 import { BrandMark } from "@/components/BrandMark";
@@ -35,6 +35,13 @@ export function BrandingSettingsForm({
   const [cropFile, setCropFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isDragActive, setIsDragActive] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setCompanyName(settings.siteName || "Easy");
+    setDescription(settings.siteDescription || "AI agent orchestration platform");
+    setLogoDataUrl(settings.siteLogoDataUrl);
+  }, [settings.siteName, settings.siteDescription, settings.siteLogoDataUrl]);
 
   const handleFile = useCallback((file: File) => {
     if (!file.type.startsWith("image/")) {
@@ -80,16 +87,24 @@ export function BrandingSettingsForm({
     if (file) handleFile(file);
   }, [handleFile]);
 
-  const handleSave = useCallback(() => {
+  const handleSave = useCallback(async () => {
     const nextName = companyName.trim() || "Easy";
     const nextDescription = description.trim() || "AI agent orchestration platform";
-    update({
-      siteName: nextName,
-      siteDescription: nextDescription,
-      siteLogoDataUrl: logoDataUrl,
-      brandingCompletedAt: settings.brandingCompletedAt || new Date().toISOString(),
-    });
-    onComplete?.();
+    setSaving(true);
+    setError(null);
+    try {
+      await update({
+        siteName: nextName,
+        siteDescription: nextDescription,
+        siteLogoDataUrl: logoDataUrl,
+        brandingCompletedAt: settings.brandingCompletedAt || new Date().toISOString(),
+      });
+      onComplete?.();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Could not save branding.");
+    } finally {
+      setSaving(false);
+    }
   }, [companyName, description, logoDataUrl, onComplete, settings.brandingCompletedAt, update]);
 
   const handleRemoveLogo = useCallback(() => {
@@ -205,7 +220,7 @@ export function BrandingSettingsForm({
           ) : null}
 
           <div className="flex flex-wrap items-center gap-2 pt-1">
-            <Button type="button" onClick={handleSave} disabled={!canSave}>
+            <Button type="button" onClick={handleSave} disabled={!canSave || saving}>
               <Check className="mr-2 h-4 w-4" />
               {saveLabel}
             </Button>

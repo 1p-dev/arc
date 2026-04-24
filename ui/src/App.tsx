@@ -49,12 +49,12 @@ const queryClient = new QueryClient();
 
 const App = () => (
   <ThemeProvider attribute="class" defaultTheme="light" storageKey="aa-theme">
-  <SiteSettingsProvider>
   <VoiceSettingsProvider>
   <DevModeProvider>
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
       <GatewayProvider>
+        <SiteSettingsProvider>
         <PageSubtitleProvider>
         <SetupGate>
         <OnboardingGate>
@@ -111,12 +111,12 @@ const App = () => (
         </OnboardingGate>
         </SetupGate>
         </PageSubtitleProvider>
+        </SiteSettingsProvider>
       </GatewayProvider>
     </TooltipProvider>
   </QueryClientProvider>
   </DevModeProvider>
   </VoiceSettingsProvider>
-  </SiteSettingsProvider>
   </ThemeProvider>
 );
 

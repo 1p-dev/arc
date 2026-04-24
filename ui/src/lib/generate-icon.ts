@@ -173,13 +173,21 @@ export async function updateAppIcons(
   siteName: string,
   siteDescription: string,
   logoDataUrl?: string,
+  assetBaseUrl?: string,
+  assetVersion = "0",
 ): Promise<void> {
   const letter = (siteName || "A").charAt(0).toUpperCase();
   const svg = generateIconSvg(letter);
   const svgUrl = svgToDataUrl(svg);
   const iconSource = logoDataUrl || svgUrl;
+  const assetUrl = (name: string) =>
+    `${assetBaseUrl?.replace(/\/$/, "")}/${name}?v=${encodeURIComponent(assetVersion)}`;
 
-  setLinkHref("icon", iconSource, logoDataUrl ? "image/png" : "image/svg+xml");
+  setLinkHref(
+    "icon",
+    logoDataUrl && assetBaseUrl ? assetUrl("favicon.png") : iconSource,
+    logoDataUrl ? "image/png" : "image/svg+xml",
+  );
 
   try {
     const [png180, png192, png512] = await Promise.all([
@@ -188,7 +196,7 @@ export async function updateAppIcons(
       logoDataUrl ? imageToPngDataUrl(logoDataUrl, 512) : svgToPngDataUrl(svg, 512),
     ]);
 
-    setLinkHref("apple-touch-icon", png180);
+    setLinkHref("apple-touch-icon", logoDataUrl && assetBaseUrl ? assetUrl("apple-touch-icon.png") : png180);
 
     // Update iOS PWA title meta
     const meta = document.querySelector<HTMLMetaElement>(
@@ -196,7 +204,9 @@ export async function updateAppIcons(
     );
     if (meta) meta.content = siteName || "Easy";
 
-    const ogImage = await generateOgImageDataUrl(siteName, siteDescription, logoDataUrl);
+    const ogImage = logoDataUrl && assetBaseUrl
+      ? assetUrl("og.svg")
+      : await generateOgImageDataUrl(siteName, siteDescription, logoDataUrl);
     setMeta('meta[property="og:image"]', ogImage);
     setMeta('meta[name="twitter:image"]', ogImage);
 
@@ -210,9 +220,9 @@ export async function updateAppIcons(
       theme_color: "#0099ff",
       icons: [
         ...(logoDataUrl ? [] : [{ src: svgUrl, sizes: "any", type: "image/svg+xml", purpose: "any" }]),
-        { src: png192, sizes: "192x192", type: "image/png" },
-        { src: png512, sizes: "512x512", type: "image/png" },
-        { src: png180, sizes: "180x180", type: "image/png" },
+        { src: logoDataUrl && assetBaseUrl ? assetUrl("icon-192.png") : png192, sizes: "192x192", type: "image/png" },
+        { src: logoDataUrl && assetBaseUrl ? assetUrl("icon-512.png") : png512, sizes: "512x512", type: "image/png" },
+        { src: logoDataUrl && assetBaseUrl ? assetUrl("apple-touch-icon.png") : png180, sizes: "180x180", type: "image/png" },
       ],
     };
 

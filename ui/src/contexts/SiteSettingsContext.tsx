@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { updateAppIcons } from "../lib/generate-icon";
 
 export interface SiteSettings {
@@ -7,9 +8,8 @@ export interface SiteSettings {
   userName: string;
   siteLogoDataUrl?: string;
   brandingCompletedAt?: string;
+  updatedAt?: number;
 }
-
-const STORAGE_KEY = "aa:site-settings";
 
 const defaults: SiteSettings = {
   siteName: "Easy",
@@ -17,16 +17,17 @@ const defaults: SiteSettings = {
   userName: "User",
 };
 
-function loadSiteSettings(): SiteSettings {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return { ...defaults, ...JSON.parse(raw) };
-  } catch { /* ignore corrupt data */ }
-  return { ...defaults };
-}
-
-function saveSiteSettings(settings: SiteSettings): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+function normaliseSettings(raw: unknown): SiteSettings {
+  const value = raw && typeof raw === "object" ? raw as Partial<SiteSettings> : {};
+  const settings: SiteSettings = {
+    siteName: typeof value.siteName === "string" && value.siteName.trim() ? value.siteName.trim() : defaults.siteName,
+    siteDescription: typeof value.siteDescription === "string" && value.siteDescription.trim() ? value.siteDescription.trim() : defaults.siteDescription,
+    userName: typeof value.userName === "string" && value.userName.trim() ? value.userName.trim() : defaults.userName,
+  };
+  if (typeof value.siteLogoDataUrl === "string" && value.siteLogoDataUrl) settings.siteLogoDataUrl = value.siteLogoDataUrl;
+  if (typeof value.brandingCompletedAt === "string" && value.brandingCompletedAt) settings.brandingCompletedAt = value.brandingCompletedAt;
+  if (typeof value.updatedAt === "number" && Number.isFinite(value.updatedAt)) settings.updatedAt = value.updatedAt;
+  return settings;
 }
 
 function getInitials(name: string): string {
@@ -43,29 +44,83 @@ function setMeta(selector: string, content: string): void {
   if (el) el.content = content;
 }
 
+function payloadSettings(payload: unknown): SiteSettings | null {
+  if (!payload || typeof payload !== "object") return null;
+  const settings = (payload as { settings?: unknown }).settings;
+  return settings ? normaliseSettings(settings) : null;
+}
+
 interface SiteSettingsContextValue {
   settings: SiteSettings;
   initials: string;
-  update: (patch: Partial<SiteSettings>) => void;
+  ready: boolean;
+  update: (patch: Partial<SiteSettings>) => Promise<void>;
 }
 
 const SiteSettingsContext = createContext<SiteSettingsContextValue | null>(null);
 
 export function SiteSettingsProvider({ children }: { children: ReactNode }) {
-  const [settings, setSettings] = useState<SiteSettings>(loadSiteSettings);
+  const gateway = useGateway();
+  const { status } = useGatewayStatus();
+  const [settings, setSettings] = useState<SiteSettings>(() => ({ ...defaults }));
+  const [ready, setReady] = useState(false);
 
   const initials = getInitials(settings.userName);
 
-  function update(patch: Partial<SiteSettings>) {
+  useEffect(() => {
+    if (status !== "connected") {
+      setReady(false);
+      return;
+    }
+
+    let cancelled = false;
+    setReady(false);
+
+    gateway.request("site.settings.get", {})
+      .then((res) => {
+        if (cancelled) return;
+        if (!res.ok) throw new Error(res.error?.message || "Could not load site settings");
+        const next = payloadSettings(res.payload);
+        if (next) setSettings(next);
+        setReady(true);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        console.error("[site-settings] failed to load", error);
+        setReady(true);
+      });
+
+    return () => { cancelled = true; };
+  }, [gateway, status]);
+
+  const update = useCallback(async (patch: Partial<SiteSettings>) => {
+    let optimistic = normaliseSettings({ ...settings, ...patch });
     setSettings((prev) => {
-      const next = { ...prev, ...patch };
-      saveSiteSettings(next);
-      return next;
+      optimistic = normaliseSettings({ ...prev, ...patch });
+      return optimistic;
     });
-  }
+
+    if (status !== "connected") {
+      throw new Error("Gateway is not connected");
+    }
+
+    const res = await gateway.request("site.settings.set", { settings: optimistic });
+    if (!res.ok) {
+      throw new Error(res.error?.message || "Could not save site settings");
+    }
+    const saved = payloadSettings(res.payload);
+    if (saved) {
+      setSettings(saved);
+    }
+  }, [gateway, settings, status]);
 
   useEffect(() => {
     const fullTitle = settings.siteName;
+    const assetBaseUrl = gateway.httpBaseUrl
+      ? `${gateway.httpBaseUrl.replace(/\/$/, "")}/__branding__`
+      : undefined;
+    const assetVersion = String(settings.updatedAt ?? 0);
+
     document.title = fullTitle;
     setMeta('meta[property="og:title"]', fullTitle);
     setMeta('meta[name="twitter:title"]', fullTitle);
@@ -73,11 +128,17 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     setMeta('meta[name="twitter:description"]', settings.siteDescription);
     setMeta('meta[name="description"]', `${fullTitle} -- ${settings.siteDescription}`);
 
-    updateAppIcons(settings.siteName, settings.siteDescription, settings.siteLogoDataUrl);
-  }, [settings.siteName, settings.siteDescription, settings.siteLogoDataUrl]);
+    updateAppIcons(
+      settings.siteName,
+      settings.siteDescription,
+      settings.siteLogoDataUrl,
+      assetBaseUrl,
+      assetVersion,
+    );
+  }, [gateway.httpBaseUrl, settings.siteName, settings.siteDescription, settings.siteLogoDataUrl, settings.updatedAt]);
 
   return (
-    <SiteSettingsContext.Provider value={{ settings, initials, update }}>
+    <SiteSettingsContext.Provider value={{ settings, initials, ready, update }}>
       {children}
     </SiteSettingsContext.Provider>
   );

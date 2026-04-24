@@ -26,7 +26,7 @@ type OnboardingStatusPayload = {
 
 export function BootstrapGate({ children }: { children: ReactNode }) {
   const gw = useContext(GatewayContext);
-  const { settings } = useSiteSettings();
+  const { settings, ready: siteSettingsReady } = useSiteSettings();
   const [onboarded, setOnboarded] = useState<boolean | null>(null);
   const [brandGatePassed, setBrandGatePassed] = useState(false);
   const checked = useRef(false);
@@ -57,7 +57,7 @@ export function BootstrapGate({ children }: { children: ReactNode }) {
   }, [gw]);
 
   // Still checking -- brief loading screen.
-  if (onboarded === null) {
+  if (onboarded === null || !siteSettingsReady) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background p-4">
         <div className="w-full max-w-md text-center">

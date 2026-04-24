@@ -34,7 +34,7 @@ type OnboardingStatusPayload = {
 export function OnboardingGate({ children }: { children: ReactNode }) {
   const readiness = useGatewayReadiness();
   const gateway = useGateway();
-  const { settings } = useSiteSettings();
+  const { settings, ready: siteSettingsReady } = useSiteSettings();
   const { loading, hasModels } = readiness;
   const [forceBrandSetup, setForceBrandSetup] = useState(() => {
     return new URLSearchParams(window.location.search).get("brandSetup") === "1";
@@ -72,7 +72,7 @@ export function OnboardingGate({ children }: { children: ReactNode }) {
   }, [gateway, gateway.status, loading, hasModels]);
 
   // Still probing -- show a brief loading state.
-  if (loading || hasModels === null || onboarded === null) {
+  if (loading || hasModels === null || onboarded === null || !siteSettingsReady) {
     return <CheckingScreen />;
   }
 

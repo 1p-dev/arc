@@ -1,0 +1,243 @@
+import * as fs from "fs/promises";
+import * as path from "path";
+import type { ServerResponse } from "http";
+
+const DEFAULT_SITE_SETTINGS: SiteSettings = {
+  siteName: "Easy",
+  siteDescription: "AI agent orchestration platform",
+  userName: "User",
+};
+
+const MAX_LOGO_DATA_URL_CHARS = 3_000_000;
+
+export interface SiteSettings {
+  siteName: string;
+  siteDescription: string;
+  userName: string;
+  siteLogoDataUrl?: string;
+  brandingCompletedAt?: string;
+  updatedAt?: number;
+}
+
+type GatewayApi = {
+  registerGatewayMethod: (method: string, handler: (ctx: any) => any) => void;
+  logger?: { warn?: (message: string) => void };
+};
+
+function pluginStatePath(stateDir: string): string {
+  return path.join(stateDir, "plugin-state.json");
+}
+
+async function readPluginState(stateDir: string): Promise<Record<string, unknown>> {
+  try {
+    return JSON.parse(await fs.readFile(pluginStatePath(stateDir), "utf-8"));
+  } catch {
+    return {};
+  }
+}
+
+async function writePluginState(stateDir: string, state: Record<string, unknown>): Promise<void> {
+  await fs.mkdir(stateDir, { recursive: true });
+  await fs.writeFile(pluginStatePath(stateDir), JSON.stringify(state, null, 2) + "\n", "utf-8");
+}
+
+function cleanString(value: unknown, fallback: string, maxLength: number): string {
+  if (typeof value !== "string") return fallback;
+  const trimmed = value.trim();
+  if (!trimmed) return fallback;
+  return trimmed.slice(0, maxLength);
+}
+
+function cleanOptionalString(value: unknown, maxLength: number): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  return trimmed.slice(0, maxLength);
+}
+
+function cleanLogoDataUrl(value: unknown): string | undefined {
+  const logo = cleanOptionalString(value, MAX_LOGO_DATA_URL_CHARS);
+  if (!logo) return undefined;
+  if (!/^data:image\/(png|webp|jpeg|jpg|svg\+xml);base64,/i.test(logo)) return undefined;
+  return logo;
+}
+
+function normaliseSiteSettings(raw: unknown): SiteSettings {
+  const value = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+  const settings: SiteSettings = {
+    siteName: cleanString(value.siteName, DEFAULT_SITE_SETTINGS.siteName, 80),
+    siteDescription: cleanString(value.siteDescription, DEFAULT_SITE_SETTINGS.siteDescription, 240),
+    userName: cleanString(value.userName, DEFAULT_SITE_SETTINGS.userName, 80),
+  };
+  const logo = cleanLogoDataUrl(value.siteLogoDataUrl);
+  if (logo) settings.siteLogoDataUrl = logo;
+  const completedAt = cleanOptionalString(value.brandingCompletedAt, 64);
+  if (completedAt) settings.brandingCompletedAt = completedAt;
+  if (typeof value.updatedAt === "number" && Number.isFinite(value.updatedAt)) {
+    settings.updatedAt = value.updatedAt;
+  }
+  return settings;
+}
+
+export async function readSiteSettings(stateDir: string): Promise<SiteSettings> {
+  const state = await readPluginState(stateDir);
+  return normaliseSiteSettings(state.siteSettings);
+}
+
+export async function writeSiteSettings(
+  stateDir: string,
+  settings: Partial<SiteSettings>,
+): Promise<SiteSettings> {
+  const state = await readPluginState(stateDir);
+  const next = normaliseSiteSettings({
+    ...settings,
+    updatedAt: Date.now(),
+  });
+  state.siteSettings = next;
+  await writePluginState(stateDir, state);
+  return next;
+}
+
+export function registerSiteSettingsRpc(api: GatewayApi, stateDir: string): void {
+  api.registerGatewayMethod("site.settings.get", async ({ respond }: any) => {
+    try {
+      respond(true, { settings: await readSiteSettings(stateDir) });
+    } catch (error) {
+      respond(false, undefined, {
+        code: "site_settings_get_failed",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  api.registerGatewayMethod("site.settings.set", async ({ params, respond }: any) => {
+    try {
+      const settings = await writeSiteSettings(stateDir, normaliseSiteSettings(params?.settings ?? params ?? {}));
+      respond(true, { settings });
+    } catch (error) {
+      respond(false, undefined, {
+        code: "site_settings_set_failed",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+}
+
+function dataUrlToBuffer(dataUrl: string): { buffer: Buffer; contentType: string } | null {
+  const match = /^data:([^;,]+);base64,(.*)$/i.exec(dataUrl);
+  if (!match) return null;
+  try {
+    return {
+      contentType: match[1] || "application/octet-stream",
+      buffer: Buffer.from(match[2] || "", "base64"),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function fallbackIconSvg(settings: SiteSettings): string {
+  const letter = (settings.siteName || "Easy").charAt(0).toUpperCase();
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#0099ff"/><text x="256" y="380" font-family="system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif" font-weight="700" font-size="400" text-anchor="middle" fill="#fff">${escapeXml(letter)}</text></svg>`;
+}
+
+function ogSvg(settings: SiteSettings): string {
+  const logo = settings.siteLogoDataUrl || `data:image/svg+xml,${encodeURIComponent(fallbackIconSvg(settings))}`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630"><rect width="1200" height="630" fill="#f7f5f2"/><rect x="96" y="96" width="1008" height="438" rx="28" fill="#fff" stroke="#dedbd5" stroke-width="2"/><image href="${escapeXml(logo)}" x="144" y="159" width="168" height="168" preserveAspectRatio="xMidYMid slice"/><text x="352" y="234" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-weight="700" font-size="76" fill="#111827">${escapeXml(settings.siteName)}</text><text x="352" y="304" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="34" fill="#4b5563">${escapeXml(settings.siteDescription)}</text></svg>`;
+}
+
+function send(res: ServerResponse, status: number, body: string | Buffer, headers: Record<string, string>): void {
+  res.writeHead(status, {
+    "Access-Control-Allow-Origin": "*",
+    ...headers,
+  });
+  res.end(body);
+}
+
+function cacheHeaders(settings: SiteSettings, contentType: string): Record<string, string> {
+  const version = String(settings.updatedAt ?? 0);
+  return {
+    "Content-Type": contentType,
+    "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
+    ETag: `"site-settings-${version}"`,
+  };
+}
+
+export function createBrandingHttpHandler(stateDir: string) {
+  return async function brandingHttpHandler(req: any, res: ServerResponse): Promise<boolean> {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    if (!url.pathname.startsWith("/__branding__")) return false;
+    if (req.method === "OPTIONS") {
+      send(res, 204, "", {
+        "Access-Control-Allow-Methods": "GET, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type",
+      });
+      return true;
+    }
+    const settings = await readSiteSettings(stateDir);
+    const pathName = url.pathname.replace(/^\/__branding__\/?/, "") || "settings.json";
+
+    if (pathName === "settings.json") {
+      send(res, 200, JSON.stringify({ settings }), {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+      });
+      return true;
+    }
+
+    if (pathName === "manifest.webmanifest") {
+      const base = "/__branding__";
+      const manifest = {
+        name: settings.siteName,
+        short_name: settings.siteName,
+        description: settings.siteDescription,
+        start_url: "/",
+        display: "standalone",
+        background_color: "#f7f5f2",
+        theme_color: "#0099ff",
+        icons: settings.siteLogoDataUrl
+          ? [
+            { src: `${base}/icon-192.png?v=${settings.updatedAt ?? 0}`, sizes: "192x192", type: "image/png" },
+            { src: `${base}/icon-512.png?v=${settings.updatedAt ?? 0}`, sizes: "512x512", type: "image/png" },
+            { src: `${base}/apple-touch-icon.png?v=${settings.updatedAt ?? 0}`, sizes: "180x180", type: "image/png" },
+          ]
+          : [
+            { src: `${base}/icon.svg?v=${settings.updatedAt ?? 0}`, sizes: "any", type: "image/svg+xml", purpose: "any" },
+          ],
+      };
+      send(res, 200, JSON.stringify(manifest), cacheHeaders(settings, "application/manifest+json"));
+      return true;
+    }
+
+    if (pathName === "og.svg") {
+      send(res, 200, ogSvg(settings), cacheHeaders(settings, "image/svg+xml"));
+      return true;
+    }
+
+    if (["favicon.svg", "icon.svg"].includes(pathName)) {
+      send(res, 200, fallbackIconSvg(settings), cacheHeaders(settings, "image/svg+xml"));
+      return true;
+    }
+
+    if (["logo.png", "favicon.png", "apple-touch-icon.png", "icon-192.png", "icon-512.png"].includes(pathName)) {
+      const decoded = settings.siteLogoDataUrl ? dataUrlToBuffer(settings.siteLogoDataUrl) : null;
+      if (decoded) {
+        send(res, 200, decoded.buffer, cacheHeaders(settings, decoded.contentType));
+        return true;
+      }
+      send(res, 200, fallbackIconSvg(settings), cacheHeaders(settings, "image/svg+xml"));
+      return true;
+    }
+
+    send(res, 404, "not found", { "Content-Type": "text/plain", "Cache-Control": "no-store" });
+    return true;
+  };
+}

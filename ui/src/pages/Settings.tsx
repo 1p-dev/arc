@@ -792,7 +792,11 @@ function SiteSection({ uiVersion, pluginVersion, gatewayVersion, buildCommit, bu
           autoComplete="off"
           placeholder="User"
           value={settings.userName}
-          onChange={(e) => update({ userName: e.target.value })}
+          onChange={(e) => {
+            void update({ userName: e.target.value }).catch((error) => {
+              console.error("[site-settings] failed to save user name", error);
+            });
+          }}
         />
       </div>
     </div>

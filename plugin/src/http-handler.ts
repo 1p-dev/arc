@@ -12,6 +12,7 @@ import { endVoiceSession, getVoiceSession, startVoiceSession } from "./voice-ses
 import { setAgentVoiceConfig } from "./voice-config.js";
 import { writeWorkspaceFileFromLocalPath } from "./workspace.js";
 import { vaultStore, vaultResolve, ttlForAgent } from "./vault.js";
+import { readSiteSettings } from "./site-settings.js";
 
 const { join, extname, resolve, sep, basename } = path;
 
@@ -179,6 +180,47 @@ function buildContentDisposition(fileName: string, kind: "inline" | "attachment"
 function workspaceFileMime(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
   return WORKSPACE_MIME[ext] ?? "application/octet-stream";
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+async function sendIndexHtml(res: any, indexPath: string): Promise<void> {
+  let html = await readFile(indexPath, "utf8");
+  try {
+    const settings = await readSiteSettings(getStateDir());
+    const version = encodeURIComponent(String(settings.updatedAt ?? 0));
+    const title = escapeHtml(settings.siteName);
+    const description = escapeHtml(settings.siteDescription);
+    const fullDescription = escapeHtml(`${settings.siteName} -- ${settings.siteDescription}`);
+    const hasLogo = typeof settings.siteLogoDataUrl === "string" && settings.siteLogoDataUrl.length > 0;
+    const icon = `/__branding__/${hasLogo ? "favicon.png" : "favicon.svg"}?v=${version}`;
+    const iconType = hasLogo ? "image/png" : "image/svg+xml";
+    const manifest = `/__branding__/manifest.webmanifest?v=${version}`;
+    const ogImage = `/__branding__/og.svg?v=${version}`;
+
+    html = html
+      .replace(/<title>.*?<\/title>/i, `<title>${title}</title>`)
+      .replace(/<meta name="description" content="[^"]*"\s*\/?>/i, `<meta name="description" content="${fullDescription}" />`)
+      .replace(/<link rel="manifest" href="[^"]*"\s*\/?>/i, `<link rel="manifest" href="${manifest}" />`)
+      .replace(/<link rel="icon" href="[^"]*" type="[^"]*"\s*\/?>/i, `<link rel="icon" href="${icon}" type="${iconType}" />`)
+      .replace(/<meta name="apple-mobile-web-app-title" content="[^"]*"\s*\/?>/i, `<meta name="apple-mobile-web-app-title" content="${title}" />`)
+      .replace(/<meta property="og:title" content="[^"]*"\s*\/?>/i, `<meta property="og:title" content="${title}" />`)
+      .replace(/<meta property="og:description" content="[^"]*"\s*\/?>/i, `<meta property="og:description" content="${description}" />`)
+      .replace(/<meta property="og:image" content="[^"]*"\s*\/?>/i, `<meta property="og:image" content="${ogImage}" />`)
+      .replace(/<meta name="twitter:title" content="[^"]*"\s*\/?>/i, `<meta name="twitter:title" content="${title}" />`)
+      .replace(/<meta name="twitter:description" content="[^"]*"\s*\/?>/i, `<meta name="twitter:description" content="${description}" />`)
+      .replace(/<meta name="twitter:image" content="[^"]*"\s*\/?>/i, `<meta name="twitter:image" content="${ogImage}" />`);
+  } catch {
+    // Keep serving the app if branding is not available yet.
+  }
+  res.writeHead(200, { "Content-Type": "text/html", "Cache-Control": "no-store" });
+  res.end(html);
 }
 
 const CORS_HEADERS = {
@@ -1102,12 +1144,15 @@ export async function jobsHttpHandler(req: any, res: any): Promise<boolean> {
     await stat(abs);
   } catch {
     const idx = join(DIST, "index.html");
-    res.writeHead(200, { "Content-Type": "text/html", "Cache-Control": "no-store" });
-    createReadStream(idx).pipe(res);
+    await sendIndexHtml(res, idx);
     return true;
   }
 
   const mime = MIME[extname(abs)] ?? "application/octet-stream";
+  if (mime === "text/html") {
+    await sendIndexHtml(res, abs);
+    return true;
+  }
   const cache = mime === "text/html" ? "no-store" : "public, max-age=31536000, immutable";
   res.writeHead(200, { "Content-Type": mime, "Cache-Control": cache });
   createReadStream(abs).pipe(res);
