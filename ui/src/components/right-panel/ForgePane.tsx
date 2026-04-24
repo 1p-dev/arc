@@ -1392,16 +1392,26 @@ function ForgeGallery({
         </div>
       )}
 
-      {rows.map((row) => (
-        <GalleryRow
-          key={row.category}
-          category={row.category}
-          tiles={row.tiles}
-          showCreateNew={row.category === "Popular"}
-          onSelectTemplate={onSelectTemplate}
-          onStartBlank={onStartBlank}
-        />
-      ))}
+      {hasFilter ? (
+        rows.length > 0 && (
+          <div className="flex flex-wrap gap-4 px-5 py-5">
+            {rows.flatMap((row) => row.tiles).map((t) => (
+              <GalleryTile key={t.id} template={t} onSelect={() => onSelectTemplate(t.id)} />
+            ))}
+          </div>
+        )
+      ) : (
+        rows.map((row) => (
+          <GalleryRow
+            key={row.category}
+            category={row.category}
+            tiles={row.tiles}
+            showCreateNew={row.category === "Popular"}
+            onSelectTemplate={onSelectTemplate}
+            onStartBlank={onStartBlank}
+          />
+        ))
+      )}
 
       {rows.length === 0 && (
         <div className="p-8 text-center text-sm text-muted-foreground">
