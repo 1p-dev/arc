@@ -7,6 +7,7 @@ import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { useAgentList } from "@/monitors/hooks";
+import { BrandMark } from "@/components/BrandMark";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import { GatewayContext } from "@/gateway/store";
 import { saveConfig, defaultConfig, loadConfig, getApiUrl, isDirectMode } from "@/gateway/settings";
@@ -615,13 +616,21 @@ export default function Sidebar() {
       <div className={`flex items-center h-14 border-b border-sidebar-border ${collapsed ? "justify-center px-2" : "gap-2 px-4"}`}>
         <button
           onClick={previewActive ? requestHide : () => setCollapsed(!collapsed)}
-          className="w-7 h-7 rounded-lg bg-primary flex items-center justify-center shrink-0 cursor-pointer hidden md:flex"
+          className="shrink-0 cursor-pointer hidden md:flex"
           title={previewActive ? "Hide sidebar" : collapsed ? "Expand sidebar" : "Collapse sidebar"}
         >
-          <span className="text-white font-bold text-sm">{siteSettings.siteName?.charAt(0)?.toUpperCase() || "A"}</span>
+          <BrandMark
+            name={siteSettings.siteName}
+            logoDataUrl={siteSettings.siteLogoDataUrl}
+            className="h-7 w-7"
+          />
         </button>
-        <button onClick={() => setMobileOpen(false)} className="w-7 h-7 rounded-lg bg-primary flex items-center justify-center shrink-0 md:hidden">
-          <span className="text-white font-bold text-sm">{siteSettings.siteName?.charAt(0)?.toUpperCase() || "A"}</span>
+        <button onClick={() => setMobileOpen(false)} className="shrink-0 md:hidden">
+          <BrandMark
+            name={siteSettings.siteName}
+            logoDataUrl={siteSettings.siteLogoDataUrl}
+            className="h-7 w-7"
+          />
         </button>
         {!collapsed && <button onClick={() => setMobileOpen(false)} className="font-semibold text-sidebar-foreground text-sm tracking-tight md:pointer-events-none">{siteSettings.siteName}</button>}
         {!collapsed && (

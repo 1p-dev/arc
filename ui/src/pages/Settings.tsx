@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams, useParams, useNavigate } from "react-router-dom";
 import { useTheme } from "next-themes";
-import { Loader2, Sun, Moon, Monitor, Code, RotateCw, Globe } from "lucide-react";
+import { Loader2, Sun, Moon, Monitor, Code, RotateCw } from "lucide-react";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import PageShell from "@/components/PageShell";
+import { BrandingSettingsForm } from "@/components/branding/BrandingSettingsForm";
 import { loadConfig, saveConfig, defaultConfig } from "@/gateway/settings";
 import { useGateway, useGatewayStatus, useServerInfo } from "@/gateway/hooks";
 import { useJobsApi, type SearchIndexerStatus, type SearchIndexerReindexResult, type FoldStatus, type FoldProject, type FoldProjectStats, type NamedWorkspace, type SessionIndexStats, type SessionIndexReindexResult } from "@/gateway/jobsApi";
@@ -722,9 +723,9 @@ type SiteSectionProps = {
 };
 
 function SiteSection({ uiVersion, pluginVersion, gatewayVersion, buildCommit, buildTime, foldVersion, voiceVersion, searchVersion }: SiteSectionProps) {
-  const { settings, initials, update } = useSiteSettings();
+  const { settings, update } = useSiteSettings();
   const { devMode, setDevMode } = useDevMode();
-  const inputCls = "w-full bg-input border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring";
+  const inputCls = "w-full bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring";
 
   const versionRows: { label: string; version?: string | null }[] = [
     { label: "Gateway", version: gatewayVersion },
@@ -767,68 +768,32 @@ function SiteSection({ uiVersion, pluginVersion, gatewayVersion, buildCommit, bu
       </div>
     </div>
 
-    {/* Site Identity */}
+    {/* Branding */}
     <div className="bg-card border border-border rounded-xl p-6 space-y-5">
       <div>
-        <h2 className="text-base font-semibold text-foreground mb-0.5">Site Identity</h2>
+        <h2 className="text-base font-semibold text-foreground mb-0.5">Branding</h2>
         <p className="text-xs text-muted-foreground">
-          Customise the site name, description, and user display name. These values appear in the sidebar, browser tab, and social sharing previews (OG tags).
+          Customise the company name, logo, browser icon, install icons, and sharing preview.
         </p>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="space-y-1.5">
-          <label className="text-xs font-medium text-muted-foreground">Site Name</label>
-          <input
-            className={inputCls}
-            placeholder="Agency"
-            value={settings.siteName}
-            onChange={(e) => update({ siteName: e.target.value })}
-          />
-          <p className="text-[11px] text-muted-foreground">Shown in the sidebar and browser tab title.</p>
-        </div>
+      <BrandingSettingsForm />
+    </div>
 
-        <div className="space-y-1.5">
-          <label className="text-xs font-medium text-muted-foreground">Display Name</label>
-          <input
-            className={inputCls}
-            placeholder="User"
-            value={settings.userName}
-            onChange={(e) => update({ userName: e.target.value })}
-          />
-          <p className="text-[11px] text-muted-foreground">Your name in the sidebar. Initials are derived automatically.</p>
-        </div>
-
-        <div className="space-y-1.5 sm:col-span-2">
-          <label className="text-xs font-medium text-muted-foreground">Site Description</label>
-          <input
-            className={inputCls}
-            placeholder="AI agent orchestration platform"
-            value={settings.siteDescription}
-            onChange={(e) => update({ siteDescription: e.target.value })}
-          />
-          <p className="text-[11px] text-muted-foreground">Used in meta description and OG tags for social sharing previews.</p>
-        </div>
+    <div className="bg-card border border-border rounded-xl p-6 space-y-4">
+      <div>
+        <h2 className="text-base font-semibold text-foreground mb-0.5">User</h2>
+        <p className="text-xs text-muted-foreground">Your personal name inside this workspace.</p>
       </div>
 
-      <div className="rounded-lg border border-border bg-muted/30 px-4 py-3 space-y-2">
-        <div className="text-xs font-medium text-muted-foreground">Preview</div>
-        <div className="flex items-center gap-3">
-          <div className="w-7 h-7 rounded-lg bg-primary flex items-center justify-center">
-            <span className="text-white font-bold text-sm">{settings.siteName.charAt(0).toUpperCase() || "A"}</span>
-          </div>
-          <span className="font-semibold text-foreground text-sm tracking-tight">{settings.siteName || "Agency"}</span>
-        </div>
-        <div className="flex items-center gap-3 mt-1">
-          <div className="w-7 h-7 rounded-full bg-muted flex items-center justify-center">
-            <span className="text-xs font-medium text-muted-foreground">{initials || "?"}</span>
-          </div>
-          <span className="text-sm font-medium text-foreground">{settings.userName || "User"}</span>
-        </div>
-        <div className="mt-2 text-xs text-muted-foreground">
-          <Globe className="w-3 h-3 inline mr-1" />
-          Tab title: <span className="font-medium text-foreground">{settings.siteName || "Agency"}</span>
-        </div>
+      <div className="flex max-w-[360px] flex-col gap-1.5">
+        <input
+          className={inputCls}
+          autoComplete="off"
+          placeholder="User"
+          value={settings.userName}
+          onChange={(e) => update({ userName: e.target.value })}
+        />
       </div>
     </div>
 

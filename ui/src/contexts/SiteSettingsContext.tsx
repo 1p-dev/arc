@@ -5,6 +5,8 @@ export interface SiteSettings {
   siteName: string;
   siteDescription: string;
   userName: string;
+  siteLogoDataUrl?: string;
+  brandingCompletedAt?: string;
 }
 
 const STORAGE_KEY = "aa:site-settings";
@@ -27,7 +29,6 @@ function saveSiteSettings(settings: SiteSettings): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
 }
 
-/** Derive initials from a display name (e.g. "Dana C" -> "DC", "Alice" -> "A"). */
 function getInitials(name: string): string {
   return name
     .split(/\s+/)
@@ -37,7 +38,6 @@ function getInitials(name: string): string {
     .join("");
 }
 
-/** Update a <meta> tag's content attribute in the document head. */
 function setMeta(selector: string, content: string): void {
   const el = document.querySelector<HTMLMetaElement>(selector);
   if (el) el.content = content;
@@ -64,7 +64,6 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     });
   }
 
-  // Keep document title and OG meta tags in sync
   useEffect(() => {
     const fullTitle = settings.siteName;
     document.title = fullTitle;
@@ -74,9 +73,8 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     setMeta('meta[name="twitter:description"]', settings.siteDescription);
     setMeta('meta[name="description"]', `${fullTitle} -- ${settings.siteDescription}`);
 
-    // Regenerate favicon, apple-touch-icon, and PWA manifest
-    updateAppIcons(settings.siteName, settings.siteDescription);
-  }, [settings.siteName, settings.siteDescription]);
+    updateAppIcons(settings.siteName, settings.siteDescription, settings.siteLogoDataUrl);
+  }, [settings.siteName, settings.siteDescription, settings.siteLogoDataUrl]);
 
   return (
     <SiteSettingsContext.Provider value={{ settings, initials, update }}>

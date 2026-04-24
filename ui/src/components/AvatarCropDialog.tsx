@@ -23,16 +23,29 @@ const OUTPUT_SIZE = 512;
 const WEBP_QUALITY = 0.85;
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 4;
-const VIEWPORT = 280; // px – crop viewport size in the dialog
+const DEFAULT_VIEWPORT = 280;
 
 interface AvatarCropDialogProps {
-  /** The raw image file chosen by the user. null = dialog closed. */
   file: File | null;
   onConfirm: (dataUrl: string) => void;
   onCancel: () => void;
+  title?: string;
+  description?: string;
+  outputType?: "image/png" | "image/webp";
+  outputQuality?: number;
+  viewportSize?: number;
 }
 
-export function AvatarCropDialog({ file, onConfirm, onCancel }: AvatarCropDialogProps) {
+export function AvatarCropDialog({
+  file,
+  onConfirm,
+  onCancel,
+  title = "Adjust avatar",
+  description = "Drag to reposition. Scroll or use the slider to zoom.",
+  outputType = "image/webp",
+  outputQuality = WEBP_QUALITY,
+  viewportSize = DEFAULT_VIEWPORT,
+}: AvatarCropDialogProps) {
   const [imgSrc, setImgSrc] = useState<string | null>(null);
   const [naturalW, setNaturalW] = useState(0);
   const [naturalH, setNaturalH] = useState(0);
@@ -66,7 +79,7 @@ export function AvatarCropDialog({ file, onConfirm, onCancel }: AvatarCropDialog
 
   // The image is scaled so its shortest side fills the viewport, then zoom is applied on top.
   const baseScale = naturalW && naturalH
-    ? VIEWPORT / Math.min(naturalW, naturalH)
+    ? viewportSize / Math.min(naturalW, naturalH)
     : 1;
   const scale = baseScale * zoom;
   const imgDisplayW = naturalW * scale;
@@ -78,14 +91,14 @@ export function AvatarCropDialog({ file, onConfirm, onCancel }: AvatarCropDialog
       const s = baseScale * (z ?? zoom);
       const dw = naturalW * s;
       const dh = naturalH * s;
-      const maxX = Math.max((dw - VIEWPORT) / 2, 0);
-      const maxY = Math.max((dh - VIEWPORT) / 2, 0);
+      const maxX = Math.max((dw - viewportSize) / 2, 0);
+      const maxY = Math.max((dh - viewportSize) / 2, 0);
       return {
         x: Math.min(Math.max(px, -maxX), maxX),
         y: Math.min(Math.max(py, -maxY), maxY),
       };
     },
-    [baseScale, zoom, naturalW, naturalH],
+    [baseScale, zoom, naturalW, naturalH, viewportSize],
   );
 
   // Pointer handlers for drag
@@ -141,7 +154,7 @@ export function AvatarCropDialog({ file, onConfirm, onCancel }: AvatarCropDialog
     await new Promise<void>((r) => { img.onload = () => r(); });
 
     // Work out which region of the natural image is visible in the viewport
-    const srcSize = VIEWPORT / scale; // size in natural px that the viewport covers
+    const srcSize = viewportSize / scale; // size in natural px that the viewport covers
     const cx = naturalW / 2 - pan.x / scale; // centre of viewport in natural coords
     const cy = naturalH / 2 - pan.y / scale;
     const sx = cx - srcSize / 2;
@@ -151,26 +164,29 @@ export function AvatarCropDialog({ file, onConfirm, onCancel }: AvatarCropDialog
     const ctx = canvas.getContext("2d")!;
     ctx.drawImage(img, sx, sy, srcSize, srcSize, 0, 0, OUTPUT_SIZE, OUTPUT_SIZE);
 
-    const blob = await canvas.convertToBlob({ type: "image/webp", quality: WEBP_QUALITY });
+    const blob = await canvas.convertToBlob({ type: outputType, quality: outputQuality });
     const reader = new FileReader();
     reader.onload = () => onConfirm(reader.result as string);
     reader.readAsDataURL(blob);
-  }, [imgSrc, scale, naturalW, naturalH, pan, onConfirm]);
+  }, [imgSrc, scale, naturalW, naturalH, pan, outputType, outputQuality, viewportSize, onConfirm]);
 
   return (
     <Dialog open={!!file} onOpenChange={(open) => { if (!open) onCancel(); }}>
-      <DialogContent className="max-w-sm" onPointerDownOutside={(e) => e.preventDefault()}>
+      <DialogContent
+        className={viewportSize > DEFAULT_VIEWPORT ? "max-w-[440px]" : "max-w-sm"}
+        onPointerDownOutside={(e) => e.preventDefault()}
+      >
         <DialogHeader>
-          <DialogTitle>Adjust avatar</DialogTitle>
-          <DialogDescription>Drag to reposition. Scroll or use the slider to zoom.</DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
 
         {/* Crop viewport */}
         <div className="flex justify-center">
           <div
             ref={viewportRef}
-            className="relative overflow-hidden rounded-2xl bg-black cursor-grab active:cursor-grabbing select-none touch-none"
-            style={{ width: VIEWPORT, height: VIEWPORT }}
+            className="relative overflow-hidden rounded-2xl border border-border bg-background cursor-grab active:cursor-grabbing select-none touch-none hover:border-primary"
+            style={{ width: viewportSize, height: viewportSize }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
@@ -184,10 +200,10 @@ export function AvatarCropDialog({ file, onConfirm, onCancel }: AvatarCropDialog
                 draggable={false}
                 className="pointer-events-none absolute max-w-none"
                 style={{
-                  width: imgDisplayW,
-                  height: imgDisplayH,
-                  left: (VIEWPORT - imgDisplayW) / 2 + pan.x,
-                  top: (VIEWPORT - imgDisplayH) / 2 + pan.y,
+                  width: imgDisplayW + 2,
+                  height: imgDisplayH + 2,
+                  left: (viewportSize - imgDisplayW) / 2 + pan.x - 1,
+                  top: (viewportSize - imgDisplayH) / 2 + pan.y - 1,
                 }}
               />
             )}

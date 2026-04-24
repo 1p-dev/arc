@@ -3,9 +3,15 @@ import { BrowserRouter } from "react-router-dom";
 import { AlertTriangle, Loader2, Radio, RefreshCw, X } from "lucide-react";
 import { GatewayContext } from "@/gateway/store";
 import { useGatewayStatus } from "@/gateway/hooks";
+import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import type { RunCompleteInfo } from "@/hooks/useChatSync";
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
+import { BrandingSetupModal } from "@/components/branding/BrandingSettingsForm";
+
+type OnboardingStatusPayload = {
+  onboarded?: boolean;
+};
 
 // ---------------------------------------------------------------------------
 // BootstrapGate -- blocks the app until user onboarding is complete.
@@ -20,7 +26,9 @@ import { ProvidersSection } from "@/components/settings/ProvidersSection";
 
 export function BootstrapGate({ children }: { children: ReactNode }) {
   const gw = useContext(GatewayContext);
+  const { settings } = useSiteSettings();
   const [onboarded, setOnboarded] = useState<boolean | null>(null);
+  const [brandGatePassed, setBrandGatePassed] = useState(false);
   const checked = useRef(false);
 
   // One-shot check -- no reactive status subscription to avoid re-renders
@@ -35,7 +43,8 @@ export function BootstrapGate({ children }: { children: ReactNode }) {
         .then((res) => {
           if (cancelled) return;
           checked.current = true;
-          setOnboarded(!!(res.ok && (res.payload as any)?.onboarded));
+          const payload = res.payload as OnboardingStatusPayload | undefined;
+          setOnboarded(!!(res.ok && payload?.onboarded));
         })
         .catch(() => {
           // Retry after a short delay -- gateway might still be starting.
@@ -78,6 +87,10 @@ export function BootstrapGate({ children }: { children: ReactNode }) {
   // Onboarded -- render the normal app.
   if (onboarded) {
     return <>{children}</>;
+  }
+
+  if (!settings.brandingCompletedAt && !brandGatePassed) {
+    return <BrandingSetupModal onComplete={() => setBrandGatePassed(true)} />;
   }
 
   // Not onboarded -- full-page bootstrap chat.
