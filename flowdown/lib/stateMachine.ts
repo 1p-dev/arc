@@ -320,6 +320,7 @@ export interface FlowStateComplete {
   dispatchId: string;
   branchId?: string;
   result?: unknown;
+  scratchpad?: unknown;
 }
 
 export interface FlowStateFail {
@@ -414,7 +415,9 @@ function planComplete(
   if (stepState) {
     stepState.status = "completed";
     stepState.latestResult = call.result;
-    stepState.scratchpad = undefined; // terminal -- clear
+    if (call.scratchpad !== undefined) {
+      stepState.scratchpad = call.scratchpad;
+    }
   }
 
   if (call.branchId) {
@@ -461,16 +464,27 @@ function planComplete(
   // Dispatch the next step
   const dispatchId = newDispatchId();
   const nextStep = next.nextStep;
+  const isSelfDispatch = nextStep.name === currentStepName;
+  if (stepState && !isSelfDispatch) {
+    stepState.scratchpad = undefined; // terminal for this step
+  }
   after.currentStep = nextStep.name;
   after.activeDispatchId = dispatchId;
   after.currentAttempt = 1;
-  after.steps[nextStep.name] = {
-    name: nextStep.name,
-    status: "running",
-    attempts: 1,
-    activeDispatchId: dispatchId,
-    lastAttemptAt: Date.now(),
-  };
+  if (isSelfDispatch && stepState) {
+    stepState.status = "running";
+    stepState.attempts += 1;
+    stepState.activeDispatchId = dispatchId;
+    stepState.lastAttemptAt = Date.now();
+  } else {
+    after.steps[nextStep.name] = {
+      name: nextStep.name,
+      status: "running",
+      attempts: 1,
+      activeDispatchId: dispatchId,
+      lastAttemptAt: Date.now(),
+    };
+  }
 
   // If we followed a top-level GOTO, log it
   if (!call.branchId) {
