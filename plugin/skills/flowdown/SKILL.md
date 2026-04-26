@@ -526,6 +526,7 @@ Follow these when writing or editing flows. The linter will reject flows that br
 10. **Natural language uses normal sentence case.** Not everything is a keyword.
 11. **Steps longer than 30 lines** are a sign you should break into a sub-flow, unless the length comes from batched iteration prose that has no need for per-iteration engine guards.
 12. **If a suspension keyword (`ASK OPERATOR`, `WAIT`, `RETRY with a gap`) belongs inside a per-item loop, use a sentinel loop, not a batched step.** The engine can only suspend at step boundaries. If the executor calls `flow_state({action: "wait"})` from inside a batched for-each, the engine *will* suspend -- but on resume it re-dispatches the **same step from the top** with `operatorResponse` populated. There is no free "continue where you left off" inside a step body: the LLM has to rebuild loop state from `stepScratchpad` by hand, and a batched step's prose doesn't describe that reconstruction. In practice this means losing per-iteration state, double-processing items already handled, or skipping the one that triggered the wait. A sentinel loop avoids the problem by making each iteration its own step boundary.
+13. **One branch chain per step.** A step may contain one top-level `**IF**` chain: one `**IF**`, any number of `**ELSE IF**` clauses, and at most one `**ELSE**`. If you need a second independent decision, split it into another `### Step Name` and connect it with `**GOTO**` or normal fallthrough. Do not put two separate IF/ELSE blocks in one step.
 
 ---
 
@@ -711,6 +712,7 @@ Linting is cheap (sub-second for a typical flow) and catches the class of bug th
 - **L5**: no infinite loops — backward GOTOs need a bounded exit
 - **L6**: every branch path must terminate
 - **L10**: a bare `**ELSE**` must not follow multiple standalone `**IF**` blocks — use `**ELSE IF**` to chain them, or split into separate decisions
+- **L10**: each step may contain only one top-level branch chain — split separate decisions into separate steps
 - **L11**: `**RETURN**` and `**STOP**` are flow terminators, not English — they must start a line (or follow an `**IF**`/`**ELSE**` preamble) and must not share a line with "do not terminate" / "must complete" / "continue to next" language
 - **M1**: code fences must be balanced (every ``` opener has a closer)
 - **K1**: steps must not carry large bulleted guidance blocks (voice, tone, style rules, domain reference). Those belong in a skill; the step says "**RUN SKILL:** `name`" or "following the `name` skill" and trusts the skill for the detail. Thresholds: >8 top-level bullets or >500 chars of top-level bullet content

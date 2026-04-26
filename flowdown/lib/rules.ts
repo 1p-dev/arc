@@ -30,7 +30,7 @@ export const RULES: Rule[] = [
   { code: 'L7', severity: 'error', pass: 2, description: 'Flow terminates' },
   { code: 'L8', severity: 'error', pass: 1, description: 'No suspension keyword inside iteration prose' },
   { code: 'L9', severity: 'error', pass: 2, description: 'Suspension keywords sit at step boundaries' },
-  { code: 'L10', severity: 'error', pass: 1, description: 'ELSE unambiguous (no parallel IF blocks)' },
+  { code: 'L10', severity: 'error', pass: 1, description: 'One branch chain per step' },
   { code: 'L11', severity: 'error', pass: 1, description: 'RETURN/STOP used as terminators, not prose' },
 
   // Reference
