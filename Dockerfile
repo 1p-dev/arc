@@ -213,7 +213,7 @@ RUN su -s /bin/sh node -c ' \
     mkdir -p /app/node_modules/.cache/jiti; \
     cp /tmp/jiti/* /app/node_modules/.cache/jiti/ 2>/dev/null; \
     echo "Jiti cache: $(ls /app/node_modules/.cache/jiti/ 2>/dev/null | wc -l) files baked into image"; \
-    rm -rf /tmp/jiti /tmp/gateway-ready /tmp/openclaw \
+    rm -rf /tmp/jiti /tmp/gateway-ready /tmp/gateway-ready.json /tmp/openclaw \
            /home/node/.openclaw/sessions /home/node/.openclaw/agents \
            /home/node/.openclaw/skills /home/node/.openclaw/workspaces \
            /home/node/.openclaw/openclaw.json /home/node/.openclaw/models.json \

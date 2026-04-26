@@ -2,6 +2,10 @@
 
 echo "Starting Agency Agent..."
 
+# A stale marker from a previous process/container must never make /health report
+# ready before the current gateway has finished its compilation warm-up.
+rm -f /tmp/gateway-ready /tmp/gateway-ready.json
+
 # ── Root-only operations (volume mounts come in as root) ────────────
 chown -R node:node /home/node/.openclaw /data 2>/dev/null || true
 mkdir -p /data/tools/bin /data/tools/pip /data/tools/npm
