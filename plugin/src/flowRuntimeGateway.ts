@@ -2,9 +2,12 @@ import { randomUUID } from "crypto";
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import type { FlowRun } from "../../flowdown/lib/types.js";
+import { startArtifactRun, stopArtifactRun } from "./flowArtifactRunner.js";
 import {
   appendRuntimeEvent,
   getRun,
+  listEvents,
+  listRuns,
   newId,
   saveRunResult,
 } from "./flowRegistry.js";
@@ -20,6 +23,50 @@ type ValidationResult =
 const TERMINAL_STATUSES = new Set(["completed", "failed", "stopped", "cancelled"]);
 
 export function registerFlowRuntimeGateway(api: OpenClawPluginApi): void {
+  register(api, "flow.runs.start", async (params) => {
+    const run = startArtifactRun({
+      workspaceId: requiredString(params.workspaceId, "workspaceId"),
+      flowName: requiredString(params.flowName, "flowName"),
+      artifact: params.artifact as any,
+      input: isPlainObject(params.input) ? params.input : {},
+      agentId: typeof params.agentId === "string" ? params.agentId : undefined,
+      flowPath: typeof params.flowPath === "string" ? params.flowPath : undefined,
+      parentRunId: typeof params.parentRunId === "string" ? params.parentRunId : null,
+      callerStep: typeof params.callerStep === "string" ? params.callerStep : null,
+      gatewayUrl: typeof params.gatewayUrl === "string" ? params.gatewayUrl : undefined,
+      triggeredBy: isPlainObject(params.triggeredBy) ? params.triggeredBy as any : undefined,
+    });
+    return { run };
+  });
+
+  register(api, "flow.runs.stop", async (params) => {
+    const run = await stopArtifactRun(requiredString(params.runId, "runId"), stringParam(params.reason, "stopped_by_request"));
+    return { run };
+  });
+
+  register(api, "flow.runs.get", async (params) => {
+    const run = requireRun(params);
+    return { run };
+  });
+
+  register(api, "flow.runs.list", async (params) => ({
+    runs: listRuns({
+      workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
+      flowName: typeof params.flowName === "string" ? params.flowName : undefined,
+      status: parseRunStatusFilter(params.status),
+      limit: params.limit == null ? undefined : numberParam(params.limit, "limit"),
+      offset: params.offset == null ? undefined : numberParam(params.offset, "offset"),
+    }),
+  }));
+
+  register(api, "flow.runs.events", async (params) => ({
+    events: listEvents({
+      runId: requiredString(params.runId, "runId"),
+      since: params.since == null ? undefined : numberParam(params.since, "since"),
+      limit: params.limit == null ? undefined : numberParam(params.limit, "limit"),
+    }),
+  }));
+
   register(api, "flow.runtime.log", async (params) => {
     const run = requireRun(params);
     const level = stringParam(params.level, "info");
@@ -299,6 +346,13 @@ function numberParam(value: unknown, name: string): number {
     throw new Error(`${name} must be a finite number`);
   }
   return value;
+}
+
+function parseRunStatusFilter(value: unknown): any {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value) && value.every((item) => typeof item === "string")) return value;
+  if (value == null) return undefined;
+  throw new Error("status must be a string or array of strings");
 }
 
 type ResponseFormat =

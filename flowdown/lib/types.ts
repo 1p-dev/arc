@@ -317,6 +317,12 @@ export type FlowEventKind =
   | "agent_call_started"
   | "agent_call_completed"
   | "agent_call_failed"
+  | "artifact_started"
+  | "artifact_stdout"
+  | "artifact_stderr"
+  | "artifact_completed"
+  | "artifact_failed"
+  | "artifact_stop_requested"
   | "dispatch_failed";
 
 export interface FlowEvent {
