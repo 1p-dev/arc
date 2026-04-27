@@ -590,64 +590,54 @@ CHECKERS.Y3 = (flow) => {
   return errs;
 };
 
-// ---- L10: one branch chain per step ----
+// ---- L10: ELSE ambiguity ----
 //
-// Flowdown relies on linting to keep the runtime simple and strict. A step
-// may contain one top-level IF / ELSE IF / ELSE chain. A second independent
-// top-level IF in the same step is a separate decision and must be split into
-// its own step. This avoids ambiguous `else` branch ids and keeps each step as
-// a clear engine checkpoint.
+// A bare `**ELSE**` must attach to exactly one IF chain. If multiple
+// standalone `**IF**` blocks precede the ELSE without being linked via
+// `**ELSE IF**` (and without unrelated content breaking them into
+// independent chains), the ELSE's target is ambiguous. Flowdown's whole
+// point is zero ambiguity -- error, not warning.
 
 CHECKERS.L10 = (flow) => {
   const errs: LintResult[] = [];
   for (const s of flow.steps) {
-    const branchOpeners = [
-      ...s.keywords.IF.map(k => ({ ...k, kind: 'IF' as const })),
-      ...s.keywords.ELSE_IF.map(k => ({ ...k, kind: 'ELSE IF' as const })),
-      ...s.keywords.ELSE.map(k => ({ ...k, kind: 'ELSE' as const })),
-    ]
-      // Branch keywords inside branch action bullets are nested decisions.
-      // The runtime does not model nested branches today; L10 is specifically
-      // about the top-level branch chain for this step.
-      .filter(k => !k.listItem && !k.blockquote)
-      .sort((a, b) => a.line - b.line);
-
-    let sawIf = false;
-    let ifCount = 0;
+    let openIfs = 0;
     let firstIfLine = 0;
-    for (const opener of branchOpeners) {
-      if (opener.kind === 'IF') {
-        ifCount += 1;
-        if (!sawIf) {
-          sawIf = true;
-          firstIfLine = opener.line;
-          continue;
-        }
-        errs.push(fail(
-          'L10',
-          `"${s.name}": second top-level IF in the same step (first at line ${firstIfLine}, second at line ${opener.line}). Flowdown allows one branch chain per step.`,
-          s.name,
-          opener.line,
-          'Split the second decision into a separate step and connect it with GOTO or sequential fallthrough',
-        ));
+    for (const bl of s.bodyLines) {
+      const t = bl.text.trim();
+      if (/^\*\*ELSE\s+IF\*\*/i.test(t)) {
+        // Chain continues; don't touch openIfs.
         continue;
       }
-
-      if (!sawIf) {
-        errs.push(fail(
-          'L10',
-          `"${s.name}": ${opener.kind} has no preceding top-level IF`,
-          s.name,
-          opener.line,
-          `Start the branch chain with **IF**, or remove this **${opener.kind}**`,
-        ));
+      if (/^\*\*ELSE\*\*/i.test(t)) {
+        if (openIfs === 0) {
+          errs.push(fail(
+            'L10',
+            `"${s.name}": ELSE has no preceding IF`,
+            s.name, bl.lineNum,
+            'Remove the ELSE or add an IF above it',
+          ));
+        } else if (openIfs > 1) {
+          errs.push(fail(
+            'L10',
+            `"${s.name}": ELSE is ambiguous - ${openIfs} standalone IF blocks precede it (first at line ${firstIfLine}). The ELSE could attach to any of them.`,
+            s.name, bl.lineNum,
+            'Change all but the first **IF** in the chain to **ELSE IF**, or split the decisions into separate chains each with their own ELSE',
+          ));
+        }
+        openIfs = 0;
+        continue;
       }
-    }
-
-    if (ifCount > 1) {
-      // One error per extra IF is enough. ELSE rows in the same invalid step
-      // would only duplicate the same structural problem.
-      continue;
+      if (/^\*\*IF\*\*/i.test(t)) {
+        if (openIfs === 0) firstIfLine = bl.lineNum;
+        openIfs++;
+        continue;
+      }
+      // Any other non-blank, non-branch-item line that isn't part of the
+      // IF header itself closes the chain -- the next IF will be independent.
+      if (t && !t.startsWith('- ') && !t.startsWith('>')) {
+        openIfs = 0;
+      }
     }
   }
   return errs;
@@ -709,45 +699,6 @@ CHECKERS.L11 = (flow) => {
       }
     }
   }
-  return errs;
-};
-
-// ---- L12: control keywords must not hide inside prose conditionals ----
-//
-// Free-form prose is fine, but prose like:
-//   "if the queue is empty, **GOTO** Summarise"
-// makes control flow depend on the engine recognising a mid-sentence keyword.
-// Real control decisions must be expressed as top-level Flowdown structure:
-//   **IF** queue is empty
-//   - **GOTO** Summarise
-
-CHECKERS.L12 = (flow) => {
-  const errs: LintResult[] = [];
-  const PROSE_CONDITIONAL = /\b(if|when|unless)\b/i;
-  const CONTROL_KW = /\*\*(GOTO|STOP|RETURN|WAIT|ASK\s+OPERATOR|RUN\s+FLOW:|RUN\s+SCRIPT:|RUN\s+JOB:|RUN\s+SKILL:)\*\*/i;
-
-  for (const s of flow.steps) {
-    for (const bl of s.bodyLines) {
-      const raw = bl.text.trim();
-      if (!raw) continue;
-      if (raw.startsWith('>')) continue;
-      if (/^[-*]\s+/.test(raw)) continue;
-      if (/^\*\*(IF|ELSE\s+IF|ELSE|GOTO|STOP|RETURN|WAIT|ASK\s+OPERATOR|RUN\s+FLOW:|RUN\s+SCRIPT:|RUN\s+JOB:|RUN\s+SKILL:)\*\*/i.test(raw)) {
-        continue;
-      }
-      if (!PROSE_CONDITIONAL.test(raw)) continue;
-      const kw = raw.match(CONTROL_KW);
-      if (!kw) continue;
-      errs.push(fail(
-        'L12',
-        `"${s.name}": prose conditional hides control keyword **${kw[1].toUpperCase()}**. Express the decision as a real top-level Flowdown branch instead of mid-sentence prose.`,
-        s.name,
-        bl.lineNum,
-        `Rewrite as a top-level **IF** / branch-item block, e.g. **IF** <condition> then - **${kw[1].toUpperCase()}** ...`,
-      ));
-    }
-  }
-
   return errs;
 };
 

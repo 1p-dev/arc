@@ -75,8 +75,6 @@ function cloneRun(run: FlowRun): FlowRun {
     ...run,
     inputs: { ...run.inputs },
     steps: Object.fromEntries(Object.entries(run.steps).map(([k, v]) => [k, { ...v }])),
-    runScratchpadPath: run.runScratchpadPath ?? null,
-    runScratchpadUpdatedAt: run.runScratchpadUpdatedAt ?? null,
     waitState: run.waitState ? { ...run.waitState } : null,
     triggeredBy: { ...run.triggeredBy },
   };
@@ -179,55 +177,22 @@ export function buildBranchMap(step: FlowStep): FlowBranchInfo[] | null {
  */
 export function gotoTargetInBranch(step: FlowStep, branchInfo: FlowBranchInfo): string | null {
   for (const goto of step.keywords.GOTO) {
-    if (
-      goto.line >= branchInfo.startLine
-      && goto.line <= branchInfo.endLine
-      && isExecutableGotoKeyword(goto)
-      && !isNestedUnderDifferentBranch(step, branchInfo, goto.line)
-    ) {
+    if (goto.line >= branchInfo.startLine && goto.line <= branchInfo.endLine) {
       return (goto.target as string) || null;
     }
   }
   return null;
-}
-
-function isNestedUnderDifferentBranch(step: FlowStep, branchInfo: FlowBranchInfo, line: number): boolean {
-  const branchOpeners = [
-    ...step.keywords.IF,
-    ...step.keywords.ELSE_IF,
-    ...step.keywords.ELSE,
-  ]
-    .filter((kw) => kw.line >= branchInfo.startLine && kw.line <= branchInfo.endLine)
-    .sort((a, b) => a.line - b.line);
-  for (const opener of branchOpeners) {
-    if (opener.line === branchInfo.startLine) continue;
-    if (opener.line < line) return true;
-  }
-  return false;
 }
 
 /** Find a top-level GOTO in a step body (outside any branch). */
 export function topLevelGotoTarget(step: FlowStep): string | null {
   const branches = buildBranchMap(step);
   for (const goto of step.keywords.GOTO) {
-    if (
-      isExecutableGotoKeyword(goto)
-      && (!branches || branches.every((b) => goto.line < b.startLine || goto.line > b.endLine))
-    ) {
+    if (!branches || branches.every((b) => goto.line < b.startLine || goto.line > b.endLine)) {
       return (goto.target as string) || null;
     }
   }
   return null;
-}
-
-function isExecutableGotoKeyword(goto: { text: string; blockquote: boolean }): boolean {
-  if (goto.blockquote) return false;
-  const stripped = goto.text
-    .trim()
-    .replace(/^[-*]\s+/, "")
-    .replace(/\*\*/g, "")
-    .trim();
-  return /^GOTO\b/i.test(stripped);
 }
 
 /** Find a RUN FLOW target inside a step body. v1: the first one we see. */
@@ -355,7 +320,6 @@ export interface FlowStateComplete {
   dispatchId: string;
   branchId?: string;
   result?: unknown;
-  runScratchpad?: unknown;
 }
 
 export interface FlowStateFail {
@@ -363,7 +327,7 @@ export interface FlowStateFail {
   dispatchId: string;
   reason: string;
   retry?: boolean;
-  runScratchpad?: unknown;
+  scratchpad?: unknown;
 }
 
 export interface FlowStateWait {
@@ -372,7 +336,7 @@ export interface FlowStateWait {
   waitFor: string;
   timeoutMs?: number;
   question?: string;
-  runScratchpad?: unknown;
+  scratchpad?: unknown;
 }
 
 export interface FlowStateReturn {
@@ -450,12 +414,7 @@ function planComplete(
   if (stepState) {
     stepState.status = "completed";
     stepState.latestResult = call.result;
-    if (call.runScratchpad !== undefined) {
-      after.runScratchpadUpdatedAt = new Date().toISOString();
-    }
-  }
-  if (call.runScratchpad !== undefined) {
-    (after as FlowRun & { runScratchpad?: unknown }).runScratchpad = call.runScratchpad;
+    stepState.scratchpad = undefined; // terminal -- clear
   }
 
   if (call.branchId) {
@@ -502,24 +461,16 @@ function planComplete(
   // Dispatch the next step
   const dispatchId = newDispatchId();
   const nextStep = next.nextStep;
-  const isSelfDispatch = nextStep.name === currentStepName;
   after.currentStep = nextStep.name;
   after.activeDispatchId = dispatchId;
   after.currentAttempt = 1;
-  if (isSelfDispatch && stepState) {
-    stepState.status = "running";
-    stepState.attempts += 1;
-    stepState.activeDispatchId = dispatchId;
-    stepState.lastAttemptAt = Date.now();
-  } else {
-    after.steps[nextStep.name] = {
-      name: nextStep.name,
-      status: "running",
-      attempts: 1,
-      activeDispatchId: dispatchId,
-      lastAttemptAt: Date.now(),
-    };
-  }
+  after.steps[nextStep.name] = {
+    name: nextStep.name,
+    status: "running",
+    attempts: 1,
+    activeDispatchId: dispatchId,
+    lastAttemptAt: Date.now(),
+  };
 
   // If we followed a top-level GOTO, log it
   if (!call.branchId) {
@@ -569,9 +520,8 @@ function planFail(
   }
 
   // Persist scratchpad so the LLM can see it on the retry dispatch
-  if (call.runScratchpad !== undefined) {
-    (after as FlowRun & { runScratchpad?: unknown }).runScratchpad = call.runScratchpad;
-    after.runScratchpadUpdatedAt = new Date().toISOString();
+  if (call.scratchpad !== undefined) {
+    stepState.scratchpad = call.scratchpad;
   }
   stepState.latestFailure = call.reason;
   stepState.status = "failed";
@@ -643,6 +593,7 @@ function planFail(
   }
 
   // No retry budget, or retry: false, or exhausted. Handle the error.
+  stepState.scratchpad = undefined; // terminal for this step
   if (stepDef.keywords.ON_ERROR.length > 0) {
     // Step-level ON ERROR -- v1 treats this as "the error is handled; log
     // and fall through to the next step sequentially". More sophisticated
@@ -717,10 +668,9 @@ function planWait(
   const stepState = after.steps[currentStepName];
   if (stepState) {
     stepState.status = "waiting";
-  }
-  if (call.runScratchpad !== undefined) {
-    (after as FlowRun & { runScratchpad?: unknown }).runScratchpad = call.runScratchpad;
-    after.runScratchpadUpdatedAt = new Date().toISOString();
+    if (call.scratchpad !== undefined) {
+      stepState.scratchpad = call.scratchpad;
+    }
   }
 
   const expiresAt = call.timeoutMs ? Date.now() + call.timeoutMs : undefined;
@@ -772,6 +722,7 @@ function planReturn(
   if (stepState) {
     stepState.status = "completed";
     stepState.latestResult = call.result;
+    stepState.scratchpad = undefined;
   }
   after.status = "completed";
   after.currentStep = null;
@@ -792,6 +743,7 @@ function planStop(
   const stepState = after.steps[currentStepName];
   if (stepState) {
     stepState.status = "completed";
+    stepState.scratchpad = undefined;
   }
   after.status = "stopped";
   after.currentStep = null;
@@ -850,14 +802,14 @@ export function planTimerWake(run: FlowRun, flow: ParsedFlow): PlannedTransition
 
 /**
  * Wake a suspended run because the operator responded. Re-dispatches the
- * same step with the response injected into the run scratchpad under
- * `__operatorResponse`, and a fresh dispatchId.
+ * same step with the response injected into the step scratchpad under
+ * `waitState.response`, and a fresh dispatchId.
  *
  * The dispatch.ts context builder picks up `operatorResponse` from
  * `run.waitState.response` BEFORE we clear waitState -- nothing lost.
  */
 /**
- * Coerce whatever the LLM stored as a run scratchpad into a plain object so
+ * Coerce whatever the LLM stored as a scratchpad into a plain object so
  * that layering (e.g. __operatorResponse on resume) doesn't shred a
  * string or array via spread. Accepts:
  *   - object -> used as-is
@@ -926,15 +878,18 @@ export function planOperatorResponse(
   const dispatchId = newDispatchId();
   const prevAttempts = after.steps[stepName]?.attempts ?? 0;
 
-  // Store the response on the run scratchpad so it is visible to the next
+  // Store the response on the step state so it is visible to the next
   // dispatch context via operatorResponse.
-  {
-    const raw = (after as FlowRun & { runScratchpad?: unknown }).runScratchpad;
-    const scratch = coerceScratchpadToObject(raw);
-    (after as FlowRun & { runScratchpad?: unknown }).runScratchpad = { ...scratch, __operatorResponse: response };
-    after.runScratchpadUpdatedAt = new Date().toISOString();
-  }
   if (after.steps[stepName]) {
+    // Normalise the existing scratchpad to a plain object before spreading.
+    // If the LLM passed a JSON string (or null, or an array) into
+    // flow_state({scratchpad: ...}), a raw spread would produce garbage
+    // (char-indexed map for strings, integer-indexed for arrays). Parse
+    // strings that look like JSON objects; wrap anything else under a
+    // `_prev` key so it stays visible but doesn't shred.
+    const raw = after.steps[stepName].scratchpad;
+    const scratch = coerceScratchpadToObject(raw);
+    after.steps[stepName].scratchpad = { ...scratch, __operatorResponse: response };
     after.steps[stepName].status = "running";
     after.steps[stepName].activeDispatchId = dispatchId;
     after.steps[stepName].lastAttemptAt = Date.now();

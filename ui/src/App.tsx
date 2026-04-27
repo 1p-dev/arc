@@ -88,6 +88,7 @@ const App = () => (
                     <Route path="/cron" element={<CronJobs />} />
                     <Route path="/manage/flows" element={<FlowRuns />} />
                     <Route path="/manage/flows/library" element={<FlowRuns />} />
+                    <Route path="/manage/flows/runs" element={<FlowRuns />} />
                     <Route path="/manage/flows/:runId" element={<FlowRunDetail />} />
                     <Route path="/manage/communication" element={<Communication />} />
                     <Route path="/debug/sessions" element={<DebugSessions />} />

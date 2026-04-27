@@ -51,6 +51,14 @@ interface FlowCanvasProps {
     changed: Set<string>;
     removed: Set<string>;
   };
+  /**
+   * Width (px) of an overlay panel sitting on top of the canvas's right
+   * edge. Used by `panToCard` to keep focused cards inside the visible
+   * band rather than under the panel. Defaults to 360 to match the
+   * preview pane's floating detail panel. Pass 0 when the canvas lives
+   * in its own grid column with no overlay (e.g. the run-detail page).
+   */
+  rightOverlayWidth?: number;
 }
 
 const MIN_ZOOM = 0.2;
@@ -59,7 +67,7 @@ const CLICK_THRESHOLD_PX = 5;
 const FOCUS_ZOOM = 1.0;
 
 export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function FlowCanvas(
-  { graph, selectedCardId, onSelectCard, onRunFlow, onNavigateStep, onZoomChange, recentlyChanged },
+  { graph, selectedCardId, onSelectCard, onRunFlow, onNavigateStep, onZoomChange, recentlyChanged, rightOverlayWidth = 360 },
   ref,
 ) {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -357,13 +365,15 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
       const pos = layout.positions.get(cardId);
       if (!pos) return;
       const wrap = wrapRef.current;
-      const DETAIL_PANEL_WIDTH = 360;
       const TOOLBAR_TOP_INSET = 48;
       const EDGE_PAD = 40;
       const z = targetZoom ?? Math.max(liveViewRef.current.zoom, 0.9);
       const vw = wrap.clientWidth;
       const vh = wrap.clientHeight;
-      const visibleWidth = Math.max(100, vw - DETAIL_PANEL_WIDTH);
+      // The canvas may have an overlay panel on its right (preview pane).
+      // When the canvas lives in its own grid column (run-detail page),
+      // pass rightOverlayWidth=0 so the visible band fills the wrap.
+      const visibleWidth = Math.max(100, vw - (rightOverlayWidth ?? 0));
       const visibleCentreX = visibleWidth / 2;
       const visibleTop = TOOLBAR_TOP_INSET;
       const visibleBottom = vh;
@@ -441,7 +451,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
 
       commitView(panX, panY, z, true);
     },
-    [layout, commitView],
+    [layout, commitView, rightOverlayWidth, graph],
   );
 
   const zoomToFit = useCallback(() => {

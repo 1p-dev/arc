@@ -1,11 +1,10 @@
-// /manage/flows          -- tabbed Flows page, Runs tab (default)
-// /manage/flows/library   -- Library tab (flow definitions + triggers)
+// /manage/flows           -- tabbed Flows page, Library tab (default)
+// /manage/flows/library   -- Library tab (alias of the default landing)
+// /manage/flows/runs      -- Runs tab (historical + live execution snapshots)
 //
-// Runs tab: historical + live execution snapshots (feeds from
-// `flowdown.listRuns`).
-// Library tab: every flow the runtime knows about across every
-// workspace, with inline trigger subscriptions and the operator
-// controls to enable/disable/test-fire them.
+// Library tab leads because it answers "what flows exist + are firing?",
+// which is the more common operator question. Runs is the secondary view
+// for drilling into a specific execution.
 
 import { useCallback, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -15,12 +14,15 @@ import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import FlowRunsTable from "@/pages/flows/FlowRunsTable";
 import FlowLibraryTable from "@/pages/flows/FlowLibraryTable";
 
-type Tab = "runs" | "library";
+type Tab = "library" | "runs";
 
 export default function FlowRuns() {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
-  const tab: Tab = pathname.endsWith("/library") ? "library" : "runs";
+  // Library is the default landing tab. /manage/flows/runs is the
+  // explicit Runs view; /manage/flows or /manage/flows/library both
+  // land on Library.
+  const tab: Tab = pathname.endsWith("/runs") ? "runs" : "library";
   const [runTotal, setRunTotal] = useState(0);
   const [flowCount, setFlowCount] = useState(0);
 
@@ -33,7 +35,7 @@ export default function FlowRuns() {
   const setTab = useCallback((next: Tab) => {
     // Preserve any query string (deep-link flow/ws params used by
     // FlowLibraryTable to auto-expand a specific row).
-    const suffix = next === "library" ? "/library" : "";
+    const suffix = next === "runs" ? "/runs" : "";
     navigate(`/manage/flows${suffix}${search}`, { replace: true });
   }, [navigate, search]);
 
@@ -44,19 +46,19 @@ export default function FlowRuns() {
           <h1 className="text-xl font-semibold">Flows</h1>
           <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
             <TabsList>
-              <TabsTrigger value="runs">Runs</TabsTrigger>
               <TabsTrigger value="library">Library</TabsTrigger>
+              <TabsTrigger value="runs">Runs</TabsTrigger>
             </TabsList>
           </Tabs>
         </div>
       }
     >
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
-        <TabsContent value="runs" className="mt-0">
-          <FlowRunsTable onTotalChange={setRunTotal} />
-        </TabsContent>
         <TabsContent value="library" className="mt-0">
           <FlowLibraryTable onCountChange={setFlowCount} />
+        </TabsContent>
+        <TabsContent value="runs" className="mt-0">
+          <FlowRunsTable onTotalChange={setRunTotal} />
         </TabsContent>
       </Tabs>
     </PageShell>

@@ -225,6 +225,20 @@ export default function FlowRunDetail() {
     return { added, changed, removed };
   }, [run, flowFile.flowGraph]);
 
+  // Auto-fit the chart to the canvas the first time the graph loads.
+  // The visualiser's natural layout places cards assuming the floating
+  // overlay panel from the preview pane; here the right rail is a
+  // sibling grid column, so the cards' world-coords end up under the
+  // rail (or off to the side) without an explicit fit. Done once per
+  // run so subsequent zooming/panning is the operator's call.
+  const fittedRunIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!flowFile.flowGraph || !canvasRef.current || !runId) return;
+    if (fittedRunIdRef.current === runId) return;
+    fittedRunIdRef.current = runId;
+    requestAnimationFrame(() => canvasRef.current?.zoomToFit());
+  }, [flowFile.flowGraph, runId]);
+
   // Map stepName -> first matching card id, for event -> card navigation.
   const stepToCardId = useMemo(() => {
     const m = new Map<string, string>();
@@ -260,8 +274,8 @@ export default function FlowRunDetail() {
             variant="ghost"
             size="icon"
             className="h-8 w-8"
-            onClick={() => navigate("/manage/flows")}
-            aria-label="Back to flows"
+            onClick={() => navigate("/manage/flows/runs")}
+            aria-label="Back to runs"
           >
             <ArrowLeft className="h-4 w-4" />
           </Button>
@@ -345,6 +359,11 @@ export default function FlowRunDetail() {
                 onRunFlow={() => {}}
                 onNavigateStep={() => {}}
                 recentlyChanged={recentlyChanged}
+                /* Run-detail page lays the canvas in its own grid
+                   column; the right rail is a sibling, not an overlay,
+                   so panToCard should treat the wrap's full width as
+                   visible. */
+                rightOverlayWidth={0}
               />
             )}
           </div>
