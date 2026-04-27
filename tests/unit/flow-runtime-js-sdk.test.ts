@@ -1,8 +1,8 @@
 import { describe, it, expect, afterEach } from "vitest";
 import {
-  EasyFlowRuntime,
+  FlowdownRuntime,
   FlowStopRequestedError,
-} from "../../flowdown/runtime/js/easy-flow-runtime.mjs";
+} from "../../flowdown/runtime/js/flowdown-runtime.mjs";
 
 const ORIGINAL_ENV = { ...process.env };
 
@@ -21,10 +21,10 @@ function makeTransport(handler?: (method: string, params: Record<string, unknown
   };
 }
 
-describe("EasyFlowRuntime JavaScript SDK", () => {
+describe("FlowdownRuntime JavaScript SDK", () => {
   it("wraps runtime calls with run identity", async () => {
     const transport = makeTransport();
-    const flow = new EasyFlowRuntime({
+    const flow = new FlowdownRuntime({
       runId: "run_1",
       runToken: "token_1",
       transport,
@@ -68,7 +68,7 @@ describe("EasyFlowRuntime JavaScript SDK", () => {
       }
       return {};
     });
-    const flow = new EasyFlowRuntime({
+    const flow = new FlowdownRuntime({
       runId: "run_1",
       agentId: "default-agent",
       transport,
@@ -116,7 +116,7 @@ describe("EasyFlowRuntime JavaScript SDK", () => {
     process.env.EASY_WORKSPACE_ID = "ws_env";
     process.env.EASY_FLOW_INPUT_JSON = JSON.stringify({ inbox: "support" });
 
-    const flow = EasyFlowRuntime.fromEnv({ transport: makeTransport() });
+    const flow = FlowdownRuntime.fromEnv({ transport: makeTransport() });
 
     expect(flow.runId).toBe("run_env");
     expect(flow.runToken).toBe("token_env");
@@ -129,7 +129,7 @@ describe("EasyFlowRuntime JavaScript SDK", () => {
       stopRequested: true,
       reason: "operator_stop",
     }));
-    const flow = new EasyFlowRuntime({
+    const flow = new FlowdownRuntime({
       runId: "run_1",
       transport,
     });

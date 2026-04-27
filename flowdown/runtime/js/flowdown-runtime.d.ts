@@ -2,7 +2,7 @@ export interface FlowRuntimeTransport {
   request(method: string, params?: Record<string, unknown>): Promise<unknown>;
 }
 
-export interface EasyFlowRuntimeOptions {
+export interface FlowdownRuntimeOptions {
   runId?: string;
   runToken?: string;
   workspaceId?: string;
@@ -33,7 +33,7 @@ export interface AgentCallOptions {
   metadata?: unknown;
 }
 
-export declare class EasyFlowRuntime {
+export declare class FlowdownRuntime {
   readonly runId: string;
   readonly runToken: string | null;
   readonly workspaceId: string | null;
@@ -42,8 +42,8 @@ export declare class EasyFlowRuntime {
   readonly input: Record<string, unknown>;
   readonly transport: FlowRuntimeTransport;
 
-  constructor(options?: EasyFlowRuntimeOptions);
-  static fromEnv(options?: EasyFlowRuntimeOptions): EasyFlowRuntime;
+  constructor(options?: FlowdownRuntimeOptions);
+  static fromEnv(options?: FlowdownRuntimeOptions): FlowdownRuntime;
 
   call(method: string, params?: Record<string, unknown>): Promise<unknown>;
   log(message: string, data?: unknown): Promise<unknown>;
@@ -76,12 +76,12 @@ export declare class FlowStopRequestedError extends Error {
 }
 
 export declare class HttpJsonGatewayTransport implements FlowRuntimeTransport {
-  constructor(options?: EasyFlowRuntimeOptions);
+  constructor(options?: FlowdownRuntimeOptions);
   request(method: string, params?: Record<string, unknown>): Promise<unknown>;
 }
 
 export declare class WebSocketGatewayTransport implements FlowRuntimeTransport {
-  constructor(options?: EasyFlowRuntimeOptions & {
+  constructor(options?: FlowdownRuntimeOptions & {
     client?: Record<string, unknown>;
     role?: string;
     scopes?: string[];
@@ -91,4 +91,4 @@ export declare class WebSocketGatewayTransport implements FlowRuntimeTransport {
   close(): void;
 }
 
-export declare function createDefaultTransport(options?: EasyFlowRuntimeOptions): FlowRuntimeTransport;
+export declare function createDefaultTransport(options?: FlowdownRuntimeOptions): FlowRuntimeTransport;

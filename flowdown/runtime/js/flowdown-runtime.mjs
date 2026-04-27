@@ -1,6 +1,6 @@
 const DEFAULT_TIMEOUT_MS = 30_000;
 
-export class EasyFlowRuntime {
+export class FlowdownRuntime {
   constructor(options = {}) {
     this.runId = requiredString(options.runId ?? env("EASY_RUN_ID"), "runId");
     this.runToken = optionalString(options.runToken ?? env("EASY_RUN_TOKEN"));
@@ -12,7 +12,7 @@ export class EasyFlowRuntime {
   }
 
   static fromEnv(options = {}) {
-    return new EasyFlowRuntime(options);
+    return new FlowdownRuntime(options);
   }
 
   async call(method, params = {}) {
@@ -200,7 +200,7 @@ export class WebSocketGatewayTransport {
     this.WebSocketImpl = options.WebSocketImpl ?? globalThis.WebSocket;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.client = options.client ?? {
-      id: "easy-flow-runtime",
+      id: "flowdown-runtime",
       version: "0.1.0",
       platform: "node",
       mode: "backend",
