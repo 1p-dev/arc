@@ -144,6 +144,21 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
   // keep operator config in its own sibling file.
   const CONFIG_PATH = path.join(os.homedir(), ".openclaw", "operator.json");
 
+  // Read + parse operator.json defensively. An empty file (zero bytes from
+  // an interrupted write, or a manually-touched file) made JSON.parse throw
+  // "Unexpected end of JSON input" and surfaced as a user-visible save error.
+  // Treat empty or malformed contents the same as a missing file.
+  async function readOperatorConfig(): Promise<{ channels?: unknown; routing?: Record<string, any> }> {
+    let raw: string;
+    try {
+      raw = await fs.readFile(CONFIG_PATH, "utf-8");
+    } catch {
+      return {};
+    }
+    if (!raw.trim()) return {};
+    try { return JSON.parse(raw); } catch { return {}; }
+  }
+
   // -- sync config reader -------------------------------------------------
   setOperatorConfigReader((): OperatorConfig => {
     try {
@@ -315,8 +330,7 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
 
   api.registerGatewayMethod("operator.getConfig", async ({ respond }: any) => {
     try {
-      const raw = await fs.readFile(CONFIG_PATH, "utf-8").catch(() => "{}");
-      const parsed = JSON.parse(raw) as { channels?: unknown; routing?: Record<string, any> };
+      const parsed = await readOperatorConfig();
       respond(true, {
         channels: opNormaliseChannelTargets(parsed.channels),
         routing: parsed.routing ?? {},
@@ -333,8 +347,7 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
   // Routing is merged per urgency tier.
   api.registerGatewayMethod("operator.setConfig", async ({ params, respond }: any) => {
     try {
-      const raw = await fs.readFile(CONFIG_PATH, "utf-8").catch(() => "{}");
-      const existing = JSON.parse(raw) as { channels?: unknown; routing?: Record<string, any> };
+      const existing = await readOperatorConfig();
       const mergedChannels = opNormaliseChannelTargets(existing.channels);
 
       if (params?.channels && typeof params.channels === "object") {
