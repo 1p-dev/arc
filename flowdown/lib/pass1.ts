@@ -712,6 +712,45 @@ CHECKERS.L11 = (flow) => {
   return errs;
 };
 
+// ---- L12: control keywords must not hide inside prose conditionals ----
+//
+// Free-form prose is fine, but prose like:
+//   "if the queue is empty, **GOTO** Summarise"
+// makes control flow depend on the engine recognising a mid-sentence keyword.
+// Real control decisions must be expressed as top-level Flowdown structure:
+//   **IF** queue is empty
+//   - **GOTO** Summarise
+
+CHECKERS.L12 = (flow) => {
+  const errs: LintResult[] = [];
+  const PROSE_CONDITIONAL = /\b(if|when|unless)\b/i;
+  const CONTROL_KW = /\*\*(GOTO|STOP|RETURN|WAIT|ASK\s+OPERATOR|RUN\s+FLOW:|RUN\s+SCRIPT:|RUN\s+JOB:|RUN\s+SKILL:)\*\*/i;
+
+  for (const s of flow.steps) {
+    for (const bl of s.bodyLines) {
+      const raw = bl.text.trim();
+      if (!raw) continue;
+      if (raw.startsWith('>')) continue;
+      if (/^[-*]\s+/.test(raw)) continue;
+      if (/^\*\*(IF|ELSE\s+IF|ELSE|GOTO|STOP|RETURN|WAIT|ASK\s+OPERATOR|RUN\s+FLOW:|RUN\s+SCRIPT:|RUN\s+JOB:|RUN\s+SKILL:)\*\*/i.test(raw)) {
+        continue;
+      }
+      if (!PROSE_CONDITIONAL.test(raw)) continue;
+      const kw = raw.match(CONTROL_KW);
+      if (!kw) continue;
+      errs.push(fail(
+        'L12',
+        `"${s.name}": prose conditional hides control keyword **${kw[1].toUpperCase()}**. Express the decision as a real top-level Flowdown branch instead of mid-sentence prose.`,
+        s.name,
+        bl.lineNum,
+        `Rewrite as a top-level **IF** / branch-item block, e.g. **IF** <condition> then - **${kw[1].toUpperCase()}** ...`,
+      ));
+    }
+  }
+
+  return errs;
+};
+
 // ---- K1: Knowledge extraction ----
 //
 // Flow steps should contain flow LOGIC: decisions, invocations, transitions.

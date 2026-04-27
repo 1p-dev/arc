@@ -216,11 +216,6 @@ export interface FlowStepState {
   lastAttemptAt?: number;
   latestResult?: unknown;
   latestFailure?: string;
-  /**
-   * Step-local scratch state that survives WAIT+wake and retry re-dispatches
-   * of the SAME step. Cleared when the step reaches a terminal status.
-   */
-  scratchpad?: unknown;
 }
 
 export interface FlowOperatorPrompt {
@@ -260,6 +255,9 @@ export interface FlowRun {
   currentAttempt: number;
   inputs: Record<string, unknown>;
   steps: Record<string, FlowStepState>;
+  runScratchpad?: unknown;
+  runScratchpadPath?: string | null;
+  runScratchpadUpdatedAt?: string | null;
   waitState: FlowWaitState | null;
 
   triggeredBy: FlowRunTrigger;
@@ -334,7 +332,7 @@ export interface FlowEvent {
  *   timer wake, operator response). The LLM's session already has the
  *   flow file, inputs, and previousResults as prior turns. We send a
  *   short continuation with only what changed (operator response,
- *   latest failure, scratchpad).
+ *   latest failure, run scratchpad).
  * - `new-step`: the engine moved on to a different step. The LLM's
  *   session has the flow file + inputs from earlier turns but hasn't
  *   seen this step's body before. We send the new step body + branch
@@ -380,7 +378,7 @@ export interface FlowDispatchContext {
   retryCount: number;
   latestFailure?: string;
   operatorResponse?: string;
-  stepScratchpad?: unknown;
+  runScratchpad?: unknown;
   requires: FlowRequirement[];
   assumptions: FlowAssumption[];
   // Audit metadata for sub-flow executions
