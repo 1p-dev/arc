@@ -655,10 +655,12 @@ const teamOrchestration = {
     startPassthroughReaper(api.logger);
 
     // ── Onboarding status cache ─────────────────────────────────────────
-    // Check once at startup, cache the result. Zero disk I/O per request.
-    // Two signals (backwards-compat): workspace-state.json has
-    // onboardingCompletedAt, OR BOOTSTRAP.md doesn't exist (old installs
-    // that completed onboarding before the new marker was introduced).
+    // Check once at startup, cache the result. The onboarding.status RPC
+    // re-reads the state file when the cached value is false so completion
+    // mid-pod-life is observed without a gateway restart.
+    // Two signals: workspace-state.json has setupCompletedAt, OR
+    // BOOTSTRAP.md doesn't exist (legacy installs that completed before
+    // the marker was introduced).
     {
       const fsSync = require("fs");
       const wsDir = nodePath.join(os.homedir(), ".openclaw", "workspaces", "main");
@@ -667,7 +669,7 @@ const teamOrchestration = {
       let done = false;
       try {
         const raw = fsSync.readFileSync(statePath, "utf-8");
-        done = raw.includes('"onboardingCompletedAt"');
+        done = raw.includes('"setupCompletedAt"');
       } catch { /* no state file */ }
       if (!done) {
         try { fsSync.accessSync(bootstrapPath); } catch { done = true; }
@@ -6165,7 +6167,20 @@ const teamOrchestration = {
     // --- Onboarding status (cached -- instant response) ---
 
     api.registerGatewayMethod("onboarding.status", async ({ respond }: any) => {
-      respond(true, { onboarded: !!(globalThis as any).__onboardingDone });
+      // While not yet onboarded, re-read workspace-state.json on every call
+      // so a completion mid-pod-life is observed without a gateway restart.
+      // Once true, the flag is sticky -- no further disk I/O.
+      const g = globalThis as any;
+      if (!g.__onboardingDone) {
+        try {
+          const fsSync = require("fs");
+          const wsDir = nodePath.join(os.homedir(), ".openclaw", "workspaces", "main");
+          const statePath = nodePath.join(wsDir, ".openclaw", "workspace-state.json");
+          const raw = fsSync.readFileSync(statePath, "utf-8");
+          if (raw.includes('"setupCompletedAt"')) g.__onboardingDone = true;
+        } catch { /* leave false */ }
+      }
+      respond(true, { onboarded: !!g.__onboardingDone });
     });
 
     // --- Update gate status (read-only; never re-runs the gate check) ---

@@ -61,11 +61,11 @@ Then ask the user if it's OK to save your settings and restart. Something like: 
 
 ### Step 1 -- Mark onboarding complete
 
-Read `~/.openclaw/workspaces/main/.openclaw/workspace-state.json`. Add a field `"onboardingCompletedAt"` set to the current ISO timestamp (e.g. `"2026-04-02T12:00:00.000Z"`). Write the file back.
+Read `~/.openclaw/workspaces/main/.openclaw/workspace-state.json`. Add a field `"setupCompletedAt"` set to the current ISO timestamp (e.g. `"2026-04-02T12:00:00.000Z"`). Write the file back.
 
-**Verify:** Read the file again and confirm `"onboardingCompletedAt"` is present. If it is missing, write it again. Do NOT proceed until the field is confirmed on disk.
+**Verify:** Read the file again and confirm `"setupCompletedAt"` is present. If it is missing, write it again. Do NOT proceed until the field is confirmed on disk.
 
-> **Why this must be first:** The gateway re-seeds BOOTSTRAP.md on every restart unless `onboardingCompletedAt` exists in this file. If you restart before this field is written, onboarding loops and the user has to start over.
+> **Why this must be first:** The gateway re-seeds BOOTSTRAP.md on every restart unless `setupCompletedAt` exists in this file. If you restart before this field is written, onboarding loops and the user has to start over.
 
 ### Step 2 -- Delete BOOTSTRAP.md
 
@@ -115,10 +115,10 @@ This writes a restart timestamp to the gateway config. The config file watcher d
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
-| Onboarding screen reappears after restart | `onboardingCompletedAt` was not written before restart | The field is missing from workspace-state.json. Write it and restart again. |
+| Onboarding screen reappears after restart | `setupCompletedAt` was not written before restart | The field is missing from workspace-state.json. Write it and restart again. |
 | Agent name/emoji did not change | `update_agent` was not called or failed | Call `site_admin(action: "update_agent", ...)` again, then restart. |
 | User sees a blank screen or error after restart | Gateway failed to come back up | Tell the user to refresh the page. If it persists, the gateway log at the server needs checking. |
-| BOOTSTRAP.md reappears | `onboardingCompletedAt` not in workspace-state.json at the time of restart | Same as first row -- write the field, delete BOOTSTRAP.md, restart. |
+| BOOTSTRAP.md reappears | `setupCompletedAt` not in workspace-state.json at the time of restart | Same as first row -- write the field, delete BOOTSTRAP.md, restart. |
 
 ---
 

@@ -222,7 +222,7 @@ function seedTemplates() {
   let onboardingDone = false;
   try {
     const state = fs.readFileSync(stateFile, "utf-8");
-    onboardingDone = state.includes('"onboardingCompletedAt"');
+    onboardingDone = state.includes('"setupCompletedAt"');
   } catch { /* no state file yet */ }
 
   if (!fs.existsSync(TEMPLATES_DIR)) return;

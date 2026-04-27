@@ -17,17 +17,38 @@ type OnboardingStatusPayload = {
 // BootstrapGate -- blocks the app until user onboarding is complete.
 //
 // After provider credentials are configured (OnboardingGate), this gate
-// checks the server-side onboarding flag via onboarding.status (cached,
-// instant). If the user hasn't been onboarded yet, it renders a full-page
-// chat against the main agent with an auto-sent "hello" message to kick off
-// the BOOTSTRAP.md conversation. Once the agent finishes and restarts the
-// gateway, the page reloads and the flag is set -- normal app renders.
+// checks the server-side onboarding flag via onboarding.status. The server
+// is authoritative; localStorage is only a render-fast hint so returning
+// users skip a frame of "Starting up..." spinner. If the cached hint
+// disagrees with the server, the cache is wiped and the gate engages.
+// Once the gate is engaged it never re-reads the cache -- only the server
+// can clear it.
 // ---------------------------------------------------------------------------
+
+const ONBOARDED_CACHE_KEY = "oc:onboarded";
+
+function loadOnboardedHint(): boolean {
+  try {
+    return localStorage.getItem(ONBOARDED_CACHE_KEY) === "true";
+  } catch { return false; }
+}
+
+function saveOnboardedHint(value: boolean): void {
+  try {
+    if (value) localStorage.setItem(ONBOARDED_CACHE_KEY, "true");
+    else localStorage.removeItem(ONBOARDED_CACHE_KEY);
+  } catch { /* best-effort */ }
+}
 
 export function BootstrapGate({ children }: { children: ReactNode }) {
   const gw = useContext(GatewayContext);
   const { settings, ready: siteSettingsReady } = useSiteSettings();
-  const [onboarded, setOnboarded] = useState<boolean | null>(null);
+  // Seed from the localStorage hint so returning users skip the spinner.
+  // Server response always overrides this; if the server says not done,
+  // the hint is wiped immediately.
+  const [onboarded, setOnboarded] = useState<boolean | null>(() =>
+    loadOnboardedHint() ? true : null,
+  );
   const [brandGatePassed, setBrandGatePassed] = useState(false);
   const checked = useRef(false);
 
@@ -44,7 +65,10 @@ export function BootstrapGate({ children }: { children: ReactNode }) {
           if (cancelled) return;
           checked.current = true;
           const payload = res.payload as OnboardingStatusPayload | undefined;
-          setOnboarded(!!(res.ok && payload?.onboarded));
+          const serverSaysOnboarded = !!(res.ok && payload?.onboarded);
+          // Server is authoritative -- update both state and the cached hint.
+          saveOnboardedHint(serverSaysOnboarded);
+          setOnboarded(serverSaysOnboarded);
         })
         .catch(() => {
           // Retry after a short delay -- gateway might still be starting.

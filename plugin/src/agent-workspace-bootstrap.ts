@@ -380,11 +380,44 @@ const BOOTSTRAP_FILES = [
   ...DEPRECATED_CORE_FILES,
 ];
 
+/** Heuristic threshold for "this file contains real user content". The
+ *  freshly-seeded templates are tiny (a header + placeholder paragraph).
+ *  Anything noticeably larger is treated as user-authored and protected
+ *  from cleanup. */
+const USER_CONTENT_BYTES = 400;
+
+/**
+ * Returns true if the workspace looks like it has been populated by an
+ * actual onboarding (USER.md or engram/memory.md grown past the template
+ * stub size). Used to refuse a cleanup that would destroy user state.
+ */
+async function workspaceHasUserContent(workspace: string): Promise<boolean> {
+  for (const rel of ["USER.md", path.join("engram", "memory.md")]) {
+    try {
+      const stat = await fs.stat(path.join(workspace, rel));
+      if (stat.isFile() && stat.size > USER_CONTENT_BYTES) return true;
+    } catch (err: any) {
+      if (err.code !== "ENOENT") throw err;
+    }
+  }
+  return false;
+}
+
 /**
  * Remove stale bootstrap and engram files from a passthrough workspace.
- * Returns the list of paths that were deleted.
+ * Returns the list of paths that were deleted. Aborts the sweep entirely
+ * if the workspace contains user content -- the caller must explicitly
+ * relocate or migrate that data before cleanup is allowed.
  */
 export async function cleanPassthroughWorkspace(workspace: string): Promise<string[]> {
+  if (await workspaceHasUserContent(workspace)) {
+    throw new Error(
+      `cleanPassthroughWorkspace: refusing to wipe ${workspace} -- ` +
+      `USER.md or engram/memory.md contains user content. Investigate ` +
+      `agent role classification before retrying.`,
+    );
+  }
+
   const removed: string[] = [];
 
   for (const filename of BOOTSTRAP_FILES) {
