@@ -235,12 +235,6 @@ import {
 } from "./src/flowRegistry.js";
 import { setFlowEngine } from "./src/flowEngineSingleton.js";
 import { getFlowdownExecutorSystemPrompt } from "./src/flowdown-executor-prompt.js";
-import {
-  cleanupFlowScratchpads,
-  deleteFlowScratchpad,
-  readFlowScratchpad,
-  writeFlowScratchpad,
-} from "./src/flowScratchpad.js";
 import { createDebugJobTraceTool } from "./src/tools/debug-job-trace.js";
 import { createUserPromptTool } from "./src/tools/user-prompt.js";
 import { createVaultResolveTool } from "./src/tools/vault-resolve.js";
@@ -960,9 +954,6 @@ const teamOrchestration = {
           },
         },
         createSessionId: (agentId: string) => `flowdown:run:${agentId}:${flowNewId()}`,
-        readRunScratchpad: (run) => readFlowScratchpad(run.runScratchpadPath),
-        writeRunScratchpad: (runId, value) => writeFlowScratchpad(runId, value),
-        deleteRunScratchpad: (path) => deleteFlowScratchpad(path),
       });
       (globalThis as any).__flowEngine = engine;
       setFlowEngine(engine);
@@ -1008,14 +999,6 @@ const teamOrchestration = {
           api.logger.error(`[flowdown] trigger bootstrap failed: ${msg}`);
         }
       })();
-
-      if (!(globalThis as any).__flowScratchpadCleanupStarted) {
-        (globalThis as any).__flowScratchpadCleanupStarted = true;
-        const timer = setInterval(() => {
-          cleanupFlowScratchpads(api.logger);
-        }, 60 * 60 * 1000);
-        timer.unref();
-      }
     } else {
       setFlowEngine((globalThis as any).__flowEngine as FlowEngine);
     }
