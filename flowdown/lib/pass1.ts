@@ -254,10 +254,10 @@ CHECKERS.L8 = (flow) => {
     for (const sus of suspensions) {
       errs.push(fail(
         'L8',
-        `"${s.name}": ${sus.label} inside iteration prose. The engine only suspends at step boundaries -- on resume this step re-dispatches from the top, not mid-loop.`,
+        `"${s.name}": ${sus.label} appears inside iteration prose. The compiler must make current-item, resume, and timeout behaviour explicit in generated code.`,
         s.name,
         sus.line,
-        'Decompose into a sentinel loop: one step pops the next item from stepScratchpad, handles it (with the suspension keyword at a real boundary), GOTOs back. See flowdown skill "Step cost and engine guards".',
+        'Keep this only if the source clearly describes what happens before, during, and after the per-item wait/retry/operator interaction.',
       ));
     }
   }
@@ -271,7 +271,7 @@ CHECKERS.L4 = (flow) => {
   const errs: LintResult[] = [];
   for (const s of flow.steps) {
     if (!reachable.has(s.name))
-      errs.push(fail('L4', `"${s.name}" is unreachable`, s.name, s.lineStart));
+      errs.push(warn('L4', `"${s.name}" may be unreachable in the visual step order`, s.name, s.lineStart, 'Check whether this is intentional compiler structure or a stale step'));
   }
   return errs;
 };
@@ -320,12 +320,12 @@ CHECKERS.R5 = (flow, options) => {
         catch { return false; }
       });
       if (!found) {
-        errs.push(fail(
+        errs.push(warn(
           'R5',
-          `"${s.name}": RUN SCRIPT "${target}" -- no matching file in ${path.relative(flowDir, scriptsDir)}/ (looked for ${SCRIPT_EXTS.map(e => target + e).join(', ')})`,
+          `"${s.name}": legacy RUN SCRIPT "${target}" -- no matching file in ${path.relative(flowDir, scriptsDir)}/ (looked for ${SCRIPT_EXTS.map(e => target + e).join(', ')})`,
           s.name,
           rs.line,
-          `Create ${path.relative(flowDir, scriptsDir)}/${target}.sh (or .py/.ts/.js/.mjs) with the script body`,
+          `Prefer describing the business action in the flow and letting the compiler generate implementation code. If this is intentional legacy source, create ${path.relative(flowDir, scriptsDir)}/${target}.sh (or .py/.ts/.js/.mjs).`,
         ));
       }
     }
