@@ -2,7 +2,16 @@ import { randomUUID } from "crypto";
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import type { FlowRun } from "../../flowdown/lib/types.js";
+import { validateFlowRuntimeGrant } from "./flowRuntimeGrants.js";
+import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
+import { startFlowRuntimeLocalBridge, type FlowRuntimeMethodHandler } from "./flowRuntimeLocalBridge.js";
 import { startArtifactRun, stopArtifactRun } from "./flowArtifactRunner.js";
+import {
+  createFlowBuild,
+  getFlowBuild,
+  getLatestSuccessfulFlowBuild,
+  listFlowBuilds,
+} from "./flowBuildRegistry.js";
 import {
   appendRuntimeEvent,
   getRun,
@@ -23,33 +32,97 @@ type ValidationResult =
 const TERMINAL_STATUSES = new Set(["completed", "failed", "stopped", "cancelled"]);
 
 export function registerFlowRuntimeGateway(api: OpenClawPluginApi): void {
-  register(api, "flow.runs.start", async (params) => {
-    const run = startArtifactRun({
+  const handlers = createFlowRuntimeHandlers(api);
+  for (const [method, handler] of handlers) {
+    register(api, method, handler);
+  }
+  void startFlowRuntimeLocalBridge(handlers, api.logger).catch((err) => {
+    api.logger?.warn?.("[flow-runtime] failed to start local bridge", err);
+  });
+}
+
+export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, FlowRuntimeMethodHandler> {
+  const handlers = new Map<string, FlowRuntimeMethodHandler>();
+
+  handlers.set("flow.build", async (params) => {
+    const build = createFlowBuild({
       workspaceId: requiredString(params.workspaceId, "workspaceId"),
       flowName: requiredString(params.flowName, "flowName"),
+      flowPath: requiredString(params.flowPath ?? params.sourcePath, "flowPath"),
+      sourceText: typeof params.sourceText === "string" ? params.sourceText : undefined,
       artifact: params.artifact as any,
+      compileReport: params.compileReport,
+      specHashes: isPlainObject(params.specHashes) ? params.specHashes as Record<string, string> : undefined,
+      status: params.status === "failed" ? "failed" : "built",
+    });
+    return { build };
+  });
+
+  handlers.set("flow.builds.get", async (params) => {
+    const build = getFlowBuild(requiredString(params.buildId, "buildId"));
+    if (!build) throw new Error(`flow build not found: ${params.buildId}`);
+    return { build };
+  });
+
+  handlers.set("flow.builds.list", async (params) => ({
+    builds: listFlowBuilds({
+      workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
+      flowName: typeof params.flowName === "string" ? params.flowName : undefined,
+      status: params.status === "built" || params.status === "failed" ? params.status : undefined,
+      limit: params.limit == null ? undefined : numberParam(params.limit, "limit"),
+      offset: params.offset == null ? undefined : numberParam(params.offset, "offset"),
+    }),
+  }));
+
+  handlers.set("flow.runs.start", async (params) => {
+    const workspaceId = requiredString(params.workspaceId, "workspaceId");
+    const flowName = requiredString(params.flowName, "flowName");
+    const explicitBuildId = typeof params.buildId === "string" && params.buildId.trim() ? params.buildId.trim() : null;
+    const build = explicitBuildId
+      ? getFlowBuild(explicitBuildId)
+      : params.artifact
+        ? null
+        : getLatestSuccessfulFlowBuild({ workspaceId, flowName });
+    if (explicitBuildId && !build) throw new Error(`flow build not found: ${explicitBuildId}`);
+    if (build && (build.workspaceId !== workspaceId || build.flowName !== flowName)) {
+      throw new Error(`flow build ${build.id} does not match ${workspaceId}/${flowName}`);
+    }
+    if (!params.artifact && !build) {
+      throw new Error(`artifact is required because no successful build exists for ${workspaceId}/${flowName}`);
+    }
+    const run = await startArtifactRun({
+      workspaceId,
+      flowName,
+      artifact: (params.artifact ?? build?.artifact) as any,
       input: isPlainObject(params.input) ? params.input : {},
       agentId: typeof params.agentId === "string" ? params.agentId : undefined,
-      flowPath: typeof params.flowPath === "string" ? params.flowPath : undefined,
+      flowPath: typeof params.flowPath === "string" ? params.flowPath : build?.flowPath,
       parentRunId: typeof params.parentRunId === "string" ? params.parentRunId : null,
       callerStep: typeof params.callerStep === "string" ? params.callerStep : null,
       gatewayUrl: typeof params.gatewayUrl === "string" ? params.gatewayUrl : undefined,
-      triggeredBy: isPlainObject(params.triggeredBy) ? params.triggeredBy as any : undefined,
+      triggeredBy: isPlainObject(params.triggeredBy)
+        ? params.triggeredBy as any
+        : build
+          ? { kind: "manual", ref: `flow.build:${build.id}` }
+          : undefined,
+      buildId: build?.id,
+      sourceHash: build?.sourceHash,
+      onRuntimeError: (failure) => requestFlowRunHealing(api, failure),
     });
-    return { run };
+    return { run, build: build ?? null };
   });
 
-  register(api, "flow.runs.stop", async (params) => {
+  handlers.set("flow.runs.stop", async (params) => {
     const run = await stopArtifactRun(requiredString(params.runId, "runId"), stringParam(params.reason, "stopped_by_request"));
     return { run };
   });
 
-  register(api, "flow.runs.get", async (params) => {
+  handlers.set("flow.runs.get", async (params) => {
     const run = requireRun(params);
     return { run };
   });
 
-  register(api, "flow.runs.list", async (params) => ({
+  handlers.set("flow.runs.list", async (params) => ({
     runs: listRuns({
       workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
       flowName: typeof params.flowName === "string" ? params.flowName : undefined,
@@ -59,7 +132,7 @@ export function registerFlowRuntimeGateway(api: OpenClawPluginApi): void {
     }),
   }));
 
-  register(api, "flow.runs.events", async (params) => ({
+  handlers.set("flow.runs.events", async (params) => ({
     events: listEvents({
       runId: requiredString(params.runId, "runId"),
       since: params.since == null ? undefined : numberParam(params.since, "since"),
@@ -67,7 +140,8 @@ export function registerFlowRuntimeGateway(api: OpenClawPluginApi): void {
     }),
   }));
 
-  register(api, "flow.runtime.log", async (params) => {
+  handlers.set("flow.runtime.log", async (params) => {
+    validateRuntimeGrantIfPresent("flow.runtime.log", params);
     const run = requireRun(params);
     const level = stringParam(params.level, "info");
     if (!["debug", "info", "warn", "error"].includes(level)) {
@@ -79,10 +153,19 @@ export function registerFlowRuntimeGateway(api: OpenClawPluginApi): void {
       message,
       data: params.data ?? null,
     });
+    if (level === "error") {
+      void requestFlowRunHealing(api, {
+        runId: run.id,
+        reason: "runtime_error_log",
+        error: message,
+        payload: isPlainObject(params.data) ? params.data as Record<string, unknown> : { data: params.data ?? null },
+      });
+    }
     return { event };
   });
 
-  register(api, "flow.runtime.updateStatus", async (params) => {
+  handlers.set("flow.runtime.updateStatus", async (params) => {
+    validateRuntimeGrantIfPresent("flow.runtime.updateStatus", params);
     const run = requireRun(params);
     const statusText = requiredString(params.statusText ?? params.status, "statusText");
     const event = appendRuntimeEvent(run.id, "runtime_status_updated", {
@@ -92,7 +175,8 @@ export function registerFlowRuntimeGateway(api: OpenClawPluginApi): void {
     return { event };
   });
 
-  register(api, "flow.runtime.setProgress", async (params) => {
+  handlers.set("flow.runtime.setProgress", async (params) => {
+    validateRuntimeGrantIfPresent("flow.runtime.setProgress", params);
     const run = requireRun(params);
     const completed = numberParam(params.completed, "completed");
     const total = params.total == null ? null : numberParam(params.total, "total");
@@ -106,7 +190,8 @@ export function registerFlowRuntimeGateway(api: OpenClawPluginApi): void {
     return { event };
   });
 
-  register(api, "flow.runtime.emitEvent", async (params) => {
+  handlers.set("flow.runtime.emitEvent", async (params) => {
+    validateRuntimeGrantIfPresent("flow.runtime.emitEvent", params);
     const run = requireRun(params);
     const type = requiredString(params.type, "type");
     const event = appendRuntimeEvent(run.id, "runtime_event", {
@@ -116,13 +201,15 @@ export function registerFlowRuntimeGateway(api: OpenClawPluginApi): void {
     return { event };
   });
 
-  register(api, "flow.runtime.saveResult", async (params) => {
+  handlers.set("flow.runtime.saveResult", async (params) => {
+    validateRuntimeGrantIfPresent("flow.runtime.saveResult", params);
     const run = requireRun(params);
     const updated = await saveRunResult(run.id, params.result ?? null);
     return { run: updated };
   });
 
-  register(api, "flow.runtime.heartbeat", async (params) => {
+  handlers.set("flow.runtime.heartbeat", async (params) => {
+    validateRuntimeGrantIfPresent("flow.runtime.heartbeat", params);
     const run = requireRun(params);
     const stopRequested = TERMINAL_STATUSES.has(run.status);
     return {
@@ -133,13 +220,18 @@ export function registerFlowRuntimeGateway(api: OpenClawPluginApi): void {
     };
   });
 
-  register(api, "flow.runtime.callAgent", async (params) => callAgent(api, params));
+  handlers.set("flow.runtime.callAgent", async (params) => {
+    validateRuntimeGrantIfPresent("flow.runtime.callAgent", params);
+    return callAgent(api, params);
+  });
+
+  return handlers;
 }
 
 function register(
   api: OpenClawPluginApi,
   method: string,
-  handler: (params: Record<string, unknown>) => Promise<unknown>,
+  handler: FlowRuntimeMethodHandler,
 ): void {
   api.registerGatewayMethod(method, (async ({ params, respond }) => {
     try {
@@ -150,6 +242,16 @@ function register(
       respond(false, { error: "flow_runtime_error", message });
     }
   }) as GatewayHandler);
+}
+
+function validateRuntimeGrantIfPresent(method: string, params: Record<string, unknown>): void {
+  if (params.__grantValidated === true) return;
+  const grantId = typeof params.capabilityGrant === "string" && params.capabilityGrant.trim()
+    ? params.capabilityGrant.trim()
+    : null;
+  if (!grantId) return;
+  const result = validateFlowRuntimeGrant({ grantId, method, payload: params });
+  if (!result.ok) throw new Error(result.message);
 }
 
 async function callAgent(api: OpenClawPluginApi, params: Record<string, unknown>) {

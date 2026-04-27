@@ -14,6 +14,10 @@ export interface FlowdownRuntimeOptions {
   url?: string;
   token?: string;
   timeoutMs?: number;
+  command?: string;
+  cliPath?: string;
+  commandArgsPrefix?: string[];
+  spawnImpl?: unknown;
   fetchImpl?: typeof fetch;
   WebSocketImpl?: typeof WebSocket;
 }
@@ -76,6 +80,11 @@ export declare class FlowStopRequestedError extends Error {
 }
 
 export declare class HttpJsonGatewayTransport implements FlowRuntimeTransport {
+  constructor(options?: FlowdownRuntimeOptions);
+  request(method: string, params?: Record<string, unknown>): Promise<unknown>;
+}
+
+export declare class CliGatewayTransport implements FlowRuntimeTransport {
   constructor(options?: FlowdownRuntimeOptions);
   request(method: string, params?: Record<string, unknown>): Promise<unknown>;
 }

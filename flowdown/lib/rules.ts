@@ -54,6 +54,12 @@ export const RULES: Rule[] = [
   { code: 'C5', severity: 'warning', pass: 2, description: 'Executable with declared capabilities' },
   { code: 'C6', severity: 'error', pass: 1, description: 'Requires entries have descriptions' },
 
+  // Healing policy for runtime self-repair decisions
+  { code: 'H1', severity: 'error', pass: 1, description: 'Healing section' },
+  { code: 'H2', severity: 'error', pass: 1, description: 'Healing safe-to-fix guidance' },
+  { code: 'H3', severity: 'error', pass: 1, description: 'Healing operator warning guidance' },
+  { code: 'H4', severity: 'error', pass: 1, description: 'Healing notes' },
+
   // Questions (ambiguity)
   { code: 'Q1', severity: 'warning', pass: 2, description: 'Ambiguous references' },
 

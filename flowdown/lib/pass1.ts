@@ -522,6 +522,40 @@ CHECKERS.C6 = (flow) => {
   return errs;
 };
 
+// ---- Healing policy ----
+
+CHECKERS.H1 = (flow) => flow.healing.body.trim() ? [] : [fail(
+  'H1',
+  'Missing ## Healing section',
+  undefined,
+  undefined,
+  'Add "## Healing" with Safe to fix, Warn operator, and Notes guidance for runtime healing',
+)];
+
+CHECKERS.H2 = (flow) => flow.healing.safeToFix.trim() ? [] : [fail(
+  'H2',
+  'Missing healing safe-to-fix guidance',
+  undefined,
+  undefined,
+  'Add "### Safe to fix" under ## Healing describing what the healing agent may repair without operator approval',
+)];
+
+CHECKERS.H3 = (flow) => flow.healing.warnOperator.trim() ? [] : [fail(
+  'H3',
+  'Missing healing operator warning guidance',
+  undefined,
+  undefined,
+  'Add "### Warn operator" under ## Healing describing when healing must notify or wait for the operator',
+)];
+
+CHECKERS.H4 = (flow) => flow.healing.notes.trim() ? [] : [fail(
+  'H4',
+  'Missing healing notes',
+  undefined,
+  undefined,
+  'Add "### Notes" under ## Healing with context the healing agent needs to judge failures safely',
+)];
+
 // ---- Style ----
 
 CHECKERS.Y1 = (flow) => {

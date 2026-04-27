@@ -1,4 +1,4 @@
-import type { ParsedFlow, FlowStep, FlowInput, FlowRequirement, FlowAssumption, StepKeywords, BodyLine, KeywordEntry, TriggerDeclaration } from './types.js';
+import type { ParsedFlow, FlowStep, FlowInput, FlowRequirement, FlowAssumption, FlowHealingPolicy, StepKeywords, BodyLine, KeywordEntry, TriggerDeclaration } from './types.js';
 
 // ---------------------------------------------------------------------------
 // Main parser
@@ -109,6 +109,9 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
       if (m) assumptions.push({ term: m[1].trim(), meaning: m[2].trim(), line: i + 1 });
     }
   }
+
+  // --- Healing policy ---
+  const healing = parseHealingPolicy(sectionBody(findSection(/^Healing$/i)));
 
   // --- Steps ---
   // Step headers are `### Step Name` (no leading "Step N:" prefix).
@@ -227,9 +230,59 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
 
   return {
     name, description, trigger, triggers, triggerParseError,
-    inputs, requires, assumptions, steps, onFlowError,
+    inputs, requires, assumptions, healing, steps, onFlowError,
     filename: filename || '', lineCount: lines.length,
   };
+}
+
+function parseHealingPolicy(body: string): FlowHealingPolicy {
+  return {
+    body,
+    safeToFix: extractHealingGuidance(body, [
+      /^safe\s+to\s+fix$/i,
+      /^safe\s+fixes$/i,
+      /^automated\s+fixes$/i,
+    ], /^(?:safe\s+to\s+fix|safe\s+fixes|automated\s+fixes)\s*:\s*(.*)$/i),
+    warnOperator: extractHealingGuidance(body, [
+      /^warn\s+operator$/i,
+      /^notify\s+operator$/i,
+      /^operator\s+warning$/i,
+      /^operator\s+notification$/i,
+    ], /^(?:warn\s+operator|notify\s+operator|operator\s+warning|operator\s+notification)\s*:\s*(.*)$/i),
+    notes: extractHealingGuidance(body, [
+      /^notes$/i,
+      /^healing\s+notes$/i,
+      /^context$/i,
+    ], /^(?:notes|healing\s+notes|context)\s*:\s*(.*)$/i),
+  };
+}
+
+function extractHealingGuidance(
+  body: string,
+  headingPatterns: RegExp[],
+  labelPattern: RegExp,
+): string {
+  if (!body.trim()) return "";
+  const lines = body.split("\n");
+  const parts: string[] = [];
+  let collecting = false;
+  for (const line of lines) {
+    const heading = line.match(/^###\s+(.+?)\s*$/);
+    if (heading) {
+      collecting = headingPatterns.some((pattern) => pattern.test(heading[1].trim()));
+      continue;
+    }
+    if (collecting) parts.push(line);
+  }
+  const fromHeading = parts.join("\n").trim();
+  if (fromHeading) return fromHeading;
+
+  for (const line of lines) {
+    const cleaned = line.trim().replace(/^[-*]\s+/, "");
+    const label = cleaned.match(labelPattern);
+    if (label && label[1]?.trim()) return label[1].trim();
+  }
+  return "";
 }
 
 /**

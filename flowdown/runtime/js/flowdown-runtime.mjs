@@ -193,6 +193,54 @@ export class HttpJsonGatewayTransport {
   }
 }
 
+export class CliGatewayTransport {
+  constructor(options = {}) {
+    this.cliPath = options.cliPath ?? env("FLOWDOWN_CLI_PATH") ?? null;
+    this.command = options.command ?? env("FLOWDOWN_CLI") ?? (this.cliPath ? process.execPath : "flowdown");
+    this.commandArgsPrefix = options.commandArgsPrefix ?? (this.cliPath ? [this.cliPath] : []);
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.spawnImpl = options.spawnImpl ?? null;
+  }
+
+  async request(method, params = {}) {
+    const { spawn } = await import("node:child_process");
+    const spawnImpl = this.spawnImpl ?? spawn;
+    const child = spawnImpl(this.command, [...this.commandArgsPrefix, "rpc", method, "--json-stdin"], {
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+    });
+
+    return new Promise((resolve, reject) => {
+      let stdout = "";
+      let stderr = "";
+      const timer = setTimeout(() => {
+        child.kill();
+        reject(new Error(`flowdown CLI timed out: ${method}`));
+      }, this.timeoutMs);
+
+      child.stdout.on("data", (chunk) => { stdout += chunk.toString("utf8"); });
+      child.stderr.on("data", (chunk) => { stderr += chunk.toString("utf8"); });
+      child.on("error", (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+      child.on("close", (code) => {
+        clearTimeout(timer);
+        if (code !== 0 && code !== 4 && code !== 5 && code !== 6) {
+          reject(new Error(stderr.trim() || `flowdown CLI exited with ${code}`));
+          return;
+        }
+        try {
+          resolve(JSON.parse(stdout || "null"));
+        } catch (err) {
+          reject(new Error(`flowdown CLI returned invalid JSON: ${err.message}`));
+        }
+      });
+      child.stdin.end(JSON.stringify(params));
+    });
+  }
+}
+
 export class WebSocketGatewayTransport {
   constructor(options = {}) {
     this.url = requiredString(options.url ?? env("EASY_GATEWAY_URL"), "gateway URL");
@@ -336,7 +384,8 @@ export class WebSocketGatewayTransport {
 
 export function createDefaultTransport(options = {}) {
   if (options.transport) return options.transport;
-  const transport = options.transportType ?? env("EASY_RUNTIME_TRANSPORT") ?? "websocket";
+  const transport = options.transportType ?? env("FLOWDOWN_RUNTIME_TRANSPORT") ?? env("EASY_RUNTIME_TRANSPORT") ?? "cli";
+  if (transport === "cli") return new CliGatewayTransport(options);
   if (transport === "http") return new HttpJsonGatewayTransport(options);
   if (transport === "websocket") return new WebSocketGatewayTransport(options);
   throw new Error(`Unknown runtime transport: ${transport}`);

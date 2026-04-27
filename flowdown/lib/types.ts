@@ -49,6 +49,13 @@ export interface FlowAssumption {
   line: number;
 }
 
+export interface FlowHealingPolicy {
+  body: string;
+  safeToFix: string;
+  warnOperator: string;
+  notes: string;
+}
+
 export interface KeywordEntry {
   line: number;
   text: string;
@@ -120,6 +127,7 @@ export interface ParsedFlow {
   inputs: FlowInput[];
   requires: FlowRequirement[];
   assumptions: FlowAssumption[];
+  healing: FlowHealingPolicy;
   steps: FlowStep[];
   onFlowError: string;
   filename: string;
@@ -323,6 +331,8 @@ export type FlowEventKind =
   | "artifact_completed"
   | "artifact_failed"
   | "artifact_stop_requested"
+  | "healing_requested"
+  | "healing_request_failed"
   | "dispatch_failed";
 
 export interface FlowEvent {

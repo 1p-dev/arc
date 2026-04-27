@@ -1,0 +1,45 @@
+{
+  "type": "object",
+  "required": ["items"],
+  "additionalProperties": false,
+  "properties": {
+    "items": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "required": ["index", "randomNumber", "haiku"],
+        "additionalProperties": false,
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3
+          },
+          "randomNumber": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "haiku": {
+            "type": "object",
+            "required": ["line1", "line2", "line3"],
+            "additionalProperties": false,
+            "properties": {
+              "line1": {
+                "type": "string"
+              },
+              "line2": {
+                "type": "string"
+              },
+              "line3": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

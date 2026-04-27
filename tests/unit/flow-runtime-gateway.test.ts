@@ -45,13 +45,17 @@ function createTestRun() {
 
 function makeApi(options: { assistantText?: string } = {}) {
   const handlers = new Map<string, any>();
+  const subagentRuns: any[] = [];
   const api = {
     registerGatewayMethod(name: string, handler: any) {
       handlers.set(name, handler);
     },
     runtime: {
       subagent: {
-        run: async () => ({ runId: "agent_run_1" }),
+        run: async (request: any) => {
+          subagentRuns.push(request);
+          return { runId: `agent_run_${subagentRuns.length}` };
+        },
         waitForRun: async () => ({ status: "ok" }),
         getSessionMessages: async () => ({
           messages: options.assistantText
@@ -76,6 +80,7 @@ function makeApi(options: { assistantText?: string } = {}) {
       if (!response) throw new Error("handler did not respond");
       return response;
     },
+    subagentRuns,
   };
 }
 
@@ -131,6 +136,29 @@ describe("flow runtime gateway", () => {
     });
   });
 
+  it("requests healing analysis when a runtime error log is recorded", async () => {
+    const run = createTestRun();
+    const api = makeApi();
+
+    await expect(api.call("flow.runtime.log", {
+      runId: run.id,
+      level: "error",
+      message: "agent response failed validation",
+      data: { phase: "classify-email" },
+    })).resolves.toMatchObject({ ok: true });
+
+    await waitFor(() => api.subagentRuns.length === 1);
+
+    expect(api.subagentRuns[0]).toMatchObject({
+      sessionKey: `flow-healing:${run.id}`,
+      deliver: true,
+    });
+    expect(listEvents({ runId: run.id }).map((e) => e.kind)).toEqual([
+      "runtime_log",
+      "healing_requested",
+    ]);
+  });
+
   it("calls an agent and validates a schema-shaped response", async () => {
     const run = createTestRun();
     const api = makeApi({
@@ -180,6 +208,15 @@ describe("flow runtime gateway", () => {
     ]);
   });
 });
+
+async function waitFor(predicate: () => boolean, timeoutMs = 2000): Promise<void> {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    if (predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error("timed out waiting for condition");
+}
 
 describe("validateJsonSchema", () => {
   const schema = {

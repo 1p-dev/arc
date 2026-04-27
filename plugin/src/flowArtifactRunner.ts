@@ -1,5 +1,9 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import * as nodeFs from "node:fs";
+import * as nodePath from "node:path";
 import type { FlowRun, FlowRunStatus } from "../../flowdown/lib/types.js";
+import { createFlowRuntimeGrant, revokeFlowRuntimeGrant } from "./flowRuntimeGrants.js";
+import { getFlowRuntimeLocalBridgeEndpoint } from "./flowRuntimeLocalBridge.js";
 import {
   appendRuntimeEvent,
   applyTransition,
@@ -26,6 +30,25 @@ export interface StartArtifactRunParams {
   callerStep?: string | null;
   gatewayUrl?: string;
   triggeredBy?: { kind: string; ref?: string };
+  buildId?: string;
+  sourceHash?: string | null;
+  runtimeGrant?: {
+    allowedMethods?: string[];
+    agents?: string[];
+    expiresInMs?: number;
+    limits?: {
+      maxAgentCalls?: number;
+      maxRuntimeMinutes?: number;
+      maxPromptChars?: number;
+      maxResultBytes?: number;
+    };
+  };
+  onRuntimeError?: (error: {
+    runId: string;
+    reason: string;
+    error?: string;
+    payload: Record<string, unknown>;
+  }) => Promise<void> | void;
 }
 
 interface ActiveArtifact {
@@ -37,7 +60,7 @@ const activeArtifacts = new Map<string, ActiveArtifact>();
 const TERMINAL_STATUSES = new Set<FlowRunStatus>(["completed", "failed", "stopped", "cancelled"]);
 const MAX_OUTPUT_CHUNK = 16_000;
 
-export function startArtifactRun(params: StartArtifactRunParams): FlowRun {
+export async function startArtifactRun(params: StartArtifactRunParams): Promise<FlowRun> {
   const artifact = normaliseArtifact(params.artifact);
   const agentId = params.agentId?.trim() || "main";
   const run = createRun({
@@ -56,6 +79,12 @@ export function startArtifactRun(params: StartArtifactRunParams): FlowRun {
   });
 
   const runToken = `frt_${newId()}`;
+  const grant = createFlowRuntimeGrant(run, {
+    ...params.runtimeGrant,
+    agents: params.runtimeGrant?.agents ?? [run.agentId || "main"],
+  });
+  const runtimeEndpoint = await getFlowRuntimeLocalBridgeEndpoint();
+  const flowdownCliPath = resolveFlowdownCliPath();
   const child = spawn(artifact.command, artifact.args ?? [], {
     cwd: artifact.cwd,
     env: {
@@ -68,6 +97,10 @@ export function startArtifactRun(params: StartArtifactRunParams): FlowRun {
       EASY_AGENT_ID: run.agentId,
       ...(params.gatewayUrl ? { EASY_GATEWAY_URL: params.gatewayUrl } : {}),
       EASY_FLOW_INPUT_JSON: JSON.stringify(run.inputs ?? {}),
+      FLOWDOWN_RUNTIME_ENDPOINT: runtimeEndpoint,
+      FLOWDOWN_CAPABILITY_GRANT: grant.id,
+      FLOWDOWN_RUNTIME_TRANSPORT: "cli",
+      FLOWDOWN_CLI_PATH: flowdownCliPath,
     },
     windowsHide: true,
   });
@@ -80,6 +113,11 @@ export function startArtifactRun(params: StartArtifactRunParams): FlowRun {
     args: artifact.args ?? [],
     cwd: artifact.cwd ?? process.cwd(),
     pid: child.pid ?? null,
+    runtimeEndpoint,
+    grantId: grant.id,
+    flowdownCliPath,
+    buildId: params.buildId ?? null,
+    sourceHash: params.sourceHash ?? null,
   });
 
   child.stdout.on("data", (chunk) => appendOutput(run.id, "artifact_stdout", chunk));
@@ -87,14 +125,19 @@ export function startArtifactRun(params: StartArtifactRunParams): FlowRun {
 
   child.on("error", (err) => {
     activeArtifacts.delete(run.id);
-    void finishRun(run.id, "failed", "artifact_failed", {
+    revokeFlowRuntimeGrant(grant.id);
+    const payload = {
       error: err.message,
       code: (err as NodeJS.ErrnoException).code ?? null,
-    }, "artifact_error");
+    };
+    void finishRun(run.id, "failed", "artifact_failed", payload, "artifact_error")
+      .then(() => notifyRuntimeError(params, run.id, "artifact_error", err.message, payload))
+      .catch(() => undefined);
   });
 
   child.on("close", (code, signal) => {
     activeArtifacts.delete(run.id);
+    revokeFlowRuntimeGrant(grant.id);
     if (active.stopping) {
       return;
     }
@@ -105,10 +148,14 @@ export function startArtifactRun(params: StartArtifactRunParams): FlowRun {
       }, "completed");
       return;
     }
-    void finishRun(run.id, "failed", "artifact_failed", {
+    const payload = {
       code,
       signal,
-    }, signal ? `signal_${signal}` : `exit_${code ?? "unknown"}`);
+    };
+    const reason = signal ? `signal_${signal}` : `exit_${code ?? "unknown"}`;
+    void finishRun(run.id, "failed", "artifact_failed", payload, reason)
+      .then(() => notifyRuntimeError(params, run.id, "artifact_failed", undefined, payload))
+      .catch(() => undefined);
   });
 
   return run;
@@ -121,6 +168,7 @@ export async function stopArtifactRun(runId: string, reason = "stopped_by_reques
   const active = activeArtifacts.get(runId);
   if (active) {
     active.stopping = true;
+    activeArtifacts.delete(runId);
   }
 
   const stopped = await finishRun(runId, "stopped", "artifact_stop_requested", {
@@ -133,6 +181,23 @@ export async function stopArtifactRun(runId: string, reason = "stopped_by_reques
   }
 
   return stopped;
+}
+
+function resolveFlowdownCliPath(): string {
+  const fromEnv = process.env.FLOWDOWN_CLI_PATH;
+  if (fromEnv && nodeFs.existsSync(fromEnv)) return fromEnv;
+
+  const candidates = [
+    nodePath.resolve(process.cwd(), "dist", "flowdown", "flowdown.mjs"),
+    nodePath.resolve(process.cwd(), "flowdown", "flowdown.mjs"),
+    nodePath.resolve(process.cwd(), "flowdown", "runtime", "cli", "flowdown.mjs"),
+    nodePath.resolve(process.cwd(), "..", "flowdown", "runtime", "cli", "flowdown.mjs"),
+    nodePath.resolve(process.cwd(), "..", "..", "flowdown", "runtime", "cli", "flowdown.mjs"),
+  ];
+  const found = candidates.find((candidate) => nodeFs.existsSync(candidate));
+  if (found) return found;
+
+  return nodePath.resolve(process.cwd(), "flowdown", "runtime", "cli", "flowdown.mjs");
 }
 
 export function hasActiveArtifactRun(runId: string): boolean {
@@ -195,6 +260,17 @@ async function finishRun(
       }],
     };
   });
+}
+
+async function notifyRuntimeError(
+  params: StartArtifactRunParams,
+  runId: string,
+  reason: string,
+  error: string | undefined,
+  payload: Record<string, unknown>,
+): Promise<void> {
+  if (!params.onRuntimeError) return;
+  await params.onRuntimeError({ runId, reason, error, payload });
 }
 
 function requiredString(value: unknown, name: string): string {

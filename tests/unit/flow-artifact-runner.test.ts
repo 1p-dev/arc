@@ -30,13 +30,17 @@ afterEach(() => {
 
 function makeApi() {
   const handlers = new Map<string, any>();
+  const subagentRuns: any[] = [];
   const api = {
     registerGatewayMethod(name: string, handler: any) {
       handlers.set(name, handler);
     },
     runtime: {
       subagent: {
-        run: async () => ({ runId: "agent_run_1" }),
+        run: async (request: any) => {
+          subagentRuns.push(request);
+          return { runId: `agent_run_${subagentRuns.length}` };
+        },
         waitForRun: async () => ({ status: "ok" }),
         getSessionMessages: async () => ({ messages: [] }),
       },
@@ -57,10 +61,93 @@ function makeApi() {
       if (!response) throw new Error("handler did not respond");
       return response;
     },
+    subagentRuns,
   };
 }
 
 describe("flow artifact runner", () => {
+  it("records a flow build and starts the latest build by flow name", async () => {
+    const scriptPath = nodePath.join(tmpDir, "built-flow.js");
+    nodeFs.writeFileSync(scriptPath, [
+      "console.log('built artifact');",
+      "setTimeout(() => process.exit(0), 10);",
+    ].join("\n"));
+    const flowPath = nodePath.join(tmpDir, "FLOW.md");
+    nodeFs.writeFileSync(flowPath, "# Flow: artifact-built-test\n\n## Steps\n\n### Run\nDo it.\n");
+
+    const api = makeApi();
+    const built = await api.call("flow.build", {
+      workspaceId: "ws_test",
+      flowName: "artifact-built-test",
+      flowPath,
+      sourceText: nodeFs.readFileSync(flowPath, "utf8"),
+      artifact: {
+        command: process.execPath,
+        args: [scriptPath],
+        cwd: tmpDir,
+      },
+      compileReport: {
+        sourceGaps: "none",
+        assumptions: "none",
+        secondSweep: "passed",
+      },
+      specHashes: {
+        "FLOWDOWN-TOOLS-SPEC.md": "hash_tools",
+      },
+    });
+
+    expect(built.ok).toBe(true);
+    expect(built.payload.build).toMatchObject({
+      workspaceId: "ws_test",
+      flowName: "artifact-built-test",
+      flowPath,
+      artifact: {
+        command: process.execPath,
+        args: [scriptPath],
+        cwd: tmpDir,
+      },
+      compileReport: {
+        sourceGaps: "none",
+      },
+      specHashes: {
+        "FLOWDOWN-TOOLS-SPEC.md": "hash_tools",
+      },
+      status: "built",
+    });
+    expect(built.payload.build.sourceHash).toMatch(/^[a-f0-9]{64}$/);
+
+    const builds = await api.call("flow.builds.list", {
+      workspaceId: "ws_test",
+      flowName: "artifact-built-test",
+    });
+    expect(builds.ok).toBe(true);
+    expect(builds.payload.builds).toHaveLength(1);
+
+    const started = await api.call("flow.runs.start", {
+      workspaceId: "ws_test",
+      flowName: "artifact-built-test",
+      input: { from: "latest-build" },
+      agentId: "main",
+    });
+
+    expect(started.ok).toBe(true);
+    expect(started.payload.build.id).toBe(built.payload.build.id);
+    const runId = started.payload.run.id;
+    await waitFor(() => getRun(runId)?.status === "completed");
+
+    const run = getRun(runId);
+    expect(run?.flowPath).toBe(flowPath);
+    expect(run?.inputs).toEqual({ from: "latest-build" });
+    const events = listEvents({ runId });
+    expect(events.find((event) => event.kind === "artifact_started")?.payload).toMatchObject({
+      buildId: built.payload.build.id,
+      sourceHash: built.payload.build.sourceHash,
+    });
+    expect(events.find((event) => event.kind === "artifact_stdout")?.payload).toMatchObject({
+      text: expect.stringContaining("built artifact"),
+    });
+  });
+
   it("starts an artifact, records process output, and completes the run", async () => {
     const scriptPath = nodePath.join(tmpDir, "complete-flow.js");
     nodeFs.writeFileSync(scriptPath, [
@@ -99,6 +186,103 @@ describe("flow artifact runner", () => {
     expect(events.find((event) => event.kind === "artifact_stdout")?.payload).toMatchObject({
       text: expect.stringContaining("hello artifact"),
     });
+  });
+
+  it("passes the flowdown CLI bridge to spawned artifacts", async () => {
+    const scriptPath = nodePath.join(tmpDir, "cli-bridge-flow.cjs");
+    nodeFs.writeFileSync(scriptPath, [
+      "const { spawnSync } = require('node:child_process');",
+      "const cli = process.env.FLOWDOWN_CLI_PATH;",
+      "console.log('flowdown-env', JSON.stringify({",
+      "  endpoint: Boolean(process.env.FLOWDOWN_RUNTIME_ENDPOINT),",
+      "  grant: Boolean(process.env.FLOWDOWN_CAPABILITY_GRANT),",
+      "  cli: Boolean(cli),",
+      "}));",
+      "const result = spawnSync(process.execPath, [",
+      "  cli,",
+      "  'log',",
+      "  '--level',",
+      "  'info',",
+      "  'child log',",
+      "  '--data-json',",
+      "  JSON.stringify({ source: 'child' }),",
+      "], { encoding: 'utf8', env: process.env });",
+      "console.log('cli-status', result.status);",
+      "console.log('cli-stdout', (result.stdout || '').trim());",
+      "console.error('cli-stderr', (result.stderr || '').trim());",
+      "process.exit(result.status ?? 1);",
+    ].join("\n"));
+
+    const api = makeApi();
+    const started = await api.call("flow.runs.start", {
+      workspaceId: "ws_test",
+      flowName: "artifact-cli-bridge-test",
+      artifact: {
+        command: process.execPath,
+        args: [scriptPath],
+        cwd: tmpDir,
+      },
+      agentId: "main",
+    });
+
+    expect(started.ok).toBe(true);
+    const runId = started.payload.run.id;
+
+    await waitFor(() => getRun(runId)?.status === "completed");
+
+    const events = listEvents({ runId });
+    const startedEvent = events.find((event) => event.kind === "artifact_started");
+    expect(startedEvent?.payload).toMatchObject({
+      runtimeEndpoint: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+$/),
+      grantId: expect.stringMatching(/^grant_/),
+      flowdownCliPath: expect.stringContaining("flowdown"),
+    });
+    expect(events.find((event) => event.kind === "runtime_log")?.payload).toMatchObject({
+      level: "info",
+      message: "child log",
+      data: { source: "child" },
+    });
+    const stdoutText = events
+      .filter((event) => event.kind === "artifact_stdout")
+      .map((event) => typeof event.payload.text === "string" ? event.payload.text : "")
+      .join("");
+    expect(stdoutText).toContain("cli-status 0");
+  });
+
+  it("requests healing analysis when an artifact exits with an error", async () => {
+    const scriptPath = nodePath.join(tmpDir, "failed-flow.js");
+    nodeFs.writeFileSync(scriptPath, [
+      "console.error('intentional failure');",
+      "process.exit(7);",
+    ].join("\n"));
+
+    const api = makeApi();
+    const started = await api.call("flow.runs.start", {
+      workspaceId: "ws_test",
+      flowName: "artifact-healing-test",
+      artifact: {
+        command: process.execPath,
+        args: [scriptPath],
+        cwd: tmpDir,
+      },
+      agentId: "main",
+    });
+
+    expect(started.ok).toBe(true);
+    const runId = started.payload.run.id;
+
+    await waitFor(() => getRun(runId)?.status === "failed");
+    await waitFor(() => api.subagentRuns.length === 1);
+
+    expect(api.subagentRuns[0]).toMatchObject({
+      sessionKey: `flow-healing:${runId}`,
+      deliver: true,
+    });
+    expect(api.subagentRuns[0].message).toContain("Flowdown runtime healing analysis requested");
+
+    const events = listEvents({ runId });
+    expect(events.map((event) => event.kind)).toContain("artifact_failed");
+    expect(events.map((event) => event.kind)).toContain("healing_requested");
   });
 
   it("stops a running artifact and makes heartbeat report a stop request", async () => {
