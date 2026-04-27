@@ -309,6 +309,14 @@ export type FlowEventKind =
   | "step_timed_out"
   | "tool_invoked"
   | "engine_log"
+  | "runtime_log"
+  | "runtime_status_updated"
+  | "runtime_progress_updated"
+  | "runtime_event"
+  | "result_saved"
+  | "agent_call_started"
+  | "agent_call_completed"
+  | "agent_call_failed"
   | "dispatch_failed";
 
 export interface FlowEvent {

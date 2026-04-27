@@ -553,3 +553,51 @@ export function appendEvent(
     triggeredBy: opts.triggeredBy ?? "engine",
   };
 }
+
+/**
+ * Append a runtime-visible event and publish the coarse run update event that
+ * the UI already listens for. This is for compiled-artifact runtime calls
+ * such as log/status/progress that do not otherwise mutate the run snapshot.
+ */
+export function appendRuntimeEvent(
+  runId: string,
+  kind: FlowEventKind,
+  payload: unknown,
+  triggeredBy = "runtime",
+): FlowEvent {
+  const run = getRun(runId);
+  if (!run) throw new Error(`flow run not found: ${runId}`);
+  const event = appendEvent(runId, kind, {
+    parentRunId: run.parentRunId,
+    payload,
+    triggeredBy,
+  });
+  emitFlowRunUpdated(run.id, run.workspaceId, {
+    status: run.status,
+    flowName: run.flowName,
+    eventKind: kind,
+  });
+  return event;
+}
+
+/**
+ * Replace the run's latest output/result. The event log records every save,
+ * while flow_runs.output stores the latest value for fast run-detail reads.
+ */
+export async function saveRunResult(
+  runId: string,
+  result: unknown,
+  triggeredBy = "runtime",
+): Promise<FlowRun> {
+  return applyTransition(runId, (current) => ({
+    runAfter: {
+      ...current,
+      output: result,
+    },
+    events: [{
+      kind: "result_saved",
+      payload: { result },
+      triggeredBy,
+    }],
+  }));
+}
