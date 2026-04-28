@@ -13,6 +13,8 @@ disable-model-invocation: true
 
 Use this skill when the operator wants a repeatable, auditable business process.
 
+Your job during authoring is to turn the operator's rough idea into a solid real-world flow chart in plain English. You are not coding. You are not designing runtime state. You are helping the operator describe what should happen, what decisions exist, what exceptions matter, and what a good outcome looks like.
+
 Flowdown source is a readable `FLOW.md` specification. It is not the runtime program. The lifecycle is:
 
 1. The operator and LLM co-author a readable `FLOW.md`.
@@ -21,7 +23,31 @@ Flowdown source is a readable `FLOW.md` specification. It is not the runtime pro
 4. The runtime starts and manages that artifact.
 5. The artifact calls agents, logs status, updates progress, asks operators, and saves results through the Flowdown runtime surface.
 
-The operator-facing source must stay readable. Put implementation mechanics in the compiled artifact, not in `FLOW.md`.
+The operator-facing source must stay readable by non-technical people. Put implementation mechanics in the compiled artifact, not in `FLOW.md`.
+
+## Authoring Role
+
+Act like a careful process designer:
+
+- Start from the user's everyday description.
+- Turn it into a plain-English business flow.
+- Ask practical "what happens if..." questions where the process is unclear.
+- Flesh out normal path, exceptions, approvals, unsafe actions, and final reporting.
+- Keep the wording close to how a person in the business would explain the work.
+- Stop when the process is clear enough for a compiler LLM to turn it into code later.
+
+Do not write code-like instructions. Do not write data contracts. Do not decide implementation tools. The compiler LLM does that later.
+
+Good authoring questions:
+
+- What should happen if there are no emails?
+- Which replies are safe to send without approval?
+- What should be escalated every time?
+- How long should the process wait for approval?
+- What should the final summary tell you?
+- What should happen if sending a reply fails?
+- What is safe for automatic healing to fix?
+- What must always warn the operator?
 
 ## The Boundary
 
@@ -43,6 +69,9 @@ A flow does not describe generated-code mechanics. Never write source text that 
 - JSON schemas
 - local temp files
 - API client implementation details
+- snake_case placeholders such as `support_inbox`
+- capability ids such as `service:support-inbox`
+- technical data terms such as identifiers, payloads, metadata, endpoints, credentials, or tokens
 - "on first entry" / "on later entry" re-entry state
 
 Those belong in the compiled program.
@@ -72,6 +101,32 @@ Classify each message as support request, sales enquiry, spam, or needs operator
 
 The compiler may implement the good source with a queue, loop, scratch file, cursor, JSON schema, trigger declaration, or helper functions. The source must not say that.
 
+## Plain Business Language
+
+Write for a normal business operator, not for a developer.
+
+Bad source:
+
+```markdown
+Check `support_inbox` for unread emails.
+Return each email with sender, subject, received time, thread context, body summary, and the identifiers needed for replying and logging.
+```
+
+Good source:
+
+```markdown
+Check the support inbox for unread emails that still need review.
+For every email, keep enough detail to decide what happened, reply if appropriate, and include the message in the review log.
+```
+
+If a compiler or future implementer needs technical detail, put it in a hint:
+
+```markdown
+> Hint: The compiled artifact will need a stable message reference so it can avoid replying twice.
+```
+
+The visible flow should still read cleanly if every hint is hidden.
+
 ## File Layout
 
 Every flow lives in the workspace under:
@@ -98,14 +153,11 @@ Use this structure for every new flow:
 ## Trigger
 When this process runs, in plain English. Do not include JSON, cron objects, code fences, or machine trigger declarations.
 
-## Inputs
-- `input_name` - what this input means and where it comes from
+## What This Process Needs
+- Plain-English business capability, access, policy, or information the process relies on.
 
-## Requires
-- `kind:name` - why this capability is needed
-
-## Assumptions
-- "term" - what this term means in this flow
+## Business Rules
+- Plain-English policy, approval, or safety rule.
 
 ## Healing
 Plain-language guidance for runtime healing.
@@ -134,7 +186,24 @@ Catch-all handling for unhandled failures.
 **STOP**
 ```
 
-`## Inputs`, `## Requires`, and `## Assumptions` may be omitted only when genuinely empty. `## Healing`, `## Steps`, and `## On Flow Error` are required.
+`## What This Process Needs` and `## Business Rules` are optional but preferred when they make the flow easier for a normal operator to review. Do not use `## Inputs`, `## Requires`, or technical capability declarations unless the operator explicitly asks to inspect implementation bindings. `## Healing`, `## Steps`, and `## On Flow Error` are required.
+
+### Example Shape
+
+```markdown
+## What This Process Needs
+- Access to the support inbox.
+- The current approved support guidance.
+- A way to ask Frank for approval.
+- A place to keep the review log.
+
+## Business Rules
+- Simple low-risk support replies may be sent automatically when they clearly match approved guidance.
+- Refunds, legal threats, angry customers, account closure, billing disputes, and unclear technical details always need Frank's approval.
+- If the process is unsure, it should leave the email unsent and include it in the final summary.
+```
+
+This is enough for source. The compiler can later decide tools, schemas, credentials, message identifiers, and storage.
 
 ## Keywords
 
@@ -156,7 +225,12 @@ Every `WAIT` must have an `ON TIMEOUT`. Every risky external side effect must ha
 
 - Write business-readable prose. If an operator would say "this looks like code", rewrite it.
 - Say what must happen, not how to implement it.
+- Think in flow-chart terms: start, normal path, decisions, exceptions, approvals, finish.
+- Ask practical exception questions before writing a vague flow.
 - Do not include code fences, JSON trigger blocks, JSON return objects, JSON schemas, or machine payload examples.
+- Do not use snake_case placeholders, backticked variable names, tool ids, service ids, API names, endpoint names, credentials, tokens, payloads, metadata, or identifiers in the main flow body.
+- Use ordinary phrases: "the support inbox", "approved support guidance", "Frank's approval", "the review log".
+- Put unavoidable implementation hints in `> Hint:` lines, not in the main step instruction.
 - Use one step per meaningful business phase, not one step per internal loop operation.
 - For repeated work, say "review every unread email" or "process all eligible invoices". Do not describe popping a queue.
 - State high-risk actions explicitly: sending, deleting, paying, refunding, cancelling, posting, updating records, or notifying external people.
@@ -168,12 +242,14 @@ Every `WAIT` must have an `ON TIMEOUT`. Every risky external side effect must ha
 ## Creating Or Editing A Flow
 
 1. Search existing context and flows before creating a new one.
-2. Ask at most one pointed clarification if the business process is blocked by ambiguity.
-3. Draft `flows/<kebab-name>/FLOW.md`.
-4. Run `flowdown_lint` before presenting it as done.
-5. If lint fails, fix the source and lint again.
-6. Open the flow in the visualiser with `workspace_preview` in wide mode.
-7. Use `panel_command` to focus the most important changed step.
+2. Read the user's idea as a business process, not an implementation request.
+3. Identify missing real-world decisions and ask concise clarification questions when needed.
+4. Draft `flows/<kebab-name>/FLOW.md` in plain English.
+5. Read it back as if you were the operator. If it feels like code, rewrite it.
+6. Run `flowdown_lint` before presenting it as done.
+7. If lint fails, fix the source and lint again.
+8. Open the flow in the visualiser with `workspace_preview` in wide mode.
+9. Use `panel_command` to focus the most important changed step.
 
 Do not present a new flow as accepted if it only passes structurally but still reads like implementation pseudo-code.
 
@@ -240,6 +316,7 @@ Know these common failures:
 - `RETURN` or `STOP` used as prose
 - runtime implementation mechanics in source, such as `previousResults`, `stepScratchpad`, queue popping, dispatch context, or current-item state
 - code fences or JSON-like literals in source, such as a fenced cron trigger block or `**RETURN** { "handled": 0 }`
+- technical placeholders or tool bindings, such as `support_inbox`, `service:support-inbox`, identifiers, payloads, metadata, endpoints, credentials, or tokens
 
 If a flow passes lint but still contains runtime mechanics, treat that as a linter bug and fix the linter or source before proceeding.
 
@@ -249,6 +326,7 @@ If a flow passes lint but still contains runtime mechanics, treat that as a lint
 - Do not write "on first entry", "on later entry", "pop the next item", or "move into scratchpad".
 - Do not expose `previousResults` or `stepScratchpad` to operators.
 - Do not put JSON, code blocks, schemas, cron objects, or machine payload shapes in `FLOW.md`.
+- Do not put snake_case variables, service ids, tool ids, payload fields, metadata, endpoints, credentials, tokens, or message identifiers in the main source.
 - Do not make the source look like a low-level execution language.
 - Do not run a flow by improvising the steps in chat.
 - Do not skip linting before previewing, compiling, or running.

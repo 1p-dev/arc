@@ -732,6 +732,60 @@ CHECKERS.Y5 = (_flow, options) => {
   return errs;
 };
 
+// ---- Y6: keep the source language non-technical ----
+//
+// FLOW.md is for flow creators and operators. The compiler can infer or ask
+// for tool bindings later. Source text should say "the support inbox", not
+// `support_inbox`; "approved support guidance", not `standard_support_guidance`;
+// and "the process can read and send support email", not `service:support-inbox`.
+
+const TECHNICAL_SOURCE_PATTERNS: Array<{ pattern: RegExp; label: string; fix: string }> = [
+  {
+    pattern: /`[a-z]+(?:_[a-z0-9]+)+`/,
+    label: 'snake_case placeholder',
+    fix: 'Replace technical placeholders with ordinary business words, e.g. "the support inbox" or "approved support guidance".',
+  },
+  {
+    pattern: /`(?:service|tool|skill|channel|api):[^`]+`/i,
+    label: 'capability id',
+    fix: 'Replace capability ids with a plain-English statement of what the process needs.',
+  },
+  {
+    pattern: /\b(?:identifier|identifiers|id|ids|payload|schema|metadata|api|endpoint|credential|token)\b/i,
+    label: 'technical integration term',
+    fix: 'Move integration detail into a Hint or the compiled artifact; keep the step body in business language.',
+  },
+];
+
+CHECKERS.Y6 = (_flow, options) => {
+  const raw = options.rawContent;
+  if (!raw) return [];
+
+  const errs: LintResult[] = [];
+  const lines = raw.split(/\r?\n/);
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    if (/^>\s*(?:Hint|Skills|\*\*Notes)/i.test(trimmed)) continue;
+
+    for (const item of TECHNICAL_SOURCE_PATTERNS) {
+      if (!item.pattern.test(line)) continue;
+      errs.push(fail(
+        'Y6',
+        `FLOW.md contains technical source language (${item.label}). Flowdown source should read like a non-technical business process; tool bindings and data plumbing belong in hints, compiler output, or runtime metadata.`,
+        null,
+        i + 1,
+        item.fix,
+      ));
+      break;
+    }
+  }
+
+  return errs;
+};
+
 // ---- L10: ELSE ambiguity ----
 //
 // A bare `**ELSE**` must attach to exactly one IF chain. If multiple
