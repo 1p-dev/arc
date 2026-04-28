@@ -58,7 +58,7 @@ Use a quick chat handoff or a Flowdown flow when the work is smaller or more rep
 |-----------|-----|
 | A written, repeatable, auditable process that can fire on a schedule or event | **Flow** (Flowdown) |
 | A one-off piece of coordinated multi-agent work with planning and approval gates | **Job** |
-| A short linear sequence you can run inline without spawning sessions | The `flow_step` inline tool — still Flowdown, stays in-session |
+| A short linear sequence you can do once in chat | Inline work in the current session |
 | A small hand-off from one agent to another | `sessions_spawn` — no job overhead |
 
 Jobs and flows compose: a flow can call `**RUN JOB:**` to hand off a chunk to a coordinator-run job, then continue.

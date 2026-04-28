@@ -705,7 +705,7 @@ async function searchFlowsProvider(
 
   return results.map((f: SearchableFlow) => {
     const scope = f.isAgentLocal ? "agent" : "global";
-    const fallbackSnippet = `(flow with ${f.stepNames.length} steps; run via flowdown_run)`;
+    const fallbackSnippet = `(flow with ${f.stepNames.length} steps; run via Flowdown v2 compile/accept/run)`;
     return {
       provider: "flows",
       type: "flow",

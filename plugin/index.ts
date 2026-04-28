@@ -1494,20 +1494,15 @@ const teamOrchestration = {
     registerFlowCompileGateway(api);
 
     api.registerGatewayMethod("flowdown.startRun", async ({ params, respond }: any) => {
-      try {
-        const engine = (globalThis as any).__flowEngine as FlowEngine;
-        const run = await engine.startRun({
-          workspaceId: params?.workspaceId,
-          flowName: params?.flowName,
-          inputs: params?.inputs ?? {},
-          agentId: params?.agentId ?? "main",
-          triggeredBy: params?.triggeredBy ?? { kind: "ui" },
-          mode: params?.mode ?? "live",
-        });
-        respond(true, { runId: run.id, status: run.status });
-      } catch (e: any) {
-        respond(false, { error: "start_failed", message: e?.message ?? String(e) });
-      }
+      const flowName = typeof params?.flowName === "string" ? params.flowName : "";
+      respond(false, {
+        error: "flowdown_v1_disabled",
+        message: [
+          "This system has been disabled. We're now using the new Flowdown v2 compiled-artifact runtime.",
+          flowName ? `Requested flow: ${flowName}.` : null,
+          "Compile the FLOW.md with flow.compile.start, accept the build with flow.compile.accept, then start the accepted artifact with flow.runs.start.",
+        ].filter(Boolean).join(" "),
+      });
     });
     api.registerGatewayMethod("flowdown.getRun", async ({ params, respond }: any) => {
       const run = flowGetRun(params?.runId);

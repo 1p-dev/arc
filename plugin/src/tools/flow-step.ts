@@ -1,32 +1,13 @@
 /**
- * Flowdown `flow_step` tool -- inline (pull-model) flow execution.
+ * Legacy Flowdown `flow_step` tool.
  *
- * The agent calls this tool to walk through a flow step by step within
- * its own session, preserving context across steps. The engine still
- * owns control flow -- it resolves IF/ELSE/GOTO/RETRY and returns the
- * next step. The agent does the work, then calls flow_step again.
+ * Flowdown v1 allowed agents to execute FLOW.md inline step by step. Flowdown
+ * v2 treats FLOW.md as readable source that must be compiled into an executable
+ * artifact before it runs. This public tool now fails closed so agents cannot
+ * accidentally bypass the compiler-runtime path.
  *
- * This is the complement to `flowdown_run` (push-model, engine
- * dispatches to a dedicated executor session). The LLM decides which
- * mode is appropriate based on the flow's complexity and the context.
- *
- * Lifecycle:
- *   flow_step({ action: "start", flowName, inputs })
- *     → returns first step briefing
- *   flow_step({ action: "complete", runId, result })
- *     → returns next step briefing (or terminal status)
- *   flow_step({ action: "fail", runId, reason })
- *     → returns ON ERROR step or escalation
- *   flow_step({ action: "branch", runId, branchId, result })
- *     → resolves IF/ELSE, returns next step
- *   flow_step({ action: "stop", runId, reason })
- *     → terminates the flow
- *   flow_step({ action: "return", runId, result })
- *     → completes the flow with output
- *
- * If the next step requires suspension (WAIT, ASK OPERATOR) or a
- * sub-flow (RUN FLOW), the tool returns `{ escalate: true }` with
- * guidance to switch to `flowdown_run` for the remainder.
+ * The resolver helper at the bottom of this module is retained for focused
+ * tests until the old interpreter internals are removed.
  */
 
 import { randomUUID } from "crypto";
@@ -113,40 +94,24 @@ const activeRuns = new Map<string, InlineRun>();
 // ---------------------------------------------------------------------------
 
 export function createFlowStepTool(workspaceDir: string, _agentId: string) {
+  void workspaceDir;
+  void _agentId;
   return {
     name: "flow_step",
     label: "Flow Step",
     description:
-      "Walk through a Flowdown flow step by step in your current session. " +
-      "Call with action:'start' to begin, then action:'complete' (or 'branch'/'fail') " +
-      "after each step. The engine resolves branching and returns the next step briefing " +
-      "with body, hints, notes, error handling, and scope guidance. " +
-      "Use this for straightforward flows you can handle inline. " +
-      "For flows with WAITs, operator gates, or sub-flows, use flowdown_run instead.",
+      "Disabled legacy Flowdown v1 inline interpreter. Flowdown v2 uses compiled artifacts through flow.compile.* and flow.runs.start.",
     parameters: FlowStepInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const action = params.action as string;
-
-      try {
-        switch (action) {
-          case "start":
-            return await handleStart(params, workspaceDir);
-          case "complete":
-          case "branch":
-            return handleAdvance(params);
-          case "fail":
-            return handleFail(params);
-          case "return":
-            return handleReturn(params);
-          case "stop":
-            return handleStop(params);
-          default:
-            return err("invalid_action", `Unknown action: ${action}`);
-        }
-      } catch (e: unknown) {
-        const msg = e instanceof Error ? e.message : String(e);
-        return err("internal_error", msg);
-      }
+      const flowName = typeof params.flowName === "string" ? params.flowName : "";
+      return err(
+        "flowdown_v1_disabled",
+        [
+          "This system has been disabled. We're now using the new Flowdown v2 compiled-artifact runtime.",
+          flowName ? `Requested flow: ${flowName}.` : null,
+          "Compile the FLOW.md with flow.compile.start, accept the build with flow.compile.accept, then start the accepted artifact with flow.runs.start.",
+        ].filter(Boolean).join(" "),
+      );
     },
   };
 }

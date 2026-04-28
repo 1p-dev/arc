@@ -29,7 +29,7 @@ Before classifying the work, check whether a process, session, or specialist alr
 Use `context_search` with a description of the work. It fans out to flows, skills, sessions, memory, and Fold in parallel. Pay attention to everything it returns -- not just skills.
 
 1. **Check for existing flows.** If `context_search` (or a `workspace_list_files` scan of `flows/`) surfaces a `.flow.md` that matches the request:
-   - And the operator says "run it" / "execute it" / "kick it off" --> call `flowdown_run`. You are done.
+   - And the operator says "run it" / "execute it" / "kick it off" --> read the `flowdown` skill and use the Flowdown v2 compile/run lifecycle. Do not call `flowdown_run`; the old interpreter runner is disabled.
    - And the operator wants to modify it --> read the `flowdown` skill, then edit the file.
    - And the flow is related but not an exact match --> mention it to the operator. They may want to reuse or extend it.
 
@@ -186,13 +186,17 @@ The work follows a defined sequence of steps where ordering matters, error handl
 
 **Action (execute an existing flow).** This tier covers running flows, not authoring them. If no matching flow exists, the operator wants a *new* flow -- that's authoring, route to META instead.
 
-You have two execution modes:
+Flowdown v2 runs compiled artifacts, not the old step-by-step interpreter.
 
-- **`flow_step`** (inline) -- you walk through the flow step by step in this session. The tool briefs you on each step with body, hints, notes, error handling, and scope guidance. You do the work, report back, get the next step. Fast, cheap, context carries across steps. Use this when the flow is straightforward and you can handle it here.
+Use this lifecycle:
 
-- **`flowdown_run`** (engine) -- the engine spawns a dedicated executor session and drives the flow. You wait for it. Use this when the flow has WAITs, operator gates, sub-flows, delayed retries, or needs an immutable audit trail.
+1. Read the `flowdown` skill.
+2. Lint the `FLOW.md`.
+3. If no accepted build exists, compile it with `flow.compile.start`.
+4. Accept the generated build with `flow.compile.accept` after checking the report.
+5. Start the accepted artifact with `flow.runs.start`.
 
-Read the flow. You can judge which mode fits. When in doubt, start with `flow_step` -- if you hit something that needs the engine, the tool tells you and you can switch.
+Do not use `flowdown_run` or `flow_step` for normal execution. They are legacy interpreter paths and must not be used for v2 flows.
 
 **A trigger is misbehaving** (firing wrong / too often / not at all) --> read `trigger-debugging` (6-step diagnosis). This is a runtime concern, not a setup concern -- new trigger setup belongs in META.
 
@@ -298,7 +302,7 @@ Operator says "do X"
   [Step 0] Search for existing flows, skills, preferences
          |
          v
-  Existing flow matches? ----yes----> flow_step (inline) or flowdown_run (engine) --> done
+  Existing flow matches? ----yes----> flowdown skill -> compile/accept/run artifact --> done
          |
          no
          v
@@ -307,8 +311,8 @@ Operator says "do X"
     +--------+--------+--------+--------+--------+
     |        |        |        |        |        |
    META   ANSWER   INLINE     JOB      FLOW
-   route  respond   do it   job_create  flow_step
-   to     directly  here    + spawn    or flowdown_run
+   route  respond   do it   job_create  compile/accept/run
+   to     directly  here    + spawn     accepted artifact
    meta-                    coordinator (execute only --
    skill                                authoring is META)
          |
@@ -332,8 +336,7 @@ Operator says "do X"
 | META path (memory) | `agent-memory` |
 | META path (credentials) | `agent-security` |
 | JOB path | `job-coordinator` (how the coordinator works), `job-worker` (how workers execute) |
-| FLOW path (inline execution) | `flow_step` tool (step-by-step in your session) |
-| FLOW path (engine execution) | `flowdown_run` tool + `flowdown-executor` (engine dispatch contract) |
+| FLOW path (v2 execution) | `flowdown` skill + `flow.compile.start` / `flow.compile.accept` / `flow.runs.start` |
 | FLOW path (a trigger isn't behaving) | `trigger-debugging` (6-step diagnosis: state, primitive, state-hash, flow start, overfire, incident) |
 | Delegating to a specialist | `skill-catalogue` --> `skills_search` tool |
 | Operator interaction | `user-prompt` (structured input forms) |
@@ -346,5 +349,5 @@ Operator says "do X"
 - **Default to JOB for everything.** Jobs have overhead -- coordinator sessions, worker sessions, context burn. Most work is INLINE.
 - **Default to INLINE for everything.** Under-orchestrating complex work leads to missed steps, lost context, and bad results. Be honest about complexity.
 - **Create a flow for a one-off task.** Flows are for repeatable processes. A one-off is INLINE or JOB.
-- **Hand-execute a flow without a tool.** If a `.flow.md` exists and the operator wants it run, use `flow_step` (inline) or `flowdown_run` (engine). Reading the file and doing the steps yourself without either tool bypasses all tracking, error handling, and branching resolution.
+- **Hand-execute a flow without a compiled artifact.** If a `FLOW.md` exists and the operator wants it run, use the v2 compile/accept/run lifecycle. Reading the file and doing the steps yourself bypasses tracking, runtime grants, error handling, healing, and result capture.
 - **Ask the operator to classify for you.** Make a recommendation. Present it. Let them override if they disagree. "Should I create a job or a flow?" puts the burden on them -- "I recommend a job because X; shall I proceed?" gives them a decision to make.

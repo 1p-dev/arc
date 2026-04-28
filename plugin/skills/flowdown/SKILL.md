@@ -270,7 +270,7 @@ Normal compile path:
 
 ## Running A Flow
 
-The new model runs compiled artifacts. Prefer the compile/run path over old step-by-step agent execution.
+The new model runs compiled artifacts. The legacy interpreter paths are disabled for normal use.
 
 Before running:
 
@@ -279,7 +279,7 @@ Before running:
 - confirm required capabilities and grants are available
 - start the run through the runtime management API
 
-If no compiled build exists, compile first. Do not "execute" a flow by reading `FLOW.md` and improvising the process in chat.
+If no compiled build exists, compile first. Do not call `flowdown_run` or `flow_step`; they are legacy v1 execution paths. Do not "execute" a flow by reading `FLOW.md` and improvising the process in chat.
 
 ## Visualiser
 

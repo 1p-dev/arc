@@ -1,6 +1,6 @@
 ---
 name: easy-flows
-description: "Flowdown: the platform's programmable process language. How to author flows, how to run them (inline vs engine), how triggers fire them automatically, and how the UI surfaces live flow runs."
+description: "Flowdown: the platform's readable process language. How to author flows, compile them into artifacts, run accepted builds, and surface live flow runs."
 metadata:
   openclaw:
     emoji: "🪜"
@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 # Flowdown
 
-Flowdown is how Easy does repeatable, auditable, or event-driven work. A flow is a markdown file that describes a process step by step. Agents execute the steps, a linter proves the process is sound, an engine keeps it on track, and the UI shows it running live.
+Flowdown is how Easy does repeatable, auditable, or event-driven work. A flow is a readable markdown source file that describes a business process. A compiler LLM turns that source into an executable artifact; the runtime starts and manages the artifact; the UI shows the run live.
 
 For step-by-step authoring (keywords, rules, how to write a correct flow), read the **`flowdown`** skill. This skill gives you the whole-system picture so you can recommend the right shape when a user asks for one.
 
@@ -34,11 +34,12 @@ Thirteen primitives cover every control-flow construct:
 
 `IF`, `ELSE`, `ELSE IF`, `GOTO`, `RETRY`, `STOP`, `RETURN`, `WAIT`, `RUN FLOW:`, `RUN SKILL:`, `RUN JOB:`, `ASK OPERATOR:`, `ON ERROR:`, `ON TIMEOUT:`.
 
-Flow-level sections declare capabilities and triggers:
+Flow-level sections describe business needs, rules, healing policy, and triggers:
 
-- `## Requires` — external capabilities (skills, tools, channels, services, APIs). Each needs a description.
-- `## Assumptions` — author-declared meanings for ambiguous terms.
-- `## Trigger` — fenced JSON that subscribes the flow to cron or polling.
+- `## What This Process Needs` — plain-English access, policy, information, or approval channels the process relies on.
+- `## Business Rules` — policy, approvals, safety rules, and constraints.
+- `## Healing` — what the runtime healing system may fix and when it must warn the operator.
+- `## Trigger` — plain-English trigger intent. Machine trigger declarations belong in runtime metadata, not operator-facing source.
 
 Step-level blockquotes add advisory guidance:
 
@@ -46,16 +47,19 @@ Step-level blockquotes add advisory guidance:
 - `> **Notes:**` — paragraph-length per-step detail (side-panel only, never clutters the compact card view).
 - `> Skills:` — advisory context skills to load.
 
-## Two ways to run a flow
+## How to run a flow
 
-The platform offers two tools for running the same flow. The agent picks based on complexity.
+Flowdown v2 runs compiled artifacts. The old `flow_step` and `flowdown_run` interpreter paths are disabled for normal use.
 
-| Tool | Stays in-session | Persisted | Can WAIT / ASK OPERATOR / RUN FLOW | Right for |
-|------|------------------|-----------|-------------------------------------|-----------|
-| **`flow_step`** (inline) | Yes | No | No — auto-escalates if it hits one | Short linear processes the operator is watching |
-| **`flowdown_run`** (engine) | No — spawns an executor session per run | Yes, full audit trail | Yes | Long-running, suspension-capable, auditable, or multi-step work |
+Use this lifecycle:
 
-An agent can start with `flow_step` and the platform will escalate if the flow turns out to need the engine.
+1. Lint the `FLOW.md`.
+2. Compile with `flow.compile.start`.
+3. Check `flow.compile.status`.
+4. Accept the build with `flow.compile.accept`.
+5. Start the accepted artifact with `flow.runs.start`.
+
+If no accepted build exists, compile first. Do not run by reading `FLOW.md` and improvising steps in chat.
 
 ## Runs management UI
 
@@ -88,7 +92,7 @@ The right-panel visualiser is a good choice when the operator wants to look at t
 
 ## Triggers (automation)
 
-A flow's `## Trigger` section subscribes it to automatic firing. Two primitives ship:
+A flow can be wired to automatic firing through runtime trigger metadata. Two primitives ship:
 
 - **`cron`** — fires on a cron expression matching wall-clock time. Supports ranges, lists, steps, weekday and month aliases. No quartz extensions.
 - **`poller`** — fires when the output of a periodic probe changes. The stock probe does HTTP (GET / POST with headers); intervals clamp to a sensible floor. First tick seeds the baseline without firing so restarts don't flood.
@@ -113,9 +117,9 @@ Two principles the authoring guide teaches, driven by real failures:
 
 ## Routing
 
-- The main agent's decision tree routes "run X.flow.md" style asks directly to `flowdown_run`.
+- The main agent's decision tree routes "run FLOW.md" style asks to the Flowdown v2 compile/accept/run lifecycle.
 - `context_search` surfaces relevant flows alongside skills, memory, and FTS hits — agent-local flows get a boost over shared ones.
-- `work-router` (force-loaded on main and coordinator) routes work to the right tier: chat answer / inline flow / job / engine flow.
+- `work-router` (force-loaded on main and coordinator) routes work to the right tier: chat answer / inline work / job / Flowdown v2.
 
 ## Creative compositions
 
@@ -137,8 +141,8 @@ Two principles the authoring guide teaches, driven by real failures:
 
 ## Related skills
 
-- `flowdown` — authoring guide (keywords, rules, inline vs engine, what-not-how)
-- `flowdown-executor` — what the executor session knows (injected automatically)
+- `flowdown` — authoring, linting, compiling, and running Flowdown v2 flows
+- `flowdown-compiler` — compile readable FLOW.md source into executable artifacts
 - `trigger-setup` — operator-facing trigger wiring
 - `provider-builder` — author a custom trigger provider when stock primitives don't fit
 - `trigger-debugging` — diagnose "trigger isn't firing as expected"
