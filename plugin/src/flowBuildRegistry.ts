@@ -28,6 +28,7 @@ export interface CreateFlowBuildParams {
   workspaceId: string;
   flowName: string;
   flowPath: string;
+  sourceHash?: string | null;
   sourceText?: string;
   artifact: FlowArtifactSpec;
   compileReport?: unknown;
@@ -104,7 +105,7 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
     workspaceId: requiredString(params.workspaceId, "workspaceId"),
     flowName: requiredString(params.flowName, "flowName"),
     flowPath: requiredString(params.flowPath, "flowPath"),
-    sourceHash: computeFlowSourceHash(params.flowPath, params.sourceText),
+    sourceHash: params.sourceHash === undefined ? computeFlowSourceHash(params.flowPath, params.sourceText) : params.sourceHash,
     artifact,
     compileReport: params.compileReport,
     specHashes: normaliseSpecHashes(params.specHashes),

@@ -44,6 +44,31 @@ async function main() {
 
 Use a top-level catch that logs the error and exits non-zero. Do not call `saveResult` for a failed run unless the business flow explicitly wants a partial result.
 
+## Runtime input shape
+
+`readInput()` returns the parsed `EASY_FLOW_INPUT_JSON` object.
+
+Manual starts may pass any documented JSON object. Provider-triggered starts always pass an envelope:
+
+```js
+{
+  trigger: {
+    kind: "trigger",
+    providerId: "flow_provider_...",
+    eventId: "flow_event_...",
+    eventType: "email.received",
+    occurredAt: "2026-04-29T10:15:00Z"
+  },
+  payload: {
+    mailbox: "support",
+    from: "customer@example.com",
+    subject: "Help"
+  }
+}
+```
+
+Generated artifacts must read provider event business data from `input.payload`. `input.trigger` is metadata only. Do not read provider fields such as `mailbox`, `from`, `subject`, webhook body, or source record ids from the input root unless the source flow explicitly defines a manual input shape.
+
 ## Logging and debug mode
 
 Generated artifacts must log continually to Flowdown during the run:

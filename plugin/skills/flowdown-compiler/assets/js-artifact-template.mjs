@@ -21,6 +21,20 @@ function readInput() {
   }
 }
 
+function getProviderPayload(input) {
+  if (input?.payload && typeof input.payload === "object" && !Array.isArray(input.payload)) {
+    return input.payload;
+  }
+  return {};
+}
+
+function getTriggerMetadata(input) {
+  if (input?.trigger && typeof input.trigger === "object" && !Array.isArray(input.trigger)) {
+    return input.trigger;
+  }
+  return {};
+}
+
 async function flowdown(command, args = [], options = {}) {
   const cli = process.env.FLOWDOWN_CLI_PATH || "flowdown";
   let child;
@@ -134,11 +148,15 @@ async function saveResult(result) {
 }
 
 async function runBusinessProcess(input) {
+  const trigger = getTriggerMetadata(input);
+  const payload = getProviderPayload(input);
   await log("info", "Flow artifact started", { flowName: process.env.EASY_FLOW_NAME || null });
   await debugLog("Debug mode enabled", {
     runId: process.env.EASY_RUN_ID || null,
     flowName: process.env.EASY_FLOW_NAME || null,
     hasLocalDebugLog: Boolean(DEBUG_LOG_PATH),
+    triggerKind: typeof trigger.kind === "string" ? trigger.kind : null,
+    hasProviderPayload: Object.keys(payload).length > 0,
   });
   await status("Starting");
 

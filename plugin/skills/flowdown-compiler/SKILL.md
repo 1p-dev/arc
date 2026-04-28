@@ -59,6 +59,8 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
    - local variables or files for transient state
    - runtime calls for visibility and Easy-specific powers
 
+   Runtime input must be mapped from the contract in `FLOW-RUNTIME-SPEC.md`. Provider-triggered runs receive `EASY_FLOW_INPUT_JSON` as `{ "trigger": { ...metadata }, "payload": { ...business data } }`. Read provider event details such as emails, webhook bodies, file changes, or API records from `input.payload`. Use `input.trigger` only for runtime metadata such as event type, event id, provider id, and trigger reason. Do not search for provider event fields at the input root unless the flow is explicitly a manual run with that documented shape.
+
 4. **Implement full failure handling.**
    For every operation that can fail, decide from the specification whether to retry, escalate, skip, stop, or fail the run. If the specification does not say, stop compilation and report the missing rule.
 
@@ -182,6 +184,7 @@ Before declaring the artifact complete, re-read the generated code and check it 
 - Every source step is implemented.
 - Every source branch condition is represented.
 - Every required input is read and validated.
+- Provider-triggered business data is read from `input.payload`, with `input.trigger` used only for metadata.
 - Every required output is produced in the final result.
 - Every risky action follows the specified approval or escalation path.
 - Every agent call has a clear prompt, timeout, and structured schema when machine-readable output is needed.

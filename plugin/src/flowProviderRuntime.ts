@@ -272,19 +272,18 @@ export async function emitProviderEvent(
 
   for (const subscription of subscriptions) {
     matchedFlowNames.push(subscription.flowName);
+    const flowPayload = providerPayloadForFlowInput(payload);
     const outcome = await fireCompiledTrigger(api, subscription, {
       reason: "provider_event",
-      payload: {
-        event: {
-          id: event.id,
-          providerId: provider.id,
-          providerName: provider.name,
-          type: params.type,
-          payload,
-          dedupeKey: params.dedupeKey ?? null,
-          occurredAt: params.occurredAt ?? null,
-        },
+      trigger: {
+        providerId: provider.id,
+        providerName: provider.name,
+        eventId: event.id,
+        eventType: params.type,
+        dedupeKey: params.dedupeKey ?? null,
+        occurredAt: params.occurredAt ?? null,
       },
+      payload: flowPayload,
       agentId: params.agentId,
     });
     if (outcome.ok && outcome.runId) {
@@ -337,6 +336,10 @@ function enforceRateLimits(provider: FlowProvider): string | null {
     }
   }
   return null;
+}
+
+function providerPayloadForFlowInput(payload: unknown): Record<string, unknown> {
+  return isPlainObject(payload) ? payload : { value: payload };
 }
 
 function subscriptionMatchesProviderEvent(

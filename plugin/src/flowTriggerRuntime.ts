@@ -112,6 +112,7 @@ export async function fireCompiledTrigger(
   params: {
     reason: string;
     payload: Record<string, unknown>;
+    trigger?: Record<string, unknown>;
     agentId?: string;
   },
 ): Promise<{ ok: boolean; runId?: string; error?: string; buildId?: string }> {
@@ -154,6 +155,7 @@ export async function fireCompiledTrigger(
           type: subscription.type,
           reason: params.reason,
           declaration: subscription.declaration,
+          ...(params.trigger ?? {}),
         },
         payload: params.payload,
       },
