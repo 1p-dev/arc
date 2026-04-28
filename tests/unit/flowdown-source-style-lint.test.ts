@@ -4,7 +4,7 @@ import { runPass1 } from "../../flowdown/lib/pass1.js";
 
 function lint(source: string) {
   const flow = parseFlow(source, "FLOW.md");
-  return runPass1(flow);
+  return runPass1(flow, { rawContent: source });
 }
 
 function baseFlow(stepBody: string): string {
@@ -60,5 +60,47 @@ Escalate any risky message before sending a reply.
 **RETURN** the final summary`));
 
     expect(results.find((result) => result.rule === "Y4")?.status).toBe("pass");
+    expect(results.find((result) => result.rule === "Y5")?.status).toBe("pass");
+  });
+
+  it("rejects fenced JSON trigger config and JSON return literals in source", () => {
+    const results = lint(`# Flow: support-review
+
+> Review unread support emails.
+
+## Trigger
+Run every weekday morning.
+
+\`\`\`json
+[{ "type": "cron", "schedule": "0 9 * * MON-FRI" }]
+\`\`\`
+
+## Healing
+Runtime healing may repair generated-code defects only.
+
+### Safe to fix
+- Generated artifact bugs that preserve the business process.
+
+### Warn operator
+- Any change to approvals, recipients, external side effects, or final outputs.
+
+### Notes
+Use the source flow and run events to judge failures.
+
+## Steps
+
+### Review emails
+Check the inbox.
+
+**IF** no emails are waiting
+- **RETURN** { "handled": 0, "sent": 0 }
+
+## On Flow Error
+Notify the operator and **STOP**
+`);
+
+    const y5 = results.filter((result) => result.rule === "Y5");
+    expect(y5.length).toBeGreaterThanOrEqual(2);
+    expect(y5.every((result) => result.status === "error")).toBe(true);
   });
 });

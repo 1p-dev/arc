@@ -687,6 +687,51 @@ CHECKERS.Y4 = (flow) => {
   return errs;
 };
 
+// ---- Y5: FLOW.md is prose, not embedded machine config ----
+//
+// The compiler target may contain JSON, JSON Schema, generated trigger
+// declarations, helper scripts, manifests, and payload examples. The
+// operator-facing source should not. If the source needs to declare a
+// schedule, it says so in prose; the compiler/build registration produces
+// the machine-readable trigger metadata.
+
+CHECKERS.Y5 = (_flow, options) => {
+  const raw = options.rawContent;
+  if (!raw) return [];
+
+  const errs: LintResult[] = [];
+  const lines = raw.split(/\r?\n/);
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    const lineNum = i + 1;
+
+    if (/^```/.test(trimmed)) {
+      errs.push(fail(
+        'Y5',
+        `FLOW.md contains a fenced code block. Flowdown source must stay readable prose; code, JSON, schemas, and trigger config belong in the compiled artifact or runtime metadata.`,
+        null,
+        lineNum,
+        'Remove the code fence and express the business rule in prose.',
+      ));
+      continue;
+    }
+
+    if (/[{[]\s*["'][A-Za-z0-9_-]+["']\s*:/.test(line)) {
+      errs.push(fail(
+        'Y5',
+        `FLOW.md contains a JSON-like literal. Flowdown source should describe the required business result, not the machine payload shape.`,
+        null,
+        lineNum,
+        'Replace the JSON literal with plain English, e.g. "return a summary with handled, sent, escalated, and needs-attention counts".',
+      ));
+    }
+  }
+
+  return errs;
+};
+
 // ---- L10: ELSE ambiguity ----
 //
 // A bare `**ELSE**` must attach to exactly one IF chain. If multiple

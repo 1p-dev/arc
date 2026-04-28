@@ -37,6 +37,10 @@ A flow does not describe generated-code mechanics. Never write source text that 
 - run IDs or dispatch IDs
 - retry plumbing
 - JSON payload wiring
+- code fences
+- JSON literals
+- JSON trigger declarations
+- JSON schemas
 - local temp files
 - API client implementation details
 - "on first entry" / "on later entry" re-entry state
@@ -66,7 +70,7 @@ Classify each message as support request, sales enquiry, spam, or needs operator
 > **ON ERROR:** log the failure, leave unhandled messages escalated, and continue to the final summary
 ```
 
-The compiler may implement the good source with a queue, loop, scratch file, cursor, JSON schema, or helper functions. The source must not say that.
+The compiler may implement the good source with a queue, loop, scratch file, cursor, JSON schema, trigger declaration, or helper functions. The source must not say that.
 
 ## File Layout
 
@@ -92,7 +96,7 @@ Use this structure for every new flow:
 > One-line description.
 
 ## Trigger
-When this process runs.
+When this process runs, in plain English. Do not include JSON, cron objects, code fences, or machine trigger declarations.
 
 ## Inputs
 - `input_name` - what this input means and where it comes from
@@ -152,6 +156,7 @@ Every `WAIT` must have an `ON TIMEOUT`. Every risky external side effect must ha
 
 - Write business-readable prose. If an operator would say "this looks like code", rewrite it.
 - Say what must happen, not how to implement it.
+- Do not include code fences, JSON trigger blocks, JSON return objects, JSON schemas, or machine payload examples.
 - Use one step per meaningful business phase, not one step per internal loop operation.
 - For repeated work, say "review every unread email" or "process all eligible invoices". Do not describe popping a queue.
 - State high-risk actions explicitly: sending, deleting, paying, refunding, cancelling, posting, updating records, or notifying external people.
@@ -234,6 +239,7 @@ Know these common failures:
 - ambiguous `ELSE`
 - `RETURN` or `STOP` used as prose
 - runtime implementation mechanics in source, such as `previousResults`, `stepScratchpad`, queue popping, dispatch context, or current-item state
+- code fences or JSON-like literals in source, such as a fenced cron trigger block or `**RETURN** { "handled": 0 }`
 
 If a flow passes lint but still contains runtime mechanics, treat that as a linter bug and fix the linter or source before proceeding.
 
@@ -242,6 +248,7 @@ If a flow passes lint but still contains runtime mechanics, treat that as a lint
 - Do not revive the old sentinel-loop style in `FLOW.md`.
 - Do not write "on first entry", "on later entry", "pop the next item", or "move into scratchpad".
 - Do not expose `previousResults` or `stepScratchpad` to operators.
+- Do not put JSON, code blocks, schemas, cron objects, or machine payload shapes in `FLOW.md`.
 - Do not make the source look like a low-level execution language.
 - Do not run a flow by improvising the steps in chat.
 - Do not skip linting before previewing, compiling, or running.
