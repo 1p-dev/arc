@@ -13,7 +13,12 @@ import { buildPreviewRefreshUrl, workspacePreviewPathsMatch } from "./preview-ut
 // ---------------------------------------------------------------------------
 
 const CODE_EXT_OVERRIDES: Record<string, string> = {
-  py: "text/x-python", ts: "text/x-typescript", tsx: "text/x-typescript",
+  js: "application/javascript", mjs: "application/javascript", cjs: "application/javascript",
+  jsx: "application/javascript",
+  ts: "text/x-typescript", tsx: "text/x-typescript",
+  jsonc: "application/json",
+  yml: "application/yaml", yaml: "application/yaml",
+  py: "text/x-python",
   rs: "text/x-rustsrc", go: "text/x-go", rb: "text/x-ruby",
   cs: "text/x-csharp", kt: "text/x-kotlin", swift: "text/x-swift",
   vue: "text/x-vue", svelte: "text/x-svelte",
@@ -36,7 +41,9 @@ function isTextMime(mimeType: string): boolean {
     m === "application/typescript" ||
     m === "application/xml" ||
     m === "application/x-sh" ||
-    m === "application/sql"
+    m === "application/sql" ||
+    m === "application/yaml" ||
+    m === "application/x-yaml"
   );
 }
 

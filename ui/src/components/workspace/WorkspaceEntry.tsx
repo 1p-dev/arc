@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Brain, Check, Cloud, Copy, Download, FileArchive, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, Folder, MoreVertical, Pencil, Scissors, ShieldCheck, Trash2 } from "lucide-react";
 import type { WorkspaceDirEntry } from "@/gateway/jobsApi";
+import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -172,7 +173,7 @@ export default function WorkspaceEntry({
           onBlur={commitRename}
         />
         {!compact && <span className="hidden w-20 md:inline flex-shrink-0" />}
-        {!compact && <span className="hidden w-28 md:inline flex-shrink-0" />}
+        <span className={cn("hidden md:inline flex-shrink-0", compact ? "w-16" : "w-28")} />
         <span className="w-8 flex-shrink-0" />
       </div>
     );
@@ -241,11 +242,15 @@ export default function WorkspaceEntry({
       )}
 
       {/* Date modified */}
-      {!compact && (
-        <span className="hidden w-28 text-right text-xs text-muted-foreground md:inline flex-shrink-0">
-          {formatDate(entry.modifiedAt)}
-        </span>
-      )}
+      <span
+        className={cn(
+          "hidden text-right text-xs text-muted-foreground md:inline flex-shrink-0",
+          compact ? "w-16" : "w-28",
+        )}
+        title={new Date(entry.modifiedAt).toLocaleString()}
+      >
+        {formatDate(entry.modifiedAt)}
+      </span>
 
       {/* 3-dot menu */}
       <div className="w-8 flex items-center justify-center flex-shrink-0">

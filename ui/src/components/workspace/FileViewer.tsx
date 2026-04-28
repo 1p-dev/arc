@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Slider } from "@/components/ui/slider";
 import { cn } from "@/lib/utils";
 import { MarkdownEditor } from "@/components/MarkdownEditor";
+import CodeViewer from "@/components/workspace/CodeViewer";
 
 interface FileViewerProps {
   content: string;
@@ -55,6 +56,38 @@ function isTextLikeMime(mime: string): boolean {
     mime === "application/x-perl" ||
     mime === "application/toml" ||
     mime === "application/x-tex"
+  );
+}
+
+// Code-like mimes get the syntax-highlighted CodeViewer. Markdown, plain text,
+// HTML, CSV, and JSON keep their dedicated viewers above this check.
+function isCodeMime(mime: string): boolean {
+  return (
+    mime === "application/javascript" ||
+    mime === "text/javascript" ||
+    mime === "application/typescript" ||
+    mime === "text/x-typescript" ||
+    mime === "text/x-python" ||
+    mime === "text/x-shellscript" ||
+    mime === "application/x-sh" ||
+    mime === "application/xml" ||
+    mime === "text/xml" ||
+    mime === "text/css" ||
+    mime === "text/x-yaml" ||
+    mime === "application/yaml" ||
+    mime === "application/x-yaml" ||
+    mime === "text/x-toml" ||
+    mime === "application/toml" ||
+    mime === "application/x-httpd-php" ||
+    mime === "application/sql" ||
+    mime === "text/x-rustsrc" ||
+    mime === "text/x-go" ||
+    mime === "text/x-ruby" ||
+    mime === "text/x-csharp" ||
+    mime === "text/x-kotlin" ||
+    mime === "text/x-swift" ||
+    mime === "text/x-vue" ||
+    mime === "text/x-svelte"
   );
 }
 
@@ -1082,18 +1115,21 @@ export default function FileViewer({
       );
     }
 
-    let pretty = content;
-    try {
-      pretty = JSON.stringify(JSON.parse(content), null, 2);
-    } catch {
-      // Keep original content when JSON is malformed.
+    return <CodeViewer content={content} mimeType={mime} fileName={fileName} className={className} />;
+  }
+
+  if (isCodeMime(mime)) {
+    if (editable) {
+      return (
+        <Textarea
+          value={content}
+          onChange={(event) => onChange?.(event.target.value)}
+          className={cn("h-full min-h-[320px] resize-none font-mono text-xs", className)}
+        />
+      );
     }
 
-    return (
-      <pre className={cn("h-full overflow-auto whitespace-pre-wrap p-3 font-mono text-xs", className)}>
-        {pretty}
-      </pre>
-    );
+    return <CodeViewer content={content} mimeType={mime} fileName={fileName} className={className} />;
   }
 
   if (mime === "text/csv") {

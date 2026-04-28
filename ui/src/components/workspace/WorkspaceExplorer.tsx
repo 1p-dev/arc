@@ -1032,7 +1032,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
                 />
                 {/* Spacers to match WorkspaceEntry column widths: size + date + menu */}
                 {!compact && <span className="hidden w-20 md:inline flex-shrink-0" />}
-                {!compact && <span className="hidden w-28 md:inline flex-shrink-0" />}
+                <span className={cn("hidden md:inline flex-shrink-0", compact ? "w-16" : "w-28")} />
                 <span className="w-8 flex-shrink-0" />
               </div>
             )}
@@ -1043,7 +1043,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
                 <Skeleton className="h-3.5 rounded" style={{ width: `${w}%` }} />
                 <span className="flex-1" />
                 {!compact && <Skeleton className="hidden md:block h-3 w-12 flex-shrink-0 rounded" />}
-                {!compact && <Skeleton className="hidden md:block h-3 w-20 flex-shrink-0 rounded" />}
+                <Skeleton className={cn("hidden md:block h-3 flex-shrink-0 rounded", compact ? "w-12" : "w-20")} />
                 <span className="w-8 flex-shrink-0" />
               </div>
             ))}

@@ -18,9 +18,27 @@ export function AutoGrowTextarea(
     if (el) resize(el);
   }, []);
 
+  // Setting height = "auto" momentarily collapses the textarea to one line.
+  // While collapsed, the browser fires an automatic scroll-into-view on the
+  // surrounding scroll container to keep the caret visible -- which jumps the
+  // page so the caret lands at the bottom of the viewport on every keypress.
+  // To prevent that, capture the scroll positions of every ancestor container
+  // around the resize and restore them synchronously afterwards.
   const resize = (el: HTMLTextAreaElement) => {
+    const ancestors: { node: HTMLElement; top: number; left: number }[] = [];
+    let parent: HTMLElement | null = el.parentElement;
+    while (parent) {
+      if (parent.scrollHeight > parent.clientHeight || parent.scrollWidth > parent.clientWidth) {
+        ancestors.push({ node: parent, top: parent.scrollTop, left: parent.scrollLeft });
+      }
+      parent = parent.parentElement;
+    }
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`;
+    for (const { node, top, left } of ancestors) {
+      if (node.scrollTop !== top) node.scrollTop = top;
+      if (node.scrollLeft !== left) node.scrollLeft = left;
+    }
   };
 
   return (
