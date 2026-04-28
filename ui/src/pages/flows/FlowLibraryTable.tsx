@@ -29,6 +29,29 @@ import {
   type FlowTriggerSummary,
 } from "@/hooks/useFlows";
 
+type FlowBuildSummary = {
+  id: string;
+  workspaceId: string;
+  flowName: string;
+  flowPath: string;
+  sourceHash: string | null;
+  artifact?: {
+    command?: string;
+    args?: string[];
+    cwd?: string;
+  };
+  compileReport?: unknown;
+  status: "built" | "failed";
+  createdAt: string;
+};
+
+type CompileProgress = {
+  compileId?: string;
+  state: "running" | "ready" | "accepted" | "failed";
+  message: string;
+  errors?: string[];
+};
+
 const STATE_CLASS: Record<FlowTriggerSummary["state"], string> = {
   active:   "bg-emerald-500/12 text-emerald-700 border-emerald-500/30",
   draft:    "bg-amber-500/12 text-amber-700 border-amber-500/30",
@@ -102,7 +125,11 @@ function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function pollCompileUntilReady(gw: GatewayClient, compileId: string) {
+async function pollCompileUntilReady(
+  gw: GatewayClient,
+  compileId: string,
+  onProgress?: (progress: CompileProgress) => void,
+) {
   const deadline = Date.now() + 10 * 60 * 1000;
   let lastErrors: string[] = [];
 
@@ -112,12 +139,28 @@ async function pollCompileUntilReady(gw: GatewayClient, compileId: string) {
       throw new Error(errorMessage(res.error) ?? "Failed to check compile status");
     }
     const payload = res.payload as {
+      compile?: { status?: string; error?: string };
       validation?: { ok?: boolean; errors?: string[]; manifest?: unknown };
     } | undefined;
     const validation = payload?.validation;
-    if (validation?.ok) return payload;
+    if (validation?.ok) {
+      onProgress?.({
+        compileId,
+        state: "ready",
+        message: "Compiler output is ready to accept",
+      });
+      return payload;
+    }
 
     lastErrors = validation?.errors ?? [];
+    onProgress?.({
+      compileId,
+      state: "running",
+      message: payload?.compile?.status === "failed"
+        ? (payload.compile.error || "Compiler failed")
+        : "Waiting for compiler output",
+      errors: lastErrors.filter((message) => !/manifest not found/i.test(message)),
+    });
     const manifestExists = Boolean(validation?.manifest);
     const waitingForManifest = lastErrors.some((message) => /manifest not found/i.test(message));
     if (manifestExists && !waitingForManifest) {
@@ -144,6 +187,8 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
+  const [latestBuilds, setLatestBuilds] = useState<Map<string, FlowBuildSummary>>(new Map());
+  const [compileProgress, setCompileProgress] = useState<Map<string, CompileProgress>>(new Map());
   const [killConfirm, setKillConfirm] = useState(false);
   const [showDisabled, setShowDisabled] = useState(false);
   const deepLinkedOnce = useRef(false);
@@ -188,6 +233,44 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
   };
 
   const flowKey = (f: FlowSummary) => `${f.workspaceId}::${f.name}`;
+
+  const updateCompileProgress = useCallback((key: string, progress: CompileProgress | null) => {
+    setCompileProgress((prev) => {
+      const next = new Map(prev);
+      if (progress) next.set(key, progress);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
+
+  const refreshBuilds = useCallback(async () => {
+    if (gw.status !== "connected") {
+      setLatestBuilds(new Map());
+      return;
+    }
+    try {
+      const res = await gw.request("flow.builds.list", { limit: 500 });
+      if (!res.ok) return;
+      const builds = ((res.payload as { builds?: FlowBuildSummary[] } | undefined)?.builds ?? [])
+        .filter((build) => build.status === "built");
+      const next = new Map<string, FlowBuildSummary>();
+      for (const build of builds) {
+        const key = `${build.workspaceId}::${build.flowName}`;
+        const current = next.get(key);
+        if (!current || Date.parse(build.createdAt) > Date.parse(current.createdAt)) {
+          next.set(key, build);
+        }
+      }
+      setLatestBuilds(next);
+    } catch {
+      // Build visibility is helpful, but the flow list should still render if
+      // this endpoint is temporarily unavailable during a gateway restart.
+    }
+  }, [gw]);
+
+  useEffect(() => {
+    void refreshBuilds();
+  }, [flows.length, refreshBuilds]);
 
   // Deep-link from the Cron page (/cron -> Flow triggers section):
   // `/manage/flows/library?flow=<name>&ws=<workspaceId>`. Auto-expand
@@ -278,6 +361,7 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
       const runId = payload?.run?.id;
       toast.success("Flow run started");
       void refresh();
+      void refreshBuilds();
       if (runId) navigate(`/manage/flows/${runId}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to start flow run");
@@ -288,9 +372,14 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
 
   const onCompileAndRun = useCallback(async (f: FlowSummary) => {
     const id = `compile:${flowKey(f)}`;
+    const key = flowKey(f);
     markBusy(id, true);
     try {
       toast.info("Compiling flow with the Flowdown compiler");
+      updateCompileProgress(key, {
+        state: "running",
+        message: "Starting compiler session",
+      });
       const relativePath = toWorkspaceRelative(f.path);
       const file = await workspaceApi.downloadNamedWorkspaceFile(f.workspaceId, relativePath);
       const sourceText = decodeText(file.contentBase64);
@@ -307,8 +396,13 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
       }
       const compile = (started.payload as { compile?: { id?: string } } | undefined)?.compile;
       if (!compile?.id) throw new Error("Compiler did not return a compile id");
+      updateCompileProgress(key, {
+        compileId: compile.id,
+        state: "running",
+        message: "Compiler session running",
+      });
 
-      await pollCompileUntilReady(gw, compile.id);
+      await pollCompileUntilReady(gw, compile.id, (progress) => updateCompileProgress(key, progress));
 
       const accepted = await gw.request("flow.compile.accept", {
         compileId: compile.id,
@@ -320,18 +414,29 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
       if (!accepted.ok) {
         throw new Error(errorMessage(accepted.error) ?? "Compiled build was not accepted");
       }
+      updateCompileProgress(key, {
+        compileId: compile.id,
+        state: "accepted",
+        message: "Build accepted and run started",
+      });
 
       const payload = accepted.payload as { run?: { id?: string } } | undefined;
       const runId = payload?.run?.id;
       toast.success("Compiled build accepted and run started");
       void refresh();
+      void refreshBuilds();
       if (runId) navigate(`/manage/flows/${runId}`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to compile and run flow");
+      const message = err instanceof Error ? err.message : "Failed to compile and run flow";
+      updateCompileProgress(key, {
+        state: "failed",
+        message,
+      });
+      toast.error(message);
     } finally {
       markBusy(id, false);
     }
-  }, [gw, markBusy, navigate, refresh, workspaceApi]);
+  }, [gw, markBusy, navigate, refresh, refreshBuilds, updateCompileProgress, workspaceApi]);
 
   const openFlowEditor = useCallback((f: FlowSummary) => {
     const sessionKey = `agent:main:aa:${crypto.randomUUID()}`;
@@ -412,6 +517,7 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
                 <th className="text-left font-medium px-2 py-1.5">Flow</th>
                 <th className="text-left font-medium px-2 py-1.5">Workspace</th>
                 <th className="text-left font-medium px-2 py-1.5">Triggers</th>
+                <th className="text-left font-medium px-2 py-1.5">Build</th>
                 <th className="text-left font-medium px-2 py-1.5">Steps</th>
                 <th className="w-10 px-2 py-1.5"></th>
               </tr>
@@ -433,6 +539,8 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
                     onToggleTrigger={onToggleTrigger}
                     onTestFire={onTestFire}
                     busyIds={busyIds}
+                    latestBuild={latestBuilds.get(key)}
+                    compileProgress={compileProgress.get(key)}
                   />
                 );
               })}
@@ -477,6 +585,8 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
                         onToggleTrigger={onToggleTrigger}
                         onTestFire={onTestFire}
                         busyIds={busyIds}
+                        latestBuild={latestBuilds.get(key)}
+                        compileProgress={compileProgress.get(key)}
                       />
                     );
                   })}
@@ -528,6 +638,8 @@ interface FlowRowProps {
   onToggleTrigger: (t: FlowTriggerSummary) => void | Promise<void>;
   onTestFire: (t: FlowTriggerSummary) => void | Promise<void>;
   busyIds: Set<string>;
+  latestBuild?: FlowBuildSummary;
+  compileProgress?: CompileProgress;
 }
 
 function FlowRow({
@@ -541,6 +653,8 @@ function FlowRow({
   onToggleTrigger,
   onTestFire,
   busyIds,
+  latestBuild,
+  compileProgress,
 }: FlowRowProps) {
   const hasDownstream = flow.steps.some(
     (s) => s.runFlows.length + s.runSkills.length + s.runJobs.length > 0,
@@ -593,6 +707,9 @@ function FlowRow({
             </div>
           )}
         </td>
+        <td className="px-2 py-1.5">
+          <BuildCell build={latestBuild} progress={compileProgress} />
+        </td>
         <td className="px-2 py-1.5 text-muted-foreground tabular-nums">
           {flow.stepCount}
           {hasDownstream && (
@@ -637,7 +754,7 @@ function FlowRow({
       {open && (
         <tr className="border-t bg-muted/10">
           <td></td>
-          <td colSpan={5} className="px-3 py-3 space-y-3">
+          <td colSpan={6} className="px-3 py-3 space-y-3">
             {flow.parseError && (
               <div className="rounded border border-rose-500/40 bg-rose-500/8 px-2 py-1.5 text-[12px] text-rose-700">
                 Parse error: {flow.parseError}
@@ -650,6 +767,9 @@ function FlowRow({
                 onToggleTrigger={onToggleTrigger}
                 onTestFire={onTestFire}
               />
+            )}
+            {(latestBuild || compileProgress) && (
+              <BuildBlock build={latestBuild} progress={compileProgress} />
             )}
             {flow.steps.length > 0 && (
               <StepsBlock steps={flow.steps} />
@@ -664,6 +784,111 @@ function FlowRow({
 // ---------------------------------------------------------------------------
 // Expanded blocks
 // ---------------------------------------------------------------------------
+
+function BuildCell({
+  build,
+  progress,
+}: {
+  build?: FlowBuildSummary;
+  progress?: CompileProgress;
+}) {
+  if (progress) {
+    const cls = progress.state === "failed"
+      ? "bg-rose-500/12 text-rose-700 border-rose-500/30"
+      : progress.state === "accepted" || progress.state === "ready"
+        ? "bg-emerald-500/12 text-emerald-700 border-emerald-500/30"
+        : "bg-sky-500/12 text-sky-700 border-sky-500/30";
+    return (
+      <Badge variant="outline" className={`${cls} text-[11px] px-1.5 py-0`}>
+        {progress.state}
+      </Badge>
+    );
+  }
+  if (!build) {
+    return <span className="text-[12px] text-muted-foreground">none</span>;
+  }
+  return (
+    <div className="leading-tight">
+      <Badge variant="outline" className="bg-emerald-500/12 text-emerald-700 border-emerald-500/30 text-[11px] px-1.5 py-0">
+        accepted
+      </Badge>
+      <div className="text-[11px] text-muted-foreground mt-0.5">
+        {formatRelative(Date.parse(build.createdAt))}
+      </div>
+    </div>
+  );
+}
+
+function BuildBlock({
+  build,
+  progress,
+}: {
+  build?: FlowBuildSummary;
+  progress?: CompileProgress;
+}) {
+  const report = isRecord(build?.compileReport) ? build.compileReport : {};
+  const runtimeCalls = Array.isArray(report.runtimeCalls)
+    ? report.runtimeCalls.filter((value): value is string => typeof value === "string")
+    : [];
+  return (
+    <div>
+      <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1.5">
+        Build
+      </div>
+      <div className="rounded border bg-background px-2 py-2 text-[12px] space-y-1.5">
+        {progress && (
+          <div className={progress.state === "failed" ? "text-rose-700" : "text-muted-foreground"}>
+            Compile: {progress.message}
+            {progress.compileId ? <span className="font-mono"> · {progress.compileId}</span> : null}
+          </div>
+        )}
+        {progress?.errors && progress.errors.length > 0 && (
+          <ul className="text-rose-700 space-y-0.5">
+            {progress.errors.slice(0, 3).map((error, index) => (
+              <li key={`${index}:${error}`}>{error}</li>
+            ))}
+          </ul>
+        )}
+        {build ? (
+          <>
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+              <span><span className="text-muted-foreground">Build:</span> <span className="font-mono">{build.id}</span></span>
+              <span><span className="text-muted-foreground">Created:</span> {new Date(build.createdAt).toLocaleString()}</span>
+              {build.sourceHash ? <span><span className="text-muted-foreground">Source:</span> <span className="font-mono">{build.sourceHash.slice(0, 10)}</span></span> : null}
+            </div>
+            {build.artifact && (
+              <div className="text-muted-foreground">
+                Artifact: <span className="font-mono">{[build.artifact.command, ...(build.artifact.args ?? [])].filter(Boolean).join(" ")}</span>
+              </div>
+            )}
+            {(report.sourceGaps || report.assumptions || report.secondSweep) && (
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+                {typeof report.sourceGaps === "string" ? <span>Source gaps: {report.sourceGaps}</span> : null}
+                {typeof report.assumptions === "string" ? <span>Assumptions: {report.assumptions}</span> : null}
+                {typeof report.secondSweep === "string" ? <span>Second sweep: {report.secondSweep}</span> : null}
+              </div>
+            )}
+            {runtimeCalls.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {runtimeCalls.map((call) => (
+                  <Badge key={call} variant="outline" className="text-[10px] px-1 py-0">
+                    {call}
+                  </Badge>
+                ))}
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="text-muted-foreground">No accepted build yet.</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
 
 function TriggersBlock({
   triggers,

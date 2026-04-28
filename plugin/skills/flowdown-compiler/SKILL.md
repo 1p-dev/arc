@@ -72,6 +72,8 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
    - save one final result
    Use only tool commands and flags documented in `planning/flowdown/FLOWDOWN-TOOLS-SPEC.md`. If a needed tool is missing from that spec, stop and report the missing surface instead of inventing one.
 
+   For agent calls, timeout values are milliseconds. The canonical CLI flag is `--timeout-ms`. Do not use `--timeout-seconds`, `--timeoutSeconds`, natural-language timeout flags, or undocumented aliases.
+
 6. **Add debug support.**
    Every artifact must support debug mode through `FLOWDOWN_DEBUG=1` and `--debug`. In debug mode, emit `debug` level Flowdown logs for internal decisions, payload summaries, retry state, branch choices, and integration boundaries. If `FLOWDOWN_DEBUG_LOG_PATH` is set, also write an artifact-local JSONL debug log there. Do not write secrets, tokens, full credentials, or unnecessary customer data to debug logs.
 
@@ -201,7 +203,7 @@ Typical local commands inside generated code:
 ```js
 await flowdown("status", ["Reviewing unread support emails"]);
 await flowdown("progress", ["--completed", "3", "--total", "10", "--label", "emails"]);
-await flowdown("call-agent", ["--prompt-file", promptPath, "--schema-file", schemaPath]);
+await flowdown("call-agent", ["--prompt-file", promptPath, "--schema-file", schemaPath, "--timeout-ms", "300000"]);
 await flowdown("result", ["--json", JSON.stringify(result)]);
 ```
 

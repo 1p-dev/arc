@@ -121,6 +121,7 @@ async function cmdCallAgent(args, transport) {
       "schema-name",
       "timeout",
       "timeout-ms",
+      "timeout-seconds",
       "max-validation-attempts",
       "metadata-json",
       "metadata-file",
@@ -307,6 +308,9 @@ function readSchema(parsed) {
 }
 
 function parseOptionalTimeout(parsed) {
+  if (parsed.values["timeout-seconds"] != null) {
+    return requiredNumber(parsed.values["timeout-seconds"], "timeout-seconds") * 1000;
+  }
   const value = parsed.values["timeout-ms"] ?? parsed.values.timeout;
   return value == null ? undefined : requiredNumber(value, "timeout");
 }
