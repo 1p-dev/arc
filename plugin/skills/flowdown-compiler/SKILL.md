@@ -13,6 +13,8 @@ The `FLOW.md` file is the specification. The compiled artifact is the implementa
 
 Easy owns run records, visibility, agent calls, operator interaction, and final result capture through the Flowdown runtime surface.
 
+When this skill is invoked by `flow.compile.start`, you are inside a compiler LLM session. Write the generated files into the build directory named in the prompt and finish by writing `build-manifest.json`. Do not call `flow.build` or `flow.runs.start` yourself in that mode. The Flowdown compile orchestrator reads your manifest, validates it, and registers the build.
+
 JavaScript is the current compiler target. Generate Node-compatible JavaScript artifacts for now. The Flowdown runtime contract is language-neutral so other targets can be added later, but do not generate C#, Python, shell, or external-workflow artifacts unless the project has explicitly added that target.
 
 ## Mission-Critical Contract
@@ -80,7 +82,9 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
    After generating code, do a second sweep against the source `FLOW.md`. Confirm every step, branch, gate, output, failure path, and runtime call is implemented exactly once in the right place. Fix any mismatch before reporting done.
 
 9. **Register and run when asked.**
-   The local `flowdown` CLI is for code that is already running inside a Flowdown run. It is not the build registration API. When you are acting as the compiler agent and need to register or start a build, use the Easy/OpenClaw gateway management methods from `FLOW-RUNTIME-SPEC.md`.
+   The local `flowdown` CLI is for code that is already running inside a Flowdown run. It is not the build registration API. In normal orchestrated compilation, do not register or start the build yourself. Write `build-manifest.json` and let `flow.compile.accept` call `flow.build`.
+
+   If the operator has explicitly asked you to perform manual registration outside the compile orchestrator, use the Easy/OpenClaw gateway management methods from `FLOW-RUNTIME-SPEC.md`.
 
    `flow.build` requires this full shape. Do not call it with only `flowName`:
 

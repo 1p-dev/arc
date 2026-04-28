@@ -132,6 +132,7 @@ import { createOperatorNotifyTool } from "./src/tools/operator-notify.js";
 import { createOperatorChannelConfigTool } from "./src/tools/operator-channel-config.js";
 import { setupOperatorChannel } from "./src/setup-operator-channel.js";
 import { registerFlowRuntimeGateway } from "./src/flowRuntimeGateway.js";
+import { registerFlowCompileGateway } from "./src/flowCompileOrchestrator.js";
 import { buildZipFromDir } from "./src/zip-builder.js";
 import {
   ensureGatewayWarmup,
@@ -1490,6 +1491,7 @@ const teamOrchestration = {
 
     // --- Flowdown engine (UI + tools) ---
     registerFlowRuntimeGateway(api);
+    registerFlowCompileGateway(api);
 
     api.registerGatewayMethod("flowdown.startRun", async ({ params, respond }: any) => {
       try {
