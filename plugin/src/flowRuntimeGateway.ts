@@ -14,12 +14,18 @@ import {
 } from "./flowBuildRegistry.js";
 import {
   appendRuntimeEvent,
+  countRuns,
   getRun,
   listEvents,
   listRuns,
   newId,
   saveRunResult,
 } from "./flowRegistry.js";
+import {
+  createLoopbackGatewaySubagentBackend,
+  createPluginSubagentBackend,
+  shouldFallbackToLoopbackSubagent,
+} from "./subagentRuntimeFallback.js";
 
 type GatewayHandler = (args: { params?: Record<string, unknown>; respond: (ok: boolean, payload?: unknown) => void }) => Promise<void> | void;
 
@@ -122,15 +128,21 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
     return { run };
   });
 
-  handlers.set("flow.runs.list", async (params) => ({
-    runs: listRuns({
+  handlers.set("flow.runs.list", async (params) => {
+    const filter = {
       workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
       flowName: typeof params.flowName === "string" ? params.flowName : undefined,
       status: parseRunStatusFilter(params.status),
-      limit: params.limit == null ? undefined : numberParam(params.limit, "limit"),
-      offset: params.offset == null ? undefined : numberParam(params.offset, "offset"),
-    }),
-  }));
+    };
+    return {
+      runs: listRuns({
+        ...filter,
+        limit: params.limit == null ? undefined : numberParam(params.limit, "limit"),
+        offset: params.offset == null ? undefined : numberParam(params.offset, "offset"),
+      }),
+      total: countRuns(filter),
+    };
+  });
 
   handlers.set("flow.runs.events", async (params) => ({
     events: listEvents({
@@ -289,15 +301,27 @@ async function callAgent(api: OpenClawPluginApi, params: Record<string, unknown>
     });
 
     let agentRunId = "";
+    let backend = createPluginSubagentBackend(api);
     try {
-      const started = await api.runtime.subagent.run({
+      const runRequest = {
         sessionKey,
         message,
         deliver: true,
+        agentId,
         idempotencyKey: `${callId}:${attempt}:${randomUUID()}`,
-      });
+      };
+      let started;
+      try {
+        started = await backend.run(runRequest);
+      } catch (err) {
+        if (!shouldFallbackToLoopbackSubagent(err)) throw err;
+        backend = await createLoopbackGatewaySubagentBackend({
+          requestTimeoutMs: Math.min(timeoutMs + 5_000, 2_147_483_647),
+        });
+        started = await backend.run(runRequest);
+      }
       agentRunId = started.runId;
-      const waited = await api.runtime.subagent.waitForRun({ runId: agentRunId, timeoutMs });
+      const waited = await backend.waitForRun({ runId: agentRunId, timeoutMs });
       if (waited.status === "timeout") {
         appendRuntimeEvent(run.id, "agent_call_failed", {
           callId,
@@ -335,7 +359,7 @@ async function callAgent(api: OpenClawPluginApi, params: Record<string, unknown>
         };
       }
 
-      const messages = await api.runtime.subagent.getSessionMessages({ sessionKey, limit: 30 });
+      const messages = await backend.getSessionMessages({ sessionKey, limit: 30 });
       lastText = extractLastAssistantText(messages.messages);
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
@@ -355,6 +379,8 @@ async function callAgent(api: OpenClawPluginApi, params: Record<string, unknown>
         timedOut: false,
         error,
       };
+    } finally {
+      await backend.close().catch(() => undefined);
     }
 
     if (responseFormat.kind === "text") {

@@ -54,6 +54,7 @@ export const RULES: Rule[] = [
   { code: 'C4', severity: 'warning', pass: 2, description: 'Implicit capability needs' },
   { code: 'C5', severity: 'warning', pass: 2, description: 'Executable with declared capabilities' },
   { code: 'C6', severity: 'error', pass: 1, description: 'Requires entries have descriptions' },
+  { code: 'C7', severity: 'error', pass: 1, description: 'Compile-blocking external business details are explicit' },
 
   // Healing policy for runtime self-repair decisions
   { code: 'H1', severity: 'error', pass: 1, description: 'Healing section' },

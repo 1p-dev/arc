@@ -151,4 +151,96 @@ Notify the operator and **STOP**
     expect(y6.length).toBeGreaterThanOrEqual(1);
     expect(y6.every((result) => result.status === "error")).toBe(true);
   });
+
+  it("rejects source that leaves compile-blocking external details vague", () => {
+    const results = lint(`# Flow: support-review
+
+> Review unread support emails.
+
+## Trigger
+Every weekday morning.
+
+## What This Process Needs
+- Access to the support inbox.
+- The current approved support guidance.
+- A way to ask Frank for approval.
+- A place to keep the review log.
+
+## Business Rules
+- Simple replies can be sent automatically when they match approved guidance.
+
+## Healing
+Runtime healing may repair generated-code defects only.
+
+### Safe to fix
+- Generated artifact bugs that preserve the business process.
+
+### Warn operator
+- Any change to approvals, recipients, external side effects, or final outputs.
+
+### Notes
+Use the source flow and run events to judge failures.
+
+## Steps
+
+### Review emails
+Check the support inbox for unread emails.
+Ask Frank to approve risky replies before sending.
+Write everything to the review log.
+
+**RETURN** the final summary
+
+## On Flow Error
+Notify the operator and **STOP**
+`);
+
+    const c7 = results.filter((result) => result.rule === "C7");
+    expect(c7.length).toBeGreaterThanOrEqual(4);
+    expect(c7.every((result) => result.status === "error")).toBe(true);
+  });
+
+  it("allows compile-critical details as plain business needs or hints", () => {
+    const results = lint(`# Flow: support-review
+
+> Review unread support emails.
+
+## Trigger
+Every weekday morning.
+
+## What This Process Needs
+- Access to the connected support@example.com mailbox.
+- Approved support guidance stored in the workspace support manual.
+- An in-app operator approval prompt for risky messages.
+- A review log saved to a workspace file.
+
+## Business Rules
+- Simple replies can be sent through the connected mailbox in the same thread when they match approved guidance.
+
+## Healing
+Runtime healing may repair generated-code defects only.
+
+### Safe to fix
+- Generated artifact bugs that preserve the business process.
+
+### Warn operator
+- Any change to approvals, recipients, external side effects, or final outputs.
+
+### Notes
+Use the source flow and run events to judge failures.
+
+## Steps
+
+### Review emails
+Check the support inbox for unread emails.
+Ask Frank to approve risky replies before sending.
+Write everything to the review log.
+
+**RETURN** the final summary
+
+## On Flow Error
+Notify the operator and **STOP**
+`);
+
+    expect(results.find((result) => result.rule === "C7")?.status).toBe("pass");
+  });
 });

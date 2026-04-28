@@ -1,9 +1,5 @@
-// Gateway hooks for Flowdown run listing + live event-stream subscriptions.
-//
-// Data: `flowdown.listRuns` gateway method returns run snapshots; the engine
-// publishes `flow.run.updated` / `flow.run.cancelled` events to the
-// orchestration event stream on every transition. We subscribe and refetch
-// on any event -- cheap, avoids stale lists, no websocket needed.
+// Gateway hooks for Flowdown v2 compiled-artifact run listing + live
+// event-stream subscriptions.
 
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { GatewayContext } from "@/gateway/store";
@@ -40,7 +36,7 @@ export function useFlowRuns(params: ListParams = {}) {
     setError(null);
     try {
       const statusParam = Array.isArray(params.status) ? params.status : params.status;
-      const res = await gw.request("flowdown.listRuns", {
+      const res = await gw.request("flow.runs.list", {
         ...(workspaceId ? { workspaceId } : {}),
         ...(statusParam ? { status: statusParam } : {}),
         ...(limit ? { limit } : {}),
@@ -103,7 +99,7 @@ export async function cancelFlowRun(
   reason?: string,
 ): Promise<{ ok: boolean; error?: string }> {
   try {
-    const res = await gw.request("flowdown.cancelRun", {
+    const res = await gw.request("flow.runs.stop", {
       runId,
       ...(reason ? { reason } : {}),
     });

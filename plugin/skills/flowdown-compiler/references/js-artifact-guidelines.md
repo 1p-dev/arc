@@ -65,13 +65,21 @@ Use `spawnSync` only for very small scripts. Prefer async `spawn` for normal art
 
 A CLI call succeeds only when the child exits with code `0`. Parse stdout as JSON when the command returns data.
 
+Do not inspect CLI stdout with string matching for runtime state. Commands such as `heartbeat` return JSON like:
+
+```json
+{ "stopRequested": false }
+```
+
+String checks such as `stdout.includes("stopRequested")` or a regular expression over stdout are bugs because they treat `false` as a stop request. Parse the JSON and check the boolean value.
+
 ## Heartbeats
 
 Call heartbeat in long loops or before expensive external work:
 
 ```js
 const beat = await flowdownJson("heartbeat");
-if (beat.stopRequested) {
+if (beat?.stopRequested === true) {
   await status(`Stopped: ${beat.reason || "requested"}`);
   process.exit(0);
 }

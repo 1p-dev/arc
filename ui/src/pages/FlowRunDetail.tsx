@@ -134,8 +134,8 @@ export default function FlowRunDetail() {
       setError(null);
       try {
         const [runRes, evRes] = await Promise.all([
-          gw.request("flowdown.getRun", { runId }),
-          gw.request("flowdown.getRunEvents", { runId, limit: 500 }),
+          gw.request("flow.runs.get", { runId }),
+          gw.request("flow.runs.events", { runId, limit: 500 }),
         ]);
         if (fetchId.current !== id) return;
         if (runRes.ok && runRes.payload) {

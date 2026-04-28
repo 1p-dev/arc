@@ -18,8 +18,8 @@ For step-by-step authoring (keywords, rules, how to write a correct flow), read 
 - **Repeatable.** You write a process once; it runs the same way every time.
 - **Auditable.** Every step, every decision, every retry is logged. You can go back and read what happened.
 - **Sharable.** A flow is a markdown file — another agent, another operator, another copy of the platform can load and run it.
-- **Scheduled.** Flows can fire on cron, on an external change, or on demand.
-- **Suspendable.** A flow can pause for an operator answer, for a timer, or for a child flow — and resume hours or days later exactly where it left off.
+- **Automatable.** Flows can run on demand today; v2 trigger wiring will start accepted compiled builds from cron, external events, or polling.
+- **Operator-aware.** Compiled artifacts can ask for operator judgement through the Flowdown runtime surface and save clear run results.
 
 ## The language at a glance
 
@@ -92,21 +92,16 @@ The right-panel visualiser is a good choice when the operator wants to look at t
 
 ## Triggers (automation)
 
-A flow can be wired to automatic firing through runtime trigger metadata. Two primitives ship:
+Flow trigger source stays plain English. Machine trigger metadata belongs to the runtime build, not the operator-facing flow text.
 
-- **`cron`** — fires on a cron expression matching wall-clock time. Supports ranges, lists, steps, weekday and month aliases. No quartz extensions.
-- **`poller`** — fires when the output of a periodic probe changes. The stock probe does HTTP (GET / POST with headers); intervals clamp to a sensible floor. First tick seeds the baseline without firing so restarts don't flood.
-
-Trigger states: `draft` (author stages it before going live), `active` (fires), `disabled` (paused). A platform-wide kill switch disables every trigger at once — flows themselves are untouched and can be re-enabled one by one when the incident is resolved.
-
-A third primitive, **webhook**, is planned but not shipped yet.
+The old interpreter trigger runner has been removed. Automatic trigger execution returns through the v2 compiled-artifact runtime: a trigger should start the latest accepted build for a flow, not dispatch `FLOW.md` step text directly.
 
 ## Operator-in-the-loop
 
-Two primitives keep the operator in the loop from inside a flow:
+Compiled artifacts keep the operator in the loop from inside a flow:
 
-- **`**ASK OPERATOR:**`** — pauses the run until the operator answers. The prompt can arrive through any configured channel (Telegram, Slack, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app) and the reply resumes the run automatically.
-- **`user_prompt`** (tool called from a step) — collects structured input via a UI form (text / select / multi-select / file / secret). Secrets go into the vault, masked in the UI, resolved at call time, auto-expire.
+- **`**ASK OPERATOR:**`** in source tells the compiler where human approval is required.
+- The compiled artifact uses the runtime/API surface to notify or ask the operator. Until a dedicated approval runtime method ships, flows that require blocking approval should name that as a compile requirement.
 
 ## Authoring principles (encoded in the flowdown skill)
 

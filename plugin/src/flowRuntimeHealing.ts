@@ -7,6 +7,11 @@ import {
   newId,
 } from "./flowRegistry.js";
 import { getFlowBuild, type FlowBuild } from "./flowBuildRegistry.js";
+import {
+  createLoopbackGatewaySubagentBackend,
+  createPluginSubagentBackend,
+  shouldFallbackToLoopbackSubagent,
+} from "./subagentRuntimeFallback.js";
 
 export interface RequestFlowRunHealingParams {
   runId: string;
@@ -51,12 +56,22 @@ export async function requestFlowRunHealing(
       events: events.slice(-80),
     });
 
-    await api.runtime.subagent.run({
+    const request = {
       sessionKey: `flow-healing:${run.id}`,
       message,
       deliver: true,
       idempotencyKey: `flow-healing:${run.id}:${event.id}:${newId()}`,
-    });
+    };
+    let backend = createPluginSubagentBackend(api);
+    try {
+      await backend.run(request);
+    } catch (err) {
+      if (!shouldFallbackToLoopbackSubagent(err)) throw err;
+      backend = await createLoopbackGatewaySubagentBackend();
+      await backend.run(request);
+    } finally {
+      await backend.close().catch(() => undefined);
+    }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     try {

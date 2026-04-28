@@ -144,6 +144,7 @@ Every local artifact must:
 - write a local JSONL debug log when `FLOWDOWN_DEBUG_LOG_PATH` is provided
 - call `flowdown heartbeat` or SDK heartbeat in long loops
 - stop cleanly when heartbeat reports `stopRequested`
+- parse `flowdown heartbeat` JSON and stop only when `stopRequested === true`; never detect stop requests by matching text in stdout
 - wrap runtime calls and external calls in explicit error handling
 - implement every source-specified error path, approval gate, and escalation route
 - preserve the source `## Healing` policy in the compile report or artifact metadata so runtime healing can judge failures safely
@@ -183,6 +184,7 @@ Before declaring the artifact complete, re-read the generated code and check it 
 - Every risky action follows the specified approval or escalation path.
 - Every agent call has a clear prompt, timeout, and structured schema when machine-readable output is needed.
 - Every loop has progress reporting and a stop/heartbeat check.
+- Heartbeat handling parses CLI JSON and checks `stopRequested === true`, not string matching against stdout.
 - Continuous Flowdown logs exist for meaningful phases, branches, retries, escalations, and finalisation.
 - Debug mode can be enabled without changing code and does not expose secrets.
 - Every external call has error handling.
