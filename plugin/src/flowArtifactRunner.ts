@@ -187,7 +187,15 @@ function resolveFlowdownCliPath(): string {
   const fromEnv = process.env.FLOWDOWN_CLI_PATH;
   if (fromEnv && nodeFs.existsSync(fromEnv)) return fromEnv;
 
+  const moduleDir = typeof __dirname === "string" ? __dirname : null;
   const candidates = [
+    ...(moduleDir ? [
+      nodePath.resolve(moduleDir, "flowdown", "flowdown.mjs"),
+      nodePath.resolve(moduleDir, "..", "flowdown", "flowdown.mjs"),
+      nodePath.resolve(moduleDir, "..", "..", "flowdown", "flowdown.mjs"),
+      nodePath.resolve(moduleDir, "..", "flowdown", "runtime", "cli", "flowdown.mjs"),
+    ] : []),
+    nodePath.resolve(process.env.HOME ?? "", ".openclaw", "extensions", "team-orchestration", "dist", "flowdown", "flowdown.mjs"),
     nodePath.resolve(process.cwd(), "dist", "flowdown", "flowdown.mjs"),
     nodePath.resolve(process.cwd(), "flowdown", "flowdown.mjs"),
     nodePath.resolve(process.cwd(), "flowdown", "runtime", "cli", "flowdown.mjs"),
