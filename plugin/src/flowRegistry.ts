@@ -79,6 +79,9 @@ function rowToRun(row: Record<string, unknown>): FlowRun {
     sessionId: row.sessionId as string,
     workspaceId: row.workspaceId as string,
     mode: ((row.mode as string) || "live") as FlowRun["mode"],
+    buildId: (row.buildId as string) ?? null,
+    sourceHash: (row.sourceHash as string) ?? null,
+    artifactSnapshot: row.artifactSnapshot ? JSON.parse(row.artifactSnapshot as string) : undefined,
     startedAt: row.startedAt as string,
     updatedAt: row.updatedAt as string,
     completedAt: (row.completedAt as string) ?? null,
@@ -260,6 +263,9 @@ export interface CreateRunParams {
   agentId: string;
   sessionId: string;
   workspaceId: string;
+  buildId?: string | null;
+  sourceHash?: string | null;
+  artifactSnapshot?: unknown;
   parentRunId?: string | null;
   callerStep?: string | null;
   depth?: number;
@@ -289,6 +295,9 @@ export function createRun(params: CreateRunParams): FlowRun {
     sessionId: params.sessionId,
     workspaceId: params.workspaceId,
     mode: params.mode ?? "live",
+    buildId: params.buildId ?? null,
+    sourceHash: params.sourceHash ?? null,
+    artifactSnapshot: params.artifactSnapshot,
     startedAt: now,
     updatedAt: now,
     completedAt: null,
@@ -305,6 +314,7 @@ export function createRun(params: CreateRunParams): FlowRun {
       currentStep, activeDispatchId, currentAttempt,
       inputs, steps, waitState,
       triggeredBy, agentId, sessionId, workspaceId, mode,
+      buildId, sourceHash, artifactSnapshot,
       startedAt, updatedAt, completedAt,
       output, terminalReason,
       eventCount, errorCount, retryCount
@@ -315,6 +325,7 @@ export function createRun(params: CreateRunParams): FlowRun {
       ?, ?, ?,
       ?, ?, ?, ?, ?,
       ?, ?, ?,
+      ?, ?, ?,
       ?, ?,
       ?, ?, ?
     )`,
@@ -324,6 +335,7 @@ export function createRun(params: CreateRunParams): FlowRun {
     sql(run.currentStep), sql(run.activeDispatchId), sql(run.currentAttempt),
     JSON.stringify(run.inputs), JSON.stringify(run.steps), sql(null),
     JSON.stringify(run.triggeredBy), sql(run.agentId), sql(run.sessionId), sql(run.workspaceId), sql(run.mode),
+    sql(run.buildId ?? null), sql(run.sourceHash ?? null), run.artifactSnapshot === undefined ? null : JSON.stringify(run.artifactSnapshot),
     sql(run.startedAt), sql(run.updatedAt), sql(run.completedAt),
     sql(null), sql(null),
     sql(run.eventCount), sql(run.errorCount), sql(run.retryCount),

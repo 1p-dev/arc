@@ -19,6 +19,9 @@ export interface FlowBuild {
   specHashes: Record<string, string>;
   status: FlowBuildStatus;
   createdAt: string;
+  acceptedAt: string | null;
+  artifactAvailable: boolean;
+  cleanedAt: string | null;
 }
 
 export interface CreateFlowBuildParams {
@@ -30,6 +33,7 @@ export interface CreateFlowBuildParams {
   compileReport?: unknown;
   specHashes?: Record<string, string>;
   status?: FlowBuildStatus;
+  acceptedAt?: string | null;
 }
 
 export interface ListFlowBuildsParams {
@@ -38,6 +42,31 @@ export interface ListFlowBuildsParams {
   status?: FlowBuildStatus;
   limit?: number;
   offset?: number;
+  artifactAvailable?: boolean;
+}
+
+export interface CleanupFlowBuildArtifactsParams {
+  buildsRoot: string;
+  now?: Date;
+  failedOlderThanMs?: number;
+  unreferencedOlderThanMs?: number;
+  keepLatestPerFlow?: number;
+  dryRun?: boolean;
+}
+
+export interface CleanupFlowBuildArtifactsResult {
+  cleaned: Array<{
+    buildId: string;
+    workspaceId: string;
+    flowName: string;
+    artifactDir: string;
+    reason: "failed_expired" | "unreferenced_expired";
+  }>;
+  orphanCompileDirsCleaned: string[];
+  skipped: Array<{
+    buildId: string;
+    reason: string;
+  }>;
 }
 
 function sql(value: unknown): SQLInputValue {
@@ -60,11 +89,16 @@ function rowToBuild(row: Record<string, unknown>): FlowBuild {
     specHashes: JSON.parse((row.specHashes as string) || "{}") as Record<string, string>,
     status: row.status as FlowBuildStatus,
     createdAt: row.createdAt as string,
+    acceptedAt: (row.acceptedAt as string) ?? null,
+    artifactAvailable: row.artifactAvailable == null ? true : Number(row.artifactAvailable) !== 0,
+    cleanedAt: (row.cleanedAt as string) ?? null,
   };
 }
 
 export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
   const artifact = normaliseArtifact(params.artifact);
+  const createdAt = nowIso();
+  const status = params.status ?? "built";
   const build: FlowBuild = {
     id: `flow_build_${newId()}`,
     workspaceId: requiredString(params.workspaceId, "workspaceId"),
@@ -74,16 +108,20 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
     artifact,
     compileReport: params.compileReport,
     specHashes: normaliseSpecHashes(params.specHashes),
-    status: params.status ?? "built",
-    createdAt: nowIso(),
+    status,
+    createdAt,
+    acceptedAt: params.acceptedAt === undefined ? (status === "built" ? createdAt : null) : params.acceptedAt,
+    artifactAvailable: true,
+    cleanedAt: null,
   };
 
   const db = getDb();
   db.prepare(
     `INSERT INTO flow_builds (
       id, workspaceId, flowName, flowPath, sourceHash,
-      artifact, compileReport, specHashes, status, createdAt
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      artifact, compileReport, specHashes, status, createdAt,
+      acceptedAt, artifactAvailable, cleanedAt
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     sql(build.id),
     sql(build.workspaceId),
@@ -95,6 +133,9 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
     JSON.stringify(build.specHashes),
     sql(build.status),
     sql(build.createdAt),
+    sql(build.acceptedAt),
+    build.artifactAvailable ? 1 : 0,
+    sql(build.cleanedAt),
   );
 
   return build;
@@ -117,7 +158,8 @@ export function getLatestSuccessfulFlowBuild(params: {
     .prepare(
       `SELECT * FROM flow_builds
        WHERE workspaceId = ? AND flowName = ? AND status = 'built'
-       ORDER BY createdAt DESC, id DESC
+         AND artifactAvailable = 1
+       ORDER BY COALESCE(acceptedAt, createdAt) DESC, createdAt DESC, id DESC
        LIMIT 1`,
     )
     .get(params.workspaceId, params.flowName) as Record<string, unknown> | undefined;
@@ -139,14 +181,120 @@ export function listFlowBuilds(params: ListFlowBuildsParams = {}): FlowBuild[] {
     clauses.push("status = ?");
     args.push(params.status);
   }
+  if (params.artifactAvailable !== undefined) {
+    clauses.push("artifactAvailable = ?");
+    args.push(params.artifactAvailable ? 1 : 0);
+  }
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
   const limit = Math.min(Math.max(params.limit ?? 50, 1), 500);
   const offset = Math.max(params.offset ?? 0, 0);
   const db = getDb();
   const rows = db
-    .prepare(`SELECT * FROM flow_builds ${where} ORDER BY createdAt DESC, id DESC LIMIT ${limit} OFFSET ${offset}`)
+    .prepare(`SELECT * FROM flow_builds ${where} ORDER BY COALESCE(acceptedAt, createdAt) DESC, createdAt DESC, id DESC LIMIT ${limit} OFFSET ${offset}`)
     .all(...args) as Record<string, unknown>[];
   return rows.map(rowToBuild);
+}
+
+export function cleanupFlowBuildArtifacts(params: CleanupFlowBuildArtifactsParams): CleanupFlowBuildArtifactsResult {
+  const now = params.now ?? new Date();
+  const failedOlderThanMs = params.failedOlderThanMs ?? 14 * 24 * 60 * 60 * 1000;
+  const unreferencedOlderThanMs = params.unreferencedOlderThanMs ?? 90 * 24 * 60 * 60 * 1000;
+  const keepLatestPerFlow = Math.max(1, params.keepLatestPerFlow ?? 10);
+  const buildsRoot = nodePath.resolve(params.buildsRoot);
+  const db = getDb();
+  const allBuilds = (db
+    .prepare(
+      `SELECT * FROM flow_builds
+       ORDER BY workspaceId, flowName, COALESCE(acceptedAt, createdAt) DESC, createdAt DESC, id DESC`,
+    )
+    .all() as Record<string, unknown>[])
+    .map(rowToBuild);
+  const builds = allBuilds.filter((build) => build.artifactAvailable);
+  const knownArtifactDirs = new Set(
+    allBuilds
+      .map(getArtifactDirectory)
+      .filter((dir): dir is string => typeof dir === "string"),
+  );
+
+  const referenced = new Set(
+    (db
+      .prepare("SELECT DISTINCT buildId FROM flow_runs WHERE buildId IS NOT NULL AND buildId != ''")
+      .all() as Array<{ buildId: string }>)
+      .map((row) => row.buildId),
+  );
+
+  const retainedByFlow = new Map<string, Set<string>>();
+  for (const build of builds.filter((build) => build.status === "built")) {
+    const key = `${build.workspaceId}\u0000${build.flowName}`;
+    let retained = retainedByFlow.get(key);
+    if (!retained) {
+      retained = new Set<string>();
+      retainedByFlow.set(key, retained);
+    }
+    if (retained.size < keepLatestPerFlow) retained.add(build.id);
+  }
+
+  const result: CleanupFlowBuildArtifactsResult = { cleaned: [], orphanCompileDirsCleaned: [], skipped: [] };
+  for (const build of builds) {
+    if (referenced.has(build.id)) {
+      result.skipped.push({ buildId: build.id, reason: "referenced_by_run" });
+      continue;
+    }
+    const retained = retainedByFlow.get(`${build.workspaceId}\u0000${build.flowName}`);
+    if (build.status === "built" && retained?.has(build.id)) {
+      result.skipped.push({ buildId: build.id, reason: "retained_latest_build" });
+      continue;
+    }
+
+    const ageMs = now.getTime() - Date.parse(build.acceptedAt ?? build.createdAt);
+    const reason = build.status === "failed" ? "failed_expired" : "unreferenced_expired";
+    const threshold = build.status === "failed" ? failedOlderThanMs : unreferencedOlderThanMs;
+    if (!Number.isFinite(ageMs) || ageMs < threshold) {
+      result.skipped.push({ buildId: build.id, reason: "not_old_enough" });
+      continue;
+    }
+
+    const artifactDir = getArtifactDirectory(build);
+    if (!artifactDir) {
+      result.skipped.push({ buildId: build.id, reason: "artifact_directory_unknown" });
+      continue;
+    }
+    if (!isPathInside(buildsRoot, artifactDir)) {
+      result.skipped.push({ buildId: build.id, reason: "artifact_directory_outside_builds_root" });
+      continue;
+    }
+
+    if (!params.dryRun) {
+      nodeFs.rmSync(artifactDir, { recursive: true, force: true });
+      markFlowBuildArtifactCleaned(build.id, now.toISOString());
+    }
+    result.cleaned.push({
+      buildId: build.id,
+      workspaceId: build.workspaceId,
+      flowName: build.flowName,
+      artifactDir,
+      reason,
+    });
+  }
+
+  for (const orphanDir of findExpiredOrphanCompileDirs({
+    buildsRoot,
+    now,
+    olderThanMs: failedOlderThanMs,
+    knownArtifactDirs,
+  })) {
+    if (!params.dryRun) {
+      nodeFs.rmSync(orphanDir, { recursive: true, force: true });
+    }
+    result.orphanCompileDirsCleaned.push(orphanDir);
+  }
+
+  return result;
+}
+
+export function markFlowBuildArtifactCleaned(buildId: string, cleanedAt = nowIso()): void {
+  const db = getDb();
+  db.prepare("UPDATE flow_builds SET artifactAvailable = 0, cleanedAt = ? WHERE id = ?").run(cleanedAt, buildId);
 }
 
 function computeSourceHash(flowPath: string, sourceText?: string): string | null {
@@ -190,6 +338,56 @@ function normaliseArtifact(value: FlowArtifactSpec | undefined): FlowArtifactSpe
     cwd: value.cwd,
     env: value.env,
   };
+}
+
+function getArtifactDirectory(build: FlowBuild): string | null {
+  if (typeof build.artifact.cwd === "string" && build.artifact.cwd.trim()) {
+    return nodePath.resolve(build.artifact.cwd);
+  }
+  const executableArg = (build.artifact.args ?? []).find((arg) => /\.(?:mjs|cjs|js)$/i.test(arg));
+  if (!executableArg || !nodePath.isAbsolute(executableArg)) return null;
+  return nodePath.dirname(executableArg);
+}
+
+function findExpiredOrphanCompileDirs(params: {
+  buildsRoot: string;
+  now: Date;
+  olderThanMs: number;
+  knownArtifactDirs: Set<string>;
+}): string[] {
+  if (!nodeFs.existsSync(params.buildsRoot) || !nodeFs.statSync(params.buildsRoot).isDirectory()) return [];
+  const dirs: string[] = [];
+  for (const entry of nodeFs.readdirSync(params.buildsRoot, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !entry.name.startsWith("flow_compile_")) continue;
+    const dir = nodePath.resolve(params.buildsRoot, entry.name);
+    if (!isPathInside(params.buildsRoot, dir)) continue;
+    if (params.knownArtifactDirs.has(dir)) continue;
+    const statePath = nodePath.join(dir, "compile-state.json");
+    const state = readCompileStateIfPresent(statePath);
+    if (state?.status === "running") continue;
+    const time = state?.updatedAt ? Date.parse(state.updatedAt) : nodeFs.statSync(dir).mtimeMs;
+    if (!Number.isFinite(time) || params.now.getTime() - time < params.olderThanMs) continue;
+    dirs.push(dir);
+  }
+  return dirs;
+}
+
+function readCompileStateIfPresent(statePath: string): { status?: string; updatedAt?: string } | null {
+  if (!nodeFs.existsSync(statePath)) return null;
+  try {
+    const parsed = JSON.parse(nodeFs.readFileSync(statePath, "utf8")) as unknown;
+    return isPlainObject(parsed) ? {
+      status: typeof parsed.status === "string" ? parsed.status : undefined,
+      updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : undefined,
+    } : null;
+  } catch {
+    return null;
+  }
+}
+
+function isPathInside(parent: string, child: string): boolean {
+  const relative = nodePath.relative(parent, child);
+  return relative === "" || (!relative.startsWith("..") && !nodePath.isAbsolute(relative));
 }
 
 function requiredString(value: unknown, name: string): string {

@@ -74,6 +74,9 @@ export async function startArtifactRun(params: StartArtifactRunParams): Promise<
     agentId,
     sessionId: `flow-artifact:${agentId}:${newId()}`,
     workspaceId: requiredString(params.workspaceId, "workspaceId"),
+    buildId: params.buildId ?? null,
+    sourceHash: params.sourceHash ?? null,
+    artifactSnapshot: artifact,
     parentRunId: params.parentRunId ?? null,
     callerStep: params.callerStep ?? null,
   });

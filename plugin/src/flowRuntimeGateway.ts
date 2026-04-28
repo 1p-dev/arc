@@ -8,6 +8,7 @@ import { startFlowRuntimeLocalBridge, type FlowRuntimeMethodHandler } from "./fl
 import { startArtifactRun, stopArtifactRun } from "./flowArtifactRunner.js";
 import {
   createFlowBuild,
+  cleanupFlowBuildArtifacts,
   getFlowBuild,
   getLatestSuccessfulFlowBuild,
   listFlowBuilds,
@@ -75,10 +76,25 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
       workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
       flowName: typeof params.flowName === "string" ? params.flowName : undefined,
       status: params.status === "built" || params.status === "failed" ? params.status : undefined,
+      artifactAvailable: typeof params.artifactAvailable === "boolean" ? params.artifactAvailable : undefined,
       limit: params.limit == null ? undefined : numberParam(params.limit, "limit"),
       offset: params.offset == null ? undefined : numberParam(params.offset, "offset"),
     }),
   }));
+
+  handlers.set("flow.builds.cleanup", async (params) => {
+    const stateDir = api.runtime?.state?.resolveStateDir?.();
+    if (!stateDir) throw new Error("runtime state directory is unavailable");
+    return {
+      cleanup: cleanupFlowBuildArtifacts({
+        buildsRoot: `${stateDir}/flowdown-builds`,
+        failedOlderThanMs: params.failedOlderThanMs == null ? undefined : numberParam(params.failedOlderThanMs, "failedOlderThanMs"),
+        unreferencedOlderThanMs: params.unreferencedOlderThanMs == null ? undefined : numberParam(params.unreferencedOlderThanMs, "unreferencedOlderThanMs"),
+        keepLatestPerFlow: params.keepLatestPerFlow == null ? undefined : numberParam(params.keepLatestPerFlow, "keepLatestPerFlow"),
+        dryRun: params.dryRun === true,
+      }),
+    };
+  });
 
   handlers.set("flow.runs.start", async (params) => {
     const workspaceId = requiredString(params.workspaceId, "workspaceId");
@@ -90,6 +106,9 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
         ? null
         : getLatestSuccessfulFlowBuild({ workspaceId, flowName });
     if (explicitBuildId && !build) throw new Error(`flow build not found: ${explicitBuildId}`);
+    if (build && !build.artifactAvailable) {
+      throw new Error(`flow build ${build.id} artifact files are no longer available`);
+    }
     if (build && (build.workspaceId !== workspaceId || build.flowName !== flowName)) {
       throw new Error(`flow build ${build.id} does not match ${workspaceId}/${flowName}`);
     }

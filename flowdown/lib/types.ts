@@ -275,6 +275,9 @@ export interface FlowRun {
   sessionId: string;
   workspaceId: string;
   mode: "live" | "dry-run";
+  buildId?: string | null;
+  sourceHash?: string | null;
+  artifactSnapshot?: unknown;
 
   startedAt: string;
   updatedAt: string;

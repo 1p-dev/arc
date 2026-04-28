@@ -138,6 +138,13 @@ describe("flow artifact runner", () => {
     const run = getRun(runId);
     expect(run?.flowPath).toBe(flowPath);
     expect(run?.inputs).toEqual({ from: "latest-build" });
+    expect(run?.buildId).toBe(built.payload.build.id);
+    expect(run?.sourceHash).toBe(built.payload.build.sourceHash);
+    expect(run?.artifactSnapshot).toMatchObject({
+      command: process.execPath,
+      args: [scriptPath],
+      cwd: tmpDir,
+    });
     const events = listEvents({ runId });
     expect(events.find((event) => event.kind === "artifact_started")?.payload).toMatchObject({
       buildId: built.payload.build.id,
