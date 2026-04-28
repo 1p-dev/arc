@@ -1,5 +1,5 @@
 import { Fragment, useContext, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronRight, RefreshCw, Search, ShieldOff } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, Play, RefreshCw, Search, ShieldOff, Square, TestTube2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,10 +13,15 @@ import { GatewayContext } from "@/gateway/store";
 import {
   killAllProviders,
   listProviderEvents,
+  listProviderRuns,
+  sampleProvider,
   setProviderState,
+  startProvider,
+  stopProvider,
   useFlowProviders,
   type FlowProvider,
   type FlowProviderEvent,
+  type FlowProviderRun,
   type FlowProviderState,
 } from "@/hooks/useFlowProviders";
 
@@ -36,6 +41,7 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [events, setEvents] = useState<Map<string, FlowProviderEvent[]>>(new Map());
+  const [runs, setRuns] = useState<Map<string, FlowProviderRun[]>>(new Map());
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
   const [killConfirm, setKillConfirm] = useState(false);
 
@@ -61,13 +67,23 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
       else next.add(provider.id);
       return next;
     });
-    if (!events.has(provider.id)) {
-      const result = await listProviderEvents(gw, provider.id);
-      if (result.ok) {
-        setEvents((prev) => new Map(prev).set(provider.id, result.events ?? []));
-      } else {
-        toast.error(result.error ?? "Failed to load provider events");
-      }
+    if (!events.has(provider.id) || !runs.has(provider.id)) await refreshProviderDetails(provider.id);
+  };
+
+  const refreshProviderDetails = async (providerId: string) => {
+    const [eventResult, runResult] = await Promise.all([
+      listProviderEvents(gw, providerId),
+      listProviderRuns(gw, providerId),
+    ]);
+    if (eventResult.ok) {
+      setEvents((prev) => new Map(prev).set(providerId, eventResult.events ?? []));
+    } else {
+      toast.error(eventResult.error ?? "Failed to load provider events");
+    }
+    if (runResult.ok) {
+      setRuns((prev) => new Map(prev).set(providerId, runResult.runs ?? []));
+    } else {
+      toast.error(runResult.error ?? "Failed to load provider runs");
     }
   };
 
@@ -91,6 +107,42 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
       void refresh();
     } else {
       toast.error(result.error ?? "Failed to disable providers");
+    }
+  };
+
+  const runSample = async (provider: FlowProvider) => {
+    setBusy(provider.id, true);
+    const result = await sampleProvider(gw, provider.id);
+    setBusy(provider.id, false);
+    if (result.ok) {
+      toast.success("Provider sample started");
+      await refreshProviderDetails(provider.id);
+    } else {
+      toast.error(result.error ?? "Failed to sample provider");
+    }
+  };
+
+  const startProviderRun = async (provider: FlowProvider) => {
+    setBusy(provider.id, true);
+    const result = await startProvider(gw, provider.id);
+    setBusy(provider.id, false);
+    if (result.ok) {
+      toast.success("Provider started");
+      await refreshProviderDetails(provider.id);
+    } else {
+      toast.error(result.error ?? "Failed to start provider");
+    }
+  };
+
+  const stopProviderRun = async (provider: FlowProvider) => {
+    setBusy(provider.id, true);
+    const result = await stopProvider(gw, provider.id);
+    setBusy(provider.id, false);
+    if (result.ok) {
+      toast.success("Provider stopped");
+      await refreshProviderDetails(provider.id);
+    } else {
+      toast.error(result.error ?? "Failed to stop provider");
     }
   };
 
@@ -165,6 +217,8 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
               {filtered.map((provider) => {
                 const isOpen = expanded.has(provider.id);
                 const providerEvents = events.get(provider.id) ?? [];
+                const providerRuns = runs.get(provider.id) ?? [];
+                const hasRunningRun = providerRuns.some((run) => run.status === "running");
                 return (
                   <Fragment key={provider.id}>
                     <tr key={provider.id} className="border-t hover:bg-muted/30 transition-colors">
@@ -216,6 +270,38 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
                         <td className="px-2 py-3"></td>
                         <td className="px-2 py-3 align-top" colSpan={3}>
                           <div className="space-y-2">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="gap-2"
+                                disabled={busyIds.has(provider.id)}
+                                onClick={() => void runSample(provider)}
+                              >
+                                <TestTube2 className="h-4 w-4" />
+                                Sample
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="gap-2"
+                                disabled={busyIds.has(provider.id) || provider.state !== "active"}
+                                onClick={() => void startProviderRun(provider)}
+                              >
+                                <Play className="h-4 w-4" />
+                                Start
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="gap-2"
+                                disabled={busyIds.has(provider.id) || !hasRunningRun}
+                                onClick={() => void stopProviderRun(provider)}
+                              >
+                                <Square className="h-4 w-4" />
+                                Stop
+                              </Button>
+                            </div>
                             <div>
                               <div className="text-[11px] uppercase tracking-wide text-muted-foreground">Path</div>
                               <div className="font-mono text-xs break-all">{provider.path}</div>
@@ -231,6 +317,23 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
                           </div>
                         </td>
                         <td className="px-2 py-3 align-top" colSpan={3}>
+                          <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1">Recent runs</div>
+                          {providerRuns.length === 0 ? (
+                            <div className="text-xs text-muted-foreground mb-3">No provider runs recorded.</div>
+                          ) : (
+                            <div className="space-y-1 mb-3">
+                              {providerRuns.slice(0, 3).map((run) => (
+                                <div key={run.id} className="text-xs rounded border bg-background px-2 py-1">
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-medium">{run.status}</span>
+                                    <span className="text-muted-foreground">{formatRelative(run.startedAt)}</span>
+                                    {run.pid && <span className="text-muted-foreground">pid {run.pid}</span>}
+                                  </div>
+                                  {run.lastError && <div className="text-rose-600 truncate">{run.lastError}</div>}
+                                </div>
+                              ))}
+                            </div>
+                          )}
                           <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1">Recent events</div>
                           {providerEvents.length === 0 ? (
                             <div className="text-xs text-muted-foreground">No events recorded.</div>

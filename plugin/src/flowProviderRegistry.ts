@@ -42,6 +42,25 @@ export interface FlowProviderEvent {
   createdAt: string;
 }
 
+export type FlowProviderRunStatus = "running" | "completed" | "failed" | "stopped";
+
+export interface FlowProviderRun {
+  id: string;
+  providerId: string;
+  workspaceId: string;
+  status: FlowProviderRunStatus;
+  kind: FlowProviderKind;
+  pid: number | null;
+  command: Record<string, unknown>;
+  startedAt: string;
+  stoppedAt: string | null;
+  lastHeartbeatAt: string | null;
+  restartCount: number;
+  stdout: string;
+  stderr: string;
+  lastError: string | null;
+}
+
 export interface EmitFlowProviderEventParams {
   providerId: string;
   type: string;
@@ -290,6 +309,123 @@ export function countFlowProviderEventsSince(params: {
   return Number(row?.count ?? 0);
 }
 
+export function createFlowProviderRun(params: {
+  provider: FlowProvider;
+  kind?: FlowProviderKind;
+  pid?: number | null;
+  command: Record<string, unknown>;
+  restartCount?: number;
+}): FlowProviderRun {
+  const run: FlowProviderRun = {
+    id: `flow_provider_run_${newId()}`,
+    providerId: params.provider.id,
+    workspaceId: params.provider.workspaceId,
+    status: "running",
+    kind: params.kind ?? params.provider.kind,
+    pid: params.pid ?? null,
+    command: params.command,
+    startedAt: nowIso(),
+    stoppedAt: null,
+    lastHeartbeatAt: nowIso(),
+    restartCount: params.restartCount ?? 0,
+    stdout: "",
+    stderr: "",
+    lastError: null,
+  };
+  getDb().prepare(
+    `INSERT INTO flow_provider_runs (
+      id, providerId, workspaceId, status, kind, pid, commandJson, startedAt,
+      stoppedAt, lastHeartbeatAt, restartCount, stdout, stderr, lastError
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    run.id,
+    run.providerId,
+    run.workspaceId,
+    run.status,
+    run.kind,
+    run.pid,
+    JSON.stringify(run.command),
+    run.startedAt,
+    run.stoppedAt,
+    run.lastHeartbeatAt,
+    run.restartCount,
+    run.stdout,
+    run.stderr,
+    run.lastError,
+  );
+  return run;
+}
+
+export function setFlowProviderRunPid(runId: string, pid: number | null): FlowProviderRun {
+  getDb().prepare("UPDATE flow_provider_runs SET pid = ?, lastHeartbeatAt = ? WHERE id = ?")
+    .run(pid, nowIso(), runId);
+  return requireFlowProviderRun(runId);
+}
+
+export function appendFlowProviderRunOutput(
+  runId: string,
+  stream: "stdout" | "stderr",
+  text: string,
+): FlowProviderRun {
+  const run = requireFlowProviderRun(runId);
+  const next = `${stream === "stdout" ? run.stdout : run.stderr}${text}`.slice(-64_000);
+  getDb().prepare(`UPDATE flow_provider_runs SET ${stream} = ?, lastHeartbeatAt = ? WHERE id = ?`)
+    .run(next, nowIso(), runId);
+  return requireFlowProviderRun(runId);
+}
+
+export function finishFlowProviderRun(params: {
+  runId: string;
+  status: Exclude<FlowProviderRunStatus, "running">;
+  error?: string | null;
+}): FlowProviderRun {
+  const run = requireFlowProviderRun(params.runId);
+  if (run.status !== "running") return run;
+  getDb().prepare(
+    `UPDATE flow_provider_runs
+     SET status = ?, stoppedAt = ?, lastHeartbeatAt = ?, lastError = ?
+     WHERE id = ?`,
+  ).run(params.status, nowIso(), nowIso(), params.error ?? null, params.runId);
+  return requireFlowProviderRun(params.runId);
+}
+
+export function getFlowProviderRun(runId: string): FlowProviderRun | null {
+  const row = getDb()
+    .prepare("SELECT * FROM flow_provider_runs WHERE id = ?")
+    .get(runId) as Record<string, unknown> | undefined;
+  return row ? rowToRun(row) : null;
+}
+
+export function listFlowProviderRuns(params: {
+  providerId?: string;
+  workspaceId?: string;
+  status?: FlowProviderRunStatus;
+  limit?: number;
+  offset?: number;
+} = {}): FlowProviderRun[] {
+  const clauses: string[] = [];
+  const args: SQLInputValue[] = [];
+  if (params.providerId) {
+    clauses.push("providerId = ?");
+    args.push(params.providerId);
+  }
+  if (params.workspaceId) {
+    clauses.push("workspaceId = ?");
+    args.push(params.workspaceId);
+  }
+  if (params.status) {
+    clauses.push("status = ?");
+    args.push(params.status);
+  }
+  const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+  const limit = Math.min(Math.max(params.limit ?? 100, 1), 1000);
+  const offset = Math.max(params.offset ?? 0, 0);
+  const rows = getDb()
+    .prepare(`SELECT * FROM flow_provider_runs ${where} ORDER BY startedAt DESC LIMIT ${limit} OFFSET ${offset}`)
+    .all(...args) as Record<string, unknown>[];
+  return rows.map(rowToRun);
+}
+
 export function getFlowProviderState(providerId: string, key: string): unknown {
   const row = getDb()
     .prepare("SELECT valueJson FROM flow_provider_state WHERE providerId = ? AND key = ?")
@@ -422,6 +558,31 @@ function rowToEvent(row: Record<string, unknown>): FlowProviderEvent {
   };
 }
 
+function rowToRun(row: Record<string, unknown>): FlowProviderRun {
+  return {
+    id: row.id as string,
+    providerId: row.providerId as string,
+    workspaceId: row.workspaceId as string,
+    status: parseRunStatus(row.status),
+    kind: parseKind(row.kind),
+    pid: typeof row.pid === "number" ? row.pid : null,
+    command: JSON.parse((row.commandJson as string) || "{}") as Record<string, unknown>,
+    startedAt: row.startedAt as string,
+    stoppedAt: (row.stoppedAt as string) ?? null,
+    lastHeartbeatAt: (row.lastHeartbeatAt as string) ?? null,
+    restartCount: Number(row.restartCount ?? 0),
+    stdout: (row.stdout as string) ?? "",
+    stderr: (row.stderr as string) ?? "",
+    lastError: (row.lastError as string) ?? null,
+  };
+}
+
+function requireFlowProviderRun(runId: string): FlowProviderRun {
+  const run = getFlowProviderRun(runId);
+  if (!run) throw new Error(`provider run not found: ${runId}`);
+  return run;
+}
+
 function parseFrontMatter(content: string): Record<string, unknown> {
   const lines = content.replace(/\r\n/g, "\n").split("\n");
   if (lines[0]?.trim() !== "---") return {};
@@ -506,6 +667,10 @@ function parseKind(value: unknown): FlowProviderKind {
 
 function parseState(value: unknown): FlowProviderState | null {
   return value === "draft" || value === "active" || value === "disabled" ? value : null;
+}
+
+function parseRunStatus(value: unknown): FlowProviderRunStatus {
+  return value === "completed" || value === "failed" || value === "stopped" ? value : "running";
 }
 
 function stringValue(value: unknown): string {

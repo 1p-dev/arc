@@ -176,7 +176,7 @@ function createTransport() {
   if (/^https?:\/\//i.test(endpoint)) {
     return new HttpJsonTransport({
       endpoint,
-      grant: process.env.FLOWDOWN_CAPABILITY_GRANT,
+      grant: process.env.FLOWDOWN_CAPABILITY_GRANT || process.env.FLOWDOWN_PROVIDER_GRANT,
       token: process.env.EASY_GATEWAY_TOKEN || process.env.EASY_RUN_TOKEN,
       timeoutMs: Number(process.env.FLOWDOWN_RUNTIME_TIMEOUT_MS || DEFAULT_TIMEOUT_MS),
     });
@@ -225,7 +225,7 @@ function withRunContext(params) {
     ...params,
     runId: params.runId ?? process.env.EASY_RUN_ID,
     runToken: params.runToken ?? process.env.EASY_RUN_TOKEN,
-    capabilityGrant: params.capabilityGrant ?? process.env.FLOWDOWN_CAPABILITY_GRANT,
+    capabilityGrant: params.capabilityGrant ?? process.env.FLOWDOWN_CAPABILITY_GRANT ?? process.env.FLOWDOWN_PROVIDER_GRANT,
   };
 }
 

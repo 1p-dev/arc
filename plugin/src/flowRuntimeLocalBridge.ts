@@ -1,5 +1,6 @@
 import http from "node:http";
 import { validateFlowRuntimeGrant } from "./flowRuntimeGrants.js";
+import { validateFlowProviderGrant } from "./flowProviderGrants.js";
 
 export type FlowRuntimeMethodHandler = (params: Record<string, unknown>) => Promise<unknown>;
 
@@ -11,18 +12,29 @@ interface BridgeState {
 
 let bridge: BridgeState | null = null;
 let starting: Promise<BridgeState> | null = null;
+const registeredHandlers = new Map<string, FlowRuntimeMethodHandler>();
+
+export function registerFlowRuntimeLocalBridgeHandlers(
+  handlers: Map<string, FlowRuntimeMethodHandler>,
+): void {
+  for (const [method, handler] of handlers) {
+    registeredHandlers.set(method, handler);
+  }
+  if (bridge) bridge.handlers = registeredHandlers;
+}
 
 export function startFlowRuntimeLocalBridge(
   handlers: Map<string, FlowRuntimeMethodHandler>,
   logger?: { warn?: (...args: unknown[]) => void; info?: (...args: unknown[]) => void },
 ): Promise<string> {
+  registerFlowRuntimeLocalBridgeHandlers(handlers);
   if (bridge) {
-    bridge.handlers = handlers;
+    bridge.handlers = registeredHandlers;
     return Promise.resolve(bridge.endpoint);
   }
   if (starting) {
     return starting.then((state) => {
-      state.handlers = handlers;
+      state.handlers = registeredHandlers;
       return state.endpoint;
     });
   }
@@ -44,7 +56,7 @@ export function startFlowRuntimeLocalBridge(
           : typeof params.capabilityGrant === "string"
             ? params.capabilityGrant
             : "";
-        const grantCheck = validateFlowRuntimeGrant({ grantId, method, payload: params });
+        const grantCheck = validateBridgeGrant({ grantId, method, payload: params });
         if (!grantCheck.ok) {
           writeJson(res, grantCheck.status, { ok: false, error: { message: grantCheck.message } });
           return;
@@ -76,7 +88,7 @@ export function startFlowRuntimeLocalBridge(
       bridge = {
         server,
         endpoint: `http://127.0.0.1:${address.port}`,
-        handlers,
+        handlers: registeredHandlers,
       };
       logger?.info?.(`[flow-runtime] local bridge listening on ${bridge.endpoint}`);
       resolve(bridge);
@@ -86,6 +98,18 @@ export function startFlowRuntimeLocalBridge(
   });
 
   return starting.then((state) => state.endpoint);
+}
+
+function validateBridgeGrant(params: {
+  grantId: string;
+  method: string;
+  payload: Record<string, unknown>;
+}): { ok: true } | { ok: false; status: number; message: string } {
+  const runtime = validateFlowRuntimeGrant(params);
+  if (runtime.ok) return { ok: true };
+  const provider = validateFlowProviderGrant(params);
+  if (provider.ok) return { ok: true };
+  return runtime.status === 401 && provider.status !== 401 ? provider : runtime;
 }
 
 export async function getFlowRuntimeLocalBridgeEndpoint(): Promise<string> {

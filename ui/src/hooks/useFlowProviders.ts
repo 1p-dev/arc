@@ -38,6 +38,25 @@ export interface FlowProviderEvent {
   createdAt: string;
 }
 
+export type FlowProviderRunStatus = "running" | "completed" | "failed" | "stopped";
+
+export interface FlowProviderRun {
+  id: string;
+  providerId: string;
+  workspaceId: string;
+  status: FlowProviderRunStatus;
+  kind: FlowProviderKind;
+  pid: number | null;
+  command: Record<string, unknown>;
+  startedAt: string;
+  stoppedAt: string | null;
+  lastHeartbeatAt: string | null;
+  restartCount: number;
+  stdout: string;
+  stderr: string;
+  lastError: string | null;
+}
+
 export function useFlowProviders(params: { workspaceId?: string; state?: FlowProviderState } = {}) {
   const gw = useContext(GatewayContext);
   const [providers, setProviders] = useState<FlowProvider[]>([]);
@@ -100,6 +119,62 @@ export async function setProviderState(
   try {
     const res = await gw.request("flow.providers.setState", { providerId, state });
     return res.ok ? { ok: true } : { ok: false, error: errorMessage(res.error) };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+export async function listProviderRuns(
+  gw: GatewayClient,
+  providerId: string,
+): Promise<{ ok: boolean; runs?: FlowProviderRun[]; error?: string }> {
+  try {
+    const res = await gw.request("flow.providers.runs", { providerId, limit: 10 });
+    if (!res.ok) return { ok: false, error: errorMessage(res.error) };
+    const payload = res.payload as { runs?: FlowProviderRun[] } | undefined;
+    return { ok: true, runs: payload?.runs ?? [] };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+export async function sampleProvider(
+  gw: GatewayClient,
+  providerId: string,
+): Promise<{ ok: boolean; run?: FlowProviderRun; error?: string }> {
+  try {
+    const res = await gw.request("flow.providers.sample", { providerId });
+    if (!res.ok) return { ok: false, error: errorMessage(res.error) };
+    const payload = res.payload as { run?: FlowProviderRun } | undefined;
+    return { ok: true, run: payload?.run };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+export async function startProvider(
+  gw: GatewayClient,
+  providerId: string,
+): Promise<{ ok: boolean; run?: FlowProviderRun; error?: string }> {
+  try {
+    const res = await gw.request("flow.providers.start", { providerId });
+    if (!res.ok) return { ok: false, error: errorMessage(res.error) };
+    const payload = res.payload as { run?: FlowProviderRun } | undefined;
+    return { ok: true, run: payload?.run };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+export async function stopProvider(
+  gw: GatewayClient,
+  providerId: string,
+): Promise<{ ok: boolean; run?: FlowProviderRun; error?: string }> {
+  try {
+    const res = await gw.request("flow.providers.stop", { providerId });
+    if (!res.ok) return { ok: false, error: errorMessage(res.error) };
+    const payload = res.payload as { run?: FlowProviderRun } | undefined;
+    return { ok: true, run: payload?.run };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }

@@ -295,6 +295,85 @@ describe("flow provider runtime", () => {
       },
     });
   });
+
+  it("samples draft provider artifacts in dry-run mode", async () => {
+    writeProvider("imap-inbox", "draft");
+    writeProviderScript("imap-inbox", [
+      "console.log(JSON.stringify({",
+      "  dryRun: process.argv.includes('--dry-run'),",
+      "  providerId: process.env.FLOWDOWN_PROVIDER_ID,",
+      "  providerGrant: Boolean(process.env.FLOWDOWN_PROVIDER_GRANT)",
+      "}));",
+    ].join("\n"));
+
+    const api = makeApi();
+    const provider = (await api.call("flow.providers.list", { workspaceId: "ws_test" })).payload.providers[0];
+    const sampled = await api.call("flow.providers.sample", { providerId: provider.id });
+    expect(sampled).toMatchObject({
+      ok: true,
+      payload: {
+        run: {
+          providerId: provider.id,
+          status: "running",
+        },
+      },
+    });
+
+    const run = await waitForProviderRun(api, sampled.payload.run.id, "completed");
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      dryRun: true,
+      providerId: provider.id,
+      providerGrant: true,
+    });
+  });
+
+  it("starts active provider artifacts and lets them emit events through the local bridge", async () => {
+    writeProvider("imap-inbox", "draft");
+    writeProviderScript("imap-inbox", [
+      "import { spawnSync } from 'node:child_process';",
+      "const payload = {",
+      "  providerId: process.env.FLOWDOWN_PROVIDER_ID,",
+      "  type: 'email.received',",
+      "  payload: { mailbox: 'support', messageId: 'provider-run-1' },",
+      "  dedupeKey: 'support:provider-run-1'",
+      "};",
+      "const result = spawnSync(process.execPath, [",
+      "  process.env.FLOWDOWN_CLI_PATH,",
+      "  'rpc',",
+      "  'flow.events.emit',",
+      "  '--json',",
+      "  JSON.stringify(payload),",
+      "], { encoding: 'utf8' });",
+      "if (result.status !== 0) {",
+      "  console.error(result.stderr || result.stdout);",
+      "  process.exit(result.status || 1);",
+      "}",
+      "console.log(result.stdout.trim());",
+    ].join("\n"));
+
+    const api = makeApi();
+    const provider = (await api.call("flow.providers.list", { workspaceId: "ws_test" })).payload.providers[0];
+    await api.call("flow.providers.setState", {
+      providerId: provider.id,
+      state: "active",
+    });
+    const started = await api.call("flow.providers.start", { providerId: provider.id });
+    expect(started.ok).toBe(true);
+
+    await waitForProviderRun(api, started.payload.run.id, "completed");
+    await expect(api.call("flow.events.list", { providerId: provider.id })).resolves.toMatchObject({
+      ok: true,
+      payload: {
+        events: [
+          {
+            providerId: provider.id,
+            eventType: "email.received",
+            droppedReason: "no_matching_flow_trigger",
+          },
+        ],
+      },
+    });
+  });
 });
 
 function writeProvider(
@@ -371,6 +450,14 @@ function writeSupportEmailFlow(): string {
   ].join("\n"));
 }
 
+function writeProviderScript(name: string, content: string): string {
+  const providerDir = nodePath.join(workspaceDir, "trigger-providers", name);
+  nodeFs.mkdirSync(providerDir, { recursive: true });
+  const scriptPath = nodePath.join(providerDir, "provider.mjs");
+  nodeFs.writeFileSync(scriptPath, `${content}\n`);
+  return scriptPath;
+}
+
 function createAcceptedBuild(flowName: string, flowPath = nodePath.join(workspaceDir, "flows", flowName, "FLOW.md")) {
   const artifactPath = nodePath.join(tmpDir, `${flowName}.mjs`);
   nodeFs.writeFileSync(artifactPath, "console.log('provider-triggered artifact ran');\n");
@@ -410,4 +497,21 @@ async function waitFor(predicate: () => boolean, timeoutMs = 2000): Promise<void
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   throw new Error("timed out waiting for condition");
+}
+
+async function waitForProviderRun(
+  api: ReturnType<typeof makeApi>,
+  runId: string,
+  status: "completed" | "failed" | "stopped",
+  timeoutMs = 4000,
+): Promise<any> {
+  const start = Date.now();
+  let last: any = null;
+  while (Date.now() - start < timeoutMs) {
+    const listed = await api.call("flow.providers.runs", {});
+    last = listed.payload.runs.find((run: any) => run.id === runId);
+    if (last?.status === status) return last;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error(`timed out waiting for provider run ${runId}; last=${JSON.stringify(last)}`);
 }

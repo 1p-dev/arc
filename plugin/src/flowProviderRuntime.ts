@@ -14,8 +14,15 @@ import {
   setFlowProviderStateValue,
   updateFlowProviderEventDispatch,
   type FlowProvider,
+  type FlowProviderRunStatus,
   type FlowProviderState,
 } from "./flowProviderRegistry.js";
+import {
+  listProviderSupervisorRuns,
+  startFlowProvider,
+  stopFlowProviderRun,
+} from "./flowProviderSupervisor.js";
+import { registerFlowRuntimeLocalBridgeHandlers } from "./flowRuntimeLocalBridge.js";
 import {
   fireCompiledTrigger,
   getAllFlowTriggerSubscriptions,
@@ -28,6 +35,8 @@ type GatewayHandler = (args: {
 }) => Promise<void> | void;
 
 export function registerFlowProviderGateway(api: OpenClawPluginApi): void {
+  registerFlowRuntimeLocalBridgeHandlers(createFlowProviderBridgeHandlers(api));
+
   api.registerGatewayMethod("flow.providers.list", withResponse(async (params) => {
     await discoverFlowProviders({
       workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
@@ -69,11 +78,53 @@ export function registerFlowProviderGateway(api: OpenClawPluginApi): void {
     await discoverFlowProviders();
     const provider = getFlowProvider(providerId);
     if (!provider) throw new Error(`provider not found: ${providerId}`);
+    const run = await startFlowProvider({
+      providerId,
+      dryRun: true,
+      extraArgs: stringArray(params.extraArgs),
+    });
     return {
       provider,
+      run,
       events: listFlowProviderEvents({ providerId, limit: 20 }),
     };
   }));
+
+  api.registerGatewayMethod("flow.providers.start", withResponse(async (params) => ({
+    run: await startFlowProvider({
+      providerId: requiredString(params.providerId, "providerId"),
+      dryRun: params.dryRun === true,
+      extraArgs: stringArray(params.extraArgs),
+    }),
+  })));
+
+  api.registerGatewayMethod("flow.providers.stop", withResponse(async (params) => ({
+    run: await stopFlowProviderRun({
+      runId: typeof params.runId === "string" ? params.runId : undefined,
+      providerId: typeof params.providerId === "string" ? params.providerId : undefined,
+      reason: typeof params.reason === "string" ? params.reason : undefined,
+    }),
+  })));
+
+  api.registerGatewayMethod("flow.providers.restart", withResponse(async (params) => {
+    const providerId = requiredString(params.providerId, "providerId");
+    try {
+      await stopFlowProviderRun({ providerId, reason: "provider_restart" });
+    } catch {
+      // No running process is fine for restart.
+    }
+    return { run: await startFlowProvider({ providerId }) };
+  }));
+
+  api.registerGatewayMethod("flow.providers.runs", withResponse(async (params) => ({
+    runs: listProviderSupervisorRuns({
+      providerId: typeof params.providerId === "string" ? params.providerId : undefined,
+      workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
+      status: parseOptionalRunStatus(params.status),
+      limit: params.limit == null ? undefined : numberParam(params.limit, "limit"),
+      offset: params.offset == null ? undefined : numberParam(params.offset, "offset"),
+    }),
+  })));
 
   api.registerGatewayMethod("flow.providers.setState", withResponse(async (params) => ({
     provider: setFlowProviderState({
@@ -126,6 +177,38 @@ export function registerFlowProviderGateway(api: OpenClawPluginApi): void {
       requiredString(params.key, "key"),
     ),
   })));
+}
+
+function createFlowProviderBridgeHandlers(api: OpenClawPluginApi): Map<string, (params: Record<string, unknown>) => Promise<unknown>> {
+  return new Map([
+    ["flow.events.emit", async (params) => ({
+      event: await emitProviderEvent(api, {
+        providerId: requiredString(params.providerId, "providerId"),
+        type: requiredString(params.type, "type"),
+        payload: params.payload ?? {},
+        dedupeKey: typeof params.dedupeKey === "string" ? params.dedupeKey : null,
+        occurredAt: typeof params.occurredAt === "string" ? params.occurredAt : null,
+        agentId: typeof params.agentId === "string" ? params.agentId : undefined,
+      }),
+    })],
+    ["flow.providerState.get", async (params) => {
+      const providerId = await requireProviderId(params.providerId);
+      return {
+        value: getFlowProviderState(providerId, requiredString(params.key, "key")),
+      };
+    }],
+    ["flow.providerState.set", async (params) => {
+      const providerId = await requireProviderId(params.providerId);
+      setFlowProviderStateValue(providerId, requiredString(params.key, "key"), params.value ?? null);
+      return { ok: true };
+    }],
+    ["flow.providerState.delete", async (params) => ({
+      deleted: deleteFlowProviderStateValue(
+        await requireProviderId(params.providerId),
+        requiredString(params.key, "key"),
+      ),
+    })],
+  ]);
 }
 
 export async function emitProviderEvent(
@@ -335,6 +418,12 @@ function parseRequiredState(value: unknown): FlowProviderState {
   throw new Error("state must be draft, active, or disabled");
 }
 
+function parseOptionalRunStatus(value: unknown): FlowProviderRunStatus | undefined {
+  if (value == null) return undefined;
+  if (value === "running" || value === "completed" || value === "failed" || value === "stopped") return value;
+  throw new Error("status must be running, completed, failed, or stopped");
+}
+
 function requiredString(value: unknown, name: string): string {
   if (typeof value !== "string" || !value.trim()) {
     throw new Error(`${name} is required`);
@@ -354,6 +443,10 @@ function numberParam(value: unknown, name: string): number {
     throw new Error(`${name} must be a finite number`);
   }
   return value;
+}
+
+function stringArray(value: unknown): string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string") ? value : [];
 }
 
 function positiveInteger(value: unknown): number | null {
