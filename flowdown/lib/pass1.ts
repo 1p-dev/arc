@@ -214,13 +214,11 @@ CHECKERS.L3 = (flow) => {
   return errs;
 };
 
-// L8: a suspension keyword inside iteration prose is an engine-guard
-// escape hatch. `ASK OPERATOR`, `WAIT`, and `RETRY with a gap` only take
-// effect at step boundaries. If the surrounding body describes a
-// per-item loop, resume after suspension will re-dispatch the step from
-// the top with no automatic "continue where you left off" -- the author
-// must either decompose into a sentinel loop or accept that on resume
-// the loop restarts. We flag it so the choice is deliberate.
+// L8: a suspension keyword inside iteration prose needs compiler care.
+// In the compiler/runtime model this is valid business source: the
+// generated artifact can implement per-item state, waits, and resumability
+// in code. We warn so the compiler pays attention, but we do not pressure
+// authors to leak queue/scratchpad mechanics into FLOW.md.
 const ITERATION_PATTERNS: RegExp[] = [
   /\bfor\s+each\b/i,
   /\bfor\s+every\b/i,
@@ -252,12 +250,12 @@ CHECKERS.L8 = (flow) => {
     if (suspensions.length === 0) continue;
 
     for (const sus of suspensions) {
-      errs.push(fail(
+      errs.push(warn(
         'L8',
         `"${s.name}": ${sus.label} appears inside iteration prose. The compiler must make current-item, resume, and timeout behaviour explicit in generated code.`,
         s.name,
         sus.line,
-        'Keep this only if the source clearly describes what happens before, during, and after the per-item wait/retry/operator interaction.',
+        'Keep the source business-readable. Do not add queue, previousResults, or scratchpad mechanics to FLOW.md.',
       ));
     }
   }
@@ -621,6 +619,71 @@ CHECKERS.Y3 = (flow) => {
     if (count > 30)
       errs.push(warn('Y3', `"${s.name}": ${count} lines - consider breaking into a sub-flow`, s.name, undefined, 'Extract part of this step into a separate flow and call it with RUN FLOW:'));
   }
+  return errs;
+};
+
+// ---- Y4: FLOW.md is business source, not runtime pseudo-code ----
+//
+// The compiler/runtime model moved queues, scratchpads, current-item state,
+// dispatch payloads, and retry plumbing into generated artifacts. A readable
+// FLOW.md may say "review every unread email" or "escalate risky replies",
+// but it must not tell the executor to read previousResults, pop queues, or
+// maintain stepScratchpad state. That language is implementation detail and
+// makes the operator-facing source look like code.
+
+const RUNTIME_MECHANIC_PATTERNS: Array<{ pattern: RegExp; label: string; fix: string }> = [
+  {
+    pattern: /\bpreviousResults\b/,
+    label: 'previousResults',
+    fix: 'Describe the business input or prior business result; let the compiler wire generated-code state.',
+  },
+  {
+    pattern: /\bstepScratchpad\b|\bscratchpad\b/i,
+    label: 'scratchpad state',
+    fix: 'Remove scratchpad mechanics from FLOW.md. The compiled artifact owns local state.',
+  },
+  {
+    pattern: /\bdispatchId\b|\bflow_state\b|\bdispatch\s+context\b/i,
+    label: 'dispatch/runtime context',
+    fix: 'Remove runtime protocol terms from FLOW.md. Use business language only.',
+  },
+  {
+    pattern: /\bpop(?:s|ped|ping)?\s+(?:the\s+)?(?:next\s+)?(?:email|item|message|record|entry)\b/i,
+    label: 'pop-next-item loop mechanics',
+    fix: 'Say what set of business items must be handled; the compiler will implement iteration.',
+  },
+  {
+    pattern: /\bon\s+(?:first|later|each later)\s+entr(?:y|ies)\b/i,
+    label: 'entry/re-entry mechanics',
+    fix: 'Describe the business phase, not how an executor re-enters generated state.',
+  },
+  {
+    pattern: /\bcurrent[-\s]item\b/i,
+    label: 'current-item state',
+    fix: 'Describe the item being reviewed in business terms; the compiler owns current-item variables.',
+  },
+];
+
+CHECKERS.Y4 = (flow) => {
+  const errs: LintResult[] = [];
+
+  for (const s of flow.steps) {
+    for (const bl of s.bodyLines) {
+      const text = bl.text;
+      for (const mechanic of RUNTIME_MECHANIC_PATTERNS) {
+        if (!mechanic.pattern.test(text)) continue;
+        errs.push(fail(
+          'Y4',
+          `"${s.name}": FLOW.md contains runtime implementation mechanics (${mechanic.label}). Flowdown source must stay business-readable; queues, scratchpads, dispatch context, and current-item plumbing belong in the compiled artifact.`,
+          s.name,
+          bl.lineNum,
+          mechanic.fix,
+        ));
+        break;
+      }
+    }
+  }
+
   return errs;
 };
 

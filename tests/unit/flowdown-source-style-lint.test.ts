@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import { parseFlow } from "../../flowdown/lib/parser.js";
+import { runPass1 } from "../../flowdown/lib/pass1.js";
+
+function lint(source: string) {
+  const flow = parseFlow(source, "FLOW.md");
+  return runPass1(flow);
+}
+
+function baseFlow(stepBody: string): string {
+  return `# Flow: support-review
+
+> Review unread support emails.
+
+## Trigger
+Every weekday morning.
+
+## Requires
+- \`channel:operator\` - approval and escalation channel.
+
+## Healing
+Runtime healing may repair generated-code defects only.
+
+### Safe to fix
+- Generated artifact bugs that preserve the business process.
+
+### Warn operator
+- Any change to approvals, recipients, external side effects, or final outputs.
+
+### Notes
+Use the source flow and run events to judge failures.
+
+## Steps
+
+### Review emails
+${stepBody}
+
+## On Flow Error
+Notify the operator and **STOP**
+`;
+}
+
+describe("Flowdown source style linting", () => {
+  it("rejects runtime state mechanics in business-readable source", () => {
+    const results = lint(baseFlow(`On first entry, read queue from previousResults["Collect unread support emails"] and move it into stepScratchpad with an empty outcomes list.
+On each later entry, pop the next email from stepScratchpad.
+
+**RETURN** the final summary`));
+
+    const y4 = results.filter((result) => result.rule === "Y4");
+    expect(y4.length).toBeGreaterThanOrEqual(1);
+    expect(y4.every((result) => result.status === "error")).toBe(true);
+  });
+
+  it("allows plain business iteration without implementation plumbing", () => {
+    const results = lint(baseFlow(`Review every unread support email.
+Classify each email as support, sales, spam, or needs operator attention.
+Escalate any risky message before sending a reply.
+
+**RETURN** the final summary`));
+
+    expect(results.find((result) => result.rule === "Y4")?.status).toBe("pass");
+  });
+});

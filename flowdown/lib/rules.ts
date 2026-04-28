@@ -67,6 +67,7 @@ export const RULES: Rule[] = [
   { code: 'Y1', severity: 'warning', pass: 1, description: 'Keywords UPPERCASE' },
   { code: 'Y2', severity: 'warning', pass: 2, description: 'Normal sentence case' },
   { code: 'Y3', severity: 'warning', pass: 1, description: 'Steps under 15 lines' },
+  { code: 'Y4', severity: 'error', pass: 1, description: 'No runtime implementation mechanics in source' },
 
   // Markdown sanity
   { code: 'M1', severity: 'error', pass: 1, description: 'Code fences balanced' },
