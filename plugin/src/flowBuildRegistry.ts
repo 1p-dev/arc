@@ -104,7 +104,7 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
     workspaceId: requiredString(params.workspaceId, "workspaceId"),
     flowName: requiredString(params.flowName, "flowName"),
     flowPath: requiredString(params.flowPath, "flowPath"),
-    sourceHash: computeSourceHash(params.flowPath, params.sourceText),
+    sourceHash: computeFlowSourceHash(params.flowPath, params.sourceText),
     artifact,
     compileReport: params.compileReport,
     specHashes: normaliseSpecHashes(params.specHashes),
@@ -297,7 +297,7 @@ export function markFlowBuildArtifactCleaned(buildId: string, cleanedAt = nowIso
   db.prepare("UPDATE flow_builds SET artifactAvailable = 0, cleanedAt = ? WHERE id = ?").run(cleanedAt, buildId);
 }
 
-function computeSourceHash(flowPath: string, sourceText?: string): string | null {
+export function computeFlowSourceHash(flowPath: string, sourceText?: string): string | null {
   if (typeof sourceText === "string") return sha256(sourceText);
   const resolved = nodePath.resolve(flowPath);
   if (!nodeFs.existsSync(resolved) || !nodeFs.statSync(resolved).isFile()) return null;

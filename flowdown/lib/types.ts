@@ -4,10 +4,9 @@ export interface FlowInput {
 }
 
 /**
- * A structured trigger declaration parsed out of a flow's `## Trigger`
- * section. Authors embed a fenced `json` code block inside the section
- * containing an array of objects; everything else in the section stays
- * prose for humans.
+ * Historical structured trigger declaration parsed out of a flow's
+ * `## Trigger` section. New Flowdown source is plain English; JSON trigger
+ * blocks are rejected by the linter and should only appear in old files.
  *
  * The base shape is deliberately permissive -- the engine validates
  * primitive-specific fields (cron.schedule, webhook.signatureHeader,
@@ -249,7 +248,7 @@ export interface FlowWaitState {
 }
 
 export interface FlowRunTrigger {
-  kind: "manual" | "flow" | "agent";
+  kind: "manual" | "flow" | "agent" | "trigger" | "cron" | "event" | "webhook" | "poller";
   ref: string;
 }
 

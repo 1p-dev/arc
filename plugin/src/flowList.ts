@@ -17,6 +17,7 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import { parseFlow } from "../../flowdown/lib/parser.js";
 import { workspaceList } from "./tools/workspace-manager.js";
+import { buildFlowTriggerSubscriptions } from "./flowTriggerRegistry.js";
 
 // ---------------------------------------------------------------------------
 // Public shape
@@ -126,8 +127,15 @@ export async function listFlows(params: {
             hasWait: s.keywords.WAIT.length > 0,
             hasAskOperator: s.keywords.ASK_OPERATOR.length > 0,
           })),
-          triggers: [],
-          unregisteredTriggerCount: parsed.triggers.length,
+          triggers: buildFlowTriggerSubscriptions({
+            workspaceId: ws.id,
+            flowName: parsed.name,
+            flowPath,
+            triggerText: parsed.trigger ?? "",
+            declarations: parsed.triggers,
+            modifiedAt: nodeFs.statSync(flowPath).mtimeMs,
+          }),
+          unregisteredTriggerCount: 0,
         });
       } catch (err) {
         out.push({

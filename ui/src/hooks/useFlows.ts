@@ -109,7 +109,12 @@ export async function testFireTrigger(
 ): Promise<{ ok: boolean; error?: string }> {
   try {
     const res = await gw.request("flowdown.triggers.testFire", { id });
-    return res.ok ? { ok: true } : { ok: false, error: errorMessage(res.error) };
+    if (!res.ok) return { ok: false, error: errorMessage(res.error) };
+    const payload = res.payload as { outcome?: { ok?: boolean; error?: string } } | undefined;
+    if (payload?.outcome?.ok === false) {
+      return { ok: false, error: payload.outcome.error ?? "Trigger did not start a run" };
+    }
+    return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }

@@ -133,6 +133,7 @@ import { createOperatorChannelConfigTool } from "./src/tools/operator-channel-co
 import { setupOperatorChannel } from "./src/setup-operator-channel.js";
 import { registerFlowRuntimeGateway } from "./src/flowRuntimeGateway.js";
 import { registerFlowCompileGateway } from "./src/flowCompileOrchestrator.js";
+import { registerFlowTriggerGateway } from "./src/flowTriggerRuntime.js";
 import { buildZipFromDir } from "./src/zip-builder.js";
 import {
   ensureGatewayWarmup,
@@ -1340,6 +1341,7 @@ const teamOrchestration = {
     // --- Flowdown engine (UI + tools) ---
     registerFlowRuntimeGateway(api);
     registerFlowCompileGateway(api);
+    registerFlowTriggerGateway(api);
 
     api.registerGatewayMethod("flowdown.startRun", async ({ params, respond }: any) => {
       const flowName = typeof params?.flowName === "string" ? params.flowName : "";
@@ -1408,23 +1410,6 @@ const teamOrchestration = {
         respond(false, { error: "list_flows_failed", message: e?.message ?? String(e) });
       }
     });
-
-    // --- Trigger execution is disabled until the v2 trigger runner lands. ---
-    const triggerRuntimeRemoved = ({ respond }: any) => respond(false, {
-      error: "flowdown_triggers_removed",
-      message: "The old Flowdown interpreter trigger runner has been removed. Trigger execution will return through the v2 compiled-artifact runtime.",
-    });
-    api.registerGatewayMethod("flowdown.triggers.list", async ({ respond }: any) => {
-      respond(true, { subscriptions: [] });
-    });
-    api.registerGatewayMethod("flowdown.triggers.setState", triggerRuntimeRemoved);
-    api.registerGatewayMethod("flowdown.triggers.killAll", async ({ respond }: any) => {
-      respond(true, { disabled: 0 });
-    });
-    api.registerGatewayMethod("flowdown.triggers.testFire", triggerRuntimeRemoved);
-    api.registerGatewayMethod("flowdown.triggers.reregisterFlow", triggerRuntimeRemoved);
-    api.registerGatewayMethod("flowdown.triggers.unregisterFlow", triggerRuntimeRemoved);
-    api.registerGatewayMethod("flowdown.dispatch_channel_event", triggerRuntimeRemoved);
 
     // Resolve a flow name (or workspace-relative path) to a concrete file
     // using the same registry the engine uses at runtime. This is what the
