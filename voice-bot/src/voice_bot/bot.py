@@ -619,7 +619,7 @@ def _build_context_aggregator(session: SessionDescriptor):
             user_turn_stop_timeout=5.0,
             user_turn_strategies=UserTurnStrategies(
                 start=[TranscriptionUserTurnStartStrategy()],
-                stop=[TranscriptionTimeoutTurnStopStrategy(timeout=0.4)],
+                stop=[TranscriptionTimeoutTurnStopStrategy(timeout=0.8)],
             ),
         ),
     )
@@ -1122,14 +1122,14 @@ class ErrorSpeakProcessor(FrameProcessor):
     # Errors matching these patterns are unrecoverable -- kill the session immediately.
     # NOTE: ElevenLabs STT "session terminated: audio data is being sent too
     # frequently" is NOT terminal -- Pipecat auto-reconnects the STT WebSocket.
-    # Only TTS context errors (which mention "contexts") are truly fatal.
+    # ElevenLabs TTS "Maximum simultaneous contexts" (1008 policy violation)
+    # is also recoverable: the WebSocket auto-reconnects within ~1s and the
+    # GuardedElevenLabsTTSService caps live contexts at 3 to avoid hitting it
+    # in the first place. Treating it as terminal kills the call before the
+    # reconnect lands, which is worse than the brief glitch.
     _FATAL_PATTERNS = (
         "rate limit",
         "connection closed",
-    )
-    _FATAL_PATTERNS_TTS_ONLY = (
-        "simultaneous contexts",
-        "maximum",
     )
     # STT errors that look scary but self-heal via Pipecat reconnection.
     _STT_RECOVERABLE_PATTERNS = (
@@ -1147,8 +1147,6 @@ class ErrorSpeakProcessor(FrameProcessor):
             logger.info("STT throttle error (auto-recoverable), not terminal")
             return False
         if any(p in error_text for p in self._FATAL_PATTERNS):
-            return True
-        if any(p in error_text for p in self._FATAL_PATTERNS_TTS_ONLY):
             return True
         # Too many errors in a short window → terminal.
         now = time.monotonic()

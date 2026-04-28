@@ -40,8 +40,9 @@ logger = logging.getLogger(__name__)
 # A reconnect guard is retained as a last-resort safety net.
 
 _CONTEXT_WINDOW_SECS = 12.0   # sliding window for tracking recent closes
-_CONTEXT_CLOSE_THRESHOLD = 4  # reconnect after this many closes in the window
+_CONTEXT_CLOSE_THRESHOLD = 3  # reconnect after this many closes in the window
 _INTERRUPT_COOLDOWN_SECS = 0.2  # ignore repeat interrupts within this window
+_MAX_LIVE_CONTEXTS = 3  # cap on contexts not yet finalised by ElevenLabs
 
 
 class GuardedElevenLabsTTSService(ElevenLabsTTSService):
@@ -66,6 +67,10 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
         self._last_interrupt_time: float = 0
         self._interrupt_cooldown = interrupt_cooldown_secs
         self._interrupts_since_tts: int = 0  # consecutive interrupts without run_tts
+        # Contexts opened on the ElevenLabs WS that have not yet sent isFinal.
+        # Each one counts against the 5-slot server-side limit until ElevenLabs
+        # acks the close. Used to refuse a new context when we'd cross the cap.
+        self._live_ctxs: set[str] = set()
 
     def _prune_closes(self):
         cutoff = time.monotonic() - _CONTEXT_WINDOW_SECS
@@ -102,6 +107,9 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
                 # Instead, just replicate the parent's message processing inline:
                 received_ctx_id = msg.get("contextId")
                 if msg.get("isFinal") is True:
+                    # ElevenLabs has freed the slot for this context.
+                    if received_ctx_id:
+                        self._live_ctxs.discard(received_ctx_id)
                     continue
                 if not self.audio_context_available(received_ctx_id):
                     if self.get_active_audio_context_id() == received_ctx_id:
@@ -224,6 +232,21 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
                     "deferred context close failed (already gone)", exc_info=True,
                 )
 
+        # Hard cap: if too many contexts are still live on the ElevenLabs side
+        # (close_context sent but isFinal not yet received), reconnect the
+        # WebSocket to clear all slots before opening a new context. This is
+        # the only way to guarantee we stay under the 5-slot server limit when
+        # turns arrive faster than ElevenLabs can free contexts (~2-3s each).
+        if len(self._live_ctxs) >= _MAX_LIVE_CONTEXTS:
+            logger.warning(
+                "context guard: %d live contexts on server, reconnecting WS before new TTS",
+                len(self._live_ctxs),
+            )
+            self._live_ctxs.clear()
+            self._recent_closes.clear()
+            await self._disconnect_websocket()
+            await self._connect_websocket()
+
         # Safety net: reconnect if close_context calls still pile up.
         self._prune_closes()
         if len(self._recent_closes) >= _CONTEXT_CLOSE_THRESHOLD:
@@ -233,8 +256,12 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
                 _CONTEXT_WINDOW_SECS,
             )
             self._recent_closes.clear()
+            self._live_ctxs.clear()
             await self._disconnect_websocket()
             await self._connect_websocket()
+
+        # Track this context as live until ElevenLabs sends isFinal.
+        self._live_ctxs.add(context_id)
 
         async for frame in super().run_tts(text, context_id):
             yield frame
@@ -269,7 +296,7 @@ def build_stt_service(session: SessionDescriptor, config: AppConfig):
         stt_settings = ElevenLabsRealtimeSTTSettings(
             model=session.stt_model,
             language=language,
-            vad_silence_threshold_secs=0.8,
+            vad_silence_threshold_secs=1.2,
             vad_threshold=0.7,
             min_speech_duration_ms=500,
             min_silence_duration_ms=500,
