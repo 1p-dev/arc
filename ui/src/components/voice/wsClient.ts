@@ -33,7 +33,7 @@ export interface VoiceCallbacks {
   onConnected?: () => void;
   onDisconnected?: () => void;
   onReconnecting?: () => void;
-  onError?: (message: string) => void;
+  onError?: (message: string, code?: string) => void;
   onRemoteAudioLevel?: (level: number) => void;
   onLocalAudioLevel?: (level: number) => void;
   onBotStartedSpeaking?: () => void;
@@ -564,8 +564,9 @@ export class WebSocketVoiceClient {
           (msg.data?.error as string) ||
           (msg.data?.text as string) ||
           "Voice pipeline error";
-        console.error("[WS] pipeline error:", errorMsg);
-        this.callbacks.onError?.(errorMsg);
+        const code = typeof msg.data?.code === "string" ? msg.data.code : undefined;
+        console.error("[WS] pipeline error:", errorMsg, code ? `(code=${code})` : "");
+        this.callbacks.onError?.(errorMsg, code);
         break;
       }
       default:

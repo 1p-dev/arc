@@ -1603,7 +1603,7 @@ const Thread = ({
       >
         <ThreadPrimitive.Empty>
           <EmptyStateTracker onChange={handleEmptyChange} />
-          {!centered && voiceSessionKey ? (
+          {!centered && voiceSessionKey && !voiceMode ? (
             <ChatSkeleton />
           ) : (
             welcomeMessage ?? (

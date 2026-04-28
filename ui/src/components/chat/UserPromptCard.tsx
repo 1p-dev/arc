@@ -488,15 +488,18 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
   // Track which fields were skipped (paginated forms)
   const [skippedFields, setSkippedFields] = useState<Set<string>>(new Set());
 
-  const handleSubmit = useCallback(async () => {
+  const handleSubmit = useCallback(async (overrides?: Record<string, unknown>) => {
     if (submitting || localSubmitted) return; // guard against double-fire
     setSubmitting(true);
     try {
-      // Resolve answers -- vault-store any secret fields, omit skipped
+      // Resolve answers -- vault-store any secret fields, omit skipped.
+      // `overrides` lets a click handler commit its value directly without
+      // waiting for setAnswers to flush -- avoids a race where the click
+      // handler triggers submit in the same tick the state update is queued.
       const resolvedAnswers: Record<string, unknown> = {};
       for (const f of fields) {
         if (skippedFields.has(f.id)) continue; // omit skipped fields
-        let raw = answers[f.id];
+        let raw = overrides && f.id in overrides ? overrides[f.id] : answers[f.id];
         // Choice field: if user picked "Other..." but typed nothing, drop the
         // internal sentinel so the LLM never sees "__custom__".
         if (f.type === "choice" && raw === "__custom__") raw = "";
@@ -725,7 +728,16 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
                   <ConfirmFieldRenderer
                     field={currentField}
                     value={answers[currentField.id] as boolean | null}
-                    onChange={(v) => updateAnswer(currentField.id, v)}
+                    onChange={(v) => {
+                      updateAnswer(currentField.id, v);
+                      // Single-field confirm: clicking Yes/No is the answer,
+                      // commit immediately. Pass v as an override so we don't
+                      // race the queued setAnswers update (which is why the
+                      // value sometimes came through as null/empty).
+                      if (!isPaginated) {
+                        void handleSubmit({ [currentField.id]: v });
+                      }
+                    }}
                     disabled={submitted}
                   />
                 )}
@@ -790,14 +802,14 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
               </Button>
             )}
 
-            {/* Submit */}
+            {/* Submit -- hidden for single-field confirm (Yes/No is the answer) */}
             {isPaginated && !isLastPage ? (
               <Button size="sm" onClick={() => setCurrentPage((p) => p + 1)}>
                 Next
                 <ChevronRight className="w-3.5 h-3.5 ml-1" />
               </Button>
-            ) : (
-              <Button size="sm" onClick={handleSubmit} disabled={submitting}>
+            ) : !isPaginated && currentField?.type === "confirm" ? null : (
+              <Button size="sm" onClick={() => handleSubmit()} disabled={submitting}>
                 {submitting ? "Submitting..." : (args.submitLabel ?? "Submit")}
               </Button>
             )}

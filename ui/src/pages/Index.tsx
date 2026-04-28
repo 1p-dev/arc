@@ -327,6 +327,13 @@ export default function Dashboard() {
   // when voice ends so the runtime key doesn't change mid-call.
   const pendingVoiceSessionRef = useRef<string | null>(null);
 
+  // While a voice call is in flight, `onVoiceSessionCreated` navigates so the
+  // layout flips to chat mode -- but if `runtimeKey` followed the URL the
+  // ChatArtifactWorkspace would remount and the VoiceOrb would die. We capture
+  // the runtimeKey at the moment voice reports a session, then hold it stable
+  // until the call ends.
+  const [voiceFrozenRuntimeKey, setVoiceFrozenRuntimeKey] = useState<string | null>(null);
+
   // Convert between session keys (colon-separated) and URL paths (slash-separated)
   // e.g. "agent:triage:aa:abc-123" <-> "agent/triage/aa/abc-123"
   const sessionKeyFromPath = chatPath ? chatPath.replaceAll("/", ":") : null;
@@ -399,7 +406,10 @@ export default function Dashboard() {
   // stale in-memory session state from winning when we navigate straight into
   // a brand-new Forge session that has no persisted history yet.
   const renderSessionKey = sessionKeyFromPath ?? activeSession?.key ?? undefined;
-  const runtimeKey = renderSessionKey ?? `${selected?.id ?? "none"}:${chatNonce}`;
+  const baseRuntimeKey = `${selected?.id ?? "none"}:${chatNonce}`;
+  // While voice is mid-call, hold the captured pre-voice runtimeKey so the
+  // navigate to /chat/<voice-key> doesn't remount CAW and kill the orb.
+  const runtimeKey = voiceFrozenRuntimeKey ?? renderSessionKey ?? baseRuntimeKey;
   const [persistedSessionKind, setPersistedSessionKind] = useState<string | null>(null);
 
   useEffect(() => {
@@ -470,6 +480,11 @@ export default function Dashboard() {
           onChatStarted={handleChatStarted}
           onVoiceSessionCreated={(key) => {
             pendingVoiceSessionRef.current = key;
+            // Capture the current runtimeKey before navigating, so the URL
+            // change below doesn't trigger a CAW remount mid-call. Same-session
+            // voice (already on /chat/<key>) freezes on its own key, which is a
+            // no-op; new-session voice (from homepage) freezes on the base key.
+            setVoiceFrozenRuntimeKey(runtimeKey);
             // Immediately update URL so centerOnEmpty goes false and the
             // system knows we're in a chat. No continueSession here -- that
             // would remount and kill the VoiceOrb mid-connection.
@@ -479,6 +494,9 @@ export default function Dashboard() {
           onVoiceEnd={() => {
             const key = pendingVoiceSessionRef.current;
             pendingVoiceSessionRef.current = null;
+            // Release the freeze; CAW now remounts cleanly with the voice
+            // session key, and continueSession populates the new runtime.
+            setVoiceFrozenRuntimeKey(null);
             if (key && !activeSession) {
               void continueSession(key);
             }

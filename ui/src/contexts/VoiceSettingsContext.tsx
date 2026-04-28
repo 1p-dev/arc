@@ -47,6 +47,13 @@ export const defaultVoiceSettings: VoiceSettings = {
   vadThreshold: 0.05,
 };
 
+// Anthropic model IDs that used to ship without a date suffix. The catalogue
+// now requires the dated id, so older saved settings need an upgrade or the
+// gateway responds with FailoverError: Unknown model.
+const ANTHROPIC_MODEL_ID_MIGRATIONS: Record<string, string> = {
+  "claude-haiku-4-5": "claude-haiku-4-5-20251001",
+};
+
 function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
   const patched = { ...settings };
 
@@ -56,6 +63,10 @@ function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
   }
   if (!patched.voiceModelProvider.trim()) {
     patched.voiceModelProvider = defaultVoiceSettings.voiceModelProvider;
+  }
+  if (patched.voiceModelProvider === "anthropic") {
+    const migrated = ANTHROPIC_MODEL_ID_MIGRATIONS[patched.voiceModel.trim()];
+    if (migrated) patched.voiceModel = migrated;
   }
 
   if (patched.ttsProvider === "elevenlabs" && !patched.ttsVoiceId.trim()) {

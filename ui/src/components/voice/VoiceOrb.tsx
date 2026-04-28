@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import { Mic, MicOff } from "lucide-react";
 import { WebSocketVoiceClient } from "./wsClient";
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
@@ -385,6 +387,7 @@ export interface VoiceOrbProps {
 
 export default function VoiceOrb({ size = 200, className, autoStart, onDisconnected, statusRight, sessionKey, agentId: agentIdOverride, onSessionCreated }: VoiceOrbProps) {
   const waveformRef = useRef<HTMLCanvasElement>(null);
+  const navigate = useNavigate();
 
   const [phase, setPhase] = useState<OrbPhase>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -595,11 +598,27 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         if (reconnectingRef.current) return;
         reconnectTriggerRef.current("voice socket closed");
       },
-      onError: (msg) => {
+      onError: (msg, code) => {
         if (intentionalDisconnectRef.current) return;
         const isConnectionIssue = /connection|disconnect|lost|timeout|network|socket|websocket/i.test(msg);
         if (reconnectingRef.current || isConnectionIssue) {
           reconnectTriggerRef.current(msg);
+          return;
+        }
+
+        // Model/LLM problems on the voice-bot side: the chat agent can't help
+        // (the LLM is the broken thing). Show a persistent toast that points
+        // the user at the voice settings page instead of routing the error
+        // into chat.
+        if (code === "voice_llm_no_response") {
+          toast.error("Voice can't reach the language model.", {
+            description: "Check the model on the voice settings page, or reset to defaults.",
+            duration: 12_000,
+            action: {
+              label: "Voice settings",
+              onClick: () => navigate("/voice"),
+            },
+          });
           return;
         }
 
@@ -681,7 +700,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
 
     clientRef.current = client;
     return client;
-  }, [voiceSendRef]);
+  }, [voiceSendRef, navigate]);
 
   const establishVoiceConnection = useCallback(async () => {
     const requestData = buildRequestData();

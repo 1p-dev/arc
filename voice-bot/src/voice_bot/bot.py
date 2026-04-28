@@ -20,6 +20,7 @@ from pipecat.frames.frames import (
     LLMFullResponseStartFrame,
     LLMMessagesFrame,
     OutputAudioRawFrame,
+    OutputTransportMessageUrgentFrame,
     TextFrame,
     TransportMessageUrgentFrame,
     TTSAudioRawFrame,
@@ -1040,6 +1041,30 @@ class FirstTokenTrackerProcessor(FrameProcessor):
             )
             await self.push_frame(
                 TTSSpeakFrame(text=phrase),
+                FrameDirection.DOWNSTREAM,
+            )
+            # Surface a structured error to the client so the UI can show a
+            # toast directing the user to voice settings. The empty-LLM path
+            # almost always means the gateway couldn't resolve the configured
+            # model -- common cause is a stale model id in saved settings.
+            import json as _json
+            rtvi_payload = _json.dumps({
+                "label": "rtvi-ai",
+                "type": "error",
+                "data": {
+                    "code": "voice_llm_no_response",
+                    "message": phrase,
+                    "error": (
+                        "LLM returned no content after retries -- "
+                        "the configured voice model may be unknown to "
+                        "the gateway. Check or reset the model on the "
+                        "voice settings page."
+                    ),
+                },
+            })
+            logger.error("pushing voice_llm_no_response RTVI frame to client")
+            await self.push_frame(
+                OutputTransportMessageUrgentFrame(message=rtvi_payload),
                 FrameDirection.DOWNSTREAM,
             )
 
