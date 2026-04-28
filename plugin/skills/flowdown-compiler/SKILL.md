@@ -79,7 +79,44 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
 8. **Revalidate the produced code.**
    After generating code, do a second sweep against the source `FLOW.md`. Confirm every step, branch, gate, output, failure path, and runtime call is implemented exactly once in the right place. Fix any mismatch before reporting done.
 
-9. **Produce a compile report.**
+9. **Register and run when asked.**
+   The local `flowdown` CLI is for code that is already running inside a Flowdown run. It is not the build registration API. When you are acting as the compiler agent and need to register or start a build, use the Easy/OpenClaw gateway management methods from `FLOW-RUNTIME-SPEC.md`.
+
+   `flow.build` requires this full shape. Do not call it with only `flowName`:
+
+   ```json
+   {
+     "workspaceId": "workspace-or-test-id",
+     "flowName": "flow-name",
+     "flowPath": "/absolute/or/workspace/path/FLOW.md",
+     "sourceText": "# full FLOW.md text...",
+     "artifact": {
+       "command": "node",
+       "args": ["/absolute/or/workspace/path/artifact.mjs"],
+       "cwd": "/artifact/working/directory"
+     },
+     "compileReport": {
+       "sourceGaps": "none",
+       "assumptions": "none",
+       "secondSweep": "completed"
+     }
+   }
+   ```
+
+   `flow.runs.start` requires `workspaceId` and `flowName`. Include `buildId` when you want the exact build you just registered:
+
+   ```json
+   {
+     "workspaceId": "workspace-or-test-id",
+     "flowName": "flow-name",
+     "buildId": "flow_build_...",
+     "input": {}
+   }
+   ```
+
+   If the workspace id is not available from the operator request, active workspace context, file path, or gateway workspace listing, stop and report that missing value. Do not invent a workspace id.
+
+10. **Produce a compile report.**
    After creating or updating artifacts, report:
    - files generated
    - runtime methods used
