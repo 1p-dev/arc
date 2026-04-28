@@ -21,6 +21,14 @@ FLOWDOWN_DEBUG_LOG_PATH
 
 Generated code should normally call the CLI at `FLOWDOWN_CLI_PATH`. If it is missing, fall back to `flowdown` on `PATH`.
 
+For JavaScript artifacts, always launch the CLI with the current Node executable:
+
+```js
+spawn(process.execPath, [process.env.FLOWDOWN_CLI_PATH || "flowdown", command, ...args], options)
+```
+
+Do not spawn `FLOWDOWN_CLI_PATH` directly from JavaScript. Deployed `.mjs` files may not have executable file mode on every platform, even though they have a shebang.
+
 ## Recommended structure
 
 Use one `main()` function and small helper functions:

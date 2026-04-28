@@ -203,6 +203,14 @@ await flowdown("call-agent", ["--prompt-file", promptPath, "--schema-file", sche
 await flowdown("result", ["--json", JSON.stringify(result)]);
 ```
 
+For JavaScript artifacts, the `flowdown(...)` helper must run the CLI through Node:
+
+```js
+spawn(process.execPath, [process.env.FLOWDOWN_CLI_PATH || "flowdown", command, ...args], options);
+```
+
+Do not spawn `FLOWDOWN_CLI_PATH` directly from JavaScript. The CLI file may not have executable file mode after deployment.
+
 ## Done Criteria
 
 A compilation is done when:

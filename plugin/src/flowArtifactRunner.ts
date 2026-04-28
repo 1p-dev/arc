@@ -85,6 +85,7 @@ export async function startArtifactRun(params: StartArtifactRunParams): Promise<
   });
   const runtimeEndpoint = await getFlowRuntimeLocalBridgeEndpoint();
   const flowdownCliPath = resolveFlowdownCliPath();
+  ensureExecutableIfPossible(flowdownCliPath);
   const child = spawn(artifact.command, artifact.args ?? [], {
     cwd: artifact.cwd,
     env: {
@@ -206,6 +207,19 @@ function resolveFlowdownCliPath(): string {
   if (found) return found;
 
   return nodePath.resolve(process.cwd(), "flowdown", "runtime", "cli", "flowdown.mjs");
+}
+
+function ensureExecutableIfPossible(filePath: string): void {
+  if (process.platform === "win32") return;
+  try {
+    const current = nodeFs.statSync(filePath).mode;
+    const executableBits = 0o111;
+    if ((current & executableBits) === executableBits) return;
+    nodeFs.chmodSync(filePath, current | executableBits);
+  } catch {
+    // Artifacts should prefer `node $FLOWDOWN_CLI_PATH`, but if chmod is not
+    // possible the child process will surface the real failure in its events.
+  }
 }
 
 export function hasActiveArtifactRun(runId: string): boolean {

@@ -249,6 +249,66 @@ describe("flow artifact runner", () => {
     expect(stdoutText).toContain("cli-status 0");
   });
 
+  it("makes the flowdown CLI path executable for artifacts that spawn it directly", async () => {
+    if (process.platform === "win32") return;
+
+    const originalCliPath = process.env.FLOWDOWN_CLI_PATH;
+    const cliPath = nodePath.join(tmpDir, "flowdown-direct.mjs");
+    nodeFs.writeFileSync(cliPath, [
+      "#!/usr/bin/env node",
+      "console.log(JSON.stringify({ ok: true }));",
+    ].join("\n"));
+    nodeFs.chmodSync(cliPath, 0o644);
+
+    const scriptPath = nodePath.join(tmpDir, "direct-cli-flow.cjs");
+    nodeFs.writeFileSync(scriptPath, [
+      "const { spawnSync } = require('node:child_process');",
+      "const cli = process.env.FLOWDOWN_CLI_PATH;",
+      "const result = spawnSync(cli, ['heartbeat'], { encoding: 'utf8', env: process.env });",
+      "console.log('direct-cli-status', result.status);",
+      "console.error('direct-cli-stderr', (result.stderr || '').trim());",
+      "process.exit(result.status ?? 1);",
+    ].join("\n"));
+
+    process.env.FLOWDOWN_CLI_PATH = cliPath;
+    try {
+      const api = makeApi();
+      const started = await api.call("flow.runs.start", {
+        workspaceId: "ws_test",
+        flowName: "artifact-direct-cli-bridge-test",
+        artifact: {
+          command: process.execPath,
+          args: [scriptPath],
+          cwd: tmpDir,
+        },
+        agentId: "main",
+      });
+
+      expect(started.ok).toBe(true);
+      const runId = started.payload.run.id;
+
+      await waitFor(() => getRun(runId)?.status === "completed");
+
+      const events = listEvents({ runId });
+      const startedEvent = events.find((event) => event.kind === "artifact_started");
+      expect(startedEvent?.payload).toMatchObject({
+        flowdownCliPath: cliPath,
+      });
+      expect(nodeFs.statSync(cliPath).mode & 0o111).toBe(0o111);
+      const stdoutText = events
+        .filter((event) => event.kind === "artifact_stdout")
+        .map((event) => typeof event.payload.text === "string" ? event.payload.text : "")
+        .join("");
+      expect(stdoutText).toContain("direct-cli-status 0");
+    } finally {
+      if (originalCliPath == null) {
+        delete process.env.FLOWDOWN_CLI_PATH;
+      } else {
+        process.env.FLOWDOWN_CLI_PATH = originalCliPath;
+      }
+    }
+  });
+
   it("requests healing analysis when an artifact exits with an error", async () => {
     const scriptPath = nodePath.join(tmpDir, "failed-flow.js");
     nodeFs.writeFileSync(scriptPath, [
