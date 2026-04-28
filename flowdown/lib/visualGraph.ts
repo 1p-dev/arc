@@ -139,9 +139,14 @@ export function buildVisualGraph(flow: ParsedFlow): FlowGraph {
   // ---- Pass 1: extract cards per step ----
   for (const step of flow.steps) {
     const rawCards = extractCardsForStep(step);
-    const afterIfs = collapseSimpleIfs(rawCards);
+    // Merge sibling branch bullets BEFORE collapseSimpleIfs so a
+    // multi-bullet IF body whose actions are uniform (no nested
+    // branching) still gets the single-child collapse.
+    const afterMergedBranches = mergeSequentialBranchItems(rawCards);
+    const afterIfs = collapseSimpleIfs(afterMergedBranches);
     const afterElse = collapseElseWithSingleChild(afterIfs);
-    const stepCards = inlineHandlers(afterElse);
+    const afterAskWait = foldAskOperatorWait(afterElse);
+    const stepCards = inlineHandlers(afterAskWait);
     cards.push(...stepCards);
 
     const group: FlowStepGroup = {
@@ -382,6 +387,80 @@ function collapseElseWithSingleChild(cards: FlowCard[]): FlowCard[] {
 }
 
 /**
+ * Merge consecutive `branch-item` cards that share a parent into one
+ * card. Each `- bullet` under an IF/ELSE becomes a separate branch-item
+ * by default, which means a branch with three sequential bullets
+ * renders as three cards stacked under the parent. Without nested
+ * branching there's nothing decision-shaped to keep them apart, so
+ * collapse them into a single card whose text is the bullets joined.
+ *
+ * Skipped when a branch-item contains a nested IF / ELSE IF / ELSE
+ * keyword in its body -- that's a real decision point and deserves its
+ * own card so the line-routing can hang structure off it.
+ */
+function mergeSequentialBranchItems(cards: FlowCard[]): FlowCard[] {
+  if (cards.length === 0) return cards;
+  const drop = new Set<string>();
+  // Group children by parent id, preserving document order.
+  const childrenByParent = new Map<string, FlowCard[]>();
+  for (const c of cards) {
+    if (c.kind !== 'branch-item' || !c.parentId) continue;
+    const arr = childrenByParent.get(c.parentId);
+    if (arr) arr.push(c);
+    else childrenByParent.set(c.parentId, [c]);
+  }
+  for (const [, children] of childrenByParent) {
+    if (children.length < 2) continue;
+    // Skip the whole group if any child carries a nested decision.
+    const hasNestedDecision = children.some((c) =>
+      /\*\*(IF|ELSE\s+IF|ELSE)\*\*/i.test(c.text),
+    );
+    if (hasNestedDecision) continue;
+    const head = children[0];
+    for (let i = 1; i < children.length; i++) {
+      head.text = `${head.text}\n${children[i].text}`;
+      drop.add(children[i].id);
+    }
+  }
+  return drop.size === 0 ? cards : cards.filter((c) => !drop.has(c.id));
+}
+
+/**
+ * Fold an `ASK OPERATOR` card together with the immediately-following
+ * `WAIT` card. The Flowdown spec mandates this pairing (ASK OPERATOR
+ * always pairs with WAIT + ON TIMEOUT), so they're one logical unit:
+ * "ask the operator and pause for the answer". Two cards split that
+ * unit visually for no benefit.
+ *
+ * Only fires when the WAIT directly follows the ASK OPERATOR in the
+ * step's main flow (skipping over any error / timeout cards in
+ * between, since those are handler decoration). Branching between the
+ * two would mean we'd be folding across a decision boundary, which we
+ * never want.
+ */
+function foldAskOperatorWait(cards: FlowCard[]): FlowCard[] {
+  if (cards.length === 0) return cards;
+  const drop = new Set<string>();
+  for (let i = 0; i < cards.length; i++) {
+    const ask = cards[i];
+    if (ask.kind === 'branch-item' || ask.kind === 'error' || ask.kind === 'timeout') continue;
+    if (!/^\*\*ASK\s+OPERATOR\b/i.test(ask.text.trim())) continue;
+    for (let j = i + 1; j < cards.length; j++) {
+      const next = cards[j];
+      if (next.kind === 'error' || next.kind === 'timeout') continue;
+      if (next.kind === 'branch-item') break;
+      if (next.kind === 'if' || next.kind === 'else') break;
+      if (/^\*\*WAIT\b/i.test(next.text.trim())) {
+        ask.text = `${ask.text.trim()}\n${next.text.trim()}`;
+        drop.add(next.id);
+      }
+      break;
+    }
+  }
+  return drop.size === 0 ? cards : cards.filter((c) => !drop.has(c.id));
+}
+
+/**
  * Inline `error` and `timeout` handler cards into the step entry card.
  *
  * ON ERROR / ON TIMEOUT handlers are always attached to a specific action
@@ -498,6 +577,20 @@ function collectBareList(
   return { text: parts.join('\n'), endIdx: i };
 }
 
+/**
+ * True when a line starts with a bolded Flowdown keyword that should
+ * break it out of a prose card. Keeps narrative paragraphs glued
+ * together while still splitting RUN SCRIPT / RUN FLOW / RETURN / STOP
+ * / GOTO / WAIT / ASK OPERATOR / RETRY into their own cards.
+ *
+ * IF / ELSE / ELSE IF have a separate explicit branch in the caller,
+ * but we include them here so this helper is self-sufficient if reused.
+ */
+const FLOWDOWN_KEYWORD_RE = /^\*\*(IF|ELSE\s+IF|ELSE|GOTO|STOP|RETURN|RUN\s+(FLOW|SKILL|JOB|SCRIPT)|WAIT|ASK\s+OPERATOR|RETRY|ON\s+(ERROR|TIMEOUT))\b/i;
+function isFlowdownKeywordLine(trimmed: string): boolean {
+  return FLOWDOWN_KEYWORD_RE.test(trimmed);
+}
+
 function collectProse(
   lines: { text: string; lineNum: number }[],
   start: number,
@@ -519,21 +612,33 @@ function collectProse(
       continue;
     }
     if (!trimmed) {
-      // Blank line usually ends prose. Exception: if the next non-blank line
-      // opens a code fence, absorb it -- a template fence introduced by
-      // "Build X:" belongs in the same card.
+      // Blank line: only end the prose card if what follows is a real
+      // Flowdown command or structural element. Pure prose paragraphs
+      // separated by blank lines should stay in the same card so the
+      // visualiser doesn't shred narrative steps into orphan boxes.
       let j = i + 1;
       while (j < lines.length && !lines[j].text.trim()) j++;
-      if (j < lines.length && /^```/.test(lines[j].text.trim())) {
+      if (j >= lines.length) break;
+      const nextLine = lines[j].text.trim();
+      // Code fence -- absorb the upcoming fence into this card (legacy).
+      if (/^```/.test(nextLine)) {
         parts.push('');
         i = j;
         continue;
       }
-      break;
+      // Structural breaks: list items, blockquote handlers, IF/ELSE/ELSE IF.
+      if (nextLine.startsWith('- ') || nextLine.startsWith('>')) break;
+      // Anything that opens with a bolded Flowdown keyword breaks too.
+      if (isFlowdownKeywordLine(nextLine)) break;
+      // Otherwise it's another prose paragraph -- merge it in.
+      parts.push('');
+      i = j;
+      continue;
     }
     if (trimmed.startsWith('>')) break;
     if (trimmed.startsWith('- ')) break;
     if (/^\*\*(IF|ELSE\s+IF|ELSE)\*\*/i.test(trimmed)) break;
+    if (isFlowdownKeywordLine(trimmed)) break;
     if (/^```/.test(trimmed)) {
       inFence = true;
       parts.push(raw);

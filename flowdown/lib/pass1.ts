@@ -898,6 +898,87 @@ CHECKERS.L11 = (flow) => {
   return errs;
 };
 
+// ---- L12: Branch body indented under IF / ELSE IF / ELSE ----
+//
+// `**IF** condition` / `**ELSE IF** condition` / `**ELSE**` open a branch
+// body that runs to the next peer keyword in the chain (`**ELSE IF**` /
+// `**ELSE**`) or to the next column-0 line that is not a bullet. The
+// body itself MUST be indented at least 2 spaces -- like `{ … }` in
+// curly-brace languages, the indent is the visible scope.
+//
+// What this rule fails:
+//   **IF** condition
+//   - action 1                ← column-0 bullet, ambiguous scope
+//   - action 2
+//
+// What it expects:
+//   **IF** condition
+//     - action 1              ← indented 2+, clearly inside the IF body
+//     - action 2
+//
+// Blank lines inside the body are tolerated. The body ends at the first
+// non-blank, column-0 line that isn't a peer keyword (ELSE / ELSE IF).
+// Peer keywords stay at column 0 (they're the next limb of the chain,
+// not children of the previous one).
+CHECKERS.L12 = (flow) => {
+  const errs: LintResult[] = [];
+  const PEER_KEYWORD = /^\*\*(IF|ELSE\s+IF|ELSE)\b/i;
+  // Lines that authors would typically write as branch body content.
+  // Anything starting with these at column 0 inside an IF body is a
+  // misplaced action, not step-level prose.
+  const BRANCH_BODY_OPENER = /^(?:-\s|\*\*(STOP|RETURN|GOTO|RUN\s+(FLOW|SKILL|JOB|SCRIPT)|RETRY|WAIT|ASK\s+OPERATOR)\b)/i;
+
+  for (const step of flow.steps) {
+    let inBody = false;
+    let parentLineNum = -1;
+    let parentLabel = '';
+    const reported = new Set<number>(); // per-line dedupe within this step
+
+    for (const bl of step.bodyLines) {
+      const raw = bl.text;
+      const trimmed = raw.trim();
+      const indent = raw.length - raw.trimStart().length;
+
+      // Branch keyword at column 0 -- enters / continues the body scope.
+      if (indent === 0 && PEER_KEYWORD.test(trimmed)) {
+        inBody = true;
+        parentLineNum = bl.lineNum;
+        const m = trimmed.match(/^\*\*(IF|ELSE\s+IF|ELSE)\*\*/i);
+        parentLabel = m ? `**${m[1].toUpperCase()}**` : '**IF**';
+        continue;
+      }
+
+      if (!inBody) continue;
+      if (!trimmed) continue; // blank lines are fine inside the body
+
+      if (indent < 2) {
+        // Column-0, not a peer keyword. If it looks like branch-body
+        // content (bullet or action keyword) flag it -- the author
+        // meant it to be part of the IF body but wrote it un-indented.
+        if (BRANCH_BODY_OPENER.test(trimmed)) {
+          if (!reported.has(bl.lineNum)) {
+            reported.add(bl.lineNum);
+            errs.push(fail(
+              'L12',
+              `"${step.name}": branch body for ${parentLabel} (line ${parentLineNum}) is at column 0 -- indent at least 2 spaces so the IF/ELSE scope is visually closed.`,
+              step.name,
+              bl.lineNum,
+              `Re-indent every action of this branch by 2 spaces. The block ends at the next un-indented line that isn't another **ELSE** / **ELSE IF**.`,
+            ));
+          }
+          // Stay inBody=true: more bullets may follow on the same line
+          // grouping; we want each to flag.
+          continue;
+        }
+        // Column-0 prose / something else: the body has ended, this
+        // line is back at step level.
+        inBody = false;
+      }
+    }
+  }
+  return errs;
+};
+
 // ---- K1: Knowledge extraction ----
 //
 // Flow steps should contain flow LOGIC: decisions, invocations, transitions.

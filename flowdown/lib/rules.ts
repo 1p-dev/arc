@@ -32,6 +32,7 @@ export const RULES: Rule[] = [
   { code: 'L9', severity: 'warning', pass: 2, description: 'Suspension keyword placement may need compiler care' },
   { code: 'L10', severity: 'error', pass: 1, description: 'ELSE unambiguous (no parallel IF blocks)' },
   { code: 'L11', severity: 'error', pass: 1, description: 'RETURN/STOP used as terminators, not prose' },
+  { code: 'L12', severity: 'error', pass: 1, description: 'Branch body indented under IF / ELSE IF / ELSE' },
 
   // Reference
   { code: 'R1', severity: 'error', pass: 1, description: 'Flow references valid' },
