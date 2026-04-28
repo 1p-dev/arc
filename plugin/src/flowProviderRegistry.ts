@@ -1,0 +1,481 @@
+import { createHash } from "node:crypto";
+import * as nodeFs from "node:fs";
+import * as nodePath from "node:path";
+import type { SQLInputValue } from "node:sqlite";
+import { getDb } from "./db.js";
+import { newId } from "./flowRegistry.js";
+import { workspaceList } from "./tools/workspace-manager.js";
+
+export type FlowProviderKind = "cron" | "poller" | "webhook" | "listener";
+export type FlowProviderState = "draft" | "active" | "disabled";
+
+export interface FlowProvider {
+  id: string;
+  workspaceId: string;
+  name: string;
+  path: string;
+  kind: FlowProviderKind;
+  state: FlowProviderState;
+  manifestHash: string;
+  manifest: Record<string, unknown>;
+  artifact?: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+  approvedAt: string | null;
+  approvedBy: string | null;
+  lastError: string | null;
+}
+
+export interface FlowProviderEvent {
+  id: string;
+  providerId: string;
+  workspaceId: string;
+  eventType: string;
+  eventHash: string;
+  dedupeKey: string | null;
+  payload: unknown;
+  state: FlowProviderState;
+  matchedFlowNames: string[];
+  startedRunIds: string[];
+  droppedReason: string | null;
+  occurredAt: string | null;
+  createdAt: string;
+}
+
+export interface EmitFlowProviderEventParams {
+  providerId: string;
+  type: string;
+  payload: unknown;
+  dedupeKey?: string | null;
+  occurredAt?: string | null;
+  matchedFlowNames?: string[];
+  startedRunIds?: string[];
+  droppedReason?: string | null;
+}
+
+function sql(value: unknown): SQLInputValue {
+  return (value === undefined ? null : value) as SQLInputValue;
+}
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+export async function discoverFlowProviders(params: {
+  workspaceId?: string;
+} = {}): Promise<FlowProvider[]> {
+  const workspaces = await workspaceList();
+  const providers: FlowProvider[] = [];
+  for (const workspace of workspaces) {
+    if (!workspace.localPath) continue;
+    if (params.workspaceId && workspace.id !== params.workspaceId) continue;
+    const root = nodePath.join(workspace.localPath, "trigger-providers");
+    if (!nodeFs.existsSync(root)) continue;
+    let entries: nodeFs.Dirent[];
+    try {
+      entries = nodeFs.readdirSync(root, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+      const providerPath = nodePath.join(root, entry.name, "PROVIDER.md");
+      if (!nodeFs.existsSync(providerPath)) continue;
+      const provider = readProviderManifest({
+        workspaceId: workspace.id,
+        providerPath,
+        directoryName: entry.name,
+      });
+      providers.push(upsertDiscoveredProvider(provider));
+    }
+  }
+  return providers.sort((a, b) => {
+    if (a.workspaceId !== b.workspaceId) return a.workspaceId.localeCompare(b.workspaceId);
+    return a.name.localeCompare(b.name);
+  });
+}
+
+export function getFlowProvider(providerId: string): FlowProvider | null {
+  const row = getDb()
+    .prepare("SELECT * FROM flow_providers WHERE id = ?")
+    .get(providerId) as Record<string, unknown> | undefined;
+  return row ? rowToProvider(row) : null;
+}
+
+export function listFlowProviders(params: {
+  workspaceId?: string;
+  state?: FlowProviderState;
+} = {}): FlowProvider[] {
+  const clauses: string[] = [];
+  const args: SQLInputValue[] = [];
+  if (params.workspaceId) {
+    clauses.push("workspaceId = ?");
+    args.push(params.workspaceId);
+  }
+  if (params.state) {
+    clauses.push("state = ?");
+    args.push(params.state);
+  }
+  const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+  const rows = getDb()
+    .prepare(`SELECT * FROM flow_providers ${where} ORDER BY workspaceId, name`)
+    .all(...args) as Record<string, unknown>[];
+  return rows.map(rowToProvider);
+}
+
+export function setFlowProviderState(params: {
+  providerId: string;
+  state: FlowProviderState;
+  approvedBy?: string | null;
+}): FlowProvider {
+  const provider = getFlowProvider(params.providerId);
+  if (!provider) throw new Error(`provider not found: ${params.providerId}`);
+  const approvedAt = params.state === "active"
+    ? nowIso()
+    : provider.approvedAt;
+  const approvedBy = params.state === "active"
+    ? params.approvedBy ?? "operator"
+    : provider.approvedBy;
+  getDb()
+    .prepare("UPDATE flow_providers SET state = ?, approvedAt = ?, approvedBy = ?, updatedAt = ? WHERE id = ?")
+    .run(params.state, approvedAt, approvedBy, nowIso(), params.providerId);
+  return getFlowProvider(params.providerId)!;
+}
+
+export function recordFlowProviderEvent(params: EmitFlowProviderEventParams & {
+  state: FlowProviderState;
+}): FlowProviderEvent {
+  const provider = getFlowProvider(params.providerId);
+  if (!provider) throw new Error(`provider not found: ${params.providerId}`);
+  const createdAt = nowIso();
+  const payload = params.payload ?? {};
+  const eventHash = sha256(JSON.stringify({
+    providerId: params.providerId,
+    type: params.type,
+    payload,
+    dedupeKey: params.dedupeKey ?? null,
+    occurredAt: params.occurredAt ?? null,
+  }));
+  const event: FlowProviderEvent = {
+    id: `flow_provider_event_${newId()}`,
+    providerId: params.providerId,
+    workspaceId: provider.workspaceId,
+    eventType: params.type,
+    eventHash,
+    dedupeKey: params.dedupeKey ?? null,
+    payload,
+    state: params.state,
+    matchedFlowNames: params.matchedFlowNames ?? [],
+    startedRunIds: params.startedRunIds ?? [],
+    droppedReason: params.droppedReason ?? null,
+    occurredAt: params.occurredAt ?? null,
+    createdAt,
+  };
+
+  getDb().prepare(
+    `INSERT INTO flow_provider_events (
+      id, providerId, workspaceId, eventType, eventHash, dedupeKey,
+      payloadJson, state, matchedFlowNamesJson, startedRunIdsJson,
+      droppedReason, occurredAt, createdAt
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    sql(event.id),
+    sql(event.providerId),
+    sql(event.workspaceId),
+    sql(event.eventType),
+    sql(event.eventHash),
+    sql(event.dedupeKey),
+    JSON.stringify(event.payload),
+    sql(event.state),
+    JSON.stringify(event.matchedFlowNames),
+    JSON.stringify(event.startedRunIds),
+    sql(event.droppedReason),
+    sql(event.occurredAt),
+    sql(event.createdAt),
+  );
+  return event;
+}
+
+export function updateFlowProviderEventDispatch(params: {
+  eventId: string;
+  matchedFlowNames: string[];
+  startedRunIds: string[];
+  droppedReason?: string | null;
+}): FlowProviderEvent {
+  getDb()
+    .prepare(
+      `UPDATE flow_provider_events
+       SET matchedFlowNamesJson = ?, startedRunIdsJson = ?, droppedReason = ?
+       WHERE id = ?`,
+    )
+    .run(
+      JSON.stringify(params.matchedFlowNames),
+      JSON.stringify(params.startedRunIds),
+      params.droppedReason ?? null,
+      params.eventId,
+    );
+  const row = getDb()
+    .prepare("SELECT * FROM flow_provider_events WHERE id = ?")
+    .get(params.eventId) as Record<string, unknown> | undefined;
+  if (!row) throw new Error(`provider event not found: ${params.eventId}`);
+  return rowToEvent(row);
+}
+
+export function listFlowProviderEvents(params: {
+  providerId?: string;
+  workspaceId?: string;
+  limit?: number;
+  offset?: number;
+} = {}): FlowProviderEvent[] {
+  const clauses: string[] = [];
+  const args: SQLInputValue[] = [];
+  if (params.providerId) {
+    clauses.push("providerId = ?");
+    args.push(params.providerId);
+  }
+  if (params.workspaceId) {
+    clauses.push("workspaceId = ?");
+    args.push(params.workspaceId);
+  }
+  const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+  const limit = Math.min(Math.max(params.limit ?? 100, 1), 1000);
+  const offset = Math.max(params.offset ?? 0, 0);
+  const rows = getDb()
+    .prepare(`SELECT * FROM flow_provider_events ${where} ORDER BY createdAt DESC LIMIT ${limit} OFFSET ${offset}`)
+    .all(...args) as Record<string, unknown>[];
+  return rows.map(rowToEvent);
+}
+
+export function getFlowProviderState(providerId: string, key: string): unknown {
+  const row = getDb()
+    .prepare("SELECT valueJson FROM flow_provider_state WHERE providerId = ? AND key = ?")
+    .get(providerId, key) as { valueJson?: string } | undefined;
+  return row?.valueJson ? JSON.parse(row.valueJson) : null;
+}
+
+export function setFlowProviderStateValue(providerId: string, key: string, value: unknown): void {
+  getDb().prepare(
+    `INSERT INTO flow_provider_state (providerId, key, valueJson, updatedAt)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(providerId, key) DO UPDATE SET
+       valueJson = excluded.valueJson,
+       updatedAt = excluded.updatedAt`,
+  ).run(providerId, key, JSON.stringify(value ?? null), nowIso());
+}
+
+export function deleteFlowProviderStateValue(providerId: string, key: string): number {
+  const result = getDb()
+    .prepare("DELETE FROM flow_provider_state WHERE providerId = ? AND key = ?")
+    .run(providerId, key);
+  return Number(result.changes ?? 0);
+}
+
+function readProviderManifest(params: {
+  workspaceId: string;
+  providerPath: string;
+  directoryName: string;
+}): FlowProvider {
+  const content = nodeFs.readFileSync(params.providerPath, "utf8");
+  const manifest = parseFrontMatter(content);
+  const name = stringValue(manifest.name) || params.directoryName;
+  const kind = parseKind(manifest.kind);
+  const state = parseState(manifest.state) ?? "draft";
+  const now = nowIso();
+  return {
+    id: makeProviderId(params.workspaceId, name),
+    workspaceId: params.workspaceId,
+    name,
+    path: params.providerPath,
+    kind,
+    state,
+    manifestHash: sha256(content),
+    manifest,
+    artifact: isPlainObject(manifest.artifact) ? manifest.artifact : undefined,
+    createdAt: now,
+    updatedAt: now,
+    approvedAt: null,
+    approvedBy: null,
+    lastError: null,
+  };
+}
+
+function upsertDiscoveredProvider(discovered: FlowProvider): FlowProvider {
+  const existing = getFlowProvider(discovered.id);
+  const state = existing?.state ?? discovered.state;
+  const createdAt = existing?.createdAt ?? discovered.createdAt;
+  const approvedAt = existing?.approvedAt ?? null;
+  const approvedBy = existing?.approvedBy ?? null;
+  const lastError = existing?.lastError ?? null;
+  const updatedAt = nowIso();
+  getDb().prepare(
+    `INSERT INTO flow_providers (
+      id, workspaceId, name, path, kind, state, manifestHash, manifestJson,
+      artifactJson, createdAt, updatedAt, approvedAt, approvedBy, lastError
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      workspaceId = excluded.workspaceId,
+      name = excluded.name,
+      path = excluded.path,
+      kind = excluded.kind,
+      manifestHash = excluded.manifestHash,
+      manifestJson = excluded.manifestJson,
+      artifactJson = excluded.artifactJson,
+      updatedAt = excluded.updatedAt`,
+  ).run(
+    sql(discovered.id),
+    sql(discovered.workspaceId),
+    sql(discovered.name),
+    sql(discovered.path),
+    sql(discovered.kind),
+    sql(state),
+    sql(discovered.manifestHash),
+    JSON.stringify(discovered.manifest),
+    discovered.artifact === undefined ? null : JSON.stringify(discovered.artifact),
+    sql(createdAt),
+    sql(updatedAt),
+    sql(approvedAt),
+    sql(approvedBy),
+    sql(lastError),
+  );
+  return getFlowProvider(discovered.id)!;
+}
+
+function rowToProvider(row: Record<string, unknown>): FlowProvider {
+  const manifest = JSON.parse((row.manifestJson as string) || "{}") as Record<string, unknown>;
+  return {
+    id: row.id as string,
+    workspaceId: row.workspaceId as string,
+    name: row.name as string,
+    path: row.path as string,
+    kind: parseKind(row.kind) as FlowProviderKind,
+    state: parseState(row.state) ?? "draft",
+    manifestHash: row.manifestHash as string,
+    manifest,
+    artifact: row.artifactJson ? JSON.parse(row.artifactJson as string) : undefined,
+    createdAt: row.createdAt as string,
+    updatedAt: row.updatedAt as string,
+    approvedAt: (row.approvedAt as string) ?? null,
+    approvedBy: (row.approvedBy as string) ?? null,
+    lastError: (row.lastError as string) ?? null,
+  };
+}
+
+function rowToEvent(row: Record<string, unknown>): FlowProviderEvent {
+  return {
+    id: row.id as string,
+    providerId: row.providerId as string,
+    workspaceId: row.workspaceId as string,
+    eventType: row.eventType as string,
+    eventHash: row.eventHash as string,
+    dedupeKey: (row.dedupeKey as string) ?? null,
+    payload: JSON.parse((row.payloadJson as string) || "{}"),
+    state: parseState(row.state) ?? "draft",
+    matchedFlowNames: JSON.parse((row.matchedFlowNamesJson as string) || "[]") as string[],
+    startedRunIds: JSON.parse((row.startedRunIdsJson as string) || "[]") as string[],
+    droppedReason: (row.droppedReason as string) ?? null,
+    occurredAt: (row.occurredAt as string) ?? null,
+    createdAt: row.createdAt as string,
+  };
+}
+
+function parseFrontMatter(content: string): Record<string, unknown> {
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
+  if (lines[0]?.trim() !== "---") return {};
+  const end = lines.findIndex((line, index) => index > 0 && line.trim() === "---");
+  if (end < 0) return {};
+  return parseSimpleYaml(lines.slice(1, end));
+}
+
+function parseSimpleYaml(lines: string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (let i = 0; i < lines.length; i++) {
+    const line = stripComment(lines[i]);
+    if (!line.trim()) continue;
+    const top = line.match(/^([A-Za-z0-9_-]+):(?:\s*(.*))?$/);
+    if (!top) continue;
+    const key = top[1];
+    const rest = top[2]?.trim() ?? "";
+    if (rest) {
+      out[key] = parseScalar(rest);
+      continue;
+    }
+    const block: string[] = [];
+    while (i + 1 < lines.length && /^\s+/.test(lines[i + 1])) {
+      i += 1;
+      block.push(lines[i]);
+    }
+    out[key] = parseYamlBlock(block);
+  }
+  return out;
+}
+
+function parseYamlBlock(lines: string[]): unknown {
+  const cleaned = lines
+    .map((line) => stripComment(line))
+    .filter((line) => line.trim());
+  if (/^\s*-\s+/.test(cleaned[0] ?? "")) {
+    const values: unknown[] = [];
+    for (let i = 0; i < cleaned.length; i++) {
+      const item = cleaned[i].replace(/^\s*-\s+/, "");
+      const objectStart = item.match(/^([A-Za-z0-9_-]+):\s*(.*)$/);
+      if (!objectStart) {
+        values.push(parseScalar(item.trim()));
+        continue;
+      }
+      const obj: Record<string, unknown> = {
+        [objectStart[1]]: parseScalar(objectStart[2].trim()),
+      };
+      while (i + 1 < cleaned.length && !/^\s*-\s+/.test(cleaned[i + 1])) {
+        i += 1;
+        const child = cleaned[i].match(/^\s*([A-Za-z0-9_-]+):\s*(.*)$/);
+        if (child) obj[child[1]] = parseScalar(child[2].trim());
+      }
+      values.push(obj);
+    }
+    return values;
+  }
+  const obj: Record<string, unknown> = {};
+  for (const line of cleaned) {
+    const match = line.match(/^\s*([A-Za-z0-9_-]+):\s*(.*)$/);
+    if (match) obj[match[1]] = parseScalar(match[2].trim());
+  }
+  return obj;
+}
+
+function stripComment(line: string): string {
+  const index = line.indexOf("#");
+  return index >= 0 ? line.slice(0, index) : line;
+}
+
+function parseScalar(value: string): unknown {
+  if (value === "") return "";
+  const unquoted = value.replace(/^['"]|['"]$/g, "");
+  if (unquoted === "true") return true;
+  if (unquoted === "false") return false;
+  if (/^-?\d+(?:\.\d+)?$/.test(unquoted)) return Number(unquoted);
+  return unquoted;
+}
+
+function parseKind(value: unknown): FlowProviderKind {
+  return value === "cron" || value === "webhook" || value === "listener" ? value : "poller";
+}
+
+function parseState(value: unknown): FlowProviderState | null {
+  return value === "draft" || value === "active" || value === "disabled" ? value : null;
+}
+
+function stringValue(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function makeProviderId(workspaceId: string, name: string): string {
+  return `flow_provider_${sha256(`${workspaceId}\u0000${name}`).slice(0, 32)}`;
+}
+
+function sha256(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}

@@ -19,7 +19,7 @@ type GatewayHandler = (args: {
 
 export function registerFlowTriggerGateway(api: OpenClawPluginApi): void {
   api.registerGatewayMethod("flowdown.triggers.list", withResponse(async () => ({
-    subscriptions: await getAllSubscriptions(),
+    subscriptions: await getAllFlowTriggerSubscriptions(),
   })));
 
   api.registerGatewayMethod("flowdown.triggers.setState", withResponse(async (params) => {
@@ -31,7 +31,7 @@ export function registerFlowTriggerGateway(api: OpenClawPluginApi): void {
   }));
 
   api.registerGatewayMethod("flowdown.triggers.killAll", withResponse(async () => {
-    const subscriptions = await getAllSubscriptions();
+    const subscriptions = await getAllFlowTriggerSubscriptions();
     return { disabled: disableFlowTriggers(subscriptions) };
   }));
 
@@ -68,7 +68,7 @@ export function registerFlowTriggerGateway(api: OpenClawPluginApi): void {
 
   api.registerGatewayMethod("flowdown.dispatch_channel_event", withResponse(async (params) => {
     const message = isPlainObject(params.message) ? params.message : {};
-    const subscriptions = (await getAllSubscriptions())
+    const subscriptions = (await getAllFlowTriggerSubscriptions())
       .filter((subscription) => subscription.state === "active" && subscription.type === "event");
     const outcomes = [];
     for (const subscription of subscriptions) {
@@ -106,7 +106,7 @@ export function registerFlowTriggerGateway(api: OpenClawPluginApi): void {
   }));
 }
 
-async function fireCompiledTrigger(
+export async function fireCompiledTrigger(
   api: OpenClawPluginApi,
   subscription: FlowTriggerSubscription,
   params: {
@@ -172,13 +172,13 @@ async function fireCompiledTrigger(
   }
 }
 
-async function getAllSubscriptions(): Promise<FlowTriggerSubscription[]> {
-  const flows = await listFlows();
+export async function getAllFlowTriggerSubscriptions(params: { workspaceId?: string } = {}): Promise<FlowTriggerSubscription[]> {
+  const flows = await listFlows({ workspaceId: params.workspaceId });
   return flows.flatMap((flow) => flow.triggers);
 }
 
 async function requireSubscription(id: string): Promise<FlowTriggerSubscription> {
-  const subscription = (await getAllSubscriptions()).find((entry) => entry.id === id || entry.subscriptionId === id);
+  const subscription = (await getAllFlowTriggerSubscriptions()).find((entry) => entry.id === id || entry.subscriptionId === id);
   if (!subscription) throw new Error(`trigger subscription not found: ${id}`);
   return subscription;
 }

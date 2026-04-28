@@ -134,6 +134,7 @@ import { setupOperatorChannel } from "./src/setup-operator-channel.js";
 import { registerFlowRuntimeGateway } from "./src/flowRuntimeGateway.js";
 import { registerFlowCompileGateway } from "./src/flowCompileOrchestrator.js";
 import { registerFlowTriggerGateway } from "./src/flowTriggerRuntime.js";
+import { registerFlowProviderGateway } from "./src/flowProviderRuntime.js";
 import { buildZipFromDir } from "./src/zip-builder.js";
 import {
   ensureGatewayWarmup,
@@ -1342,6 +1343,7 @@ const teamOrchestration = {
     registerFlowRuntimeGateway(api);
     registerFlowCompileGateway(api);
     registerFlowTriggerGateway(api);
+    registerFlowProviderGateway(api);
 
     api.registerGatewayMethod("flowdown.startRun", async ({ params, respond }: any) => {
       const flowName = typeof params?.flowName === "string" ? params.flowName : "";

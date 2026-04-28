@@ -1,0 +1,290 @@
+import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import {
+  deleteFlowProviderStateValue,
+  discoverFlowProviders,
+  getFlowProvider,
+  getFlowProviderState,
+  listFlowProviderEvents,
+  listFlowProviders,
+  recordFlowProviderEvent,
+  setFlowProviderState,
+  setFlowProviderStateValue,
+  updateFlowProviderEventDispatch,
+  type FlowProvider,
+  type FlowProviderState,
+} from "./flowProviderRegistry.js";
+import {
+  fireCompiledTrigger,
+  getAllFlowTriggerSubscriptions,
+} from "./flowTriggerRuntime.js";
+import type { FlowTriggerSubscription } from "./flowTriggerRegistry.js";
+
+type GatewayHandler = (args: {
+  params?: Record<string, unknown>;
+  respond: (ok: boolean, payload?: unknown) => void;
+}) => Promise<void> | void;
+
+export function registerFlowProviderGateway(api: OpenClawPluginApi): void {
+  api.registerGatewayMethod("flow.providers.list", withResponse(async (params) => {
+    await discoverFlowProviders({
+      workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
+    });
+    return {
+      providers: listFlowProviders({
+        workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
+        state: parseOptionalState(params.state),
+      }),
+    };
+  }));
+
+  api.registerGatewayMethod("flow.providers.get", withResponse(async (params) => {
+    await discoverFlowProviders();
+    const provider = getFlowProvider(requiredString(params.providerId, "providerId"));
+    if (!provider) throw new Error(`provider not found: ${params.providerId}`);
+    return { provider };
+  }));
+
+  api.registerGatewayMethod("flow.providers.register", withResponse(async (params) => {
+    const providers = await discoverFlowProviders({
+      workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
+    });
+    return { providers, registered: providers.length };
+  }));
+
+  api.registerGatewayMethod("flow.providers.setState", withResponse(async (params) => ({
+    provider: setFlowProviderState({
+      providerId: requiredString(params.providerId, "providerId"),
+      state: parseRequiredState(params.state),
+      approvedBy: typeof params.approvedBy === "string" ? params.approvedBy : "operator",
+    }),
+  })));
+
+  const listEvents = withResponse(async (params) => ({
+    events: listFlowProviderEvents({
+      providerId: typeof params.providerId === "string" ? params.providerId : undefined,
+      workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
+      limit: params.limit == null ? undefined : numberParam(params.limit, "limit"),
+      offset: params.offset == null ? undefined : numberParam(params.offset, "offset"),
+    }),
+  }));
+
+  api.registerGatewayMethod("flow.providers.events", listEvents);
+  api.registerGatewayMethod("flow.events.list", listEvents);
+
+  api.registerGatewayMethod("flow.events.emit", withResponse(async (params) => ({
+    event: await emitProviderEvent(api, {
+      providerId: requiredString(params.providerId, "providerId"),
+      type: requiredString(params.type, "type"),
+      payload: params.payload ?? {},
+      dedupeKey: typeof params.dedupeKey === "string" ? params.dedupeKey : null,
+      occurredAt: typeof params.occurredAt === "string" ? params.occurredAt : null,
+      agentId: typeof params.agentId === "string" ? params.agentId : undefined,
+    }),
+  })));
+
+  api.registerGatewayMethod("flow.providerState.get", withResponse(async (params) => {
+    const providerId = await requireProviderId(params.providerId);
+    return {
+      value: getFlowProviderState(providerId, requiredString(params.key, "key")),
+    };
+  }));
+
+  api.registerGatewayMethod("flow.providerState.set", withResponse(async (params) => {
+    const providerId = await requireProviderId(params.providerId);
+    const key = requiredString(params.key, "key");
+    setFlowProviderStateValue(providerId, key, params.value ?? null);
+    return { ok: true };
+  }));
+
+  api.registerGatewayMethod("flow.providerState.delete", withResponse(async (params) => ({
+    deleted: deleteFlowProviderStateValue(
+      await requireProviderId(params.providerId),
+      requiredString(params.key, "key"),
+    ),
+  })));
+}
+
+export async function emitProviderEvent(
+  api: OpenClawPluginApi,
+  params: {
+    providerId: string;
+    type: string;
+    payload: unknown;
+    dedupeKey?: string | null;
+    occurredAt?: string | null;
+    agentId?: string;
+  },
+) {
+  await discoverFlowProviders();
+  const provider = getFlowProvider(params.providerId);
+  if (!provider) throw new Error(`provider not found: ${params.providerId}`);
+  validateEventType(provider, params.type);
+
+  const payload = sanitisePayload(params.payload ?? {});
+  if (provider.state === "disabled") {
+    return recordFlowProviderEvent({
+      providerId: provider.id,
+      type: params.type,
+      payload,
+      dedupeKey: params.dedupeKey,
+      occurredAt: params.occurredAt,
+      state: provider.state,
+      droppedReason: "provider_disabled",
+    });
+  }
+
+  const event = recordFlowProviderEvent({
+    providerId: provider.id,
+    type: params.type,
+    payload,
+    dedupeKey: params.dedupeKey,
+    occurredAt: params.occurredAt,
+    state: provider.state,
+    droppedReason: provider.state === "draft" ? "provider_draft" : null,
+  });
+
+  if (provider.state !== "active") return event;
+
+  const subscriptions = (await getAllFlowTriggerSubscriptions({ workspaceId: provider.workspaceId }))
+    .filter((subscription) => subscription.state === "active")
+    .filter((subscription) => subscriptionMatchesProviderEvent(subscription, provider, params.type, payload));
+
+  const matchedFlowNames: string[] = [];
+  const startedRunIds: string[] = [];
+  let lastDropReason: string | null = subscriptions.length === 0 ? "no_matching_flow_trigger" : null;
+
+  for (const subscription of subscriptions) {
+    matchedFlowNames.push(subscription.flowName);
+    const outcome = await fireCompiledTrigger(api, subscription, {
+      reason: "provider_event",
+      payload: {
+        event: {
+          id: event.id,
+          providerId: provider.id,
+          providerName: provider.name,
+          type: params.type,
+          payload,
+          dedupeKey: params.dedupeKey ?? null,
+          occurredAt: params.occurredAt ?? null,
+        },
+      },
+      agentId: params.agentId,
+    });
+    if (outcome.ok && outcome.runId) {
+      startedRunIds.push(outcome.runId);
+    } else {
+      lastDropReason = outcome.error ?? "flow_dispatch_failed";
+    }
+  }
+
+  return updateFlowProviderEventDispatch({
+    eventId: event.id,
+    matchedFlowNames: [...new Set(matchedFlowNames)],
+    startedRunIds,
+    droppedReason: startedRunIds.length > 0 ? null : lastDropReason,
+  });
+}
+
+function subscriptionMatchesProviderEvent(
+  subscription: FlowTriggerSubscription,
+  provider: FlowProvider,
+  eventType: string,
+  payload: unknown,
+): boolean {
+  if (subscription.type !== "event" && subscription.type !== "webhook" && subscription.type !== "poller") return false;
+  const declaration = subscription.declaration;
+  if (typeof declaration.providerId === "string" && declaration.providerId !== provider.id) return false;
+  if (typeof declaration.provider === "string" && declaration.provider !== provider.name) return false;
+  if (typeof declaration.eventType === "string" && declaration.eventType !== eventType) return false;
+  if (Array.isArray(declaration.eventTypes) && declaration.eventTypes.every((item) => typeof item === "string")) {
+    return declaration.eventTypes.includes(eventType);
+  }
+
+  const description = typeof declaration.description === "string"
+    ? declaration.description.toLowerCase()
+    : JSON.stringify(declaration).toLowerCase();
+  const typeTokens = eventType.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  if (typeTokens.some((token) => token.length > 2 && description.includes(token))) return true;
+
+  if (eventType.startsWith("email.") && /\b(email|mail|inbox|message)\b/.test(description)) return true;
+  if (eventType.startsWith("file.") && /\b(file|folder|document|upload)\b/.test(description)) return true;
+  if (eventType.startsWith("calendar.") && /\b(calendar|meeting|event)\b/.test(description)) return true;
+  if (eventType.startsWith("webhook.") && /\b(webhook|callback|notification)\b/.test(description)) return true;
+
+  const payloadRecord = isPlainObject(payload) ? payload : {};
+  const mailbox = typeof payloadRecord.mailbox === "string" ? payloadRecord.mailbox.toLowerCase() : "";
+  if (mailbox && description.includes(mailbox)) return true;
+
+  return false;
+}
+
+function validateEventType(provider: FlowProvider, type: string): void {
+  const eventTypes = Array.isArray(provider.manifest.eventTypes)
+    ? provider.manifest.eventTypes.filter((value): value is string => typeof value === "string")
+    : [];
+  if (eventTypes.length > 0 && !eventTypes.includes(type)) {
+    throw new Error(`provider ${provider.name} cannot emit event type ${type}`);
+  }
+}
+
+function sanitisePayload(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sanitisePayload);
+  if (!isPlainObject(value)) return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value)) {
+    if (/(secret|password|token|api[_-]?key|authorization)/i.test(key)) {
+      out[key] = "[redacted]";
+    } else {
+      out[key] = sanitisePayload(child);
+    }
+  }
+  return out;
+}
+
+function withResponse(fn: (params: Record<string, unknown>) => Promise<unknown>): GatewayHandler {
+  return async ({ params, respond }) => {
+    try {
+      respond(true, await fn((params ?? {}) as Record<string, unknown>));
+    } catch (err) {
+      respond(false, {
+        error: "flow_provider_error",
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
+}
+
+function parseOptionalState(value: unknown): FlowProviderState | undefined {
+  if (value == null) return undefined;
+  return parseRequiredState(value);
+}
+
+function parseRequiredState(value: unknown): FlowProviderState {
+  if (value === "draft" || value === "active" || value === "disabled") return value;
+  throw new Error("state must be draft, active, or disabled");
+}
+
+function requiredString(value: unknown, name: string): string {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error(`${name} is required`);
+  }
+  return value.trim();
+}
+
+async function requireProviderId(value: unknown): Promise<string> {
+  const providerId = requiredString(value, "providerId");
+  await discoverFlowProviders();
+  if (!getFlowProvider(providerId)) throw new Error(`provider not found: ${providerId}`);
+  return providerId;
+}
+
+function numberParam(value: unknown, name: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new Error(`${name} must be a finite number`);
+  }
+  return value;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}

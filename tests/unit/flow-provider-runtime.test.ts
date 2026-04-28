@@ -1,0 +1,325 @@
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import * as nodeFs from "node:fs";
+import * as nodePath from "node:path";
+import * as nodeOs from "node:os";
+import { setDbPathForTests, closeDb, getDb } from "../../plugin/src/db.js";
+import { createFlowBuild } from "../../plugin/src/flowBuildRegistry.js";
+import { getRun, listRuns } from "../../plugin/src/flowRegistry.js";
+import { registerFlowProviderGateway } from "../../plugin/src/flowProviderRuntime.js";
+import { registerFlowRuntimeGateway } from "../../plugin/src/flowRuntimeGateway.js";
+import { registerFlowTriggerGateway } from "../../plugin/src/flowTriggerRuntime.js";
+
+let tmpDir: string;
+let workspaceDir: string;
+
+beforeEach(() => {
+  tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-provider-runtime-"));
+  workspaceDir = nodePath.join(tmpDir, "workspace");
+  nodeFs.mkdirSync(workspaceDir, { recursive: true });
+  setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+  insertWorkspace("ws_test", workspaceDir);
+});
+
+afterEach(() => {
+  closeDb();
+  setDbPathForTests(null);
+  try {
+    nodeFs.rmSync(tmpDir, { recursive: true, force: true });
+  } catch {
+    /* best effort */
+  }
+});
+
+function makeApi() {
+  const handlers = new Map<string, any>();
+  const api = {
+    registerGatewayMethod(name: string, handler: any) {
+      handlers.set(name, handler);
+    },
+    runtime: {
+      subagent: {
+        run: async () => ({ runId: "agent_run_1" }),
+        waitForRun: async () => ({ status: "ok" }),
+        getSessionMessages: async () => ({ messages: [] }),
+      },
+    },
+  };
+  registerFlowRuntimeGateway(api as any);
+  registerFlowTriggerGateway(api as any);
+  registerFlowProviderGateway(api as any);
+  return {
+    async call(method: string, params: Record<string, unknown> = {}) {
+      const handler = handlers.get(method);
+      if (!handler) throw new Error(`missing handler: ${method}`);
+      let response: { ok: boolean; payload?: any } | null = null;
+      await handler({
+        params,
+        respond(ok: boolean, payload?: unknown) {
+          response = { ok, payload };
+        },
+      });
+      if (!response) throw new Error("handler did not respond");
+      return response;
+    },
+  };
+}
+
+describe("flow provider runtime", () => {
+  it("discovers provider manifests from trigger-providers", async () => {
+    writeProvider("imap-inbox", "draft");
+
+    const api = makeApi();
+    const listed = await api.call("flow.providers.list", { workspaceId: "ws_test" });
+
+    expect(listed).toMatchObject({
+      ok: true,
+      payload: {
+        providers: [
+          {
+            workspaceId: "ws_test",
+            name: "imap-inbox",
+            kind: "poller",
+            state: "draft",
+            manifest: {
+              eventTypes: ["email.received"],
+            },
+          },
+        ],
+      },
+    });
+  });
+
+  it("records draft provider events without starting a flow", async () => {
+    writeProvider("imap-inbox", "draft");
+    writeSupportEmailFlow();
+    createAcceptedBuild("support-email-review");
+
+    const api = makeApi();
+    const provider = (await api.call("flow.providers.list", { workspaceId: "ws_test" })).payload.providers[0];
+    const emitted = await api.call("flow.events.emit", {
+      providerId: provider.id,
+      type: "email.received",
+      payload: {
+        mailbox: "support",
+        messageId: "m1",
+        subject: "Help",
+        token: "secret-token",
+      },
+    });
+
+    expect(emitted).toMatchObject({
+      ok: true,
+      payload: {
+        event: {
+          providerId: provider.id,
+          eventType: "email.received",
+          state: "draft",
+          droppedReason: "provider_draft",
+          payload: {
+            token: "[redacted]",
+          },
+          startedRunIds: [],
+        },
+      },
+    });
+    await expect(api.call("flow.events.list", { providerId: provider.id })).resolves.toMatchObject({
+      ok: true,
+      payload: {
+        events: [
+          {
+            providerId: provider.id,
+            eventType: "email.received",
+            droppedReason: "provider_draft",
+          },
+        ],
+      },
+    });
+    expect(listRuns({ workspaceId: "ws_test", flowName: "support-email-review" })).toHaveLength(0);
+  });
+
+  it("dispatches active provider events into the accepted compiled flow build", async () => {
+    writeProvider("imap-inbox", "draft");
+    const flowPath = writeSupportEmailFlow();
+    const build = createAcceptedBuild("support-email-review", flowPath);
+
+    const api = makeApi();
+    const provider = (await api.call("flow.providers.list", { workspaceId: "ws_test" })).payload.providers[0];
+    await api.call("flow.providers.setState", {
+      providerId: provider.id,
+      state: "active",
+      approvedBy: "operator-test",
+    });
+
+    const emitted = await api.call("flow.events.emit", {
+      providerId: provider.id,
+      type: "email.received",
+      payload: {
+        mailbox: "support",
+        messageId: "m1",
+        subject: "Help",
+      },
+      dedupeKey: "support:m1",
+    });
+
+    expect(emitted.ok).toBe(true);
+    expect(emitted.payload.event).toMatchObject({
+      matchedFlowNames: ["support-email-review"],
+      startedRunIds: [expect.any(String)],
+      droppedReason: null,
+    });
+
+    const runId = emitted.payload.event.startedRunIds[0];
+    const run = getRun(runId);
+    expect(run).toMatchObject({
+      flowName: "support-email-review",
+      buildId: build.id,
+      triggeredBy: {
+        kind: "trigger",
+      },
+    });
+    expect(run?.inputs).toMatchObject({
+      payload: {
+        event: {
+          providerId: provider.id,
+          type: "email.received",
+          payload: {
+            mailbox: "support",
+            messageId: "m1",
+          },
+        },
+      },
+    });
+    await waitFor(() => getRun(runId)?.status === "completed");
+  });
+
+  it("stores provider-owned state separately from flow run state", async () => {
+    writeProvider("imap-inbox", "draft");
+    const api = makeApi();
+    const provider = (await api.call("flow.providers.list", { workspaceId: "ws_test" })).payload.providers[0];
+
+    await expect(api.call("flow.providerState.set", {
+      providerId: provider.id,
+      key: "mailbox:support:lastUid",
+      value: 42,
+    })).resolves.toMatchObject({ ok: true });
+
+    await expect(api.call("flow.providerState.get", {
+      providerId: provider.id,
+      key: "mailbox:support:lastUid",
+    })).resolves.toMatchObject({
+      ok: true,
+      payload: { value: 42 },
+    });
+
+    await expect(api.call("flow.providerState.delete", {
+      providerId: provider.id,
+      key: "mailbox:support:lastUid",
+    })).resolves.toMatchObject({
+      ok: true,
+      payload: { deleted: 1 },
+    });
+
+    await expect(api.call("flow.providerState.get", {
+      providerId: provider.id,
+      key: "mailbox:support:lastUid",
+    })).resolves.toMatchObject({
+      ok: true,
+      payload: { value: null },
+    });
+  });
+});
+
+function writeProvider(name: string, state: "draft" | "active" | "disabled"): string {
+  const dir = nodePath.join(workspaceDir, "trigger-providers", name);
+  nodeFs.mkdirSync(dir, { recursive: true });
+  const providerPath = nodePath.join(dir, "PROVIDER.md");
+  nodeFs.writeFileSync(providerPath, [
+    "---",
+    `name: ${name}`,
+    "kind: poller",
+    `state: ${state}`,
+    "eventTypes:",
+    "  - email.received",
+    "requiredCredentials:",
+    "  - name: imap-account",
+    "    scope: imap-read-only",
+    "    description: Read-only mailbox access.",
+    "allowedHosts:",
+    "  - imap.example.com",
+    "---",
+    "",
+    `# ${name}`,
+    "",
+    "Watches the support inbox.",
+    "",
+  ].join("\n"));
+  return providerPath;
+}
+
+function writeSupportEmailFlow(): string {
+  return writeFlow("support-email-review", [
+    "# Flow: support-email-review",
+    "",
+    "> Review support email.",
+    "",
+    "## Trigger",
+    "When a new support email arrives in the support inbox.",
+    "",
+    "## Healing",
+    "### Safe to fix",
+    "- Generated artifact bugs.",
+    "### Warn operator",
+    "- Business rule changes.",
+    "### Notes",
+    "- Keep the behaviour unchanged.",
+    "",
+    "## Steps",
+    "### Review",
+    "Review the message.",
+    "",
+    "## On Flow Error",
+    "Warn the operator and stop.",
+    "",
+  ].join("\n"));
+}
+
+function createAcceptedBuild(flowName: string, flowPath = nodePath.join(workspaceDir, "flows", flowName, "FLOW.md")) {
+  const artifactPath = nodePath.join(tmpDir, `${flowName}.mjs`);
+  nodeFs.writeFileSync(artifactPath, "console.log('provider-triggered artifact ran');\n");
+  return createFlowBuild({
+    workspaceId: "ws_test",
+    flowName,
+    flowPath,
+    sourceText: nodeFs.readFileSync(flowPath, "utf8"),
+    artifact: {
+      command: process.execPath,
+      args: [artifactPath],
+      cwd: tmpDir,
+    },
+  });
+}
+
+function writeFlow(name: string, content: string): string {
+  const dir = nodePath.join(workspaceDir, "flows", name);
+  nodeFs.mkdirSync(dir, { recursive: true });
+  const flowPath = nodePath.join(dir, "FLOW.md");
+  nodeFs.writeFileSync(flowPath, content);
+  return flowPath;
+}
+
+function insertWorkspace(id: string, localPath: string): void {
+  const now = new Date().toISOString();
+  getDb().prepare(
+    `INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, isManual, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?)`,
+  ).run(id, "ws-test", "Test Workspace", "Flow provider test workspace", localPath, now, now);
+}
+
+async function waitFor(predicate: () => boolean, timeoutMs = 2000): Promise<void> {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    if (predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error("timed out waiting for condition");
+}
