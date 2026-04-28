@@ -227,25 +227,113 @@ describe("flow provider runtime", () => {
       payload: { value: null },
     });
   });
+
+  it("can disable every provider with the provider kill switch", async () => {
+    writeProvider("imap-inbox", "draft");
+    writeProvider("stripe-webhook", "draft", { eventTypes: ["payment.received"] });
+
+    const api = makeApi();
+    const listed = await api.call("flow.providers.list", { workspaceId: "ws_test" });
+    for (const provider of listed.payload.providers) {
+      await api.call("flow.providers.setState", {
+        providerId: provider.id,
+        state: "active",
+      });
+    }
+
+    await expect(api.call("flow.providers.killAll")).resolves.toMatchObject({
+      ok: true,
+      payload: { disabled: 2 },
+    });
+    await expect(api.call("flow.providers.list", { workspaceId: "ws_test" })).resolves.toMatchObject({
+      ok: true,
+      payload: {
+        providers: [
+          { state: "disabled" },
+          { state: "disabled" },
+        ],
+      },
+    });
+  });
+
+  it("auto-disables active providers that exceed declared event rate limits", async () => {
+    writeProvider("imap-inbox", "draft", {
+      rateLimit: { maxEventsPerMinute: 1 },
+    });
+
+    const api = makeApi();
+    const provider = (await api.call("flow.providers.list", { workspaceId: "ws_test" })).payload.providers[0];
+    await api.call("flow.providers.setState", {
+      providerId: provider.id,
+      state: "active",
+    });
+
+    const first = await api.call("flow.events.emit", {
+      providerId: provider.id,
+      type: "email.received",
+      payload: { mailbox: "support", messageId: "m1" },
+    });
+    expect(first.payload.event.droppedReason).toBe("no_matching_flow_trigger");
+
+    const second = await api.call("flow.events.emit", {
+      providerId: provider.id,
+      type: "email.received",
+      payload: { mailbox: "support", messageId: "m2" },
+    });
+    expect(second.payload.event).toMatchObject({
+      droppedReason: "provider_rate_limited",
+      startedRunIds: [],
+    });
+
+    await expect(api.call("flow.providers.get", { providerId: provider.id })).resolves.toMatchObject({
+      ok: true,
+      payload: {
+        provider: {
+          state: "disabled",
+          lastError: expect.stringContaining("maxEventsPerMinute"),
+        },
+      },
+    });
+  });
 });
 
-function writeProvider(name: string, state: "draft" | "active" | "disabled"): string {
+function writeProvider(
+  name: string,
+  state: "draft" | "active" | "disabled",
+  options: {
+    eventTypes?: string[];
+    rateLimit?: { maxEventsPerMinute?: number; maxRunsPerMinute?: number };
+  } = {},
+): string {
   const dir = nodePath.join(workspaceDir, "trigger-providers", name);
   nodeFs.mkdirSync(dir, { recursive: true });
   const providerPath = nodePath.join(dir, "PROVIDER.md");
-  nodeFs.writeFileSync(providerPath, [
+  const eventTypes = options.eventTypes ?? ["email.received"];
+  const lines = [
     "---",
     `name: ${name}`,
     "kind: poller",
     `state: ${state}`,
     "eventTypes:",
-    "  - email.received",
+    ...eventTypes.map((type) => `  - ${type}`),
     "requiredCredentials:",
     "  - name: imap-account",
     "    scope: imap-read-only",
     "    description: Read-only mailbox access.",
     "allowedHosts:",
     "  - imap.example.com",
+  ];
+  if (options.rateLimit) {
+    lines.push("rateLimit:");
+    if (options.rateLimit.maxEventsPerMinute) {
+      lines.push(`  maxEventsPerMinute: ${options.rateLimit.maxEventsPerMinute}`);
+    }
+    if (options.rateLimit.maxRunsPerMinute) {
+      lines.push(`  maxRunsPerMinute: ${options.rateLimit.maxRunsPerMinute}`);
+    }
+  }
+  nodeFs.writeFileSync(providerPath, [
+    ...lines,
     "---",
     "",
     `# ${name}`,

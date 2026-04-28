@@ -127,6 +127,7 @@ export function setFlowProviderState(params: {
   providerId: string;
   state: FlowProviderState;
   approvedBy?: string | null;
+  lastError?: string | null;
 }): FlowProvider {
   const provider = getFlowProvider(params.providerId);
   if (!provider) throw new Error(`provider not found: ${params.providerId}`);
@@ -136,10 +137,37 @@ export function setFlowProviderState(params: {
   const approvedBy = params.state === "active"
     ? params.approvedBy ?? "operator"
     : provider.approvedBy;
+  const lastError = params.lastError !== undefined
+    ? params.lastError
+    : params.state === "active"
+      ? null
+      : provider.lastError;
   getDb()
-    .prepare("UPDATE flow_providers SET state = ?, approvedAt = ?, approvedBy = ?, updatedAt = ? WHERE id = ?")
-    .run(params.state, approvedAt, approvedBy, nowIso(), params.providerId);
+    .prepare("UPDATE flow_providers SET state = ?, approvedAt = ?, approvedBy = ?, lastError = ?, updatedAt = ? WHERE id = ?")
+    .run(params.state, approvedAt, approvedBy, lastError, nowIso(), params.providerId);
   return getFlowProvider(params.providerId)!;
+}
+
+export function disableFlowProvider(params: {
+  providerId: string;
+  reason: string;
+}): FlowProvider {
+  return setFlowProviderState({
+    providerId: params.providerId,
+    state: "disabled",
+    approvedBy: null,
+    lastError: params.reason,
+  });
+}
+
+export function disableFlowProviders(providers: FlowProvider[], reason: string): number {
+  let disabled = 0;
+  for (const provider of providers) {
+    if (provider.state === "disabled") continue;
+    disableFlowProvider({ providerId: provider.id, reason });
+    disabled += 1;
+  }
+  return disabled;
 }
 
 export function recordFlowProviderEvent(params: EmitFlowProviderEventParams & {
@@ -244,6 +272,22 @@ export function listFlowProviderEvents(params: {
     .prepare(`SELECT * FROM flow_provider_events ${where} ORDER BY createdAt DESC LIMIT ${limit} OFFSET ${offset}`)
     .all(...args) as Record<string, unknown>[];
   return rows.map(rowToEvent);
+}
+
+export function countFlowProviderEventsSince(params: {
+  providerId: string;
+  sinceIso: string;
+  startedOnly?: boolean;
+}): number {
+  const startedClause = params.startedOnly ? "AND startedRunIdsJson <> '[]'" : "";
+  const row = getDb()
+    .prepare(
+      `SELECT COUNT(*) AS count
+       FROM flow_provider_events
+       WHERE providerId = ? AND createdAt >= ? ${startedClause}`,
+    )
+    .get(params.providerId, params.sinceIso) as { count?: number } | undefined;
+  return Number(row?.count ?? 0);
 }
 
 export function getFlowProviderState(providerId: string, key: string): unknown {

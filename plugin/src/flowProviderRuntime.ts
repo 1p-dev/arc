@@ -1,5 +1,8 @@
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import {
+  countFlowProviderEventsSince,
+  disableFlowProvider,
+  disableFlowProviders,
   deleteFlowProviderStateValue,
   discoverFlowProviders,
   getFlowProvider,
@@ -49,6 +52,27 @@ export function registerFlowProviderGateway(api: OpenClawPluginApi): void {
       workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
     });
     return { providers, registered: providers.length };
+  }));
+
+  api.registerGatewayMethod("flow.providers.killAll", withResponse(async () => {
+    await discoverFlowProviders();
+    return {
+      disabled: disableFlowProviders(
+        listFlowProviders(),
+        "Provider dispatch disabled by operator kill switch",
+      ),
+    };
+  }));
+
+  api.registerGatewayMethod("flow.providers.sample", withResponse(async (params) => {
+    const providerId = requiredString(params.providerId, "providerId");
+    await discoverFlowProviders();
+    const provider = getFlowProvider(providerId);
+    if (!provider) throw new Error(`provider not found: ${providerId}`);
+    return {
+      provider,
+      events: listFlowProviderEvents({ providerId, limit: 20 }),
+    };
   }));
 
   api.registerGatewayMethod("flow.providers.setState", withResponse(async (params) => ({
@@ -145,6 +169,16 @@ export async function emitProviderEvent(
 
   if (provider.state !== "active") return event;
 
+  const rateBlock = enforceRateLimits(provider);
+  if (rateBlock) {
+    return updateFlowProviderEventDispatch({
+      eventId: event.id,
+      matchedFlowNames: [],
+      startedRunIds: [],
+      droppedReason: rateBlock,
+    });
+  }
+
   const subscriptions = (await getAllFlowTriggerSubscriptions({ workspaceId: provider.workspaceId }))
     .filter((subscription) => subscription.state === "active")
     .filter((subscription) => subscriptionMatchesProviderEvent(subscription, provider, params.type, payload));
@@ -183,6 +217,43 @@ export async function emitProviderEvent(
     startedRunIds,
     droppedReason: startedRunIds.length > 0 ? null : lastDropReason,
   });
+}
+
+function enforceRateLimits(provider: FlowProvider): string | null {
+  const rateLimit = isPlainObject(provider.manifest.rateLimit) ? provider.manifest.rateLimit : {};
+  const maxEventsPerMinute = positiveInteger(rateLimit.maxEventsPerMinute);
+  const maxRunsPerMinute = positiveInteger(rateLimit.maxRunsPerMinute);
+  if (!maxEventsPerMinute && !maxRunsPerMinute) return null;
+
+  const sinceIso = new Date(Date.now() - 60_000).toISOString();
+  if (maxEventsPerMinute) {
+    const recentEvents = countFlowProviderEventsSince({
+      providerId: provider.id,
+      sinceIso,
+    });
+    if (recentEvents > maxEventsPerMinute) {
+      disableFlowProvider({
+        providerId: provider.id,
+        reason: `Provider exceeded maxEventsPerMinute (${maxEventsPerMinute})`,
+      });
+      return "provider_rate_limited";
+    }
+  }
+  if (maxRunsPerMinute) {
+    const recentRuns = countFlowProviderEventsSince({
+      providerId: provider.id,
+      sinceIso,
+      startedOnly: true,
+    });
+    if (recentRuns >= maxRunsPerMinute) {
+      disableFlowProvider({
+        providerId: provider.id,
+        reason: `Provider exceeded maxRunsPerMinute (${maxRunsPerMinute})`,
+      });
+      return "provider_run_rate_limited";
+    }
+  }
+  return null;
 }
 
 function subscriptionMatchesProviderEvent(
@@ -282,6 +353,11 @@ function numberParam(value: unknown, name: string): number {
   if (typeof value !== "number" || !Number.isFinite(value)) {
     throw new Error(`${name} must be a finite number`);
   }
+  return value;
+}
+
+function positiveInteger(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) return null;
   return value;
 }
 
