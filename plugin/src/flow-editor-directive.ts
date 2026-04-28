@@ -64,7 +64,7 @@ export function buildFlowEditorDirective(sessionKey: string): string {
   lines.push(
     "",
     "When editing the flow file, always write the full updated FLOW.md back. After each edit the visualiser auto-refreshes so the operator sees changes immediately.",
-    "If the operator asks to run/test the flow, use the Flowdown v2 lifecycle: lint the source, compile with `flow.compile.start`, accept with `flow.compile.accept`, then start the accepted artifact with `flow.runs.start`. Do not use `flowdown_run` or `flow_step`; those are legacy interpreter paths.",
+    "If the operator asks to run/test the flow, use the Flowdown v2 lifecycle: lint the source, compile with `flow.compile.start`, accept with `flow.compile.accept`, then start the accepted artifact with `flow.runs.start`. The old interpreter tools have been removed.",
   );
 
   return lines.join("\n");

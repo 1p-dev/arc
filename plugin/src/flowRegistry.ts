@@ -1,11 +1,11 @@
 /**
- * Flowdown execution engine -- registry layer.
+ * Flowdown compiled-artifact runtime -- registry layer.
  *
  * Owns CRUD on the `flow_runs` and `flow_events` tables, plus the
- * transactional `applyTransition` helper that is the ONLY safe way to
- * mutate a run. Every engine entry point must go through this helper.
+ * transactional `applyTransition` helper that is the safe way to mutate a run.
  *
- * See planning/flowdown/BUILD-PLAN-ENGINE.md for the contract.
+ * The old FLOW.md interpreter has been removed; these tables now back the v2
+ * compiled-artifact runtime.
  */
 
 import { randomUUID } from "crypto";
@@ -349,8 +349,7 @@ export interface PendingEvent {
  * A planned transition: the mutated run snapshot plus the audit events to
  * append as part of the same SQLite transaction.
  *
- * This is what `stateMachine` functions return and what `applyTransition`
- * writes atomically.
+ * This is what compiled-artifact runtime code returns to `applyTransition`.
  */
 export interface PlannedTransition {
   runAfter: FlowRun;
@@ -390,10 +389,9 @@ async function withRunLock<T>(runId: string, fn: () => Promise<T>): Promise<T> {
  * SQLite transaction. Writes events first, then the snapshot, then emits
  * the domain event. Returns the post-transition snapshot.
  *
- * The caller is responsible for:
- *   - producing `runAfter` from the latest state (stateMachine.ts does this)
- *   - listing the events that describe the transition
- *   - NOT writing to flow_runs / flow_events directly
+ * The caller is responsible for producing `runAfter` from the latest state,
+ * listing the events that describe the transition, and not writing to
+ * flow_runs / flow_events directly.
  */
 export async function applyTransition(
   runId: string,

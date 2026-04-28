@@ -1,14 +1,8 @@
 // Flow Library table (Library tab of /manage/flows).
 //
-// Lists every FLOW.md the runtime knows about across every workspace,
-// with each flow's registered trigger subscriptions inline. Each flow
-// row expands to show:
-//   - trigger subs (type + state + next-fire + last-fired + fire-count)
-//   - step names + RUN FLOW / RUN SKILL / RUN JOB references so the
-//     operator can see what downstream work each trigger spawns
-//
-// Per-trigger actions (enable, disable, test-fire) mutate via
-// flowdown.triggers.* gateway methods, then refetch.
+// Lists every FLOW.md the runtime knows about across every workspace.
+// Trigger execution is waiting for the v2 compiled-artifact runner; the
+// old interpreter trigger runner has been removed.
 
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -620,4 +614,3 @@ function StepsBlock({ steps }: { steps: FlowSummary["steps"] }) {
     </div>
   );
 }
-

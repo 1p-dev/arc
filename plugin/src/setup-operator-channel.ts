@@ -2,7 +2,6 @@
  * Wires the operator-channel module into OpenClaw:
  *   - sync config reader from ~/.openclaw/openclaw.json "operator" section
  *   - outbound sender via openclaw/infra/outbound/message
- *   - flow source callback -> FlowEngine.respondToWait
  *   - gateway methods (operator.*)
  *   - inbound_claim hook -- token-matched replies are routed to the registry
  *     and swallowed so the agent pipeline never sees them
@@ -22,7 +21,6 @@ import {
   normaliseChannelTargets as opNormaliseChannelTargets,
   getOperatorRequest as opGetRequest,
   listOperatorRequests as opListRequests,
-  registerOperatorSourceCallback,
   respondToOperatorRequest as opRespondToRequest,
   setOperatorConfigReader,
   setOperatorOutboundSender,
@@ -33,8 +31,6 @@ import {
 } from "./operatorChannel.js";
 import { inAppAdapter } from "./operatorChannels/inApp.js";
 import { createTelegramAdapter } from "./operatorChannels/telegram.js";
-import { FlowEngine } from "../../flowdown/lib/engine.js";
-import { getEventDispatcher } from "./triggerBoot.js";
 
 function coerceTarget(obj: Record<string, unknown>): Record<string, string> {
   const out: Record<string, string> = {};
@@ -43,99 +39,6 @@ function coerceTarget(obj: Record<string, unknown>): Record<string, string> {
     else if (v != null) out[k] = String(v);
   }
   return out;
-}
-
-interface FlowdownEventDispatchDedupe {
-  keys: Set<string>;
-  timers: Map<string, ReturnType<typeof setTimeout>>;
-}
-
-function getFlowdownEventDispatchDedupe(): FlowdownEventDispatchDedupe {
-  const globalKey = "__flowdownEventDispatchDedupe";
-  const existing = (globalThis as any)[globalKey] as FlowdownEventDispatchDedupe | undefined;
-  if (existing) return existing;
-  const created: FlowdownEventDispatchDedupe = {
-    keys: new Set<string>(),
-    timers: new Map<string, ReturnType<typeof setTimeout>>(),
-  };
-  (globalThis as any)[globalKey] = created;
-  return created;
-}
-
-function normaliseFlowdownEventChatKey(channel: string, value: string | undefined): string {
-  if (!value) return "";
-  const parts = value.split(":").filter(Boolean);
-  const channelIdx = parts.findIndex((part) => part === channel);
-  if (channelIdx >= 0 && parts[channelIdx + 1]) return parts[channelIdx + 1];
-  return value;
-}
-
-function normaliseFlowdownEventText(text: string | undefined): string {
-  if (!text) return "";
-  const metadataEnd = "\n```\n\n";
-  const markerIdx = text.lastIndexOf(metadataEnd);
-  if (markerIdx >= 0) {
-    const candidate = text.slice(markerIdx + metadataEnd.length).trim();
-    if (candidate) return candidate;
-  }
-  return text.trim();
-}
-
-function flowdownEventTextKey(text: string | undefined): string {
-  const normalised = normaliseFlowdownEventText(text);
-  if (!normalised) return "";
-  return `${normalised.length}:${normalised.slice(0, 160)}`;
-}
-
-function rememberFlowdownEventDispatch(key: string, ttlMs = 5_000): boolean {
-  if (!key) return true;
-  const dedupe = getFlowdownEventDispatchDedupe();
-  if (dedupe.keys.has(key)) return false;
-  dedupe.keys.add(key);
-  const timer = setTimeout(() => {
-    dedupe.keys.delete(key);
-    dedupe.timers.delete(key);
-  }, ttlMs);
-  timer.unref();
-  dedupe.timers.set(key, timer);
-  return true;
-}
-
-function markFlowdownEventDispatch(key: string, ttlMs = 5_000): void {
-  if (!key) return;
-  const dedupe = getFlowdownEventDispatchDedupe();
-  if (dedupe.keys.has(key)) return;
-  dedupe.keys.add(key);
-  const timer = setTimeout(() => {
-    dedupe.keys.delete(key);
-    dedupe.timers.delete(key);
-  }, ttlMs);
-  timer.unref();
-  dedupe.timers.set(key, timer);
-}
-
-function buildFlowdownEventDispatchKey(args: {
-  channel: string;
-  chatId?: string;
-  text?: string;
-}): string {
-  const channel = args.channel.trim();
-  if (!channel) return "";
-  return [
-    channel,
-    normaliseFlowdownEventChatKey(channel, args.chatId),
-    flowdownEventTextKey(args.text),
-  ].join("|");
-}
-
-function buildFlowdownEventFallbackSuppressKey(args: {
-  channel: string;
-  text?: string;
-}): string {
-  const channel = args.channel.trim();
-  const textKey = flowdownEventTextKey(args.text);
-  if (!channel || !textKey) return "";
-  return ["typed", channel, textKey].join("|");
 }
 
 export function setupOperatorChannel(api: OpenClawPluginApi): void {
@@ -242,25 +145,8 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
     }
   });
 
-  // -- flow source callback: route reply to FlowEngine.respondToWait ------
-  registerOperatorSourceCallback("flow", async (source, request) => {
-    if (source.kind !== "flow") return { handled: false };
-    try {
-      const engine = (globalThis as any).__flowEngine as FlowEngine | undefined;
-      if (!engine) return { handled: false, error: "flow_engine_not_initialised" };
-      await engine.respondToWait({
-        runId: source.runId,
-        dispatchId: source.dispatchId,
-        answer: request.answer ?? "",
-      });
-      return { handled: true };
-    } catch (err) {
-      return { handled: false, error: err instanceof Error ? err.message : String(err) };
-    }
-  });
-
-  // Non-flow sources have no auto-resume in v1; the answer sits on the row
-  // and the caller (agent / job / cron / webhook) polls operator.getRequest.
+  // Callers are responsible for polling operator.getRequest or using the v2
+  // runtime surface. The old Flowdown interpreter auto-resume path is removed.
 
   // -- gateway methods ----------------------------------------------------
   api.registerGatewayMethod("operator.ask", async ({ params, respond }: any) => {
@@ -595,127 +481,6 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
       }
     },
     { priority: 100 },
-  );
-
-  // -- message_received hook: event-trigger dispatch ----------------------
-  // Pass-through fan-out to the Flowdown event primitive. Every inbound
-  // normalised message is offered to EventDispatcher, which iterates
-  // active "event"-type subscriptions, evaluates each filter, and fires
-  // matching flows. Does not claim the message -- the operator-channel
-  // hook above and the agent pipeline still see it unchanged.
-  //
-  // The plugin-hook event shape (openclaw/src/plugins/types.ts --
-  // PluginHookMessageReceivedEvent) only surfaces { from, content,
-  // timestamp, metadata }. Channel/account/sender/conversation live
-  // under `metadata`. We also accept the richer top-level fields as a
-  // fallback for any code path that delivers the inbound_claim-style
-  // shape (which does surface them flat).
-  api.on(
-    "message_received",
-    async (event: any) => {
-      try {
-        const dispatcher = getEventDispatcher();
-        if (!dispatcher) return;
-        const meta = (event && typeof event.metadata === "object" && event.metadata) || {};
-        const pick = (top: unknown, nested: unknown): string | undefined =>
-          typeof top === "string" && top ? top :
-          typeof nested === "string" && nested ? nested :
-          undefined;
-        const channel = pick(event?.channel, meta.originatingChannel ?? meta.provider);
-        if (!channel) return;
-        const text = typeof event?.content === "string" ? event.content : undefined;
-        const messageType = typeof event?.messageType === "string"
-          ? event.messageType
-          : (text ? "text" : "unknown");
-        const chatId = pick(
-          event?.chatId,
-          meta.chatId ?? meta.threadId ?? meta.conversationId ?? event?.conversationId ?? event?.from,
-        );
-        const dispatchKey = buildFlowdownEventDispatchKey({ channel, chatId, text });
-        if (!rememberFlowdownEventDispatch(dispatchKey)) return;
-        markFlowdownEventDispatch(buildFlowdownEventFallbackSuppressKey({ channel, text }));
-        await dispatcher.dispatchChannelMessage({
-          channel,
-          accountId: pick(event?.accountId, meta.accountId),
-          chatId,
-          senderId: pick(event?.senderId, meta.senderId),
-          messageId: pick(event?.messageId, meta.messageId),
-          messageType,
-          text,
-          raw: event,
-        });
-      } catch (err) {
-        api.logger.warn(
-          `[flowdown-event-trigger] message_received dispatch failed: ${(err as Error).message}`,
-        );
-      }
-    },
-    { priority: 150 },
-  );
-
-  // -- before_agent_start hook: event-trigger fallback --------------------
-  // The message_received hook only fires from the auto-reply dispatch
-  // path; account-bound inbounds (Telegram support bot -> Example Org
-  // agent, etc.) go straight into the agent runner and skip that path,
-  // so message_received is never emitted for them. before_agent_start
-  // runs on every agent dispatch, including those direct routes, and
-  // the context carries channelId + sessionKey + agentId. We use it as
-  // a fallback dispatch into EventDispatcher so channel-message
-  // triggers fire regardless of which inbound path the message took.
-  //
-  // Deduplicated against the message_received listener via a shared
-  // global short-window set. The global store is intentional: OpenClaw
-  // evaluates plugin exports more than once per boot, so closure-local
-  // Sets do not protect against duplicate hook effects.
-  api.on(
-    "before_agent_start",
-    async (event: any, ctx: any) => {
-      try {
-        const dispatcher = getEventDispatcher();
-        if (!dispatcher) return;
-        const channel = typeof ctx?.channelId === "string" ? ctx.channelId : undefined;
-        if (!channel) return;  // UI / in-app agent calls have no channelId; skip
-        const prompt = typeof event?.prompt === "string" ? event.prompt : "";
-        if (!prompt) return;
-        const text = normaliseFlowdownEventText(prompt);
-        const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "";
-
-        // Derive chatId from sessionKey where possible -- format varies per
-        // channel. Typical shapes: "<channel>:<chat>", "<channel>:<chat>:<thread>",
-        // or "agent:<agentId>:<channel>:<chat>". Best-effort; filters that
-        // need the chatId can match on account/text instead if absent.
-        let chatId: string | undefined;
-        if (sessionKey) {
-          const parts = sessionKey.split(":").filter(Boolean);
-          const chanIdx = parts.findIndex((p) => p === channel);
-          if (chanIdx >= 0 && parts[chanIdx + 1]) chatId = parts[chanIdx + 1];
-          else if (parts.length > 1) chatId = parts[parts.length - 1];
-        }
-
-        const dispatchKey = buildFlowdownEventDispatchKey({
-          channel,
-          chatId: chatId ?? sessionKey,
-          text,
-        });
-        const fallbackSuppressKey = buildFlowdownEventFallbackSuppressKey({ channel, text });
-        if (fallbackSuppressKey && !rememberFlowdownEventDispatch(fallbackSuppressKey)) return;
-        if (!rememberFlowdownEventDispatch(dispatchKey)) return;
-
-        await dispatcher.dispatchChannelMessage({
-          channel,
-          chatId,
-          messageType: "text",
-          text,
-          raw: { event, ctx },
-        });
-      } catch (err) {
-        api.logger.warn(
-          `[flowdown-event-trigger] before_agent_start dispatch failed: ${(err as Error).message}`,
-        );
-      }
-      // return undefined -- we don't override model/provider
-    },
-    { priority: 150 },
   );
 
   // -- timeout sweep ------------------------------------------------------

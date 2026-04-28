@@ -29,7 +29,7 @@ Before classifying the work, check whether a process, session, or specialist alr
 Use `context_search` with a description of the work. It fans out to flows, skills, sessions, memory, and Fold in parallel. Pay attention to everything it returns -- not just skills.
 
 1. **Check for existing flows.** If `context_search` (or a `workspace_list_files` scan of `flows/`) surfaces a `.flow.md` that matches the request:
-   - And the operator says "run it" / "execute it" / "kick it off" --> read the `flowdown` skill and use the Flowdown v2 compile/run lifecycle. Do not call `flowdown_run`; the old interpreter runner is disabled.
+   - And the operator says "run it" / "execute it" / "kick it off" --> read the `flowdown` skill and use the Flowdown v2 compile/run lifecycle. The old interpreter tools have been removed.
    - And the operator wants to modify it --> read the `flowdown` skill, then edit the file.
    - And the flow is related but not an exact match --> mention it to the operator. They may want to reuse or extend it.
 
@@ -196,7 +196,7 @@ Use this lifecycle:
 4. Accept the generated build with `flow.compile.accept` after checking the report.
 5. Start the accepted artifact with `flow.runs.start`.
 
-Do not use `flowdown_run` or `flow_step` for normal execution. They are legacy interpreter paths and must not be used for v2 flows.
+Use only the v2 compile/accept/run lifecycle. The old interpreter execution tools have been removed and must not be recreated.
 
 **A trigger is misbehaving** (firing wrong / too often / not at all) --> read `trigger-debugging` (6-step diagnosis). This is a runtime concern, not a setup concern -- new trigger setup belongs in META.
 

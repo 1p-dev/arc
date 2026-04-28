@@ -2,7 +2,7 @@
  * Flow enumeration helper.
  *
  * Walks every registered workspace's `flows/<name>/FLOW.md`, parses
- * each file, and joins the results with the live trigger registry.
+ * each file and reports declared trigger blocks without registering them.
  * Used by:
  *   - the `flowdown.listFlows` gateway method (the Library tab UI)
  *   - the `list_flows` agent tool
@@ -17,10 +17,6 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import { parseFlow } from "../../flowdown/lib/parser.js";
 import { workspaceList } from "./tools/workspace-manager.js";
-import {
-  getTriggerRegistry,
-  getCronScheduler,
-} from "./triggerBoot.js";
 
 // ---------------------------------------------------------------------------
 // Public shape
@@ -96,10 +92,6 @@ export async function listFlows(params: {
   workspaceId?: string;
 } = {}): Promise<FlowSummary[]> {
   const workspaces = await workspaceList();
-  const reg = getTriggerRegistry();
-  const cron = getCronScheduler();
-  const subs = reg?.listSubscriptions() ?? [];
-
   const out: FlowSummary[] = [];
 
   for (const ws of workspaces) {
@@ -116,21 +108,6 @@ export async function listFlows(params: {
         const content = nodeFs.readFileSync(flowPath, "utf-8");
         const parsed = parseFlow(content, nodePath.basename(flowPath));
         if (!parsed.name) continue;
-
-        const flowSubs = subs
-          .filter((s) => s.flowName === parsed.name && s.workspaceId === ws.id)
-          .map<FlowTriggerSummary>((s) => ({
-            subscriptionId: s.id,
-            type: s.declaration.type,
-            state: s.state,
-            declaration: s.declaration.raw,
-            registeredAt: s.registeredAt,
-            lastFiredAt: s.lastFiredAt,
-            lastRunId: s.lastRunId,
-            lastError: s.lastError,
-            fireCount: s.fireCount,
-            nextFireAt: s.declaration.type === "cron" ? (cron?.nextFireAt(s.id) ?? null) : null,
-          }));
 
         out.push({
           name: parsed.name,
@@ -149,8 +126,8 @@ export async function listFlows(params: {
             hasWait: s.keywords.WAIT.length > 0,
             hasAskOperator: s.keywords.ASK_OPERATOR.length > 0,
           })),
-          triggers: flowSubs,
-          unregisteredTriggerCount: Math.max(0, parsed.triggers.length - flowSubs.length),
+          triggers: [],
+          unregisteredTriggerCount: parsed.triggers.length,
         });
       } catch (err) {
         out.push({

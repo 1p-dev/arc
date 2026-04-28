@@ -22,7 +22,7 @@ Role-specific extensions (which memory file, which routing rules, which user-inp
 
 Skip context search ONLY for trivial knowledge questions ("what time is it?", "what's 2+2?". Everything else -- "make me a website", "help with X", "write Y", "just do Z real quick" -- is work, and work needs context.
 
-**Legacy Flowdown dispatches are disabled.** A turn that opens with `=== FLOWDOWN DISPATCH ===`, `=== FLOWDOWN NEXT STEP ===`, `=== FLOWDOWN CONTINUATION ===`, or a `periodic refresh` header belongs to the old v1 interpreter path. Do not execute the step prose. Follow the `flowdown-executor` skill, stop the legacy run if the `flow_state` tool is available, and tell the operator that Flowdown now uses the v2 compile/accept/run lifecycle.
+**Legacy Flowdown dispatches are removed.** A turn that opens with `=== FLOWDOWN DISPATCH ===`, `=== FLOWDOWN NEXT STEP ===`, `=== FLOWDOWN CONTINUATION ===`, or a `periodic refresh` header belongs to the removed v1 interpreter path. Do not execute the step prose. Tell the operator that Flowdown now uses the v2 compile/accept/run lifecycle.
 
 ## 1. Search first. Do not talk before you have searched.
 

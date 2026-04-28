@@ -172,10 +172,6 @@ import {
   resolveWorkspaceIdForLocalPathSync,
   workspaceErrorMessage,
 } from "./src/coordination-context.js";
-import {
-  askOperator as opAskOperator,
-  cancelPromptsForFlowRun as opCancelPromptsForFlowRun,
-} from "./src/operatorChannel.js";
 import { createAgentCreateTool } from "./src/tools/agent-create.js";
 import {
   createSandboxWorkspaceShareTool,
@@ -204,39 +200,16 @@ import { createSkillsPromoteTool } from "./src/tools/skills-promote.js";
 import { createSkillsLoadTool } from "./src/tools/skills-load.js";
 import { createFlowdownLintTool, handleFlowdownLint } from "./src/tools/flowdown-lint.js";
 import { createFlowdownCheckCapabilitiesTool, handleFlowdownCheckCapabilities } from "./src/tools/flowdown-check-capabilities.js";
-import { createFlowStateTool } from "./src/tools/flow-state.js";
-import { createFlowdownRunTool } from "./src/tools/flowdown-run.js";
-import { createFlowdownRunScriptTool } from "./src/tools/flowdown-run-script.js";
-import { createFlowStepTool } from "./src/tools/flow-step.js";
-import { createListFlowsTool, createFlowTriggersTool } from "./src/tools/flow-admin.js";
-import { FlowEngine, type DispatchAdapter, type TimerAdapter, type FlowRegistryAdapter, type WorkspaceAdapter } from "../flowdown/lib/engine.js";
-import { recoverRuns } from "../flowdown/lib/recovery.js";
-import {
-  bootstrapTriggers,
-  getTriggerRegistry,
-  getCronScheduler,
-  getPollScheduler,
-  getEventDispatcher,
-  reregisterFlow,
-  unregisterFlowTriggers,
-} from "./src/triggerBoot.js";
+import { createListFlowsTool } from "./src/tools/flow-admin.js";
 import { listFlows as flowListFlows } from "./src/flowList.js";
-import { formatDispatchContext } from "../flowdown/lib/dispatch.js";
 import {
-  applyTransition as flowApplyTransition,
-  createRun as flowCreateRun,
-  getActiveRuns as flowGetActiveRuns,
-  getChildRunIds as flowGetChildRunIds,
   getRun as flowGetRun,
   getRunTree as flowGetRunTree,
   listEvents as flowListEvents,
   listRuns as flowListRuns,
   countRuns as flowCountRuns,
-  appendEvent as flowAppendEvent,
-  newId as flowNewId,
 } from "./src/flowRegistry.js";
-import { setFlowEngine } from "./src/flowEngineSingleton.js";
-import { getFlowdownExecutorSystemPrompt } from "./src/flowdown-executor-prompt.js";
+import { stopArtifactRun } from "./src/flowArtifactRunner.js";
 import { createDebugJobTraceTool } from "./src/tools/debug-job-trace.js";
 import { createUserPromptTool } from "./src/tools/user-prompt.js";
 import { createVaultResolveTool } from "./src/tools/vault-resolve.js";
@@ -884,135 +857,10 @@ const teamOrchestration = {
     api.registerTool((ctx: any) => createFlowdownLintTool(ctx.workspaceDir));
     api.registerTool((ctx: any) => createFlowdownCheckCapabilitiesTool(ctx.workspaceDir));
 
-    // --- Flowdown execution engine ---
-    // Build one FlowEngine per process. All tools / gateway handlers resolve
-    // it via getFlowEngine().
-    if (!(globalThis as any).__flowEngine) {
-      const registryAdapter: FlowRegistryAdapter = {
-        getRun: flowGetRun,
-        createRun: flowCreateRun,
-        applyTransition: flowApplyTransition,
-        getActiveRuns: flowGetActiveRuns,
-        getChildRunIds: flowGetChildRunIds,
-        appendEvent: flowAppendEvent,
-      };
-      const workspaceAdapter: WorkspaceAdapter = {
-        async getWorkspaceLocalPath(workspaceId: string) {
-          const ws = await workspaceGet(workspaceId);
-          return ws?.localPath ?? null;
-        },
-      };
-      const flowTimers = new Map<string, NodeJS.Timeout>();
-      const timerAdapter: TimerAdapter = {
-        schedule(runId: string, wakeAtMs: number) {
-          const existing = flowTimers.get(runId);
-          if (existing) clearTimeout(existing);
-          const delay = Math.max(0, wakeAtMs - Date.now());
-          const handle = setTimeout(() => {
-            flowTimers.delete(runId);
-            const engine = (globalThis as any).__flowEngine as FlowEngine | undefined;
-            if (!engine) return;
-            engine.handleTimerWake(runId).catch((err) => {
-              api.logger.warn(`[flowdown] timer wake failed for ${runId}: ${err}`);
-            });
-          }, delay);
-          handle.unref?.();
-          flowTimers.set(runId, handle);
-        },
-        cancel(runId: string) {
-          const existing = flowTimers.get(runId);
-          if (existing) {
-            clearTimeout(existing);
-            flowTimers.delete(runId);
-          }
-        },
-      };
-      const dispatcher: DispatchAdapter = {
-        async dispatch(ctx, run) {
-          const prompt = formatDispatchContext(ctx);
-          await api.runtime.subagent.run({
-            sessionKey: run.sessionId,
-            message: prompt,
-            extraSystemPrompt: getFlowdownExecutorSystemPrompt(),
-            deliver: true,
-            idempotencyKey: ctx.dispatchId,
-          });
-        },
-      };
-      const engine = new FlowEngine({
-        registry: registryAdapter,
-        workspace: workspaceAdapter,
-        dispatcher,
-        timer: timerAdapter,
-        operator: {
-          async promptOperator({ runId, dispatchId, stepName, question, timeoutMs }) {
-            await opAskOperator({
-              question,
-              source: { kind: "flow", runId, dispatchId, stepName },
-              urgency: "normal",
-              timeoutMs,
-            });
-          },
-          async cancelPromptsForRun(runId, reason) {
-            await opCancelPromptsForFlowRun(runId, reason);
-          },
-        },
-        createSessionId: (agentId: string) => `flowdown:run:${agentId}:${flowNewId()}`,
-      });
-      (globalThis as any).__flowEngine = engine;
-      setFlowEngine(engine);
-      api.logger.info("[flowdown] engine initialised");
-
-      // Sweep non-terminal runs left over from a previous gateway
-      // process. Runs idle > 10 min are reaped; fresher ones are
-      // re-armed (timer wakes, operator-timeout waits, parent-resume
-      // notifications) or re-dispatched (running).
-      (async () => {
-        try {
-          const report = await recoverRuns({
-            engine,
-            registry: registryAdapter,
-            timer: timerAdapter,
-            log: (msg) => api.logger.info(msg),
-          });
-          api.logger.info(
-            `[flowdown] recovery done: scanned=${report.scanned} reaped=${report.reaped} `
-            + `redispatched=${report.redispatched} timersRearmed=${report.timersRearmed} `
-            + `childNotifications=${report.childNotifications} errors=${report.errors.length}`,
-          );
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          api.logger.error(`[flowdown] recovery failed: ${msg}`);
-        }
-
-        // Scan flows for structured `## Trigger` declarations and
-        // register them with the trigger subsystem. V1 wires cron
-        // only; webhook and poller primitives land in later steps.
-        try {
-          const report = await bootstrapTriggers({
-            engine,
-            log: (msg) => api.logger.info(msg),
-          });
-          api.logger.info(
-            `[flowdown] triggers registered=${report.registered} `
-            + `cronScheduled=${report.cronScheduled} pollerScheduled=${report.pollerScheduled} `
-            + `errors=${report.errors.length}`,
-          );
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          api.logger.error(`[flowdown] trigger bootstrap failed: ${msg}`);
-        }
-      })();
-    } else {
-      setFlowEngine((globalThis as any).__flowEngine as FlowEngine);
-    }
-
-    api.registerTool((_ctx: any) => createFlowStateTool());
-    api.registerTool((ctx: any) => createFlowdownRunTool(ctx.workspaceDir, ctx.agentId));
-    api.registerTool((ctx: any) => createFlowStepTool(ctx.workspaceDir, ctx.agentId));
-    api.registerTool((_ctx: any) => createFlowdownRunScriptTool());
+    // --- Flowdown v2 runtime ---
+    // The old interpreter is intentionally not registered. FLOW.md runs only
+    // after an LLM compiler produces an executable artifact.
     api.registerTool((_ctx: any) => createListFlowsTool());
-    api.registerTool((_ctx: any) => createFlowTriggersTool());
 
     // --- User prompt (interactive UI input) ---
     api.registerTool((_ctx: any) => createUserPromptTool());
@@ -1534,23 +1382,15 @@ const teamOrchestration = {
       respond(true, { runs, total });
     });
     api.registerGatewayMethod("flowdown.respondToWait", async ({ params, respond }: any) => {
-      try {
-        const engine = (globalThis as any).__flowEngine as FlowEngine;
-        const run = await engine.respondToWait({
-          runId: params?.runId,
-          dispatchId: params?.dispatchId,
-          answer: params?.answer ?? "",
-        });
-        respond(true, { run });
-      } catch (e: any) {
-        respond(false, { error: "respond_failed", message: e?.message ?? String(e) });
-      }
+      respond(false, {
+        error: "flowdown_interpreter_removed",
+        message: "Flowdown v1 operator waits were removed. Compiled artifacts must use the Flowdown v2 runtime API.",
+      });
     });
     api.registerGatewayMethod("flowdown.cancelRun", async ({ params, respond }: any) => {
       try {
-        const engine = (globalThis as any).__flowEngine as FlowEngine;
-        await engine.cancelRun(params?.runId, params?.reason ?? "cancelled_by_operator");
-        respond(true, { cancelled: true });
+        const run = await stopArtifactRun(params?.runId, params?.reason ?? "cancelled_by_operator");
+        respond(true, { cancelled: true, run });
       } catch (e: any) {
         respond(false, { error: "cancel_failed", message: e?.message ?? String(e) });
       }
@@ -1569,169 +1409,22 @@ const teamOrchestration = {
       }
     });
 
-    // --- Triggers (subscription registry + kill switch) ---
-
+    // --- Trigger execution is disabled until the v2 trigger runner lands. ---
+    const triggerRuntimeRemoved = ({ respond }: any) => respond(false, {
+      error: "flowdown_triggers_removed",
+      message: "The old Flowdown interpreter trigger runner has been removed. Trigger execution will return through the v2 compiled-artifact runtime.",
+    });
     api.registerGatewayMethod("flowdown.triggers.list", async ({ respond }: any) => {
-      const reg = getTriggerRegistry();
-      if (!reg) return respond(true, { subscriptions: [] });
-      const cron = getCronScheduler();
-      const subs = reg.listSubscriptions().map((s) => ({
-        id: s.id,
-        flowName: s.flowName,
-        flowPath: s.flowPath,
-        workspaceId: s.workspaceId,
-        type: s.declaration.type,
-        state: s.state,
-        registeredAt: s.registeredAt,
-        lastFiredAt: s.lastFiredAt,
-        lastRunId: s.lastRunId,
-        lastError: s.lastError,
-        fireCount: s.fireCount,
-        nextFireAt: s.declaration.type === "cron" ? (cron?.nextFireAt(s.id) ?? null) : null,
-        declaration: s.declaration.raw,
-      }));
-      respond(true, { subscriptions: subs });
+      respond(true, { subscriptions: [] });
     });
-
-    api.registerGatewayMethod("flowdown.triggers.setState", async ({ params, respond }: any) => {
-      const reg = getTriggerRegistry();
-      if (!reg) return respond(false, { error: "triggers_not_ready" });
-      const id = params?.id as string | undefined;
-      const state = params?.state as string | undefined;
-      if (!id || !state) return respond(false, { error: "missing_params" });
-      if (state !== "active" && state !== "draft" && state !== "disabled") {
-        return respond(false, { error: "invalid_state", message: `state must be active|draft|disabled (got "${state}")` });
-      }
-      const applied = reg.setState(id, state);
-      if (!applied) return respond(false, { error: "subscription_not_found" });
-      respond(true, { id, state: applied });
-    });
-
+    api.registerGatewayMethod("flowdown.triggers.setState", triggerRuntimeRemoved);
     api.registerGatewayMethod("flowdown.triggers.killAll", async ({ respond }: any) => {
-      // Incident-response kill switch: disables every subscription
-      // system-wide. Flows themselves are untouched; the operator can
-      // re-enable individual subs via setState once the incident is
-      // resolved. Re-bootstrapping (restart or config change) will
-      // also re-register at their declared states.
-      const reg = getTriggerRegistry();
-      const cron = getCronScheduler();
-      const poll = getPollScheduler();
-      if (!reg) return respond(true, { disabled: 0 });
-      const before = reg.listSubscriptions().length;
-      reg.disableAll();
-      cron?.cancelAll();
-      poll?.cancelAll();
-      respond(true, { disabled: before });
+      respond(true, { disabled: 0 });
     });
-
-    api.registerGatewayMethod("flowdown.triggers.testFire", async ({ params, respond }: any) => {
-      // Force-fire a subscription regardless of its state. Useful for
-      // the UI "test fire" action. Still goes through the registry's
-      // fire callback so the audit trail records it.
-      //
-      // For event subs, synthesise a NormalisedChannelMessage from the
-      // declaration's filter (so the flow receives a plausible payload
-      // via inputMapping) and run it through EventDispatcher, which
-      // applies the filter + inputMapping just like a real message.
-      // The operator may pass `params.message` to override the synth.
-      const reg = getTriggerRegistry();
-      if (!reg) return respond(false, { error: "triggers_not_ready" });
-      const id = params?.id as string | undefined;
-      if (!id) return respond(false, { error: "missing_id" });
-      const sub = reg.getSubscription(id);
-      if (!sub) return respond(false, { error: "subscription_not_found" });
-
-      const prev = sub.state;
-      if (prev !== "active") reg.setState(id, "active");
-      try {
-        if (sub.declaration.type === "event") {
-          const dispatcher = getEventDispatcher();
-          if (!dispatcher) return respond(false, { error: "event_dispatcher_not_ready" });
-          const filter = (sub.declaration.raw.filter as Record<string, unknown> | undefined) ?? {};
-          const synthesized = {
-            channel: (filter.channel as string | undefined) && filter.channel !== "*"
-              ? (filter.channel as string)
-              : "testfire",
-            accountId: (filter.accountId as string | undefined) ?? "testfire",
-            chatId: (filter.chatId as string | undefined) ?? "testfire-chat",
-            senderId: Array.isArray(filter.from) && filter.from.length > 0
-              ? String(filter.from[0])
-              : "testfire-sender",
-            messageId: `testfire-${Date.now()}`,
-            messageType: (filter.messageType as string | undefined) && filter.messageType !== "*"
-              ? (filter.messageType as string)
-              : "text",
-            text: typeof (filter.text as unknown) === "string" && !(filter.text as string).includes("*") && !(filter.text as string).includes("?")
-              ? (filter.text as string)
-              : "testfire sample message",
-            raw: { testFire: true },
-          };
-          const override = params?.message as Record<string, unknown> | undefined;
-          const message = override && typeof override === "object"
-            ? { ...synthesized, ...override }
-            : synthesized;
-          const report = await dispatcher.dispatchChannelMessage(message as any);
-          const outcome = report.outcomes.find((o) => o.subscriptionId === id) ?? null;
-          respond(true, { outcome, report });
-        } else {
-          const outcome = await reg.fire(id, { payload: { testFire: true, manual: true } });
-          respond(true, { outcome });
-        }
-      } finally {
-        if (prev !== "active") reg.setState(id, prev);
-      }
-    });
-
-    api.registerGatewayMethod("flowdown.triggers.reregisterFlow", async ({ params, respond }: any) => {
-      // Hot-reload a flow's trigger registration without restarting
-      // the gateway. Used by the Triggers UI's edit-flow path and by
-      // test harnesses that write flow files after boot. Reads
-      // flows/<flowName>/FLOW.md from the workspace, cancels any old
-      // subs across every primitive, then registers fresh.
-      const workspaceId = params?.workspaceId as string | undefined;
-      const flowName = params?.flowName as string | undefined;
-      if (!workspaceId || !flowName) return respond(false, { error: "missing_params" });
-      try {
-        const log = (msg: string) => (api as any).log?.info?.(msg);
-        const result = await reregisterFlow({ workspaceId, flowName, log });
-        respond(true, result);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        respond(false, { error: "reregister_failed", message: msg });
-      }
-    });
-
-    api.registerGatewayMethod("flowdown.triggers.unregisterFlow", async ({ params, respond }: any) => {
-      // Explicit unregister path for when a flow file has been
-      // deleted or the operator wants to stop every trigger on a
-      // flow without touching the file. Idempotent.
-      const flowName = params?.flowName as string | undefined;
-      if (!flowName) return respond(false, { error: "missing_flow_name" });
-      const log = (msg: string) => (api as any).log?.info?.(msg);
-      const removed = unregisterFlowTriggers(flowName, log);
-      respond(true, { flowName, removed });
-    });
-
-    api.registerGatewayMethod("flowdown.dispatch_channel_event", async ({ params, respond }: any) => {
-      // Programmatic entry point to the event-trigger matcher --
-      // lets tests and the Triggers UI exercise the full
-      // filter + fire pipeline without a real channel connection.
-      // Once the channel-plugin inbound hook lands, real messages
-      // will also flow through EventDispatcher.dispatchChannelMessage;
-      // this RPC remains useful for dry-run firing.
-      const dispatcher = getEventDispatcher();
-      if (!dispatcher) return respond(false, { error: "event_dispatcher_not_ready" });
-      const msg = params?.message as Record<string, unknown> | undefined;
-      if (!msg || typeof msg !== "object") return respond(false, { error: "missing_message" });
-      if (typeof msg.channel !== "string" || !msg.channel) {
-        return respond(false, { error: "invalid_message", message: "message.channel required" });
-      }
-      // NormalisedChannelMessage requires channel + messageType; default messageType to "text"
-      // so simple test payloads don't have to spell it out.
-      const normalised = { messageType: "text", ...msg };
-      const report = await dispatcher.dispatchChannelMessage(normalised as any);
-      respond(true, { report });
-    });
+    api.registerGatewayMethod("flowdown.triggers.testFire", triggerRuntimeRemoved);
+    api.registerGatewayMethod("flowdown.triggers.reregisterFlow", triggerRuntimeRemoved);
+    api.registerGatewayMethod("flowdown.triggers.unregisterFlow", triggerRuntimeRemoved);
+    api.registerGatewayMethod("flowdown.dispatch_channel_event", triggerRuntimeRemoved);
 
     // Resolve a flow name (or workspace-relative path) to a concrete file
     // using the same registry the engine uses at runtime. This is what the

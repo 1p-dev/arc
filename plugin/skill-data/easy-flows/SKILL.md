@@ -49,7 +49,7 @@ Step-level blockquotes add advisory guidance:
 
 ## How to run a flow
 
-Flowdown v2 runs compiled artifacts. The old `flow_step` and `flowdown_run` interpreter paths are disabled for normal use.
+Flowdown v2 runs compiled artifacts. The old interpreter execution tools have been removed.
 
 Use this lifecycle:
 

@@ -23,7 +23,7 @@ import {
   getChildRunIds,
   getRunTree,
 } from "../../plugin/src/flowRegistry.js";
-import type { PlannedTransition } from "../../flowdown/lib/stateMachine.js";
+import type { PlannedTransition } from "../../plugin/src/flowRegistry.js";
 import type { FlowRun } from "../../flowdown/lib/types.js";
 
 let tmpDb: string;
