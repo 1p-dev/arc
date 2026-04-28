@@ -13,7 +13,7 @@ import { GatewayContext } from "@/gateway/store";
 import { saveConfig, defaultConfig, loadConfig, getApiUrl, isDirectMode } from "@/gateway/settings";
 import { createSidecarApi } from "@/gateway/sidecarApi";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
-import { sessionTitle } from "@/components/SessionRow";
+import { sessionTitle, cleanTitle } from "@/components/SessionRow";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -70,57 +70,87 @@ function groupByDay(sessions: TaggedSessionRow[]): DayGroup[] {
 // ---------------------------------------------------------------------------
 
 const SIDEBAR_SESSIONS_LIMIT = 100;
+const PINNED_FETCH_LIMIT = 200;
 
 const SIDEBAR_POLL_INTERVAL = 120_000; // refresh every 2 mins
 
 type SidebarSession = TaggedSessionRow & { isPinned: boolean; pinLabel: string | null };
 
+type SessionIndexListRow = {
+  sessionKey: string; agentId: string | null; title: string | null;
+  isPinned: boolean; pinLabel: string | null;
+  kind: string | null; model: string | null; lastText: string | null;
+  lastTextAt: string | null; updatedAt: string; createdAt: string;
+};
+
+function rowToSidebarSession(r: SessionIndexListRow): SidebarSession {
+  return {
+    key: r.sessionKey,
+    kind: r.kind ?? "direct",
+    label: r.title ?? undefined,
+    lastMessagePreview: r.lastText ?? undefined,
+    updatedAt: r.lastTextAt ? new Date(r.lastTextAt).getTime() : r.updatedAt ? new Date(r.updatedAt).getTime() : null,
+    model: r.model ?? undefined,
+    agentId: r.agentId ?? undefined,
+    isPinned: !!r.isPinned,
+    pinLabel: r.pinLabel ?? null,
+  };
+}
+
 function useSidebarSessions(agents: { id: string }[]) {
   const gw = useContext(GatewayContext);
   const [sessions, setSessions] = useState<SidebarSession[]>([]);
+  const [pinned, setPinned] = useState<SidebarSession[]>([]);
   const [loading, setLoading] = useState(true);
   const fetchRef = useRef(0);
 
   const hasAgents = agents.length > 0;
 
   const doFetch = useCallback(() => {
-    if (!hasAgents || gw.status !== "connected") { setSessions([]); setLoading(false); return; }
+    if (!hasAgents || gw.status !== "connected") {
+      setSessions([]); setPinned([]); setLoading(false); return;
+    }
     const id = ++fetchRef.current;
     setLoading(true);
-    gw.request("session_index.list", {
-      agentId: "main",
-      limit: SIDEBAR_SESSIONS_LIMIT,
-      orderBy: "lastTextAt",
-      order: "desc",
-      slim: true,
-      minMessages: 1,
-      includeTotal: false,
-    }).then(
-      (res) => {
+    // Fetch the recent window and the pinned set in parallel. Pins are
+    // fetched independently so they're never hidden when older than the
+    // recent-window cutoff.
+    Promise.all([
+      gw.request("session_index.list", {
+        agentId: "main",
+        limit: SIDEBAR_SESSIONS_LIMIT,
+        orderBy: "lastTextAt",
+        order: "desc",
+        slim: true,
+        minMessages: 1,
+        includeTotal: false,
+      }),
+      gw.request("session_index.list", {
+        agentId: "main",
+        isPinned: true,
+        limit: PINNED_FETCH_LIMIT,
+        orderBy: "updatedAt",
+        order: "desc",
+        slim: true,
+        includeTotal: false,
+      }),
+    ]).then(
+      ([recentRes, pinnedRes]) => {
         if (fetchRef.current !== id) return;
-        if (!res.ok || !res.payload) { setSessions([]); setLoading(false); return; }
-        const rows = ((res.payload as any).sessions ?? []) as Array<{
-          sessionKey: string; agentId: string | null; title: string | null;
-          isPinned: boolean; pinLabel: string | null;
-          kind: string | null; model: string | null; lastText: string | null;
-          lastTextAt: string | null; updatedAt: string; createdAt: string;
-        }>;
-        setSessions(rows.map((r) => ({
-          key: r.sessionKey,
-          kind: r.kind ?? "direct",
-          label: r.title ?? undefined,
-          lastMessagePreview: r.lastText ?? undefined,
-          updatedAt: r.lastTextAt ? new Date(r.lastTextAt).getTime() : r.updatedAt ? new Date(r.updatedAt).getTime() : null,
-          model: r.model ?? undefined,
-          agentId: r.agentId ?? undefined,
-          isPinned: !!r.isPinned,
-          pinLabel: r.pinLabel ?? null,
-        })));
+        const recentRows = (recentRes.ok && recentRes.payload
+          ? ((recentRes.payload as any).sessions ?? [])
+          : []) as SessionIndexListRow[];
+        const pinnedRows = (pinnedRes.ok && pinnedRes.payload
+          ? ((pinnedRes.payload as any).sessions ?? [])
+          : []) as SessionIndexListRow[];
+        setSessions(recentRows.map(rowToSidebarSession));
+        setPinned(pinnedRows.map(rowToSidebarSession));
         setLoading(false);
       },
       () => {
         if (fetchRef.current !== id) return;
         setSessions([]);
+        setPinned([]);
         setLoading(false);
       },
     );
@@ -146,7 +176,7 @@ function useSidebarSessions(agents: { id: string }[]) {
     if (event.type === "session_index.updated") doFetch();
   }, [doFetch]));
 
-  return { sessions, loading, refetch: doFetch };
+  return { sessions, pinned, loading, refetch: doFetch };
 }
 
 // ---------------------------------------------------------------------------
@@ -183,7 +213,7 @@ function SessionActions({ isPinned, onAction, side = "right" }: { isPinned: bool
   );
 }
 
-const PINS_COLLAPSED = 3;
+const PINS_COLLAPSED = 6;
 const PINS_EXPANDED = 50;
 
 function SidebarRecentChats() {
@@ -192,12 +222,13 @@ function SidebarRecentChats() {
   const { continueSession, forkSession } = useSession();
   const gw = useContext(GatewayContext);
 
-  const { sessions, loading, refetch } = useSidebarSessions(agents);
+  const { sessions, pinned, loading, refetch } = useSidebarSessions(agents);
   const mainAgent = useMemo(() => agents.find((a) => a.id === "main"), [agents]);
   const agentName = mainAgent?.name || mainAgent?.identity?.name || "Main";
 
-  // Derive pinned items from the same index data
-  const serverPinnedSessions = useMemo(() => sessions.filter((s) => s.isPinned), [sessions]);
+  // Pinned items come from a dedicated `isPinned: true` query so they're not
+  // limited to the recent-chats window.
+  const serverPinnedSessions = pinned;
   const pinnedKeys = useMemo(() => new Set(serverPinnedSessions.map((s) => s.key)), [serverPinnedSessions]);
 
   // Track in-flight pin/unpin for spinner feedback
@@ -345,7 +376,7 @@ function SidebarRecentChats() {
           </div>
           <div className="space-y-0.5">
             {visiblePins.map((s) => {
-              const title = displayTitle(s.label || s.pinLabel || s.key);
+              const title = displayTitle(cleanTitle(s.label || s.pinLabel || s.key) || s.key);
               if (renamingKey === s.key) {
                 return (
                   <div key={s.key} className="px-3 py-1.5">
@@ -409,7 +440,7 @@ function SidebarRecentChats() {
             </div>
             <div className="space-y-0.5">
               {group.sessions.map((s) => {
-                const raw = sessionTitle(s) || s.pinLabel;
+                const raw = sessionTitle(s) || cleanTitle(s.pinLabel ?? "") || s.key;
                 const title = displayTitle(raw);
                 const isPinned = effectivePinnedKeys.has(s.key);
                 if (renamingKey === s.key) {

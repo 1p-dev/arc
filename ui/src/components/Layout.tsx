@@ -3,7 +3,7 @@ import { useMemo, useState, useEffect, useRef, useCallback, useContext } from "r
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAgentList, usePinnedSessions, renameSession } from "@/monitors/hooks";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
-import { formatAge } from "@/components/SessionRow";
+import { formatAge, cleanTitle } from "@/components/SessionRow";
 import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, useSessionUsage, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot } from "@/gateway/jobsApi";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
@@ -320,7 +320,8 @@ export default function Layout() {
       if (res.ok && res.payload) {
         const row = (res.payload as { session?: { title?: string; pinLabel?: string; updatedAt?: string; lastTextAt?: string; createdAt?: string } }).session;
         if (row) {
-          const title = row.title || row.pinLabel;
+          const rawTitle = row.title || row.pinLabel;
+          const title = rawTitle ? cleanTitle(rawTitle) : null;
           if (title) setChatTitle(title);
           // Prefer lastTextAt (actual message time) over updatedAt (bumped by any metadata write)
           setChatDate(row.lastTextAt || row.createdAt || null);
