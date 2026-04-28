@@ -25,49 +25,8 @@ import type { ParsedFlow, FlowStep, FlowBranchInfo } from "../../../flowdown/lib
 
 export const FlowStepInput = {
   type: "object",
-  required: ["action"],
-  properties: {
-    action: {
-      type: "string",
-      enum: ["start", "complete", "fail", "branch", "stop", "return"],
-      description:
-        "start: begin a flow, returns the first step briefing. " +
-        "complete: current step done, returns next step. " +
-        "branch: current step done via a specific IF/ELSE branch. " +
-        "fail: current step failed, engine resolves ON ERROR or RETRY. " +
-        "return: flow completed successfully with a result. " +
-        "stop: terminate the flow (error or abort).",
-    },
-    flowName: {
-      type: "string",
-      description:
-        "For 'start': flow name from its # Flow heading, or a workspace-relative path. " +
-        "Resolved in the caller's workspace.",
-    },
-    inputs: {
-      type: "object",
-      description: "For 'start': inputs to pass to the flow's ## Inputs section.",
-      additionalProperties: true,
-    },
-    runId: {
-      type: "string",
-      description: "For all actions except 'start': the run ID returned by the start call.",
-    },
-    result: {
-      description:
-        "For 'complete', 'branch', or 'return': the outcome of the current step. " +
-        "A short summary of what happened and any outputs.",
-    },
-    branchId: {
-      type: "string",
-      description:
-        "For 'branch': which branch was taken (from the branches map in the step briefing).",
-    },
-    reason: {
-      type: "string",
-      description: "For 'fail' or 'stop': what went wrong.",
-    },
-  },
+  additionalProperties: false,
+  properties: {},
 };
 
 // ---------------------------------------------------------------------------
@@ -98,9 +57,9 @@ export function createFlowStepTool(workspaceDir: string, _agentId: string) {
   void _agentId;
   return {
     name: "flow_step",
-    label: "Flow Step",
+    label: "Flow Step (Disabled)",
     description:
-      "Disabled legacy Flowdown v1 inline interpreter. Flowdown v2 uses compiled artifacts through flow.compile.* and flow.runs.start.",
+      "DISABLED. Do not call this legacy Flowdown v1 inline stepper. Use Flowdown v2: flow.compile.start, flow.compile.accept, then flow.runs.start.",
     parameters: FlowStepInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const flowName = typeof params.flowName === "string" ? params.flowName : "";
