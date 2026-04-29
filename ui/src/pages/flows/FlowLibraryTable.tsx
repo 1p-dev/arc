@@ -801,28 +801,25 @@ function FlowRow({
                 Parse error: {flow.parseError}
               </div>
             )}
-            {/* 2-col on lg+: Source/Triggers on the left, Build/Steps on the right.
-                The blocks fall back to a single column on narrow viewports. */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
-              <div className="space-y-3 min-w-0">
-                <SourceBlock workspaceId={flow.workspaceId} workspaceName={flow.workspaceName} flowPath={flow.path} />
-                {flow.triggers.length > 0 && (
-                  <TriggersBlock
-                    triggers={flow.triggers}
-                    busyIds={busyIds}
-                    onToggleTrigger={onToggleTrigger}
-                    onTestFire={onTestFire}
-                  />
-                )}
-              </div>
-              <div className="space-y-3 min-w-0">
-                {(latestBuild || compileProgress) && (
-                  <BuildBlock build={latestBuild} progress={compileProgress} />
-                )}
-                {flow.steps.length > 0 && (
-                  <StepsBlock steps={flow.steps} workspaceId={flow.workspaceId} />
-                )}
-              </div>
+            {/* Single column. The blocks vary too much in height for a 2-col
+                grid to balance cleanly; stacking gives a predictable reading
+                rhythm. Each inner block is compacted to keep density high. */}
+            <div className="space-y-3">
+              <SourceBlock workspaceId={flow.workspaceId} workspaceName={flow.workspaceName} flowPath={flow.path} />
+              {flow.triggers.length > 0 && (
+                <TriggersBlock
+                  triggers={flow.triggers}
+                  busyIds={busyIds}
+                  onToggleTrigger={onToggleTrigger}
+                  onTestFire={onTestFire}
+                />
+              )}
+              {(latestBuild || compileProgress) && (
+                <BuildBlock build={latestBuild} progress={compileProgress} />
+              )}
+              {flow.steps.length > 0 && (
+                <StepsBlock steps={flow.steps} workspaceId={flow.workspaceId} />
+              )}
             </div>
           </td>
         </tr>
@@ -906,9 +903,6 @@ function BuildBlock({
   const runtimeCalls = Array.isArray(report.runtimeCalls)
     ? report.runtimeCalls.filter((value): value is string => typeof value === "string")
     : [];
-  const hasReport = typeof report.sourceGaps === "string"
-    || typeof report.assumptions === "string"
-    || typeof report.secondSweep === "string";
 
   return (
     <DetailBlock label="Build">
@@ -927,35 +921,31 @@ function BuildBlock({
           </ul>
         )}
         {build ? (
-          <>
-            <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 gap-y-1">
-              <KV label="Build" mono>{build.id}</KV>
-              <KV label="Created">{new Date(build.createdAt).toLocaleString()}</KV>
-              {build.sourceHash && <KV label="Source" mono>{build.sourceHash.slice(0, 10)}</KV>}
-              {build.artifact && (
-                <KV label="Artifact" mono>
-                  {[build.artifact.command, ...(build.artifact.args ?? [])].filter(Boolean).join(" ")}
-                </KV>
-              )}
-            </dl>
-            {hasReport && (
-              <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 gap-y-1 pt-2 border-t border-border/50">
-                {typeof report.sourceGaps === "string" && <KV label="Source gaps">{report.sourceGaps}</KV>}
-                {typeof report.assumptions === "string" && <KV label="Assumptions">{report.assumptions}</KV>}
-                {typeof report.secondSweep === "string" && <KV label="Second sweep">{report.secondSweep}</KV>}
-              </dl>
+          <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 gap-y-1">
+            <KV label="Build" mono>{build.id}</KV>
+            <KV label="Created">{new Date(build.createdAt).toLocaleString()}</KV>
+            {build.sourceHash && <KV label="Source" mono>{build.sourceHash.slice(0, 10)}</KV>}
+            {build.artifact && (
+              <KV label="Artifact" mono>
+                {[build.artifact.command, ...(build.artifact.args ?? [])].filter(Boolean).join(" ")}
+              </KV>
             )}
+            {typeof report.sourceGaps === "string" && <KV label="Source gaps">{report.sourceGaps}</KV>}
+            {typeof report.assumptions === "string" && <KV label="Assumptions">{report.assumptions}</KV>}
+            {typeof report.secondSweep === "string" && <KV label="Second sweep">{report.secondSweep}</KV>}
             {runtimeCalls.length > 0 && (
-              <div className="flex items-center gap-1.5 pt-2 border-t border-border/50 flex-wrap">
-                <span className="text-muted-foreground">Runtime calls</span>
-                {runtimeCalls.map((call) => (
-                  <Badge key={call} variant="outline" className="text-[10px] px-1.5 py-0 font-mono">
-                    {call}
-                  </Badge>
-                ))}
-              </div>
+              <>
+                <dt className="text-muted-foreground">Runtime calls</dt>
+                <dd className="flex items-center gap-1 flex-wrap min-w-0">
+                  {runtimeCalls.map((call) => (
+                    <Badge key={call} variant="outline" className="text-[10px] px-1.5 py-0 font-mono">
+                      {call}
+                    </Badge>
+                  ))}
+                </dd>
+              </>
             )}
-          </>
+          </dl>
         ) : (
           <div className="text-muted-foreground">No accepted build yet.</div>
         )}
@@ -1047,25 +1037,22 @@ function SourceBlock({
   const rel = toWorkspaceRelative(flowPath);
   return (
     <DetailBlock label="Source">
-      <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 gap-y-1">
-        <KV label="Workspace">
-          <Link
-            to={`/workspaces/${encodeURIComponent(workspaceId)}`}
-            className="font-medium text-primary underline-offset-2 hover:underline"
-          >
-            {workspaceName}
-          </Link>
-        </KV>
-        <KV label="File" mono>
-          <Link
-            to={workspaceFolderHref(workspaceId, flowPath)}
-            className="break-all text-primary underline-offset-2 hover:underline"
-            title={rel}
-          >
-            {rel}
-          </Link>
-        </KV>
-      </dl>
+      <div className="flex items-baseline gap-2 flex-wrap min-w-0 text-[12px]">
+        <Link
+          to={`/workspaces/${encodeURIComponent(workspaceId)}`}
+          className="font-medium text-primary underline-offset-2 hover:underline"
+        >
+          {workspaceName}
+        </Link>
+        <span className="text-muted-foreground">·</span>
+        <Link
+          to={workspaceFolderHref(workspaceId, flowPath)}
+          className="font-mono text-primary underline-offset-2 hover:underline truncate min-w-0"
+          title={rel}
+        >
+          {rel}
+        </Link>
+      </div>
     </DetailBlock>
   );
 }
