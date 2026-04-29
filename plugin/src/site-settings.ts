@@ -28,6 +28,10 @@ function pluginStatePath(stateDir: string): string {
   return path.join(stateDir, "plugin-state.json");
 }
 
+function siteSettingsPath(stateDir: string): string {
+  return path.join(stateDir, "site-settings.json");
+}
+
 async function readPluginState(stateDir: string): Promise<Record<string, unknown>> {
   try {
     return JSON.parse(await fs.readFile(pluginStatePath(stateDir), "utf-8"));
@@ -36,9 +40,19 @@ async function readPluginState(stateDir: string): Promise<Record<string, unknown
   }
 }
 
-async function writePluginState(stateDir: string, state: Record<string, unknown>): Promise<void> {
-  await fs.mkdir(stateDir, { recursive: true });
-  await fs.writeFile(pluginStatePath(stateDir), JSON.stringify(state, null, 2) + "\n", "utf-8");
+async function writeJsonFile(filePath: string, value: unknown): Promise<void> {
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  await fs.writeFile(tmpPath, JSON.stringify(value, null, 2) + "\n", "utf-8");
+  await fs.rename(tmpPath, filePath);
+}
+
+async function readSiteSettingsFile(stateDir: string): Promise<SiteSettings | null> {
+  try {
+    return normaliseSiteSettings(JSON.parse(await fs.readFile(siteSettingsPath(stateDir), "utf-8")));
+  } catch {
+    return null;
+  }
 }
 
 function cleanString(value: unknown, fallback: string, maxLength: number): string {
@@ -80,21 +94,41 @@ function normaliseSiteSettings(raw: unknown): SiteSettings {
 }
 
 export async function readSiteSettings(stateDir: string): Promise<SiteSettings> {
+  const fileSettings = await readSiteSettingsFile(stateDir);
+  if (fileSettings) return fileSettings;
+
+  // Migration path for installs that saved branding in the shared
+  // plugin-state.json before branding had its own state file.
   const state = await readPluginState(stateDir);
   return normaliseSiteSettings(state.siteSettings);
 }
 
 export async function writeSiteSettings(
   stateDir: string,
-  settings: Partial<SiteSettings>,
+  patch: Partial<SiteSettings> & { siteLogoDataUrl?: string | null; brandingCompletedAt?: string | null },
 ): Promise<SiteSettings> {
-  const state = await readPluginState(stateDir);
-  const next = normaliseSiteSettings({
-    ...settings,
-    updatedAt: Date.now(),
-  });
-  state.siteSettings = next;
-  await writePluginState(stateDir, state);
+  const current = await readSiteSettings(stateDir);
+  const raw = patch && typeof patch === "object" ? patch as Record<string, unknown> : {};
+  const merged: Record<string, unknown> = { ...current };
+
+  if ("siteName" in raw) merged.siteName = raw.siteName;
+  if ("siteDescription" in raw) merged.siteDescription = raw.siteDescription;
+  if ("userName" in raw) merged.userName = raw.userName;
+
+  if ("siteLogoDataUrl" in raw) {
+    const logo = cleanLogoDataUrl(raw.siteLogoDataUrl);
+    if (logo) merged.siteLogoDataUrl = logo;
+    else delete merged.siteLogoDataUrl;
+  }
+
+  if ("brandingCompletedAt" in raw) {
+    const completedAt = cleanOptionalString(raw.brandingCompletedAt, 64);
+    if (completedAt) merged.brandingCompletedAt = completedAt;
+    else delete merged.brandingCompletedAt;
+  }
+
+  const next = normaliseSiteSettings({ ...merged, updatedAt: Date.now() });
+  await writeJsonFile(siteSettingsPath(stateDir), next);
   return next;
 }
 
@@ -112,7 +146,7 @@ export function registerSiteSettingsRpc(api: GatewayApi, stateDir: string): void
 
   api.registerGatewayMethod("site.settings.set", async ({ params, respond }: any) => {
     try {
-      const settings = await writeSiteSettings(stateDir, normaliseSiteSettings(params?.settings ?? params ?? {}));
+      const settings = await writeSiteSettings(stateDir, params?.settings ?? params ?? {});
       respond(true, { settings });
     } catch (error) {
       respond(false, undefined, {

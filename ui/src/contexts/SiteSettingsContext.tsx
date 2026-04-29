@@ -54,7 +54,7 @@ interface SiteSettingsContextValue {
   settings: SiteSettings;
   initials: string;
   ready: boolean;
-  update: (patch: Partial<SiteSettings>) => Promise<void>;
+  update: (patch: Partial<SiteSettings> & { siteLogoDataUrl?: string | null }) => Promise<void>;
 }
 
 const SiteSettingsContext = createContext<SiteSettingsContextValue | null>(null);
@@ -93,7 +93,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     return () => { cancelled = true; };
   }, [gateway, status]);
 
-  const update = useCallback(async (patch: Partial<SiteSettings>) => {
+  const update = useCallback(async (patch: Partial<SiteSettings> & { siteLogoDataUrl?: string | null }) => {
     let optimistic = normaliseSettings({ ...settings, ...patch });
     setSettings((prev) => {
       optimistic = normaliseSettings({ ...prev, ...patch });
@@ -104,7 +104,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
       throw new Error("Gateway is not connected");
     }
 
-    const res = await gateway.request("site.settings.set", { settings: optimistic });
+    const res = await gateway.request("site.settings.set", { settings: patch });
     if (!res.ok) {
       throw new Error(res.error?.message || "Could not save site settings");
     }

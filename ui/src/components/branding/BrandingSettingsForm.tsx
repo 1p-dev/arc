@@ -96,7 +96,7 @@ export function BrandingSettingsForm({
       await update({
         siteName: nextName,
         siteDescription: nextDescription,
-        siteLogoDataUrl: logoDataUrl,
+        siteLogoDataUrl: logoDataUrl ?? null,
         brandingCompletedAt: settings.brandingCompletedAt || new Date().toISOString(),
       });
       onComplete?.();
