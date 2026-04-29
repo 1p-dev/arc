@@ -189,6 +189,23 @@ async function copyAvatarToWorkspace(
   }
 }
 
+async function copyAvatarToWorkspaceOverwrite(
+  workspace: string,
+  assetFilename: string,
+  log: { info: (msg: string) => void; warn: (msg: string) => void },
+): Promise<boolean> {
+  const src = path.join(avatarAssetsDir(), assetFilename);
+  const dest = path.join(workspace, AVATAR_FILENAME);
+  try {
+    await fs.mkdir(workspace, { recursive: true });
+    await fs.copyFile(src, dest);
+    return true;
+  } catch (err) {
+    log.warn(`agent-provision: failed to refresh avatar ${assetFilename} to ${dest}: ${err}`);
+    return false;
+  }
+}
+
 /**
  * Seed voice-config.json for an agent if it doesn't already exist.
  * Uses the default voice from the agent definition.
@@ -341,6 +358,12 @@ export async function ensureCoreAgents(
         try {
           await writePromptConfigIfMissing(existingWorkspace, getDefaultConfig("passthrough"));
         } catch { /* non-fatal */ }
+        if (!existing.identity || typeof existing.identity !== "object") existing.identity = {};
+        if (existing.identity.avatar !== AVATAR_FILENAME) {
+          existing.identity.avatar = AVATAR_FILENAME;
+          configChanged = true;
+        }
+        await copyAvatarToWorkspace(existingWorkspace, def.avatarAsset, log);
         continue;
       }
 
@@ -369,6 +392,17 @@ export async function ensureCoreAgents(
         });
       } catch (err) {
         log.warn(`agent-provision: failed to ensure workspace files for '${def.id}': ${err}`);
+      }
+      if (!existing.identity || typeof existing.identity !== "object") existing.identity = {};
+      if (existing.identity.avatar !== AVATAR_FILENAME) {
+        existing.identity.avatar = AVATAR_FILENAME;
+        configChanged = true;
+      }
+      if (def.id === "flowdown-compiler") {
+        const refreshed = await copyAvatarToWorkspaceOverwrite(existingWorkspace, def.avatarAsset, log);
+        if (refreshed) log.info(`agent-provision: refreshed '${def.id}' avatar`);
+      } else {
+        await copyAvatarToWorkspace(existingWorkspace, def.avatarAsset, log);
       }
       seedVoiceConfig(def, log);
       continue;
