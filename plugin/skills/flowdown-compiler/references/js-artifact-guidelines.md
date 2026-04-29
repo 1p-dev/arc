@@ -124,3 +124,5 @@ Good schemas:
 ## Final result
 
 Save one final result with the data the operator or next system needs. Include counts, decisions made, escalations, and unresolved items where relevant.
+
+If the Flowdown source names final result fields, treat those names as a strict contract. The compiled artifact must pass those exact fields to `saveResult`; do not rename them, omit empty lists, or replace them with equivalent-looking alternatives. If the source is unclear about the final result shape, stop and ask for clarification instead of inventing a new shape.
