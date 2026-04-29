@@ -114,6 +114,8 @@ if (beat?.stopRequested === true) {
 
 Write schemas as local JSON files or inline temporary files. Prefer local files when prompts or schemas are long.
 
+If the Flowdown source says the default agent, a named agent, an LLM, or agent judgement must classify, review, draft, research, or decide something, implement a runtime agent call for that work. Do not downgrade a source-required agent call to local rules. Local rules may prepare the prompt context, apply hard safety limits, validate the agent response, and handle invalid or timed-out responses, but the required call still has to happen.
+
 Good schemas:
 
 - require all fields the program depends on

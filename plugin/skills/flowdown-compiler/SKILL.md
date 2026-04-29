@@ -27,6 +27,8 @@ The generated program must be robust enough for repeated unattended runs. Implem
 
 The generated program must also be observable throughout the run. It must log continually to Flowdown as it moves through the process, not only at start and finish. Long-running or batch flows must produce enough status, progress, and log events for the UI to show what is happening and where a failure occurred.
 
+Source-required agent judgement is mandatory. If the Flowdown source says to use the default agent, a named agent, an LLM, or agent judgement for classification, review, drafting, approval preparation, research, interpretation, or any other decision, the artifact must call the runtime agent interface for that work. Do not replace a source-required agent call with local deterministic rules or heuristics just because the answer seems obvious. If the required agent call cannot be implemented with the available runtime grants, stop compilation and report the missing runtime capability.
+
 ## Inputs To Read
 
 Read these before compiling:
@@ -70,7 +72,8 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
    - update status during long phases
    - set progress for batches
    - heartbeat inside long loops
-   - call agents only for judgement-heavy work
+   - call agents for every source-required judgement point
+   - call agents for judgement-heavy work when the source leaves the implementation choice open
    - save one final result
    Use only tool commands and flags documented in `planning/flowdown/FLOWDOWN-TOOLS-SPEC.md`. If a needed tool is missing from that spec, stop and report the missing surface instead of inventing one.
 
@@ -158,7 +161,9 @@ Every local artifact must:
 
 ## Agent Call Rules
 
-Use an agent call when judgement, interpretation, drafting, review, research, or ambiguous classification is required. Do not call agents for deterministic mechanics the program can do itself.
+Use an agent call when judgement, interpretation, drafting, review, research, or ambiguous classification is required. Do not call agents for deterministic mechanics the program can do itself unless the source explicitly requires an agent for that work.
+
+When the source explicitly requires agent judgement, that call is not optional. Deterministic code may prepare context, enforce hard safety rules, validate the structured response, and decide what to do with invalid or timed-out responses. It must not replace the required agent decision with local rules.
 
 When structured output is needed, require JSON Schema. The schema should be narrow, explicit, and business-oriented. Include enums for categories and decisions where possible.
 
@@ -188,6 +193,7 @@ Before declaring the artifact complete, re-read the generated code and check it 
 - Every required output is produced in the final result.
 - Every risky action follows the specified approval or escalation path.
 - Every agent call has a clear prompt, timeout, and structured schema when machine-readable output is needed.
+- Every source-required agent call is present and cannot be bypassed by a deterministic shortcut.
 - Every loop has progress reporting and a stop/heartbeat check.
 - Heartbeat handling parses CLI JSON and checks `stopRequested === true`, not string matching against stdout.
 - Continuous Flowdown logs exist for meaningful phases, branches, retries, escalations, and finalisation.
@@ -227,6 +233,7 @@ A compilation is done when:
 - generated code makes no unstated business assumptions
 - generated code has explicit error handling for runtime calls, agent calls, parsing, external systems, and finalisation
 - generated code logs continually to Flowdown and supports debug mode
+- generated code implements every source-required agent judgement point as a runtime agent call
 - agent calls use schemas where machine-readable decisions are expected
 - long-running loops can observe stop requests
 - the artifact can be started by `flow.runs.start`
