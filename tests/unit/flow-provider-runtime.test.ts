@@ -105,6 +105,36 @@ describe("flow provider runtime", () => {
     });
   });
 
+  it("requires provider approval checks before activation", async () => {
+    writeProvider("imap-inbox", "draft");
+
+    const api = makeApi();
+    const provider = (await api.call("flow.providers.list", { workspaceId: "ws_test" })).payload.providers[0];
+
+    await expect(api.call("flow.providers.approval", { providerId: provider.id })).resolves.toMatchObject({
+      ok: true,
+      payload: {
+        ready: false,
+        checks: expect.arrayContaining([
+          expect.objectContaining({
+            id: "artifact",
+            severity: "block",
+          }),
+        ]),
+      },
+    });
+
+    await expect(api.call("flow.providers.setState", {
+      providerId: provider.id,
+      state: "active",
+    })).resolves.toMatchObject({
+      ok: false,
+      payload: {
+        message: expect.stringContaining("Provider is not ready to activate"),
+      },
+    });
+  });
+
   it("records draft provider events without starting a flow", async () => {
     writeProvider("imap-inbox", "draft");
     writeSupportEmailFlow();
@@ -164,6 +194,7 @@ describe("flow provider runtime", () => {
       providerId: provider.id,
       state: "active",
       approvedBy: "operator-test",
+      overrideApproval: true,
     });
 
     const emitted = await api.call("flow.events.emit", {
@@ -248,6 +279,7 @@ describe("flow provider runtime", () => {
       await api.call("flow.providers.setState", {
         providerId: provider.id,
         state: "active",
+        overrideApproval: true,
       });
     }
 
@@ -276,6 +308,7 @@ describe("flow provider runtime", () => {
     await api.call("flow.providers.setState", {
       providerId: provider.id,
       state: "active",
+      overrideApproval: true,
     });
 
     const first = await api.call("flow.events.emit", {
@@ -366,6 +399,7 @@ describe("flow provider runtime", () => {
     await api.call("flow.providers.setState", {
       providerId: provider.id,
       state: "active",
+      overrideApproval: true,
     });
     const started = await api.call("flow.providers.start", { providerId: provider.id });
     expect(started.ok).toBe(true);

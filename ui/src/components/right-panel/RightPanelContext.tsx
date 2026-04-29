@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 
-export type RightPanelTool = "artifact" | "workspace" | "search" | "preview" | "url-preview" | "flowdown" | "forge";
+export type RightPanelTool = "artifact" | "workspace" | "search" | "preview" | "url-preview" | "flowdown" | "forge" | "provider-approval";
 
 /**
  * Agent draft -- the state of the right-panel Forge card while the operator
@@ -112,6 +112,10 @@ export interface FlowdownTarget {
   stack: FlowdownStackFrame[];
 }
 
+export interface ProviderApprovalTarget {
+  providerId: string;
+}
+
 export type RightPanelState =
   | { mode: "closed" }
   | { mode: "launcher" }
@@ -168,6 +172,11 @@ export interface RightPanelContextValue {
   setFlowdownSelectedStep: (stepName: string | null) => void;
   /** Replace the flowName on the top stack frame (called after parsing succeeds). */
   setFlowdownFlowName: (flowName: string) => void;
+
+  // --- Flowdown provider approval ---
+  providerApprovalTarget: ProviderApprovalTarget | null;
+  /** Open the approval/review pane for a trigger provider. */
+  openProviderApproval: (providerId: string) => void;
 
   // --- Forge (agent design card) ---
   /** Current agent draft, or null when the Forge pane isn't in building mode. */
@@ -230,6 +239,7 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
   const [forgeFilter, setForgeFilterState] = useState<ForgeFilter | null>(null);
   const [forgeSelectedTemplateId, setForgeSelectedTemplateIdState] = useState<string | null>(null);
   const [forgeSelectedTemplate, setForgeSelectedTemplateState] = useState<ForgeSelectedTemplate | null>(null);
+  const [providerApprovalTarget, setProviderApprovalTarget] = useState<ProviderApprovalTarget | null>(null);
 
   const openForgeGallery = useCallback(() => {
     setForgeDraftState(null);
@@ -363,6 +373,12 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     });
   }, []);
 
+  const openProviderApproval = useCallback((providerId: string) => {
+    setProviderApprovalTarget({ providerId });
+    setPreviewMode("wide");
+    setState({ mode: "active", tool: "provider-approval" });
+  }, []);
+
   const close = useCallback(() => {
     setState({ mode: "closed" });
     // Reset preview mode when panel closes so sidebar re-expands
@@ -395,6 +411,8 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     popFlowdownSubflow,
     setFlowdownSelectedStep,
     setFlowdownFlowName,
+    providerApprovalTarget,
+    openProviderApproval,
     forgeDraft,
     forgeMode,
     forgeFilter,
@@ -427,6 +445,8 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     popFlowdownSubflow,
     setFlowdownSelectedStep,
     setFlowdownFlowName,
+    providerApprovalTarget,
+    openProviderApproval,
     forgeDraft,
     forgeMode,
     forgeFilter,

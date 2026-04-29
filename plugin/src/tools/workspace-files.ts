@@ -529,6 +529,7 @@ const PANEL_COMMANDS = new Set([
   "flowdown.open",
   "flowdown.push_subflow",
   "flowdown.pop_subflow",
+  "provider.approval",
   "forge.set_field",
   "forge.add_skill",
   "forge.remove_skill",
@@ -590,6 +591,7 @@ export function createPanelCommandTool() {
       "'flowdown.open' (requires workspaceId + path to a FLOW.md file - opens a flow in the visualiser), " +
       "'flowdown.push_subflow' (requires workspaceId + path - stacks a sub-flow on top of the current), " +
       "'flowdown.pop_subflow' (returns to the previous sub-flow). " +
+      "Provider approval command: 'provider.approval' (requires providerId - opens the trigger-provider approval pane before activation). " +
       "Forge commands (only meaningful while the Forge pane is open). Three active modes: " +
       "gallery (browsing), preview (one tile with a Forge-this button), blank (scratch form). " +
       "'forge.gallery.filter' (optional templateIds/domains - filters visible tiles; pass curated ids from CATALOGUE.md, not raw query strings), " +
@@ -627,6 +629,10 @@ export function createPanelCommandTool() {
         if (!/(?:^|[\\/])FLOW\.md$/.test(path)) {
           return err("bad_path", "path must point at a FLOW.md file (V2 layout: flows/<name>/FLOW.md)");
         }
+      }
+      if (command === "provider.approval") {
+        const providerId = params.providerId as string | undefined;
+        if (!providerId) return err("missing_provider_id", "provider.approval requires providerId.");
       }
       if (command === "forge.set_field" || command === "forge.suggest") {
         const field = params.field as string | undefined;
@@ -725,6 +731,7 @@ export function createPanelCommandTool() {
         workspaceId: params.workspaceId,
         path: params.path,
         flowName: params.flowName,
+        providerId: params.providerId,
         field: params.field,
         value: params.value,
         skill: params.skill,

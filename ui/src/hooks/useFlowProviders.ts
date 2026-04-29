@@ -58,6 +58,39 @@ export interface FlowProviderRun {
   lastError: string | null;
 }
 
+export type ProviderApprovalSeverity = "pass" | "warn" | "block";
+
+export interface ProviderApprovalCheck {
+  id: string;
+  label: string;
+  severity: ProviderApprovalSeverity;
+  message: string;
+}
+
+export interface ProviderApprovalMatchingFlow {
+  id: string;
+  flowName: string;
+  flowPath: string;
+  state: string;
+  type: string;
+  matchedEventTypes: string[];
+}
+
+export interface ProviderApprovalSummary {
+  provider: FlowProvider;
+  ready: boolean;
+  checks: ProviderApprovalCheck[];
+  matchingFlows: ProviderApprovalMatchingFlow[];
+  recentRuns: FlowProviderRun[];
+  recentEvents: FlowProviderEvent[];
+  eventTypes: string[];
+  requiredCredentials: string[];
+  allowedHosts: string[];
+  hasProviderScript: boolean;
+  hasBuildReport: boolean;
+  hasSuccessfulSample: boolean;
+}
+
 export function useFlowProviders(params: { workspaceId?: string; state?: FlowProviderState } = {}) {
   const gw = useContext(GatewayContext);
   const [providers, setProviders] = useState<FlowProvider[]>([]);
@@ -116,10 +149,28 @@ export async function setProviderState(
   gw: GatewayClient,
   providerId: string,
   state: FlowProviderState,
+  options: { overrideApproval?: boolean } = {},
 ): Promise<{ ok: boolean; error?: string }> {
   try {
-    const res = await gw.request("flow.providers.setState", { providerId, state });
+    const res = await gw.request("flow.providers.setState", {
+      providerId,
+      state,
+      ...(options.overrideApproval ? { overrideApproval: true } : {}),
+    });
     return res.ok ? { ok: true } : { ok: false, error: errorMessage(res.error) };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+export async function getProviderApproval(
+  gw: GatewayClient,
+  providerId: string,
+): Promise<{ ok: boolean; approval?: ProviderApprovalSummary; error?: string }> {
+  try {
+    const res = await gw.request("flow.providers.approval", { providerId });
+    if (!res.ok) return { ok: false, error: errorMessage(res.error) };
+    return { ok: true, approval: res.payload as ProviderApprovalSummary };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }

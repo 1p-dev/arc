@@ -353,7 +353,7 @@ function ChatArtifactWorkspaceView({
   const gw = useContext(GatewayContext);
   const api = useJobsApi();
   const { forkSession, continueSession } = useSession();
-  const { state, openTool, openLauncher, close, hasWorkspace, previewTarget, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, refreshPreview, flowdownTarget, previewMode, forgeDraft, openForge, openForgeGallery, forgeMode, forgeFilter, forgeSelectedTemplateId, forgeSelectedTemplate } = useRightPanel();
+  const { state, openTool, openLauncher, close, hasWorkspace, previewTarget, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, refreshPreview, flowdownTarget, previewMode, forgeDraft, openForge, openForgeGallery, openProviderApproval, forgeMode, forgeFilter, forgeSelectedTemplateId, forgeSelectedTemplate } = useRightPanel();
 
   // Open the Forge gallery when the parent marks this as a Forge session.
   // This comes from the bootstrap `?forge=gallery` route or from the
@@ -652,6 +652,7 @@ function ChatArtifactWorkspaceView({
       const query = info.args?.query as string | undefined;
       const domains = info.args?.domains as string[] | undefined;
       const templateIds = info.args?.templateIds as string[] | undefined;
+      const providerId = info.args?.providerId as string | undefined;
 
       switch (command) {
         case "flowdown.focus_step":
@@ -688,6 +689,13 @@ function ChatArtifactWorkspaceView({
           break;
         case "flowdown.pop_subflow":
           popFlowdownSubflow();
+          break;
+        case "provider.approval":
+          if (providerId) {
+            openProviderApproval(providerId);
+            deferExpandRef.current = !isMobile;
+            if (isMobile) setMobileTab("canvas");
+          }
           break;
         // Forge commands: if the Forge pane isn't already open, open the
         // gallery first so the dispatch has a subscriber. Without this,
@@ -847,7 +855,7 @@ function ChatArtifactWorkspaceView({
     deferExpandRef.current = !isMobile;
     openTool("workspace");
     if (isMobile) setMobileTab("canvas");
-  }, [openTool, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, close, isMobile, nextWorkspaceRequestKey, previewTarget, refreshPreview, setWorkspaceTarget, state]);
+  }, [openTool, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, openProviderApproval, close, isMobile, nextWorkspaceRequestKey, previewTarget, refreshPreview, setWorkspaceTarget, state]);
 
   // Workspace link click: open the workspace panel and navigate to the path.
   // If the link carries `?preview=standard|wide`, reactivate the preview pane
@@ -940,7 +948,8 @@ function ChatArtifactWorkspaceView({
       parts.push(
         "You have the flowdown skill. Read it when the operator mentions flows, flowdown, .flow.md files, or asks you to design a process or workflow. " +
         "The Flowdown visualiser renders .flow.md files as interactive flowcharts in the right panel -- open flows with workspace_preview(mode: \"wide\"), " +
-        "edit them with workspace_write_file (the visualiser auto-refreshes), and steer the operator's attention with panel_command.",
+        "edit them with workspace_write_file (the visualiser auto-refreshes), and steer the operator's attention with panel_command. " +
+        "When a trigger provider has been created or changed, open its approval pane with panel_command(command: \"provider.approval\", providerId: \"...\") before asking the operator to activate it.",
       );
 
       // Seed job context so the coordinator always knows which job this chat belongs to

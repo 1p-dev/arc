@@ -1,4 +1,6 @@
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import * as nodeFs from "node:fs";
+import * as nodePath from "node:path";
 import {
   countFlowProviderEventsSince,
   disableFlowProvider,
@@ -14,6 +16,8 @@ import {
   setFlowProviderStateValue,
   updateFlowProviderEventDispatch,
   type FlowProvider,
+  type FlowProviderEvent,
+  type FlowProviderRun,
   type FlowProviderRunStatus,
   type FlowProviderState,
 } from "./flowProviderRegistry.js";
@@ -33,6 +37,39 @@ type GatewayHandler = (args: {
   params?: Record<string, unknown>;
   respond: (ok: boolean, payload?: unknown) => void;
 }) => Promise<void> | void;
+
+type ProviderApprovalSeverity = "pass" | "warn" | "block";
+
+interface ProviderApprovalCheck {
+  id: string;
+  label: string;
+  severity: ProviderApprovalSeverity;
+  message: string;
+}
+
+interface ProviderApprovalMatchingFlow {
+  id: string;
+  flowName: string;
+  flowPath: string;
+  state: string;
+  type: string;
+  matchedEventTypes: string[];
+}
+
+interface ProviderApprovalSummary {
+  provider: FlowProvider;
+  ready: boolean;
+  checks: ProviderApprovalCheck[];
+  matchingFlows: ProviderApprovalMatchingFlow[];
+  recentRuns: FlowProviderRun[];
+  recentEvents: FlowProviderEvent[];
+  eventTypes: string[];
+  requiredCredentials: string[];
+  allowedHosts: string[];
+  hasProviderScript: boolean;
+  hasBuildReport: boolean;
+  hasSuccessfulSample: boolean;
+}
 
 export function registerFlowProviderGateway(api: OpenClawPluginApi): void {
   registerFlowRuntimeLocalBridgeHandlers(createFlowProviderBridgeHandlers(api));
@@ -126,13 +163,33 @@ export function registerFlowProviderGateway(api: OpenClawPluginApi): void {
     }),
   })));
 
-  api.registerGatewayMethod("flow.providers.setState", withResponse(async (params) => ({
-    provider: setFlowProviderState({
-      providerId: requiredString(params.providerId, "providerId"),
-      state: parseRequiredState(params.state),
-      approvedBy: typeof params.approvedBy === "string" ? params.approvedBy : "operator",
-    }),
-  })));
+  api.registerGatewayMethod("flow.providers.approval", withResponse(async (params) => {
+    await discoverFlowProviders();
+    return await buildProviderApprovalSummary(requiredString(params.providerId, "providerId"));
+  }));
+
+  api.registerGatewayMethod("flow.providers.setState", withResponse(async (params) => {
+    const providerId = requiredString(params.providerId, "providerId");
+    const state = parseRequiredState(params.state);
+    await discoverFlowProviders();
+    if (state === "active" && params.overrideApproval !== true) {
+      const approval = await buildProviderApprovalSummary(providerId);
+      if (!approval.ready) {
+        const blockers = approval.checks
+          .filter((check) => check.severity === "block")
+          .map((check) => check.message)
+          .join("; ");
+        throw new Error(`Provider is not ready to activate: ${blockers || "approval checks failed"}`);
+      }
+    }
+    return {
+      provider: setFlowProviderState({
+        providerId,
+        state,
+        approvedBy: typeof params.approvedBy === "string" ? params.approvedBy : "operator",
+      }),
+    };
+  }));
 
   const listEvents = withResponse(async (params) => ({
     events: listFlowProviderEvents({
@@ -177,6 +234,173 @@ export function registerFlowProviderGateway(api: OpenClawPluginApi): void {
       requiredString(params.key, "key"),
     ),
   })));
+}
+
+async function buildProviderApprovalSummary(providerId: string): Promise<ProviderApprovalSummary> {
+  const provider = getFlowProvider(providerId);
+  if (!provider) throw new Error(`provider not found: ${providerId}`);
+
+  const eventTypes = stringList(provider.manifest.eventTypes);
+  const requiredCredentials = credentialNames(provider);
+  const allowedHosts = stringList(provider.manifest.allowedHosts);
+  const providerDir = nodePath.dirname(provider.path);
+  const hasProviderScript = nodeFs.existsSync(nodePath.join(providerDir, "provider.mjs"));
+  const hasBuildReport = nodeFs.existsSync(nodePath.join(providerDir, "build-report.md"));
+  const recentRuns = listProviderSupervisorRuns({ providerId, limit: 10 });
+  const recentEvents = listFlowProviderEvents({ providerId, limit: 10 });
+  const hasSuccessfulSample = recentRuns.some((run) =>
+    run.status === "completed" &&
+    isPlainObject(run.command) &&
+    run.command.dryRun === true
+  );
+  const matchingFlows = await providerMatchingFlows(provider, eventTypes);
+  const hasExecutable = hasProviderScript || hasRunnableArtifact(provider);
+  const checks: ProviderApprovalCheck[] = [];
+
+  const description = (provider.description ?? "").trim();
+  checks.push({
+    id: "description",
+    label: "Description",
+    severity: description.length >= 40 ? "pass" : "block",
+    message: description.length >= 40
+      ? "The provider has a useful operator-facing description."
+      : "Add a plain-English provider description before approval.",
+  });
+
+  checks.push({
+    id: "event-types",
+    label: "Events",
+    severity: eventTypes.length > 0 ? "pass" : "block",
+    message: eventTypes.length > 0
+      ? `Declares ${eventTypes.length} event type${eventTypes.length === 1 ? "" : "s"}.`
+      : "Declare the event types this provider can emit.",
+  });
+
+  if (provider.kind === "webhook") {
+    checks.push({
+      id: "artifact",
+      label: "Runtime entry point",
+      severity: hasExecutable ? "pass" : "warn",
+      message: hasExecutable
+        ? "A runnable provider artifact exists."
+        : "No provider program was found. That is acceptable only when an external webhook endpoint emits events.",
+    });
+  } else {
+    checks.push({
+      id: "artifact",
+      label: "Runtime entry point",
+      severity: hasExecutable ? "pass" : "block",
+      message: hasExecutable
+        ? "A runnable provider artifact exists."
+        : "Add provider.mjs or an artifact command before approval.",
+    });
+  }
+
+  if (hasExecutable) {
+    checks.push({
+      id: "build-report",
+      label: "Build report",
+      severity: hasBuildReport ? "pass" : "warn",
+      message: hasBuildReport
+        ? "A provider build report is present."
+        : "Add build-report.md so reviewers can see what was built and checked.",
+    });
+    checks.push({
+      id: "sample",
+      label: "Dry-run sample",
+      severity: hasSuccessfulSample ? "pass" : "block",
+      message: hasSuccessfulSample
+        ? "A dry-run sample completed successfully."
+        : "Run a dry-run sample successfully before activating the provider.",
+    });
+  }
+
+  checks.push({
+    id: "credentials",
+    label: "Credentials",
+    severity: requiredCredentials.length > 0 ? "pass" : "warn",
+    message: requiredCredentials.length > 0
+      ? `Declares ${requiredCredentials.length} credential requirement${requiredCredentials.length === 1 ? "" : "s"}.`
+      : "No credential requirements are declared. Confirm this provider does not need secrets.",
+  });
+
+  checks.push({
+    id: "allowed-hosts",
+    label: "Network access",
+    severity: allowedHosts.length > 0 || !hasExecutable ? "pass" : "warn",
+    message: allowedHosts.length > 0
+      ? `Limits network access to ${allowedHosts.length} host${allowedHosts.length === 1 ? "" : "s"}.`
+      : hasExecutable
+        ? "No allowed hosts are declared. Confirm network access is intentionally unrestricted or local-only."
+        : "No local provider program needs network host declarations.",
+  });
+
+  checks.push({
+    id: "matching-flow",
+    label: "Flow binding",
+    severity: matchingFlows.length > 0 ? "pass" : "warn",
+    message: matchingFlows.length > 0
+      ? `Matches ${matchingFlows.length} active flow trigger${matchingFlows.length === 1 ? "" : "s"}.`
+      : "No active flow trigger currently matches this provider.",
+  });
+
+  return {
+    provider,
+    ready: checks.every((check) => check.severity !== "block"),
+    checks,
+    matchingFlows,
+    recentRuns,
+    recentEvents,
+    eventTypes,
+    requiredCredentials,
+    allowedHosts,
+    hasProviderScript,
+    hasBuildReport,
+    hasSuccessfulSample,
+  };
+}
+
+async function providerMatchingFlows(
+  provider: FlowProvider,
+  eventTypes: string[],
+): Promise<ProviderApprovalMatchingFlow[]> {
+  const subscriptions = await getAllFlowTriggerSubscriptions({ workspaceId: provider.workspaceId });
+  const out: ProviderApprovalMatchingFlow[] = [];
+  for (const subscription of subscriptions) {
+    if (subscription.state !== "active") continue;
+    const matchedEventTypes = eventTypes.filter((eventType) =>
+      subscriptionMatchesProviderEvent(subscription, provider, eventType, {}),
+    );
+    if (matchedEventTypes.length === 0) continue;
+    out.push({
+      id: subscription.id,
+      flowName: subscription.flowName,
+      flowPath: subscription.flowPath,
+      state: subscription.state,
+      type: subscription.type,
+      matchedEventTypes,
+    });
+  }
+  return out;
+}
+
+function hasRunnableArtifact(provider: FlowProvider): boolean {
+  const artifact = isPlainObject(provider.artifact) ? provider.artifact : {};
+  const command = typeof artifact.command === "string" && artifact.command.trim();
+  const args = Array.isArray(artifact.args) && artifact.args.some((item) => typeof item === "string" && item.trim());
+  return Boolean(command || args);
+}
+
+function credentialNames(provider: FlowProvider): string[] {
+  const value = provider.manifest.requiredCredentials;
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      if (typeof item === "string") return item.trim();
+      if (isPlainObject(item) && typeof item.name === "string") return item.name.trim();
+      return "";
+    })
+    .filter(Boolean);
 }
 
 function createFlowProviderBridgeHandlers(api: OpenClawPluginApi): Map<string, (params: Record<string, unknown>) => Promise<unknown>> {
@@ -450,6 +674,12 @@ function numberParam(value: unknown, name: string): number {
 
 function stringArray(value: unknown): string[] {
   return Array.isArray(value) && value.every((item) => typeof item === "string") ? value : [];
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+    : [];
 }
 
 function positiveInteger(value: unknown): number | null {
