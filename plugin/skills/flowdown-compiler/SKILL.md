@@ -173,6 +173,10 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
        "providers": [],
        "externalHosts": []
      },
+     "resultContract": {
+       "finalFields": ["reviewedCount", "summary"],
+       "itemCardinality": ["reviewLogEntries has exactly one entry per reviewed email"]
+     },
      "sourceGaps": [],
      "unresolvedAssumptions": [],
      "stepMappings": [
@@ -198,7 +202,15 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
    `sourceGaps` and `unresolvedAssumptions` must be empty for an accepted
    build. If either list is non-empty, still write the report, but the build
    must not be accepted. `stepMappings` must include every source step by exact
-   step name.
+   step name. `resultContract` must list the exact final fields and any
+   cardinality rules from the source.
+
+   If a final result field is defined as one entry per source item, produce one
+   canonical entry per item in that field and update or merge it as more details
+   become known. Do not append extra action-specific entries to the same final
+   result list. If an audit trail needs multiple rows per item, use a separate
+   internal/debug/audit field that does not violate the named final result
+   field.
 
 ## Artifact Contract
 
@@ -219,6 +231,7 @@ Every local artifact must:
 - preserve the source `## Healing` policy in the compile report or artifact metadata so runtime healing can judge failures safely
 - fail loudly and non-zero if an unexpected exception prevents completion
 - call `flowdown result` or SDK `saveResult` exactly once for the final business result, unless the run fails before a result exists
+- preserve final result cardinality rules exactly, such as one review-log entry per reviewed email
 - exit with code `0` only when the run completed successfully
 
 ## Agent Call Rules
@@ -255,6 +268,7 @@ Before declaring the artifact complete, re-read the generated code and check it 
 - Every required input is read and validated.
 - Provider-triggered business data is read from `input.payload`, with `input.trigger` used only for metadata.
 - Every required output is produced in the final result.
+- Every final result list has the source-required item cardinality, with no duplicate canonical entries for one source item.
 - Every risky action follows the specified approval or escalation path.
 - Every agent call has a clear prompt, timeout, and structured schema when machine-readable output is needed.
 - Every source-required agent call is present and cannot be bypassed by a deterministic shortcut.
