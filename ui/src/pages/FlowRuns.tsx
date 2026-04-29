@@ -20,7 +20,7 @@ type Tab = "library" | "runs" | "providers";
 const TAB_LABELS: Record<Tab, string> = {
   library: "Library",
   runs: "Runs",
-  providers: "Providers",
+  providers: "Triggers",
 };
 const TAB_ORDER: Tab[] = ["library", "runs", "providers"];
 
@@ -43,7 +43,7 @@ export default function FlowRuns() {
     tab === "runs"
       ? `${runTotal} run${runTotal === 1 ? "" : "s"}`
       : tab === "providers"
-        ? `${providerCount} provider${providerCount === 1 ? "" : "s"}`
+        ? `${providerCount} trigger${providerCount === 1 ? "" : "s"}`
         : `${flowCount} flow${flowCount === 1 ? "" : "s"}`,
   );
 

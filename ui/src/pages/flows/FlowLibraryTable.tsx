@@ -5,8 +5,8 @@
 // old interpreter trigger runner has been removed.
 
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import { ChevronDown, ChevronRight, Hammer, Play, RefreshCw, Search, ShieldAlert } from "lucide-react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { ChevronDown, ChevronRight, Hammer, Pencil, Play, RefreshCw, Search, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -99,6 +99,20 @@ function describeTrigger(t: FlowTriggerSummary): string {
 function toWorkspaceRelative(flowPath: string): string {
   const m = flowPath.match(/\/workspaces\/[^/]+\/(.+)$/i);
   return m ? m[1] : flowPath;
+}
+
+/** Parent directory of a workspace-relative path. Empty string = workspace root. */
+function workspaceDirOf(relPath: string): string {
+  const norm = relPath.replace(/\\/g, "/");
+  const i = norm.lastIndexOf("/");
+  return i > 0 ? norm.slice(0, i) : "";
+}
+
+/** Build the workspace explorer URL for a flow's containing folder. */
+function workspaceFolderHref(workspaceId: string, flowPath: string): string {
+  const dir = workspaceDirOf(toWorkspaceRelative(flowPath));
+  const params = dir ? `?path=${encodeURIComponent(dir)}` : "";
+  return `/workspaces/${encodeURIComponent(workspaceId)}${params}`;
 }
 
 function decodeText(base64: string): string {
@@ -669,17 +683,35 @@ function FlowRow({
         className={`border-t ${open ? "bg-muted/20" : ""} hover:bg-muted/30 transition-colors cursor-pointer`}
         onClick={onToggle}
       >
-        <td className="px-2 py-1.5">
-          {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+        <td className="px-2 py-1.5 text-muted-foreground">
+          {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
         </td>
         <td className="px-2 py-1.5 font-medium">
           <div className="leading-tight truncate max-w-[260px]">{flow.name}</div>
-          <div className="text-[11px] leading-tight text-muted-foreground truncate max-w-[260px]">
-            {flow.description || flow.path.split(/[\\/]/).slice(-3).join("/")}
-          </div>
+          {flow.description ? (
+            <div className="text-[11px] leading-tight text-muted-foreground truncate max-w-[260px]">
+              {flow.description}
+            </div>
+          ) : (
+            <Link
+              to={workspaceFolderHref(flow.workspaceId, flow.path)}
+              onClick={(e) => e.stopPropagation()}
+              className="text-[11px] leading-tight text-muted-foreground hover:text-foreground hover:underline truncate max-w-[260px] block font-mono"
+              title={toWorkspaceRelative(flow.path)}
+            >
+              {flow.path.split(/[\\/]/).slice(-3).join("/")}
+            </Link>
+          )}
         </td>
-        <td className="px-2 py-1.5 text-muted-foreground text-[12px] truncate max-w-[160px]">
-          {flow.workspaceName}
+        <td className="px-2 py-1.5 text-[12px] truncate max-w-[160px]">
+          <Link
+            to={`/workspaces/${encodeURIComponent(flow.workspaceId)}`}
+            onClick={(e) => e.stopPropagation()}
+            className="text-muted-foreground hover:text-foreground hover:underline"
+            title={`Open ${flow.workspaceName}`}
+          >
+            {flow.workspaceName}
+          </Link>
         </td>
         <td className="px-2 py-1.5">
           {flow.triggers.length === 0 ? (
@@ -710,45 +742,51 @@ function FlowRow({
         <td className="px-2 py-1.5">
           <BuildCell build={latestBuild} progress={compileProgress} />
         </td>
-        <td className="px-2 py-1.5 text-muted-foreground tabular-nums">
-          {flow.stepCount}
-          {hasDownstream && (
-            <span className="ml-1 text-[10px] text-muted-foreground/70">
-              (+refs)
-            </span>
-          )}
+        <td className="px-2 py-1.5">
+          <span className="inline-flex items-center gap-1">
+            <Badge variant="secondary" className="font-mono tabular-nums text-[11px] px-1.5 py-0">
+              {flow.stepCount}
+            </Badge>
+            {hasDownstream && (
+              <span className="text-[10px] text-muted-foreground/70">+refs</span>
+            )}
+          </span>
         </td>
         <td className="px-2 py-1.5 text-right whitespace-nowrap">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7"
-            disabled={running || compiling}
-            onClick={(e) => { e.stopPropagation(); onRunLatestBuild(); }}
-            title="Run latest accepted build"
-            aria-label="Run latest accepted build"
-          >
-            <Play className={`h-3.5 w-3.5 ${running ? "animate-pulse" : ""}`} />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7"
-            disabled={running || compiling}
-            onClick={(e) => { e.stopPropagation(); onCompileAndRun(); }}
-            title="Compile and run"
-            aria-label="Compile and run"
-          >
-            <Hammer className={`h-3.5 w-3.5 ${compiling ? "animate-pulse" : ""}`} />
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 text-xs"
-            onClick={(e) => { e.stopPropagation(); onEdit(); }}
-          >
-            Edit
-          </Button>
+          <div className="inline-flex items-center gap-0.5">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7"
+              disabled={running || compiling}
+              onClick={(e) => { e.stopPropagation(); onRunLatestBuild(); }}
+              title="Run latest accepted build"
+              aria-label="Run latest accepted build"
+            >
+              <Play className={`h-3.5 w-3.5 ${running ? "animate-pulse" : ""}`} />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7"
+              disabled={running || compiling}
+              onClick={(e) => { e.stopPropagation(); onCompileAndRun(); }}
+              title="Compile and run"
+              aria-label="Compile and run"
+            >
+              <Hammer className={`h-3.5 w-3.5 ${compiling ? "animate-pulse" : ""}`} />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7"
+              onClick={(e) => { e.stopPropagation(); onEdit(); }}
+              title="Edit flow"
+              aria-label="Edit flow"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </Button>
+          </div>
         </td>
       </tr>
       {open && (
@@ -760,6 +798,7 @@ function FlowRow({
                 Parse error: {flow.parseError}
               </div>
             )}
+            <SourceBlock workspaceId={flow.workspaceId} workspaceName={flow.workspaceName} flowPath={flow.path} />
             {flow.triggers.length > 0 && (
               <TriggersBlock
                 triggers={flow.triggers}
@@ -772,7 +811,7 @@ function FlowRow({
               <BuildBlock build={latestBuild} progress={compileProgress} />
             )}
             {flow.steps.length > 0 && (
-              <StepsBlock steps={flow.steps} />
+              <StepsBlock steps={flow.steps} workspaceId={flow.workspaceId} />
             )}
           </td>
         </tr>
@@ -958,7 +997,44 @@ function TriggersBlock({
   );
 }
 
-function StepsBlock({ steps }: { steps: FlowSummary["steps"] }) {
+function SourceBlock({
+  workspaceId,
+  workspaceName,
+  flowPath,
+}: {
+  workspaceId: string;
+  workspaceName: string;
+  flowPath: string;
+}) {
+  const rel = toWorkspaceRelative(flowPath);
+  return (
+    <div>
+      <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1.5">
+        Source
+      </div>
+      <div className="rounded border bg-background px-2 py-2 text-[12px] flex items-center gap-2 flex-wrap">
+        <span className="text-muted-foreground">Workspace:</span>
+        <Link
+          to={`/workspaces/${encodeURIComponent(workspaceId)}`}
+          className="hover:underline text-foreground"
+        >
+          {workspaceName}
+        </Link>
+        <span className="text-muted-foreground">·</span>
+        <span className="text-muted-foreground">File:</span>
+        <Link
+          to={workspaceFolderHref(workspaceId, flowPath)}
+          className="font-mono hover:underline text-foreground truncate max-w-[420px]"
+          title={rel}
+        >
+          {rel}
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function StepsBlock({ steps, workspaceId }: { steps: FlowSummary["steps"]; workspaceId: string }) {
   return (
     <div>
       <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1.5">
@@ -979,21 +1055,31 @@ function StepsBlock({ steps }: { steps: FlowSummary["steps"] }) {
               <span className="flex-1 truncate">{s.name}</span>
               {refs.length > 0 && (
                 <span className="flex gap-1 flex-wrap">
-                  {refs.map((r, ri) => (
-                    <Badge
-                      key={`${ri}:${r.kind}:${r.name}`}
-                      variant="outline"
-                      className={
-                        r.kind === "job"
-                          ? "bg-violet-500/10 text-violet-700 border-violet-500/30 text-[10px] px-1 py-0"
-                          : r.kind === "flow"
-                            ? "bg-sky-500/10 text-sky-700 border-sky-500/30 text-[10px] px-1 py-0"
-                            : "bg-amber-500/10 text-amber-700 border-amber-500/30 text-[10px] px-1 py-0"
-                      }
-                    >
-                      {r.kind}: {r.name}
-                    </Badge>
-                  ))}
+                  {refs.map((r, ri) => {
+                    const cls = r.kind === "job"
+                      ? "bg-violet-500/10 text-violet-700 border-violet-500/30 text-[10px] px-1 py-0"
+                      : r.kind === "flow"
+                        ? "bg-sky-500/10 text-sky-700 border-sky-500/30 text-[10px] px-1 py-0"
+                        : "bg-amber-500/10 text-amber-700 border-amber-500/30 text-[10px] px-1 py-0";
+                    // Cross-flow refs assume the same workspace; library deep-link auto-expands the row.
+                    const href = r.kind === "flow"
+                      ? `/manage/flows/library?flow=${encodeURIComponent(r.name)}&ws=${encodeURIComponent(workspaceId)}`
+                      : r.kind === "job"
+                        ? "/jobs"
+                        : "/skills";
+                    return (
+                      <Link
+                        key={`${ri}:${r.kind}:${r.name}`}
+                        to={href}
+                        className="no-underline hover:opacity-80"
+                        title={`Open ${r.kind} ${r.name}`}
+                      >
+                        <Badge variant="outline" className={cls}>
+                          {r.kind}: {r.name}
+                        </Badge>
+                      </Link>
+                    );
+                  })}
                 </span>
               )}
               {s.hasWait && (

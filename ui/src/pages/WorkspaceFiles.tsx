@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { FolderPlus, GitBranch, Loader2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -20,6 +20,10 @@ import FoldPanel from "@/components/workspace/FoldPanel";
 export default function WorkspaceFiles() {
   const { workspaceId } = useParams<{ workspaceId: string }>();
   const navigate = useNavigate();
+  // Deep-link: `/workspaces/<id>?path=<dir>` opens the explorer at that
+  // sub-directory. Used by the Flow Library to link to a flow's folder.
+  const [searchParams] = useSearchParams();
+  const initialPath = searchParams.get("path") ?? undefined;
   const api = useJobsApi();
   const { status } = useGatewayStatus();
   const { query: searchQuery, setQuery: setSearchQuery } = useHeaderSearch();
@@ -231,6 +235,7 @@ export default function WorkspaceFiles() {
         hideToolbar
         headerActions={headerActions}
         workspaceName={detail.workspace.name}
+        initialPath={initialPath}
         protectedPaths={detail.protectedPaths}
         protectedExact={detail.protectedExact}
       />
