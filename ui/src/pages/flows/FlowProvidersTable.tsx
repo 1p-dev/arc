@@ -230,15 +230,13 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
                 const types = eventTypes(provider);
                 return (
                   <Fragment key={provider.id}>
-                    <tr className="border-b transition-colors hover:bg-muted/25">
-                      <td className="px-3 py-3 align-top">
-                        <button
-                          className="rounded p-1 hover:bg-muted"
-                          onClick={() => void toggleExpanded(provider)}
-                          aria-label={isOpen ? "Collapse provider" : "Expand provider"}
-                        >
-                          {isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                        </button>
+                    <tr
+                      className={`border-b transition-colors cursor-pointer ${isOpen ? "bg-muted/20" : "hover:bg-muted/25"}`}
+                      onClick={() => void toggleExpanded(provider)}
+                      aria-expanded={isOpen}
+                    >
+                      <td className="px-3 py-3 align-top text-muted-foreground">
+                        {isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                       </td>
                       <td className="px-3 py-3 align-top">
                         <div className="truncate font-medium leading-5 text-foreground">{provider.name}</div>
@@ -281,7 +279,10 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
                       <td className="px-3 py-3 align-top text-xs text-muted-foreground">
                         {formatRelative(provider.updatedAt)}
                       </td>
-                      <td className="px-3 py-3 text-right align-top">
+                      <td
+                        className="px-3 py-3 text-right align-top"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <Switch
                           checked={provider.state === "active"}
                           disabled={busyIds.has(provider.id)}
