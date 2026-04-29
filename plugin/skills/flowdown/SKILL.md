@@ -1,6 +1,6 @@
 ---
 name: flowdown
-description: "Author, review, lint, preview, compile, and run Flowdown FLOW.md business-process specifications. Use when the operator mentions flows, Flowdown, FLOW.md, repeatable processes, workflow drafting, flow compilation, or flow execution."
+description: "Author, review, lint, preview, compile, and run Flowdown FLOW.md business-process specifications after flow-router has selected the Flowdown source workflow. Use for readable FLOW.md authoring/editing and source validation, not as the first router for flow, trigger, provider, compile, or run requests."
 metadata:
   openclaw:
     emoji: "📐"
@@ -8,6 +8,12 @@ disable-model-invocation: true
 ---
 
 # Flowdown
+
+## Routing Gate
+
+If you loaded this skill directly because the operator mentioned a flow, trigger, provider, compile, build, accepted build, run, schedule, watcher, or automation, stop and load `flow-router` before acting.
+
+Use this skill only after the route is source authoring, source editing, linting, or source review. For compile, accept/run, provider approval, trigger setup, runtime diagnostics, or tool/method lookup, follow `flow-router` to the correct skill first.
 
 ## Purpose
 
@@ -255,18 +261,21 @@ Do not present a new flow as accepted if it only passes structurally but still r
 
 ## Compiling A Flow
 
-When the operator asks to compile, build, implement, regenerate, or test a flow as runnable code, use the `flowdown-compiler` skill.
+When the operator asks to compile, build, implement, regenerate, or test a flow as runnable code, route through `flow-router` and then use `flowdown-tools`.
 
 Compilation is an LLM task. Do not hand-write low-level runtime steps into the source file to compensate for missing compiler behaviour. If the compiler needs a loop, queue, schema, API call, local file, or retry wrapper, it generates that in the artifact.
+
+The operator session does not load `flowdown-compiler` and does not inspect compiler internals. It starts the compiler with `flow.compile.start`, checks `flow.compile.status`, and later accepts with `flow.compile.accept`. The spawned compiler LLM session receives the `flowdown-compiler` skill automatically.
 
 Normal compile path:
 
 1. Confirm the `FLOW.md` is lint-clean and business-readable.
-2. Start `flow.compile.start` for the flow.
-3. Let the compiler LLM generate the artifact and manifest.
-4. Check `flow.compile.status`.
-5. Use `flow.compile.accept` only when the build report is acceptable.
-6. Start the accepted build through the run-management surface when requested.
+2. Read `flowdown-tools` for the public management method surface.
+3. Start `flow.compile.start` for the flow.
+4. Let the compiler LLM generate the artifact and manifest.
+5. Check `flow.compile.status`.
+6. Use `flow.compile.accept` only when the build report is acceptable.
+7. Start the accepted build through the run-management surface when requested.
 
 ## Running A Flow
 

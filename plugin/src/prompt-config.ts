@@ -145,9 +145,9 @@ const COMMON_HINTS = [
   "playwright",
 ];
 
-/** Max hinted skills per agent. Bumped from 10 to 11 when adding
- * `things-we-can-do` so no existing common hint dropped off any role. */
-const HINT_CAP = 11;
+/** Max hinted skills per agent. Bumped from 11 to 13 so main keeps the
+ * Flowdown router/tool hints without dropping the shared platform map. */
+const HINT_CAP = 13;
 
 /**
  * Default hinted skills per agent role/id. Capped at HINT_CAP (via slice
@@ -156,7 +156,7 @@ const HINT_CAP = 11;
  * once role-specific hints are prepended.
  */
 export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
-  main: ["create-agent", "work-router", "system-knowledge", "cron-scheduling", "web-tools", "google-workspace", ...COMMON_HINTS],
+  main: ["create-agent", "work-router", "flow-router", "flowdown-tools", "system-knowledge", "cron-scheduling", "web-tools", "google-workspace", ...COMMON_HINTS],
   coordinator: ["work-router", "job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
   general: ["work-router", "google-workspace", "web-tools", "sidecar", ...COMMON_HINTS],
   coder: ["git-workspace", "frontend-design", "website-builder", ...COMMON_HINTS],
@@ -252,7 +252,7 @@ export const ROLE_FORCE_DEFAULTS: Record<string, string[]> = {
    * extras, then security. Adding a nano-skill to NANO_BASELINE now
    * propagates here automatically.
    */
-  main: ["nano-main-identity", ...NANO_BASELINE, ...NANO_MAIN_EXTRAS, ...SECURITY],
+  main: ["nano-main-identity", ...NANO_BASELINE, ...NANO_MAIN_EXTRAS, ...SECURITY, "work-router"],
   coordinator: [...NANO_BASELINE, ...NANO_CONFIG, ...SECURITY, "work-router", "job-coordinator"],
   coder: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "job-worker-code"],
   writer: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "job-worker-writing"],

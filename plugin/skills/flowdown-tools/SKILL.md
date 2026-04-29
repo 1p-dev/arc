@@ -217,6 +217,14 @@ Agents and UI manage Flowdown through gateway management methods.
 
 Use whatever gateway/RPC tool the environment provides. The public method names below are the contract.
 
+If the only available bridge is the OpenClaw CLI, call methods directly with:
+
+```bash
+openclaw gateway call <method> --params '<json-object>' --json --timeout <milliseconds>
+```
+
+Do not search repository source or OpenClaw docs to discover these method names before using them. This skill is the contract.
+
 ### Compile and Builds
 
 - `flow.compile.start`

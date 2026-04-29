@@ -162,6 +162,8 @@ The work has multiple distinct parts, benefits from planning, or needs more than
 
 The work follows a defined business process where ordering matters, error handling must be explicit, and the process should be reusable. A flow is not hand-executed chat instructions. It is readable `FLOW.md` source that passes lint, is compiled by an LLM into an executable artifact, and then runs through the Flowdown runtime.
 
+Operator wording can be misleading. If they say "quick job", "cron", "every 10 minutes", "send me a summary", or "check my inbox", still classify by shape, not words. Scheduled multi-step checks with state, summaries, notifications, approvals, or external watchers are usually Flowdown work, not raw cron prompt work.
+
 **Signals:**
 - The process will be repeated (weekly triage, onboarding, incident response)
 - Ordering is critical -- step 3 must not run before step 2 completes

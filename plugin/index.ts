@@ -2051,11 +2051,13 @@ const teamOrchestration = {
           }
         }
 
-        // Flow-editor session: inject the flowdown skill so the LLM has
-        // the full authoring spec from the first turn.
+        // Flow-editor session: inject Flowdown routing + authoring skills so
+        // the LLM starts in v2 mode from the first turn. `flow-router` comes
+        // before `flowdown` so run/test/provider requests do not jump straight
+        // into source editing.
         const flowEditorActive = isFlowEditorSession(sessionKey);
         if (flowEditorActive) {
-          const flowEditorSkillNames = ["flowdown"];
+          const flowEditorSkillNames = ["flow-router", "flowdown"];
           const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map(s => s.name));
           for (const name of flowEditorSkillNames) {
             if (alreadyLoaded.has(name)) continue;

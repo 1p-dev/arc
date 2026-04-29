@@ -16,6 +16,8 @@ Use this skill after `work-router` has decided that the request is Flowdown-rela
 
 This skill only routes. The detailed product model and Flowdown routing map live in `easy-flows` under skill data. Read that when you need context, then use this skill to pick the next action skill.
 
+If the user asks for a "quick job", "cron", or "schedule" but the work is a repeatable process with external checks, state, summaries, approvals, or notification logic, treat it as flow-shaped until `work-router` proves otherwise. Do not jump straight to cron tools just because the user used the word "job" or "every N minutes".
+
 ## First Rule
 
 Do not run or simulate `FLOW.md` directly in chat.
@@ -59,7 +61,7 @@ For full explanations of these routes, read `easy-flows`.
 | Decide if work should become a flow | `easy-flows`, then `flowdown` if yes |
 | New or edited `FLOW.md` | `flowdown` |
 | Lint/review/preview source | `flowdown` |
-| Compile into executable artifact | `flowdown-compiler`, `flowdown-tools` |
+| Compile into executable artifact | `flowdown-tools` |
 | Accept or run a build | `flowdown`, `flowdown-tools` |
 | Manage CLI, SDK, gateway methods, runs, providers, or diagnostics | `flowdown-tools` |
 | Scheduled/event automation | `trigger-setup`, `flowdown-tools` |
@@ -79,3 +81,4 @@ If the route is ambiguous, read `easy-flows` first and make a recommendation ins
 - Do not put provider code, JSON trigger declarations, credentials, payload shapes, or cursors into `FLOW.md`.
 - Do not activate providers from inference, silence, or dry-run success alone.
 - Do not skip the compiler LLM for runnable artifacts.
+- Do not load `flowdown-compiler` in the operator session just to compile a flow. The operator session calls `flow.compile.start`; the compiler session receives `flowdown-compiler`.

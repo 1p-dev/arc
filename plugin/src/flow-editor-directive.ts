@@ -4,7 +4,7 @@
  * Mirrors the forge-directive pattern: a process-local map tracks sessions
  * that were opened via the "Edit flow" button on the Flows management page.
  * The `before_prompt_build` hook reads this to inject flow-editing context
- * into the system prompt and force-load the `flowdown` skill.
+ * into the system prompt and force-load the Flowdown routing/authoring skills.
  */
 
 import * as nodePath from "path";
@@ -34,20 +34,22 @@ export function getFlowEditorState(sessionKey: string): FlowEditorSessionState |
 export function buildFlowEditorDirective(sessionKey: string): string {
   const state = flowEditorSessions.get(sessionKey);
   const openclawHome = nodePath.join(os.homedir(), ".openclaw");
+  const flowRouterSkillPath = nodePath.join(openclawHome, "skills", "flow-router", "SKILL.md");
   const flowdownSkillPath = nodePath.join(openclawHome, "skills", "flowdown", "SKILL.md");
 
   const lines = [
     "## Flow editor session",
-    `This session is a **flow editor**. The operator opened it from the Flows management page to view and edit a specific flow. Stay in flow-editing mode; use the flowdown skill for authoring guidance.`,
+    `This session is a **flow editor**. The operator opened it from the Flows management page to view and edit a specific flow. Stay in Flowdown v2 mode and route every flow action before acting.`,
     "",
     "**Required first step (before replying)**:",
-    `1. \`read_file\` \`${flowdownSkillPath}\` -- the full Flowdown authoring/editing spec.`,
+    `1. \`read_file\` \`${flowRouterSkillPath}\` -- decides whether this is authoring, linting, compile, accept/run, provider setup, or debugging.`,
+    `2. \`read_file\` \`${flowdownSkillPath}\` -- the full Flowdown authoring/editing spec when the routed action touches source.`,
   ];
 
   if (state) {
     lines.push(
-      `2. Open the flow in the visualiser: \`workspace_preview({ workspaceId: "${state.workspaceId}", path: "${state.flowPath}", mode: "wide" })\``,
-      `3. \`read_file\` the flow source so you understand its current content.`,
+      `3. Open the flow in the visualiser: \`workspace_preview({ workspaceId: "${state.workspaceId}", path: "${state.flowPath}", mode: "wide" })\``,
+      `4. \`read_file\` the flow source so you understand its current content.`,
       "",
       "**Flow being edited:**",
       `- Name: **${state.flowName}**`,
@@ -64,7 +66,7 @@ export function buildFlowEditorDirective(sessionKey: string): string {
   lines.push(
     "",
     "When editing the flow file, always write the full updated FLOW.md back. After each edit the visualiser auto-refreshes so the operator sees changes immediately.",
-    "If the operator asks to run/test the flow, use the Flowdown v2 lifecycle: lint the source, compile with `flow.compile.start`, accept with `flow.compile.accept`, then start the accepted artifact with `flow.runs.start`. The old interpreter tools have been removed.",
+    "If the operator asks to run/test/compile/approve/debug the flow, route through `flow-router` first. Use the Flowdown v2 lifecycle: lint the source, compile with `flow.compile.start`, accept with `flow.compile.accept`, then start the accepted artifact with `flow.runs.start`. The old interpreter tools have been removed.",
   );
 
   return lines.join("\n");
