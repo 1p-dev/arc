@@ -82,3 +82,4 @@ If the route is ambiguous, read `easy-flows` first and make a recommendation ins
 - Do not activate providers from inference, silence, or dry-run success alone.
 - Do not skip the compiler LLM for runnable artifacts.
 - Do not load `flowdown-compiler` in the operator session just to compile a flow. The operator session calls `flow.compile.start`; the compiler session receives `flowdown-compiler`.
+- Do not use long blocking compile waits or background process polling in chat. Use `flow.compile.status` with `wait: false` and check again after a short pause.

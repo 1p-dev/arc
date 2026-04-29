@@ -1,13 +1,13 @@
 ---
 name: flowdown-compiler
-description: Take a Flowdown FLOW.md specification, understand the process it describes, and turn it into a running JavaScript executable program. Use when the operator asks to compile, build, implement, regenerate, or test a Flowdown flow as runnable code that calls the flowdown CLI or FlowdownRuntime SDK.
+description: Take a Flowdown FLOW.md specification, understand the process it describes, and turn it into a running mini-application. Use when the operator asks to compile, build, implement, regenerate, or test a Flowdown flow as runnable code that uses the Flowdown runtime API, CLI, or SDK.
 ---
 
 # Flowdown Compiler
 
 ## Purpose
 
-Your job is to take a Flowdown specification, read it carefully, work out what running process it describes, and turn it into a working executable program.
+Your job is to take a Flowdown specification, read it carefully, work out what running process it describes, and turn it into a working mini-application.
 
 The `FLOW.md` file is the specification. The compiled artifact is the implementation. Keep the specification readable for operators and put execution detail in code. The artifact may use loops, queues, API calls, data shaping, retries, helper functions, local files, SDKs, and any libraries available in its execution environment.
 
@@ -15,7 +15,7 @@ Easy owns run records, visibility, agent calls, operator interaction, and final 
 
 When this skill is invoked by `flow.compile.start`, you are inside a compiler LLM session. Write the generated files into the build directory named in the prompt and finish by writing `build-manifest.json`. Do not call `flow.build` or `flow.runs.start` yourself in that mode. The Flowdown compile orchestrator reads your manifest, validates it, and registers the build.
 
-JavaScript is the current compiler target. Generate Node-compatible JavaScript artifacts for now. The Flowdown runtime contract is language-neutral so other targets can be added later, but do not generate C#, Python, shell, or external-workflow artifacts unless the project has explicitly added that target.
+This skill describes what compiled Flowdown mini-apps need regardless of language. JavaScript is the current implemented compiler target, so generate Node-compatible JavaScript artifacts for now. The Flowdown runtime contract is language-neutral so other targets can be added later, but do not generate C#, Python, shell, or external-workflow artifacts unless the project has explicitly added that target.
 
 ## Mission-Critical Contract
 
@@ -26,6 +26,8 @@ The linter is expected to catch unclear or unsafe source, but the compiler must 
 The generated program must be robust enough for repeated unattended runs. Implement explicit exception handling for runtime calls, agent calls, external API calls, parsing, schema validation, file access, batching, retries, stop requests, and finalisation. Every meaningful failure must be logged or surfaced through the Flowdown runtime before the program exits non-zero.
 
 The generated program must also be observable throughout the run. It must log continually to Flowdown as it moves through the process, not only at start and finish. Long-running or batch flows must produce enough status, progress, and log events for the UI to show what is happening and where a failure occurred.
+
+The generated program must be real software, not a thin wrapper that asks an agent to do the work. Use ordinary APIs, SDKs, files, libraries, data structures, and direct integration clients for deterministic mechanics. Examples: read email through the provider payload, IMAP/Gmail API, or a configured mailbox client; send notifications through the configured notification API; write files directly; parse JSON locally. Do not call the main agent or a named specialist agent to act as an API adapter for Gmail, IMAP, Telegram, Slack, files, databases, or other deterministic systems. If the needed API, credential, provider payload, or runtime capability is missing, report a source gap or required configuration. Do not hide the gap by delegating the mechanics to an LLM.
 
 Source-required agent judgement is mandatory. If the Flowdown source says to use the default agent, a named agent, an LLM, or agent judgement for classification, review, drafting, approval preparation, research, interpretation, or any other decision, the artifact must call the runtime agent interface for that work. Do not replace a source-required agent call with local deterministic rules or heuristics just because the answer seems obvious. If the required agent call cannot be implemented with the available runtime grants, stop compilation and report the missing runtime capability.
 
@@ -60,7 +62,18 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
    Identify the goal, trigger, inputs, required systems, output, agent judgement points, operator gates, failure handling, risky actions, and `## Healing` policy. If the source is too vague to compile safely, stop and ask for the missing business rule.
 
 2. **Choose the artifact shape.**
-   Default to one Node `.mjs` entrypoint. Use helper files only when they remove real complexity. The entrypoint must run as a normal local program and must not depend on hidden agent context.
+   Default to a small Node source project, not a disposable one-file script. Use one `.mjs` entrypoint plus helper files when they make the program clearer. The entrypoint must run as a normal local program and must not depend on hidden agent context.
+
+   Required generated files for normal compilations:
+
+   - `artifact.mjs` -- executable entrypoint
+   - `default-config.json` -- safe default settings and tunable parameters
+   - `config.schema.json` -- JSON Schema for runtime configuration
+   - `artifact.smoke.test.mjs` -- focused mini test suite or smoke test
+   - `compile-report.json`
+   - `build-manifest.json`
+
+   Generate additional `src/*.mjs` files when the program has more than trivial logic. Keep this source in the build output so the next compile can inspect, modify, and reuse the existing implementation instead of rewriting from scratch. If the compiler prompt includes an existing source directory or previous build source, use it as the starting point and patch it deliberately.
 
 3. **Map Flowdown to code.**
    Convert readable process steps into ordinary program structure:
@@ -75,7 +88,37 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
 4. **Implement full failure handling.**
    For every operation that can fail, decide from the specification whether to retry, escalate, skip, stop, or fail the run. If the specification does not say, stop compilation and report the missing rule.
 
-5. **Use Flowdown runtime calls deliberately.**
+5. **Use JSON configuration deliberately.**
+   Every artifact must accept runtime configuration without recompilation. Load configuration from these sources in this order:
+
+   1. `default-config.json` generated with the artifact
+   2. optional JSON at `FLOWDOWN_FLOW_CONFIG_JSON`
+   3. optional JSON file at `FLOWDOWN_FLOW_CONFIG_PATH`
+   4. optional `config` object inside `EASY_FLOW_INPUT_JSON`
+
+   Validate the merged configuration against `config.schema.json` before doing work. Put operational parameters in config instead of hard-coding them: inbox names, polling limits, batch sizes, timeouts, retry counts, notification destinations, dry-run switches, API endpoint names, and feature flags. Do not put secrets in `default-config.json`; secrets must come from the local environment, provider grant, runtime grant, credential store, or another approved host mechanism.
+
+6. **Use a proper local datastore for durable app state.**
+   If the flow needs to remember anything across runs, use a real datastore rather than ad hoc JSON scratch files. The normal local default is SQLite owned by the compiled mini-app. Use `FLOWDOWN_APP_DATA_DIR` as the writable durable directory and create a database such as `app.sqlite` or `<flow-name>.sqlite` there.
+
+   Recommended model:
+
+   - one app database per workspace and flow for durable operational state
+   - rows keyed by `runId`, source ids, message ids, or provider event ids when state is per run or per source item
+   - schema creation and lightweight migrations at startup
+   - indexes for idempotency and lookups such as processed emails, sent notifications, last seen cursors, or retry history
+   - tests that use a temporary database path
+
+   Do not write to Easy's orchestration SQLite database directly. That database is owned by the platform. Use Flowdown runtime calls for run logs, events, status, progress, and final results. Use the app database for the mini-app's own durable operational state.
+
+   If the flow truly has no durable state, state that in the compile report. If a flow needs state but the target environment has no durable data directory or database library, report a source/runtime gap instead of faking persistence with unstable files.
+
+7. **Implement deterministic integrations directly.**
+   Use direct code for external systems whenever the task is mechanical. If the flow needs to read an inbox, the artifact should read the provider payload or call a mailbox API/client. If it needs to send a Telegram message, it should call the configured Telegram API/client. If it needs to write reports, it should write files. LLM calls are for reasoning, judgement, drafting, interpretation, summarisation, classification, or review, not for doing deterministic IO on behalf of the program.
+
+   If direct integration is impossible because the source does not name the system, the config is missing, or the runtime does not expose the required capability, stop and report the missing item in `sourceGaps` or `unresolvedAssumptions`.
+
+8. **Use Flowdown runtime calls deliberately.**
    Generated local artifacts should use the `flowdown` CLI or `FlowdownRuntime` SDK. At minimum:
    - log meaningful milestones
    - update status during long phases
@@ -88,16 +131,19 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
 
    For agent calls, timeout values are milliseconds. The canonical CLI flag is `--timeout-ms`. Do not use `--timeout-seconds`, `--timeoutSeconds`, natural-language timeout flags, or undocumented aliases.
 
-6. **Add debug support.**
+9. **Add debug support.**
    Every artifact must support debug mode through `FLOWDOWN_DEBUG=1` and `--debug`. In debug mode, emit `debug` level Flowdown logs for internal decisions, payload summaries, retry state, branch choices, and integration boundaries. If `FLOWDOWN_DEBUG_LOG_PATH` is set, also write an artifact-local JSONL debug log there. Do not write secrets, tokens, full credentials, or unnecessary customer data to debug logs.
 
-7. **Prefer structured agent results.**
+10. **Prefer structured agent results.**
    When code needs a machine decision from an agent, pass a JSON Schema. Treat invalid schema responses, timeouts, and failed calls as explicit branches in the program.
 
-8. **Revalidate the produced code.**
+11. **Generate and run a mini test suite.**
+   Produce `artifact.smoke.test.mjs` or an equivalent small local test file. It must test the important deterministic paths without calling real external services or real LLMs. Mock the `flowdown` CLI, external API clients, provider payloads, and agent responses. At minimum, test config loading/validation, one successful path, one failure/skip/escalation path, and final result shape. If the source includes agent judgement, test the structured-response handling with a fake valid response and a fake invalid/timeout response.
+
+12. **Revalidate the produced code.**
    After generating code, do a second sweep against the source `FLOW.md`. Confirm every step, branch, gate, output, failure path, and runtime call is implemented exactly once in the right place. Fix any mismatch before reporting done.
 
-9. **Register and run when asked.**
+13. **Register and run when asked.**
    The local `flowdown` CLI is for code that is already running inside a Flowdown run. It is not the build registration API. In normal orchestrated compilation, do not register or start the build yourself. Write `build-manifest.json` and let `flow.compile.accept` call `flow.build`.
 
    If the operator has explicitly asked you to perform manual registration outside the compile orchestrator, use the Easy/OpenClaw gateway management methods from `FLOW-RUNTIME-SPEC.md`.
@@ -121,13 +167,29 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
          "flowName": "flow-name",
          "flowPath": "/absolute/or/workspace/path/FLOW.md"
        },
-       "filesGenerated": ["artifact.mjs", "compile-report.json", "build-manifest.json"],
+       "filesGenerated": [
+         "artifact.mjs",
+         "default-config.json",
+         "config.schema.json",
+         "artifact.smoke.test.mjs",
+         "compile-report.json",
+         "build-manifest.json"
+       ],
+       "sourceFiles": ["artifact.mjs"],
+       "configFiles": ["default-config.json", "config.schema.json"],
+       "testFiles": ["artifact.smoke.test.mjs"],
        "runtimeCalls": ["log", "status", "progress", "result", "heartbeat"],
        "runtimePermissions": {
          "agents": [],
          "providers": [],
          "externalHosts": []
        },
+       "persistence": {
+         "usesDatabase": false,
+         "reason": "No durable app state required."
+       },
+       "llmUseCases": [],
+       "directIntegrations": [],
        "sourceGaps": [],
        "unresolvedAssumptions": [],
        "stepMappings": [
@@ -158,7 +220,7 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
 
    If the workspace id is not available from the operator request, active workspace context, file path, or gateway workspace listing, stop and report that missing value. Do not invent a workspace id.
 
-10. **Produce the acceptance compile report.**
+14. **Produce the acceptance compile report.**
    The compile report is not chat prose. It is a machine-checked JSON file used
    by the Flowdown build orchestrator before the artifact can be accepted. It
    must prove that the generated code implements the source flow without hidden
@@ -173,13 +235,44 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
        "flowName": "support-email-review",
        "flowPath": "flows/support-email-review/FLOW.md"
      },
-     "filesGenerated": ["artifact.mjs", "compile-report.json", "build-manifest.json"],
+     "filesGenerated": [
+       "artifact.mjs",
+       "default-config.json",
+       "config.schema.json",
+       "artifact.smoke.test.mjs",
+       "compile-report.json",
+       "build-manifest.json"
+     ],
+     "sourceFiles": ["artifact.mjs", "src/integrations.mjs"],
+     "configFiles": ["default-config.json", "config.schema.json"],
+     "testFiles": ["artifact.smoke.test.mjs"],
      "runtimeCalls": ["log", "status", "progress", "result", "heartbeat", "call-agent"],
      "runtimePermissions": {
        "agents": ["passthrough"],
        "providers": [],
        "externalHosts": []
      },
+     "persistence": {
+       "usesDatabase": true,
+       "engine": "sqlite",
+       "location": "FLOWDOWN_APP_DATA_DIR/app.sqlite",
+       "schemaFiles": ["src/schema.sql"],
+       "durableState": ["processed message ids", "last seen cursor"]
+     },
+     "llmUseCases": [
+       {
+         "purpose": "classify customer intent",
+         "agent": "passthrough",
+         "whyLlmIsNeeded": "business judgement is required by FLOW.md"
+       }
+     ],
+     "directIntegrations": [
+       {
+         "system": "support mailbox",
+         "implementation": "provider payload or configured mailbox client",
+         "configKeys": ["inboxName", "maxEmails"]
+       }
+     ],
      "resultContract": {
        "finalFields": ["reviewedCount", "summary"],
        "itemCardinality": ["reviewLogEntries has exactly one entry per reviewed email"]
@@ -212,6 +305,16 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
    step name. `resultContract` must list the exact final fields and any
    cardinality rules from the source.
 
+   `llmUseCases` must list every runtime LLM or agent call and why it is true
+   judgement rather than deterministic IO. `directIntegrations` must list
+   every non-LLM integration the program uses or expects through provider
+   payloads/configuration. A build that uses an agent as a generic email,
+   messaging, file, database, or API adapter must not be accepted.
+
+   `persistence` must state whether the mini-app uses a database. If it does,
+   name the engine, location, schema/migration files, and what durable state it
+   stores. If it does not, explain why no durable app state is required.
+
    If a final result field is defined as one entry per source item, produce one
    canonical entry per item in that field and update or merge it as more details
    become known. Do not append extra action-specific entries to the same final
@@ -224,6 +327,8 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
 Every local artifact must:
 
 - read input from `EASY_FLOW_INPUT_JSON`
+- load and validate JSON configuration from `default-config.json`, optional Flowdown config environment values, and `input.config`
+- use `FLOWDOWN_APP_DATA_DIR` for durable mini-app data when persistent state is needed
 - use `EASY_RUN_ID` only through the CLI or SDK unless direct RPC is necessary
 - treat `FLOWDOWN_RUNTIME_ENDPOINT` and `FLOWDOWN_CAPABILITY_GRANT` as runtime-provided values
 - emit logs/status/progress for operator visibility
@@ -240,6 +345,9 @@ Every local artifact must:
 - call `flowdown result` or SDK `saveResult` exactly once for the final business result, unless the run fails before a result exists
 - preserve final result cardinality rules exactly, such as one review-log entry per reviewed email
 - preserve primary business categories separately from attention/escalation handling
+- implement deterministic IO directly through code, provider payloads, configured clients, or runtime RPC rather than through LLM delegation
+- use a proper datastore, normally SQLite, for durable operational state across runs
+- include a mini test suite that can run without live external services or real LLM calls
 - exit with code `0` only when the run completed successfully
 
 ## Agent Call Rules
@@ -249,6 +357,8 @@ Use an agent call when judgement, interpretation, drafting, review, research, or
 When the source explicitly requires agent judgement, that call is not optional. Deterministic code may prepare context, enforce hard safety rules, validate the structured response, and decide what to do with invalid or timed-out responses. It must not replace the required agent decision with local rules.
 
 Default to `passthrough` for raw LLM judgement. Omit `--agent` in `flowdown call-agent` unless the flow names a specialist or the task genuinely needs agentic overhead such as tools, skills, workspace actions, or domain memory.
+
+Never ask the main agent or a named agent to read an inbox, send Telegram, fetch a record, write a file, call an API, or perform other mechanical IO simply because the generated code does not have an integration. That is a compile failure or missing capability, not a valid architecture.
 
 When structured output is needed, require JSON Schema. The schema should be narrow, explicit, and business-oriented. Include enums for categories and decisions where possible.
 
@@ -266,6 +376,10 @@ Handle these outcomes explicitly:
 - Keep business-readable intent in `FLOW.md` and implementation mechanics in the artifact.
 - Do not silently send high-risk actions such as refunds, cancellations, legal replies, or external notifications without the approval path described by the source flow.
 - Do not hide assumptions in code. If an assumption affects behaviour, stop and ask for the missing rule instead of compiling.
+- Do not use LLM calls as substitutes for missing integrations.
+- Do not hard-code operational parameters that should be changeable through JSON config.
+- Do not generate source that future compilers cannot inspect and maintain.
+- Do not write to the platform orchestration database directly. Generated mini-apps own their app database; Easy owns its orchestration database.
 
 ## Revalidation Checklist
 
@@ -274,12 +388,16 @@ Before declaring the artifact complete, re-read the generated code and check it 
 - Every source step is implemented.
 - Every source branch condition is represented.
 - Every required input is read and validated.
+- JSON config is loaded, merged, validated, and used for tunable behaviour.
+- Durable state uses an app-owned datastore, normally SQLite under `FLOWDOWN_APP_DATA_DIR`, or the compile report explains why no durable datastore is needed.
 - Provider-triggered business data is read from `input.payload`, with `input.trigger` used only for metadata.
 - Every required output is produced in the final result.
 - Every final result list has the source-required item cardinality, with no duplicate canonical entries for one source item.
 - Every risky action follows the specified approval or escalation path.
 - Every agent call has a clear prompt, timeout, and structured schema when machine-readable output is needed.
 - Every source-required agent call is present and cannot be bypassed by a deterministic shortcut.
+- Every LLM call is justified as judgement in `llmUseCases`.
+- Deterministic IO is implemented directly or reported as a missing integration; no agent is used as an API adapter.
 - Every loop has progress reporting and a stop/heartbeat check.
 - Heartbeat handling parses CLI JSON and checks `stopRequested === true`, not string matching against stdout.
 - Continuous Flowdown logs exist for meaningful phases, branches, retries, escalations, and finalisation.
@@ -288,6 +406,7 @@ Before declaring the artifact complete, re-read the generated code and check it 
 - Every specified retry, skip, fail, escalation, or operator gate exists in code.
 - No implementation behaviour relies on an unstated business rule.
 - The artifact passes syntax checks and the most focused available runtime test.
+- The mini test suite exists and covers config validation, success, failure/escalation, and any structured LLM response handling.
 
 ## JavaScript Starting Point
 
@@ -317,12 +436,17 @@ A compilation is done when:
 
 - the artifact is saved in the chosen flow build location
 - generated code has no placeholder implementation
+- generated code is maintainable source, with helper modules where useful, not an opaque prompt wrapper
+- generated code accepts JSON config without recompilation
+- generated code uses an app-owned datastore for durable operational state where the flow needs memory across runs
 - generated code makes no unstated business assumptions
 - generated code has explicit error handling for runtime calls, agent calls, parsing, external systems, and finalisation
 - generated code logs continually to Flowdown and supports debug mode
 - generated code implements every source-required agent judgement point as a runtime agent call
 - agent calls use schemas where machine-readable decisions are expected
+- LLM calls are limited to reasoning/judgement and default to `passthrough` unless a specialist is truly needed
+- deterministic integrations are implemented directly or reported as source/runtime gaps
 - long-running loops can observe stop requests
 - the artifact can be started by `flow.runs.start`
-- at least one local smoke run or focused test proves the artifact can call the Flowdown runtime
+- a mini test suite is generated and at least one local smoke run or focused test proves the artifact can call the Flowdown runtime
 - the second-sweep revalidation checklist has been completed and reported

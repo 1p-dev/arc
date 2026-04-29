@@ -15,6 +15,7 @@ EASY_AGENT_ID
 FLOWDOWN_RUNTIME_ENDPOINT
 FLOWDOWN_CAPABILITY_GRANT
 FLOWDOWN_CLI_PATH
+FLOWDOWN_APP_DATA_DIR
 FLOWDOWN_DEBUG
 FLOWDOWN_DEBUG_LOG_PATH
 ```
@@ -31,18 +32,55 @@ Do not spawn `FLOWDOWN_CLI_PATH` directly from JavaScript. Deployed `.mjs` files
 
 ## Recommended structure
 
-Use one `main()` function and small helper functions:
+The JavaScript target is just the current implementation target. Treat the artifact as a small maintainable app, not a one-off script. Use one `main()` function and small helper functions:
 
 ```js
 async function main() {
   const input = readInput();
+  const config = await loadConfig(input);
   await status("Starting");
-  const result = await runBusinessProcess(input);
+  const result = await runBusinessProcess(input, config);
   await saveResult(result);
 }
 ```
 
 Use a top-level catch that logs the error and exits non-zero. Do not call `saveResult` for a failed run unless the business flow explicitly wants a partial result.
+
+Normal generated files:
+
+- `artifact.mjs`
+- `default-config.json`
+- `config.schema.json`
+- `artifact.smoke.test.mjs`
+- optional `src/*.mjs` helpers for integrations, database access, config, and business logic
+- optional `src/schema.sql` when SQLite is used
+
+## Configuration
+
+Artifacts must accept JSON configuration without recompilation. Merge config in this order:
+
+1. `default-config.json`
+2. `FLOWDOWN_FLOW_CONFIG_JSON`
+3. `FLOWDOWN_FLOW_CONFIG_PATH`
+4. `EASY_FLOW_INPUT_JSON.config`
+
+Validate the merged object against `config.schema.json` before doing work. Put tunable parameters in config: inbox names, batch limits, timeouts, retry counts, dry-run mode, notification destinations, API endpoint names, and similar operational values. Do not put secrets in config files committed with the artifact.
+
+## Persistent app state
+
+Use a real datastore for durable state. For local JavaScript artifacts, the normal choice is SQLite in `FLOWDOWN_APP_DATA_DIR`.
+
+Use the app database for:
+
+- processed source ids and idempotency keys
+- cursors such as last seen email ids or webhook replay positions
+- retry history
+- durable mappings between provider events and business items
+- app-specific audit tables that need to survive process restarts
+
+Do not write to Easy's orchestration SQLite database directly. Easy's database owns run records, logs, progress, events, and final results. The generated app owns its own state database.
+
+The app should create tables and indexes at startup and apply simple migrations. Tests should use a temporary data directory or database path.
 
 ## Runtime input shape
 
@@ -118,6 +156,8 @@ If the Flowdown source says the default agent, a named agent, an LLM, or agent j
 
 For raw LLM judgement that does not need tools, skills, workspace actions, domain memory, or a named specialist, omit `--agent` when calling `flowdown call-agent`. The runtime defaults omitted agent calls to `passthrough`, which is the low-overhead raw LLM path. Specify an agent id only when the source names one or the work needs that agent's tools, skills, or context.
 
+Do not call the main agent or a named agent to perform deterministic IO such as reading email, sending Telegram, fetching a CRM record, writing a file, or querying a database. Implement those integrations directly through provider payloads, local clients, SDKs, APIs, runtime RPC, or configuration. If the capability is missing, report a compile gap.
+
 Good schemas:
 
 - require all fields the program depends on
@@ -130,3 +170,13 @@ Good schemas:
 Save one final result with the data the operator or next system needs. Include counts, decisions made, escalations, and unresolved items where relevant.
 
 If the Flowdown source names final result fields, treat those names as a strict contract. The compiled artifact must pass those exact fields to `saveResult`; do not rename them, omit empty lists, or replace them with equivalent-looking alternatives. If the source is unclear about the final result shape, stop and ask for clarification instead of inventing a new shape.
+
+## Mini tests
+
+Generate a focused test file with the artifact. It should not call live services or real LLMs. Use fake provider payloads, fake config, a mocked `flowdown` CLI, temporary app data directories, and fake structured agent responses. Cover at least:
+
+- config loading and validation
+- one successful business path
+- one failure, skip, or escalation path
+- final result shape
+- structured agent response handling when the flow uses an LLM

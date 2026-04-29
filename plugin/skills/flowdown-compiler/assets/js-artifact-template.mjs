@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const DEBUG_ENABLED = process.env.FLOWDOWN_DEBUG === "1" || process.argv.includes("--debug");
 const DEBUG_LOG_PATH = process.env.FLOWDOWN_DEBUG_LOG_PATH || "";
+const APP_DIR = dirname(fileURLToPath(import.meta.url));
+const APP_DATA_DIR = process.env.FLOWDOWN_APP_DATA_DIR || join(APP_DIR, ".flowdown-app-data");
 
 function readInput() {
   const raw = process.env.EASY_FLOW_INPUT_JSON || "{}";
@@ -33,6 +36,46 @@ function getTriggerMetadata(input) {
     return input.trigger;
   }
   return {};
+}
+
+async function readJsonFileIfExists(filePath, fallback) {
+  try {
+    return JSON.parse(await readFile(filePath, "utf8"));
+  } catch (err) {
+    if (err && err.code === "ENOENT") return fallback;
+    throw new Error(`Invalid JSON file ${filePath}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+function mergeConfig(...configs) {
+  return Object.assign({}, ...configs.filter((config) => config && typeof config === "object" && !Array.isArray(config)));
+}
+
+async function loadConfig(input) {
+  const defaults = await readJsonFileIfExists(join(APP_DIR, "default-config.json"), {});
+  const fromEnvJson = process.env.FLOWDOWN_FLOW_CONFIG_JSON
+    ? JSON.parse(process.env.FLOWDOWN_FLOW_CONFIG_JSON)
+    : {};
+  const fromEnvPath = process.env.FLOWDOWN_FLOW_CONFIG_PATH
+    ? await readJsonFileIfExists(process.env.FLOWDOWN_FLOW_CONFIG_PATH, {})
+    : {};
+  const fromInput = input?.config && typeof input.config === "object" && !Array.isArray(input.config)
+    ? input.config
+    : {};
+  const config = mergeConfig(defaults, fromEnvJson, fromEnvPath, fromInput);
+  validateConfig(config);
+  return config;
+}
+
+function validateConfig(config) {
+  // Replace this with validation generated from config.schema.json.
+  if (!config || typeof config !== "object" || Array.isArray(config)) {
+    throw new Error("Flow config must be a JSON object");
+  }
+}
+
+function appDatabasePath(config) {
+  return config.databasePath || join(APP_DATA_DIR, "app.sqlite");
 }
 
 async function flowdown(command, args = [], options = {}) {
@@ -147,7 +190,7 @@ async function saveResult(result) {
   return flowdown("result", ["--json", JSON.stringify(result)]);
 }
 
-async function runBusinessProcess(input) {
+async function runBusinessProcess(input, config) {
   const trigger = getTriggerMetadata(input);
   const payload = getProviderPayload(input);
   await log("info", "Flow artifact started", { flowName: process.env.EASY_FLOW_NAME || null });
@@ -157,6 +200,8 @@ async function runBusinessProcess(input) {
     hasLocalDebugLog: Boolean(DEBUG_LOG_PATH),
     triggerKind: typeof trigger.kind === "string" ? trigger.kind : null,
     hasProviderPayload: Object.keys(payload).length > 0,
+    appDataDir: APP_DATA_DIR,
+    databasePath: appDatabasePath(config),
   });
   await status("Starting");
 
@@ -175,7 +220,8 @@ async function runBusinessProcess(input) {
 
 async function main() {
   const input = readInput();
-  const result = await runBusinessProcess(input);
+  const config = await loadConfig(input);
+  const result = await runBusinessProcess(input, config);
   await saveResult(result);
 }
 

@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
+import { homedir } from "node:os";
 import type { FlowRun, FlowRunStatus } from "../../flowdown/lib/types.js";
 import { createFlowRuntimeGrant, revokeFlowRuntimeGrant } from "./flowRuntimeGrants.js";
 import { getFlowRuntimeLocalBridgeEndpoint } from "./flowRuntimeLocalBridge.js";
@@ -89,6 +90,8 @@ export async function startArtifactRun(params: StartArtifactRunParams): Promise<
   });
   const runtimeEndpoint = await getFlowRuntimeLocalBridgeEndpoint();
   const flowdownCliPath = resolveFlowdownCliPath();
+  const appDataDir = resolveFlowdownAppDataDir(run.workspaceId, run.flowName);
+  nodeFs.mkdirSync(appDataDir, { recursive: true });
   ensureExecutableIfPossible(flowdownCliPath);
   const child = spawn(artifact.command, artifact.args ?? [], {
     cwd: artifact.cwd,
@@ -106,6 +109,7 @@ export async function startArtifactRun(params: StartArtifactRunParams): Promise<
       FLOWDOWN_CAPABILITY_GRANT: grant.id,
       FLOWDOWN_RUNTIME_TRANSPORT: "cli",
       FLOWDOWN_CLI_PATH: flowdownCliPath,
+      FLOWDOWN_APP_DATA_DIR: appDataDir,
     },
     windowsHide: true,
   });
@@ -121,6 +125,7 @@ export async function startArtifactRun(params: StartArtifactRunParams): Promise<
     runtimeEndpoint,
     grantId: grant.id,
     flowdownCliPath,
+    appDataDir,
     buildId: params.buildId ?? null,
     sourceHash: params.sourceHash ?? null,
   });
@@ -211,6 +216,18 @@ function resolveFlowdownCliPath(): string {
   if (found) return found;
 
   return nodePath.resolve(process.cwd(), "flowdown", "runtime", "cli", "flowdown.mjs");
+}
+
+function resolveFlowdownAppDataDir(workspaceId: string, flowName: string): string {
+  const root = process.env.FLOWDOWN_APP_DATA_ROOT
+    || (process.env.OPENCLAW_STATE_DIR
+      ? nodePath.join(process.env.OPENCLAW_STATE_DIR, "flowdown-app-data")
+      : nodePath.join(homedir(), ".openclaw", "flowdown-app-data"));
+  return nodePath.join(root, safePathPart(workspaceId), safePathPart(flowName));
+}
+
+function safePathPart(value: string): string {
+  return value.replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^_+|_+$/g, "") || "unknown";
 }
 
 function ensureExecutableIfPossible(filePath: string): void {

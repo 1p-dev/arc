@@ -235,6 +235,26 @@ Do not search repository source or OpenClaw docs to discover these method names 
 
 `flow.compile.start` starts a compiler LLM session. Do not hand-write an artifact in the main session unless the operator explicitly asks for manual development rather than the Flowdown compiler path.
 
+The default compiler target agent is `flowdown-compiler`. It is a dedicated compiler worker whose force-loaded skill is `flowdown-compiler`. Do not use `general`, `main`, or a normal job worker for compilation unless the operator is explicitly testing an alternative compiler. The compiler session must load and follow the compiler skill before generating files.
+
+### Compile Status Waiting
+
+In an operator chat, do not make long blocking compile-status calls.
+
+Use this pattern:
+
+1. Start compilation with `flow.compile.start` and keep the returned `compileId`.
+2. Check progress with `flow.compile.status` using `wait: false`.
+3. If it is still running, wait a few seconds in the chat loop and check again.
+4. If the operator is waiting, report the `compileId` and current state instead of creating a background watcher.
+
+Do not:
+
+- Do not call `flow.compile.status` with a long `wait: true` timeout from chat.
+- Do not poll shell background processes that were created by a long gateway call.
+- Do not create cron jobs, scheduled jobs, or trigger watchers just to watch one compile finish.
+- Do not treat a status wait timeout as compiler failure. A wait timeout only means that status check stopped waiting. Check `flow.compile.status` again.
+
 Accept only after the build report, manifest, source gaps, assumptions, runtime calls, result contract, and second sweep are acceptable.
 
 ### Runs

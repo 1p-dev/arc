@@ -204,6 +204,7 @@ describe("flow artifact runner", () => {
       "  endpoint: Boolean(process.env.FLOWDOWN_RUNTIME_ENDPOINT),",
       "  grant: Boolean(process.env.FLOWDOWN_CAPABILITY_GRANT),",
       "  cli: Boolean(cli),",
+      "  appDataDir: Boolean(process.env.FLOWDOWN_APP_DATA_DIR),",
       "}));",
       "const result = spawnSync(process.execPath, [",
       "  cli,",
@@ -243,6 +244,7 @@ describe("flow artifact runner", () => {
       runtimeEndpoint: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+$/),
       grantId: expect.stringMatching(/^grant_/),
       flowdownCliPath: expect.stringContaining("flowdown"),
+      appDataDir: expect.stringContaining("artifact-cli-bridge-test"),
     });
     expect(events.find((event) => event.kind === "runtime_log")?.payload).toMatchObject({
       level: "info",
