@@ -46,6 +46,7 @@ export const RULES: Rule[] = [
   { code: 'T5', severity: 'error',   pass: 1, description: 'Event trigger: text and textRegex are mutually exclusive' },
   { code: 'T6', severity: 'error',   pass: 1, description: 'Event trigger: only source="channel" is supported' },
   { code: 'T7', severity: 'error',   pass: 1, description: 'Event trigger: filter is required (use {} to match all)' },
+  { code: 'T8', severity: 'error',   pass: 1, description: 'Readable trigger prose names one unambiguous trigger mode' },
 
   // Capability (requirements)
   { code: 'C1', severity: 'warning', pass: 1, description: 'Declared requirements are used' },

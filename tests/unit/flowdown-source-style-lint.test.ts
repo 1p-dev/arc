@@ -243,4 +243,77 @@ Notify the operator and **STOP**
 
     expect(results.find((result) => result.rule === "C7")?.status).toBe("pass");
   });
+
+  it("rejects readable trigger prose that mixes schedule and provider event modes", () => {
+    const results = lint(`# Flow: support-review
+
+> Review unread support emails.
+
+## Trigger
+Every weekday morning when a support review batch signal arrives.
+
+## Healing
+Runtime healing may repair generated-code defects only.
+
+### Safe to fix
+- Generated artifact bugs that preserve the business process.
+
+### Warn operator
+- Any change to approvals, recipients, external side effects, or final outputs.
+
+### Notes
+Use the source flow and run events to judge failures.
+
+## Steps
+
+### Review emails
+Review the supplied support email batch.
+
+**RETURN** the final summary
+
+## On Flow Error
+Notify the operator and **STOP**
+`);
+
+    const t8 = results.filter((result) => result.rule === "T8");
+    expect(t8).toHaveLength(1);
+    expect(t8[0]).toMatchObject({
+      status: "error",
+      message: expect.stringContaining("mixes trigger modes"),
+    });
+  });
+
+  it("allows a clear provider event trigger in readable prose", () => {
+    const results = lint(`# Flow: support-review
+
+> Review unread support emails.
+
+## Trigger
+Run when a support review batch signal arrives.
+
+## Healing
+Runtime healing may repair generated-code defects only.
+
+### Safe to fix
+- Generated artifact bugs that preserve the business process.
+
+### Warn operator
+- Any change to approvals, recipients, external side effects, or final outputs.
+
+### Notes
+Use the source flow and run events to judge failures.
+
+## Steps
+
+### Review emails
+Review the supplied support email batch.
+
+**RETURN** the final summary
+
+## On Flow Error
+Notify the operator and **STOP**
+`);
+
+    expect(results.find((result) => result.rule === "T8")?.status).toBe("pass");
+  });
 });

@@ -4,6 +4,7 @@ import type { ParsedFlow, LintResult, LintOptions } from './types.js';
 import { RULES, RULE_MAP } from './rules.js';
 import { toKebabCase } from './parser.js';
 import { buildFlowGraph, findReachable, detectFlowCycles } from './graph.js';
+import { analyseTriggerText } from './triggerInference.js';
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -505,6 +506,28 @@ CHECKERS.T7 = (flow) => {
     }
   }
   return errs;
+};
+
+CHECKERS.T8 = (flow) => {
+  if (!flow.trigger.trim() || flow.triggers.length > 0) return [];
+  const inferred = analyseTriggerText(flow.trigger);
+  if (inferred.matches.length === 1) return [];
+  if (inferred.matches.length === 0) {
+    return [fail(
+      'T8',
+      'Readable trigger prose does not clearly say whether this flow is manual, scheduled, event-driven, webhook-driven, or poller-driven.',
+      null,
+      undefined,
+      'Rewrite the ## Trigger section with one clear activation mode, for example "Run when a support review batch signal arrives" or "Run every weekday morning".',
+    )];
+  }
+  return [fail(
+    'T8',
+    `Readable trigger prose mixes trigger modes (${inferred.matches.join(', ')}). The compiler/runtime should not guess which one is primary.`,
+    null,
+    undefined,
+    'Keep one activation mode in ## Trigger. Move secondary timing or environment notes into a Hint or "What This Process Needs" section.',
+  )];
 };
 
 CHECKERS.C6 = (flow) => {

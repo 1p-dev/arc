@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { SQLInputValue } from "node:sqlite";
 import { getDb } from "./db.js";
 import type { TriggerDeclaration } from "../../flowdown/lib/types.js";
+import { inferTriggerType } from "../../flowdown/lib/triggerInference.js";
 
 export type FlowTriggerRuntimeState = "active" | "draft" | "disabled";
 
@@ -266,16 +267,6 @@ function upsertFlowTriggerState(row: FlowTriggerStateRow): void {
     sql(row.registeredAt),
     sql(row.updatedAt),
   );
-}
-
-function inferTriggerType(text: string): string {
-  const lower = text.toLowerCase();
-  if (/\b(manual|operator requests|when asked|on demand)\b/.test(lower)) return "manual";
-  if (/\b(webhook|http callback)\b/.test(lower)) return "webhook";
-  if (/\b(poll|check every|refresh every)\b/.test(lower)) return "poller";
-  if (/\b(new|arrives|received|created|updated|changed|event)\b/.test(lower)) return "event";
-  if (/\b(every|weekday|daily|weekly|monthly|hourly|morning|evening|\d{1,2}:\d{2})\b/.test(lower)) return "cron";
-  return "manual";
 }
 
 function normaliseState(value: unknown): FlowTriggerRuntimeState | null {
