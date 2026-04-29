@@ -43,6 +43,8 @@ export interface FlowSummary {
   steps: FlowStepSummary[];
   triggers: FlowTriggerSummary[];
   unregisteredTriggerCount: number;
+  /** mtime of the FLOW.md file in epoch ms. Library list is sorted desc by this. */
+  modifiedAt: number;
   parseError?: string;
 }
 

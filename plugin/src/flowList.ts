@@ -57,6 +57,8 @@ export interface FlowSummary {
   triggers: FlowTriggerSummary[];
   /** Declared in file but NOT matched to a live subscription. */
   unregisteredTriggerCount: number;
+  /** mtime of the FLOW.md file in epoch ms. Drives the Library "latest first" sort. */
+  modifiedAt: number;
   parseError?: string;
 }
 
@@ -105,6 +107,15 @@ export async function listFlows(params: {
     const wsName = (ws as { name?: string }).name || ws.id;
 
     for (const flowPath of walkFlowFiles(flowsDir)) {
+      // stat once so we can surface mtime AND pass it to the trigger builder.
+      // Falls back to 0 if stat fails -- those flows sort to the bottom.
+      let modifiedAt = 0;
+      try {
+        modifiedAt = nodeFs.statSync(flowPath).mtimeMs;
+      } catch {
+        // ignore -- modifiedAt stays 0
+      }
+
       try {
         const content = nodeFs.readFileSync(flowPath, "utf-8");
         const parsed = parseFlow(content, nodePath.basename(flowPath));
@@ -133,9 +144,10 @@ export async function listFlows(params: {
             flowPath,
             triggerText: parsed.trigger ?? "",
             declarations: parsed.triggers,
-            modifiedAt: nodeFs.statSync(flowPath).mtimeMs,
+            modifiedAt,
           }),
           unregisteredTriggerCount: 0,
+          modifiedAt,
         });
       } catch (err) {
         out.push({
@@ -148,14 +160,17 @@ export async function listFlows(params: {
           steps: [],
           triggers: [],
           unregisteredTriggerCount: 0,
+          modifiedAt,
           parseError: err instanceof Error ? err.message : String(err),
         });
       }
     }
   }
 
-  // Stable sort: name asc within workspace, workspace asc.
+  // Sort: most-recently-modified first. Workspace + name are tiebreakers
+  // for the (rare) case of identical mtimes so the order stays stable.
   out.sort((a, b) => {
+    if (a.modifiedAt !== b.modifiedAt) return b.modifiedAt - a.modifiedAt;
     if (a.workspaceName !== b.workspaceName) return a.workspaceName.localeCompare(b.workspaceName);
     return a.name.localeCompare(b.name);
   });
