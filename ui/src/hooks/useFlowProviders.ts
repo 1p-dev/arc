@@ -9,6 +9,7 @@ export interface FlowProvider {
   id: string;
   workspaceId: string;
   name: string;
+  description: string | null;
   path: string;
   kind: FlowProviderKind;
   state: FlowProviderState;

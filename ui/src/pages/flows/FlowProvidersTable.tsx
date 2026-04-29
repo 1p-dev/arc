@@ -55,6 +55,7 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
     const q = query.toLowerCase();
     return providers.filter((provider) =>
       provider.name.toLowerCase().includes(q) ||
+      providerDescription(provider).toLowerCase().includes(q) ||
       provider.workspaceId.toLowerCase().includes(q) ||
       provider.kind.toLowerCase().includes(q) ||
       eventTypes(provider).some((type) => type.toLowerCase().includes(q)),
@@ -241,7 +242,10 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
                       </td>
                       <td className="px-3 py-3 align-top">
                         <div className="truncate font-medium leading-5 text-foreground">{provider.name}</div>
-                        <div className="mt-0.5 truncate text-xs text-muted-foreground">
+                        <div className="mt-1 max-w-full truncate text-xs text-muted-foreground" title={providerDescription(provider)}>
+                          {providerDescription(provider)}
+                        </div>
+                        <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
                           {provider.kind} · {shortId(provider.id)}
                         </div>
                       </td>
@@ -292,6 +296,11 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
                         <td className="px-3 py-3 align-top" colSpan={6}>
                           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
                             <div className="space-y-3 min-w-0">
+                              <DetailBlock label="Description">
+                                <div className="max-w-prose text-foreground">
+                                  {providerDescription(provider)}
+                                </div>
+                              </DetailBlock>
                               <DetailBlock label="Configuration">
                                 <dl className="grid grid-cols-[110px_minmax(0,1fr)] gap-x-3 gap-y-1">
                                   <KV label="Workspace">
@@ -539,6 +548,16 @@ function credentialNames(provider: FlowProvider): string[] {
       return typeof item === "string" ? item : "";
     })
     .filter(Boolean);
+}
+
+function providerDescription(provider: FlowProvider): string {
+  if (provider.description?.trim()) return provider.description.trim();
+  const value = provider.manifest.description;
+  if (typeof value === "string" && value.trim()) return value.trim();
+  const types = eventTypes(provider);
+  return types.length > 0
+    ? `Emits ${types.slice(0, 3).join(", ")}${types.length > 3 ? ", and other" : ""} events.`
+    : "No provider description available.";
 }
 
 function workspaceHref(workspaceId: string): string {

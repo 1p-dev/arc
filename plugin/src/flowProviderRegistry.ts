@@ -13,6 +13,7 @@ export interface FlowProvider {
   id: string;
   workspaceId: string;
   name: string;
+  description: string | null;
   path: string;
   kind: FlowProviderKind;
   state: FlowProviderState;
@@ -460,11 +461,13 @@ function readProviderManifest(params: {
   const name = stringValue(manifest.name) || params.directoryName;
   const kind = parseKind(manifest.kind);
   const state = parseState(manifest.state) ?? "draft";
+  const description = deriveProviderDescription(content, manifest, kind);
   const now = nowIso();
   return {
     id: makeProviderId(params.workspaceId, name),
     workspaceId: params.workspaceId,
     name,
+    description,
     path: params.providerPath,
     kind,
     state,
@@ -489,12 +492,14 @@ function upsertDiscoveredProvider(discovered: FlowProvider): FlowProvider {
   const updatedAt = nowIso();
   getDb().prepare(
     `INSERT INTO flow_providers (
-      id, workspaceId, name, path, kind, state, manifestHash, manifestJson,
-      artifactJson, createdAt, updatedAt, approvedAt, approvedBy, lastError
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      id, workspaceId, name, description, path, kind, state, manifestHash,
+      manifestJson, artifactJson, createdAt, updatedAt, approvedAt, approvedBy,
+      lastError
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       workspaceId = excluded.workspaceId,
       name = excluded.name,
+      description = excluded.description,
       path = excluded.path,
       kind = excluded.kind,
       manifestHash = excluded.manifestHash,
@@ -505,6 +510,7 @@ function upsertDiscoveredProvider(discovered: FlowProvider): FlowProvider {
     sql(discovered.id),
     sql(discovered.workspaceId),
     sql(discovered.name),
+    sql(discovered.description),
     sql(discovered.path),
     sql(discovered.kind),
     sql(state),
@@ -526,6 +532,7 @@ function rowToProvider(row: Record<string, unknown>): FlowProvider {
     id: row.id as string,
     workspaceId: row.workspaceId as string,
     name: row.name as string,
+    description: (row.description as string) ?? null,
     path: row.path as string,
     kind: parseKind(row.kind) as FlowProviderKind,
     state: parseState(row.state) ?? "draft",
@@ -589,6 +596,71 @@ function parseFrontMatter(content: string): Record<string, unknown> {
   const end = lines.findIndex((line, index) => index > 0 && line.trim() === "---");
   if (end < 0) return {};
   return parseSimpleYaml(lines.slice(1, end));
+}
+
+function deriveProviderDescription(
+  content: string,
+  manifest: Record<string, unknown>,
+  kind: FlowProviderKind,
+): string | null {
+  const fromManifest = stringValue(manifest.description);
+  if (fromManifest) return fromManifest;
+
+  const body = markdownBody(content);
+  const paragraph = firstPlainParagraph(body);
+  if (paragraph) return paragraph;
+
+  const events = Array.isArray(manifest.eventTypes)
+    ? manifest.eventTypes.filter((item): item is string => typeof item === "string")
+    : [];
+  const eventText = events.length === 1
+    ? `the ${events[0]} event`
+    : events.length > 1
+      ? `${events.slice(0, 3).join(", ")}${events.length > 3 ? ", and other" : ""} events`
+      : "provider events";
+  const verb = kind === "webhook"
+    ? "Receives"
+    : kind === "cron"
+      ? "Schedules"
+      : kind === "listener"
+        ? "Listens for"
+        : "Checks for";
+  return `${verb} changes from an external source and emits ${eventText}.`;
+}
+
+function markdownBody(content: string): string {
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
+  if (lines[0]?.trim() !== "---") return content;
+  const end = lines.findIndex((line, index) => index > 0 && line.trim() === "---");
+  return end >= 0 ? lines.slice(end + 1).join("\n") : content;
+}
+
+function firstPlainParagraph(markdown: string): string {
+  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
+  const paragraphs: string[] = [];
+  let current: string[] = [];
+  let inFence = false;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (line.startsWith("```")) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    if (!line || line.startsWith("#") || line.startsWith("|") || line.startsWith("- ") || line.startsWith("* ")) {
+      if (current.length) {
+        paragraphs.push(current.join(" "));
+        current = [];
+      }
+      continue;
+    }
+    current.push(line);
+  }
+  if (current.length) paragraphs.push(current.join(" "));
+  const paragraph = paragraphs
+    .map((text) => text.replace(/`([^`]+)`/g, "$1").replace(/\s+/g, " ").trim())
+    .find((text) => text.length > 0);
+  return paragraph ? paragraph.slice(0, 300) : "";
 }
 
 function parseSimpleYaml(lines: string[]): Record<string, unknown> {

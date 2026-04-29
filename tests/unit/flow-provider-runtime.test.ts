@@ -78,6 +78,7 @@ describe("flow provider runtime", () => {
           {
             workspaceId: "ws_test",
             name: "imap-inbox",
+            description: "Watches the support inbox for unread email and emits one event for each new message.",
             kind: "poller",
             state: "draft",
             manifest: {
@@ -86,6 +87,21 @@ describe("flow provider runtime", () => {
           },
         ],
       },
+    });
+  });
+
+  it("uses the first provider prose paragraph as a legacy description fallback", async () => {
+    writeProvider("legacy-inbox", "draft", {
+      description: null,
+      body: "Checks the old support mailbox and reports new customer messages.",
+    });
+
+    const api = makeApi();
+    const listed = await api.call("flow.providers.list", { workspaceId: "ws_test" });
+
+    expect(listed.payload.providers[0]).toMatchObject({
+      name: "legacy-inbox",
+      description: "Checks the old support mailbox and reports new customer messages.",
     });
   });
 
@@ -179,14 +195,8 @@ describe("flow provider runtime", () => {
     });
     expect(run?.inputs).toMatchObject({
       payload: {
-        event: {
-          providerId: provider.id,
-          type: "email.received",
-          payload: {
-            mailbox: "support",
-            messageId: "m1",
-          },
-        },
+        mailbox: "support",
+        messageId: "m1",
       },
     });
     await waitFor(() => getRun(runId)?.status === "completed");
@@ -382,17 +392,23 @@ function writeProvider(
   options: {
     eventTypes?: string[];
     rateLimit?: { maxEventsPerMinute?: number; maxRunsPerMinute?: number };
+    description?: string | null;
+    body?: string;
   } = {},
 ): string {
   const dir = nodePath.join(workspaceDir, "trigger-providers", name);
   nodeFs.mkdirSync(dir, { recursive: true });
   const providerPath = nodePath.join(dir, "PROVIDER.md");
   const eventTypes = options.eventTypes ?? ["email.received"];
+  const description = options.description === undefined
+    ? "Watches the support inbox for unread email and emits one event for each new message."
+    : options.description;
   const lines = [
     "---",
     `name: ${name}`,
     "kind: poller",
     `state: ${state}`,
+    ...(description ? [`description: ${description}`] : []),
     "eventTypes:",
     ...eventTypes.map((type) => `  - ${type}`),
     "requiredCredentials:",
@@ -417,7 +433,7 @@ function writeProvider(
     "",
     `# ${name}`,
     "",
-    "Watches the support inbox.",
+    options.body ?? "Watches the support inbox.",
     "",
   ].join("\n"));
   return providerPath;
