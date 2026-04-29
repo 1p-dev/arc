@@ -31,6 +31,13 @@ Source-required agent judgement is mandatory. If the Flowdown source says to use
 
 For plain LLM judgement that does not need tools, skills, workspace actions, domain memory, or a named specialist, use the `passthrough` agent. In CLI artifacts this normally means omitting `--agent` from `flowdown call-agent`; the runtime defaults omitted agent calls to `passthrough`. Specify `--agent passthrough` only when being explicit is clearer. Use named agents only when the source names one or the work needs that agent's tools, skills, or context.
 
+Primary business category and handling disposition are separate concepts. If a
+message is a sales enquiry, support request, spam item, invoice, cancellation,
+lead, or other named business type, keep that primary category for counting and
+reporting even when it also needs operator attention, escalation, approval, or
+manual handling. Use separate flags or lists for `needsAttention`,
+`escalatedItems`, approval status, and handling disposition.
+
 ## Inputs To Read
 
 Read these before compiling:
@@ -232,6 +239,7 @@ Every local artifact must:
 - fail loudly and non-zero if an unexpected exception prevents completion
 - call `flowdown result` or SDK `saveResult` exactly once for the final business result, unless the run fails before a result exists
 - preserve final result cardinality rules exactly, such as one review-log entry per reviewed email
+- preserve primary business categories separately from attention/escalation handling
 - exit with code `0` only when the run completed successfully
 
 ## Agent Call Rules
