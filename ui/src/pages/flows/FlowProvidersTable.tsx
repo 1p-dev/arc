@@ -158,41 +158,40 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3 py-4">
-        <div>
-          <div className="text-sm font-medium text-foreground">Trigger providers</div>
-          <div className="text-xs text-muted-foreground">Local watchers that can start compiled Flowdown runs.</div>
+      <div className="py-3 flex items-center gap-2 flex-wrap">
+        <div className="relative">
+          <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Input
+            className="pl-8 w-64"
+            placeholder="Search providers"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              className="h-9 w-72 pl-8 text-sm"
-              placeholder="Search providers"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
-          <Button
-            variant="outline"
-            size="icon"
-            onClick={() => void refresh()}
-            aria-label="Refresh providers"
-            disabled={loading}
-            className="h-9 w-9"
-          >
-            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setKillConfirm(true)}
-            className="h-9 gap-2 border-rose-500/30 text-rose-700 hover:bg-rose-500/10"
-          >
-            <ShieldOff className="h-4 w-4" />
-            Disable all
-          </Button>
+        <div className="text-xs text-muted-foreground ml-1 whitespace-nowrap">
+          {providers.filter((p) => p.state === "active").length} active · {providers.length} total
         </div>
+        <div className="flex-1" />
+        <Button
+          variant="outline"
+          size="sm"
+          className="text-rose-700 hover:text-rose-700"
+          onClick={() => setKillConfirm(true)}
+          disabled={providers.length === 0}
+          title="Disable every provider"
+        >
+          <ShieldOff className="h-4 w-4 mr-1.5" />
+          Disable all
+        </Button>
+        <Button
+          variant="outline"
+          size="icon"
+          onClick={() => void refresh()}
+          aria-label="Refresh"
+          disabled={loading}
+        >
+          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+        </Button>
       </div>
 
       {error && (
@@ -248,27 +247,27 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
                       </td>
                       <td className="px-3 py-3 align-top">
                         <div className="flex items-center gap-2">
-                          <Badge variant="outline" className={`${STATE_CLASS[provider.state]} px-2 py-0.5 text-xs font-medium`}>
+                          <Badge variant="outline" className={`${STATE_CLASS[provider.state]} text-[11px] px-1.5 py-0 font-mono`}>
                             {provider.state}
                           </Badge>
                           {provider.lastError && (
                             <span className="inline-flex text-rose-600" title={provider.lastError}>
-                              <AlertTriangle className="h-4 w-4" />
+                              <AlertTriangle className="h-3.5 w-3.5" />
                             </span>
                           )}
                         </div>
                       </td>
                       <td className="px-3 py-3 align-top">
-                        <div className="flex max-w-full flex-wrap gap-1.5">
+                        <div className="flex max-w-full flex-wrap gap-1">
                           {types.length > 0 ? types.slice(0, 3).map((type) => (
-                            <span key={type} className="max-w-full truncate rounded border bg-background px-1.5 py-0.5 text-xs text-muted-foreground">
+                            <Badge key={type} variant="outline" className="font-mono text-[11px] px-1.5 py-0 max-w-full truncate">
                               {type}
-                            </span>
-                          )) : <span className="text-xs text-muted-foreground">None declared</span>}
+                            </Badge>
+                          )) : <span className="text-xs text-muted-foreground">none</span>}
                           {types.length > 3 && (
-                            <span className="rounded border bg-background px-1.5 py-0.5 text-xs text-muted-foreground">
+                            <Badge variant="outline" className="text-[11px] px-1.5 py-0">
                               +{types.length - 3}
-                            </span>
+                            </Badge>
                           )}
                         </div>
                       </td>
@@ -289,71 +288,76 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
                     </tr>
                     {isOpen && (
                       <tr className="border-b bg-muted/10">
-                        <td className="px-3 py-4"></td>
-                        <td className="px-3 py-4 align-top" colSpan={6}>
-                          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(360px,0.9fr)]">
-                            <section className="space-y-4">
-                              <div>
-                                <h3 className="text-sm font-medium text-foreground">Provider controls</h3>
-                                <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <td></td>
+                        <td className="px-3 py-3 align-top" colSpan={6}>
+                          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
+                            <div className="space-y-3 min-w-0">
+                              <DetailBlock label="Configuration">
+                                <dl className="grid grid-cols-[110px_minmax(0,1fr)] gap-x-3 gap-y-1">
+                                  <KV label="Workspace">
+                                    <Link
+                                      to={workspaceHref(provider.workspaceId)}
+                                      className="text-primary underline-offset-2 hover:underline"
+                                    >
+                                      {provider.workspaceId}
+                                    </Link>
+                                  </KV>
+                                  <KV label="Manifest" mono>
+                                    <Link
+                                      to={workspaceHref(provider.workspaceId)}
+                                      className="text-primary underline-offset-2 hover:underline break-all"
+                                      title={provider.path}
+                                    >
+                                      {formatProviderPath(provider.path)}
+                                    </Link>
+                                  </KV>
+                                  <KV label="Credentials">
+                                    {credentialNames(provider).join(", ") || <span className="text-muted-foreground">None declared</span>}
+                                  </KV>
+                                  <KV label="Allowed hosts">
+                                    {allowedHosts(provider).join(", ") || <span className="text-muted-foreground">None declared</span>}
+                                  </KV>
+                                </dl>
+                              </DetailBlock>
+                              <DetailBlock label="Controls">
+                                <div className="flex items-center gap-1 flex-wrap">
                                   <Button
                                     variant="outline"
                                     size="sm"
-                                    className="h-8 gap-2"
+                                    className="h-7 gap-1.5"
                                     disabled={busyIds.has(provider.id)}
                                     onClick={() => void runSample(provider)}
                                   >
-                                    <TestTube2 className="h-4 w-4" />
+                                    <TestTube2 className="h-3.5 w-3.5" />
                                     Sample
                                   </Button>
                                   <Button
                                     variant="outline"
                                     size="sm"
-                                    className="h-8 gap-2"
+                                    className="h-7 gap-1.5"
                                     disabled={busyIds.has(provider.id) || provider.state !== "active"}
                                     onClick={() => void startProviderRun(provider)}
                                   >
-                                    <Play className="h-4 w-4" />
+                                    <Play className="h-3.5 w-3.5" />
                                     Start
                                   </Button>
                                   <Button
                                     variant="outline"
                                     size="sm"
-                                    className="h-8 gap-2"
+                                    className="h-7 gap-1.5"
                                     disabled={busyIds.has(provider.id) || !hasRunningRun}
                                     onClick={() => void stopProviderRun(provider)}
                                   >
-                                    <Square className="h-4 w-4" />
+                                    <Square className="h-3.5 w-3.5" />
                                     Stop
                                   </Button>
                                 </div>
-                              </div>
-
-                              <section className="space-y-3">
-                                <h3 className="text-sm font-medium text-foreground">Configuration</h3>
-                                <DetailItem label="Workspace">
-                                  <Link className="font-medium text-primary underline-offset-2 hover:underline" to={workspaceHref(provider.workspaceId)}>
-                                    {provider.workspaceId}
-                                  </Link>
-                                </DetailItem>
-                                <DetailItem label="Manifest path" mono>
-                                  <Link
-                                    className="break-all font-mono text-primary underline-offset-2 hover:underline"
-                                    title="Open workspace files"
-                                    to={workspaceHref(provider.workspaceId)}
-                                  >
-                                    {formatProviderPath(provider.path)}
-                                  </Link>
-                                </DetailItem>
-                                <DetailItem label="Credentials" value={credentialNames(provider).join(", ") || "None declared"} />
-                                <DetailItem label="Allowed hosts" value={allowedHosts(provider).join(", ") || "None declared"} />
-                              </section>
-                            </section>
-
-                            <section className="space-y-4">
+                              </DetailBlock>
+                            </div>
+                            <div className="space-y-3 min-w-0">
                               <ProviderRunsList runs={providerRuns} />
                               <ProviderEventsList events={providerEvents} />
-                            </section>
+                            </div>
                           </div>
                         </td>
                       </tr>
@@ -389,84 +393,83 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
   );
 }
 
-function DetailItem({
-  label,
-  value,
-  mono = false,
-  children,
-}: {
-  label: string;
-  value?: string;
-  mono?: boolean;
-  children?: ReactNode;
-}) {
+// Shared block container so Configuration / Controls / Recent runs / Recent events line up.
+function DetailBlock({ label, right, children }: { label: string; right?: ReactNode; children: ReactNode }) {
   return (
-    <div className="grid gap-1 sm:grid-cols-[120px_minmax(0,1fr)]">
-      <div className="text-xs font-medium text-muted-foreground">{label}</div>
-      <div className={`${mono ? "font-mono" : ""} min-w-0 break-words text-sm text-foreground`}>
-        {children ?? value}
+    <div>
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <div className="text-[11px] uppercase tracking-wide text-muted-foreground">{label}</div>
+        {right && <div className="text-[11px] text-muted-foreground">{right}</div>}
       </div>
+      <div className="rounded-md border bg-background px-3 py-2.5 text-[12px]">{children}</div>
     </div>
+  );
+}
+
+function KV({ label, children, mono }: { label: string; children: ReactNode; mono?: boolean }) {
+  return (
+    <>
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className={mono ? "font-mono text-foreground min-w-0 break-words" : "text-foreground min-w-0 break-words"}>
+        {children}
+      </dd>
+    </>
   );
 }
 
 function ProviderRunsList({ runs }: { runs: FlowProviderRun[] }) {
   const visibleRuns = runs.slice(0, 4);
   return (
-    <section>
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h3 className="text-sm font-medium text-foreground">Recent runs</h3>
-        {visibleRuns.length > 0 && <span className="text-xs text-muted-foreground">{visibleRuns.length} shown</span>}
-      </div>
+    <DetailBlock
+      label="Recent runs"
+      right={visibleRuns.length > 0 ? `${visibleRuns.length} shown` : undefined}
+    >
       {runs.length === 0 ? (
-        <div className="border-t py-3 text-sm text-muted-foreground">No provider runs recorded.</div>
+        <div className="text-muted-foreground">No provider runs recorded.</div>
       ) : (
-        <div className="divide-y rounded-md border bg-background">
+        <div className="divide-y divide-border/50 -mx-3 -my-2.5">
           {visibleRuns.map((run) => (
-            <div key={run.id} className="px-3 py-2 text-sm">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="font-medium text-foreground">{run.status}</span>
-                <span className="text-xs text-muted-foreground">{formatRelative(run.startedAt)}</span>
-                {run.pid && <span className="text-xs text-muted-foreground">pid {run.pid}</span>}
+            <div key={run.id} className="px-3 py-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <Badge variant="outline" className="font-mono text-[11px] px-1.5 py-0">{run.status}</Badge>
+                <span className="text-muted-foreground">{formatRelative(run.startedAt)}</span>
+                {run.pid && <span className="font-mono text-[11px] text-muted-foreground">pid {run.pid}</span>}
               </div>
-              {run.lastError && <div className="mt-1 break-words text-xs text-rose-700">{run.lastError}</div>}
+              {run.lastError && <div className="mt-1 break-words text-[11px] text-rose-700">{run.lastError}</div>}
             </div>
           ))}
         </div>
       )}
-    </section>
+    </DetailBlock>
   );
 }
 
 function ProviderEventsList({ events }: { events: FlowProviderEvent[] }) {
   const visibleEvents = events.slice(0, 6);
   return (
-    <section>
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h3 className="text-sm font-medium text-foreground">Recent events</h3>
-        {visibleEvents.length > 0 && <span className="text-xs text-muted-foreground">{visibleEvents.length} shown</span>}
-      </div>
+    <DetailBlock
+      label="Recent events"
+      right={visibleEvents.length > 0 ? `${visibleEvents.length} shown` : undefined}
+    >
       {events.length === 0 ? (
-        <div className="border-t py-3 text-sm text-muted-foreground">No events recorded.</div>
+        <div className="text-muted-foreground">No events recorded.</div>
       ) : (
-        <div className="divide-y rounded-md border bg-background">
+        <div className="divide-y divide-border/50 -mx-3 -my-2.5">
           {visibleEvents.map((event) => (
-            <div key={event.id} className="px-3 py-2 text-sm">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="font-medium text-foreground">{event.eventType}</span>
-                <span className="text-xs text-muted-foreground">{formatRelative(event.createdAt)}</span>
-                {event.startedRunIds.length > 0 && (
-                  <StartedRunLinks runIds={event.startedRunIds} />
-                )}
+            <div key={event.id} className="px-3 py-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-mono text-foreground truncate">{event.eventType}</span>
+                <span className="text-muted-foreground">{formatRelative(event.createdAt)}</span>
+                {event.startedRunIds.length > 0 && <StartedRunLinks runIds={event.startedRunIds} />}
               </div>
-              <div className="mt-1 text-xs text-muted-foreground">
+              <div className="mt-0.5 text-[11px] text-muted-foreground">
                 {event.matchedFlowNames.length > 0 ? (
-                  <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                  <span className="flex items-center gap-1 flex-wrap">
                     <span>Matched</span>
                     {event.matchedFlowNames.map((flowName) => (
                       <Link
                         key={flowName}
-                        className="font-medium text-primary underline-offset-2 hover:underline"
+                        className="text-primary underline-offset-2 hover:underline"
                         to={flowLibraryHref(event.workspaceId, flowName)}
                       >
                         {flowName}
@@ -476,7 +479,7 @@ function ProviderEventsList({ events }: { events: FlowProviderEvent[] }) {
                 ) : "No matched flow"}
               </div>
               {event.droppedReason && (
-                <div className="mt-2 rounded border border-amber-500/30 bg-amber-500/8 px-2 py-1.5 text-xs text-amber-800">
+                <div className="mt-1.5 rounded border border-amber-500/30 bg-amber-500/8 px-2 py-1 text-[11px] text-amber-800">
                   <span className="font-medium">Blocked: </span>
                   {formatDroppedReason(event.droppedReason)}
                 </div>
@@ -485,28 +488,27 @@ function ProviderEventsList({ events }: { events: FlowProviderEvent[] }) {
           ))}
         </div>
       )}
-    </section>
+    </DetailBlock>
   );
 }
 
 function StartedRunLinks({ runIds }: { runIds: string[] }) {
   if (runIds.length === 1) {
     return (
-      <Link
-        className="rounded border border-emerald-500/30 px-1.5 py-0 text-xs font-medium text-emerald-700 underline-offset-2 hover:bg-emerald-500/10 hover:underline"
-        to={`/manage/flows/${encodeURIComponent(runIds[0])}`}
-      >
-        1 run started
+      <Link to={`/manage/flows/${encodeURIComponent(runIds[0])}`}>
+        <Badge variant="outline" className="bg-emerald-500/10 text-emerald-700 border-emerald-500/30 text-[10px] px-1.5 py-0 hover:bg-emerald-500/15">
+          1 run started
+        </Badge>
       </Link>
     );
   }
   return (
-    <span className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-      <span>{runIds.length} runs started:</span>
+    <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+      <span>{runIds.length} runs:</span>
       {runIds.map((runId, index) => (
         <Link
           key={runId}
-          className="font-medium text-emerald-700 underline-offset-2 hover:underline"
+          className="text-emerald-700 underline-offset-2 hover:underline"
           to={`/manage/flows/${encodeURIComponent(runId)}`}
         >
           #{index + 1}
