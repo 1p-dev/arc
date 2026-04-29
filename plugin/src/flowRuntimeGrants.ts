@@ -45,18 +45,21 @@ const DEFAULT_LIMITS: Required<FlowRuntimeGrantLimits> = {
   maxResultBytes: 1_000_000,
 };
 
+const DEFAULT_RAW_LLM_AGENT_ID = "passthrough";
+
 const grants = new Map<string, FlowRuntimeGrant>();
 
 export function createFlowRuntimeGrant(run: FlowRun, options: CreateFlowRuntimeGrantOptions = {}): FlowRuntimeGrant {
   cleanupExpiredFlowRuntimeGrants();
   const limits = { ...DEFAULT_LIMITS, ...(options.limits ?? {}) };
+  const defaultAgents = Array.from(new Set([run.agentId || "main", DEFAULT_RAW_LLM_AGENT_ID]));
   const grant: FlowRuntimeGrant = {
     id: `grant_${randomUUID().replace(/-/g, "")}`,
     runId: run.id,
     flowName: run.flowName,
     expiresAt: Date.now() + (options.expiresInMs ?? limits.maxRuntimeMinutes * 60_000),
     allowedMethods: new Set(options.allowedMethods ?? DEFAULT_ALLOWED_METHODS),
-    agents: new Set(options.agents?.length ? options.agents : [run.agentId || "main"]),
+    agents: new Set(options.agents?.length ? options.agents : defaultAgents),
     limits,
     usage: {
       agentCalls: 0,

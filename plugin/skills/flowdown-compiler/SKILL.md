@@ -29,6 +29,8 @@ The generated program must also be observable throughout the run. It must log co
 
 Source-required agent judgement is mandatory. If the Flowdown source says to use the default agent, a named agent, an LLM, or agent judgement for classification, review, drafting, approval preparation, research, interpretation, or any other decision, the artifact must call the runtime agent interface for that work. Do not replace a source-required agent call with local deterministic rules or heuristics just because the answer seems obvious. If the required agent call cannot be implemented with the available runtime grants, stop compilation and report the missing runtime capability.
 
+For plain LLM judgement that does not need tools, skills, workspace actions, domain memory, or a named specialist, use the `passthrough` agent. In CLI artifacts this normally means omitting `--agent` from `flowdown call-agent`; the runtime defaults omitted agent calls to `passthrough`. Specify `--agent passthrough` only when being explicit is clearer. Use named agents only when the source names one or the work needs that agent's tools, skills, or context.
+
 ## Inputs To Read
 
 Read these before compiling:
@@ -165,6 +167,8 @@ Use an agent call when judgement, interpretation, drafting, review, research, or
 
 When the source explicitly requires agent judgement, that call is not optional. Deterministic code may prepare context, enforce hard safety rules, validate the structured response, and decide what to do with invalid or timed-out responses. It must not replace the required agent decision with local rules.
 
+Default to `passthrough` for raw LLM judgement. Omit `--agent` in `flowdown call-agent` unless the flow names a specialist or the task genuinely needs agentic overhead such as tools, skills, workspace actions, or domain memory.
+
 When structured output is needed, require JSON Schema. The schema should be narrow, explicit, and business-oriented. Include enums for categories and decisions where possible.
 
 Handle these outcomes explicitly:
@@ -213,6 +217,7 @@ Typical local commands inside generated code:
 await flowdown("status", ["Reviewing unread support emails"]);
 await flowdown("progress", ["--completed", "3", "--total", "10", "--label", "emails"]);
 await flowdown("call-agent", ["--prompt-file", promptPath, "--schema-file", schemaPath, "--timeout-ms", "300000"]);
+await flowdown("call-agent", ["--agent", "support-agent", "--prompt-file", specialistPromptPath, "--schema-file", schemaPath, "--timeout-ms", "300000"]);
 await flowdown("result", ["--json", JSON.stringify(result)]);
 ```
 

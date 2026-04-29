@@ -116,6 +116,8 @@ Write schemas as local JSON files or inline temporary files. Prefer local files 
 
 If the Flowdown source says the default agent, a named agent, an LLM, or agent judgement must classify, review, draft, research, or decide something, implement a runtime agent call for that work. Do not downgrade a source-required agent call to local rules. Local rules may prepare the prompt context, apply hard safety limits, validate the agent response, and handle invalid or timed-out responses, but the required call still has to happen.
 
+For raw LLM judgement that does not need tools, skills, workspace actions, domain memory, or a named specialist, omit `--agent` when calling `flowdown call-agent`. The runtime defaults omitted agent calls to `passthrough`, which is the low-overhead raw LLM path. Specify an agent id only when the source names one or the work needs that agent's tools, skills, or context.
+
 Good schemas:
 
 - require all fields the program depends on

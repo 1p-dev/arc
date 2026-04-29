@@ -59,6 +59,7 @@ interface ActiveArtifact {
 const activeArtifacts = new Map<string, ActiveArtifact>();
 const TERMINAL_STATUSES = new Set<FlowRunStatus>(["completed", "failed", "stopped", "cancelled"]);
 const MAX_OUTPUT_CHUNK = 16_000;
+const DEFAULT_RAW_LLM_AGENT_ID = "passthrough";
 
 export async function startArtifactRun(params: StartArtifactRunParams): Promise<FlowRun> {
   const artifact = normaliseArtifact(params.artifact);
@@ -84,7 +85,7 @@ export async function startArtifactRun(params: StartArtifactRunParams): Promise<
   const runToken = `frt_${newId()}`;
   const grant = createFlowRuntimeGrant(run, {
     ...params.runtimeGrant,
-    agents: params.runtimeGrant?.agents ?? [run.agentId || "main"],
+    agents: params.runtimeGrant?.agents ?? Array.from(new Set([run.agentId || "main", DEFAULT_RAW_LLM_AGENT_ID])),
   });
   const runtimeEndpoint = await getFlowRuntimeLocalBridgeEndpoint();
   const flowdownCliPath = resolveFlowdownCliPath();

@@ -109,8 +109,9 @@ export class FlowdownRuntime {
     if (!isPlainObject(options)) throw new Error("callAgent options are required");
     const prompt = requiredString(options.prompt, "prompt");
     const responseFormat = normaliseResponseFormat(options);
+    const agentId = optionalString(options.agentId);
     return this.call("flow.runtime.callAgent", {
-      agentId: optionalString(options.agentId) ?? this.agentId ?? undefined,
+      ...(agentId ? { agentId } : {}),
       prompt,
       timeoutMs: options.timeoutMs ?? undefined,
       responseFormat,

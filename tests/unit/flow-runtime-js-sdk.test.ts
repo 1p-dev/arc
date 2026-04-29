@@ -110,6 +110,27 @@ describe("FlowdownRuntime JavaScript SDK", () => {
     });
   });
 
+  it("omits agentId for raw LLM calls so runtime can use passthrough", async () => {
+    const transport = makeTransport();
+    const flow = new FlowdownRuntime({
+      runId: "run_1",
+      agentId: "main",
+      transport,
+    });
+
+    await flow.callAgentText("Summarise this item.");
+
+    expect(transport.calls[0]).toMatchObject({
+      method: "flow.runtime.callAgent",
+      params: {
+        runId: "run_1",
+        prompt: "Summarise this item.",
+        responseFormat: "text",
+      },
+    });
+    expect(transport.calls[0].params).not.toHaveProperty("agentId");
+  });
+
   it("loads run context and input from environment", () => {
     process.env.EASY_RUN_ID = "run_env";
     process.env.EASY_RUN_TOKEN = "token_env";

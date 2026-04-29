@@ -37,6 +37,7 @@ type ValidationResult =
   | { valid: false; errors: string[] };
 
 const TERMINAL_STATUSES = new Set(["completed", "failed", "stopped", "cancelled"]);
+const DEFAULT_RAW_LLM_AGENT_ID = "passthrough";
 
 export function registerFlowRuntimeGateway(api: OpenClawPluginApi): void {
   const handlers = createFlowRuntimeHandlers(api);
@@ -290,7 +291,7 @@ async function callAgent(api: OpenClawPluginApi, params: Record<string, unknown>
   const callId = `call_${newId()}`;
   const agentId = typeof params.agentId === "string" && params.agentId.trim()
     ? params.agentId.trim()
-    : run.agentId || "main";
+    : DEFAULT_RAW_LLM_AGENT_ID;
   const prompt = requiredString(params.prompt, "prompt");
   const timeoutMs = params.timeoutMs == null ? 300_000 : numberParam(params.timeoutMs, "timeoutMs");
   const responseFormat = parseResponseFormat(params.responseFormat);
@@ -298,7 +299,7 @@ async function callAgent(api: OpenClawPluginApi, params: Record<string, unknown>
     1,
     Math.min(5, params.maxValidationAttempts == null ? 2 : numberParam(params.maxValidationAttempts, "maxValidationAttempts")),
   );
-  const sessionKey = `flow-runtime:${run.id}:${callId}`;
+  const sessionKey = `agent:${agentId}:flow-runtime:${run.id}:${callId}`;
 
   appendRuntimeEvent(run.id, "agent_call_started", {
     callId,
@@ -325,7 +326,7 @@ async function callAgent(api: OpenClawPluginApi, params: Record<string, unknown>
       const runRequest = {
         sessionKey,
         message,
-        deliver: true,
+        deliver: false,
         agentId,
         idempotencyKey: `${callId}:${attempt}:${randomUUID()}`,
       };

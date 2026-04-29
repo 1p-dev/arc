@@ -12,6 +12,7 @@ import {
   registerFlowRuntimeGateway,
   validateJsonSchema,
 } from "../../plugin/src/flowRuntimeGateway.js";
+import { createFlowRuntimeGrant } from "../../plugin/src/flowRuntimeGrants.js";
 
 let tmpDb: string;
 
@@ -206,6 +207,67 @@ describe("flow runtime gateway", () => {
       "agent_call_started",
       "agent_call_completed",
     ]);
+  });
+
+  it("defaults omitted agent calls to passthrough", async () => {
+    const run = createTestRun();
+    const api = makeApi({
+      assistantText: "raw LLM answer",
+    });
+
+    const response = await api.call("flow.runtime.callAgent", {
+      runId: run.id,
+      prompt: "Summarise this item.",
+      responseFormat: "text",
+    });
+
+    expect(response).toMatchObject({
+      ok: true,
+      payload: {
+        status: "completed",
+        text: "raw LLM answer",
+      },
+    });
+    expect(api.subagentRuns[0]).toMatchObject({
+      agentId: "passthrough",
+      deliver: false,
+    });
+    expect(api.subagentRuns[0].sessionKey).toContain("agent:passthrough:flow-runtime:");
+
+    const events = listEvents({ runId: run.id });
+    expect(events.map((e) => e.kind)).toEqual([
+      "agent_call_started",
+      "agent_call_completed",
+    ]);
+    expect(events[0].payload).toMatchObject({ agentId: "passthrough" });
+  });
+
+  it("allows explicit passthrough calls through the default runtime grant", async () => {
+    const run = createTestRun();
+    const grant = createFlowRuntimeGrant(run);
+    const api = makeApi({
+      assistantText: "raw LLM answer",
+    });
+
+    const response = await api.call("flow.runtime.callAgent", {
+      runId: run.id,
+      capabilityGrant: grant.id,
+      agentId: "passthrough",
+      prompt: "Summarise this item.",
+      responseFormat: "text",
+    });
+
+    expect(response).toMatchObject({
+      ok: true,
+      payload: {
+        status: "completed",
+        text: "raw LLM answer",
+      },
+    });
+    expect(api.subagentRuns[0]).toMatchObject({
+      agentId: "passthrough",
+    });
+    expect(api.subagentRuns[0].sessionKey).toContain("agent:passthrough:flow-runtime:");
   });
 });
 
