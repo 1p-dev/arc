@@ -19,9 +19,9 @@ Easy is a multi-agent platform built on a fork of OpenClaw. It gives the user a 
 - **Preview / canvas** — a pane beside the chat that renders documents, sites, and URLs live. Use it for collaborative editing, previewing sites while you build them, or showing a dashboard you are generating.
 - **Voice** — real-time voice conversations with agents. Same brains, different transport.
 - **Memory** — the platform remembers across sessions via Engram (tiered markdown memory that lives with the work) and Fold (semantic search over code, past conversations, and notes).
-- **Flows** — Flowdown processes. Repeatable, auditable work written in markdown. Runs on a schedule, in response to events, or on demand.
+- **Flows** — Flowdown processes. Repeatable, auditable work starts as readable markdown, compiles into executable artifacts, and runs on demand, on a schedule, or in response to provider events.
 - **Jobs** — orchestrated multi-agent work. A coordinator plans, workers execute, the operator approves gates.
-- **Cron and triggers** — nudges that fire on a schedule or when something changes externally.
+- **Triggers and providers** — approved watchers that notice schedules, emails, webhooks, files, APIs, queues, or other external changes and start accepted flow builds.
 - **Communication** — reach the operator via Telegram, Slack, WhatsApp, email, Discord, Signal, iMessage, LINE, or in-app.
 - **User prompts** — structured forms the agent can pop to collect input mid-run.
 
@@ -33,7 +33,7 @@ The platform is most powerful when you stack features. A few patterns:
 Open a document, site, or report in the canvas (`workspace_preview` in wide mode), edit it in chat, have the preview auto-refresh on every write. Good for letters, articles, pitch decks rendered as HTML, live dashboards, collaborative outline work.
 
 ### Flow + trigger + operator channel
-Write a Flowdown flow that runs on a cron (`## Trigger` block), does its work, and pings the operator through a configured channel (Telegram, Slack, email) at the end. Good for morning briefings, nightly summaries, monitoring external state.
+Write a Flowdown flow with a plain-English `## Trigger`, compile and accept the build, then connect an approved provider that starts it when the schedule or external event happens. The flow does its work and pings the operator through a configured channel (Telegram, Slack, email) at the end. Good for morning briefings, nightly summaries, and monitoring external state.
 
 ### Job + coordinator + workers + plan.md
 Ask the main agent for something big ("build me a landing page for X, with hero, features, and pricing"). It creates a job; the coordinator plans runs and tasks, delegates to Jake (coder), Zoe (designer), Mia (writer), and keeps `plan.md` updated. The operator watches progress, approves gates, intervenes if needed.
@@ -53,7 +53,7 @@ Ask the agent to do something over voice; it spawns a flow to handle the long-ru
 ## What makes this platform different
 
 1. **Operator-in-the-loop by default.** Agents ask, approve, and notify through channels that already reach you. No separate inbox to check.
-2. **Flows are writable processes, not black boxes.** A flow is a markdown file. You can read it, edit it, lint it, visualise it.
+2. **Flows are writable processes, not black boxes.** A flow is a markdown file. You can read it, edit it, lint it, visualise it, compile it, and inspect the accepted build that ran.
 3. **Memory survives sessions.** Tiered (core / conscious / subconscious / short-term / archive) and indexed — so the agent doesn't re-learn the same things every time.
 4. **Sandboxing is first-class.** Agents have tool profiles, security groups, and workspace scoping. Creating a trustworthy agent is a matter of choosing the right defaults.
 5. **Preview is collaborative, not just a render.** Writes to the previewed file auto-refresh; the agent edits, you react, it edits again.
@@ -70,6 +70,6 @@ If you are answering a user question and need depth on a specific subsystem, rea
 - Unified search tool → `easy-context-search`
 - Models and auth → `easy-models-auth`
 - Voice chat → `easy-voice`
-- Flowdown (flows, engine, triggers, UI) → `easy-flows`
+- Flowdown (readable source, compiler, runs, triggers, providers, UI) → `easy-flows`
 - Gateway RPCs that the UI uses → `easy-gateway`
 - Deploy / release at a high level → `easy-deploy`

@@ -9,16 +9,16 @@ disable-model-invocation: true
 
 # Flowdown
 
-Flowdown is how Easy does repeatable, auditable, or event-driven work. A flow is a readable markdown source file that describes a business process. A compiler LLM turns that source into an executable artifact; the runtime starts and manages the artifact; the UI shows the run live.
+Flowdown is how Easy does repeatable, auditable, or event-driven work. A flow is a readable markdown source file that describes a business process. The source is not the program. A compiler LLM turns that source into an executable artifact; the runtime starts and manages the artifact; the UI shows the run live.
 
-For step-by-step authoring (keywords, rules, how to write a correct flow), read the **`flowdown`** skill. This skill gives you the whole-system picture so you can recommend the right shape when a user asks for one.
+For routing between Flowdown sub-workflows, read **`flow-router`**. For step-by-step authoring (keywords, rules, how to write a correct flow), read **`flowdown`**. This skill gives you the whole-system picture so you can recommend the right shape when a user asks for one.
 
 ## Why it exists
 
 - **Repeatable.** You write a process once; it runs the same way every time.
 - **Auditable.** Every step, every decision, every retry is logged. You can go back and read what happened.
 - **Sharable.** A flow is a markdown file — another agent, another operator, another copy of the platform can load and run it.
-- **Automatable.** Flows can run on demand today; v2 trigger wiring will start accepted compiled builds from cron, external events, or polling.
+- **Automatable.** Flows can run on demand or from provider events, schedules, pollers, and other trigger subscriptions that start accepted compiled builds.
 - **Operator-aware.** Compiled artifacts can ask for operator judgement through the Flowdown runtime surface and save clear run results.
 
 ## The language at a glance
@@ -54,7 +54,7 @@ Flowdown v2 runs compiled artifacts. The old interpreter execution tools have be
 Use this lifecycle:
 
 1. Lint the `FLOW.md`.
-2. Compile with `flow.compile.start`.
+2. Compile with `flow.compile.start`, which starts a dedicated compiler LLM session.
 3. Check `flow.compile.status`.
 4. Accept the build with `flow.compile.accept`.
 5. Start the accepted artifact with `flow.runs.start`.
@@ -73,7 +73,7 @@ Every run lives in `/manage/flows`:
 Detail at `/manage/flows/:runId`:
 
 - **Live visualiser** of the flow on the left. The currently-active step flashes.
-- **Right rail** with run metadata, step states, inputs, the current step's scratchpad, and a reverse-chronological event log.
+- **Right rail** with run metadata, source/build traceability, inputs, progress, saved result, and a reverse-chronological event log.
 - **Clickable events and step rows** pan the visualiser to the affected card — the user can watch the run move through the graph.
 - **Live updates** as the run progresses; no refresh needed.
 
@@ -96,25 +96,58 @@ Flow trigger source stays plain English. Machine trigger metadata belongs to the
 
 The old interpreter trigger runner has been removed. Automatic trigger execution returns through the v2 compiled-artifact runtime: a trigger should start the latest accepted build for a flow, not dispatch `FLOW.md` step text directly.
 
+Providers are the runtime "watchers" for external sources. They live under `trigger-providers/<name>/` and emit normalised events such as `email.received`. A readable flow says "When a new support email arrives"; the provider handles inbox polling, cursors, credentials, and event emission.
+
+Provider work can be done entirely in chat:
+
+1. Use `provider-builder` to create or update the provider.
+2. Register/list providers.
+3. Run a dry-run sample.
+4. Inspect provider runs and event audit entries.
+5. Check `flow.providers.approval`.
+6. Explain the evidence to the operator.
+7. Activate only after the operator explicitly approves.
+
+The Triggers tab in `/manage/flows/providers` shows the same provider evidence and approval checks, but it is not required for the workflow. The UI is a review surface; the gateway methods are the control surface.
+
 ## Operator-in-the-loop
 
 Compiled artifacts keep the operator in the loop from inside a flow:
 
 - **`**ASK OPERATOR:**`** in source tells the compiler where human approval is required.
-- The compiled artifact uses the runtime/API surface to notify or ask the operator. Until a dedicated approval runtime method ships, flows that require blocking approval should name that as a compile requirement.
+- The compiled artifact uses the runtime/API surface to notify or ask the operator.
+- Provider activation is also operator-gated. The LLM may perform the final `flow.providers.setState` call only after the operator clearly approves activation.
 
 ## Authoring principles (encoded in the flowdown skill)
 
 Two principles the authoring guide teaches, driven by real failures:
 
 1. **Steps say what, not how.** Step prose describes outcomes ("check all inboxes for unread emails"). Implementation detail belongs in `> Hint:` or `> **Notes:**`. Inline shell commands make flows brittle.
-2. **Steps are phase boundaries, not loop bodies.** Each transition costs a full LLM dispatch. A backward GOTO across 5 steps costs 5× per item; batch iteration inside one step costs one dispatch.
+2. **Steps are phase boundaries, not loop bodies.** The compiler can generate loops, queues, schemas, files, and helper functions inside the artifact. `FLOW.md` should describe business phases such as "review every unread email", not queue mechanics or per-item runtime plumbing.
 
 ## Routing
 
-- The main agent's decision tree routes "run FLOW.md" style asks to the Flowdown v2 compile/accept/run lifecycle.
+- The main agent's decision tree routes repeatable-process asks to `flow-router`, which then chooses authoring, linting, compilation, run management, trigger setup, provider approval, or debugging.
 - `context_search` surfaces relevant flows alongside skills, memory, and FTS hits — agent-local flows get a boost over shared ones.
 - `work-router` (force-loaded on main and coordinator) routes work to the right tier: chat answer / inline work / job / Flowdown v2.
+
+### Flowdown route map
+
+Use this map whenever a user mentions flows, Flowdown, `FLOW.md`, compiling, accepted builds, triggers, providers, or flow runs.
+
+| User intent | Signals | Read next | Action |
+|---|---|---|---|
+| Explain Flowdown | "what are flows?", "how does Flowdown work?", "job vs flow?" | `easy-flows`, maybe `easy-orchestration` | Answer in operator terms. Do not start authoring unless asked. |
+| Decide if work should become a flow | "make this repeatable", "every time this happens", "run this every morning", "approval/audit needed" | `work-router`, then `flowdown` if yes | Recommend a flow only when repeatability, audit, approvals, or automation justify it. |
+| Author or edit source | "write a flow", "create FLOW.md", "edit this flow", "it looks like code" | `flowdown` | Co-author readable business source. Ask practical exception questions when the process is under-specified. |
+| Lint, review, or preview | "check this flow", "lint it", "does this read properly?", "safe to compile?" | `flowdown` | Run lint, fix code-like wording, and preview with the visualiser. |
+| Compile or recompile | "compile this", "make it runnable", "build the artifact", "test this for real" | `flowdown`, `flowdown-compiler` | Start the compiler LLM with `flow.compile.start`; accept only after the report and second sweep pass. |
+| Accept or run | "run this flow", "kick it off", "start the accepted build", "stop this run" | `flowdown`, `flowdown-tools` | Use the v2 runtime. Compile first if no accepted build exists or source changed. |
+| Manage tool surface | "what CLI should I use?", "which method lists providers?", "where is the SDK?", "check provider approval" | `flowdown-tools` | Use documented CLI/runtime paths and gateway methods. Do not invent commands or flags. |
+| Set up automatic starts | "run every weekday", "when an email arrives", "watch this API", "connect this webhook" | `trigger-setup`, maybe `provider-builder`, plus `flowdown-tools` | Keep trigger prose plain. Put polling, webhooks, cursors, credentials, and event normalisation in providers. |
+| Approve or activate provider | "approve this provider", "turn on this trigger", "is this provider ready?" | `trigger-setup`, `provider-builder`, `flowdown-tools` | Inspect `flow.providers.approval`, explain evidence, activate only after explicit approval and no blockers. |
+| Debug trigger/provider/run | "did not fire", "fired too often", "provider approval failed", "artifact crashed" | `trigger-debugging`, `flowdown-tools`, then `flowdown` or `flowdown-compiler` as needed | Debug source trigger, accepted build, provider state, event audit, trigger match, source hash, artifact run, logs, result, and healing. |
+| Credentials or secrets | "connect account", "API key", "password", "OAuth" | `agent-security`, `user-prompt` | Collect secrets through secure prompts/vault references. Never put them in `FLOW.md`, provider notes, or chat. |
 
 ## Creative compositions
 
@@ -126,17 +159,19 @@ Two principles the authoring guide teaches, driven by real failures:
 - **Form-driven process.** A flow opens a `user_prompt` in its first step to gather inputs, then proceeds. Good for processes where you want structured input up front rather than mid-run.
 - **Live editing.** With the visualiser open in the right panel, an agent can edit a flow file and the graph redraws. Useful for "watch me change this, is this what you want?" collaboration.
 
-## What's not built yet
+## Current gaps
 
 - Recovery after a platform restart for in-flight engine runs — current behaviour is to reap orphaned runs rather than resume them.
 - Webhook trigger primitive — blocked on inbound unauthenticated route support.
 - Flow listing / creation UI — today flows are created as files; a UI surface is planned.
-- Triggers UI page — list / enable / disable / test-fire / kill-switch. Currently managed via tools and files.
-- Rate limits and spam circuit-breaker for hot-firing triggers — designed but not enforced.
+- Some provider security backstops are still maturing, especially host enforcement and spam circuit-breaker behaviour across restarts.
+- Provider approval pane context is not yet injected into chat automatically. Agents should call `flow.providers.approval` when they need the latest checks.
 
 ## Related skills
 
 - `flowdown` — authoring, linting, compiling, and running Flowdown v2 flows
+- `flow-router` — chooses the correct Flowdown sub-workflow before acting
+- `flowdown-tools` — concrete CLI, SDK, and gateway method surface for Flowdown lifecycle operations
 - `flowdown-compiler` — compile readable FLOW.md source into executable artifacts
 - `trigger-setup` — operator-facing trigger wiring
 - `provider-builder` — author a custom trigger provider when stock primitives don't fit

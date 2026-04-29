@@ -32,7 +32,7 @@ The Manage group is where operators tend to live when they are shaping the platf
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
 | **Workspaces** | `/workspaces` | List of all workspaces (default + agent + named). Create, delete, pin, attach cloud storage, attach Fold. Click a workspace to open its files (`/workspaces/:id`). |
-| **Flows** | `/manage/flows` | Live + historical Flowdown runs. Filters (All / Active / Completed / Failed), search, server-side pagination (20/page). Click a run to open its detail with live visualiser and event log (`/manage/flows/:runId`). |
+| **Flows** | `/manage/flows` | Live + historical Flowdown v2 artifact runs. Filters (All / Active / Completed / Failed), search, server-side pagination (20/page). Click a run to open its detail with live visualiser, runtime logs, saved result, and event log (`/manage/flows/:runId`). |
 | **Scheduled Jobs** | `/cron` | Cron jobs. Create, edit, run-now, delete. Shows next fire time, last run, target agent, delivery mode. Has presets for morning briefing, nightly report, weekly digest. |
 | **Communication** | `/manage/communication` | Messaging channels (Telegram, Slack, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect or disconnect channels, test, route urgency tiers, see inbound / outbound activity. |
 | **Usage** | `/usage` | Token / cost usage across providers, agents, sessions. Time-range filtering, per-provider breakdown. Use to answer "where is the spend going?". |
@@ -58,7 +58,7 @@ Routes not in the sidebar but reachable from the UI:
 | `/agents/:name/*` | **Agent detail** — conversation history with that agent, their profile, tool list, voice config, prompt config, danger zone (delete). |
 | `/jobs/:jobId` | **Job detail** — plan, team, runs, tasks, messages, activity, and per-task session transcripts. Approve or reject planned tasks here. |
 | `/workspaces/:workspaceId` | **Workspace files** — drag-and-drop file manager, file viewer, Fold panel (attach / detach / reindex / search / stats). |
-| `/manage/flows/:runId` | **Flow run detail** — live visualiser + right rail with run metadata, step states, inputs, current scratchpad, event log. Events and step rows pan the canvas to the matching card. |
+| `/manage/flows/:runId` | **Flow run detail** — live visualiser + right rail with run metadata, source/build traceability, inputs, progress, saved result, and event log. Events and step rows pan the canvas to the matching card when step information is available. |
 | `/search` | Dashboard / global search — active-job count, unread messages, recent agents, cross-index search box. |
 | `/settings/*` | **Settings** — tabs for Providers (credentials), Models (defaults + freshness), Voice (health + per-voice), Appearance (theme, dev mode, site name), Search (Session Index config), plus a gateway restart action. |
 
@@ -104,7 +104,7 @@ The UI is event-driven, so several spots update without the user doing anything:
 Knowing the UI lets you give the user useful next-step pointers:
 
 - "I'll kick off that long-running piece as a **job** — you can watch it at `/jobs/:id` and approve the plan before anything destructive runs."
-- "I've started a flow — you can see it running live at `/manage/flows` and click through to watch the step-by-step."
+- "I've started a flow — you can see it running live at `/manage/flows` and click through to watch the logs, result, and visualiser."
 - "Connect Slack at `/manage/communication` and I can ping you there when this finishes."
 - "Jump to `/cron` to see what's scheduled and when; you can run any of them now from the row actions."
 - "Enable dev mode in `Settings → Appearance` to get the Sessions / System Logs surfaces; I can then point you at the exact session where that happened."

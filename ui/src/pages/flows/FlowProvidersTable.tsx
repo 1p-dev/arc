@@ -1,6 +1,7 @@
 import { Fragment, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { AlertTriangle, ChevronDown, ChevronRight, Play, RefreshCw, Search, ShieldCheck, ShieldOff, Square, TestTube2, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, Play, RefreshCw, Search, ShieldCheck, ShieldOff, Square, TestTube2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -48,9 +49,23 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
   const [killConfirm, setKillConfirm] = useState(false);
   const [reviewProviderId, setReviewProviderId] = useState<string | null>(null);
 
+  const closeReview = () => {
+    setReviewProviderId(null);
+    void refresh();
+  };
+
   useEffect(() => {
     onCountChange?.(providers.length);
   }, [providers.length, onCountChange]);
+
+  useEffect(() => {
+    if (!reviewProviderId) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeReview();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [reviewProviderId]);
 
   const filtered = useMemo(() => {
     if (!query) return providers;
@@ -416,24 +431,25 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
         </AlertDialogContent>
       </AlertDialog>
 
-      {reviewProviderId && (
-        <div className="fixed inset-y-0 right-0 z-50 flex w-full max-w-2xl border-l bg-background shadow-xl">
-          <div className="min-w-0 flex-1">
-            <ProviderApprovalPane providerId={reviewProviderId} onClose={() => {
-              setReviewProviderId(null);
-              void refresh();
-            }} />
-          </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="absolute right-2 top-2 h-8 w-8 lg:hidden"
-            onClick={() => setReviewProviderId(null)}
+      {reviewProviderId && typeof document !== "undefined" && createPortal(
+        <div className="fixed inset-0 z-[200] flex justify-end">
+          <button
+            type="button"
+            className="absolute inset-0 cursor-default bg-black/20 animate-in fade-in duration-150"
+            onClick={closeReview}
             aria-label="Close provider review"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Provider review"
+            className="relative z-10 h-full w-full max-w-2xl border-l bg-background shadow-xl animate-in slide-in-from-right duration-200 ease-out"
+            onClick={(event) => event.stopPropagation()}
           >
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
+            <ProviderApprovalPane providerId={reviewProviderId} onClose={closeReview} />
+          </div>
+        </div>,
+        document.body,
       )}
     </>
   );

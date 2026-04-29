@@ -28,9 +28,9 @@ Before classifying the work, check whether a process, session, or specialist alr
 
 Use `context_search` with a description of the work. It fans out to flows, skills, sessions, memory, and Fold in parallel. Pay attention to everything it returns -- not just skills.
 
-1. **Check for existing flows.** If `context_search` (or a `workspace_list_files` scan of `flows/`) surfaces a `.flow.md` that matches the request:
-   - And the operator says "run it" / "execute it" / "kick it off" --> read the `flowdown` skill and use the Flowdown v2 compile/run lifecycle. The old interpreter tools have been removed.
-   - And the operator wants to modify it --> read the `flowdown` skill, then edit the file.
+1. **Check for existing flows.** If `context_search` (or a `workspace_list_files` scan of `flows/`) surfaces a `FLOW.md` that matches the request:
+   - And the operator says "run it" / "execute it" / "kick it off" --> read `flow-router`, then use the Flowdown v2 compile/accept/run lifecycle. The old interpreter tools have been removed.
+   - And the operator wants to modify it --> read `flow-router`, then follow the authoring/editing path.
    - And the flow is related but not an exact match --> mention it to the operator. They may want to reuse or extend it.
 
 2. **Check for relevant skills.** If `context_search` or `skills_search` surfaces a skill that covers this domain, read it before deciding on an execution mechanism. The skill may have its own routing logic (e.g. `google-workspace` routes to sub-skills).
@@ -78,9 +78,8 @@ The request is to change *how the agent platform works*, not to produce a delive
 | Skills (interactive co-design / training mode) | `skill-learning` |
 | Skills (search / install / test / sync / package mechanics) | `universal-skills-manager` |
 | Agents | `agent-ops` (then `site_admin` tools) |
-| Flows (authoring) | `flowdown` |
-| Flows (running an existing one) | re-classify as INLINE/JOB/FLOW below |
-| Triggers / cron / scheduling | `trigger-setup` (or `provider-builder` for custom probes) |
+| Flows (authoring / editing / compiling / running) | `flow-router` |
+| Triggers / cron / scheduling / providers | `flow-router`, then `trigger-setup` or `provider-builder` |
 | Memory (engram, save_memory, skill updates) | `agent-memory` |
 | Credentials / secrets / API keys | `agent-security` (collection via `user_prompt` `type: "secret"`) |
 
@@ -161,7 +160,7 @@ The work has multiple distinct parts, benefits from planning, or needs more than
 
 ### FLOW -- strict, auditable, repeatable process
 
-The work follows a defined sequence of steps where ordering matters, error handling must be explicit, and the process should be reusable. Flows are programs, not suggestions -- the engine enforces every step.
+The work follows a defined business process where ordering matters, error handling must be explicit, and the process should be reusable. A flow is not hand-executed chat instructions. It is readable `FLOW.md` source that passes lint, is compiled by an LLM into an executable artifact, and then runs through the Flowdown runtime.
 
 **Signals:**
 - The process will be repeated (weekly triage, onboarding, incident response)
@@ -170,37 +169,39 @@ The work follows a defined sequence of steps where ordering matters, error handl
 - Compliance, legal, or regulatory context -- the process must be followed as written
 - Multiple decision points with different branches
 - Human approval gates ("wait for the operator to confirm before proceeding")
-- The work involves waiting for external events (email replies, approvals, deployments)
+- The work involves waiting for external events, scheduled starts, provider events, email replies, approvals, or deployments
 
 **Distinguishing flows from jobs:**
 
 | | Job | Flow |
 |---|---|---|
-| **Structure** | Flexible plan, coordinator adapts on the fly | Fixed steps, engine-enforced ordering |
+| **Structure** | Flexible plan, coordinator adapts on the fly | Readable source compiled into an accepted executable artifact |
 | **Repeatability** | One-off or infrequent | Designed to run many times |
-| **Control** | Coordinator (LLM) owns decisions | Engine owns control flow, LLM executes steps |
-| **Audit** | Activity log per task | Append-only event log per step |
-| **Error handling** | Coordinator retries or escalates | ON ERROR / ON TIMEOUT / RETRY built into each step |
-| **Human interaction** | Messages to operator inbox | ASK OPERATOR with structured WAIT + TIMEOUT |
-| **Cost model** | Coordinator session + worker sessions | One dispatch per step (expensive per transition, cheap within a step) |
+| **Control** | Coordinator owns the plan and adapts | Runtime starts the accepted artifact; the artifact follows the compiled process and calls agents only where needed |
+| **Audit** | Activity log per task | Run log, runtime events, saved result, and build/source traceability |
+| **Error handling** | Coordinator retries or escalates | Source-defined error, timeout, healing, and approval policy compiled into the artifact |
+| **Human interaction** | Messages to operator inbox | `ASK OPERATOR`, operator notifications, and provider activation approval |
+| **Cost model** | Coordinator session + worker sessions | Compile cost once per build, then artifact runtime work plus any explicit agent calls |
 
 **Action (execute an existing flow).** This tier covers running flows, not authoring them. If no matching flow exists, the operator wants a *new* flow -- that's authoring, route to META instead.
+
+Read `flow-router` next. It chooses between authoring, lint/review, compile, accept/run, trigger setup, provider approval, and debugging paths.
 
 Flowdown v2 runs compiled artifacts, not the old step-by-step interpreter.
 
 Use this lifecycle:
 
-1. Read the `flowdown` skill.
+1. Read the `flow-router` skill.
 2. Lint the `FLOW.md`.
-3. If no accepted build exists, compile it with `flow.compile.start`.
+3. If no accepted build exists, compile it with `flow.compile.start`. Compilation is an LLM session.
 4. Accept the generated build with `flow.compile.accept` after checking the report.
 5. Start the accepted artifact with `flow.runs.start`.
 
 Use only the v2 compile/accept/run lifecycle. The old interpreter execution tools have been removed and must not be recreated.
 
-**A trigger is misbehaving** (firing wrong / too often / not at all) --> read `trigger-debugging` (6-step diagnosis). This is a runtime concern, not a setup concern -- new trigger setup belongs in META.
+**A trigger is misbehaving** (firing wrong / too often / not at all) --> read `flow-router`, then `trigger-debugging`. This is a runtime concern, not a setup concern -- new trigger setup belongs in META.
 
-**Authoring or modifying flows / triggers / providers --> META.** Anything that produces a new `.flow.md`, edits an existing one, wires a new trigger, or builds a custom provider is platform self-modification. Re-classify.
+**Authoring or modifying flows / triggers / providers --> META.** Anything that produces a new `FLOW.md`, edits an existing one, wires a new trigger, or builds a custom provider is platform self-modification. Re-classify.
 
 ---
 
@@ -234,7 +235,7 @@ An existing job (or the work you are about to create a job for):
 - Needs stricter ordering or auditability than a coordinator provides
 - Has error-handling requirements that should be explicit in the process definition, not improvised by a coordinator
 
-**Signal:** the job has crystallised into a repeatable process. **Action:** propose converting it to a flow. The operator decides. If approved, read the `flowdown` skill and author a `.flow.md` that captures the pattern.
+**Signal:** the job has crystallised into a repeatable process. **Action:** propose converting it to a flow. The operator decides. If approved, read `flow-router`, then author a readable `FLOW.md` that captures the pattern.
 
 ### Flow --> Flow + Job (composition)
 
@@ -302,7 +303,7 @@ Operator says "do X"
   [Step 0] Search for existing flows, skills, preferences
          |
          v
-  Existing flow matches? ----yes----> flowdown skill -> compile/accept/run artifact --> done
+  Existing flow matches? ----yes----> flow-router -> compile/accept/run artifact --> done
          |
          no
          v
@@ -330,14 +331,15 @@ Operator says "do X"
 | When you reach... | Read this skill |
 |---|---|
 | META path (skills) | `skill-learning` (interactive co-design), `universal-skills-manager` (mechanics) |
-| META path (flows -- authoring) | `flowdown` (authoring, visualisation, primitives, linter) |
-| META path (triggers -- setup) | `trigger-setup`, or `provider-builder` for custom probes |
+| META/FLOW path (any Flowdown work) | `flow-router` |
+| Flow authoring/editing | `flowdown` after `flow-router` chooses that path |
+| Trigger/provider setup | `trigger-setup`, or `provider-builder` after `flow-router` chooses that path |
 | META path (agents) | `agent-ops` |
 | META path (memory) | `agent-memory` |
 | META path (credentials) | `agent-security` |
 | JOB path | `job-coordinator` (how the coordinator works), `job-worker` (how workers execute) |
-| FLOW path (v2 execution) | `flowdown` skill + `flow.compile.start` / `flow.compile.accept` / `flow.runs.start` |
-| FLOW path (a trigger isn't behaving) | `trigger-debugging` (6-step diagnosis: state, primitive, state-hash, flow start, overfire, incident) |
+| FLOW path (v2 execution) | `flow-router`, then `flowdown` + `flow.compile.start` / `flow.compile.accept` / `flow.runs.start` |
+| FLOW path (a trigger isn't behaving) | `flow-router`, then `trigger-debugging` |
 | Delegating to a specialist | `skill-catalogue` --> `skills_search` tool |
 | Operator interaction | `user-prompt` (structured input forms) |
 

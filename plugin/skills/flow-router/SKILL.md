@@ -1,0 +1,81 @@
+---
+name: flow-router
+description: Route Flowdown-related requests to the correct Flowdown v2 workflow: explain flows, author or edit FLOW.md, lint or review source, compile with the compiler LLM, accept or run a build, set up providers/triggers, approve automation, or debug trigger/runtime failures.
+metadata:
+  openclaw:
+    emoji: "\U0001F500"
+    always: false
+tier: core
+tags: [routing, flowdown, flows, compiler, triggers, providers]
+disable-model-invocation: true
+---
+
+# Flow Router
+
+Use this skill after `work-router` has decided that the request is Flowdown-related, or when the operator explicitly mentions flows, Flowdown, `FLOW.md`, triggers, providers, compiling, accepted builds, or flow runs.
+
+This skill only routes. The detailed product model and Flowdown routing map live in `easy-flows` under skill data. Read that when you need context, then use this skill to pick the next action skill.
+
+## First Rule
+
+Do not run or simulate `FLOW.md` directly in chat.
+
+Flowdown v2 works like this:
+
+1. readable `FLOW.md`
+2. lint
+3. compiler LLM session
+4. accepted build
+5. runtime-managed artifact run
+6. optional provider-triggered starts
+
+If the user wants execution and no accepted build exists, compile first.
+
+## How Tools Fit In
+
+Read `flowdown-tools` whenever the next action needs a concrete platform operation rather than just source editing or explanation.
+
+Use it for:
+
+- starting and checking compiler LLM sessions
+- accepting a compiler output as the official build
+- starting, stopping, listing, or inspecting flow runs
+- reading run events, logs, saved results, and diagnostics
+- listing, registering, sampling, approving, activating, stopping, or restarting providers
+- listing or test-firing trigger subscriptions
+- inspecting provider events and provider state
+- knowing what the runtime `flowdown` CLI is for inside generated artifacts and provider code
+- knowing when not to use the runtime CLI, because the action belongs to gateway management methods
+
+Do not make the operator or LLM guess the method names. If the task is "manage the Flowdown process", route to `flowdown-tools` so the agent knows which public methods exist and what each surface is for.
+
+## Route By Intent
+
+For full explanations of these routes, read `easy-flows`.
+
+| User intent | Next skill |
+|---|---|
+| Explain Flowdown or compare with jobs | `easy-flows`, maybe `easy-orchestration` |
+| Decide if work should become a flow | `easy-flows`, then `flowdown` if yes |
+| New or edited `FLOW.md` | `flowdown` |
+| Lint/review/preview source | `flowdown` |
+| Compile into executable artifact | `flowdown-compiler`, `flowdown-tools` |
+| Accept or run a build | `flowdown`, `flowdown-tools` |
+| Manage CLI, SDK, gateway methods, runs, providers, or diagnostics | `flowdown-tools` |
+| Scheduled/event automation | `trigger-setup`, `flowdown-tools` |
+| Custom watcher/provider | `provider-builder` |
+| Provider approval | `trigger-setup`, `provider-builder`, `flowdown-tools` |
+| Trigger/provider failure | `trigger-debugging`, `flowdown-tools` |
+| Runtime/artifact failure | `flowdown`, `flowdown-compiler`, `flowdown-tools`, then runtime healing evidence |
+| Credentials/secrets | `agent-security`, usually with `user-prompt` |
+
+If the route is ambiguous, read `easy-flows` first and make a recommendation instead of asking the operator to classify the work.
+
+## Do Not
+
+- Do not duplicate the detailed instructions from the target skill.
+- Do not hand-execute a flow by reading source steps.
+- Do not turn one-off work into a flow unless repeatability, audit, approvals, or automation justify it.
+- Do not put provider code, JSON trigger declarations, credentials, payload shapes, or cursors into `FLOW.md`.
+- Do not activate providers from inference, silence, or dry-run success alone.
+- Do not skip the compiler LLM for runnable artifacts.

@@ -57,7 +57,7 @@ Sandbox flavour cannot write here -- see pattern 6.
 
 ### 2. About how a tool / skill / flow is used?
 
-Destination: **manage the SKILL.md or .flow.md** -- edit it if one exists, create a new one via `skill-learning` if none fits. The recall cue is the agent calling that tool next time; next `context_search` that returns the skill reads the lesson.
+Destination: **manage the SKILL.md or FLOW.md** -- edit it if one exists, create a new one via `skill-learning` or `flowdown` if none fits. The recall cue is the agent calling that tool or flow next time; next `context_search` that returns the skill or flow reads the lesson.
 
 - Read `skill-learning` for both the editing and creation workflows.
 - If the same mistake has happened twice, the skill is wrong. Fix the skill, don't paper it over with a memory entry.

@@ -31,6 +31,7 @@ Each row gives you keywords to use, not a literal command -- pick the ones that 
 A handful of skills exist to *route* a class of request to the right place. Worth knowing by name -- everything else stays behind `context_search`.
 
 - **`work-router`** -- classify any ambiguous work request (answer / inline / job / flow).
+- **`flow-router`** -- route Flowdown work to authoring, compile, run, trigger setup, provider approval, or debugging.
 - **`creative-path`** -- scan the primitives for a smarter composition before creating a job, flow, agent, skill, trigger, or multi-step plan.
 - **`create-agent`** -- any request to make a new agent.
 - **`hyperframes-router`** -- anything video / animation / motion.
@@ -82,7 +83,7 @@ For each capability: example operator phrasings, then a few keywords to drop int
 - **Run something when an event happens** -- "every time X arrives", "when this changes".
   Keywords: *event-driven trigger, webhook flow, watch for changes*
 - **Capture a repeatable process** -- "make this repeatable", "write a process for this".
-  Keywords: *flowdown flow, .flow.md, repeatable process*
+  Keywords: *flowdown, FLOW.md, repeatable process, auditable process*
 
 ### Build websites and web apps
 
@@ -190,7 +191,7 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
 - **Install / search / package skills from external catalogues.**
   Keywords: *install a skill, skill marketplace, package*
 - **Author or edit a Flowdown flow.**
-  Keywords: *flowdown authoring, .flow.md, primitives*
+  Keywords: *flowdown authoring, FLOW.md, readable business process, compile accepted build*
 - **Set up a trigger** (cron / webhook / poller / custom source).
   Keywords: *trigger setup, providers, plumbing*
 - **Build a custom trigger source** when stock primitives don't cover it.

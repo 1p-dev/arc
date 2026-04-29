@@ -33,12 +33,12 @@ Nothing below describes internal code or deploy ops. Detail of that nature is pr
 | Unified search | `easy-context-search` | Deeper detail on `context_search` — how to query, when to narrow |
 | Models & auth | `easy-models-auth` | Providers supported, auth methods, how to switch models per session / agent / globally |
 | Voice | `easy-voice` | Real-time voice chat, interrupt behaviour, how voice composes with flows, jobs, and preview |
-| Flows | `easy-flows` | Flowdown language, inline vs engine execution, runs management UI, visualiser, triggers |
+| Flows | `easy-flows` | Flowdown v2: readable `FLOW.md` source, linting, LLM compilation, accepted builds, runs UI, visualiser, providers, triggers |
 | Gateway (connection) | `easy-gateway` | How the UI stays connected, auth states, why the UI feels live |
 | Deploy (at a glance) | `easy-deploy` | High-level topology and how updates are delivered. No internal ops detail. |
 | **Communication** | `communication` | **Messaging tools and router — `operator_ask` / `operator_notify` / `operator_channel_config`, `/manage/communication` UI, urgency fan-out across Telegram / Slack / WhatsApp / email / Discord / Signal / iMessage / LINE / in-app, reply correlation. Read this skill whenever the user asks about notifications, reaching the operator, or connecting a messaging channel. Per-channel setup guides: `whatsapp-connect`, `email-connect`.** |
-| **Flowdown (authoring)** | `flowdown` | **How to actually write a flow — keywords, rules, inline vs engine, step-cost, "what not how". The authoring guide. Read this when the user wants to build or edit a flow.** |
-| **Triggers** | `trigger-setup` | **Cron and poller primitives, draft → active state machine, kill switch. Sibling skills: `cron-scheduling`, `provider-builder`, `trigger-debugging`, `webhooks`. Read when a flow needs to fire automatically.** |
+| **Flowdown router** | `flow-router` | **Thin action router for Flowdown work. The detailed Flowdown product and route map live in `easy-flows`; this skill chooses the next action skill.** |
+| **Flowdown tools** | `flowdown-tools` | **Concrete Flowdown CLI, SDK, and gateway method surface for compile/status/accept, runs, providers, trigger subscriptions, events, approvals, and diagnostics.** |
 | **User Prompts** | `user-prompt` | **`user_prompt` tool — structured input forms (text / select / multi-select / file / secret), vault-backed secrets, UserPromptCard in chat. Read before collecting structured input mid-run.** |
 | **Image Generation** | `image-generation` | **Native model image output vs. the `image_generate` tool, 4 formats, `media/generated/` save path. Read before generating images.** |
 | **Security** | `agent-security` | **Secret handling, credential safety, data protection. Force-loaded baseline; read on demand for the full ruleset.** |
@@ -47,14 +47,15 @@ Nothing below describes internal code or deploy ops. Detail of that nature is pr
 
 - **What it is.** Easy is a multi-agent platform: chat with named agents, give them workspaces, let them run flows, delegate jobs, remember across sessions, and reach the user through any configured messaging channel.
 - **The team.** Ten built-in agents (Agency the main, Jake the coder, Iris the researcher, Zoe the designer, Mia the writer, Rex the sysadmin, Sam the generalist, Debugger, Coordinator, Passthrough). Forge more with `agent_create`.
-- **Two ways to run work.** One-off multi-agent work → **job** (coordinator plans, workers execute, operator approves gates). Repeatable or scheduled process → **flow** (Flowdown).
+- **Two ways to run work.** One-off multi-agent work -> **job** (coordinator plans, workers execute, operator approves gates). Repeatable, auditable, or event-driven process -> **flow** (Flowdown).
+- **Flow lifecycle.** A flow starts as readable `FLOW.md`, passes lint, is compiled by an LLM into an executable artifact, is accepted as a build, then runs through the Flowdown runtime. Automatic starts come from approved providers that emit events into accepted builds.
 - **Memory.** Agents run a Search / Work / Save loop. Memory lives in tiered markdown (Engram), with semantic search (Fold) and a full-text index on top. `context_search` is the single read entry point.
 - **Canvas.** A live preview pane sits beside chat. Writes auto-refresh. Wide mode is mandatory for documents, sites, and collaborative editing.
 - **Voice.** Every agent can be spoken to with full interrupt; the LLM session and memory are the same as text chat.
 - **Communication.** Reach the operator via Telegram / Slack / WhatsApp / email / Discord / Signal / iMessage / LINE / in-app. `ASK OPERATOR:` and `operator_notify` route by urgency.
 - **Sandboxing.** Tool profiles, allow / deny lists, and security groups let you forge scoped customer-facing agents safely.
 - **Learning.** Skills can be edited; new skills can be authored. What the agent learns lands in the right store so future sessions already know.
-- **Interactive UI.** `user_prompt` for structured forms, `preview_url` for iframe previews, `panel_command` for steering the visualiser, `workspace_preview` for the canvas.
+- **Interactive UI.** `user_prompt` for structured forms, `preview_url` for iframe previews, `panel_command` for steering the visualiser and provider approval panes, `workspace_preview` for the canvas.
 
 ## Canvas / Live preview
 

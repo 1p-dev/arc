@@ -24,7 +24,7 @@ Read it from your seat:
 - **Jobs** -- "create a job", "kick off work", "schedule work across agents". Main creates the job; the coordinator plans and drives it.
 - **Tasks** -- "add a task", "break this down", "assign this". Coordinator decomposes work inside an existing job; workers execute one task each.
 - **Cron schedules / triggers** -- "run X every day", "when Y happens, do Z". Main configures triggers via the `cron-scheduling` / `trigger-setup` skills.
-- **Flows** -- "build a .flow.md", "orchestrate a multi-step routine". Main authors flows via the `flowdown` skill.
+- **Flows** -- "build a FLOW.md", "make this repeatable", "orchestrate a multi-step routine". Main authors readable Flowdown source via the `flowdown` skill and uses the v2 compile/accept/run lifecycle for execution.
 
 ### Agent lifecycle
 
