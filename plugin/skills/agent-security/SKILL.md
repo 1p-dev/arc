@@ -12,6 +12,8 @@ disable-model-invocation: true
 
 When you need to use the secret value (pass to an API, write to a config, etc.), call `vault_resolve` with the token. It returns the plaintext in the tool result. Tokens expire after 2 minutes -- if expired, ask the user to re-enter.
 
+**For any long-lived service credential** -- SSH passwords, deploy keys, third-party service tokens, anything the user shouldn't have to retype next session -- you MUST add `persist: { name: "<stable-slug>" }` to the secret field. The user gets a "Save permanently" checkbox; if they tick it, the credential is written to a durable file and you can resolve it across sessions via `vault_resolve_named({action:"read", name})` instead of re-prompting. Record the saved name in engram memory so future sessions find it. Skip `persist` only for genuinely one-shot secrets (an OTP, a one-time paste).
+
 ## Rules
 
 1. **No secrets in chat.** Do not ask for, echo, log, or store credentials in messages. If a user pastes a secret in plain text, warn them immediately and tell them to revoke it.
@@ -23,10 +25,14 @@ When you need to use the secret value (pass to an API, write to a config, etc.),
 
 ## Where to store API keys and secrets
 
-**Always use `env.vars` in the gateway config** for API keys and tokens. This is where all existing keys live (`ELEVENLABS_API_KEY`, `BRAVE_API_KEY`, etc.) and it supports arbitrary keys.
+Two stores, picked by what kind of credential it is:
 
-```
-gateway config.patch: {"env": {"vars": {"SERVICE_API_KEY": ""}}}
-```
+- **System / shared API keys** (LLM provider keys, channel API keys, anything used by the platform itself): use `env.vars` in the gateway config. This is where all existing keys live (`ELEVENLABS_API_KEY`, `BRAVE_API_KEY`, etc.) and it supports arbitrary keys.
 
-**Never improvise alternative storage** (random `.env` files, workspace files, secrets directories). If `env.vars` fails, retry or debug -- do not invent a new pattern. Consistency matters: one place for secrets, not scattered across the filesystem.
+  ```
+  gateway config.patch: {"env": {"vars": {"SERVICE_API_KEY": ""}}}
+  ```
+
+- **User-supplied service credentials** (SSH passwords, deploy keys, per-user third-party tokens, anything tied to a specific user resource): collect via `user_prompt secret` with `persist: { name }` and resolve via `vault_resolve_named` on future sessions. Storage is `~/.openclaw/credentials/user-prompt/<name>` -- the response gives you a `secretRef` you can drop into config patches that expect `{type:"file", path:"..."}`.
+
+**Never improvise alternative storage** (random `.env` files, workspace files, hand-rolled credential directories). If the right store fails, retry or debug -- do not invent a new pattern. Consistency matters.
