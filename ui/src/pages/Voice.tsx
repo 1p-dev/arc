@@ -552,7 +552,6 @@ export default function VoicePage() {
       <div className="mx-auto flex min-h-full w-full max-w-7xl flex-col gap-6 p-6 pb-10">
         <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
           <div>
-            <h1 className="text-3xl font-semibold tracking-tight text-foreground">Voice</h1>
             <p className="text-sm text-muted-foreground">
               Use the saved voice settings below to run a real microphone test against an existing agent.
             </p>

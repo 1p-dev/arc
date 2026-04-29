@@ -54,9 +54,22 @@ type StatusPayload = {
 
 type Bucket = "connected" | "configured" | "error" | "unconfigured";
 
+// Plugins put setup-state strings in `lastError` (e.g. WhatsApp reports
+// "not linked" until QR pairing). Treat those as "needs setup", not "error".
+const SETUP_STATE_RE = /^(not\s*(linked|paired|logged\s*in|configured)|no\s+(auth|credentials|token|session)|missing\s+(token|credentials|auth)|unconfigured|disconnected)\.?$/i;
+
+function isSetupStateMessage(msg: string | null | undefined): boolean {
+  return !!msg && SETUP_STATE_RE.test(msg.trim());
+}
+
 function bucketFor(account: ChannelAccount): Bucket {
-  if (account.lastError && !account.connected) return "error";
-  if (account.connected || account.running || account.linked) return "connected";
+  const live = account.connected || account.running || account.linked;
+  if (live) return "connected";
+  // Plugin explicitly tells us it's not set up (e.g. WhatsApp "not linked").
+  // This overrides `configured: true` -- the auth dir might exist on disk but
+  // the channel itself says there's no usable session.
+  if (isSetupStateMessage(account.lastError)) return "unconfigured";
+  if (account.lastError) return "error";
   if (account.configured) return "configured";
   return "unconfigured";
 }
@@ -226,14 +239,11 @@ export default function Messaging() {
   return (
     <PageShell padding="px-6 py-8">
       <div className="space-y-8">
-        {/* Header */}
-        <header className="flex items-start justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-semibold text-foreground">Messaging</h1>
-            <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
-              Connections to messaging platforms your agents can talk through. Set up new connections with the matching <span className="font-mono text-[12px]">connect</span> skill (e.g. <span className="font-mono text-[12px]">whatsapp-connect</span>) -- they show up here once configured.
-            </p>
-          </div>
+        {/* Intro + refresh */}
+        <div className="flex items-start justify-between gap-4">
+          <p className="text-sm text-muted-foreground max-w-2xl">
+            Connections to messaging platforms your agents can talk through. Set up new connections with the matching <span className="font-mono text-[12px]">connect</span> skill (e.g. <span className="font-mono text-[12px]">whatsapp-connect</span>) -- they show up here once configured.
+          </p>
           <button
             onClick={() => void fetchStatus({ probe: true })}
             disabled={refreshing || loading}
@@ -245,7 +255,7 @@ export default function Messaging() {
               : <RefreshCcw className="w-3.5 h-3.5" aria-hidden="true" />}
             {refreshing ? "Checking…" : "Refresh"}
           </button>
-        </header>
+        </div>
 
         {/* Top-level error */}
         {error && (
@@ -327,7 +337,7 @@ export default function Messaging() {
                         </div>
                         {!enabled && (
                           <p className="text-xs text-muted-foreground mt-0.5">
-                            Run the <span className="font-mono" translate="no">{id}-connect</span> skill or set credentials in <span className="font-mono" translate="no">openclaw.json</span> to enable.
+                            Run the <span className="font-mono" translate="no">{id}-connect</span> skill to enable.
                           </p>
                         )}
                         {enabled && accounts.length === 1 && (
@@ -348,18 +358,28 @@ export default function Messaging() {
                           const key = `${id}:${acc.accountId}`;
                           const accBucket = bucketFor(acc);
                           const accMeta = BUCKET_META[accBucket];
+                          // Hide the DEFAULT chip when there's only one account
+                          // and its id is literally "default" -- it adds nothing.
                           const isDefault = status?.channelDefaultAccountId?.[id] === acc.accountId;
+                          const showDefaultChip =
+                            isDefault && !(accounts.length === 1 && acc.accountId === "default");
                           const lastSeen = relTime(acc.lastInboundAt) ?? relTime(acc.lastOutboundAt) ?? relTime(acc.lastConnectedAt);
                           const isBusy = !!busy[key];
                           const opErr = opError[key];
+                          // The display name "default" is just the account-id
+                          // fallback; show the channel label instead so the row
+                          // doesn't read "default" against a "WhatsApp" card.
+                          const accName = acc.name
+                            ? acc.name
+                            : acc.accountId === "default" ? label : acc.accountId;
                           return (
                             <div key={acc.accountId} className="flex items-center gap-3 px-4 py-2.5">
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-2 flex-wrap">
                                   <span className="text-sm text-foreground font-medium truncate">
-                                    {acc.name || acc.accountId}
+                                    {accName}
                                   </span>
-                                  {isDefault && (
+                                  {showDefaultChip && (
                                     <span className="text-[10px] uppercase tracking-wide text-muted-foreground">default</span>
                                   )}
                                   <span className={`inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full ${accMeta.tone}`}>
@@ -496,7 +516,9 @@ function DisconnectDialog({
 function AccountSubtitle({ account }: { account: ChannelAccount }) {
   const name = account.name || account.accountId;
   const last = relTime(account.lastInboundAt) ?? relTime(account.lastOutboundAt) ?? relTime(account.lastConnectedAt);
-  if (account.lastError && !account.connected) return <>{account.lastError}</>;
+  if (account.lastError && !account.connected && !isSetupStateMessage(account.lastError)) {
+    return <>{account.lastError}</>;
+  }
   if (last) return <>{name} · last activity {last}</>;
   return <>{name}</>;
 }

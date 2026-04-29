@@ -9,7 +9,6 @@
 
 import { useCallback, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import PageShell from "@/components/PageShell";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import FlowRunsTable from "@/pages/flows/FlowRunsTable";
@@ -17,6 +16,13 @@ import FlowLibraryTable from "@/pages/flows/FlowLibraryTable";
 import FlowProvidersTable from "@/pages/flows/FlowProvidersTable";
 
 type Tab = "library" | "runs" | "providers";
+
+const TAB_LABELS: Record<Tab, string> = {
+  library: "Library",
+  runs: "Runs",
+  providers: "Providers",
+};
+const TAB_ORDER: Tab[] = ["library", "runs", "providers"];
 
 export default function FlowRuns() {
   const { pathname, search } = useLocation();
@@ -50,30 +56,31 @@ export default function FlowRuns() {
 
   return (
     <PageShell
+      fullBleedHeader
       stickyHeader={
-        <div className="py-4 flex items-center gap-3">
-          <h1 className="text-xl font-semibold">Flows</h1>
-          <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
-            <TabsList>
-              <TabsTrigger value="library">Library</TabsTrigger>
-              <TabsTrigger value="runs">Runs</TabsTrigger>
-              <TabsTrigger value="providers">Providers</TabsTrigger>
-            </TabsList>
-          </Tabs>
+        <div className="flex items-center border-b border-border bg-card px-4 overflow-x-auto scrollbar-none">
+          {TAB_ORDER.map((value) => {
+            const isActive = tab === value;
+            return (
+              <button
+                key={value}
+                onClick={() => setTab(value)}
+                className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+                  isActive
+                    ? "border-primary text-primary"
+                    : "border-transparent text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {TAB_LABELS[value]}
+              </button>
+            );
+          })}
         </div>
       }
     >
-      <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
-        <TabsContent value="library" className="mt-0">
-          <FlowLibraryTable onCountChange={setFlowCount} />
-        </TabsContent>
-        <TabsContent value="runs" className="mt-0">
-          <FlowRunsTable onTotalChange={setRunTotal} />
-        </TabsContent>
-        <TabsContent value="providers" className="mt-0">
-          <FlowProvidersTable onCountChange={setProviderCount} />
-        </TabsContent>
-      </Tabs>
+      {tab === "library" && <FlowLibraryTable onCountChange={setFlowCount} />}
+      {tab === "runs" && <FlowRunsTable onTotalChange={setRunTotal} />}
+      {tab === "providers" && <FlowProvidersTable onCountChange={setProviderCount} />}
     </PageShell>
   );
 }

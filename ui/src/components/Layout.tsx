@@ -22,6 +22,16 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/workspaces": { title: "Workspaces", subtitle: "Manage workspaces and cloud storage" },
   "/cron": { title: "Scheduled Jobs", subtitle: "Scheduled tasks and automations" },
   "/jobs": { title: "Jobs", subtitle: "Search and manage jobs" },
+  "/manage/flows": { title: "Flows", subtitle: "Flow management" },
+  "/manage/flows/library": { title: "Flows", subtitle: "Flow management" },
+  "/manage/flows/runs": { title: "Flows", subtitle: "Flow management" },
+  "/manage/flows/providers": { title: "Flows", subtitle: "Flow management" },
+  "/manage/alerts": { title: "Alerts", subtitle: "Reply channels and routing" },
+  "/manage/messaging": { title: "Messaging", subtitle: "Connected platforms and accounts" },
+  "/backups": { title: "Backups", subtitle: "Export and restore platform state" },
+  "/debug/sessions": { title: "Sessions", subtitle: "Session inspector" },
+  "/debug/logs": { title: "System Logs", subtitle: "Gateway and plugin logs" },
+  "/voice": { title: "Voice", subtitle: "Voice bot test harness" },
 };
 
 function formatResetTime(resetAt: number): string {
@@ -402,6 +412,8 @@ export default function Layout() {
     ? { title: "Chat" }
     : location.pathname === "/search"
     ? { title: searchTitle }
+    : location.pathname.startsWith("/settings")
+    ? { title: "Settings", subtitle: "Gateway and platform configuration" }
     : dynamicInfo[location.pathname] ?? pageInfo[location.pathname] ?? { title: "Page" };
 
   const showBackButton = isChatRoute && (activeSession !== null || chatActive);

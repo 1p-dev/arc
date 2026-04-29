@@ -40,8 +40,6 @@ const CHANNEL_CATALOGUE: ChannelSpec[] = [
   { id: "whatsapp",  label: "WhatsApp",    blurb: "DM over WhatsApp. Run the whatsapp-connect skill first.",                  fields: [{ key: "jid",     label: "JID",             placeholder: "e.g. 447700900456@c.us" },                       { key: "account", label: "Account",         placeholder: "optional", optional: true }] },
   { id: "signal",    label: "Signal",      blurb: "DM over Signal.",                                                          fields: [{ key: "to",      label: "Phone or UUID",   placeholder: "e.g. +447700900456" }] },
   { id: "discord",   label: "Discord",     blurb: "DM over Discord.",                                                         fields: [{ key: "user_id", label: "Discord user ID", placeholder: "e.g. 123456789012345678" },                      { key: "account", label: "Account",         placeholder: "optional", optional: true }] },
-  { id: "email",     label: "Email",       blurb: "Not supported on this gateway build -- no email sender is installed.",     fields: [{ key: "address", label: "Email address",  placeholder: "me@example.com" }] },
-  { id: "imessage",  label: "iMessage",    blurb: "DM over iMessage (macOS bridge required).",                                fields: [{ key: "to",      label: "Phone or Apple ID", placeholder: "+447700... or icloud email" }] },
   { id: "line",      label: "LINE",        blurb: "DM over LINE.",                                                            fields: [{ key: "user_id", label: "LINE user ID",    placeholder: "User id" }] },
 ];
 
@@ -70,7 +68,7 @@ type ChannelTarget = Record<string, string>;
 type ChannelTargets = Record<string, ChannelTarget[]>;
 type Routing = Partial<Record<"default" | Tier["key"], string[]>>;
 
-export default function Communication() {
+export default function Alerts() {
   const gw = useGateway();
   const [channels, setChannels] = useState<ChannelTargets>({});
   const [routing, setRouting] = useState<Routing>({});
@@ -245,13 +243,10 @@ export default function Communication() {
   return (
     <PageShell padding="px-6 py-8">
       <div className="space-y-10">
-      {/* Header */}
-      <header>
-        <h1 className="text-2xl font-semibold text-foreground">Communication</h1>
-        <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
-          When an agent or flow needs to ask you something, we send it everywhere you&rsquo;ve turned on below. Your reply on any channel comes straight back.
-        </p>
-      </header>
+      {/* Intro blurb */}
+      <p className="text-sm text-muted-foreground max-w-2xl">
+        When an agent or flow needs to ask you something, we send it everywhere you&rsquo;ve turned on below. Your reply on any channel comes straight back.
+      </p>
 
       {saveError && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">

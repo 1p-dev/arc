@@ -539,7 +539,7 @@ const manageNavItems: NavItem[] = [
   { to: "/workspaces", label: "Workspaces", icon: HardDrive },
   { to: "/manage/flows", label: "Flows", icon: Workflow },
   { to: "/cron", label: "Scheduled Jobs", icon: Clock },
-  { to: "/manage/communication", label: "Communication", icon: MessageSquare },
+  { to: "/manage/alerts", label: "Alerts", icon: MessageSquare },
   { to: "/manage/messaging", label: "Messaging", icon: PlugZap },
   { to: "/usage", label: "Usage", icon: BarChart3 },
 ];

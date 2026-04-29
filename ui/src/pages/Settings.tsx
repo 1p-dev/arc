@@ -216,13 +216,6 @@ export default function Settings() {
   return (
     <PageShell stickyHeader={stickyHeader} fullBleedHeader>
       <div className="space-y-6">
-        <div>
-          <h1 className="text-xl font-semibold text-foreground">Settings</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Gateway connection, search indexing, and operational controls.
-          </p>
-        </div>
-
         {activeTab === "Site" ? (
           <SiteSection
             uiVersion={UI_VERSION}
