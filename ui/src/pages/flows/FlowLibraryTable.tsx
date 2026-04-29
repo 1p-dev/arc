@@ -858,6 +858,32 @@ function BuildCell({
   );
 }
 
+// Shared block container so SOURCE / TRIGGERS / BUILD / STEPS line up.
+function DetailBlock({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1.5">
+        {label}
+      </div>
+      <div className="rounded-md border bg-background px-3 py-2.5 text-[12px]">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+// Two-column key/value grid used inside the detail blocks.
+function KV({ label, children, mono }: { label: string; children: React.ReactNode; mono?: boolean }) {
+  return (
+    <>
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className={mono ? "font-mono text-foreground min-w-0 truncate" : "text-foreground min-w-0 truncate"}>
+        {children}
+      </dd>
+    </>
+  );
+}
+
 function BuildBlock({
   build,
   progress,
@@ -869,12 +895,13 @@ function BuildBlock({
   const runtimeCalls = Array.isArray(report.runtimeCalls)
     ? report.runtimeCalls.filter((value): value is string => typeof value === "string")
     : [];
+  const hasReport = typeof report.sourceGaps === "string"
+    || typeof report.assumptions === "string"
+    || typeof report.secondSweep === "string";
+
   return (
-    <div>
-      <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1.5">
-        Build
-      </div>
-      <div className="rounded border bg-background px-2 py-2 text-[12px] space-y-1.5">
+    <DetailBlock label="Build">
+      <div className="space-y-2">
         {progress && (
           <div className={progress.state === "failed" ? "text-rose-700" : "text-muted-foreground"}>
             Compile: {progress.message}
@@ -890,27 +917,28 @@ function BuildBlock({
         )}
         {build ? (
           <>
-            <div className="flex flex-wrap gap-x-4 gap-y-1">
-              <span><span className="text-muted-foreground">Build:</span> <span className="font-mono">{build.id}</span></span>
-              <span><span className="text-muted-foreground">Created:</span> {new Date(build.createdAt).toLocaleString()}</span>
-              {build.sourceHash ? <span><span className="text-muted-foreground">Source:</span> <span className="font-mono">{build.sourceHash.slice(0, 10)}</span></span> : null}
-            </div>
-            {build.artifact && (
-              <div className="text-muted-foreground">
-                Artifact: <span className="font-mono">{[build.artifact.command, ...(build.artifact.args ?? [])].filter(Boolean).join(" ")}</span>
-              </div>
-            )}
-            {(report.sourceGaps || report.assumptions || report.secondSweep) && (
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
-                {typeof report.sourceGaps === "string" ? <span>Source gaps: {report.sourceGaps}</span> : null}
-                {typeof report.assumptions === "string" ? <span>Assumptions: {report.assumptions}</span> : null}
-                {typeof report.secondSweep === "string" ? <span>Second sweep: {report.secondSweep}</span> : null}
-              </div>
+            <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 gap-y-1">
+              <KV label="Build" mono>{build.id}</KV>
+              <KV label="Created">{new Date(build.createdAt).toLocaleString()}</KV>
+              {build.sourceHash && <KV label="Source" mono>{build.sourceHash.slice(0, 10)}</KV>}
+              {build.artifact && (
+                <KV label="Artifact" mono>
+                  {[build.artifact.command, ...(build.artifact.args ?? [])].filter(Boolean).join(" ")}
+                </KV>
+              )}
+            </dl>
+            {hasReport && (
+              <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 gap-y-1 pt-2 border-t border-border/50">
+                {typeof report.sourceGaps === "string" && <KV label="Source gaps">{report.sourceGaps}</KV>}
+                {typeof report.assumptions === "string" && <KV label="Assumptions">{report.assumptions}</KV>}
+                {typeof report.secondSweep === "string" && <KV label="Second sweep">{report.secondSweep}</KV>}
+              </dl>
             )}
             {runtimeCalls.length > 0 && (
-              <div className="flex flex-wrap gap-1">
+              <div className="flex items-center gap-1.5 pt-2 border-t border-border/50 flex-wrap">
+                <span className="text-muted-foreground">Runtime calls</span>
                 {runtimeCalls.map((call) => (
-                  <Badge key={call} variant="outline" className="text-[10px] px-1 py-0">
+                  <Badge key={call} variant="outline" className="text-[10px] px-1.5 py-0 font-mono">
                     {call}
                   </Badge>
                 ))}
@@ -921,7 +949,7 @@ function BuildBlock({
           <div className="text-muted-foreground">No accepted build yet.</div>
         )}
       </div>
-    </div>
+    </DetailBlock>
   );
 }
 
@@ -941,59 +969,58 @@ function TriggersBlock({
   onTestFire: (t: FlowTriggerSummary) => void | Promise<void>;
 }) {
   return (
-    <div>
-      <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1.5">
-        Triggers
-      </div>
-      <div className="space-y-1.5">
+    <DetailBlock label="Triggers">
+      <div className="divide-y divide-border/50 -mx-3 -my-2.5">
         {triggers.map((t) => {
           const busy = busyIds.has(t.subscriptionId);
           const active = t.state === "active";
           return (
             <div
               key={t.subscriptionId}
-              className="flex items-center gap-2 px-2 py-1.5 rounded border bg-background"
+              className="flex items-center gap-3 px-3 py-2"
             >
               <Badge
                 variant="outline"
-                className={`${STATE_CLASS[t.state]} text-[11px] px-1.5 py-0 font-mono`}
+                className={`${STATE_CLASS[t.state]} text-[11px] px-1.5 py-0 font-mono shrink-0`}
               >
                 {t.state}
               </Badge>
-              <span className="font-mono text-[12px]">{describeTrigger(t)}</span>
-              <span className="text-[11px] text-muted-foreground ml-2">
-                fires: {t.fireCount}
-                {t.lastFiredAt ? ` · last ${formatRelative(t.lastFiredAt)}` : ""}
-                {t.nextFireAt ? ` · next ${formatRelative(t.nextFireAt)}` : ""}
-              </span>
-              {t.lastError && (
-                <span className="text-[11px] text-rose-600 truncate max-w-[240px]" title={t.lastError}>
-                  · {t.lastError}
-                </span>
-              )}
-              <div className="flex-1" />
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7"
-                disabled={busy}
-                onClick={() => void onTestFire(t)}
-                title="Test fire"
-              >
-                <Play className="h-3.5 w-3.5" />
-              </Button>
-              <Switch
-                checked={active}
-                disabled={busy}
-                onCheckedChange={() => void onToggleTrigger(t)}
-                aria-label={active ? "Disable trigger" : "Enable trigger"}
-                title={active ? "Disable" : "Enable"}
-              />
+              <div className="min-w-0 flex-1">
+                <div className="font-mono text-foreground truncate">{describeTrigger(t)}</div>
+                <div className="text-[11px] text-muted-foreground truncate">
+                  {t.fireCount} fire{t.fireCount === 1 ? "" : "s"}
+                  {t.lastFiredAt ? ` · last ${formatRelative(t.lastFiredAt)}` : ""}
+                  {t.nextFireAt ? ` · next ${formatRelative(t.nextFireAt)}` : ""}
+                  {t.lastError && (
+                    <span className="text-rose-600" title={t.lastError}> · {t.lastError}</span>
+                  )}
+                </div>
+              </div>
+              <div className="shrink-0 flex items-center gap-2">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7"
+                  disabled={busy}
+                  onClick={() => void onTestFire(t)}
+                  title="Test fire"
+                  aria-label="Test fire"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                </Button>
+                <Switch
+                  checked={active}
+                  disabled={busy}
+                  onCheckedChange={() => void onToggleTrigger(t)}
+                  aria-label={active ? "Disable trigger" : "Enable trigger"}
+                  title={active ? "Disable" : "Enable"}
+                />
+              </div>
             </div>
           );
         })}
       </div>
-    </div>
+    </DetailBlock>
   );
 }
 
@@ -1008,39 +1035,34 @@ function SourceBlock({
 }) {
   const rel = toWorkspaceRelative(flowPath);
   return (
-    <div>
-      <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1.5">
-        Source
-      </div>
-      <div className="rounded border bg-background px-2 py-2 text-[12px] flex items-center gap-2 flex-wrap">
-        <span className="text-muted-foreground">Workspace:</span>
-        <Link
-          to={`/workspaces/${encodeURIComponent(workspaceId)}`}
-          className="hover:underline text-foreground"
-        >
-          {workspaceName}
-        </Link>
-        <span className="text-muted-foreground">·</span>
-        <span className="text-muted-foreground">File:</span>
-        <Link
-          to={workspaceFolderHref(workspaceId, flowPath)}
-          className="font-mono hover:underline text-foreground truncate max-w-[420px]"
-          title={rel}
-        >
-          {rel}
-        </Link>
-      </div>
-    </div>
+    <DetailBlock label="Source">
+      <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 gap-y-1">
+        <KV label="Workspace">
+          <Link
+            to={`/workspaces/${encodeURIComponent(workspaceId)}`}
+            className="hover:underline"
+          >
+            {workspaceName}
+          </Link>
+        </KV>
+        <KV label="File" mono>
+          <Link
+            to={workspaceFolderHref(workspaceId, flowPath)}
+            className="hover:underline"
+            title={rel}
+          >
+            {rel}
+          </Link>
+        </KV>
+      </dl>
+    </DetailBlock>
   );
 }
 
 function StepsBlock({ steps, workspaceId }: { steps: FlowSummary["steps"]; workspaceId: string }) {
   return (
-    <div>
-      <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1.5">
-        Steps
-      </div>
-      <ol className="space-y-0.5 text-[12px]">
+    <DetailBlock label="Steps">
+      <ol className="space-y-1">
         {steps.map((s, i) => {
           const refs = [
             ...s.runFlows.map((n) => ({ kind: "flow", name: n })),
@@ -1083,15 +1105,15 @@ function StepsBlock({ steps, workspaceId }: { steps: FlowSummary["steps"]; works
                 </span>
               )}
               {s.hasWait && (
-                <span className="text-[10px] text-muted-foreground">WAIT</span>
+                <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-mono">WAIT</Badge>
               )}
               {s.hasAskOperator && (
-                <span className="text-[10px] text-muted-foreground">ASK OP</span>
+                <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-mono">ASK OP</Badge>
               )}
             </li>
           );
         })}
       </ol>
-    </div>
+    </DetailBlock>
   );
 }
