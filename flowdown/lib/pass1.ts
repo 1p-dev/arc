@@ -561,7 +561,7 @@ function findFirstLine(raw: string, pattern: RegExp): number | null {
 const COMPILE_NEED_CHECKS: CompileNeedCheck[] = [
   {
     trigger: /\b(?:support\s+)?inbox\b|\bunread\s+(?:email|emails|message|messages)\b/i,
-    detail: /\b(?:gmail|google\s+workspace|outlook|microsoft\s+365|imap|front|helpscout|zendesk|intercom|shared\s+mailbox|support@|connected\s+(?:mailbox|email)|named\s+(?:mailbox|inbox))\b/i,
+    detail: /\b(?:gmail|google\s+workspace|outlook|microsoft\s+365|imap|front|helpscout|zendesk|intercom|shared\s+mailbox|support@|connected\s+(?:support\s+)?(?:mailbox|email)|named\s+(?:mailbox|inbox))\b/i,
     message: 'The flow uses an email inbox but does not say which real inbox or mailbox the compiled artifact should use.',
     fix: 'Add a plain-English need or hint naming the inbox, for example "the connected support@example.com mailbox" or "the company support inbox in Help Scout".',
   },
