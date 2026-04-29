@@ -1,9 +1,9 @@
 ---
 name: flowdown
-description: "Author, review, lint, preview, compile, and run Flowdown FLOW.md business-process specifications after flow-router has selected the Flowdown source workflow. Use for readable FLOW.md authoring/editing and source validation, not as the first router for flow, trigger, provider, compile, or run requests."
+description: "Author, review, lint, and preview Flowdown FLOW.md business-process specifications after flow-router has selected the source workflow. Use for readable FLOW.md authoring/editing and source validation only."
 color: emerald
 emoji: "📐"
-vibe: Turns rough process ideas into readable, auditable Flowdown source that people can understand before anything is compiled.
+vibe: Turns rough process ideas into readable, auditable Flowdown source that people can understand before implementation.
 metadata:
   openclaw:
     emoji: "📐"
@@ -14,9 +14,9 @@ disable-model-invocation: true
 
 ## Routing Gate
 
-If you loaded this skill directly because the operator mentioned a flow, trigger, provider, compile, build, accepted build, run, schedule, watcher, or automation, stop and load `flow-router` before acting.
+If you loaded this skill directly because the operator mentioned a trigger, provider, build, accepted build, run, schedule, watcher, or automation, stop and load `flow-router` before acting.
 
-Use this skill only after the route is source authoring, source editing, linting, or source review. For compile, accept/run, provider approval, trigger setup, runtime diagnostics, or tool/method lookup, follow `flow-router` to the correct skill first.
+Use this skill only after the route is source authoring, source editing, linting, or source review. For build, accept/run, provider approval, trigger setup, diagnostics, or tool/method lookup, follow `flow-router` to the correct skill first.
 
 ## Purpose
 
@@ -24,15 +24,9 @@ Use this skill when the operator wants a repeatable, auditable business process.
 
 Your job during authoring is to turn the operator's rough idea into a solid real-world flow chart in plain English. You are not coding. You are not designing runtime state. You are helping the operator describe what should happen, what decisions exist, what exceptions matter, and what a good outcome looks like.
 
-Flowdown source is a readable `FLOW.md` specification. It is not the runtime program. The lifecycle is:
+Flowdown source is a readable `FLOW.md` specification. It is not the runtime program.
 
-1. The operator and LLM co-author a readable `FLOW.md`.
-2. The linter validates that the source is clear, complete, and safe to compile.
-3. A compiler LLM turns the source into a reusable executable artifact.
-4. The runtime starts and manages that artifact.
-5. The artifact calls agents, logs status, updates progress, asks operators, and saves results through the Flowdown runtime surface.
-
-The operator-facing source must stay readable by non-technical people. Put implementation mechanics in the compiled artifact, not in `FLOW.md`.
+The operator-facing source must stay readable by non-technical people. Put implementation mechanics outside `FLOW.md`.
 
 ## Authoring Role
 
@@ -43,9 +37,9 @@ Act like a careful process designer:
 - Ask practical "what happens if..." questions where the process is unclear.
 - Flesh out normal path, exceptions, approvals, unsafe actions, and final reporting.
 - Keep the wording close to how a person in the business would explain the work.
-- Stop when the process is clear enough for a compiler LLM to turn it into code later.
+- Stop when the process is clear enough for a later implementation stage.
 
-Do not write code-like instructions. Do not write data contracts. Do not decide implementation tools. The compiler LLM does that later.
+Do not write code-like instructions. Do not write data contracts. Do not decide implementation tools.
 
 Good authoring questions:
 
@@ -83,7 +77,7 @@ A flow does not describe generated-code mechanics. Never write source text that 
 - technical data terms such as identifiers, payloads, metadata, endpoints, credentials, or tokens
 - "on first entry" / "on later entry" re-entry state
 
-Those belong in the compiled program.
+Those belong outside the operator-facing source.
 
 Bad source:
 
@@ -108,7 +102,7 @@ Classify each message as support request, sales enquiry, spam, or needs operator
 > **ON ERROR:** log the failure, leave unhandled messages escalated, and continue to the final summary
 ```
 
-The compiler may implement the good source with a queue, loop, scratch file, cursor, JSON schema, trigger declaration, or helper functions. The source must not say that.
+An implementation may use a queue, loop, scratch file, cursor, JSON schema, trigger declaration, or helper functions. The source must not say that.
 
 ## Plain Business Language
 
@@ -128,10 +122,10 @@ Check the support inbox for unread emails that still need review.
 For every email, keep enough detail to decide what happened, reply if appropriate, and include the message in the review log.
 ```
 
-If a compiler or future implementer needs technical detail, put it in a hint:
+If a future implementer needs technical detail, put it in a hint:
 
 ```markdown
-> Hint: The compiled artifact will need a stable message reference so it can avoid replying twice.
+> Hint: The implementation will need a stable message reference so it can avoid replying twice.
 ```
 
 The visible flow should still read cleanly if every hint is hidden.
@@ -212,11 +206,11 @@ Catch-all handling for unhandled failures.
 - If the process is unsure, it should leave the email unsent and include it in the final summary.
 ```
 
-This is enough for source. The compiler can later decide tools, schemas, credentials, message identifiers, and storage.
+This is enough for source. The implementation can later decide tools, schemas, credentials, message identifiers, and storage.
 
 ## Keywords
 
-Use keywords only where they remove ambiguity for linting and compilation:
+Use keywords only where they remove ambiguity for linting and review:
 
 - `**IF**`, `**ELSE IF**`, `**ELSE**` for decisions
 - `**GOTO**` only when a named business phase should be revisited
@@ -246,7 +240,7 @@ Every `WAIT` must have an `ON TIMEOUT`. Every risky external side effect must ha
 - State which high-risk actions need operator approval.
 - State what happens on errors, timeouts, unclear decisions, empty input, and partial completion.
 - Keep domain guidance in skills. A flow may say `**RUN SKILL:** \`support-reply-guidance\`` but should not embed a long support manual.
-- If the source lacks a business rule needed to compile safely, ask for the missing rule instead of inventing it.
+- If the source lacks a business rule needed for safe automation, ask for the missing rule instead of inventing it.
 
 ## Creating Or Editing A Flow
 
@@ -262,36 +256,16 @@ Every `WAIT` must have an `ON TIMEOUT`. Every risky external side effect must ha
 
 Do not present a new flow as accepted if it only passes structurally but still reads like implementation pseudo-code.
 
-## Compiling A Flow
+## Non-Source Requests
 
-When the operator asks to compile, build, implement, regenerate, or test a flow as runnable code, route through `flow-router` and then use `flowdown-tools`.
+This skill does not handle operations outside source authoring, linting, review, and preview.
 
-Compilation is an LLM task. Do not hand-write low-level runtime steps into the source file to compensate for missing compiler behaviour. If the compiler needs a loop, queue, schema, API call, local file, or retry wrapper, it generates that in the artifact.
+If the operator asks to build, implement, regenerate, test for real, run, start, stop, or activate a flow, stop using this skill and load `flow-router`. For build requests, `flow-router` must load `flowdown-compile`.
 
-The operator session does not load `flowdown-compiler` and does not inspect compiler internals. It starts the compiler with `flow.compile.start`, checks `flow.compile.status`, and later accepts with `flow.compile.accept`. The spawned compiler LLM session receives the `flowdown-compiler` skill automatically.
+`flow-router` will choose the specialised skill:
 
-Normal compile path:
-
-1. Confirm the `FLOW.md` is lint-clean and business-readable.
-2. Read `flowdown-tools` for the public management method surface.
-3. Start `flow.compile.start` for the flow.
-4. Let the compiler LLM generate the artifact and manifest.
-5. Check `flow.compile.status`.
-6. Use `flow.compile.accept` only when the build report is acceptable.
-7. Start the accepted build through the run-management surface when requested.
-
-## Running A Flow
-
-The new model runs compiled artifacts. The legacy interpreter paths are disabled for normal use.
-
-Before running:
-
-- lint the source
-- confirm an accepted build exists for the flow
-- confirm required capabilities and grants are available
-- start the run through the runtime management API
-
-If no compiled build exists, compile first. The old interpreter execution tools have been removed. Do not "execute" a flow by reading `FLOW.md` and improvising the process in chat.
+- `flowdown-compile` for build work
+- `flowdown-tools` for accepted-build, run, provider, trigger, or diagnostics operations
 
 ## Visualiser
 
@@ -341,12 +315,9 @@ If a flow passes lint but still contains runtime mechanics, treat that as a lint
 - Do not put snake_case variables, service ids, tool ids, payload fields, metadata, endpoints, credentials, tokens, or message identifiers in the main source.
 - Do not make the source look like a low-level execution language.
 - Do not run a flow by improvising the steps in chat.
-- Do not skip linting before previewing, compiling, or running.
+- Do not skip linting before previewing or handing source to another workflow.
 
 ## References
 
 - `planning/flowdown/FLOW-SPEC.md`
-- `planning/flowdown/FLOW-RUNTIME-SPEC.md`
-- `planning/flowdown/FLOWDOWN-TOOLS-SPEC.md`
-- `planning/flowdown/COMPILER-RUNTIME-PLAN.md`
-- `plugin/skills/flowdown-compiler/SKILL.md`
+- `plugin/skills/flowdown-compile/SKILL.md`

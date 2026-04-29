@@ -195,9 +195,9 @@ Use this lifecycle:
 
 1. Read the `flow-router` skill.
 2. Lint the `FLOW.md`.
-3. If no accepted build exists, compile it with `flow.compile.start`. Compilation is an LLM session.
-4. Accept the generated build with `flow.compile.accept` after checking the report.
-5. Start the accepted artifact with `flow.runs.start`.
+3. If no accepted build exists, create a background job for compilation. The coordinator delegates to the dedicated `flowdown-compiler` agent and manages status, validation, acceptance, and operator reporting.
+4. Accept the generated build only after the job validates the report.
+5. Start the accepted artifact with `flow.runs.start` when the operator asks to run it.
 
 Use only the v2 compile/accept/run lifecycle. The old interpreter execution tools have been removed and must not be recreated.
 
@@ -340,7 +340,7 @@ Operator says "do X"
 | META path (memory) | `agent-memory` |
 | META path (credentials) | `agent-security` |
 | JOB path | `job-coordinator` (how the coordinator works), `job-worker` (how workers execute) |
-| FLOW path (v2 execution) | `flow-router`, then `flowdown` + `flow.compile.start` / `flow.compile.accept` / `flow.runs.start` |
+| FLOW path (v2 execution) | `flow-router`, then `flowdown`; compile/recompile via `flowdown-compile`, then `flow.runs.start` for accepted builds |
 | FLOW path (a trigger isn't behaving) | `flow-router`, then `trigger-debugging` |
 | Delegating to a specialist | `skill-catalogue` --> `skills_search` tool |
 | Operator interaction | `user-prompt` (structured input forms) |

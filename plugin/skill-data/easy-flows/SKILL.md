@@ -57,12 +57,11 @@ Flowdown v2 runs compiled artifacts. The old interpreter execution tools have be
 Use this lifecycle:
 
 1. Lint the `FLOW.md`.
-2. Compile with `flow.compile.start`, which starts a dedicated compiler LLM session.
-3. Check `flow.compile.status`.
-4. Accept the build with `flow.compile.accept`.
-5. Start the accepted artifact with `flow.runs.start`.
+2. Create a compile job with `flowdown-compile`.
+3. Let the coordinator delegate to `flowdown-compiler`, validate the output, and accept the build.
+4. Start the accepted artifact with `flow.runs.start`.
 
-If no accepted build exists, compile first. Do not run by reading `FLOW.md` and improvising steps in chat.
+If no accepted build exists, create a compile job first. Do not run by reading `FLOW.md` and improvising steps in chat.
 
 ## Runs management UI
 
@@ -144,7 +143,7 @@ Use this map whenever a user mentions flows, Flowdown, `FLOW.md`, compiling, acc
 | Decide if work should become a flow | "make this repeatable", "every time this happens", "run this every morning", "approval/audit needed" | `work-router`, then `flowdown` if yes | Recommend a flow only when repeatability, audit, approvals, or automation justify it. |
 | Author or edit source | "write a flow", "create FLOW.md", "edit this flow", "it looks like code" | `flowdown` | Co-author readable business source. Ask practical exception questions when the process is under-specified. |
 | Lint, review, or preview | "check this flow", "lint it", "does this read properly?", "safe to compile?" | `flowdown` | Run lint, fix code-like wording, and preview with the visualiser. |
-| Compile or recompile | "compile this", "make it runnable", "build the artifact", "test this for real" | `flowdown`, `flowdown-compiler` | Start the compiler LLM with `flow.compile.start`; accept only after the report and second sweep pass. |
+| Compile or recompile | "compile this", "make it runnable", "build the artifact", "test this for real" | `flowdown-compile` | Create a background compile job. The coordinator delegates to `flowdown-compiler`, validates the output, accepts the build, and reports back. |
 | Accept or run | "run this flow", "kick it off", "start the accepted build", "stop this run" | `flowdown`, `flowdown-tools` | Use the v2 runtime. Compile first if no accepted build exists or source changed. |
 | Manage tool surface | "what CLI should I use?", "which method lists providers?", "where is the SDK?", "check provider approval" | `flowdown-tools` | Use documented CLI/runtime paths and gateway methods. Do not invent commands or flags. |
 | Set up automatic starts | "run every weekday", "when an email arrives", "watch this API", "connect this webhook" | `trigger-setup`, maybe `provider-builder`, plus `flowdown-tools` | Keep trigger prose plain. Put polling, webhooks, cursors, credentials, and event normalisation in providers. |
@@ -172,8 +171,9 @@ Use this map whenever a user mentions flows, Flowdown, `FLOW.md`, compiling, acc
 
 ## Related skills
 
-- `flowdown` — authoring, linting, compiling, and running Flowdown v2 flows
+- `flowdown` — authoring, linting, and previewing readable Flowdown source
 - `flow-router` — chooses the correct Flowdown sub-workflow before acting
+- `flowdown-compile` — job-based compile/recompile workflow for creating accepted builds
 - `flowdown-tools` — concrete CLI, SDK, and gateway method surface for Flowdown lifecycle operations
 - `flowdown-compiler` — compile readable FLOW.md source into executable artifacts
 - `trigger-setup` — operator-facing trigger wiring

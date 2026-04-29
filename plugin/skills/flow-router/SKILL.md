@@ -29,12 +29,20 @@ Flowdown v2 works like this:
 
 1. readable `FLOW.md`
 2. lint
-3. compiler LLM session
+3. compile job managed by a coordinator
 4. accepted build
 5. runtime-managed artifact run
 6. optional provider-triggered starts
 
-If the user wants execution and no accepted build exists, compile first.
+If the user wants execution and no accepted build exists, create a compile job first.
+
+## Compile/Recompile Rule
+
+If the operator says "compile", "recompile", "build this flow", "regenerate the artifact", or "start it from this FLOW.md", treat that as background build work. Do not ask why unless the source file or workspace is unknown.
+
+Load `flowdown-compile` and follow it. It owns the exact job shape, coordinator brief, and handoff rules.
+
+The operator session must start a job. This is the only normal compile path. The coordinator owns status checks, validation, acceptance, and follow-up inside the job.
 
 ## How Tools Fit In
 
@@ -42,8 +50,7 @@ Read `flowdown-tools` whenever the next action needs a concrete platform operati
 
 Use it for:
 
-- starting and checking compiler LLM sessions
-- accepting a compiler output as the official build
+- the coordinator's compile/status/accept management methods inside a compile job
 - starting, stopping, listing, or inspecting flow runs
 - reading run events, logs, saved results, and diagnostics
 - listing, registering, sampling, approving, activating, stopping, or restarting providers
@@ -64,14 +71,14 @@ For full explanations of these routes, read `easy-flows`.
 | Decide if work should become a flow | `easy-flows`, then `flowdown` if yes |
 | New or edited `FLOW.md` | `flowdown` |
 | Lint/review/preview source | `flowdown` |
-| Compile into executable artifact | `flowdown-tools` |
+| Compile into executable artifact | `flowdown-compile` |
 | Accept or run a build | `flowdown`, `flowdown-tools` |
 | Manage CLI, SDK, gateway methods, runs, providers, or diagnostics | `flowdown-tools` |
 | Scheduled/event automation | `trigger-setup`, `flowdown-tools` |
 | Custom watcher/provider | `provider-builder` |
 | Provider approval | `trigger-setup`, `provider-builder`, `flowdown-tools` |
 | Trigger/provider failure | `trigger-debugging`, `flowdown-tools` |
-| Runtime/artifact failure | `flowdown`, `flowdown-compiler`, `flowdown-tools`, then runtime healing evidence |
+| Runtime/artifact failure | `flowdown`, `flowdown-compile`, `flowdown-tools`, then runtime healing evidence |
 | Credentials/secrets | `agent-security`, usually with `user-prompt` |
 
 If the route is ambiguous, read `easy-flows` first and make a recommendation instead of asking the operator to classify the work.
@@ -84,5 +91,5 @@ If the route is ambiguous, read `easy-flows` first and make a recommendation ins
 - Do not put provider code, JSON trigger declarations, credentials, payload shapes, or cursors into `FLOW.md`.
 - Do not activate providers from inference, silence, or dry-run success alone.
 - Do not skip the compiler LLM for runnable artifacts.
-- Do not load `flowdown-compiler` in the operator session just to compile a flow. The operator session calls `flow.compile.start`; the compiler session receives `flowdown-compiler`.
-- Do not use long blocking compile waits or background process polling in chat. Use `flow.compile.status` with `wait: false` and check again after a short pause.
+- Do not load `flowdown-compiler` in the operator session just to compile a flow. The operator session loads `flowdown-compile`, creates a background job, and the coordinator delegates to `flowdown-compiler`.
+- Do not use shell gateway calls, long blocking compile waits, cron jobs, or background process polling in chat. Compile/recompile belongs in a job.
