@@ -696,7 +696,7 @@ function FlowRow({
             <Link
               to={workspaceFolderHref(flow.workspaceId, flow.path)}
               onClick={(e) => e.stopPropagation()}
-              className="text-[11px] leading-tight text-muted-foreground hover:text-foreground hover:underline truncate max-w-[260px] block font-mono"
+              className="text-[11px] leading-tight text-primary underline-offset-2 hover:underline truncate max-w-[260px] block font-mono"
               title={toWorkspaceRelative(flow.path)}
             >
               {flow.path.split(/[\\/]/).slice(-3).join("/")}
@@ -707,7 +707,7 @@ function FlowRow({
           <Link
             to={`/workspaces/${encodeURIComponent(flow.workspaceId)}`}
             onClick={(e) => e.stopPropagation()}
-            className="text-muted-foreground hover:text-foreground hover:underline"
+            className="font-medium text-primary underline-offset-2 hover:underline"
             title={`Open ${flow.workspaceName}`}
           >
             {flow.workspaceName}
@@ -798,21 +798,29 @@ function FlowRow({
                 Parse error: {flow.parseError}
               </div>
             )}
-            <SourceBlock workspaceId={flow.workspaceId} workspaceName={flow.workspaceName} flowPath={flow.path} />
-            {flow.triggers.length > 0 && (
-              <TriggersBlock
-                triggers={flow.triggers}
-                busyIds={busyIds}
-                onToggleTrigger={onToggleTrigger}
-                onTestFire={onTestFire}
-              />
-            )}
-            {(latestBuild || compileProgress) && (
-              <BuildBlock build={latestBuild} progress={compileProgress} />
-            )}
-            {flow.steps.length > 0 && (
-              <StepsBlock steps={flow.steps} workspaceId={flow.workspaceId} />
-            )}
+            {/* 2-col on lg+: Source/Triggers on the left, Build/Steps on the right.
+                The blocks fall back to a single column on narrow viewports. */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
+              <div className="space-y-3 min-w-0">
+                <SourceBlock workspaceId={flow.workspaceId} workspaceName={flow.workspaceName} flowPath={flow.path} />
+                {flow.triggers.length > 0 && (
+                  <TriggersBlock
+                    triggers={flow.triggers}
+                    busyIds={busyIds}
+                    onToggleTrigger={onToggleTrigger}
+                    onTestFire={onTestFire}
+                  />
+                )}
+              </div>
+              <div className="space-y-3 min-w-0">
+                {(latestBuild || compileProgress) && (
+                  <BuildBlock build={latestBuild} progress={compileProgress} />
+                )}
+                {flow.steps.length > 0 && (
+                  <StepsBlock steps={flow.steps} workspaceId={flow.workspaceId} />
+                )}
+              </div>
+            </div>
           </td>
         </tr>
       )}
@@ -1040,7 +1048,7 @@ function SourceBlock({
         <KV label="Workspace">
           <Link
             to={`/workspaces/${encodeURIComponent(workspaceId)}`}
-            className="hover:underline"
+            className="font-medium text-primary underline-offset-2 hover:underline"
           >
             {workspaceName}
           </Link>
@@ -1048,7 +1056,7 @@ function SourceBlock({
         <KV label="File" mono>
           <Link
             to={workspaceFolderHref(workspaceId, flowPath)}
-            className="hover:underline"
+            className="break-all text-primary underline-offset-2 hover:underline"
             title={rel}
           >
             {rel}
