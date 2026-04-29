@@ -463,8 +463,11 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
     navigate(`/chat/${sessionKey.replaceAll(":", "/")}?${params}`);
   }, [navigate, resetChat]);
 
-  // Bubble count up for the page title
-  if (onCountChange) onCountChange(flows.length);
+  // Bubble count up for the page title without mutating parent state during
+  // render.
+  useEffect(() => {
+    onCountChange?.(flows.length);
+  }, [flows.length, onCountChange]);
 
   const totalTriggers = flows.reduce((n, f) => n + f.triggers.length, 0);
   const activeTriggers = flows.reduce(

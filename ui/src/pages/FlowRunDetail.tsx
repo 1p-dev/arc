@@ -106,6 +106,18 @@ const EVENT_KIND_COLOUR: Record<string, string> = {
   operator_answered: "text-violet-600",
   goto_followed:     "text-indigo-600",
   branch_taken:      "text-amber-700",
+  runtime_log:        "text-muted-foreground",
+  runtime_status_updated: "text-sky-600",
+  runtime_progress_updated: "text-sky-600",
+  result_saved:       "text-emerald-600",
+  agent_call_started: "text-violet-600",
+  agent_call_completed: "text-emerald-600",
+  agent_call_failed:  "text-rose-600",
+  artifact_started:   "text-sky-600",
+  artifact_completed: "text-emerald-600",
+  artifact_failed:    "text-rose-600",
+  healing_requested:  "text-amber-700",
+  healing_request_failed: "text-rose-600",
 };
 
 export default function FlowRunDetail() {
@@ -122,6 +134,7 @@ export default function FlowRunDetail() {
   const [busy, setBusy] = useState(false);
   const [inputsOpen, setInputsOpen] = useState(false);
   const [scratchOpen, setScratchOpen] = useState(false);
+  const [resultOpen, setResultOpen] = useState(false);
   const [selectedStepName, setSelectedStepName] = useState<string | null>(null);
   const canvasRef = useRef<FlowCanvasHandle | null>(null);
 
@@ -384,6 +397,13 @@ export default function FlowRunDetail() {
               {run.retryCount > 0 && <Row label="Retries" value={String(run.retryCount)} />}
             </Section>
 
+            <Section title="Build">
+              <Row label="Build" value={run.buildId ?? "not recorded"} mono={!!run.buildId} />
+              <Row label="Source" value={run.sourceHash ? run.sourceHash.slice(0, 16) : "not recorded"} mono={!!run.sourceHash} />
+              <Row label="Artifact" value={formatArtifact(run.artifactSnapshot)} mono />
+              <Row label="Agent" value={run.agentId} />
+            </Section>
+
             {Object.keys(run.steps).length > 0 && (
               <Section title="Steps">
                 <div className="space-y-1.5">
@@ -399,6 +419,21 @@ export default function FlowRunDetail() {
                     />
                   ))}
                 </div>
+              </Section>
+            )}
+
+            {run.output !== undefined && (
+              <Section title="Result">
+                <Collapsible
+                  open={resultOpen}
+                  onToggle={() => setResultOpen((v) => !v)}
+                  label="latest saved result"
+                  body={
+                    <pre className="text-xs font-mono whitespace-pre-wrap break-words">
+                      {JSON.stringify(run.output, null, 2)}
+                    </pre>
+                  }
+                />
               </Section>
             )}
 
@@ -438,6 +473,7 @@ export default function FlowRunDetail() {
                 {events.slice().map((ev) => {
                   const clickable = !!ev.step && stepToCardId.has(ev.step.toLowerCase());
                   const isSelected = !!ev.step && selectedStepName?.toLowerCase() === ev.step.toLowerCase();
+                  const summary = summariseEventPayload(ev);
                   return (
                     <button
                       key={ev.id}
@@ -452,14 +488,21 @@ export default function FlowRunDetail() {
                       <span className="text-muted-foreground tabular-nums w-[56px] shrink-0">
                         {new Date(ev.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
                       </span>
-                      <span className={`font-medium ${EVENT_KIND_COLOUR[ev.kind] ?? "text-foreground"}`}>
-                        {ev.kind.replace(/_/g, " ")}
-                      </span>
-                      {ev.step && (
-                        <span className={`truncate ${clickable ? "text-foreground underline decoration-dotted underline-offset-2" : "text-muted-foreground"}`}>
-                          {ev.step}
+                      <span className="min-w-0 flex-1">
+                        <span className={`font-medium ${EVENT_KIND_COLOUR[ev.kind] ?? "text-foreground"}`}>
+                          {ev.kind.replace(/_/g, " ")}
                         </span>
-                      )}
+                        {ev.step && (
+                          <span className={`ml-2 ${clickable ? "text-foreground underline decoration-dotted underline-offset-2" : "text-muted-foreground"}`}>
+                            {ev.step}
+                          </span>
+                        )}
+                        {summary && (
+                          <span className="ml-2 text-muted-foreground">
+                            {summary}
+                          </span>
+                        )}
+                      </span>
                     </button>
                   );
                 })}
@@ -513,6 +556,59 @@ function Row({ label, value, mono }: { label: string; value: string; mono?: bool
       <div className={`flex-1 ${mono ? "font-mono text-xs break-all" : ""}`}>{value}</div>
     </div>
   );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function formatArtifact(value: unknown): string {
+  if (!isRecord(value)) return "not recorded";
+  const command = typeof value.command === "string" ? value.command : "";
+  const args = Array.isArray(value.args) ? value.args.filter((item): item is string => typeof item === "string") : [];
+  const cwd = typeof value.cwd === "string" ? value.cwd : "";
+  const entry = [command, ...args].filter(Boolean).join(" ") || "not recorded";
+  return cwd ? `${entry} · ${cwd.replace(/^\/home\/[^/]+/, "~")}` : entry;
+}
+
+function summariseEventPayload(event: FlowEvent): string {
+  if (!isRecord(event.payload)) return "";
+  const p = event.payload;
+  if (event.kind === "runtime_log") {
+    const level = typeof p.level === "string" ? p.level : "info";
+    const message = typeof p.message === "string" ? p.message : "";
+    return message ? `${level}: ${message}` : level;
+  }
+  if (event.kind === "runtime_status_updated") {
+    return typeof p.statusText === "string" ? p.statusText : "";
+  }
+  if (event.kind === "runtime_progress_updated") {
+    const completed = typeof p.completed === "number" ? p.completed : null;
+    const total = typeof p.total === "number" ? p.total : null;
+    const label = typeof p.label === "string" ? p.label : "";
+    if (completed == null) return "";
+    return total == null ? `${completed} ${label}`.trim() : `${completed}/${total} ${label}`.trim();
+  }
+  if (event.kind === "agent_call_started" || event.kind === "agent_call_completed" || event.kind === "agent_call_failed") {
+    const agentId = typeof p.agentId === "string" ? p.agentId : "agent";
+    const status = typeof p.status === "string" ? p.status : "";
+    const error = typeof p.error === "string" ? p.error : "";
+    return [agentId, status, error].filter(Boolean).join(" · ");
+  }
+  if (event.kind === "result_saved") {
+    return "final result saved";
+  }
+  if (event.kind === "healing_requested" || event.kind === "healing_request_failed") {
+    const reason = typeof p.reason === "string" ? p.reason : "";
+    const error = typeof p.error === "string" ? p.error : "";
+    return [reason, error].filter(Boolean).join(" · ");
+  }
+  if (event.kind.startsWith("artifact_")) {
+    const code = typeof p.code === "number" ? `exit ${p.code}` : "";
+    const command = typeof p.command === "string" ? p.command : "";
+    return [command, code].filter(Boolean).join(" · ");
+  }
+  return "";
 }
 
 function StepRow({
