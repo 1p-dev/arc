@@ -866,16 +866,16 @@ function BuildCell({
   );
 }
 
-// Shared block container so SOURCE / TRIGGERS / BUILD / STEPS line up.
+// Shared block: label + content, no panel. The expanded row's bg-muted/10
+// already provides visual separation; nesting borders inside it produces
+// panel-on-panel noise.
 function DetailBlock({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
       <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1.5">
         {label}
       </div>
-      <div className="rounded-md border bg-background px-3 py-2.5 text-[12px]">
-        {children}
-      </div>
+      <div className="text-[12px]">{children}</div>
     </div>
   );
 }
@@ -978,14 +978,14 @@ function TriggersBlock({
 }) {
   return (
     <DetailBlock label="Triggers">
-      <div className="divide-y divide-border/50 -mx-3 -my-2.5">
+      <div className="divide-y divide-border/50">
         {triggers.map((t) => {
           const busy = busyIds.has(t.subscriptionId);
           const active = t.state === "active";
           return (
             <div
               key={t.subscriptionId}
-              className="flex items-center gap-3 px-3 py-2"
+              className="flex items-center gap-3 py-1.5 first:pt-0 last:pb-0"
             >
               <Badge
                 variant="outline"

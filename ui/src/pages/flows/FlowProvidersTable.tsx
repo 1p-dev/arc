@@ -393,7 +393,9 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
   );
 }
 
-// Shared block container so Configuration / Controls / Recent runs / Recent events line up.
+// Shared block: label + content, no panel. The expanded row's bg-muted/10
+// already provides enough visual separation; nesting borders inside it
+// produces panel-on-panel noise.
 function DetailBlock({ label, right, children }: { label: string; right?: ReactNode; children: ReactNode }) {
   return (
     <div>
@@ -401,7 +403,7 @@ function DetailBlock({ label, right, children }: { label: string; right?: ReactN
         <div className="text-[11px] uppercase tracking-wide text-muted-foreground">{label}</div>
         {right && <div className="text-[11px] text-muted-foreground">{right}</div>}
       </div>
-      <div className="rounded-md border bg-background px-3 py-2.5 text-[12px]">{children}</div>
+      <div className="text-[12px]">{children}</div>
     </div>
   );
 }
@@ -427,9 +429,9 @@ function ProviderRunsList({ runs }: { runs: FlowProviderRun[] }) {
       {runs.length === 0 ? (
         <div className="text-muted-foreground">No provider runs recorded.</div>
       ) : (
-        <div className="divide-y divide-border/50 -mx-3 -my-2.5">
+        <div className="divide-y divide-border/50">
           {visibleRuns.map((run) => (
-            <div key={run.id} className="px-3 py-2">
+            <div key={run.id} className="py-1.5 first:pt-0 last:pb-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <Badge variant="outline" className="font-mono text-[11px] px-1.5 py-0">{run.status}</Badge>
                 <span className="text-muted-foreground">{formatRelative(run.startedAt)}</span>
@@ -454,9 +456,9 @@ function ProviderEventsList({ events }: { events: FlowProviderEvent[] }) {
       {events.length === 0 ? (
         <div className="text-muted-foreground">No events recorded.</div>
       ) : (
-        <div className="divide-y divide-border/50 -mx-3 -my-2.5">
+        <div className="divide-y divide-border/50">
           {visibleEvents.map((event) => (
-            <div key={event.id} className="px-3 py-2">
+            <div key={event.id} className="py-1.5 first:pt-0 last:pb-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-mono text-foreground truncate">{event.eventType}</span>
                 <span className="text-muted-foreground">{formatRelative(event.createdAt)}</span>
