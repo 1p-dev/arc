@@ -1,6 +1,9 @@
 ---
 name: easy-flows
 description: "Flowdown: the platform's readable process language. How to author flows, compile them into artifacts, run accepted builds, and surface live flow runs."
+color: teal
+emoji: "🪜"
+vibe: The whole-system map for readable flows, compiled artifacts, provider triggers, accepted builds, and live run visibility.
 metadata:
   openclaw:
     emoji: "🪜"

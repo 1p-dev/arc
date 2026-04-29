@@ -11,10 +11,20 @@
  */
 
 import * as fs from "fs/promises";
+import { existsSync } from "fs";
 import * as path from "path";
 import * as os from "os";
 import { bootstrapAgentWorkspace, cleanPassthroughWorkspace, seedMainAgentWorkspace, type AgentRole } from "./agent-workspace-bootstrap.js";
-import { getDefaultConfig, stripDeprecatedAgentCoreFromConfig, writePromptConfigIfMissing } from "./prompt-config.js";
+import {
+  getDefaultConfig,
+  getDefaultForceLoadedSkills,
+  getDefaultHintedSkills,
+  readPromptConfig,
+  stripDeprecatedAgentCoreFromConfig,
+  writePromptConfig,
+  writePromptConfigIfMissing,
+  type PromptConfig,
+} from "./prompt-config.js";
 import { ensureDefaultGroup, ensureSecureDirectory, getAgentSecurityGroup, assignAgentToGroup, linkCredentials } from "./security-groups.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "./voice-config.js";
 import { ensureAuthProfileSymlink } from "./auth-profiles-link.js";
@@ -28,6 +38,16 @@ const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
 
 const AVATAR_FILENAME = "avatar.webp";
+const FLOWDOWN_COMPILER_AGENT_ID = "flowdown-compiler";
+const FLOWDOWN_SKILL_HINTS = [
+  "flowdown",
+  "flow-router",
+  "flowdown-tools",
+  "flowdown-executor",
+  "flowdown-post-run-review",
+  "engineering-backend-architect",
+  "engineering-database-optimizer",
+];
 
 /**
  * Legacy worker tool list -- kept as a re-export for code that imports
@@ -154,12 +174,51 @@ function findAgent(config: Record<string, any>, agentId: string): Record<string,
   return list.find((a: any) => a.id === agentId);
 }
 
+async function ensureFlowdownCompilerPromptConfig(
+  workspace: string,
+  log: { info: (msg: string) => void; warn: (msg: string) => void },
+): Promise<void> {
+  const existing = await readPromptConfig(workspace);
+  const base: PromptConfig = existing ?? getDefaultConfig("worker");
+  const requiredForce = getDefaultForceLoadedSkills(FLOWDOWN_COMPILER_AGENT_ID);
+  const requiredHints = getDefaultHintedSkills(FLOWDOWN_COMPILER_AGENT_ID);
+  const currentForce = Array.isArray(base.skills?.forceLoaded) ? base.skills.forceLoaded : [];
+  const currentHints = Array.isArray(base.skills?.hinted) ? base.skills.hinted : [];
+  const next: PromptConfig = {
+    ...base,
+    plugin: {
+      ...base.plugin,
+      skillPreload: true,
+    },
+    skills: {
+      forceLoaded: [...new Set([...requiredForce, ...currentForce, "flowdown-compiler"])],
+      hinted: [...new Set([...requiredHints, ...currentHints, ...FLOWDOWN_SKILL_HINTS])],
+    },
+  };
+
+  const changed =
+    !existing ||
+    JSON.stringify(base.plugin) !== JSON.stringify(next.plugin) ||
+    JSON.stringify(base.skills ?? { forceLoaded: [], hinted: [] }) !== JSON.stringify(next.skills);
+  if (!changed) return;
+
+  await writePromptConfig(workspace, next);
+  log.info("agent-provision: enforced Flowdown compiler force-loaded and hinted skills");
+}
+
 /** Resolve the avatars asset directory relative to this module. */
 export function avatarAssetsDir(): string {
   const thisFile = new URL(import.meta.url).pathname;
   // On Windows the pathname starts with /C:/ -- normalize
   const normalised = process.platform === "win32" ? thisFile.slice(1) : thisFile;
-  return path.resolve(path.dirname(normalised), "..", "assets", "avatars");
+  const moduleDir = path.dirname(normalised);
+  const candidates = [
+    // mai loads root index.ts/index.js copies from the plugin directory.
+    path.resolve(moduleDir, "assets", "avatars"),
+    // Source and dist builds resolve via src/.. or dist/...
+    path.resolve(moduleDir, "..", "assets", "avatars"),
+  ];
+  return candidates.find((candidate) => existsSync(candidate)) ?? candidates[1]!;
 }
 
 /**
@@ -401,6 +460,11 @@ export async function ensureCoreAgents(
       if (def.id === "flowdown-compiler") {
         const refreshed = await copyAvatarToWorkspaceOverwrite(existingWorkspace, def.avatarAsset, log);
         if (refreshed) log.info(`agent-provision: refreshed '${def.id}' avatar`);
+        try {
+          await ensureFlowdownCompilerPromptConfig(existingWorkspace, log);
+        } catch (err) {
+          log.warn(`agent-provision: failed to enforce Flowdown compiler prompt config: ${err}`);
+        }
       } else {
         await copyAvatarToWorkspace(existingWorkspace, def.avatarAsset, log);
       }
@@ -455,6 +519,13 @@ export async function ensureCoreAgents(
 
     // Copy avatar into workspace
     await copyAvatarToWorkspace(workspace, def.avatarAsset, log);
+    if (def.id === "flowdown-compiler") {
+      try {
+        await ensureFlowdownCompilerPromptConfig(workspace, log);
+      } catch (err) {
+        log.warn(`agent-provision: failed to enforce Flowdown compiler prompt config: ${err}`);
+      }
+    }
     seedVoiceConfig(def, log);
   }
 
@@ -568,6 +639,7 @@ export async function ensureCoreAgents(
           const ours = config.agents.list.find((a: any) => a.id === agent.id);
           if (ours) {
             agent.tools = ours.tools;
+            agent.identity = ours.identity;
           }
         }
         // Append any new agents we created that don't exist in fresh config

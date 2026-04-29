@@ -1,6 +1,9 @@
 ---
 name: flowdown-tools
 description: Use when an LLM needs the portable Flowdown tool surface: runtime CLI commands, SDK expectations, gateway management methods, provider and trigger methods, approval checks, diagnostics, and the full lifecycle for compiling, accepting, running, and debugging flows.
+color: slate
+emoji: "🛠️"
+vibe: The practical control surface for Flowdown builds, runs, providers, triggers, approvals, and runtime diagnostics.
 metadata:
   openclaw:
     emoji: "\U0001F6E0"

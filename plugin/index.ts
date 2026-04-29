@@ -970,7 +970,7 @@ const teamOrchestration = {
         }
         // Guard against path traversal: the resolved avatar path must be
         // inside the workspace directory.
-        const avatarPath = nodePath.resolve(workspaceDir, avatarFilename);
+        let avatarPath = nodePath.resolve(workspaceDir, avatarFilename);
         const workspaceRoot = nodePath.resolve(workspaceDir);
         if (!avatarPath.startsWith(workspaceRoot + nodePath.sep) && avatarPath !== workspaceRoot) {
           res.writeHead(400, { "Content-Type": "text/plain" });
@@ -981,9 +981,21 @@ const teamOrchestration = {
         try {
           data = await fs.readFile(avatarPath);
         } catch {
-          res.writeHead(404, { "Content-Type": "text/plain" });
-          res.end("avatar not found");
-          return;
+          const fallbackPath = nodePath.resolve(workspaceDir, "avatar.webp");
+          if (fallbackPath !== avatarPath) {
+            try {
+              data = await fs.readFile(fallbackPath);
+              avatarPath = fallbackPath;
+            } catch {
+              res.writeHead(404, { "Content-Type": "text/plain" });
+              res.end("avatar not found");
+              return;
+            }
+          } else {
+            res.writeHead(404, { "Content-Type": "text/plain" });
+            res.end("avatar not found");
+            return;
+          }
         }
         // Guess a content type from the extension. WebP is the default.
         const ext = nodePath.extname(avatarPath).toLowerCase();

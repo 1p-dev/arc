@@ -1,6 +1,9 @@
 ---
 name: flowdown-compiler
 description: Take a Flowdown FLOW.md specification, understand the process it describes, and turn it into a running mini-application. Use when the operator asks to compile, build, implement, regenerate, or test a Flowdown flow as runnable code that uses the Flowdown runtime API, CLI, or SDK.
+color: indigo
+emoji: "🏗️"
+vibe: Builds robust mini-apps from readable Flowdown specs with config, tests, persistence, logging, and careful revalidation.
 ---
 
 # Flowdown Compiler

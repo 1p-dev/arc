@@ -159,6 +159,16 @@ export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
   main: ["create-agent", "work-router", "flow-router", "flowdown-tools", "system-knowledge", "cron-scheduling", "web-tools", "google-workspace", ...COMMON_HINTS],
   coordinator: ["work-router", "job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
   general: ["work-router", "google-workspace", "web-tools", "sidecar", ...COMMON_HINTS],
+  "flowdown-compiler": [
+    "flowdown",
+    "flow-router",
+    "flowdown-tools",
+    "flowdown-executor",
+    "flowdown-post-run-review",
+    "engineering-backend-architect",
+    "engineering-database-optimizer",
+    ...COMMON_HINTS,
+  ],
   coder: ["git-workspace", "frontend-design", "website-builder", ...COMMON_HINTS],
   writer: ["british-writing-style", "literature-review", "fact-checker", "synthesize", ...COMMON_HINTS],
   designer: ["frontend-design", "laws-of-ux", "website-builder", ...COMMON_HINTS],
@@ -261,6 +271,7 @@ export const ROLE_FORCE_DEFAULTS: Record<string, string[]> = {
   sysadmin: [...NANO_BASELINE, ...NANO_WORKER, ...NANO_CONFIG, "nano-services", ...SECURITY, "job-worker-sysadmin"],
   debugger: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "job-debugger"],
   general: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY],
+  "flowdown-compiler": [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "flowdown-compiler"],
   passthrough: [],
   /** Sandboxed agents (any sandbox=true). Keyed by the literal 'sandbox'
    *  pseudo-role so callers can request it when they know the agent is

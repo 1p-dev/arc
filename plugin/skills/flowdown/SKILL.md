@@ -1,6 +1,9 @@
 ---
 name: flowdown
 description: "Author, review, lint, preview, compile, and run Flowdown FLOW.md business-process specifications after flow-router has selected the Flowdown source workflow. Use for readable FLOW.md authoring/editing and source validation, not as the first router for flow, trigger, provider, compile, or run requests."
+color: emerald
+emoji: "📐"
+vibe: Turns rough process ideas into readable, auditable Flowdown source that people can understand before anything is compiled.
 metadata:
   openclaw:
     emoji: "📐"
