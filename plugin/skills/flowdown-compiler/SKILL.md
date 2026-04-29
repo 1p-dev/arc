@@ -109,9 +109,31 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
        "cwd": "/artifact/working/directory"
      },
      "compileReport": {
-       "sourceGaps": "none",
-       "assumptions": "none",
-       "secondSweep": "completed"
+       "sourceHash": "sha256-of-FLOW.md",
+       "source": {
+         "flowName": "flow-name",
+         "flowPath": "/absolute/or/workspace/path/FLOW.md"
+       },
+       "filesGenerated": ["artifact.mjs", "compile-report.json", "build-manifest.json"],
+       "runtimeCalls": ["log", "status", "progress", "result", "heartbeat"],
+       "runtimePermissions": {
+         "agents": [],
+         "providers": [],
+         "externalHosts": []
+       },
+       "sourceGaps": [],
+       "unresolvedAssumptions": [],
+       "stepMappings": [
+         {
+           "flowStep": "Exact source step name",
+           "implementation": "function or code path",
+           "evidence": "artifact.mjs"
+         }
+       ],
+       "secondSweep": {
+         "status": "passed",
+         "checked": ["every FLOW step is mapped"]
+       }
      }
    }
    ```
@@ -129,16 +151,54 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
 
    If the workspace id is not available from the operator request, active workspace context, file path, or gateway workspace listing, stop and report that missing value. Do not invent a workspace id.
 
-10. **Produce a compile report.**
-   After creating or updating artifacts, report:
-   - files generated
-   - runtime methods used
-   - healing policy carried forward
-   - source gaps found, or "none"
-   - assumptions made, or "none"
-   - how to run the artifact
-   - what was tested
-   - what was revalidated in the second sweep
+10. **Produce the acceptance compile report.**
+   The compile report is not chat prose. It is a machine-checked JSON file used
+   by the Flowdown build orchestrator before the artifact can be accepted. It
+   must prove that the generated code implements the source flow without hidden
+   assumptions.
+
+   Required shape:
+
+   ```json
+   {
+     "sourceHash": "sha256-of-FLOW.md",
+     "source": {
+       "flowName": "support-email-review",
+       "flowPath": "flows/support-email-review/FLOW.md"
+     },
+     "filesGenerated": ["artifact.mjs", "compile-report.json", "build-manifest.json"],
+     "runtimeCalls": ["log", "status", "progress", "result", "heartbeat", "call-agent"],
+     "runtimePermissions": {
+       "agents": ["passthrough"],
+       "providers": [],
+       "externalHosts": []
+     },
+     "sourceGaps": [],
+     "unresolvedAssumptions": [],
+     "stepMappings": [
+       {
+         "flowStep": "Review unread support emails",
+         "implementation": "reviewUnreadSupportEmails()",
+         "evidence": "artifact.mjs"
+       }
+     ],
+     "secondSweep": {
+       "status": "passed",
+       "checked": [
+         "every FLOW step is mapped",
+         "no unresolved assumptions remain",
+         "runtime calls match the artifact",
+         "agent calls match source-required judgement",
+         "result is saved exactly once on success"
+       ]
+     }
+   }
+   ```
+
+   `sourceGaps` and `unresolvedAssumptions` must be empty for an accepted
+   build. If either list is non-empty, still write the report, but the build
+   must not be accepted. `stepMappings` must include every source step by exact
+   step name.
 
 ## Artifact Contract
 
