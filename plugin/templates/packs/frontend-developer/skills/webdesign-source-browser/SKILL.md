@@ -380,16 +380,6 @@ Use the fetched content to shortlist quickly before opening anything.
 
 ### Motion-first sources
 
-#### MotionSites
-- **url**: `https://motionsites.ai/`
-- **type**: `inspiration-gallery`, `motion-first`
-- **region**: `global`
-- **access**: `mixed`
-- **handling**: `inline-preview`, `browser-first`
-- **confidence**: `verified`
-- **best-for**: animated heroes, motion direction, high-energy modern visual references
-- **notes**: useful live with the operator, but weak for text extraction and structured scraping
-
 #### The FWA
 - **url**: `https://thefwa.com/`
 - **type**: `inspiration-gallery`, `motion-first`
