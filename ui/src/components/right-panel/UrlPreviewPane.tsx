@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, GripVertical, Loader2, RefreshCw, ShieldAlert, X } from "lucide-react";
-import { buildPreviewRefreshUrl } from "./preview-utils";
 
 interface UrlPreviewPaneProps {
   url: string;
@@ -23,17 +22,19 @@ export default function UrlPreviewPane({
 }: UrlPreviewPaneProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [loading, setLoading] = useState(true);
-  const [frameSrc, setFrameSrc] = useState(url);
+  // Bumping this remounts the iframe element so the browser actually re-fetches.
+  // A query-param cache-buster on src isn't reliable: many sites ignore unknown
+  // params (HTTP cache short-circuits) or strip them via redirects.
+  const [reloadCounter, setReloadCounter] = useState(0);
   const seenRefreshNonceRef = useRef(refreshNonce);
 
   const handleRefresh = useCallback(() => {
     setLoading(true);
-    setFrameSrc(buildPreviewRefreshUrl(url, String(Date.now())));
-  }, [url]);
+    setReloadCounter((c) => c + 1);
+  }, []);
 
   useEffect(() => {
     setLoading(true);
-    setFrameSrc(url);
   }, [url]);
 
   useEffect(() => {
@@ -110,8 +111,9 @@ export default function UrlPreviewPane({
           )}
 
           <iframe
+            key={`${url}#${reloadCounter}`}
             ref={iframeRef}
-            src={frameSrc}
+            src={url}
             onLoad={() => setLoading(false)}
             className="flex-1 min-h-0 w-full border-0"
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups"

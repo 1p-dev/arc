@@ -974,6 +974,10 @@ export default function FileViewer({
 
     return (
       <iframe
+        // Key on content so the iframe is fully remounted on refresh/live-reload
+        // rather than just having srcDoc swapped (which leaves internal JS/scroll
+        // state from the previous render in place).
+        key={content}
         title={fileName || "html-preview"}
         srcDoc={content}
         sandbox="allow-scripts"
