@@ -12,6 +12,7 @@ import { endVoiceSession, getVoiceSession, startVoiceSession } from "./voice-ses
 import { setAgentVoiceConfig } from "./voice-config.js";
 import { writeWorkspaceFileFromLocalPath } from "./workspace.js";
 import { vaultStore, vaultResolve, ttlForAgent } from "./vault.js";
+import { saveUserPromptCredential, InvalidCredentialNameError } from "./user-prompt-credentials.js";
 import { readSiteSettings } from "./site-settings.js";
 
 const { join, extname, resolve, sep, basename } = path;
@@ -1069,7 +1070,38 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
     const agentTtl = ttlForAgent(agentId);
     const ttl = Math.max(bodyTtl, agentTtl);
     const token = vaultStore(value, ttl);
-    json(res, 200, { token });
+    const expiresAt = Date.now() + ttl;
+
+    // Optional `persist: { name }` writes the plaintext to a durable
+    // file under `~/.openclaw/credentials/user-prompt/<name>`. The agent
+    // gets back a stable name + SecretRef path it can record in memory
+    // or drop into config (file-source SecretRef pattern, like the email
+    // channel uses). Persistence is independent of the in-memory vault
+    // TTL -- the file stays until explicitly deleted.
+    const persist = body.persist as { name?: unknown } | undefined;
+    if (persist && typeof persist.name === "string" && persist.name.length > 0) {
+      try {
+        const saved = await saveUserPromptCredential(persist.name, value);
+        json(res, 200, {
+          token,
+          expiresAt,
+          ttlMs: ttl,
+          persisted: {
+            name: saved.name,
+            path: saved.path,
+            secretRef: { type: "file", path: saved.path },
+          },
+        });
+        return;
+      } catch (err: any) {
+        const code = err instanceof InvalidCredentialNameError ? 400 : 500;
+        const errorCode = err instanceof InvalidCredentialNameError ? "invalid_name" : "persist_failed";
+        json(res, code, { error: errorCode, message: err?.message ?? String(err) });
+        return;
+      }
+    }
+
+    json(res, 200, { token, expiresAt, ttlMs: ttl });
     return;
   }
 

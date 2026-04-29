@@ -27,17 +27,28 @@ Each provider has specific credential mechanics. Pick the matching section below
 
 ### Step 2: Collect credentials via `user_prompt`
 
-Use `user_prompt` with `vault: true` so the password never hits the transcript. Ask for these fields together:
+Use `user_prompt` with a `secret` field so the password never hits the transcript, and add `persist` so it survives across sessions (the IMAP/SMTP plugin reads the password file every time it reconnects -- it must outlive the chat-redaction vault's 2-min TTL). The `persist.name` becomes the file's basename under `~/.openclaw/credentials/user-prompt/<name>`; pick something stable and account-specific.
+
+Free-text fields (address, label) live in the chat input -- ask for those separately, or in the same `user_prompt` call by combining `secret` with non-secret types like `key-value`.
 
 ```
 user_prompt({
-  prompt: "Email account details",
+  title: "Email account details",
   fields: [
-    { name: "address",      label: "Email address",             type: "text" },
-    { name: "displayName",  label: "Display name (optional)",    type: "text" },
-    { name: "password",     label: "App password or IMAP token", type: "password", vault: true },
-    { name: "accountLabel", label: "Label for this account",     type: "text", default: "primary" },
-  ],
+    {
+      type: "key-value",
+      id: "details",
+      label: "Account details",
+      keys: ["address", "displayName", "accountLabel"],
+      allowCustomKeys: false
+    },
+    {
+      type: "secret",
+      id: "password",
+      label: "App password or IMAP token",
+      persist: { "name": "email-<accountLabel>" }
+    }
+  ]
 })
 ```
 
@@ -54,7 +65,15 @@ Provider-specific pre-prompt guidance you should say BEFORE calling `user_prompt
 
 ### Step 3: Write the config
 
-Compose the account config based on provider. Use `type: "file"` for the SecretRef so the password lands in `~/.openclaw/credentials/email-<accountId>` instead of an env var — the `user_prompt` vault handler writes the file for you; it returns a `vaultRef` you pass into the SecretRef.
+Compose the account config based on provider. The `password` field's response includes a `persisted` block with a ready-made `secretRef`:
+
+```json
+{ "persisted": { "password": { "name": "email-primary",
+                                "path": "/home/.../user-prompt/email-primary",
+                                "secretRef": { "type": "file", "path": "/home/.../user-prompt/email-primary" } } } }
+```
+
+Drop that `secretRef` straight into the `pass` slot below (it's the same `{type:"file", path:"..."}` shape the email channel already understands). Record the saved name in memory so future sessions can call `vault_resolve_named` instead of re-prompting.
 
 **Gmail:**
 
@@ -153,7 +172,7 @@ gateway({ action: "config.patch", path: "channels.email.accounts.<accountLabel>"
 gateway({ action: "channels.reload" })
 ```
 
-Remove the credential file: `~/.openclaw/credentials/email-<accountLabel>`. Engram any learned filter rules first if they were useful.
+Remove the saved password: `vault_resolve_named({ action: "delete", name: "email-<accountLabel>" })`. Engram any learned filter rules first if they were useful.
 
 ---
 

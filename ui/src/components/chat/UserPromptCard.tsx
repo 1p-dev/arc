@@ -8,7 +8,7 @@
  *   skipped  -- read-only, shows "Skipped"
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -36,6 +36,12 @@ interface PromptOption {
   description?: string;
 }
 
+interface PromptPersistConfig {
+  name: string;
+  label?: string;
+  default?: boolean;
+}
+
 interface PromptField {
   type: "choice" | "multi-choice" | "confirm" | "secret" | "key-value";
   id: string;
@@ -55,6 +61,7 @@ interface PromptField {
   allowCustomKeys?: boolean;
   language?: string;
   placeholder?: string;
+  persist?: PromptPersistConfig;
 }
 
 interface UserPromptArgs {
@@ -287,11 +294,15 @@ function SecretFieldRenderer({
   value,
   onChange,
   disabled,
+  persistChecked,
+  onPersistChange,
 }: {
   field: PromptField;
   value: string;
   onChange: (v: string) => void;
   disabled: boolean;
+  persistChecked: boolean;
+  onPersistChange: (v: boolean) => void;
 }) {
   const [visible, setVisible] = useState(false);
 
@@ -305,28 +316,57 @@ function SecretFieldRenderer({
     );
   }
 
+  const persist = field.persist;
+
   return (
-    <div className="relative">
-      <Input
-        type={visible ? "text" : "password"}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        disabled={disabled}
-        placeholder={field.placeholder ?? "Enter secret value..."}
-        className="pr-16"
-      />
-      <div className="absolute right-1 top-1/2 -translate-y-1/2 flex gap-0.5">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7"
-          onClick={() => setVisible(!visible)}
+    <div className="space-y-1.5">
+      <div className="relative">
+        <Input
+          type={visible ? "text" : "password"}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
           disabled={disabled}
-        >
-          {visible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-        </Button>
+          placeholder={field.placeholder ?? "Enter secret value..."}
+          className="pr-16"
+        />
+        <div className="absolute right-1 top-1/2 -translate-y-1/2 flex gap-0.5">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7"
+            onClick={() => setVisible(!visible)}
+            disabled={disabled}
+          >
+            {visible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+          </Button>
+        </div>
       </div>
+      <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+        <Lock className="w-3 h-3" aria-hidden="true" />
+        Stored as a temporary token. A countdown appears after you submit.
+      </p>
+      {persist && (
+        <label className="flex items-start gap-2 mt-1 cursor-pointer text-xs">
+          <Checkbox
+            checked={persistChecked}
+            onCheckedChange={(v) => onPersistChange(v === true)}
+            disabled={disabled}
+            className="mt-0.5"
+          />
+          <span className="text-muted-foreground leading-snug">
+            <span className="font-medium text-foreground">
+              {persist.label ?? "Save permanently"}
+            </span>
+            <span className="ml-1 opacity-80">
+              as <code className="text-[11px] bg-muted px-1 py-0.5 rounded">{persist.name}</code>
+            </span>
+            <span className="block opacity-70">
+              Survives restarts. Used by the agent in future sessions instead of asking again.
+            </span>
+          </span>
+        </label>
+      )}
     </div>
   );
 }
@@ -447,21 +487,72 @@ function getInitialAnswers(fields: PromptField[]): AnswerState {
   return answers;
 }
 
-/** POST a secret to the vault and return the token. */
-async function storeSecret(baseUrl: string, value: string, agentId?: string): Promise<string> {
+interface PersistedSecretInfo {
+  name: string;
+  path: string;
+  secretRef: { type: "file"; path: string };
+}
+
+interface StoredSecretMeta {
+  token: string;
+  expiresAt: number;
+  ttlMs: number;
+  persisted?: PersistedSecretInfo;
+}
+
+/**
+ * POST a secret to the vault and return the token + expiry.
+ * When `persist` is supplied, the server also writes the value to a
+ * durable file under `~/.openclaw/credentials/user-prompt/<name>` and
+ * returns its path so the agent can record a stable reference.
+ */
+async function storeSecret(
+  baseUrl: string,
+  value: string,
+  agentId?: string,
+  persist?: { name: string },
+): Promise<StoredSecretMeta> {
   const res = await fetch(`${baseUrl}/__jobs__/vault/store`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     // `ttl: 120` is the non-owner floor; the server upgrades to 15 min
     // when agentId matches an owner-class agent (main + recorded owners).
-    body: JSON.stringify({ value, ttl: 120, agentId }),
+    body: JSON.stringify({ value, ttl: 120, agentId, persist }),
   });
-  if (!res.ok) throw new Error(`Vault store failed: ${res.status}`);
-  const data = await res.json() as { token: string };
-  return data.token;
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({} as Record<string, unknown>));
+    throw new Error(`Vault store failed (${res.status}): ${(err as { message?: string }).message ?? "unknown error"}`);
+  }
+  const data = await res.json() as {
+    token: string;
+    expiresAt?: number;
+    ttlMs?: number;
+    persisted?: PersistedSecretInfo;
+  };
+  // Fallback for older servers that didn't echo the TTL: assume the 2-min floor.
+  const ttlMs = typeof data.ttlMs === "number" ? data.ttlMs : 120_000;
+  const expiresAt = typeof data.expiresAt === "number" ? data.expiresAt : Date.now() + ttlMs;
+  return { token: data.token, expiresAt, ttlMs, persisted: data.persisted };
 }
 
-export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpBaseUrl }: UserPromptCardProps) {
+interface StoredSecretEntry {
+  fieldId: string;
+  fieldLabel: string;
+  expiresAt: number;
+}
+
+// Persist post-submit secret expiries across remounts (streaming causes remounts).
+const submittedSecrets = new Map<string, StoredSecretEntry[]>();
+
+function formatRemaining(ms: number): string {
+  if (ms <= 0) return "0:00";
+  const total = Math.ceil(ms / 1000);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
+export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpBaseUrl, agentId }: UserPromptCardProps) {
   const fields = args.fields ?? [];
   const skippable = args.skippable !== false;
   const promptId = result?.promptId ?? "";
@@ -471,6 +562,28 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
   const [localSubmitted, setLocalSubmitted] = useState(() => submittedPrompts.has(promptId));
   const [localSkipped, setLocalSkipped] = useState(false);
   const submitted = isAnswered || localSubmitted || localSkipped;
+
+  // Track expiry of any vault-stored secrets so we can render a post-submit
+  // countdown. Re-hydrate from the module-scoped map so the countdown survives
+  // streaming-induced remounts.
+  const [storedSecrets, setStoredSecrets] = useState<StoredSecretEntry[]>(
+    () => submittedSecrets.get(promptId) ?? [],
+  );
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    if (storedSecrets.length === 0) return;
+    const lastExpiry = Math.max(...storedSecrets.map((s) => s.expiresAt));
+    if (Date.now() >= lastExpiry) {
+      setNowTick(Date.now());
+      return;
+    }
+    const handle = setInterval(() => {
+      const t = Date.now();
+      setNowTick(t);
+      if (t >= lastExpiry) clearInterval(handle);
+    }, 1000);
+    return () => clearInterval(handle);
+  }, [storedSecrets]);
 
   const [answers, setAnswers] = useState<AnswerState>(() => getInitialAnswers(fields));
   const [currentPage, setCurrentPage] = useState(0);
@@ -487,6 +600,18 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
   const [submitting, setSubmitting] = useState(false);
   // Track which fields were skipped (paginated forms)
   const [skippedFields, setSkippedFields] = useState<Set<string>>(new Set());
+  // Per-secret-field "Save permanently" toggle. Default is the schema's
+  // `persist.default`, falling back to false.
+  const [persistFlags, setPersistFlags] = useState<Record<string, boolean>>(() => {
+    const init: Record<string, boolean> = {};
+    for (const f of fields) {
+      if (f.type === "secret" && f.persist) init[f.id] = f.persist.default === true;
+    }
+    return init;
+  });
+  const togglePersistFlag = useCallback((fieldId: string, v: boolean) => {
+    setPersistFlags((prev) => ({ ...prev, [fieldId]: v }));
+  }, []);
 
   const handleSubmit = useCallback(async (overrides?: Record<string, unknown>) => {
     if (submitting || localSubmitted) return; // guard against double-fire
@@ -497,6 +622,8 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
       // waiting for setAnswers to flush -- avoids a race where the click
       // handler triggers submit in the same tick the state update is queued.
       const resolvedAnswers: Record<string, unknown> = {};
+      const persistedAnswers: Record<string, PersistedSecretInfo> = {};
+      const newlyStored: StoredSecretEntry[] = [];
       for (const f of fields) {
         if (skippedFields.has(f.id)) continue; // omit skipped fields
         let raw = overrides && f.id in overrides ? overrides[f.id] : answers[f.id];
@@ -504,15 +631,30 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
         // internal sentinel so the LLM never sees "__custom__".
         if (f.type === "choice" && raw === "__custom__") raw = "";
         if (f.type === "secret" && typeof raw === "string" && raw && gatewayHttpBaseUrl) {
-          // POST to vault, swap plaintext for token
-          const token = await storeSecret(gatewayHttpBaseUrl, raw);
-          resolvedAnswers[f.id] = token;
+          // POST to vault, swap plaintext for token. Pass agentId so owner
+          // agents (main + recorded owners) get the 15-min TTL upgrade.
+          // Pass persist when the user ticked the "Save permanently" box on
+          // a field whose schema offered it.
+          const persist = f.persist && persistFlags[f.id] ? { name: f.persist.name } : undefined;
+          const stored = await storeSecret(gatewayHttpBaseUrl, raw, agentId, persist);
+          resolvedAnswers[f.id] = stored.token;
+          if (stored.persisted) persistedAnswers[f.id] = stored.persisted;
+          newlyStored.push({ fieldId: f.id, fieldLabel: f.label, expiresAt: stored.expiresAt });
         } else {
           resolvedAnswers[f.id] = raw;
         }
       }
+      if (newlyStored.length) {
+        const merged = [...(submittedSecrets.get(promptId) ?? []), ...newlyStored];
+        submittedSecrets.set(promptId, merged);
+        setStoredSecrets(merged);
+      }
 
-      const payload = JSON.stringify({ skipped: false, answers: resolvedAnswers });
+      const payloadObj: Record<string, unknown> = { skipped: false, answers: resolvedAnswers };
+      if (Object.keys(persistedAnswers).length > 0) {
+        payloadObj.persisted = persistedAnswers;
+      }
+      const payload = JSON.stringify(payloadObj);
 
       // Build human-readable answer lines
       const answerLines: string[] = [];
@@ -527,7 +669,8 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
         } else if (f.type === "confirm" && val !== null) {
           answerLines.push(`**${f.label}:** ${val ? (f.confirmLabel ?? "Yes") : (f.denyLabel ?? "No")}`);
         } else if (f.type === "secret" && val) {
-          answerLines.push(`**${f.label}:** ******`);
+          const persistedNote = persistedAnswers[f.id] ? ` _(saved as \`${persistedAnswers[f.id].name}\`)_` : "";
+          answerLines.push(`**${f.label}:** ******${persistedNote}`);
         } else if (f.type === "key-value" && val && typeof val === "object") {
           const entries = Object.entries(val as Record<string, string>).filter(([, v]) => v);
           answerLines.push(`**${f.label}:** ${entries.map(([k, v]) => `${k}=${v}`).join(", ")}`);
@@ -545,7 +688,7 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
     } finally {
       setSubmitting(false);
     }
-  }, [answers, fields, promptId, onSubmit, gatewayHttpBaseUrl, skippedFields, submitting, localSubmitted]);
+  }, [answers, fields, promptId, onSubmit, gatewayHttpBaseUrl, agentId, skippedFields, submitting, localSubmitted, persistFlags]);
 
   const handleSkipField = useCallback(() => {
     if (submitting || localSubmitted || localSkipped) return; // guard against double-fire
@@ -567,30 +710,6 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
       setLocalSkipped(true);
     }
   }, [isPaginated, isLastPage, currentPage, fields, promptId, onSubmit, handleSubmit, submitting, localSubmitted, localSkipped]);
-
-  // Summarise answers for read-only state
-  const readOnlySummary = useMemo(() => {
-    if (localSkipped) return "Skipped";
-    const parts: string[] = [];
-    for (const f of fields) {
-      const val = answers[f.id];
-      if (f.type === "choice" && val) {
-        const opt = f.options?.find((o) => o.value === val);
-        parts.push(`${f.label}: ${opt?.label ?? val}`);
-      } else if (f.type === "multi-choice" && Array.isArray(val) && val.length) {
-        const labels = (val as string[]).map((v) => f.options?.find((o) => o.value === v)?.label ?? v);
-        parts.push(`${f.label}: ${labels.join(", ")}`);
-      } else if (f.type === "confirm" && val !== null) {
-        parts.push(`${f.label}: ${val ? (f.confirmLabel ?? "Yes") : (f.denyLabel ?? "No")}`);
-      } else if (f.type === "secret" && val) {
-        parts.push(`${f.label}: ******`);
-      } else if (f.type === "key-value" && val && typeof val === "object") {
-        const entries = Object.entries(val as Record<string, string>).filter(([, v]) => v);
-        parts.push(`${f.label}: ${entries.map(([k, v]) => `${k}=${v}`).join(", ")}`);
-      }
-    }
-    return parts.join("\n") || "Submitted";
-  }, [answers, fields, localSkipped]);
 
   // -----------------------------------------------------------------------
   // Keyboard navigation
@@ -648,8 +767,38 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
   // Render
   // -----------------------------------------------------------------------
 
-  // Hide the widget once submitted -- the user's response is visible in chat
-  if (submitted) return null;
+  // Once submitted, the answer is visible in chat. Keep the card visible only
+  // when there's a vault-stored secret to show a countdown for -- otherwise
+  // hide it.
+  if (submitted) {
+    if (storedSecrets.length === 0) return null;
+    return (
+      <div
+        role="status"
+        aria-label="Stored secrets"
+        className="my-2 rounded-lg border border-border bg-muted/20 px-4 py-3 space-y-1.5"
+      >
+        {storedSecrets.map((s) => {
+          const remaining = s.expiresAt - nowTick;
+          const expired = remaining <= 0;
+          return (
+            <div key={s.fieldId} className="flex items-center gap-2 text-xs">
+              <Lock className={cn("w-3.5 h-3.5", expired ? "text-muted-foreground/50" : "text-primary")} aria-hidden="true" />
+              <span className="font-medium truncate">{s.fieldLabel}</span>
+              <span className="flex-1" />
+              {expired ? (
+                <span className="text-muted-foreground">Expired -- agent may need to re-prompt</span>
+              ) : (
+                <span className="text-muted-foreground tabular-nums" aria-live="polite">
+                  Expires in {formatRemaining(remaining)}
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -681,17 +830,7 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
         </div>
       )}
 
-      {/* Submitted state */}
-      {submitted ? (
-        <div className="px-4 py-3">
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Check className="w-4 h-4 text-primary" />
-            <span className="whitespace-pre-line">{readOnlySummary}</span>
-          </div>
-        </div>
-      ) : (
-        <>
-          {/* Field */}
+      {/* Field */}
           <div
             className={cn(
               "px-4 py-3 transition-transform duration-200 ease-out",
@@ -748,6 +887,8 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
                     value={answers[currentField.id] as string}
                     onChange={(v) => updateAnswer(currentField.id, v)}
                     disabled={submitted}
+                    persistChecked={persistFlags[currentField.id] ?? false}
+                    onPersistChange={(v) => togglePersistFlag(currentField.id, v)}
                   />
                 )}
 
@@ -814,8 +955,6 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
               </Button>
             )}
           </div>
-        </>
-      )}
     </div>
   );
 }

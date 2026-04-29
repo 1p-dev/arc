@@ -215,6 +215,7 @@ import { stopArtifactRun } from "./src/flowArtifactRunner.js";
 import { createDebugJobTraceTool } from "./src/tools/debug-job-trace.js";
 import { createUserPromptTool } from "./src/tools/user-prompt.js";
 import { createVaultResolveTool } from "./src/tools/vault-resolve.js";
+import { createVaultResolveNamedTool } from "./src/tools/vault-resolve-named.js";
 import { loadToolConfigCache } from "./src/agent-tool-config.js";
 import { loadAgentOwnershipCache } from "./src/agent-ownership.js";
 import { loadSecretStoreCache } from "./src/dynamic-tools/secret-store.js";
@@ -867,6 +868,7 @@ const teamOrchestration = {
     // --- User prompt (interactive UI input) ---
     api.registerTool((_ctx: any) => createUserPromptTool());
     api.registerTool((_ctx: any) => createVaultResolveTool());
+    api.registerTool((_ctx: any) => createVaultResolveNamedTool());
 
     // --- /trace hidden command ---
     // Creates the debugger agent on demand and tells the user how to use it.
