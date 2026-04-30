@@ -9,13 +9,19 @@
  */
 
 import {
+  addAgentDefaults,
+  buildSourceAgentIndex,
   ensureSourcesSynced,
+  getAgentFoldStatus,
+  getAgentOwnFoldSourceId,
   getAgentSourceIds,
   getClientForSource,
   getSource,
   listSources,
+  removeAgentDefaults,
   setAgentDefaults,
   syncSources,
+  type AgentFoldStatus,
   type ContextSource,
 } from "../context-sources.js";
 import {
@@ -92,7 +98,7 @@ type ContextSearchParams = {
     tools?: number;
     forge_templates?: number;
   };
-  action?: "sources" | "sync" | "set_defaults";
+  action?: "sources" | "sync" | "set_defaults" | "add_defaults" | "remove_defaults";
   sourceIds?: string[];
   /** Internal: sandbox clamp injected by the entry guard. Never set by callers. */
   sandbox?: { filter: string };
@@ -196,15 +202,15 @@ export function createContextSearchTool(
         },
         action: {
           type: "string",
-          enum: ["sources", "sync", "set_defaults"],
+          enum: ["sources", "sync", "set_defaults", "add_defaults", "remove_defaults"],
           description:
-            "Management action. sources: list available. sync: re-discover from Fold. set_defaults: save agent source selections.",
+            "Management action. sources: list available (marks yours/agent owners). sync: re-discover from Fold. set_defaults: replace this agent's selections. add_defaults: append without dropping existing. remove_defaults: drop specific sources.",
         },
         sourceIds: {
           type: "array",
           items: { type: "string" },
           description:
-            "Source IDs for set_defaults action.",
+            "Source IDs for set_defaults / add_defaults / remove_defaults.",
         },
       },
     },
@@ -252,6 +258,10 @@ export function createContextSearchTool(
         if (p.action === "sync") return handleSync(agentId);
         if (p.action === "set_defaults")
           return handleSetDefaults(agentId, p.sourceIds ?? []);
+        if (p.action === "add_defaults")
+          return handleAddDefaults(agentId, p.sourceIds ?? []);
+        if (p.action === "remove_defaults")
+          return handleRemoveDefaults(agentId, p.sourceIds ?? []);
 
         // Search mode -- need at least query or keywords
         if (!p.query && !p.keywords) {
@@ -274,6 +284,8 @@ async function handleSources(agentId: string): Promise<string> {
   await ensureSourcesSynced();
   const sources = listSources();
   const defaults = new Set(getAgentSourceIds(agentId));
+  const ownership = buildSourceAgentIndex();
+  const ownSourceId = getAgentOwnFoldSourceId(agentId);
 
   const lines: string[] = [];
   lines.push(
@@ -308,18 +320,31 @@ async function handleSources(agentId: string): Promise<string> {
     for (const s of sources) {
       const marker = defaults.has(s.id) ? "* " : "  ";
       const desc = s.description ? ` -- ${s.description}` : "";
-      lines.push(`  ${marker}${s.id}  | ${s.name}${desc}`);
+      const tags = describeSourceTags(s.id, ownSourceId, ownership);
+      lines.push(`  ${marker}${s.id}  | ${s.name}${desc}${tags}`);
     }
     lines.push("");
-    lines.push("* = in this agent's defaults");
+    lines.push("Markers: * = in this agent's defaults, (yours) = your agent-workspace's Fold project, (agent: <id>) = another agent's project");
   }
 
   lines.push("");
-  lines.push(
-    'To configure: context_search({ action: "set_defaults", sourceIds: ["fold:agency-agent"] })',
-  );
+  lines.push("Configure your defaults:");
+  lines.push('  set_defaults    -- replace selections    -> { action: "set_defaults", sourceIds: ["fold:..."] }');
+  lines.push('  add_defaults    -- append to selections  -> { action: "add_defaults", sourceIds: ["fold:..."] }');
+  lines.push('  remove_defaults -- drop selections       -> { action: "remove_defaults", sourceIds: ["fold:..."] }');
 
   return lines.join("\n");
+}
+
+function describeSourceTags(
+  sourceId: string,
+  ownSourceId: string | null,
+  ownership: Map<string, { agentId: string; workspaceName: string }>,
+): string {
+  if (sourceId === ownSourceId) return "  (yours)";
+  const owner = ownership.get(sourceId);
+  if (owner) return `  (agent: ${owner.agentId})`;
+  return "";
 }
 
 async function handleSync(agentId: string): Promise<string> {
@@ -350,31 +375,91 @@ async function handleSetDefaults(
     return "context_search: error | sourceIds must be a non-empty array";
   }
 
-  // Validate all source IDs exist
-  const missing = sourceIds.filter((id) => !getSource(id));
-  if (missing.length > 0) {
-    await ensureSourcesSynced();
-    const stillMissing = missing.filter((id) => !getSource(id));
-    if (stillMissing.length > 0) {
-      return `context_search: error | unknown sources: ${stillMissing.join(", ")}`;
-    }
-  }
+  const validation = await validateSourceIds(sourceIds);
+  if (validation) return validation;
 
   setAgentDefaults(agentId, sourceIds);
+  return formatDefaultsSummary(agentId, "defaults saved", sourceIds);
+}
 
-  const lines: string[] = [];
-  lines.push(
-    `context_search: defaults saved | ${sourceIds.length} sources selected`,
-  );
-  lines.push("");
-  for (const id of sourceIds) {
-    const s = getSource(id);
-    if (s) {
-      const desc = s.description ? ` -- ${s.description}` : "";
-      lines.push(`  * ${s.id}  | ${s.name}${desc}`);
-    }
+async function handleAddDefaults(
+  agentId: string,
+  sourceIds: string[],
+): Promise<string> {
+  if (sourceIds.length === 0) {
+    return "context_search: error | sourceIds must be a non-empty array";
   }
 
+  const validation = await validateSourceIds(sourceIds);
+  if (validation) return validation;
+
+  const before = new Set(getAgentSourceIds(agentId));
+  addAgentDefaults(agentId, sourceIds);
+  const after = getAgentSourceIds(agentId);
+  const added = sourceIds.filter((id) => !before.has(id));
+  const skipped = sourceIds.filter((id) => before.has(id));
+
+  const heading =
+    added.length === 0
+      ? `defaults unchanged | ${after.length} selected (all requested already in defaults)`
+      : `defaults updated | added ${added.length} | ${after.length} selected`;
+  const note = skipped.length > 0 ? ` (already present: ${skipped.join(", ")})` : "";
+  return formatDefaultsSummary(agentId, `${heading}${note}`, after);
+}
+
+async function handleRemoveDefaults(
+  agentId: string,
+  sourceIds: string[],
+): Promise<string> {
+  if (sourceIds.length === 0) {
+    return "context_search: error | sourceIds must be a non-empty array";
+  }
+
+  const before = new Set(getAgentSourceIds(agentId));
+  const removed = sourceIds.filter((id) => before.has(id));
+  removeAgentDefaults(agentId, sourceIds);
+  const after = getAgentSourceIds(agentId);
+
+  const heading =
+    removed.length === 0
+      ? `defaults unchanged | ${after.length} selected (none of the requested sources were in defaults)`
+      : `defaults updated | removed ${removed.length} | ${after.length} selected`;
+  return formatDefaultsSummary(agentId, heading, after);
+}
+
+async function validateSourceIds(sourceIds: string[]): Promise<string | null> {
+  const missing = sourceIds.filter((id) => !getSource(id));
+  if (missing.length === 0) return null;
+
+  await ensureSourcesSynced();
+  const stillMissing = missing.filter((id) => !getSource(id));
+  if (stillMissing.length === 0) return null;
+
+  return `context_search: error | unknown sources: ${stillMissing.join(", ")}`;
+}
+
+function formatDefaultsSummary(
+  agentId: string,
+  heading: string,
+  sourceIds: string[],
+): string {
+  const ownership = buildSourceAgentIndex();
+  const ownSourceId = getAgentOwnFoldSourceId(agentId);
+
+  const lines: string[] = [];
+  lines.push(`context_search: ${heading}`);
+  lines.push("");
+  if (sourceIds.length === 0) {
+    lines.push("  (no defaults configured)");
+    return lines.join("\n");
+  }
+  for (const id of sourceIds) {
+    const s = getSource(id);
+    if (!s) continue;
+    const desc = s.description ? ` -- ${s.description}` : "";
+    const tags = describeSourceTags(s.id, ownSourceId, ownership);
+    lines.push(`  * ${s.id}  | ${s.name}${desc}${tags}`);
+  }
   return lines.join("\n");
 }
 
@@ -390,12 +475,30 @@ async function handleSearch(
   const startTime = performance.now();
   const firstRun = await ensureSourcesSynced();
 
-  // No configured sources: block search, force configuration.
-  // Applies whenever the agent has no defaults AND no explicit sources override.
-  const agentHasDefaults = (params.sources ?? getAgentSourceIds(agentId)).length > 0;
+  // No configured sources: try to auto-attach the agent's own Fold project
+  // (mapped via workspace.foldProjectId). If the workspace has a project
+  // attached but it isn't in the source list yet, run one sync and retry --
+  // this catches "operator just attached Fold a moment ago" cases. If that
+  // still doesn't resolve, block search and explain what to do (often:
+  // ask the operator to attach a Fold memory to this agent).
+  let autoAttached: string | null = null;
+  let agentHasDefaults =
+    (params.sources ?? getAgentSourceIds(agentId)).length > 0;
+  if (!agentHasDefaults && !params.sources) {
+    let status = getAgentFoldStatus(agentId);
+    if (status.kind === "fold_attached_unsynced") {
+      await syncSources();
+      status = getAgentFoldStatus(agentId);
+    }
+    if (status.kind === "fold_attached_synced") {
+      addAgentDefaults(agentId, [status.sourceId]);
+      autoAttached = status.sourceId;
+      agentHasDefaults = true;
+    }
+  }
   if (!agentHasDefaults) {
     const elapsed = Math.round(performance.now() - startTime);
-    return formatFirstRunSetup(agentId, elapsed, firstRun);
+    return formatFirstRunSetup(agentId, getAgentFoldStatus(agentId), elapsed, firstRun);
   }
 
   // Two-query mode: when query2 is set, per-provider defaults halve so total
@@ -597,6 +700,7 @@ async function handleSearch(
     firstRun,
     agentId,
     agentHasDefaults: dynamicSourceIds.length > 0 || !!params.sources,
+    autoAttached,
   });
 }
 
@@ -974,8 +1078,16 @@ function buildFts5Snippet(hit: Record<string, unknown>, docType: string): string
 // First-run setup (no search, force configuration)
 // ---------------------------------------------------------------------------
 
-function formatFirstRunSetup(_agentId: string, elapsed: number, firstRun: boolean): string {
+function formatFirstRunSetup(
+  _agentId: string,
+  status: AgentFoldStatus,
+  elapsed: number,
+  firstRun: boolean,
+): string {
   const sources = listSources();
+  const ownership = buildSourceAgentIndex();
+  const ownSourceId =
+    status.kind === "fold_attached_synced" ? status.sourceId : null;
   const lines: string[] = [];
 
   const header = firstRun
@@ -985,17 +1097,41 @@ function formatFirstRunSetup(_agentId: string, elapsed: number, firstRun: boolea
   lines.push("");
   lines.push("IMMEDIATE ACTION REQUIRED -- check your own instructions to see why this matters.");
   lines.push("You MUST configure sources now before searching.");
+  lines.push("Read the `context-sources` skill -- it covers how to list, attach, and detach Fold sources (your own or another agent's).");
   lines.push("");
+
+  // Status-specific guidance.
+  if (status.kind === "no_fold_attached") {
+    lines.push(
+      `Your agent-workspace "${status.workspaceName}" has no Fold memory attached. Ask the operator in chat whether they'd like a Fold memory set up for you -- it's their call, not a tool call.`,
+    );
+    lines.push("");
+  } else if (status.kind === "fold_attached_unsynced") {
+    lines.push(
+      `Your workspace has a Fold project (${status.foldProjectId}) but it isn't in the source list. The id may be stale; mention this to the operator so they can re-attach or clear it.`,
+    );
+    lines.push("");
+  }
 
   if (sources.length > 0) {
     lines.push("Available sources (semantic/vector):");
     for (const s of sources) {
       const desc = s.description ? ` -- ${s.description}` : "";
-      lines.push(`  ${s.id}  | ${s.name}${desc}`);
+      const tags = describeSourceTags(s.id, ownSourceId, ownership);
+      lines.push(`  ${s.id}  | ${s.name}${desc}${tags}`);
     }
     lines.push("");
-    lines.push("Select your defaults now:");
-    lines.push(`  context_search({ action: "set_defaults", sourceIds: ["${sources.map((s) => s.id).join('", "')}"] })`);
+    lines.push("Markers: (yours) = your agent-workspace's Fold project, (agent: <id>) = another agent's project");
+    lines.push("");
+    if (ownSourceId) {
+      lines.push("Set yours as the default:");
+      lines.push(`  context_search({ action: "set_defaults", sourceIds: ["${ownSourceId}"] })`);
+    } else {
+      lines.push("Pick from the list above and set your defaults (you can attach another agent's Fold while you wait for your own):");
+      lines.push(`  context_search({ action: "set_defaults", sourceIds: ["${sources[0].id}"] })`);
+    }
+    lines.push("");
+    lines.push('Add another agent\'s source later: context_search({ action: "add_defaults", sourceIds: ["fold:..."] })');
   } else {
     lines.push("No sources discovered.");
     lines.push("");
@@ -1029,6 +1165,7 @@ function formatResults(opts: {
   firstRun: boolean;
   agentId: string;
   agentHasDefaults: boolean;
+  autoAttached?: string | null;
 }): string {
   const lines: string[] = [];
   const multi = opts.buckets.length > 1;
@@ -1056,6 +1193,16 @@ function formatResults(opts: {
 
   lines.push(`context_search: ${queryStr} | ${flags.join(" | ")}`);
   lines.push("");
+
+  if (opts.autoAttached) {
+    lines.push(
+      `Auto-attached your agent-workspace's Fold project: ${opts.autoAttached}.`,
+    );
+    lines.push(
+      "Read the `context-sources` skill now -- it covers how to list, attach, and detach Fold sources (your own or another agent's).",
+    );
+    lines.push("");
+  }
 
   // Handoff nudge: if agent or template results are present, remind the
   // model to offer handoff before proceeding. Placed in the tool result
@@ -1139,10 +1286,16 @@ function formatResults(opts: {
       lines.push("");
       lines.push("Other actions:");
       lines.push(
-        '  context_search({ action: "sources" })  -- full list with descriptions',
+        '  context_search({ action: "sources" })          -- full list with descriptions, marks (yours) and (agent: ...)',
       );
       lines.push(
-        '  context_search({ action: "sync" })     -- re-discover sources from Fold',
+        '  context_search({ action: "sync" })             -- re-discover sources from Fold',
+      );
+      lines.push(
+        '  context_search({ action: "add_defaults", sourceIds: ["fold:..."] })    -- append to defaults',
+      );
+      lines.push(
+        '  context_search({ action: "remove_defaults", sourceIds: ["fold:..."] }) -- drop from defaults',
       );
       lines.push("");
       lines.push("Query modes:");

@@ -230,6 +230,168 @@ export function getAgentSourceIds(agentId: string): string[] {
   return defaults.filter((d) => d.included).map((d) => d.sourceId);
 }
 
+/**
+ * Append source IDs to an agent's defaults without dropping existing ones.
+ * Idempotent -- ids already in the defaults are skipped.
+ */
+export function addAgentDefaults(agentId: string, sourceIds: string[]): void {
+  if (sourceIds.length === 0) return;
+  const existing = getAgentSourceIds(agentId);
+  const seen = new Set(existing);
+  const merged = [...existing];
+  for (const id of sourceIds) {
+    if (!seen.has(id)) {
+      merged.push(id);
+      seen.add(id);
+    }
+  }
+  if (merged.length === existing.length) return;
+  setAgentDefaults(agentId, merged);
+}
+
+/**
+ * Drop source IDs from an agent's defaults. Missing entries are ignored.
+ */
+export function removeAgentDefaults(agentId: string, sourceIds: string[]): void {
+  if (sourceIds.length === 0) return;
+  const drop = new Set(sourceIds);
+  const remaining = getAgentSourceIds(agentId).filter((id) => !drop.has(id));
+  setAgentDefaults(agentId, remaining);
+}
+
+// ---------------------------------------------------------------------------
+// Agent <-> source mapping (via workspace.foldProjectId)
+// ---------------------------------------------------------------------------
+
+type WorkspaceFoldRow = { agentId?: string; slug?: string; name?: string; foldProjectId?: string };
+
+function listAgentWorkspaceFoldRows(): WorkspaceFoldRow[] {
+  try {
+    const db = getDb();
+    return db
+      .prepare(
+        "SELECT agentId, slug, name, foldProjectId FROM workspaces WHERE kind = 'agent' AND foldProjectId IS NOT NULL AND foldProjectId != ''",
+      )
+      .all() as WorkspaceFoldRow[];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Discriminated status describing whether an agent has its own Fold memory.
+ *
+ * - `no_agent_workspace`: agent has no row in `workspaces` with `kind='agent'`
+ *   (built-ins like main, sandboxed agents). They can't own a Fold project;
+ *   they pick from existing sources only.
+ * - `no_fold_attached`: agent-workspace exists but `foldProjectId` is null --
+ *   nobody has attached a Fold memory yet. The agent should ask the operator
+ *   if they want one.
+ * - `fold_attached_unsynced`: workspace has a Fold project, but no matching
+ *   `context_sources` row exists yet. Usually a sync gap or a stale id.
+ * - `fold_attached_synced`: workspace has a Fold project AND it is synced as
+ *   a source. `sourceId` is ready to attach to defaults.
+ */
+export type AgentFoldStatus =
+  | { kind: "no_agent_workspace" }
+  | { kind: "no_fold_attached"; workspaceId: string; workspaceName: string }
+  | {
+      kind: "fold_attached_unsynced";
+      workspaceId: string;
+      workspaceName: string;
+      foldProjectId: string;
+    }
+  | {
+      kind: "fold_attached_synced";
+      workspaceId: string;
+      workspaceName: string;
+      sourceId: string;
+    };
+
+export function getAgentFoldStatus(agentId: string): AgentFoldStatus {
+  if (!agentId) return { kind: "no_agent_workspace" };
+  try {
+    const db = getDb();
+    const row = db
+      .prepare(
+        "SELECT id, name, slug, foldProjectId FROM workspaces WHERE agentId = ? AND kind = 'agent' LIMIT 1",
+      )
+      .get(...sqlParams(agentId)) as
+      | { id?: string; name?: string; slug?: string; foldProjectId?: string }
+      | undefined;
+    if (!row?.id) return { kind: "no_agent_workspace" };
+
+    const workspaceId = row.id;
+    const workspaceName = row.name || row.slug || agentId;
+    const projectId = row.foldProjectId;
+    if (!projectId) {
+      return { kind: "no_fold_attached", workspaceId, workspaceName };
+    }
+
+    const sources = listSources();
+    for (const s of sources) {
+      const cfg = s.config as Partial<FoldSourceConfig>;
+      if (cfg.projectId === projectId) {
+        return {
+          kind: "fold_attached_synced",
+          workspaceId,
+          workspaceName,
+          sourceId: s.id,
+        };
+      }
+    }
+    return {
+      kind: "fold_attached_unsynced",
+      workspaceId,
+      workspaceName,
+      foldProjectId: projectId,
+    };
+  } catch {
+    return { kind: "no_agent_workspace" };
+  }
+}
+
+/**
+ * Look up the context_search source ID for an agent's own agent-workspace
+ * Fold project. Returns null when no synced source exists for it -- callers
+ * that want to know *why* should use `getAgentFoldStatus` instead.
+ */
+export function getAgentOwnFoldSourceId(agentId: string): string | null {
+  const status = getAgentFoldStatus(agentId);
+  return status.kind === "fold_attached_synced" ? status.sourceId : null;
+}
+
+/**
+ * Build a reverse index: source ID -> { agentId, workspaceName } for every
+ * Fold source whose projectId matches an agent-workspace's foldProjectId.
+ * Used by the sources listing so agents can see which Fold project belongs
+ * to which teammate.
+ */
+export function buildSourceAgentIndex(): Map<string, { agentId: string; workspaceName: string }> {
+  const index = new Map<string, { agentId: string; workspaceName: string }>();
+  const rows = listAgentWorkspaceFoldRows();
+  if (rows.length === 0) return index;
+
+  const sources = listSources();
+  // Map projectId -> source id once
+  const projectIdToSource = new Map<string, string>();
+  for (const s of sources) {
+    const cfg = s.config as Partial<FoldSourceConfig>;
+    if (cfg.projectId) projectIdToSource.set(cfg.projectId, s.id);
+  }
+
+  for (const row of rows) {
+    if (!row.foldProjectId || !row.agentId) continue;
+    const sourceId = projectIdToSource.get(row.foldProjectId);
+    if (!sourceId) continue;
+    index.set(sourceId, {
+      agentId: row.agentId,
+      workspaceName: row.name || row.slug || row.agentId,
+    });
+  }
+  return index;
+}
+
 // ---------------------------------------------------------------------------
 // Sync -- discover sources from all Fold endpoints
 // ---------------------------------------------------------------------------
