@@ -90,13 +90,17 @@ Coordinator instructions:
 - Tell the compiler agent to read flowdown-compiler first, then plan and build from the FLOW.md.
 - The compiler agent must create a real maintainable mini-app, not an opaque prompt wrapper.
 - The mini-app must accept JSON config without recompilation.
+- The compiler agent must extract binding slots from business phrases in FLOW.md and resolve them from flows/<flow-name>/bindings.json or runtime binding input.
+- Required production bindings must be present before the build is accepted; missing bindings go in bindingGaps and prevent acceptance.
+- Binding values are strict JSON by default. Any property intended for LLM/agent prompt text must have a name prefixed with "llm:" and must be reported as a prompt binding.
+- If required binding or provider config values are missing, the coordinator must load user-prompt and ask the operator with typed fields. Do not ask in loose prose and do not guess values. Secrets must use secret fields, with persistence for long-lived credentials.
 - The mini-app must keep source files, config/schema files, and a mini test suite.
 - The mini-app must use an app-owned datastore, normally SQLite under FLOWDOWN_APP_DATA_DIR, when durable state is needed.
 - The mini-app must use LLM/agent calls only for judgement, reasoning, review, drafting, interpretation, summarisation, or classification.
 - The mini-app must favour direct deterministic integrations for IO such as email, files, databases, webhooks, provider events, and notifications.
 - For plain LLM judgement with no tools or memory required, use passthrough/default raw LLM rather than a heavier agent.
 - Validate generated output against every FLOW.md step, business rule, healing note, trigger intent, final result, and error path.
-- Check the compile report, manifest, source hash, step mappings, runtime calls, permissions, config, persistence, tests, and second sweep.
+- Check the compile report, manifest, source hash, step mappings, runtime calls, permissions, bindings, config, persistence, tests, and second sweep.
 - Accept the build only after validation passes.
 - Do not create cron jobs or scheduled watchers to poll compile status.
 - Notify the operator with the accepted build id, validation summary, run instructions, and any trigger/provider follow-up.

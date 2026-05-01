@@ -56,6 +56,12 @@ Good authoring questions:
 
 A flow describes the business process, decisions, approvals, external systems, allowed side effects, failure handling, healing policy, and final result.
 
+A flow does not bind real systems. It may say "the support inbox", "approved
+support guidance", "the review log", or "Frank's approval". It must not contain
+provider ids, account ids, credentials, endpoint URLs, JSON binding objects, or
+machine names such as `support_inbox`. The compiler turns those business
+phrases into binding slots in a separate `bindings.json` file.
+
 A flow does not describe generated-code mechanics. Never write source text that tells the executor how to manage:
 
 - queues
@@ -76,6 +82,7 @@ A flow does not describe generated-code mechanics. Never write source text that 
 - capability ids such as `service:support-inbox`
 - technical data terms such as identifiers, payloads, metadata, endpoints, credentials, or tokens
 - "on first entry" / "on later entry" re-entry state
+- binding JSON, provider IDs, account IDs, credential names, or endpoint URLs
 
 Those belong outside the operator-facing source.
 

@@ -44,6 +44,18 @@ Flow-level sections describe business needs, rules, healing policy, and triggers
 - `## Healing` — what the runtime healing system may fix and when it must warn the operator.
 - `## Trigger` — plain-English trigger intent. Machine trigger declarations belong in runtime metadata, not operator-facing source.
 
+Concrete system access is handled by bindings, not by `FLOW.md`. A readable
+flow can say "the support inbox" or "approved support guidance"; a separate
+`flows/<name>/bindings.json` connects those phrases to real inboxes, guidance
+sources, approval channels, logs, credentials, providers, and permissions.
+Binding values are strict JSON by default. Strings intended to become LLM or
+agent prompt text must live under visibly prefixed `llm:` property names.
+
+When values are missing, agents should collect them with `user_prompt` typed
+forms rather than loose chat. Secrets use `secret` fields, and long-lived
+credentials should be persisted so bindings/provider configs can store a
+`secretRef`.
+
 Step-level blockquotes add advisory guidance:
 
 - `> Hint:` — one-line tribal knowledge.
@@ -58,10 +70,12 @@ Use this lifecycle:
 
 1. Lint the `FLOW.md`.
 2. Create a compile job with `flowdown-compile`.
-3. Let the coordinator delegate to `flowdown-compiler`, validate the output, and accept the build.
+3. Let the coordinator delegate to `flowdown-compiler`, extract/validate bindings, validate the output, and accept the build.
 4. Start the accepted artifact with `flow.runs.start`.
 
-If no accepted build exists, create a compile job first. Do not run by reading `FLOW.md` and improvising steps in chat.
+If no accepted build exists, create a compile job first. If required bindings
+are missing, the build can be draft/dry-run only until the operator supplies
+the bindings. Do not run by reading `FLOW.md` and improvising steps in chat.
 
 ## Runs management UI
 
@@ -99,6 +113,12 @@ Flow trigger source stays plain English. Machine trigger metadata belongs to the
 Automatic trigger execution uses the compiled-artifact runtime: a trigger should start the latest accepted build for a flow, not dispatch `FLOW.md` step text directly.
 
 Providers are the runtime "watchers" for external sources. They live under `trigger-providers/<name>/` and emit normalised events such as `email.received`. A readable flow says "When a new support email arrives"; the provider handles inbox polling, cursors, credentials, and event emission.
+
+Default to separate provider instances for separate concrete configs, such as
+one email provider instance for support and another for billing. Use a
+multi-source provider only when the external system works better with one shared
+watcher, and make that topology explicit in the provider config and review
+evidence.
 
 Provider work can be done entirely in chat:
 

@@ -32,6 +32,29 @@ The generated program must also be observable throughout the run. It must log co
 
 The generated program must be real software, not a thin wrapper that asks an agent to do the work. Use ordinary APIs, SDKs, files, libraries, data structures, and direct integration clients for deterministic mechanics. Examples: read email through the provider payload, IMAP/Gmail API, or a configured mailbox client; send notifications through the configured notification API; write files directly; parse JSON locally. Do not call the main agent or a named specialist agent to act as an API adapter for Gmail, IMAP, Telegram, Slack, files, databases, or other deterministic systems. If the needed API, credential, provider payload, or runtime capability is missing, report a source gap or required configuration. Do not hide the gap by delegating the mechanics to an LLM.
 
+Concrete system access is supplied through bindings, not through `FLOW.md`.
+When the source says "the support inbox", "approved support guidance", "the
+review log", "ask Frank for approval", or similar business phrases, extract a
+binding slot and resolve it from `flows/<flow-name>/bindings.json` or runtime
+binding input. Do not invent provider ids, mailbox names, credentials, storage
+paths, or prompt text. If a required binding is missing, produce a binding gap
+and stop acceptance. A draft/demo build is acceptable only when it is clearly
+marked as not production-accepted.
+
+Binding values are strict JSON by default. Booleans, numbers, arrays, objects,
+and ordinary strings are deterministic configuration. Any binding property that
+is intended to become LLM or agent prompt text must have a name starting with
+`llm:`. Do not silently use an unprefixed property as model instructions.
+Normalise the property name only at the point where prompt text is sent to
+`flowdown call-agent`, and preserve the original binding key in the compile
+report for review.
+
+If a required binding is missing, report it as `bindingGaps`. Do not ask for
+values directly from inside the generated artifact and do not invent values.
+The compile coordinator should collect missing binding/provider values through
+the `user_prompt` tool using typed fields, then rerun or resume compilation with
+the completed binding document.
+
 Source-required agent judgement is mandatory. If the Flowdown source says to use the default agent, a named agent, an LLM, or agent judgement for classification, review, drafting, approval preparation, research, interpretation, or any other decision, the artifact must call the runtime agent interface for that work. Do not replace a source-required agent call with local deterministic rules or heuristics just because the answer seems obvious. If the required agent call cannot be implemented with the available runtime grants, stop compilation and report the missing runtime capability.
 
 For plain LLM judgement that does not need tools, skills, workspace actions, domain memory, or a named specialist, use the `passthrough` agent. In CLI artifacts this normally means omitting `--agent` from `flowdown call-agent`; the runtime defaults omitted agent calls to `passthrough`. Specify `--agent passthrough` only when being explicit is clearer. Use named agents only when the source names one or the work needs that agent's tools, skills, or context.
@@ -72,6 +95,7 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
    - `artifact.mjs` -- executable entrypoint
    - `default-config.json` -- safe default settings and tunable parameters
    - `config.schema.json` -- JSON Schema for runtime configuration
+   - `binding-requirements.json` -- extracted binding slots and required permissions
    - `artifact.smoke.test.mjs` -- focused mini test suite or smoke test
    - `compile-report.json`
    - `build-manifest.json`
@@ -101,7 +125,41 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
 
    Validate the merged configuration against `config.schema.json` before doing work. Put operational parameters in config instead of hard-coding them: inbox names, polling limits, batch sizes, timeouts, retry counts, notification destinations, dry-run switches, API endpoint names, and feature flags. Do not put secrets in `default-config.json`; secrets must come from the local environment, provider grant, runtime grant, credential store, or another approved host mechanism.
 
-6. **Use a proper local datastore for durable app state.**
+6. **Extract and validate bindings.**
+   Identify every business capability in the source that needs a concrete
+   resource: inboxes, senders, approval channels, guidance documents, logs,
+   databases, providers, APIs, notification channels, and durable stores. Write
+   those slots to `binding-requirements.json` with the source phrase, kind,
+   required flag, permissions, and validation rules.
+
+   Load resolved bindings from `flows/<flow-name>/bindings.json` and the runtime
+   binding environment described in `FLOW-RUNTIME-SPEC.md`. Validate them before
+   work starts. Required unresolved bindings must appear in `bindingGaps` in the
+   compile report, and the build must not be accepted for production while any
+   required binding gap remains.
+
+   A binding may mix strict config properties and prompt properties. Strict
+   values are ordinary JSON. Prompt properties must have names prefixed with
+   `llm:`. Example:
+
+   ```json
+  {
+    "allowAutomaticReplies": true,
+    "maxEmailsPerRun": 50,
+    "llm:classificationPrompt": "Classify each customer message using the approved support guidance. If uncertain, escalate."
+  }
+   ```
+
+   Do not use run input such as `input.emails` or `input.supportGuidance` as a
+   hidden substitute for missing production bindings. Manual input is allowed
+   only for explicit dry runs or tests.
+
+   If the compiler session is operating under a coordinator and missing values
+   must be collected, stop with a clear binding request for the coordinator.
+   The coordinator asks the operator through `user_prompt`; the compiler does
+   not turn missing values into chat assumptions.
+
+7. **Use a proper local datastore for durable app state.**
    If the flow needs to remember anything across runs, use a real datastore rather than ad hoc JSON scratch files. The normal local default is SQLite owned by the compiled mini-app. Use `FLOWDOWN_APP_DATA_DIR` as the writable durable directory and create a database such as `app.sqlite` or `<flow-name>.sqlite` there.
 
    Recommended model:
@@ -116,12 +174,12 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
 
    If the flow truly has no durable state, state that in the compile report. If a flow needs state but the target environment has no durable data directory or database library, report a source/runtime gap instead of faking persistence with unstable files.
 
-7. **Implement deterministic integrations directly.**
+8. **Implement deterministic integrations directly.**
    Use direct code for external systems whenever the task is mechanical. If the flow needs to read an inbox, the artifact should read the provider payload or call a mailbox API/client. If it needs to send a Telegram message, it should call the configured Telegram API/client. If it needs to write reports, it should write files. LLM calls are for reasoning, judgement, drafting, interpretation, summarisation, classification, or review, not for doing deterministic IO on behalf of the program.
 
    If direct integration is impossible because the source does not name the system, the config is missing, or the runtime does not expose the required capability, stop and report the missing item in `sourceGaps` or `unresolvedAssumptions`.
 
-8. **Use Flowdown runtime calls deliberately.**
+9. **Use Flowdown runtime calls deliberately.**
    Generated local artifacts should use the `flowdown` CLI or `FlowdownRuntime` SDK. At minimum:
    - log meaningful milestones
    - update status during long phases
@@ -134,19 +192,19 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
 
    For agent calls, timeout values are milliseconds. The canonical CLI flag is `--timeout-ms`. Do not use `--timeout-seconds`, `--timeoutSeconds`, natural-language timeout flags, or undocumented aliases.
 
-9. **Add debug support.**
+10. **Add debug support.**
    Every artifact must support debug mode through `FLOWDOWN_DEBUG=1` and `--debug`. In debug mode, emit `debug` level Flowdown logs for internal decisions, payload summaries, retry state, branch choices, and integration boundaries. If `FLOWDOWN_DEBUG_LOG_PATH` is set, also write an artifact-local JSONL debug log there. Do not write secrets, tokens, full credentials, or unnecessary customer data to debug logs.
 
-10. **Prefer structured agent results.**
+11. **Prefer structured agent results.**
    When code needs a machine decision from an agent, pass a JSON Schema. Treat invalid schema responses, timeouts, and failed calls as explicit branches in the program.
 
-11. **Generate and run a mini test suite.**
+12. **Generate and run a mini test suite.**
    Produce `artifact.smoke.test.mjs` or an equivalent small local test file. It must test the important deterministic paths without calling real external services or real LLMs. Mock the `flowdown` CLI, external API clients, provider payloads, and agent responses. At minimum, test config loading/validation, one successful path, one failure/skip/escalation path, and final result shape. If the source includes agent judgement, test the structured-response handling with a fake valid response and a fake invalid/timeout response.
 
-12. **Revalidate the produced code.**
+13. **Revalidate the produced code.**
    After generating code, do a second sweep against the source `FLOW.md`. Confirm every step, branch, gate, output, failure path, and runtime call is implemented exactly once in the right place. Fix any mismatch before reporting done.
 
-13. **Register and run when asked.**
+14. **Register and run when asked.**
    The local `flowdown` CLI is for code that is already running inside a Flowdown run. It is not the build registration API. In normal orchestrated compilation, do not register or start the build yourself. Write `build-manifest.json` and let `flow.compile.accept` call `flow.build`.
 
    If the operator has explicitly asked you to perform manual registration outside the compile orchestrator, use the Easy/OpenClaw gateway management methods from `FLOW-RUNTIME-SPEC.md`.
@@ -174,12 +232,14 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
          "artifact.mjs",
          "default-config.json",
          "config.schema.json",
+         "binding-requirements.json",
          "artifact.smoke.test.mjs",
          "compile-report.json",
          "build-manifest.json"
        ],
        "sourceFiles": ["artifact.mjs"],
        "configFiles": ["default-config.json", "config.schema.json"],
+       "bindingFiles": ["binding-requirements.json"],
        "testFiles": ["artifact.smoke.test.mjs"],
        "runtimeCalls": ["log", "status", "progress", "result", "heartbeat"],
        "runtimePermissions": {
@@ -193,6 +253,7 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
        },
        "llmUseCases": [],
        "directIntegrations": [],
+       "bindingGaps": [],
        "sourceGaps": [],
        "unresolvedAssumptions": [],
        "stepMappings": [
@@ -223,7 +284,7 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
 
    If the workspace id is not available from the operator request, active workspace context, file path, or gateway workspace listing, stop and report that missing value. Do not invent a workspace id.
 
-14. **Produce the acceptance compile report.**
+15. **Produce the acceptance compile report.**
    The compile report is not chat prose. It is a machine-checked JSON file used
    by the Flowdown build orchestrator before the artifact can be accepted. It
    must prove that the generated code implements the source flow without hidden
@@ -248,6 +309,7 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
      ],
      "sourceFiles": ["artifact.mjs", "src/integrations.mjs"],
      "configFiles": ["default-config.json", "config.schema.json"],
+     "bindingFiles": ["binding-requirements.json"],
      "testFiles": ["artifact.smoke.test.mjs"],
      "runtimeCalls": ["log", "status", "progress", "result", "heartbeat", "call-agent"],
      "runtimePermissions": {
@@ -276,10 +338,18 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
          "configKeys": ["inboxName", "maxEmails"]
        }
      ],
+     "bindings": {
+       "requirementsFile": "binding-requirements.json",
+       "resolvedFile": "bindings.json",
+       "requiredSlots": ["supportInbox", "approvalChannel", "reviewLog"],
+       "resolvedSlots": ["supportInbox", "approvalChannel", "reviewLog"],
+       "llmPromptBindings": ["autoReplyPolicy.classificationPrompt"]
+     },
      "resultContract": {
        "finalFields": ["reviewedCount", "summary"],
        "itemCardinality": ["reviewLogEntries has exactly one entry per reviewed email"]
      },
+     "bindingGaps": [],
      "sourceGaps": [],
      "unresolvedAssumptions": [],
      "stepMappings": [
@@ -302,11 +372,16 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
    }
    ```
 
-   `sourceGaps` and `unresolvedAssumptions` must be empty for an accepted
-   build. If either list is non-empty, still write the report, but the build
-   must not be accepted. `stepMappings` must include every source step by exact
-   step name. `resultContract` must list the exact final fields and any
-   cardinality rules from the source.
+   `bindingGaps`, `sourceGaps`, and `unresolvedAssumptions` must be empty for
+   an accepted production build. If any list is non-empty, still write the
+   report, but the build must not be accepted. `stepMappings` must include every
+   source step by exact step name. `resultContract` must list the exact final
+   fields and any cardinality rules from the source.
+
+   `bindings` must show which required slots were extracted, which were
+   resolved, and which resolved properties are model-facing prompt properties.
+   Prompt properties must be listed by key and must have used the `llm:`
+   property-name prefix in the binding document.
 
    `llmUseCases` must list every runtime LLM or agent call and why it is true
    judgement rather than deterministic IO. `directIntegrations` must list
@@ -331,6 +406,7 @@ Every local artifact must:
 
 - read input from `EASY_FLOW_INPUT_JSON`
 - load and validate JSON configuration from `default-config.json`, optional Flowdown config environment values, and `input.config`
+- load and validate Flowdown bindings from `bindings.json` and runtime binding environment values
 - use `FLOWDOWN_APP_DATA_DIR` for durable mini-app data when persistent state is needed
 - use `EASY_RUN_ID` only through the CLI or SDK unless direct RPC is necessary
 - treat `FLOWDOWN_RUNTIME_ENDPOINT` and `FLOWDOWN_CAPABILITY_GRANT` as runtime-provided values
@@ -349,6 +425,8 @@ Every local artifact must:
 - preserve final result cardinality rules exactly, such as one review-log entry per reviewed email
 - preserve primary business categories separately from attention/escalation handling
 - implement deterministic IO directly through code, provider payloads, configured clients, or runtime RPC rather than through LLM delegation
+- reject missing required production bindings instead of replacing them with fake run input
+- use only `llm:`-prefixed binding properties as LLM/agent prompt material
 - use a proper datastore, normally SQLite, for durable operational state across runs
 - include a mini test suite that can run without live external services or real LLM calls
 - exit with code `0` only when the run completed successfully
@@ -392,6 +470,9 @@ Before declaring the artifact complete, re-read the generated code and check it 
 - Every source branch condition is represented.
 - Every required input is read and validated.
 - JSON config is loaded, merged, validated, and used for tunable behaviour.
+- Binding requirements are extracted, resolved, validated, and reported.
+- Required production bindings have no gaps.
+- Any binding property used as LLM or agent prompt text is prefixed with `llm:`.
 - Durable state uses an app-owned datastore, normally SQLite under `FLOWDOWN_APP_DATA_DIR`, or the compile report explains why no durable datastore is needed.
 - Provider-triggered business data is read from `input.payload`, with `input.trigger` used only for metadata.
 - Every required output is produced in the final result.
@@ -441,6 +522,8 @@ A compilation is done when:
 - generated code has no placeholder implementation
 - generated code is maintainable source, with helper modules where useful, not an opaque prompt wrapper
 - generated code accepts JSON config without recompilation
+- generated code uses resolved bindings for real systems and refuses production acceptance when required bindings are missing
+- generated code treats `llm:`-prefixed binding properties as prompt material and ordinary properties as strict deterministic configuration
 - generated code uses an app-owned datastore for durable operational state where the flow needs memory across runs
 - generated code makes no unstated business assumptions
 - generated code has explicit error handling for runtime calls, agent calls, parsing, external systems, and finalisation
