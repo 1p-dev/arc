@@ -32,7 +32,7 @@ The Manage group is where operators tend to live when they are shaping the platf
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
 | **Workspaces** | `/workspaces` | List of all workspaces (default + agent + named). Create, delete, pin, attach cloud storage, attach Fold. Click a workspace to open its files (`/workspaces/:id`). |
-| **Flows** | `/manage/flows` | Live + historical Flowdown v2 artifact runs. Filters (All / Active / Completed / Failed), search, server-side pagination (20/page). Click a run to open its detail with live visualiser, runtime logs, saved result, and event log (`/manage/flows/:runId`). |
+| **Flows** | `/manage/flows` | Live + historical Flowdown artifact runs. Filters (All / Active / Completed / Failed), search, server-side pagination (20/page). Click a run to open its detail with live visualiser, runtime logs, saved result, and event log (`/manage/flows/:runId`). |
 | **Scheduled Jobs** | `/cron` | Cron jobs. Create, edit, run-now, delete. Shows next fire time, last run, target agent, delivery mode. Has presets for morning briefing, nightly report, weekly digest. |
 | **Communication** | `/manage/communication` | Messaging channels (Telegram, Slack, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect or disconnect channels, test, route urgency tiers, see inbound / outbound activity. |
 | **Usage** | `/usage` | Token / cost usage across providers, agents, sessions. Time-range filtering, per-provider breakdown. Use to answer "where is the spend going?". |

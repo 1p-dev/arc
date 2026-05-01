@@ -1,6 +1,6 @@
 ---
 name: flow-router
-description: Route Flowdown-related requests to the correct Flowdown v2 workflow: explain flows, author or edit FLOW.md, lint or review source, compile with the compiler LLM, accept or run a build, set up providers/triggers, approve automation, or debug trigger/runtime failures.
+description: Route Flowdown-related requests to the correct workflow: explain flows, author or edit FLOW.md, lint or review source, compile with the compiler LLM, accept or run a build, set up providers/triggers, approve automation, or debug trigger/runtime failures.
 color: violet
 emoji: "🔀"
 vibe: Keeps every Flowdown request on the right path, from authoring through compile, approval, runtime, and diagnostics.
@@ -25,7 +25,7 @@ If the user asks for a "quick job", "cron", or "schedule" but the work is a repe
 
 Do not run or simulate `FLOW.md` directly in chat.
 
-Flowdown v2 works like this:
+Flowdown works like this:
 
 1. readable `FLOW.md`
 2. lint

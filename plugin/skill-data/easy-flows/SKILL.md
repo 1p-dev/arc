@@ -52,7 +52,7 @@ Step-level blockquotes add advisory guidance:
 
 ## How to run a flow
 
-Flowdown v2 runs compiled artifacts. The old interpreter execution tools have been removed.
+Flowdown runs compiled artifacts.
 
 Use this lifecycle:
 
@@ -96,7 +96,7 @@ The right-panel visualiser is a good choice when the operator wants to look at t
 
 Flow trigger source stays plain English. Machine trigger metadata belongs to the runtime build, not the operator-facing flow text.
 
-The old interpreter trigger runner has been removed. Automatic trigger execution returns through the v2 compiled-artifact runtime: a trigger should start the latest accepted build for a flow, not dispatch `FLOW.md` step text directly.
+Automatic trigger execution uses the compiled-artifact runtime: a trigger should start the latest accepted build for a flow, not dispatch `FLOW.md` step text directly.
 
 Providers are the runtime "watchers" for external sources. They live under `trigger-providers/<name>/` and emit normalised events such as `email.received`. A readable flow says "When a new support email arrives"; the provider handles inbox polling, cursors, credentials, and event emission.
 
@@ -131,7 +131,7 @@ Two principles the authoring guide teaches, driven by real failures:
 
 - The main agent's decision tree routes repeatable-process asks to `flow-router`, which then chooses authoring, linting, compilation, run management, trigger setup, provider approval, or debugging.
 - `context_search` surfaces relevant flows alongside skills, memory, and FTS hits — agent-local flows get a boost over shared ones.
-- `work-router` (force-loaded on main and coordinator) routes work to the right tier: chat answer / inline work / job / Flowdown v2.
+- `work-router` (force-loaded on main and coordinator) routes work to the right tier: chat answer / inline work / job / Flowdown.
 
 ### Flowdown route map
 
@@ -144,7 +144,7 @@ Use this map whenever a user mentions flows, Flowdown, `FLOW.md`, compiling, acc
 | Author or edit source | "write a flow", "create FLOW.md", "edit this flow", "it looks like code" | `flowdown` | Co-author readable business source. Ask practical exception questions when the process is under-specified. |
 | Lint, review, or preview | "check this flow", "lint it", "does this read properly?", "safe to compile?" | `flowdown` | Run lint, fix code-like wording, and preview with the visualiser. |
 | Compile or recompile | "compile this", "make it runnable", "build the artifact", "test this for real" | `flowdown-compile` | Create a background compile job. The coordinator delegates to `flowdown-compiler`, validates the output, accepts the build, and reports back. |
-| Accept or run | "run this flow", "kick it off", "start the accepted build", "stop this run" | `flowdown`, `flowdown-tools` | Use the v2 runtime. Compile first if no accepted build exists or source changed. |
+| Accept or run | "run this flow", "kick it off", "start the accepted build", "stop this run" | `flowdown`, `flowdown-tools` | Use the compiled runtime. Compile first if no accepted build exists or source changed. |
 | Manage tool surface | "what CLI should I use?", "which method lists providers?", "where is the SDK?", "check provider approval" | `flowdown-tools` | Use documented CLI/runtime paths and gateway methods. Do not invent commands or flags. |
 | Set up automatic starts | "run every weekday", "when an email arrives", "watch this API", "connect this webhook" | `trigger-setup`, maybe `provider-builder`, plus `flowdown-tools` | Keep trigger prose plain. Put polling, webhooks, cursors, credentials, and event normalisation in providers. |
 | Approve or activate provider | "approve this provider", "turn on this trigger", "is this provider ready?" | `trigger-setup`, `provider-builder`, `flowdown-tools` | Inspect `flow.providers.approval`, explain evidence, activate only after explicit approval and no blockers. |

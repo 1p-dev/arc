@@ -33,7 +33,7 @@ Nothing below describes internal code or deploy ops. Detail of that nature is pr
 | Unified search | `easy-context-search` | Deeper detail on `context_search` — how to query, when to narrow |
 | Models & auth | `easy-models-auth` | Providers supported, auth methods, how to switch models per session / agent / globally |
 | Voice | `easy-voice` | Real-time voice chat, interrupt behaviour, how voice composes with flows, jobs, and preview |
-| Flows | `easy-flows` | Flowdown v2: readable `FLOW.md` source, linting, LLM compilation, accepted builds, runs UI, visualiser, providers, triggers |
+| Flows | `easy-flows` | Flowdown: readable `FLOW.md` source, linting, LLM compilation, accepted builds, runs UI, visualiser, providers, triggers |
 | Gateway (connection) | `easy-gateway` | How the UI stays connected, auth states, why the UI feels live |
 | Deploy (at a glance) | `easy-deploy` | High-level topology and how updates are delivered. No internal ops detail. |
 | **Communication** | `communication` | **Messaging tools and router — `operator_ask` / `operator_notify` / `operator_channel_config`, `/manage/communication` UI, urgency fan-out across Telegram / Slack / WhatsApp / email / Discord / Signal / iMessage / LINE / in-app, reply correlation. Read this skill whenever the user asks about notifications, reaching the operator, or connecting a messaging channel. Per-channel setup guides: `whatsapp-connect`, `email-connect`.** |

@@ -28,8 +28,10 @@ Before classifying the work, check whether a process, session, or specialist alr
 
 Use `context_search` with a description of the work. It fans out to flows, skills, sessions, memory, and Fold in parallel. Pay attention to everything it returns -- not just skills.
 
+If this is an older session and previous tool results contain loaded skill text, treat those results as history. Reload `work-router` / `flow-router` before Flowdown decisions instead of trusting stale instructions from earlier in the chat.
+
 1. **Check for existing flows.** If `context_search` (or a `workspace_list_files` scan of `flows/`) surfaces a `FLOW.md` that matches the request:
-   - And the operator says "run it" / "execute it" / "kick it off" --> read `flow-router`, then use the Flowdown v2 compile/accept/run lifecycle. The old interpreter tools have been removed.
+   - And the operator says "run it" / "execute it" / "kick it off" --> read `flow-router`, then use the Flowdown compile/accept/run lifecycle.
    - And the operator wants to modify it --> read `flow-router`, then follow the authoring/editing path.
    - And the flow is related but not an exact match --> mention it to the operator. They may want to reuse or extend it.
 
@@ -189,7 +191,7 @@ Operator wording can be misleading. If they say "quick job", "cron", "every 10 m
 
 Read `flow-router` next. It chooses between authoring, lint/review, compile, accept/run, trigger setup, provider approval, and debugging paths.
 
-Flowdown v2 runs compiled artifacts, not the old step-by-step interpreter.
+Flowdown runs compiled artifacts.
 
 Use this lifecycle:
 
@@ -199,7 +201,7 @@ Use this lifecycle:
 4. Accept the generated build only after the job validates the report.
 5. Start the accepted artifact with `flow.runs.start` when the operator asks to run it.
 
-Use only the v2 compile/accept/run lifecycle. The old interpreter execution tools have been removed and must not be recreated.
+Use only the compile/accept/run lifecycle. Do not recreate direct `FLOW.md` step execution.
 
 **A trigger is misbehaving** (firing wrong / too often / not at all) --> read `flow-router`, then `trigger-debugging`. This is a runtime concern, not a setup concern -- new trigger setup belongs in META.
 
@@ -340,7 +342,7 @@ Operator says "do X"
 | META path (memory) | `agent-memory` |
 | META path (credentials) | `agent-security` |
 | JOB path | `job-coordinator` (how the coordinator works), `job-worker` (how workers execute) |
-| FLOW path (v2 execution) | `flow-router`, then `flowdown`; compile/recompile via `flowdown-compile`, then `flow.runs.start` for accepted builds |
+| FLOW path execution | `flow-router`, then `flowdown`; compile/recompile via `flowdown-compile`, then `flow.runs.start` for accepted builds |
 | FLOW path (a trigger isn't behaving) | `flow-router`, then `trigger-debugging` |
 | Delegating to a specialist | `skill-catalogue` --> `skills_search` tool |
 | Operator interaction | `user-prompt` (structured input forms) |
@@ -353,5 +355,5 @@ Operator says "do X"
 - **Default to JOB for everything.** Jobs have overhead -- coordinator sessions, worker sessions, context burn. Most work is INLINE.
 - **Default to INLINE for everything.** Under-orchestrating complex work leads to missed steps, lost context, and bad results. Be honest about complexity.
 - **Create a flow for a one-off task.** Flows are for repeatable processes. A one-off is INLINE or JOB.
-- **Hand-execute a flow without a compiled artifact.** If a `FLOW.md` exists and the operator wants it run, use the v2 compile/accept/run lifecycle. Reading the file and doing the steps yourself bypasses tracking, runtime grants, error handling, healing, and result capture.
+- **Hand-execute a flow without a compiled artifact.** If a `FLOW.md` exists and the operator wants it run, use the compile/accept/run lifecycle. Reading the file and doing the steps yourself bypasses tracking, runtime grants, error handling, healing, and result capture.
 - **Ask the operator to classify for you.** Make a recommendation. Present it. Let them override if they disagree. "Should I create a job or a flow?" puts the burden on them -- "I recommend a job because X; shall I proceed?" gives them a decision to make.

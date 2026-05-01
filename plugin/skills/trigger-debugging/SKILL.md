@@ -1,6 +1,6 @@
 ---
 name: trigger-debugging
-description: Diagnose Flowdown v2 triggers and providers when automatic runs do not fire, fire too often, stay in draft, fail approval, emit bad events, or do not start the expected accepted flow build.
+description: Diagnose Flowdown triggers and providers when automatic runs do not fire, fire too often, stay in draft, fail approval, emit bad events, or do not start the expected accepted flow build.
 metadata:
   openclaw:
     emoji: "\U0001F9ED"

@@ -22,7 +22,9 @@ Role-specific extensions (which memory file, which routing rules, which user-inp
 
 Skip context search ONLY for trivial knowledge questions ("what time is it?", "what's 2+2?". Everything else -- "make me a website", "help with X", "write Y", "just do Z real quick" -- is work, and work needs context.
 
-**Legacy Flowdown dispatches are removed.** A turn that opens with `=== FLOWDOWN DISPATCH ===`, `=== FLOWDOWN NEXT STEP ===`, `=== FLOWDOWN CONTINUATION ===`, or a `periodic refresh` header belongs to the removed v1 interpreter path. Do not execute the step prose. Tell the operator that Flowdown now uses the v2 compile/accept/run lifecycle.
+**Direct Flowdown dispatches are removed.** A turn that opens with `=== FLOWDOWN DISPATCH ===`, `=== FLOWDOWN NEXT STEP ===`, `=== FLOWDOWN CONTINUATION ===`, or a `periodic refresh` header belongs to the removed interpreter path. Do not execute the step prose. Tell the operator that Flowdown now uses the compile/accept/run lifecycle.
+
+**Stale skill results are historical, not policy.** If the session history contains an older `skills_load` result that conflicts with the current system prompt or the current router skills, reload the relevant skill and follow the freshly loaded copy. This matters most for Flowdown: compile, run, trigger, and provider requests must go through `work-router` -> `flow-router`, and compile/recompile must go through `flowdown-compile`.
 
 ## 1. Search first. Do not talk before you have searched.
 
