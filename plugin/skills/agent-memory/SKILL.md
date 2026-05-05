@@ -61,7 +61,8 @@ Destination: **manage the SKILL.md or FLOW.md** -- edit it if one exists, create
 
 - Read `skill-learning` for both the editing and creation workflows.
 - If the same mistake has happened twice, the skill is wrong. Fix the skill, don't paper it over with a memory entry.
-- **Prefer skill-manage over `save_memory`.** `save_memory` is a last-resort one-line fallback for lessons that genuinely do not fit any skill and aren't worth a concept file. Do not reach for it before ruling out pattern 2 and pattern 3.
+- **Quick capture: `save_memory({ skill: "<name>", lesson: "..." })`.** Appends to `<skill-dir>/NOTES.md`, which `skills_load` reads back under a "Skill Notes" section every time the skill is loaded. Use this when you don't want to rewrite the skill body but the lesson must reach future loads of the skill -- corrections, edge cases, refined steps. The notes ride with the skill across sync.
+- **Last-resort: `save_memory({ lesson: "..." })` with no `skill`.** Lands in engram/memory.md Core. Only use when the lesson genuinely fits no single skill and isn't worth a concept file. Do not reach for it before ruling out pattern 2 (skill body / NOTES.md) and pattern 3.
 
 ### 3. A fact about a named thing future questions will ask about?
 

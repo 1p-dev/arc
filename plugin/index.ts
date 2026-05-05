@@ -853,7 +853,7 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createToolsSearchTool());
 
     // --- Save memory (step 3 low-friction save) ---
-    api.registerTool((ctx: any) => createSaveMemoryTool(ctx.workspaceDir, ctx.sessionKey));
+    api.registerTool((ctx: any) => createSaveMemoryTool(ctx.workspaceDir, ctx.sessionKey, ctx.agentId));
 
     // --- Flowdown linting ---
     api.registerTool((ctx: any) => createFlowdownLintTool(ctx.workspaceDir));
