@@ -93,7 +93,7 @@ function migrateConfig() {
   // bakes the package into /usr/lib/node_modules; the load path + entry
   // must be present in the runtime config for the gateway to load it.
   const npmPlugins = [
-    { id: "openclaw-google", path: "/usr/lib/node_modules/@alfe.ai/openclaw-google" },
+    { id: "@alfe.ai/openclaw-google", path: "/usr/lib/node_modules/@alfe.ai/openclaw-google" },
   ];
   for (const { id, path: pluginPath } of npmPlugins) {
     if (!config.plugins) config.plugins = {};

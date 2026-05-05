@@ -42,7 +42,7 @@
     "entries": {
       "team-orchestration": { "enabled": true },
       "email": { "enabled": true },
-      "openclaw-google": { "enabled": true }
+      "@alfe.ai/openclaw-google": { "enabled": true }
     }
   },
   "agents": {
