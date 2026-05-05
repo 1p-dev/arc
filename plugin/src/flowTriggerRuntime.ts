@@ -312,6 +312,12 @@ function inferChannelFilterFromTriggerText(declaration: Record<string, unknown>)
   if (/\b(any|all)\s+(inbound\s+)?(channel|conversation|chat)\s+messages?\b/.test(lower)) {
     return { source: "channel", channel: "*" };
   }
+  const mentionsMessageReceipt = /\b(incoming|inbound|new|received|receive[sd]?)\b/.test(lower)
+    && /\b(messages?|texts?|chat|conversation)\b/.test(lower);
+  const mentionsExternalChannel = /\b(external\s+channel|channel|chat|conversation|person|people|user|customer|sender)\b/.test(lower);
+  if (mentionsMessageReceipt && mentionsExternalChannel) {
+    return { source: "channel", channel: "*", messageType: "text" };
+  }
   return {};
 }
 

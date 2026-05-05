@@ -322,7 +322,7 @@ describe("flow trigger runtime", () => {
         metadata: {
           originatingChannel: "telegram",
           chatId: "123456",
-          messageId: "telegram-message-1",
+          messageId: "telegram-message-2",
         },
       },
       {
@@ -332,6 +332,68 @@ describe("flow trigger runtime", () => {
     );
 
     expect(listRuns({ workspaceId: "ws_test", flowName: "trigger-broad-business-event" })).toHaveLength(0);
+  });
+
+  it("fires broad plain-English external channel message triggers", async () => {
+    const flowPath = writeFlow("trigger-external-channel-message", [
+      "# Flow: trigger-external-channel-message",
+      "",
+      "> Test flow.",
+      "",
+      "## Trigger",
+      "Event-driven: run this flow whenever a new message is received for the main agent from a person or external channel.",
+      "",
+      "## Healing",
+      "### Safe to fix",
+      "- Generated artifact bugs.",
+      "### Warn operator",
+      "- Business rule changes.",
+      "### Notes",
+      "- Keep the behaviour unchanged.",
+      "",
+      "## Steps",
+      "### Reply",
+      "Reply to the message.",
+      "",
+      "## On Flow Error",
+      "Warn the operator and stop.",
+      "",
+    ].join("\n"));
+    const artifactPath = nodePath.join(tmpDir, "artifact-external-channel-message.mjs");
+    nodeFs.writeFileSync(artifactPath, "console.log('external channel message trigger ran');\n");
+    createFlowBuild({
+      workspaceId: "ws_test",
+      flowName: "trigger-external-channel-message",
+      flowPath,
+      sourceText: nodeFs.readFileSync(flowPath, "utf8"),
+      artifact: {
+        command: process.execPath,
+        args: [artifactPath],
+        cwd: tmpDir,
+      },
+    });
+
+    const api = makeApi();
+    await api.emit(
+      "message_received",
+      {
+        from: "telegram:sender-1",
+        content: "hello from channel",
+        metadata: {
+          originatingChannel: "telegram",
+          chatId: "123456",
+          messageId: "telegram-message-1",
+        },
+      },
+      {
+        channelId: "telegram",
+        conversationId: "123456",
+      },
+    );
+
+    await waitFor(() => listRuns({ workspaceId: "ws_test", flowName: "trigger-external-channel-message" }).length === 1);
+    const run = listRuns({ workspaceId: "ws_test", flowName: "trigger-external-channel-message" })[0];
+    await waitFor(() => getRun(run.id)?.status === "completed");
   });
 
   it("refuses trigger execution when the source changed after the accepted build", async () => {
