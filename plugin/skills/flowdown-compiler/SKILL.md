@@ -81,6 +81,17 @@ Read these before compiling:
   model.
 - The specific `FLOW.md` or process description being compiled.
 
+Load these skills by name through the platform skill loader first. Do not
+inspect guessed filesystem paths such as a global skills directory. Some
+Flowdown support skills, including `flowdown-compiler-system`, are child
+skill-data entries and are intentionally not normal user-visible skills. If
+the skill content is already present in the prompt, treat it as loaded.
+
+Do not write environment or skill-discovery notes into `compilation-notes.md`.
+That file is for flow-specific compile knowledge: architecture choices,
+binding decisions, integration contracts, tool call shapes, tests, and known
+pitfalls for this flow. A guessed missing skill path is not flow knowledge.
+
 For JavaScript artifacts, also read `references/js-artifact-guidelines.md` in this skill.
 
 When unsure about the expected output style, read `references/daily-support-email-review-example.md` for a compact worked example.

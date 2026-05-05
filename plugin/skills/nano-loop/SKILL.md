@@ -58,6 +58,8 @@ If `context_search` returns a skill match, **read that SKILL.md before you respo
 
  If you know a skill's name, call `skills_load` to fetch it directly; misses return close matches. For broader keyword search, use `skills_search`.
 
+The exact loading rule lives in the force-loaded `nano-skill-loading` skill: use `skills_load` / `skills_search` before filesystem reads.
+
 **Tools.** Your live tool list (sent every turn) covers what you can call right now. If you suspect a tool exists for a task but cannot recall its name, call `tools_search` -- name + description + optional schema. `context_search` also surfaces tool matches.
 
 **Never guess.** If search returns nothing, say so. Do not invent.

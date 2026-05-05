@@ -199,6 +199,7 @@ const DEFAULT_HINTS = ["work-router", "google-workspace", "web-tools", ...COMMON
 /** Nano-skills that every active agent loads. The baseline operating kit. */
 const NANO_BASELINE = [
   "nano-loop",                // 1-2-3 search/work/save skeleton + inline save triggers
+  "nano-skill-loading",       // use skills_load/search before filesystem reads; skill-data can be hidden
   "nano-handoff",              // detect specialists + handoff tool for linked session transfer
   "nano-follow-through",      // never "I'll look into it" -- schedule the work (main/coord) or escalate (worker)
   "nano-tool-naming",         // oc_ prefix rule
@@ -335,6 +336,10 @@ export function getDefaultForceLoadedSkillsForAgent(
   return getDefaultForceLoadedSkills(agentId);
 }
 
+function mergeBaselineNanoSkills(forceLoaded: string[]): string[] {
+  return [...new Set([...NANO_BASELINE, ...forceLoaded])];
+}
+
 /** Get the effective skills config, falling back to role defaults for empty arrays. */
 export function getEffectiveSkillsConfig(config: PromptConfig, agentId: string, isSandbox: boolean = false): SkillsConfig {
   const skills = config.skills ?? { forceLoaded: [], hinted: [] };
@@ -346,7 +351,9 @@ export function getEffectiveSkillsConfig(config: PromptConfig, agentId: string, 
     : getDefaultForceLoadedSkills(agentId);
   const defaultHints = isSandbox ? [] : getDefaultHintedSkills(agentId);
   return {
-    forceLoaded: skills.forceLoaded.length > 0 ? skills.forceLoaded : defaultForce,
+    forceLoaded: skills.forceLoaded.length > 0
+      ? (isSandbox ? skills.forceLoaded : mergeBaselineNanoSkills(skills.forceLoaded))
+      : defaultForce,
     hinted: skills.hinted.length > 0 ? skills.hinted : defaultHints,
   };
 }

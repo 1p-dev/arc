@@ -19,10 +19,10 @@ Lifecycle:
 1. author readable `FLOW.md`
 2. lint source
 3. start a managed compile job
-4. coordinator plans separate build, validation, acceptance, and report tasks
+4. coordinator plans separate build, validation, and finalisation tasks
 5. compiler agent creates a maintainable mini-app
 6. validator independently checks the generated output
-7. coordinator accepts/registers the verified build
+7. coordinator finalises by accepting/registering the verified build and reporting the result
 8. runtime starts accepted builds on demand or from approved triggers/providers
 
 ## Boundaries

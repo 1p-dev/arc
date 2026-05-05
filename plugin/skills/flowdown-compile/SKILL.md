@@ -27,7 +27,7 @@ The only normal operator-facing compile path is:
 3. start a fresh job run for this compile attempt
 4. spawn the coordinator session returned for that run
 5. coordinator loads `flowdown-compile-coordinator`
-6. coordinator plans separate compile, validation, acceptance, and report tasks
+6. coordinator plans separate compile, validation, and finalisation tasks
 7. coordinator delegates build work to `flowdown-compiler`
 8. coordinator delegates verification to `flowdown-compiler-validation`
 9. coordinator accepts only through `flowdown-build-acceptance`
@@ -112,13 +112,13 @@ Coordinator instructions:
   spawning any worker. Do not delegate the setup/plan task to
   `flowdown-compiler`.
 - The plan must have separate downstream tasks for compile/build,
-  verification, acceptance, and operator report.
+  verification, and finalisation.
 - Preflight must look for source-adjacent compilation-notes.md and pass it to
   compile and validation.
 - Delegate compile/build work to agentId "flowdown-compiler". That task produces files and evidence only.
 - Delegate verification to a separate task that uses flowdown-compiler-validation. The compiler task must not self-verify or self-accept.
 - Require the compiler to update compilation-notes.md for the current source hash before validation.
-- Accept/register the build only after the verification task passes, using flowdown-build-acceptance.
+- Finalise only after the verification task passes: accept/register the build using flowdown-build-acceptance, then report the accepted build id and next steps to the operator in the same finalisation task.
 - If required binding or provider config values are missing, load user-prompt and ask the operator with typed fields. Do not ask in loose prose and do not guess values.
 - Do not create cron jobs or scheduled watchers to poll compile status.
 - Notify the operator with the accepted build id, validation summary, run instructions, and any trigger/provider follow-up.
@@ -133,8 +133,7 @@ Minimum plan shape:
 1. `Source and binding preflight`
 2. `Compile/build artifact`
 3. `Verify generated build`
-4. `Accept registered build`
-5. `Report run result`
+4. `Finalise accepted build`
 
 The same LLM session must not both produce and authorise the build. If no separate verifier agent exists, the coordinator performs verification as a separate task with fresh evidence and an explicit second-sweep mindset.
 

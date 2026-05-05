@@ -1,6 +1,6 @@
 ---
 name: flowdown-compile-coordinator
-description: Coordinate a managed Flowdown compile job. Use only inside a coordinator run after flowdown-compile has created or rerun the compile job. Requires separate tasks for source preflight, compiler build, independent validation, build acceptance, and operator reporting.
+description: Coordinate a managed Flowdown compile job. Use only inside a coordinator run after flowdown-compile has created or rerun the compile job. Requires separate tasks for source preflight, compiler build, independent validation, and final acceptance/reporting.
 color: indigo
 emoji: "🧭"
 vibe: Keeps Flowdown compilation as a controlled multi-task job with a hard verification gate.
@@ -33,6 +33,10 @@ Read these before planning:
 - this job instruction
 - the target `FLOW.md`
 
+Load skills by name through the platform skill loader first. Do not inspect
+guessed skill filesystem paths. `flowdown-compiler-system` is shared
+compiler-system skill data and may not appear as a normal global skill file.
+
 Load `user-prompt` only when required binding, provider, or secret values are missing.
 
 ## Required Plan
@@ -51,7 +55,7 @@ Write `plan.md` before spawning the compiler worker. It must contain these separ
 
 2. `Compile/build artifact`
    - Assign to `flowdown-compiler`.
-   - The compiler agent force-loads `nano-flow-compiler`; tell it which stage this task is and require it to load `flowdown-compiler` and `flowdown-compiler-system`.
+   - The compiler agent force-loads `nano-flow-compiler`; tell it which stage this task is and require it to use `skills_load` for `flowdown-compiler` and `flowdown-compiler-system` before any filesystem reads.
    - The compiler must produce source, config/schema, binding requirements, tests, compile report, build manifest, updated `compilation-notes.md`, and evidence.
    - The compiler must not accept, register, or start the build.
 
@@ -61,13 +65,13 @@ Write `plan.md` before spawning the compiler worker. It must contain these separ
    - Prefer a different verifier agent if available.
    - If the coordinator verifies directly, record it as a separate task with separate evidence.
 
-4. `Accept registered build`
+4. `Finalise accepted build`
    - Use `flowdown-build-acceptance`.
    - Run only after the validation task has passed.
    - Record the accepted build id and source/build traceability.
-
-5. `Report run result`
    - Notify the operator with build id, validation summary, run instructions, remaining config/provider/trigger follow-up, and any limitations.
+
+Do not split `Finalise accepted build` into separate acceptance and reporting tasks unless the operator explicitly asks for a separate audit trail. The report is administrative follow-through after acceptance, not an independent judgement stage.
 
 ## Hard Gates
 
@@ -93,6 +97,6 @@ Before accepting, the coordinator must have:
 - compilation notes path and whether previous notes were read
 - test result summary
 - validation task result
-- final acceptance method/result
+- finalisation method/result, including accepted build id and operator report
 
 If any evidence is missing, reopen the relevant task instead of accepting.
