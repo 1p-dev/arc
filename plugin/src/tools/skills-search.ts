@@ -31,7 +31,7 @@ export function createSkillsSearchTool(workspaceDir?: string, agentId?: string) 
     name: "skills_search",
     label: "Skills Search",
     description:
-      "Search for a skill that matches your current task. Describe what capability you need and get matching skills with file paths to read.",
+      "Search for a skill that matches your current task. Describe what capability you need and get matching skill names. IMPORTANT: load the result with `skills_load` (by name), never with the file-reading tool. `skills_load` resolves hidden skill-data entries and auto-attaches the skill's accumulated NOTES.md; reading the path directly misses both.",
     parameters: {
       type: "object",
       required: ["query"],
@@ -79,7 +79,10 @@ export function createSkillsSearchTool(workspaceDir?: string, agentId?: string) 
             ...(s.tags.length > 0 ? { tags: s.tags } : {}),
             ...(s.isWorkspaceLocal ? { source: "workspace" } : {}),
           })),
-          message: `Found ${results.length} matching skill(s). Read the SKILL.md at the path to use a skill.`,
+          message:
+            `Found ${results.length} matching skill(s). ` +
+            "IMPORTANT: load a skill with `skills_load` (by name) -- do NOT use the file-reading tool on the path. " +
+            "`skills_load` resolves hidden skill-data entries and auto-attaches each skill's NOTES.md (accumulated lessons from prior sessions); reading the path directly misses both.",
         });
       } catch (error) {
         return err("search_failed", (error as Error).message);

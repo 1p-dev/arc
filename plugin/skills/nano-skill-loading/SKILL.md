@@ -1,6 +1,6 @@
 ---
 name: nano-skill-loading
-description: Core skill-loading rule for every active agent: use skills_load or skills_search first, never guessed filesystem paths, because some skills live in hidden skill-data rather than the visible global skills folder.
+description: Core skill-loading rule for every active agent. ALWAYS prefer skills_load over the file-reading tool, even when skills_search returned a concrete path. The file tool misses hidden skill-data entries and never attaches the skill's NOTES.md (accumulated lessons), so reading directly returns a stale, partial skill.
 metadata:
   openclaw:
     emoji: "📚"
@@ -10,23 +10,51 @@ disable-model-invocation: true
 
 # Skill Loading
 
-Use the skill tools as the source of truth.
+**Rule: load skills with `skills_load`. Never with the file-reading tool.**
 
-When you know a skill name, call `skills_load` by name first. When you need to
-discover a skill, call `skills_search`. Do this before any filesystem read.
+This applies even when `skills_search` returned a concrete path. The path in
+the search result is a debug breadcrumb, not an instruction to read it.
 
-Do not inspect guessed skill paths such as a global skills directory unless:
+## Why `skills_load` is the only correct tool
 
-- you are explicitly editing that skill's source; or
-- `skills_load` / `skills_search` returned a concrete path and you need that
-  path for a source edit.
+`skills_load` does two things the file-reading tool cannot:
 
-Some skills are child skill-data entries. They are intentionally hidden from
-the normal visible skills folder to avoid bloating every prompt. A missing
-guessed path is not evidence that a skill, contract, or runtime surface is
-unavailable.
+1. **Resolves hidden skill-data entries.** Some skills live under
+   `skill-data/` rather than the visible skills folder, so they would not
+   normally appear in the prompt. The file-reading tool cannot find these
+   without you guessing the right path; `skills_load` resolves them by name.
+2. **Auto-attaches `NOTES.md`.** When a skill has a sibling `NOTES.md`
+   (accumulated lessons and corrections from prior sessions), `skills_load`
+   appends it under a `## Skill Notes` section. The file-reading tool returns
+   only the bare `SKILL.md` and silently drops the notes -- you operate on a
+   stale skill and repeat past mistakes.
+
+Reading a skill file directly is therefore not "the same as `skills_load`
+minus a tool call". It is a strictly worse load that misses content.
+
+## Workflow
+
+- Know the skill name → `skills_load` by name.
+- Need to discover a skill → `skills_search`, then `skills_load` by name on
+  the result. Do not pass the returned path to the file-reading tool.
+- Editing a skill's source → use the file-reading/edit tool on the path
+  returned by `skills_load` or `skills_search`. Source edits are the only
+  exception.
+
+## Common mistake to avoid
+
+A `skills_search` result containing a path like
+`/home/.../.openclaw/skills/foo/SKILL.md` is **not** an invitation to read
+that file. Call `skills_load skill="foo"` instead.
+
+## When a guess fails
+
+A missing guessed path is not evidence the skill is unavailable. Some skills
+are intentionally hidden from the visible skills folder. Always retry with
+`skills_load` by name (or `skills_search` if the name is unknown) before
+concluding a capability is missing.
 
 Do not write environment-specific skill lookup failures into project files,
 flow notes, compile notes, or operator reports. Report a missing capability
-only when the loaded skill content and available tools genuinely do not define
-something the task requires.
+only when the loaded skill content and available tools genuinely do not
+define something the task requires.

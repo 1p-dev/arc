@@ -46,8 +46,10 @@ Agents find skills through the `skills_search` tool:
 ```
 Agent calls: skills_search({ query: "design a landing page" })
 Returns: [{ name: "frontend-design", description: "...", path: "...", emoji: "🎨", tags: [...] }]
-Agent then reads the SKILL.md at the returned path.
+Agent then loads the skill: skills_load({ skill: "frontend-design" })
 ```
+
+Agents must use `skills_load` rather than the file-reading tool: `skills_load` resolves hidden `skill-data/` entries and auto-attaches the skill's `NOTES.md` (accumulated lessons). Reading the path directly silently misses both.
 
 The search index is built at startup from all plugin-managed skills. It uses word overlap scoring on name + description + tags (no embeddings needed -- skill names are distinctive short strings).
 
@@ -55,7 +57,7 @@ The `skill-catalogue` core skill tells agents to use `skills_search` when they n
 
 ## Preloaded skills
 
-Each agent profile can list `preloadSkills: string[]`. These skills are auto-read at the start of every session for that agent. The agent receives a directive to read them before starting work.
+Each agent profile can list `preloadSkills: string[]`. These skills are auto-loaded (via `skills_load`) at the start of every session for that agent. The agent receives a directive to `skills_load` them before starting work -- never to file-read the path.
 
 Preloaded skills are configured per-agent via the UI (Agent Detail > Skills tab) or the `agent.profile.update` RPC.
 

@@ -8,12 +8,14 @@ disable-model-invocation: true
 
 # Google Workspace Skills
 
-This is a router skill. When the user's request involves Google Workspace, find the right service skill below and read it. Always read `gws-shared` first for authentication, global flags, and security rules.
+This is a router skill. When the user's request involves Google Workspace, find the right service skill below and load it with `skills_load skill="<gws-name>"`. Always `skills_load skill="gws-shared"` first for authentication, global flags, and security rules.
+
+> **IMPORTANT:** Use `skills_load` (by name) for every GWS child below. Do NOT pass the `~/.openclaw/skill-data/...` path to the file-reading tool -- the GWS skills live in hidden `skill-data/` and have accumulated `NOTES.md` lessons that only `skills_load` attaches. Reading the path directly returns a stale, partial skill.
 
 ## Prerequisites
 
 1. The `gws` CLI must be installed and on `$PATH`.
-2. Read `~/.openclaw/skill-data/gws-shared/SKILL.md` before any other GWS skill (covers auth, global flags, output formatting).
+2. `skills_load skill="gws-shared"` before any other GWS skill (covers auth, global flags, output formatting).
 
 ## Authentication -- remote users
 
@@ -21,7 +23,7 @@ The operator may not be on the same machine as the agent. Browser-based OAuth fl
 
 ## Service Skills
 
-Match the user's request to one of these skills and read it using the path shown:
+Match the user's request to one of these skills and load it with `skills_load skill="<name>"` (the leaf name is the last path segment, e.g. `gws-gmail-send`). Paths are shown only as a debug reference -- never pass them to the file-reading tool.
 
 | Request involves | Skill path | Covers |
 |-----------------|-----------|--------|

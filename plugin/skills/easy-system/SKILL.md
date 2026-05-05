@@ -16,8 +16,8 @@ Nothing below describes internal code or deploy ops. Detail of that nature is pr
 ## How to use
 
 1. Identify which area your question relates to from the table below.
-2. Read the child skill at `~/.openclaw/skill-data/<child-name>/SKILL.md`.
-3. If the answer spans multiple areas, read multiple child skills.
+2. Load the child skill with `skills_load skill="<child-name>"`. Do NOT open the file at `~/.openclaw/skill-data/<child-name>/SKILL.md` with the file-reading tool -- the child skills live in `skill-data/` (hidden from the visible skills folder) and have accumulated `NOTES.md` lessons that only `skills_load` attaches. Reading the path directly returns a stale, partial skill.
+3. If the answer spans multiple areas, `skills_load` each one in turn.
 
 ## Reference areas
 

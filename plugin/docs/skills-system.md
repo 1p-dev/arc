@@ -54,34 +54,36 @@ When an agent receives a task:
 
 ```
 1. Agent scans its prompt skills (core tier)
-2. If a core skill matches --> reads it and follows instructions
-3. If nothing matches --> reads skill-catalogue
+2. If a core skill matches --> uses it and follows instructions
+3. If nothing matches --> uses skill-catalogue
 4. Catalogue tells agent to call skills_search tool
 5. Agent calls skills_search("describe the task")
-6. Tool returns matching skills with file paths
-7. Agent reads the SKILL.md at the returned path
+6. Tool returns matching skill names (paths are debug breadcrumbs)
+7. Agent calls skills_load({ skill: "<name>" }) -- never the file-reading tool
 8. Agent follows the skill's instructions
 ```
+
+> **Important:** step 7 must use `skills_load`. The file-reading tool cannot resolve hidden `skill-data/` entries and silently drops the skill's `NOTES.md` (accumulated lessons). See `nano-skill-loading`.
 
 Example with a router skill:
 
 ```
 User: "Send an email to John"
-  --> work-router (core, mandatory): reads it, classifies as QUICK
-  --> google-workspace (core, router): reads it, matches Gmail
+  --> work-router (core, mandatory): used, classifies as QUICK
+  --> google-workspace (core, router): used, matches Gmail
   --> GWS router points to gws-gmail-send (child skill in skill-data/)
-  --> Agent reads gws-gmail-send/SKILL.md and sends the email
+  --> Agent calls skills_load({ skill: "gws-gmail-send" }) and sends the email
 ```
 
 Example with search:
 
 ```
 User: "Write a literature review on X"
-  --> work-router (core): reads it
+  --> work-router (core): used
   --> No other core skill matches
-  --> skill-catalogue (core): reads it, told to search
-  --> skills_search("literature review") --> returns literature-review skill
-  --> Agent reads literature-review/SKILL.md and follows it
+  --> skill-catalogue (core): used, told to search
+  --> skills_search("literature review") --> returns literature-review
+  --> Agent calls skills_load({ skill: "literature-review" }) and follows it
 ```
 
 ## Child skills
@@ -144,7 +146,7 @@ metadata:
 
 ## Per-agent skill preloading
 
-Agents can have specific skills automatically loaded at session start via `preloadSkills` in their agent profile. On the first turn, the `before_prompt_build` hook injects a directive telling the agent to read those SKILL.md files before doing anything.
+Agents can have specific skills automatically loaded at session start via `preloadSkills` in their agent profile. On the first turn, the `before_prompt_build` hook injects a directive telling the agent to call `skills_load` for each one before doing anything. Agents must use `skills_load`, not the file-reading tool, so that hidden `skill-data/` entries resolve and `NOTES.md` lessons attach.
 
 This is separate from tier:
 - **Tier** controls prompt visibility (core) vs search-only (deferred)

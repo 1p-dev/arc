@@ -29,7 +29,7 @@ These appear in the system prompt XML list as normal. They cover routing, orches
 
 Everything else. These skills are excluded from the system prompt and discoverable via the `skills_search` agent tool.
 
-When an agent's task doesn't match any core skill, it reads the `skill-catalogue` SKILL.md which tells it to use the `skills_search` tool. The tool returns matching skills with file paths. The agent reads the specific skill it needs.
+When an agent's task doesn't match any core skill, it reads the `skill-catalogue` SKILL.md which tells it to use the `skills_search` tool. The tool returns matching skill names; the agent then loads the chosen one with `skills_load` (never via the file-reading tool, which misses hidden `skill-data/` entries and skips the skill's `NOTES.md`).
 
 **Cost:** ~50 tokens in the prompt for the catalogue entry + ~60 tokens for the search tool schema. Zero tokens for deferred skills until searched. Saves ~2,500-5,000 tokens per session vs listing all skills in the prompt.
 
@@ -85,7 +85,7 @@ The `skills_search` tool is registered as an agent tool by the plugin. Agents ca
 skills_search({ query: "write a literature review" })
 ```
 
-Returns matching skills with names, descriptions, and file paths. The agent reads the SKILL.md at the returned path.
+Returns matching skills with names, descriptions, and file paths. The agent loads the chosen skill via `skills_load` (by name) — never via the file-reading tool, which misses hidden `skill-data/` entries and the skill's `NOTES.md` lessons.
 
 The search uses word overlap matching on name + description + tags. Name matches get a bonus score, tag matches get a smaller bonus. Simple and fast -- no embeddings needed for short, distinctive skill names.
 
@@ -105,7 +105,7 @@ Skills nested inside a parent skill directory (e.g. `google-workspace/gws-gmail/
 
 ## Per-agent skill preloading
 
-Agents can have skills automatically loaded at session start via `preloadSkills` in their agent profile (`agent-registry.ts`). On the first turn of any session, the `before_prompt_build` hook injects a mandatory directive telling the agent to read those SKILL.md files before starting work.
+Agents can have skills automatically loaded at session start via `preloadSkills` in their agent profile (`agent-registry.ts`). On the first turn of any session, the `before_prompt_build` hook injects a mandatory directive telling the agent to load each one via `skills_load` (never via the file-reading tool) before starting work.
 
 This is distinct from tier:
 - **Tier** controls whether a skill is in the prompt list (core) or discoverable via search (deferred).
