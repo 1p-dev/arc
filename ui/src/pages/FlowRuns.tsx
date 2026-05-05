@@ -14,15 +14,17 @@ import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import FlowRunsTable from "@/pages/flows/FlowRunsTable";
 import FlowLibraryTable from "@/pages/flows/FlowLibraryTable";
 import FlowProvidersTable from "@/pages/flows/FlowProvidersTable";
+import FlowConfigsTable from "@/pages/flows/FlowConfigsTable";
 
-type Tab = "library" | "runs" | "providers";
+type Tab = "library" | "runs" | "providers" | "configs";
 
 const TAB_LABELS: Record<Tab, string> = {
   library: "Library",
   runs: "Runs",
   providers: "Triggers",
+  configs: "Configs",
 };
-const TAB_ORDER: Tab[] = ["library", "runs", "providers"];
+const TAB_ORDER: Tab[] = ["library", "runs", "providers", "configs"];
 
 export default function FlowRuns() {
   const { pathname, search } = useLocation();
@@ -34,23 +36,34 @@ export default function FlowRuns() {
     ? "runs"
     : pathname.endsWith("/providers")
       ? "providers"
-      : "library";
+      : pathname.endsWith("/configs")
+        ? "configs"
+        : "library";
   const [runTotal, setRunTotal] = useState(0);
   const [flowCount, setFlowCount] = useState(0);
   const [providerCount, setProviderCount] = useState(0);
+  const [configCount, setConfigCount] = useState(0);
 
   usePageSubtitle(
     tab === "runs"
       ? `${runTotal} run${runTotal === 1 ? "" : "s"}`
       : tab === "providers"
         ? `${providerCount} trigger${providerCount === 1 ? "" : "s"}`
-        : `${flowCount} flow${flowCount === 1 ? "" : "s"}`,
+        : tab === "configs"
+          ? `${configCount} config${configCount === 1 ? "" : "s"}`
+          : `${flowCount} flow${flowCount === 1 ? "" : "s"}`,
   );
 
   const setTab = useCallback((next: Tab) => {
     // Preserve any query string (deep-link flow/ws params used by
     // FlowLibraryTable to auto-expand a specific row).
-    const suffix = next === "runs" ? "/runs" : next === "providers" ? "/providers" : "";
+    const suffix = next === "runs"
+      ? "/runs"
+      : next === "providers"
+        ? "/providers"
+        : next === "configs"
+          ? "/configs"
+          : "";
     navigate(`/manage/flows${suffix}${search}`, { replace: true });
   }, [navigate, search]);
 
@@ -81,6 +94,7 @@ export default function FlowRuns() {
       {tab === "library" && <FlowLibraryTable onCountChange={setFlowCount} />}
       {tab === "runs" && <FlowRunsTable onTotalChange={setRunTotal} />}
       {tab === "providers" && <FlowProvidersTable onCountChange={setProviderCount} />}
+      {tab === "configs" && <FlowConfigsTable onCountChange={setConfigCount} />}
     </PageShell>
   );
 }

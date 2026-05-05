@@ -91,6 +91,7 @@ const App = () => (
                     <Route path="/manage/flows/library" element={<FlowRuns />} />
                     <Route path="/manage/flows/runs" element={<FlowRuns />} />
                     <Route path="/manage/flows/providers" element={<FlowRuns />} />
+                    <Route path="/manage/flows/configs" element={<FlowRuns />} />
                     <Route path="/manage/flows/:runId" element={<FlowRunDetail />} />
                     <Route path="/manage/alerts" element={<Alerts />} />
                     <Route path="/manage/messaging" element={<Messaging />} />

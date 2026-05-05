@@ -18,6 +18,8 @@ Easy owns run records, visibility, agent calls, operator interaction, and final 
 
 When this skill is invoked by `flow.compile.start`, you are inside a compiler LLM session. Write the generated files into the build directory named in the prompt and finish by writing `build-manifest.json`. Do not call `flow.build` or `flow.runs.start` yourself in that mode. The Flowdown compile orchestrator reads your manifest, validates it, and registers the build.
 
+When this skill is invoked as the compile/build task inside a managed Flowdown compile job, do not accept the build yourself. Produce source, config, tests, manifest, compile report, and evidence for the coordinator. A separate verification/acceptance task must review your output before acceptance.
+
 This skill describes what compiled Flowdown mini-apps need regardless of language. JavaScript is the current implemented compiler target, so generate Node-compatible JavaScript artifacts for now. The Flowdown runtime contract is language-neutral so other targets can be added later, but do not generate C#, Python, shell, or external-workflow artifacts unless the project has explicitly added that target.
 
 ## Mission-Critical Contract

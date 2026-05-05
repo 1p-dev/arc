@@ -41,8 +41,13 @@ const AVATAR_FILENAME = "avatar.webp";
 const FLOWDOWN_COMPILER_AGENT_ID = "flowdown-compiler";
 const FLOWDOWN_SKILL_HINTS = [
   "flowdown",
+  "flowdown-compile",
+  "flowdown-compile-coordinator",
   "flow-router",
   "flowdown-tools",
+  "flowdown-compiler",
+  "flowdown-compiler-validation",
+  "flowdown-build-acceptance",
   "flowdown-executor",
   "flowdown-post-run-review",
   "engineering-backend-architect",
@@ -191,7 +196,7 @@ async function ensureFlowdownCompilerPromptConfig(
       skillPreload: true,
     },
     skills: {
-      forceLoaded: [...new Set([...requiredForce, ...currentForce, "flowdown-compiler"])],
+      forceLoaded: [...new Set([...requiredForce, ...currentForce, "nano-flow-compiler"])],
       hinted: [...new Set([...requiredHints, ...currentHints, ...FLOWDOWN_SKILL_HINTS])],
     },
   };

@@ -1,9 +1,9 @@
 ---
 name: flowdown-compile
-description: Start Flowdown compile/recompile work correctly by creating a background job, spawning the coordinator, and requiring delegation to the dedicated flowdown-compiler agent.
+description: Start Flowdown compile/recompile work correctly from the operator chat by using a managed compile job, creating a fresh job run for each compile attempt, and spawning a coordinator that must load the Flowdown compile coordinator skill.
 color: indigo
 emoji: "🏗️"
-vibe: Turns a lint-clean FLOW.md into a managed build job instead of an ad hoc chat compile.
+vibe: Turns a lint-clean FLOW.md into a managed coordinator run instead of an ad hoc chat compile.
 metadata:
   openclaw:
     emoji: "🏗️"
@@ -12,21 +12,25 @@ tags: [flowdown, compile, jobs, coordinator, builds]
 disable-model-invocation: true
 ---
 
-# Flowdown Compile
+# Flowdown Compile Entry
 
 Use this skill when the operator asks to compile, recompile, build, regenerate, test for real, or make a `FLOW.md` runnable.
 
-This is specialised build orchestration. Do not do it inside the operator chat.
+This is the operator-chat entry point only. It starts the managed compile job and coordinator run. It does not contain the compiler or validator procedure.
 
 ## Rule
 
 The only normal operator-facing compile path is:
 
 1. lint the `FLOW.md`
-2. create a background job
-3. spawn the coordinator session returned by `job_create`
-4. coordinator delegates build work to `flowdown-compiler`
-5. coordinator validates, accepts, and reports the build
+2. find or create the managed compile job
+3. start a fresh job run for this compile attempt
+4. spawn the coordinator session returned for that run
+5. coordinator loads `flowdown-compile-coordinator`
+6. coordinator plans separate compile, validation, acceptance, and report tasks
+7. coordinator delegates build work to `flowdown-compiler`
+8. coordinator delegates verification to `flowdown-compiler-validation`
+9. coordinator accepts only through `flowdown-build-acceptance`
 
 Do not start compilation from the operator chat with shell commands, raw gateway calls, direct compiler sessions, cron watchers, or polling reminders.
 
@@ -42,9 +46,18 @@ Before creating the job:
 
 If the source file or workspace is unknown, ask for that missing reference. Do not ask why the operator wants a compile.
 
-## Create The Job
+## Managed Compile Job
 
-Call `job_create` with `autoRun: true`.
+Do not create a new job for every recompile. Reuse an existing compile job when one already exists for the same flow or compile workspace, then create a new run inside that job.
+
+Recommended shape:
+
+- One managed compile job per flow when the flow has a stable identity.
+- A single shared Flowdown compile job is acceptable for early development or system-wide compile operations, provided every compile/recompile starts a distinct job run.
+- Every compile attempt must have its own run id, coordinator session, validation trail, and operator-visible result.
+- A rerun after config changes must not overwrite the previous compile attempt.
+
+If no suitable compile job exists, call `job_create` with `autoRun: true`.
 
 Use this shape:
 
@@ -72,6 +85,8 @@ If the tool rejects `members`, retry without `members` and keep the compiler-age
 
 After `job_create` returns, call `sessions_spawn` exactly as instructed in the tool result, using the returned coordinator agent, session key, label, and suggested task. Do not stop after creating the job.
 
+If a suitable compile job already exists, call `job_run` instead of `job_create`. The `task` must be the fresh compile brief for this attempt. Then call `sessions_spawn` exactly as instructed in the `job_run` result. Do not reuse an old run or old coordinator session.
+
 ## Job Brief
 
 The job description must include:
@@ -84,41 +99,30 @@ Flow path: <FLOW.md path>
 Flow name: <flow name>
 
 Coordinator instructions:
-- Read job-coordinator, flow-router, flowdown-tools, and flowdown-compile before planning.
-- Read the FLOW.md and confirm it is lint-clean before any build work.
-- Delegate implementation/build work to agentId "flowdown-compiler".
-- Tell the compiler agent to read flowdown-compiler first, then plan and build from the FLOW.md.
-- The compiler agent must create a real maintainable mini-app, not an opaque prompt wrapper.
-- The mini-app must accept JSON config without recompilation.
-- The compiler agent must extract binding slots from business phrases in FLOW.md and resolve them from flows/<flow-name>/bindings.json or runtime binding input.
-- Required production bindings must be present before the build is accepted; missing bindings go in bindingGaps and prevent acceptance.
-- Binding values are strict JSON by default. Any property intended for LLM/agent prompt text must have a name prefixed with "llm:" and must be reported as a prompt binding.
-- If required binding or provider config values are missing, the coordinator must load user-prompt and ask the operator with typed fields. Do not ask in loose prose and do not guess values. Secrets must use secret fields, with persistence for long-lived credentials.
-- The mini-app must keep source files, config/schema files, and a mini test suite.
-- The mini-app must use an app-owned datastore, normally SQLite under FLOWDOWN_APP_DATA_DIR, when durable state is needed.
-- The mini-app must use LLM/agent calls only for judgement, reasoning, review, drafting, interpretation, summarisation, or classification.
-- The mini-app must favour direct deterministic integrations for IO such as email, files, databases, webhooks, provider events, and notifications.
-- For plain LLM judgement with no tools or memory required, use passthrough/default raw LLM rather than a heavier agent.
-- Validate generated output against every FLOW.md step, business rule, healing note, trigger intent, final result, and error path.
-- Check the compile report, manifest, source hash, step mappings, runtime calls, permissions, bindings, config, persistence, tests, and second sweep.
-- Accept the build only after validation passes.
+- Read job-coordinator, flow-router, flowdown-tools, flowdown-compile-coordinator, and flowdown-compiler-system before planning.
+- Follow flowdown-compile-coordinator exactly.
+- The plan must have separate tasks for source/preflight, compile/build, verification, acceptance, and operator report.
+- Delegate compile/build work to agentId "flowdown-compiler". That task produces files and evidence only.
+- Delegate verification to a separate task that uses flowdown-compiler-validation. The compiler task must not self-verify or self-accept.
+- Accept/register the build only after the verification task passes, using flowdown-build-acceptance.
+- If required binding or provider config values are missing, load user-prompt and ask the operator with typed fields. Do not ask in loose prose and do not guess values.
 - Do not create cron jobs or scheduled watchers to poll compile status.
 - Notify the operator with the accepted build id, validation summary, run instructions, and any trigger/provider follow-up.
 ```
 
 ## Coordinator Expectations
 
-The coordinator owns:
+The coordinator owns the run, but `flowdown-compile-coordinator` owns the detailed method.
 
-- `plan.md`
-- task creation
-- delegation to `flowdown-compiler`
-- status checks
-- validation
-- build acceptance
-- operator notification
+Minimum plan shape:
 
-The coordinator may use Flowdown gateway management methods inside the job. That is different from the operator chat using them ad hoc.
+1. `Source and binding preflight`
+2. `Compile/build artifact`
+3. `Verify generated build`
+4. `Accept registered build`
+5. `Report run result`
+
+The same LLM session must not both produce and authorise the build. If no separate verifier agent exists, the coordinator performs verification as a separate task with fresh evidence and an explicit second-sweep mindset.
 
 ## Operator Chat Expectations
 

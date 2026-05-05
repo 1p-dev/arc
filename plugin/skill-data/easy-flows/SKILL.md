@@ -193,9 +193,13 @@ Use this map whenever a user mentions flows, Flowdown, `FLOW.md`, compiling, acc
 
 - `flowdown` — authoring, linting, and previewing readable Flowdown source
 - `flow-router` — chooses the correct Flowdown sub-workflow before acting
-- `flowdown-compile` — job-based compile/recompile workflow for creating accepted builds
+- `flowdown-compile` — operator entry point for job-based compile/recompile workflow
+- `flowdown-compile-coordinator` — coordinator-only compile job plan and task split
 - `flowdown-tools` — concrete CLI, SDK, and gateway method surface for Flowdown lifecycle operations
 - `flowdown-compiler` — compile readable FLOW.md source into executable artifacts
+- `flowdown-compiler-validation` — independent second sweep before build acceptance
+- `flowdown-build-acceptance` — mechanical registration/acceptance after validation passes
+- `nano-flow-compiler` — force-loaded compiler-agent router for choosing the correct compile-stage skill
 - `trigger-setup` — operator-facing trigger wiring
 - `provider-builder` — author a custom trigger provider when stock primitives don't fit
 - `trigger-debugging` — diagnose "trigger isn't firing as expected"
