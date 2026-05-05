@@ -23,15 +23,26 @@
   "tools": {
     "sessions": {
       "visibility": "all"
+    },
+    "elevated": {
+      "enabled": true,
+      "allowFrom": {
+        "webchat": ["*"]
+      }
     }
   },
   "plugins": {
     "load": {
-      "paths": ["/app/team-orchestration", "/app/email"]
+      "paths": [
+        "/app/team-orchestration",
+        "/app/email",
+        "/usr/lib/node_modules/@alfe.ai/openclaw-google"
+      ]
     },
     "entries": {
       "team-orchestration": { "enabled": true },
-      "email": { "enabled": true }
+      "email": { "enabled": true },
+      "@alfe.ai/openclaw-google": { "enabled": true }
     }
   },
   "agents": {

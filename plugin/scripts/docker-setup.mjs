@@ -69,6 +69,49 @@ function migrateConfig() {
     console.log("Set agents.defaults.subagents.maxSpawnDepth=2");
   }
 
+  // Enable elevated mode + webchat allowlist for existing tenants whose
+  // openclaw.json was seeded before this block existed. Only fills in when
+  // missing so an operator who explicitly sets enabled=false is respected.
+  if (config.tools?.elevated === undefined) {
+    if (!config.tools) config.tools = {};
+    config.tools.elevated = {
+      enabled: true,
+      allowFrom: { webchat: ["*"] },
+    };
+    changed = true;
+    console.log("Enabled tools.elevated with webchat=[*]");
+  } else {
+    if (!config.tools.elevated.allowFrom) config.tools.elevated.allowFrom = {};
+    if (!Array.isArray(config.tools.elevated.allowFrom.webchat)) {
+      config.tools.elevated.allowFrom.webchat = ["*"];
+      changed = true;
+      console.log("Added tools.elevated.allowFrom.webchat=[*]");
+    }
+  }
+
+  // Register globally-installed npm plugins for existing tenants. The image
+  // bakes the package into /usr/lib/node_modules; the load path + entry
+  // must be present in the runtime config for the gateway to load it.
+  const npmPlugins = [
+    { id: "@alfe.ai/openclaw-google", path: "/usr/lib/node_modules/@alfe.ai/openclaw-google" },
+  ];
+  for (const { id, path: pluginPath } of npmPlugins) {
+    if (!config.plugins) config.plugins = {};
+    if (!config.plugins.load) config.plugins.load = {};
+    if (!Array.isArray(config.plugins.load.paths)) config.plugins.load.paths = [];
+    if (!config.plugins.load.paths.includes(pluginPath)) {
+      config.plugins.load.paths.push(pluginPath);
+      changed = true;
+      console.log(`Registered plugin path: ${pluginPath}`);
+    }
+    if (!config.plugins.entries) config.plugins.entries = {};
+    if (config.plugins.entries[id] === undefined) {
+      config.plugins.entries[id] = { enabled: true };
+      changed = true;
+      console.log(`Enabled plugin entry: ${id}`);
+    }
+  }
+
   // Sanitise: remove keys that OpenClaw rejects (prevents crash loop).
   // The plugin used to write pluginData/_pluginRestart; agents may add preloadSkills.
   for (const key of ["pluginData", "_pluginRestart", "name"]) {

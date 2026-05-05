@@ -8,7 +8,7 @@
 # Global ARG -- must be before the first FROM to be usable in FROM instructions.
 # Pin to a specific commit tag (g1-<short-sha>) for reproducible builds.
 # Update OPENCLAW_COMMIT when upgrading the fork -- see SETUP.md.
-ARG OPENCLAW_COMMIT=a6e8ebf
+ARG OPENCLAW_COMMIT=a680247
 
 # ============================================
 # Stage 0: Resolve git commit hash + version
@@ -104,6 +104,9 @@ RUN npm install -g playwright-core \
 # Install Claude Code CLI (for setup-token auth flow)
 RUN npm install -g @anthropic-ai/claude-code && npm cache clean --force
 
+# Install OpenClaw Google plugin globally
+RUN npm install -g @alfe.ai/openclaw-google && npm cache clean --force
+
 # Copy built Sidecar
 COPY --from=sidecar-builder --chown=node:node /build/publish /app/sidecar
 
@@ -183,6 +186,10 @@ ENV TOOLBOX_DIR=/data/tools
 ENV PIP_TARGET=/data/tools/pip
 ENV PYTHONPATH=/data/tools/pip
 ENV PATH="/data/tools/bin:/data/tools/pip/bin:/data/tools/npm/bin:${PATH}"
+# Runtime npm-global prefix -- so `npm i -g` from elevated agents writes to the
+# /data volume (persists across pod rebuilds) instead of root-owned /usr/lib.
+# Set AFTER the build-time globals above so those still bake into the image.
+ENV NPM_CONFIG_PREFIX=/data/tools/npm
 
 # ── Jiti build-time warm-up ──────────────────────────────────────────
 # Start the actual gateway briefly to warm up Jiti through the real code

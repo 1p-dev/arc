@@ -25,8 +25,21 @@ export function getErrorInfo(error: unknown): ErrorInfo {
   return getMessageInfo(message);
 }
 
+function safeServerMessage(err: SidecarHttpError): string | undefined {
+  // Only trust messages that came from a parsed JSON body. err.message will
+  // be the JSON-extracted text in that case, otherwise a `${status} ${text}`
+  // synthesised string we don't want to echo to the user.
+  if (!err.body || typeof err.body !== "object") return undefined;
+  const msg = err.message?.trim();
+  if (!msg) return undefined;
+  // Defensive: drop anything that smells like HTML so we never leak a
+  // server error page into the UI.
+  if (/<[a-z!]/i.test(msg)) return undefined;
+  return msg;
+}
+
 function getSidecarHttpErrorInfo(err: SidecarHttpError): ErrorInfo {
-  const serverMessage = err.message?.trim();
+  const serverMessage = safeServerMessage(err);
   switch (err.status) {
     case 400:
       return {
@@ -44,10 +57,11 @@ function getSidecarHttpErrorInfo(err: SidecarHttpError): ErrorInfo {
         description: "Your account doesn't have permission to sign in. Contact an administrator.",
       };
     case 404:
+    case 405:
       return {
-        title: "Endpoint not found",
+        title: "Server URL is not the sidecar",
         description:
-          "The sidecar URL is reachable but doesn't expose this API. Check that the server URL points at the sidecar and that the version is compatible.",
+          "The server replied, but doesn't expose the sign-in API at this address. Double-check that the server URL points to the sidecar.",
       };
     case 408:
       return {
@@ -77,12 +91,14 @@ function getSidecarHttpErrorInfo(err: SidecarHttpError): ErrorInfo {
         title: "Server error",
         description:
           serverMessage ||
-          `The sidecar returned ${err.status} ${err.statusText}. The server may be misconfigured or temporarily unavailable.`,
+          `The sidecar returned ${err.status}${err.statusText ? ` ${err.statusText}` : ""}. It may be misconfigured or temporarily unavailable.`,
       };
     default:
       return {
         title: `Sign-in failed (${err.status})`,
-        description: serverMessage || err.statusText || "An unexpected error occurred.",
+        description:
+          serverMessage ||
+          "The server returned an unexpected response. Check that the server URL is correct.",
       };
   }
 }
