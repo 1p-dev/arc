@@ -109,7 +109,8 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
    Before choosing an implementation, look for `compilation-notes.md` in the
    same directory as the source `FLOW.md`. If it exists, read it as prior
    compiler context. Use it to avoid rediscovering previous architecture,
-   binding decisions, tool decisions, test strategy, and known pitfalls.
+   binding decisions, confirmed integration contracts, tool decisions, test
+   strategy, and known pitfalls.
    Do not treat it as higher authority than `FLOW.md`, the specs, bindings, or
    the current task. If it conflicts with the source flow, report the conflict.
 
@@ -199,6 +200,27 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
 
    The compiler must know the difference between Easy gateway management methods, operator-chat tools, and runtime tools available to generated programs. Methods such as listing providers, accepting builds, starting runs, or approving triggers are management operations for agents/UI/coordinators. Operator-session tools are not automatically available inside a run. A generated flow artifact should use the Flowdown runtime tool bridge, normally `flowdown tool <tool-name>`, to call configured Easy tools/channels.
 
+   Before writing code that depends on a tool, provider payload, runtime method,
+   direct API, SDK, or secret-backed binding, confirm the exact integration
+   contract. This is an implementation preflight, not a final test. Record:
+
+   - the command, method, tool name, provider event type, endpoint, or SDK call
+   - request JSON shape and required fields
+   - response JSON shape, success markers, and failure markers
+   - required config keys, binding slots, and `secretRef` names
+   - whether the contract was proven by a live safe probe, a local mock, a
+     provider sample, existing `compilation-notes.md`, or is blocked
+   - the evidence path or transcript summary
+
+   If previous `compilation-notes.md` contains a confirmed contract for the same
+   source need, binding slot, and tool/API shape, reuse it as the starting point
+   and run only a cheap compatibility check when possible. Do not rediscover the
+   whole contract unless the source, binding, tool version, provider event
+   shape, or runtime spec changed.
+
+   If the contract cannot be confirmed, do not guess. Put it in `toolPlan` and
+   `integrationContracts` as blocked and stop production acceptance.
+
    Example: if the flow says "send the Telegram summary", the artifact should prefer the operator-channel tool that already knows how to fan out through configured Telegram, Slack, and in-app routes. The binding should identify the business destination, urgency, and message policy, not raw bot code. The artifact should call the documented Flowdown runtime tool bridge, for example `flowdown tool operator_notify`, when that bridge exists.
 
    It must not write a new Telegram client when Easy already has a configured Telegram/operator-channel path. It must not ask `main`, `coordinator`, or another agent to "send this Telegram message" unless the Flowdown source explicitly requires agent judgement before sending and a separate deterministic sending tool still exists. If the existing platform tool is not exposed to Flowdown yet, report a missing tool bridge instead of compiling a new ad hoc integration or an LLM workaround.
@@ -244,6 +266,8 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
    - artifact shape and main source files
    - binding slots and important resolved binding decisions, without secrets
    - tool plan summary, especially Easy platform tools and direct integrations
+   - confirmed integration contracts: exact request/response shapes, evidence,
+     and what can be reused by the next compile
    - config schema summary and important tunable values
    - durable state design and database/schema notes
    - LLM/agent use cases and why they are judgement calls
@@ -309,6 +333,7 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
          "runtimeRpcMethods": []
        },
        "toolPlan": [],
+       "integrationContracts": [],
        "persistence": {
          "usesDatabase": false,
          "reason": "No durable app state required."
@@ -403,6 +428,28 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
          "acceptanceStatus": "resolved"
        }
      ],
+     "integrationContracts": [
+       {
+         "sourceNeed": "send Telegram summary",
+         "bindingSlot": "operatorSummaryNotification",
+         "kind": "flowdown-tool",
+         "name": "operator_notify",
+         "requestShape": {
+           "message": "string",
+           "urgency": "fyi|normal|urgent"
+         },
+         "responseShape": {
+           "ok": "boolean",
+           "requestId": "string?"
+         },
+         "requiredConfig": [],
+         "requiredSecrets": [],
+         "evidence": {
+           "status": "confirmed-from-notes-and-compatible",
+           "path": "flows/support-email-review/compilation-notes.md"
+         }
+       }
+     ],
      "persistence": {
        "usesDatabase": true,
        "engine": "sqlite",
@@ -486,6 +533,12 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
    calls. For each item, state whether it is resolved through an existing Easy
    tool, missing from bindings, missing from the runtime bridge, or
    intentionally handled by a provider before the run starts.
+
+   `integrationContracts` must prove the exact call shapes behind the
+   `toolPlan`. A contract may be confirmed by a safe live probe, provider
+   sample, local mock, or current `compilation-notes.md` when it still matches
+   the source and bindings. Blocked or unknown contracts must prevent production
+   acceptance.
 
    `persistence` must state whether the mini-app uses a database. If it does,
    name the engine, location, schema/migration files, and what durable state it

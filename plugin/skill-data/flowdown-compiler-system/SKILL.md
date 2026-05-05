@@ -65,6 +65,24 @@ system or Easy platform action the artifact needs. This is not a sandbox model.
 It is the compiler's practical map of which existing tool, provider payload,
 local API, runtime command, or agent call the program will use.
 
+The `toolPlan` is not enough by itself. Before the compiler writes the artifact,
+it must perform an integration contract preflight for each planned call. The
+preflight proves the exact call shape the program will use:
+
+- command, runtime method, tool name, provider event type, direct API endpoint,
+  or SDK function
+- JSON request shape and important fields
+- JSON response shape, success markers, and failure markers
+- config keys, binding slots, and `secretRef` values needed to make the call
+- whether the call can be smoke-tested now, mocked only, or is blocked
+- evidence path or transcript for the probe, mock, or blocker
+
+If the runtime bridge, configured tool, provider payload, credential, or direct
+API contract cannot be confirmed, the compiler must mark it as a missing
+integration and stop production acceptance. Do not write artifact code that
+guesses an undocumented tool input, sends deterministic work through an agent,
+or assumes a bridge exists because the source flow needs it.
+
 Use these categories:
 
 - provider payload: business data delivered to the run by an approved provider
@@ -101,7 +119,25 @@ flows/<flow-name>/compilation-notes.md
 
 The notes are for future compiler sessions. They reduce recompile cost by
 preserving implementation decisions, accepted architecture, binding choices,
-tool paths, test strategy, known edge cases, and validation findings.
+tool paths, confirmed integration contracts, test strategy, known edge cases,
+and validation findings.
+
+For integrations, the notes should preserve the exact contract discovered during
+the last compile:
+
+- tool/runtime/API name
+- request shape
+- response shape
+- config keys and binding slots
+- `secretRef` names only, never raw secrets
+- probe or mock-test evidence
+- date checked and any relevant version/source hash
+
+On the next compile, the compiler may reuse a prior confirmed contract when the
+source need, binding slot, tool name, and config shape still match. It should
+still do a cheap compatibility check when possible. If the notes are stale,
+conflict with the current `FLOW.md`, or describe a bridge that is no longer
+available, the compiler must refresh the contract before writing code.
 
 The coordinator preflight should look for this file before spawning the
 compiler. The compiler must read it when present and update it after generating
