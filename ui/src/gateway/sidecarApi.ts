@@ -1,9 +1,43 @@
 import type { SidecarLoginResponse } from "./types";
 
+export class SidecarHttpError extends Error {
+  readonly name = "SidecarHttpError";
+  constructor(
+    readonly status: number,
+    readonly statusText: string,
+    readonly body: unknown,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export class SidecarNetworkError extends Error {
+  readonly name = "SidecarNetworkError";
+  constructor(
+    readonly url: string,
+    message: string,
+    readonly cause?: unknown,
+  ) {
+    super(message);
+  }
+}
+
+function extractBodyMessage(body: unknown): string | undefined {
+  if (!body || typeof body !== "object") return undefined;
+  const b = body as Record<string, unknown>;
+  if (typeof b.message === "string" && b.message) return b.message;
+  if (typeof b.error === "string" && b.error) return b.error;
+  if (typeof b.detail === "string" && b.detail) return b.detail;
+  if (typeof b.title === "string" && b.title) return b.title;
+  return undefined;
+}
+
 export interface SidecarApi {
   login(username: string, password: string): Promise<SidecarLoginResponse>;
   logout(): Promise<void>;
   me(): Promise<{ id: string; username: string; role: string } | null>;
+  refresh(): Promise<SidecarLoginResponse | null>;
 }
 
 export function createSidecarApi(baseUrl: string, getToken: () => string): SidecarApi {
@@ -11,30 +45,58 @@ export function createSidecarApi(baseUrl: string, getToken: () => string): Sidec
 
   async function request<T>(
     path: string,
-    options: RequestInit = {}
+    options: RequestInit = {},
   ): Promise<T> {
     const url = `${normalizeUrl(baseUrl)}${path}`;
     const token = getToken();
-    
+
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       ...(options.headers as Record<string, string>),
     };
-    
+
     if (token) {
       headers["Authorization"] = `Bearer ${token}`;
     }
 
-    const res = await fetch(url, {
-      ...options,
-      headers,
-    });
-
-    if (!res.ok) {
-      throw new Error(`Sidecar API error: ${res.status} ${res.statusText}`);
+    let res: Response;
+    try {
+      res = await fetch(url, { ...options, headers });
+    } catch (err) {
+      throw new SidecarNetworkError(
+        url,
+        `Cannot reach sidecar at ${url}`,
+        err,
+      );
     }
 
-    return res.json();
+    if (!res.ok) {
+      let body: unknown = null;
+      try {
+        const text = await res.text();
+        if (text) {
+          try {
+            body = JSON.parse(text);
+          } catch {
+            body = text;
+          }
+        }
+      } catch {
+        // body unreadable -- ignore
+      }
+      const bodyMessage =
+        typeof body === "string" && body
+          ? body
+          : extractBodyMessage(body);
+      throw new SidecarHttpError(
+        res.status,
+        res.statusText,
+        body,
+        bodyMessage ?? `${res.status} ${res.statusText || "Request failed"}`,
+      );
+    }
+
+    return res.json() as Promise<T>;
   }
 
   return {
