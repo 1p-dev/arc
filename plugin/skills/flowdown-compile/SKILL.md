@@ -121,6 +121,7 @@ Coordinator instructions:
 - Finalise only after the verification task passes: accept/register the build using flowdown-build-acceptance, then report the accepted build id and next steps to the operator in the same finalisation task.
 - If required binding or provider config values are missing, load user-prompt and ask the operator with typed fields. Do not ask in loose prose and do not guess values.
 - Do not create cron jobs or scheduled watchers to poll compile status.
+- If a worker task looks stuck, silent, or failed, do not spawn a fresh worker straight away. First run the Before Retrying check in `flowdown-compile-coordinator`: inspect `job_status`, treat abrupt ends (no `task_fail` reason, generic timeout, gateway restart) as not-real-failures, read `session_digest` of the prior worker, and check the workspace for partial artifacts. Resume the existing session when usable work survived; only retry fresh once you can name why the previous worker stopped.
 - Notify the operator with the accepted build id, validation summary, run instructions, and any trigger/provider follow-up.
 ```
 

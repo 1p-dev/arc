@@ -83,6 +83,47 @@ Do not split `Finalise accepted build` into separate acceptance and reporting ta
 - Do not use a previous accepted build as the answer when the operator requested a fresh compile or recompile.
 - Do not create cron jobs, scheduled watchers, or polling reminders for compile status.
 - Do not guess missing bindings, credentials, provider configs, chat ids, inbox ids, prompts, or API endpoints.
+- Do not spawn a fresh worker after a stuck or silent task without first running the **Before Retrying** check below.
+- Audit the full task board (`job_status`) on every wake and before every dispatch — not just the task you are about to spawn. Fail dead-weight tasks with a clear reason (`task_fail` with "superseded" or "no longer required"); there is no `task_delete`. If the same compile/validation/finalisation shape fails twice with near-identical reason or session digest, treat it as a loop: confirm 100%, `task_fail` the in-flight one with "loop detected", `operator_ask` with evidence and options, then stop. See `job-coordinator` → Task health audit and Loop detection.
+
+## Before Retrying
+
+If a compile, validation, or finalisation task looks stuck, silent, or failed,
+do not immediately spawn a new sub-agent task. The previous worker may have
+produced usable output, or the session may have been ended abruptly by a
+gateway restart, container churn, or platform hiccup with no specific error
+attached. Treating that as a fresh failure throws away expensive compile state.
+
+Run this check before deciding to retry:
+
+1. Call `job_status` for this run and inspect every task. Note state
+   (`claimed`, `failed`, `complete`), recovery attempts, last announcement
+   time, and whether any evidence was registered.
+2. Identify abrupt ends. A task ending with no `task_fail` reason, a generic
+   timeout, or simply silence after a long claim is almost always abrupt
+   termination — not a capability or task failure. Do not classify it as a
+   real failure until you have evidence otherwise.
+3. Call `session_digest(sessionKey: "<previous worker session>")` for the
+   abrupt-ended task. Look for produced files, partial evidence, the last
+   action the worker took, and how far it got.
+4. Check the workspace for artifacts the worker already wrote: generated
+   source, `compile-report.json`, `build-manifest.json`, tests, updated
+   `compilation-notes.md`. Partial output from a prior attempt is often the
+   fastest path forward.
+5. Only after that, decide:
+   - **Resume** — re-engage the same agent on the same session key with a
+     brief explaining what is already done and where to pick up. Use this when
+     the previous attempt produced usable artifacts or the session context is
+     still warm.
+   - **Retry fresh** — new session, same agent — only if no useful work
+     survived or the existing session is genuinely unrecoverable.
+   - **Decompose** — split the task along natural seams (per file, per
+     stage) — only after the same shape has died twice. Follow the recovery
+     ladder in `job-coordinator`.
+
+Never spawn a third compile, validation, or finalisation worker on this run
+until you can name why the previous worker stopped. "It went silent" is not a
+reason — it is a prompt to investigate.
 
 ## Coordinator Evidence
 

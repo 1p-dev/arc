@@ -142,12 +142,40 @@ The orchestrator surfaces stuck tasks back to you with `recoveryAttempt` attache
 
 The 2nd-attempt decomposition is the move that would have saved the customer V3 composition task from four consecutive deaths. Going from "build all 7 HTML files reading 7 skill files" to "build scenes 1-3 reading one spec, build scenes 4-6 reading one spec, wire root reading one spec" is the shape that works.
 
-### Stalled tasks
+### Task health audit
 
-If a task has been `claimed` with no announcement for significantly longer than your time estimate:
-1. `job_status` to check the task state
-2. If still claimed with no activity, call `task_fail` with "no response from agent"
-3. `task_retry` then re-delegate to a different agent if available
+Coordinator owns the health of the whole task board, not just the task being spawned next. Audit on every wake event, after every worker announcement, and before dispatching anything new.
+
+**The tool**: `job_status(jobId)` is the canonical "list every task, every run, every recent message" call. Use it for every audit -- do not try to keep state in your head.
+
+**What to scan for**:
+- **Stale claims** -- tasks `claimed` past their time estimate with no announcement. `task_fail(reason: "no response from agent")`, then decide whether to retry per the Recovery ladder.
+- **Orphans** -- tasks `pending`/`approved` with no path to claim (no eligible agent online, dependencies impossible to satisfy). `task_fail` with the reason and either replan or escalate.
+- **Dead weight** -- tasks no longer needed because the plan changed, the operator redirected, or work moved elsewhere. `task_fail(reason: "superseded by <new task ids>")` or `"no longer required: <why>"`. **There is no `task_delete`.** Failing a task with an explicit reason is the correct shape; this preserves the audit trail. Never silently ignore a task -- close it cleanly.
+- **Loops** -- see "Loop detection" below.
+
+If you change task state during the audit, update `plan.md` in the same turn. The plan and the task board must agree.
+
+### Loop detection
+
+A loop is the same task -- same shape, same agent, same approach -- failing or producing the same shaped output more than twice. Recovery attempt #2 (forced decomposition) is the orchestrator's built-in escape from same-shape repetition; if you find yourself about to dispatch a third attempt of a same-shape task, you are in a loop.
+
+**Signals**:
+- Same task title or shape failing twice in a row with the same or near-identical reason.
+- Worker session digests that look near-identical between attempts -- same files read, same actions, same death point.
+- Multiple workers producing the same partial output and stuck at the same step.
+- A worker spawning sub-work that re-creates a task already completed.
+- `plan.md` gaining a task line that duplicates one already done or in flight.
+
+**Be 100% sure before stopping**. False positives waste operator attention. Confirm with at least two of: `job_status` history, `session_digest` of the prior attempts, workspace artifact diff, `plan.md` history. Record the evidence in `plan.md` under Decisions.
+
+**Once confirmed, hard stop**:
+1. Stop dispatching. Do not spawn another worker on the loop shape. Do not "try one more time".
+2. `task_fail` the in-flight task on the loop shape with reason "loop detected -- see Decisions in plan.md".
+3. `operator_ask` (not `operator_notify` -- you need a decision) with: what shape is looping, the evidence you collected, what was tried, and two or three concrete options (decompose differently, change agent, change approach, abandon).
+4. Wait. Do not auto-recover. Do not start parallel work that depends on the loop shape resolving.
+
+The cost of a wrongly continued loop is more wasted tokens and worker time. The cost of a wrongly raised loop is one operator interrupt. Err toward the interrupt.
 
 ### Closing a job early
 
