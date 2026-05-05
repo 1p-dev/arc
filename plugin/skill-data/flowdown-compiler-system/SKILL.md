@@ -177,6 +177,13 @@ main chat, not loose chat and not a notification inbox form. A coordinator or
 compiler that discovers a gap inside a job reports the gap back to the source
 chat and waits for a rerun/resume with completed bindings.
 
+Binding readiness is primarily a pre-job responsibility. Before creating or
+rerunning a managed compile job, the operator-chat agent must scan the source
+flow for operational dependencies, resolve what it can from local context, and
+ask missing production binding questions with `user_prompt`. Coordinator or
+compiler-stage binding questions should be rare and limited to gaps that only
+become visible during deeper integration contract preflight.
+
 When asking for missing bindings, ask as a human business question in the
 originating main chat. Do not expose internal JSON keys as the prompt, do not
 use generic labels like `value`, and do not show raw secret values. Use secret

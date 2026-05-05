@@ -60,6 +60,12 @@ agent collects the answer with `user_prompt`, then starts a fresh run or resumes
 with the completed binding document. Use an operator notification only as a
 pointer back to the source chat when the blocked job must alert the operator.
 
+A normal production binding gap discovered at coordinator preflight means the
+pre-job Binding Readiness Pass missed something. Do not spawn the compiler
+worker just to discover the same gap later. Stop before compile/build, record
+the missing business question, and send the operator back to the originating
+chat to answer it.
+
 Question wording must be plain English:
 
 - ask "Which inbox should this check?" not "supportInbox.value"
@@ -84,6 +90,9 @@ Write `plan.md` before spawning the compiler worker. It must contain these separ
    - Resolve production values from existing local context first. If values are
      still missing, ask with plain-English typed fields as described in
      **Binding Questions** before acceptance.
+   - If an ordinary production binding is missing, stop before spawning the
+     compile/build worker. Late binding questions are allowed only for deeper
+     integration contracts that genuinely require compiler preflight.
    - This is coordinator work. It is not a worker task unless the operator
      explicitly asks for a separate audit.
 

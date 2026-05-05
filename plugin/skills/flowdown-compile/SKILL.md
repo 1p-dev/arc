@@ -41,18 +41,68 @@ Before creating the job:
 - Identify the workspace id.
 - Identify the exact `FLOW.md` path.
 - Note whether `compilation-notes.md` exists beside `FLOW.md`; pass that fact to the coordinator.
-- Check whether a nearby `bindings.json`, provider config, existing flow config,
-  or previous `compilation-notes.md` already answers obvious binding questions.
+- Complete the Binding Readiness Pass below.
 - Run `flowdown_lint`.
 - If lint fails, route back to `flowdown` to fix the source.
 - If the flow still reads like implementation pseudo-code, route back to `flowdown`.
 
 If the source file or workspace is unknown, ask for that missing reference. Do
-not ask why the operator wants a compile. If obvious bindings are missing before
-the compile job starts, ask in this main operator chat with `user_prompt` first.
-Use business labels, not internal config words. Do not show raw JSON keys as the
-question. For example, ask "Which inbox should this check?" rather than "provide
-supportInbox.value".
+not ask why the operator wants a compile.
+
+## Binding Readiness Pass
+
+Do this in the main operator chat before creating or rerunning the compile job.
+Do not defer normal binding questions to the coordinator, compiler, validation,
+or acceptance stages.
+
+Read the `FLOW.md` and identify every concrete operational dependency the
+compiled program will need:
+
+- external systems, APIs, inboxes, channels, tools, providers, files, folders,
+  databases, guidance documents, notification routes, approval destinations,
+  credentials, secret values, prompt text, feature flags, limits, schedules,
+  and durable state choices
+- named business phrases such as "support inbox", "Zendesk", "Telegram
+  summary", "approved guidance", "review log", "ask Frank", or "weekday
+  morning"
+- any operator choice that would change what the program does in production
+
+Try to resolve each value before asking:
+
+- nearby `bindings.json`
+- provider config
+- existing flow config
+- accepted build config
+- saved credentials or credential references visible to this agent
+- source-adjacent `compilation-notes.md`
+- current workspace files
+- the operator's prior instructions in this chat
+
+If a production binding is still missing, ask now in this main chat with
+`user_prompt` typed fields. Use business labels, not internal config words. Do
+not show raw JSON keys as the question. Never label a field `value`. Use
+`secret` fields for API keys, tokens, passwords, and webhook secrets.
+
+Good labels:
+
+- "Which inbox should this check?"
+- "What Zendesk API key should this flow use?"
+- "Where should Telegram summaries be sent?"
+- "Should simple replies be sent automatically?"
+- "Which guidance document should replies follow?"
+
+Bad labels:
+
+- `supportInbox.value`
+- `zendesk_api_key value`
+- `notificationDestination`
+- `allowAutomaticReplies`
+
+Do not create or rerun the compile job while ordinary production binding gaps
+remain, unless the operator explicitly asks for a draft/demo compile or the
+missing item is a deeper integration contract that can only be discovered
+during compiler preflight. In that case, state that clearly in the job brief as
+an integration-discovery item, not as an ordinary binding question.
 
 ## Managed Compile Job
 
@@ -126,6 +176,11 @@ Coordinator instructions:
 - Delegate verification to a separate task that uses flowdown-compiler-validation. The compiler task must not self-verify or self-accept.
 - Require the compiler to update compilation-notes.md for the current source hash before validation.
 - Finalise only after the verification task passes: accept/register the build using flowdown-build-acceptance, then report the accepted build id and next steps to the operator in the same finalisation task.
+- The main chat completed the Binding Readiness Pass before starting this run.
+  Treat any remaining ordinary production binding gap as a preflight miss: do
+  not continue to compile/build. Report it back to the originating chat as a
+  clean business question for `user_prompt`, then stop or pause until the
+  binding document is completed.
 - If required binding or provider config values are missing, first try to infer
   them from existing bindings, provider configs, credentials, previous notes,
   current workspace files, and the operator's prior instructions. These run in
