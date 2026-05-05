@@ -47,11 +47,19 @@ function createTestRun() {
 function makeApi(options: { assistantText?: string } = {}) {
   const handlers = new Map<string, any>();
   const subagentRuns: any[] = [];
+  const sentMessages: any[] = [];
   const api = {
     registerGatewayMethod(name: string, handler: any) {
       handlers.set(name, handler);
     },
     runtime: {
+      channel: {
+        telegram: {
+          sendMessageTelegram: async (to: string, text: string, opts?: Record<string, unknown>) => {
+            sentMessages.push({ channel: "telegram", to, text, opts });
+          },
+        },
+      },
       subagent: {
         run: async (request: any) => {
           subagentRuns.push(request);
@@ -82,6 +90,7 @@ function makeApi(options: { assistantText?: string } = {}) {
       return response;
     },
     subagentRuns,
+    sentMessages,
   };
 }
 
@@ -268,6 +277,43 @@ describe("flow runtime gateway", () => {
       agentId: "passthrough",
     });
     expect(api.subagentRuns[0].sessionKey).toContain("agent:passthrough:flow-runtime:");
+  });
+
+  it("sends messages through configured channel runtime tools", async () => {
+    const run = createTestRun();
+    const api = makeApi();
+
+    const response = await api.call("flow.runtime.tools.call", {
+      runId: run.id,
+      name: "channel_send",
+      input: {
+        channel: "telegram",
+        to: "555000123",
+        text: "SHA-256: abc123",
+        accountId: "main",
+      },
+    });
+
+    expect(response).toMatchObject({
+      ok: true,
+      payload: {
+        tool: "channel_send",
+        status: "sent",
+        channel: "telegram",
+        to: "555000123",
+        accountId: "main",
+      },
+    });
+    expect(api.sentMessages).toHaveLength(1);
+    expect(api.sentMessages[0]).toMatchObject({
+      channel: "telegram",
+      to: "555000123",
+      text: "SHA-256: abc123",
+      opts: {
+        accountId: "main",
+      },
+    });
+    expect(typeof api.sentMessages[0].opts.idempotencyKey).toBe("string");
   });
 });
 

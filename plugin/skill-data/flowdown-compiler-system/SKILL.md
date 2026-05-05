@@ -340,13 +340,23 @@ dependencies over hidden global installs. Global installs, account logins, OAuth
 flows, and OS-level package changes must be explicit setup steps or operator
 approved actions.
 
-If the source says to notify Telegram, the artifact should normally use the
-operator-channel tool that already knows the operator's configured
-Telegram, Slack, email, and in-app routes. It needs a binding for the business
+If the source says to notify the operator, the artifact should normally use the
+operator-channel tool that already knows the operator's configured Telegram,
+Slack, email, and in-app routes. It needs a binding for the business
 destination, urgency, and message policy, not new Telegram connection code. It
 should call the runtime tool bridge, for example `flowdown tool
-operator_notify`, when that bridge exists. It must not ask an agent to send the message
-unless the source separately requires agent judgement about the message content.
+operator_notify`, when that bridge exists.
+
+If the source says to reply to the same Telegram, Slack, WhatsApp, Discord,
+Signal, iMessage, or Line conversation that triggered the run, the artifact
+should normally use `flowdown tool channel_send`. Read `channel` and the reply
+target from `input.payload.message`, usually `chatId` or `conversationId`, and
+send the generated reply text through the configured channel runtime. Do not
+write a fresh Telegram/Slack/WhatsApp client unless the channel runtime tool is
+missing and the operator has explicitly chosen a direct integration.
+
+The artifact must not ask an agent to send a message unless the source
+separately requires agent judgement about the message content.
 
 Compile reports must include the `toolPlan` so validation can reject builds
 that use LLMs as tool or gateway adapters.

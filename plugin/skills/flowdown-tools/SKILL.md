@@ -179,6 +179,12 @@ WhatsApp, email, webchat, and similar channels. Generated artifacts should use
 that object for message text, sender checks, human/system origin checks, and
 same-conversation reply targets.
 
+For same-conversation replies, use the runtime tool `channel_send` when it is
+available. Pass the message's `channel`, its `chatId` or `conversationId` as
+`to`, and the reply text. Do not create a new Telegram, Slack, WhatsApp, or
+email client inside the artifact when that channel is already configured in
+Easy.
+
 Readable channel-message triggers must be specific enough to match safely.
 They should name the channel or explicitly say all/any channel messages. For
 example, "When a Telegram message arrives" can match Telegram messages; "When
@@ -325,6 +331,8 @@ flowdown tool <tool-name> --json-stdin
 Use this when the operator has already configured a tool or channel and the artifact
 needs to use it deterministically, for example:
 
+- `channel_send` to send a text message through an already configured channel,
+  such as Telegram, Slack, WhatsApp, Discord, Signal, iMessage, or Line
 - `operator_notify` to send through configured Telegram, Slack, email,
   WhatsApp, and in-app routes
 - `operator_ask` to ask the operator and wait for a reply
@@ -343,6 +351,7 @@ operator/test-plan permission.
 
 Current built-in runtime tools:
 
+- `channel_send`
 - `operator_notify`
 - `operator_ask`
 

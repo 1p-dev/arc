@@ -22,6 +22,14 @@ This skill describes what compiled Flowdown mini-apps need regardless of languag
 
 The compiler must understand Easy's tool and gateway model before choosing an integration strategy. Read the runtime/tool specs as the public contract. Generated programs should reuse Easy tools the operator has already configured, such as operator notifications, Telegram, Slack, email, workspace files, providers, vault-backed credentials, and custom tools. They reach those tools through the Flowdown CLI, SDK, or runtime tool/RPC bridge. They must not assume they can call operator-session tools directly, and they must not use an agent as a relay for deterministic tool work.
 
+For conversation replies, prefer the platform channel bridge. If a flow is
+triggered by a Telegram, Slack, WhatsApp, Discord, Signal, iMessage, or Line
+message and needs to answer in that same conversation, the generated program
+should call `flowdown tool channel_send` with the normalised `channel`,
+`chatId` or `conversationId`, and reply text from `input.payload.message`.
+Only write direct channel client code when the runtime bridge is missing and
+the operator has explicitly selected that route.
+
 Flowdown compilation is the boundary between LLM reasoning and deterministic
 software. Use the LLM during pre-compile work to understand intent, resolve
 ambiguity, choose tools, confirm credentials/config, probe call shapes, inspect

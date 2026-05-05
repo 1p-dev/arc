@@ -9,6 +9,21 @@ const EXIT_SCHEMA_FAILED = 5;
 const EXIT_STOP_REQUESTED = 6;
 const DEFAULT_TIMEOUT_MS = 30_000;
 const LOCAL_RUNTIME_TOOL_DESCRIPTORS = {
+  channel_send: {
+    name: "channel_send",
+    description: "Send a text message through an already configured OpenClaw channel.",
+    parameters: {
+      type: "object",
+      required: ["channel", "to", "text"],
+      properties: {
+        channel: { type: "string" },
+        to: { type: "string" },
+        text: { type: "string" },
+        accountId: { type: "string" },
+        idempotencyKey: { type: "string" },
+      },
+    },
+  },
   operator_notify: {
     name: "operator_notify",
     description: "Send a one-way notification through the operator's configured channels.",

@@ -41,6 +41,26 @@ const TERMINAL_STATUSES = new Set(["completed", "failed", "stopped", "cancelled"
 const DEFAULT_RAW_LLM_AGENT_ID = "passthrough";
 
 const RUNTIME_TOOL_DESCRIPTORS = {
+  channel_send: {
+    name: "channel_send",
+    description: "Send a text message through an already configured OpenClaw channel, such as Telegram, Slack, WhatsApp, Discord, Signal, iMessage, or Line.",
+    parameters: {
+      type: "object",
+      required: ["channel", "to", "text"],
+      properties: {
+        channel: { type: "string", description: "Normalised channel id, such as telegram, slack, whatsapp, discord, signal, imessage, or line." },
+        to: { type: "string", description: "Conversation, chat, user, address, phone, or channel target accepted by the configured channel." },
+        text: { type: "string", description: "Message text to send." },
+        accountId: { type: "string", description: "Optional channel account id when the gateway has multiple accounts for the same channel." },
+        idempotencyKey: { type: "string", description: "Optional idempotency key. The runtime supplies one when omitted." },
+      },
+    },
+    probe: {
+      safeByDefault: true,
+      liveRequires: "live: true with channel, to, and text in input",
+      description: "Default probe validates the tool contract without sending a message. live: true sends the supplied test message.",
+    },
+  },
   operator_notify: {
     name: "operator_notify",
     description: "Send a one-way notification through the operator's configured channels, including Telegram when configured.",
@@ -306,6 +326,29 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
       return { ok: true, status: "live_probe_created", tool: tool.name, requestId, token, notifiedChannels, failedChannels };
     }
 
+    if (tool.name === "channel_send") {
+      const run = requireRun(params);
+      const input = isPlainObject(params.input) ? params.input : {};
+      const result = await sendRuntimeChannelMessage(api, {
+        channel: requiredString(input.channel, "input.channel"),
+        to: requiredString(input.to, "input.to"),
+        text: requiredString(input.text, "input.text"),
+        accountId: typeof input.accountId === "string" ? input.accountId : undefined,
+        idempotencyKey: typeof input.idempotencyKey === "string" && input.idempotencyKey.trim()
+          ? input.idempotencyKey.trim()
+          : `flow_probe_${run.id}_${randomUUID()}`,
+      });
+      if (!result.ok) throw new Error(result.error);
+      return {
+        ok: true,
+        status: "live_probe_sent",
+        tool: tool.name,
+        channel: result.channel,
+        to: result.to,
+        accountId: result.accountId,
+      };
+    }
+
     return { ok: false, status: "unsupported_probe", tool: tool.name };
   });
 
@@ -355,6 +398,26 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
         token,
         notifiedChannels,
         failedChannels,
+      };
+    }
+
+    if (tool.name === "channel_send") {
+      const result = await sendRuntimeChannelMessage(api, {
+        channel: requiredString(input.channel, "channel"),
+        to: requiredString(input.to ?? input.chatId ?? input.conversationId, "to"),
+        text: requiredString(input.text ?? input.message, "text"),
+        accountId: typeof input.accountId === "string" ? input.accountId : undefined,
+        idempotencyKey: typeof input.idempotencyKey === "string" && input.idempotencyKey.trim()
+          ? input.idempotencyKey.trim()
+          : `flow_${run.id}_channel_send_${randomUUID()}`,
+      });
+      if (!result.ok) throw new Error(result.error);
+      return {
+        tool: tool.name,
+        status: "sent",
+        channel: result.channel,
+        to: result.to,
+        accountId: result.accountId,
       };
     }
 
@@ -456,6 +519,15 @@ function getRuntimeTool(name: string): (typeof RUNTIME_TOOL_DESCRIPTORS)[Runtime
 }
 
 function responseShapeForRuntimeTool(name: RuntimeToolName): Record<string, unknown> {
+  if (name === "channel_send") {
+    return {
+      tool: "channel_send",
+      status: "sent|dry_run|live_probe_sent",
+      channel: "string",
+      to: "string",
+      accountId: "string|null",
+    };
+  }
   if (name === "operator_notify") {
     return {
       tool: "operator_notify",
@@ -474,6 +546,73 @@ function responseShapeForRuntimeTool(name: RuntimeToolName): Record<string, unkn
     notifiedChannels: "string[]?",
     failedChannels: "string[]?",
   };
+}
+
+const CHANNEL_SEND_FN: Record<string, string> = {
+  telegram: "sendMessageTelegram",
+  slack: "sendMessageSlack",
+  discord: "sendMessageDiscord",
+  signal: "sendMessageSignal",
+  whatsapp: "sendMessageWhatsApp",
+  imessage: "sendMessageIMessage",
+  line: "sendMessageLine",
+};
+
+async function sendRuntimeChannelMessage(
+  api: OpenClawPluginApi,
+  params: {
+    channel: string;
+    to: string;
+    text: string;
+    accountId?: string;
+    idempotencyKey: string;
+  },
+): Promise<{ ok: true; channel: string; to: string; accountId: string | null } | { ok: false; error: string }> {
+  const channel = params.channel.trim().toLowerCase();
+  const to = params.to.trim();
+  const text = params.text;
+  const fnName = CHANNEL_SEND_FN[channel];
+  if (!fnName) {
+    return {
+      ok: false,
+      error: `channel '${channel}' has no supported send function`,
+    };
+  }
+
+  const runtime = (api as any)?.runtime;
+  const channelRuntime = runtime?.channel?.[channel];
+  if (!channelRuntime) {
+    return {
+      ok: false,
+      error: `channel '${channel}' not available on this gateway build`,
+    };
+  }
+
+  const sendFn = channelRuntime[fnName];
+  if (typeof sendFn !== "function") {
+    return {
+      ok: false,
+      error: `'${fnName}' not exposed on api.runtime.channel.${channel}`,
+    };
+  }
+
+  try {
+    await sendFn(to, text, {
+      accountId: params.accountId,
+      idempotencyKey: params.idempotencyKey,
+    });
+    return {
+      ok: true,
+      channel,
+      to,
+      accountId: params.accountId ?? null,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
 }
 
 function parseUrgency(value: unknown): Urgency {
