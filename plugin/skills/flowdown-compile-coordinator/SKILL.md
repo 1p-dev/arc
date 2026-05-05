@@ -39,6 +39,38 @@ compiler-system skill data and may not appear as a normal global skill file.
 
 Load `user-prompt` only when required binding, provider, or secret values are missing.
 
+## Binding Questions
+
+Bindings are operator-facing business choices, not raw config chores.
+
+Before asking anything, try to resolve the value from the current workspace,
+existing `bindings.json`, provider configs, saved credentials, previous
+`compilation-notes.md`, the job brief, and the operator's prior instructions.
+These mini-apps run in the operator's own environment, so it is acceptable to
+write the local binding/config the program needs once the value is known. Do
+not ask the operator to retype information the system already has.
+
+When a value is genuinely missing, route it back to the originating main chat.
+Binding collection should be asked with `user_prompt` in that chat, not through
+the notification inbox reply field. If the missing value is known before the
+compile job starts, the operator-chat agent must ask before creating/rerunning
+the job. If the coordinator discovers the gap inside the job, write a clear
+binding gap for the originating chat and pause/fail cleanly until the main chat
+agent collects the answer with `user_prompt`, then starts a fresh run or resumes
+with the completed binding document. Use an operator notification only as a
+pointer back to the source chat when the blocked job must alert the operator.
+
+Question wording must be plain English:
+
+- ask "Which inbox should this check?" not "supportInbox.value"
+- ask "What Zendesk API key should this flow use?" not "zendesk_api_key value"
+- ask "Should simple replies be sent automatically?" not "allowAutomaticReplies"
+- use `secret` fields for API keys and tokens
+
+Never display raw keys, tokens, secret values, or internal field names unless the
+operator explicitly asks for a technical view. Never label a field simply
+`value`.
+
 ## Required Plan
 
 Write `plan.md` before spawning the compiler worker. It must contain these separate tasks:
@@ -49,7 +81,9 @@ Write `plan.md` before spawning the compiler worker. It must contain these separ
    - Check for `compilation-notes.md` in the same directory as `FLOW.md`.
    - If notes exist, pass their path and relevant contents to the compiler and validator.
    - If notes are missing, record that this is the first compile or that no previous notes were found.
-   - If production values are missing, ask through `user_prompt` typed fields before acceptance.
+   - Resolve production values from existing local context first. If values are
+     still missing, ask with plain-English typed fields as described in
+     **Binding Questions** before acceptance.
    - This is coordinator work. It is not a worker task unless the operator
      explicitly asks for a separate audit.
 
@@ -82,7 +116,10 @@ Do not split `Finalise accepted build` into separate acceptance and reporting ta
   `flowdown-compiler`; that wastes a worker run and delays the real compile.
 - Do not use a previous accepted build as the answer when the operator requested a fresh compile or recompile.
 - Do not create cron jobs, scheduled watchers, or polling reminders for compile status.
-- Do not guess missing bindings, credentials, provider configs, chat ids, inbox ids, prompts, or API endpoints.
+- Do not guess missing bindings, credentials, provider configs, chat ids, inbox
+  ids, prompts, or API endpoints. But do try to discover them from existing
+  local config, previous notes, provider definitions, and credentials before
+  asking the operator.
 - Do not spawn a fresh worker after a stuck or silent task without first running the **Before Retrying** check below.
 - Audit the full task board (`job_status`) on every wake and before every dispatch — not just the task you are about to spawn. Fail dead-weight tasks with a clear reason (`task_fail` with "superseded" or "no longer required"); there is no `task_delete`. If the same compile/validation/finalisation shape fails twice with near-identical reason or session digest, treat it as a loop: confirm 100%, `task_fail` the in-flight one with "loop detected", `operator_ask` with evidence and options, then stop. See `job-coordinator` → Task health audit and Loop detection.
 

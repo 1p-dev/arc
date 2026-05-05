@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bell, MessageSquare, Volume2, VolumeX, X, Send } from "lucide-react";
+import { Bell, ExternalLink, MessageSquare, Volume2, VolumeX, X, Send } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { useJobsApi, useOperatorInbox, useOperatorRequests, type MailboxMessage, type OperatorRequest, type Run } from "@/gateway/jobsApi";
@@ -138,6 +138,7 @@ export default function OperatorInbox() {
   const [hasFreshUnread, setHasFreshUnread] = useState(false);
   const [startingMessageId, setStartingMessageId] = useState<string | null>(null);
   const [openingMessageId, setOpeningMessageId] = useState<string | null>(null);
+  const [openingRequestId, setOpeningRequestId] = useState<string | null>(null);
   const initializedRef = useRef(false);
   const knownMessageIdsRef = useRef<Set<string>>(new Set());
   const dismissedIdsRef = useRef<Set<string>>(new Set());
@@ -261,6 +262,7 @@ export default function OperatorInbox() {
       const sessionFromRuns = bestRun?.coordinatorSessionKey;
 
       const resolved =
+        detail.job.createdBySession ??
         sessionFromReferencedRun ??
         sessionFromRuns ??
         detail.job.team.coordinator.sessionKey ??
@@ -275,6 +277,70 @@ export default function OperatorInbox() {
     [api],
   );
 
+  const resolveRequestSessionKey = useCallback(
+    async (req: OperatorRequest): Promise<string | null> => {
+      if (req.source.kind === "agent") {
+        const sessionKey = req.source.sessionKey;
+        return typeof sessionKey === "string" && sessionKey.trim() ? sessionKey.trim() : null;
+      }
+
+      if (req.source.kind !== "job") return null;
+      const jobId = typeof req.source.jobId === "string" ? req.source.jobId : "";
+      if (!jobId) return null;
+
+      const cached = sessionKeyCacheRef.current.get(jobId);
+      if (cached) return cached;
+
+      const detail = await api.getJob(jobId);
+      if (!detail) return null;
+
+      const runId = typeof req.source.runId === "string" ? req.source.runId : "";
+      const sourceRunSession = runId
+        ? detail.runs.find((run) => run.id === runId)?.coordinatorSessionKey
+        : undefined;
+
+      const bestRun = [...detail.runs]
+        .sort((a, b) => (runPriority[b.status] - runPriority[a.status]) || b.order - a.order)
+        .find((run) => Boolean(run.coordinatorSessionKey));
+
+      const resolved =
+        detail.job.createdBySession ??
+        sourceRunSession ??
+        bestRun?.coordinatorSessionKey ??
+        detail.job.team.coordinator.sessionKey ??
+        null;
+
+      if (resolved) sessionKeyCacheRef.current.set(jobId, resolved);
+      return resolved;
+    },
+    [api],
+  );
+
+  const openOperatorRequestContext = useCallback(
+    async (req: OperatorRequest) => {
+      if (openingRequestId) return;
+      setOpeningRequestId(req.id);
+
+      try {
+        const sessionKey = await resolveRequestSessionKey(req);
+        setOpen(false);
+        if (sessionKey) {
+          navigate(`/?session=${encodeURIComponent(sessionKey)}`);
+          return;
+        }
+
+        if (req.source.kind === "job" && typeof req.source.jobId === "string") {
+          navigate(`/jobs/${encodeURIComponent(req.source.jobId)}?tab=coordinator`);
+        } else {
+          navigate("/activity");
+        }
+      } finally {
+        setOpeningRequestId(null);
+      }
+    },
+    [navigate, openingRequestId, resolveRequestSessionKey],
+  );
+
   const openAlertChat = useCallback(
     async (msg: MailboxMessage) => {
       if (openingMessageId || startingMessageId) return;
@@ -282,8 +348,13 @@ export default function OperatorInbox() {
 
       try {
         await markRead([msg.id]).catch(() => {});
+        const sessionKey = await resolveSessionKey(msg);
         setOpen(false);
-        navigate(`/jobs/${encodeURIComponent(msg.jobId)}?tab=coordinator`);
+        if (sessionKey) {
+          navigate(`/?session=${encodeURIComponent(sessionKey)}`);
+        } else {
+          navigate(`/jobs/${encodeURIComponent(msg.jobId)}?tab=coordinator`);
+        }
       } finally {
         setOpeningMessageId(null);
       }
@@ -351,6 +422,16 @@ export default function OperatorInbox() {
                           {req.source.kind} · {timeAgo(req.createdAt)}
                           {req.channels.length > 0 && ` · sent to ${req.channels.join(", ")}`}
                         </p>
+                        <button
+                          type="button"
+                          onClick={() => { void openOperatorRequestContext(req); }}
+                          disabled={openingRequestId === req.id}
+                          className="mt-1 inline-flex items-center gap-1 rounded-md border border-border bg-card px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
+                          title="Open the chat or job this request came from"
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                          Open source
+                        </button>
                       </div>
                       <button
                         onClick={() => { void cancelRequest(req.id); }}

@@ -155,6 +155,12 @@ conflict must be reported.
 
 Business phrases such as "support inbox", "approved guidance", "Telegram summary", or "review log" become binding slots. Concrete values live outside `FLOW.md`, normally in `flows/<flow-name>/bindings.json` or runtime binding input.
 
+Bindings should be resolved before they are asked for. The compiler/coordinator
+must first inspect existing local context: prior `bindings.json`, provider
+configs, accepted build config, saved credentials, previous
+`compilation-notes.md`, the job brief, and the operator's earlier instructions.
+Do not make the operator re-enter values the system can already infer.
+
 Binding values are strict JSON by default. Properties intended as LLM/agent prompt text must use a property-name prefix:
 
 ```json
@@ -165,7 +171,20 @@ Binding values are strict JSON by default. Properties intended as LLM/agent prom
 }
 ```
 
-Missing required production bindings block acceptance. The coordinator collects missing values through typed `user_prompt` fields, not loose chat.
+Missing required production bindings block acceptance. The operator-chat agent
+collects missing values through typed `user_prompt` fields in the originating
+main chat, not loose chat and not a notification inbox form. A coordinator or
+compiler that discovers a gap inside a job reports the gap back to the source
+chat and waits for a rerun/resume with completed bindings.
+
+When asking for missing bindings, ask as a human business question in the
+originating main chat. Do not expose internal JSON keys as the prompt, do not
+use generic labels like `value`, and do not show raw secret values. Use secret
+fields for API keys/tokens. Once the operator supplies or
+confirms a credential, the local flow config/bindings may contain the raw value
+or a secret reference needed to run on this machine. Do not copy that raw secret
+into generated defaults, chat, reports, logs, compile notes, validation output,
+or any operator-visible status text.
 
 ## Separation Of Duties
 

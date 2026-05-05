@@ -38,10 +38,14 @@ Concrete system access is supplied through bindings, not through `FLOW.md`.
 When the source says "the support inbox", "approved support guidance", "the
 review log", "ask Frank for approval", or similar business phrases, extract a
 binding slot and resolve it from `flows/<flow-name>/bindings.json` or runtime
-binding input. Do not invent provider ids, mailbox names, credentials, storage
-paths, or prompt text. If a required binding is missing, produce a binding gap
-and stop acceptance. A draft/demo build is acceptable only when it is clearly
-marked as not production-accepted.
+binding input. Before declaring a gap, inspect existing local context that the
+coordinator provides or that is adjacent to the flow: previous `bindings.json`,
+provider configs, accepted build config, saved credentials, previous
+`compilation-notes.md`, and the job brief. Do not ask for values the system can
+work out itself. Do not invent provider ids, mailbox names, credentials,
+storage paths, or prompt text. If a required binding is still missing, produce a
+binding gap and stop acceptance. A draft/demo build is acceptable only when it
+is clearly marked as not production-accepted.
 
 Binding values are strict JSON by default. Booleans, numbers, arrays, objects,
 and ordinary strings are deterministic configuration. Any binding property that
@@ -53,9 +57,19 @@ report for review.
 
 If a required binding is missing, report it as `bindingGaps`. Do not ask for
 values directly from inside the generated artifact and do not invent values.
-The compile coordinator should collect missing binding/provider values through
-the `user_prompt` tool using typed fields, then rerun or resume compilation with
-the completed binding document.
+The operator-chat agent should collect missing binding/provider values in the
+originating main chat with `user_prompt`. The compiler should describe the gap
+in business language for that prompt, then stop or return the gap to the
+coordinator. Do not turn the notification inbox into the binding form. The
+question must be plain English and business-facing: "Which inbox should this
+check?", "What Zendesk API key should this flow use?", "Should simple replies
+be sent automatically?". Do not surface raw JSON keys, do not label fields as
+`value`, and do not show secrets. API keys and tokens should use secret fields.
+Once supplied or confirmed by the
+operator, local flow config/bindings may contain the credential itself or a
+secret reference needed to run on this machine. That does not make it acceptable
+to expose the secret elsewhere: chat, reports, compile notes, logs, validation
+output, and generated default configuration must stay redacted.
 
 Source-required agent judgement is mandatory. If the Flowdown source says to use the default agent, a named agent, an LLM, or agent judgement for classification, review, drafting, approval preparation, research, interpretation, or any other decision, the artifact must call the runtime agent interface for that work. Do not replace a source-required agent call with local deterministic rules or heuristics just because the answer seems obvious. If the required agent call cannot be implemented with the current runtime surface, stop compilation and report the missing runtime bridge.
 
@@ -156,7 +170,7 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
    3. optional JSON file at `FLOWDOWN_FLOW_CONFIG_PATH`
    4. optional `config` object inside `EASY_FLOW_INPUT_JSON`
 
-   Validate the merged configuration against `config.schema.json` before doing work. Put operational parameters in config instead of hard-coding them: inbox names, polling limits, batch sizes, timeouts, retry counts, notification destinations, dry-run switches, API endpoint names, and feature flags. Do not put secrets in `default-config.json`; secrets must come from the local environment, provider runtime token, run context, credential store, or another approved host mechanism.
+   Validate the merged configuration against `config.schema.json` before doing work. Put operational parameters in config instead of hard-coding them: inbox names, polling limits, batch sizes, timeouts, retry counts, notification destinations, dry-run switches, API endpoint names, and feature flags. Do not put secrets in `default-config.json`; secrets must come from the local environment, provider runtime token, run context, credential store, local operator-managed bindings/config, or another approved host mechanism. Generated defaults must never contain raw secrets.
 
 6. **Extract and validate bindings.**
    Identify every business tool or resource in the source that needs a concrete
@@ -170,6 +184,12 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
    work starts. Required unresolved bindings must appear in `bindingGaps` in the
    compile report, and the build must not be accepted for production while any
    required binding gap remains.
+
+   Before marking a binding unresolved, try to resolve it from prior bindings,
+   provider definitions, saved credentials, previous compilation notes, accepted
+   build config, and the job brief. If it is still missing, describe the needed
+   value in human language for the coordinator. Do not tell the coordinator to
+   ask for `value`, `key`, or raw internal property names.
 
    A binding may mix strict config properties and prompt properties. Strict
    values are ordinary JSON. Prompt properties must have names prefixed with

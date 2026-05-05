@@ -41,11 +41,18 @@ Before creating the job:
 - Identify the workspace id.
 - Identify the exact `FLOW.md` path.
 - Note whether `compilation-notes.md` exists beside `FLOW.md`; pass that fact to the coordinator.
+- Check whether a nearby `bindings.json`, provider config, existing flow config,
+  or previous `compilation-notes.md` already answers obvious binding questions.
 - Run `flowdown_lint`.
 - If lint fails, route back to `flowdown` to fix the source.
 - If the flow still reads like implementation pseudo-code, route back to `flowdown`.
 
-If the source file or workspace is unknown, ask for that missing reference. Do not ask why the operator wants a compile.
+If the source file or workspace is unknown, ask for that missing reference. Do
+not ask why the operator wants a compile. If obvious bindings are missing before
+the compile job starts, ask in this main operator chat with `user_prompt` first.
+Use business labels, not internal config words. Do not show raw JSON keys as the
+question. For example, ask "Which inbox should this check?" rather than "provide
+supportInbox.value".
 
 ## Managed Compile Job
 
@@ -119,7 +126,28 @@ Coordinator instructions:
 - Delegate verification to a separate task that uses flowdown-compiler-validation. The compiler task must not self-verify or self-accept.
 - Require the compiler to update compilation-notes.md for the current source hash before validation.
 - Finalise only after the verification task passes: accept/register the build using flowdown-build-acceptance, then report the accepted build id and next steps to the operator in the same finalisation task.
-- If required binding or provider config values are missing, load user-prompt and ask the operator with typed fields. Do not ask in loose prose and do not guess values.
+- If required binding or provider config values are missing, first try to infer
+  them from existing bindings, provider configs, credentials, previous notes,
+  current workspace files, and the operator's prior instructions. These run in
+  the operator's own environment, so local config can contain the values needed
+  for the mini-app.
+- If values are still missing, ask the operator in the originating main chat
+  with `user_prompt`. Binding collection is main-chat work, not a notification
+  inbox form. Use typed fields before the job starts whenever the missing value
+  is already known. If the job discovers the gap later, the coordinator should
+  report a clean binding gap back to the originating chat and wait for the main
+  chat agent to ask with `user_prompt`, then rerun/resume compilation with the
+  completed binding document. Use an operator notification only as a pointer
+  back to the source chat when the job is already blocked. Keep the wording
+  human: "Which Telegram destination should receive the summary?", "What
+  Zendesk API key should this flow use?", "Should simple replies be sent
+  automatically?".
+  Never label fields as `value`, never expose raw config keys as the prompt,
+  and never ask for a value the system can work out itself.
+- Use `secret` fields for API keys/tokens. If the operator provides or confirms
+  a credential, it is acceptable to write the local binding/config needed by
+  the flow on this machine, but do not print raw secrets in chat, reports, logs,
+  compile notes, or validation output.
 - Do not create cron jobs or scheduled watchers to poll compile status.
 - If a worker task looks stuck, silent, or failed, do not spawn a fresh worker straight away. First run the Before Retrying check in `flowdown-compile-coordinator`: inspect `job_status`, treat abrupt ends (no `task_fail` reason, generic timeout, gateway restart) as not-real-failures, read `session_digest` of the prior worker, and check the workspace for partial artifacts. Resume the existing session when usable work survived; only retry fresh once you can name why the previous worker stopped.
 - Notify the operator with the accepted build id, validation summary, run instructions, and any trigger/provider follow-up.
