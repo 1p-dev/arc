@@ -23,6 +23,7 @@ These appear in the system prompt XML list as normal. They cover routing, orches
 | `workspace-guide` | File operations |
 | `toolbox` | Tool installation |
 | `skill-catalogue` | Points agents to `skills_search` tool |
+| `skill-router` | Read-only map of skill-management capabilities + cross-cutting rules every SKILL.md must follow |
 
 ### Tier 2: Deferred (discoverable via search)
 

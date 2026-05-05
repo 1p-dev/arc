@@ -77,8 +77,10 @@ The request is to change *how the agent platform works*, not to produce a delive
 
 | Domain | Read this skill |
 |---|---|
+| Skills (overview, where things live, cross-cutting rules) | `skill-router` |
 | Skills (interactive co-design / training mode) | `skill-learning` |
 | Skills (search / install / test / sync / package mechanics) | `universal-skills-manager` |
+| Skills (split a too-long skill, audit shape) | `refactor-skill` |
 | Agents | `agent-ops` (then `site_admin` tools) |
 | Flows (authoring / editing / compiling / running) | `flow-router` |
 | Triggers / cron / scheduling / providers | `flow-router`, then `trigger-setup` or `provider-builder` |
@@ -334,7 +336,8 @@ Operator says "do X"
 
 | When you reach... | Read this skill |
 |---|---|
-| META path (skills) | `skill-learning` (interactive co-design), `universal-skills-manager` (mechanics) |
+| META path (skills, overview/rules) | `skill-router` |
+| META path (skills, co-design / mechanics / refactor) | `skill-learning`, `universal-skills-manager`, `refactor-skill` |
 | META/FLOW path (any Flowdown work) | `flow-router` |
 | Flow authoring/editing | `flowdown` after `flow-router` chooses that path |
 | Trigger/provider setup | `trigger-setup`, or `provider-builder` after `flow-router` chooses that path |

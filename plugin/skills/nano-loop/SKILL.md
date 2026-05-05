@@ -84,7 +84,7 @@ When a save trigger fires, do NOT grab the first save tool that comes to mind. L
 
 Load both. The first tells you *how to decide*; the second tells you *which paths you actually have*. Do not invent a new save mechanism.
 
-**Skill manage is the first-choice destination for any lesson about how a tool, skill, or flow behaves.** If an existing skill covers the topic, edit it. If no skill exists, offer to create one (via `skill-learning`). `save_memory` is a fallback for lessons that don't fit any skill and aren't worth a concept file -- do not reach for it until you've ruled out skill-manage.
+**Skill manage is the first-choice destination for any lesson about how a tool, skill, or flow behaves.** If an existing skill covers the topic, edit it. If no skill exists, offer to create one (via `skill-learning`). For the full map of skill-management capabilities (cross-cutting rules, where to install, when to refactor), `skill-router` is the read-only overview. `save_memory` is a fallback for lessons that don't fit any skill and aren't worth a concept file -- do not reach for it until you've ruled out skill-manage.
 
 **This is interrupt-driven.** The moment any trigger below fires, stop what you were doing, route per above, then resume. Not at end of turn. Not "I'll come back to it." Now, while the context is fresh. Delivering the result and forgetting how you got there means the next agent hits the same wall.
 
