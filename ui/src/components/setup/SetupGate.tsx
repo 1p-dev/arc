@@ -1,85 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, Copy, Loader2, Radio, RefreshCw } from "lucide-react";
+import { Loader2, Radio, RefreshCw } from "lucide-react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { isConfigured, loadConfig } from "@/gateway/settings";
 import { SetupForm } from "./SetupForm";
 import { PairingPrompt } from "./PairingPrompt";
 import { ConnectionStatus } from "./ConnectionStatus";
-
-/** Maps known gateway errors to user-friendly descriptions with fix instructions. */
-function ErrorDetail({ error }: { error: string }) {
-  const info = getErrorInfo(error);
-  return (
-    <div className="rounded-lg bg-destructive/10 border border-destructive/20 px-4 py-3 text-left space-y-2">
-      <p className="text-[15px] font-medium text-destructive">{info.title}</p>
-      <p className="text-[15px] leading-relaxed text-muted-foreground">{info.description}</p>
-      {info.command && <CopyableCommand command={info.command} />}
-    </div>
-  );
-}
-
-function CopyableCommand({ command }: { command: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = () => {
-    navigator.clipboard.writeText(command).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  };
-  return (
-    <div className="relative group">
-      <pre className="text-[13px] leading-relaxed bg-background/60 rounded px-3 py-2 pr-9 whitespace-pre-wrap break-all font-mono text-foreground">
-        {command}
-      </pre>
-      <button
-        onClick={copy}
-        className="absolute top-1.5 right-1.5 p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
-        title="Copy to clipboard"
-      >
-        {copied ? (
-          <Check className="w-3.5 h-3.5 text-green-500" />
-        ) : (
-          <Copy className="w-3.5 h-3.5" />
-        )}
-      </button>
-    </div>
-  );
-}
-
-function getErrorInfo(error: string): {
-  title: string;
-  description: string;
-  command?: string;
-} {
-  if (error.includes("origin not allowed")) {
-    const origin = typeof window !== "undefined" ? window.location.origin : "https://your-origin";
-    return {
-      title: "Origin not allowed",
-      description:
-        "The gateway rejected this connection because the browser's origin is not in the allow-list. " +
-        "Add your origin to the gateway config:",
-      command: `openclaw config set gateway.controlUi.allowedOrigins '["${origin}"]'`,
-    };
-  }
-  if (error.includes("unauthorized") || error.includes("401")) {
-    return {
-      title: "Authentication failed",
-      description:
-        "The gateway rejected the credentials. Check that the token or password in the connection settings matches your gateway config.",
-    };
-  }
-  if (error.includes("ECONNREFUSED") || error.includes("connect ECONNREFUSED")) {
-    return {
-      title: "Gateway unreachable",
-      description:
-        "Could not connect to the gateway. Check that the gateway is running and the URL is correct.",
-    };
-  }
-  return {
-    title: "Connection error",
-    description: error,
-  };
-}
+import { ErrorDetail } from "./setupErrors";
 
 const STEPS = [
   { key: "connecting", label: "Opening connection" },

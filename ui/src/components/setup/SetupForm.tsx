@@ -5,6 +5,7 @@ import { saveConfig, defaultConfig, normaliseUrl, resolveGatewayUrl, loadConfig,
 import { createSidecarApi } from "@/gateway/sidecarApi";
 import type { GatewayConfig } from "@/gateway/types";
 import { ConnectionStatus } from "./ConnectionStatus";
+import { ErrorDetail } from "./setupErrors";
 
 interface SetupFormProps {
   initialError?: string | null;
@@ -22,7 +23,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
   const apiUrl = getApiUrl();
   const [showPassword, setShowPassword] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [loginError, setLoginError] = useState<string | null>(null);
+  const [loginError, setLoginError] = useState<unknown>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
   const isConnecting =
@@ -65,13 +66,14 @@ export function SetupForm({ initialError }: SetupFormProps) {
         gateway.connect(config);
       }
     } catch (err) {
-      setLoginError(err instanceof Error ? err.message : "Login failed");
+      setLoginError(err ?? new Error("Login failed"));
     } finally {
       setIsLoggingIn(false);
     }
   }
 
-  const displayError = loginError ?? error ?? initialError ?? null;
+  const displayError: unknown = loginError ?? error ?? initialError ?? null;
+  const hasError = displayError != null && displayError !== "";
   const canSubmit = direct
     ? form.url.trim() && form.token.trim()
     : username.trim() && password.trim();
@@ -241,8 +243,10 @@ export function SetupForm({ initialError }: SetupFormProps) {
               {isLoggingIn ? "Signing in…" : isConnecting ? "Connecting…" : direct ? "Connect" : "Sign in"}
             </button>
 
-            {(status !== "disconnected" || displayError) && (
-              <ConnectionStatus status={status} error={displayError} />
+            {hasError && <ErrorDetail error={displayError} />}
+
+            {!hasError && status !== "disconnected" && (
+              <ConnectionStatus status={status} error={null} />
             )}
           </form>
         </div>
