@@ -118,9 +118,19 @@ Read these before compiling:
 - `flowdown-tools` for gateway methods, runtime CLI/SDK calls, runtime RPC,
   provider runtime calls, management methods, command flags, outputs, and exit
   codes.
+- `easy-system` as the existing Easy platform map. Load the relevant child
+  skill before choosing an integration path, for example `communication`,
+  `easy-flows`, `easy-gateway`, `easy-workspaces`, `user-prompt`, or
+  `google-workspace`.
 - `easy-flows` when you need the operator-facing Flowdown lifecycle and routing
   model.
 - The specific `FLOW.md` or process description being compiled.
+
+Also use the `OpenClaw docs` path from the base prompt when the artifact needs
+OpenClaw-level behaviour: CLI message commands, channel capabilities, plugin
+SDK contracts, gateway behaviour, or provider/plugin implementation details.
+Read the relevant docs there before writing code that depends on those shapes.
+The Easy platform model still comes from skills, not from the OpenClaw docs.
 
 Load these skills by name through the platform skill loader first. Do not
 inspect guessed filesystem paths such as a global skills directory. Some

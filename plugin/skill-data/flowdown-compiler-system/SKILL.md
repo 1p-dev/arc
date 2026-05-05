@@ -19,10 +19,10 @@ Lifecycle:
 1. author readable `FLOW.md`
 2. lint source
 3. start a managed compile job
-4. coordinator plans separate build, validation, and finalisation tasks
+4. coordinator plans a build task and one combined validate/accept/deliver task
 5. compiler agent creates a maintainable mini-app
 6. validator independently checks the generated output
-7. coordinator finalises by accepting/registering the verified build and reporting the result
+7. the same validation task accepts/registers only after `PASS`, then reports the result
 8. runtime starts accepted builds on demand or from approved triggers/providers
 
 Each compile attempt should have a fresh job, coordinator session, validation
@@ -49,6 +49,57 @@ timestamp or short random suffix.
   notifications, Telegram, Slack, email, workspace files, vault, and providers,
   should be reused through the Flowdown runtime when available.
 - Gateway management methods are for agents, coordinators, UI, and tests. A normal compiled artifact uses run-scoped runtime CLI/SDK/RPC only.
+
+## Installed Runtime Documentation
+
+Compiler agents must use installed public contracts, not private repository
+paths or guessed host internals. Load these by skill name before designing a
+build:
+
+- `flowdown-tools` for the runtime CLI, SDK, tool bridge, providers, triggers,
+  and management methods.
+- `easy-system` as the existing platform map. From there, load the relevant
+  child skill for the capability you need, such as `communication`,
+  `easy-flows`, `easy-gateway`, `easy-workspaces`, `user-prompt`, or
+  `google-workspace`.
+- `communication` when the flow reaches or asks the operator.
+- `trigger-setup` when the flow starts from inbound events, cron, webhooks, or
+  providers.
+- `provider-builder` when a provider must be created or changed.
+
+The base prompt already gives an `OpenClaw docs` path. That path is for
+OpenClaw documentation: CLI commands, channel docs, plugin SDK docs, gateway
+behaviour, and other OpenClaw-level contracts.
+
+When the generated program needs to rely on OpenClaw behaviour, read the
+relevant docs from that prompted location before writing code. Useful docs
+commonly include:
+
+- `cli/message.md` for message CLI shape and limitations
+- `channels/index.md` and `channels/<channel>.md` for Telegram, Slack,
+  WhatsApp, email, and other channel behaviour
+- `cli/plugins.md`, `tools/plugin.md`, and `tools/skills.md` for plugin and
+  skill tooling
+- `plugins/building-plugins.md` and `plugins/sdk-provider-plugins.md` for
+  provider/plugin contracts when a custom provider or plugin is genuinely
+  needed
+
+Use these docs to confirm what OpenClaw can already do and how it expects calls
+to be shaped. Do not guess a CLI command, channel reply shape, provider event
+shape, or plugin SDK method when the docs can answer it.
+
+Easy platform documentation is the skills layer. Use `skills_load` and
+`skills_search`, not the OpenClaw docs path, to understand Easy features,
+Flowdown, jobs, communication, workspaces, providers, prompts, and tool
+routing. Do not refer to `planning/`, local repo source, or machine-only notes
+as compiler contracts.
+
+Use the existing Easy skills as the capability catalogue. Do not create a new
+tool or adapter until you have checked the platform route first. For example,
+operator messages should go through `communication` / operator-channel tooling;
+Google Workspace work should go through `google-workspace` and its child
+skills; Flowdown runs, triggers, providers, and runtime calls should go through
+`flowdown-tools`.
 
 ## Operator Language
 
@@ -312,6 +363,8 @@ or any operator-visible status text.
 - `nano-flow-compiler` is force-loaded only on the dedicated compiler agent and routes that agent to the correct compile-stage skill.
 - `flowdown-compiler` builds the artifact and evidence.
 - `flowdown-compiler-validation` verifies the generated output.
-- `flowdown-build-acceptance` performs the mechanical acceptance step after validation.
+- `flowdown-build-acceptance` performs the mechanical acceptance step after validation `PASS`.
+- Validation, acceptance, and operator delivery should normally be one combined
+  task after build. Keep that combined task separate from the build task.
 
 The same task must not both create and accept the build.

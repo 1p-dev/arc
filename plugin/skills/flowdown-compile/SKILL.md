@@ -27,10 +27,10 @@ The only normal operator-facing compile path is:
 3. start the coordinator run returned by that job
 4. spawn the coordinator session returned for that run
 5. coordinator loads `flowdown-compile-coordinator`
-6. coordinator plans separate compile, validation, and finalisation tasks
+6. coordinator plans a compile/build task and one combined validate/accept/deliver task
 7. coordinator delegates build work to `flowdown-compiler`
-8. coordinator delegates verification to `flowdown-compiler-validation`
-9. coordinator accepts only through `flowdown-build-acceptance`
+8. coordinator delegates the combined validate/accept/deliver task
+9. that task validates first, then accepts through `flowdown-build-acceptance`, then delivers the operator report
 
 Do not start compilation from the operator chat with shell commands, raw gateway calls, direct compiler sessions, cron watchers, or polling reminders.
 
@@ -188,14 +188,19 @@ Coordinator instructions:
 - The coordinator must do source/preflight and write the plan itself before
   spawning any worker. Do not delegate the setup/plan task to
   `flowdown-compiler`.
-- The plan must have separate downstream tasks for compile/build,
-  verification, and finalisation.
+- The plan must have two downstream worker tasks after coordinator preflight:
+  compile/build, then validate/accept/deliver.
 - Preflight must look for source-adjacent compilation-notes.md and pass it to
-  compile and validation.
+  compile and the combined validate/accept/deliver task.
 - Delegate compile/build work to agentId "flowdown-compiler". That task produces files and evidence only.
-- Delegate verification to a separate task that uses flowdown-compiler-validation. The compiler task must not self-verify or self-accept.
+- Delegate validation, acceptance, and delivery to one separate task after
+  compile/build completes. That task must use flowdown-compiler-validation
+  first, and may use flowdown-build-acceptance only after validation passes.
+  The compiler task must not self-verify or self-accept.
 - Require the compiler to update compilation-notes.md for the current source hash before validation.
-- Finalise only after the verification task passes: accept/register the build using flowdown-build-acceptance, then report the accepted build id and next steps to the operator in the same finalisation task.
+- The combined validate/accept/deliver task must stop on `BLOCKED` or `FAIL`.
+  On `PASS`, accept/register the build using flowdown-build-acceptance, then
+  report the accepted build id and next steps to the operator in the same task.
 - The main chat completed the Binding Readiness Pass before starting this run.
   Treat any remaining ordinary production binding gap as a preflight miss: do
   not continue to compile/build. Report it back to the originating chat as a
@@ -236,10 +241,12 @@ Minimum plan shape:
 
 1. `Source and binding preflight`
 2. `Compile/build artifact`
-3. `Verify generated build`
-4. `Finalise accepted build`
+3. `Validate, accept, and deliver build`
 
-The same LLM session must not both produce and authorise the build. If no separate verifier agent exists, the coordinator performs verification as a separate task with fresh evidence and an explicit second-sweep mindset.
+The same LLM session must not both produce and authorise the build. Validation,
+acceptance, and delivery may be one task because acceptance and reporting are
+mechanical follow-through after validation passes. Keep that combined task
+separate from the compile/build task and require fresh second-sweep evidence.
 
 ## Operator Chat Expectations
 

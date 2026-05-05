@@ -1,6 +1,6 @@
 ---
 name: flowdown-compile-coordinator
-description: Coordinate a managed Flowdown compile job. Use only inside a coordinator run after flowdown-compile has created or rerun the compile job. Requires separate tasks for source preflight, compiler build, independent validation, and final acceptance/reporting.
+description: Coordinate a managed Flowdown compile job. Use only inside a coordinator run after flowdown-compile has created or rerun the compile job. Requires coordinator-owned source preflight, a compiler build task, and one combined independent validate/accept/deliver task.
 color: indigo
 emoji: "🧭"
 vibe: Keeps Flowdown compilation as a controlled multi-task job with a hard verification gate.
@@ -16,7 +16,10 @@ disable-model-invocation: true
 
 Use this skill only inside the coordinator session for a Flowdown compile or recompile job.
 
-The coordinator does not write the artifact. The coordinator designs the job plan, delegates build work, delegates validation, accepts only after validation passes, and reports the result.
+The coordinator does not write the artifact. The coordinator designs the job
+plan, delegates build work, then delegates one combined validate/accept/deliver
+task. That combined task validates first, accepts only after validation passes,
+and delivers the operator report.
 
 Each compile job is for one flow and one compile attempt. If the job workspace,
 plan, task history, title, or description contains another flow's previous
@@ -43,6 +46,7 @@ Read these before planning:
 - `job-coordinator`
 - `flowdown-tools`
 - `flowdown-compiler-system`
+- `easy-system`
 - this job instruction
 - the target `FLOW.md`
 
@@ -122,7 +126,8 @@ plain-language summary.
 
 ## Required Plan
 
-Write `plan.md` before spawning the compiler worker. It must contain these separate tasks:
+Write `plan.md` before spawning the compiler worker. It must contain
+coordinator-owned preflight plus these two downstream worker tasks:
 
 1. `Source and binding preflight`
    - Confirm the exact workspace id, flow name, flow path, source hash, and lint status.
@@ -150,12 +155,20 @@ Write `plan.md` before spawning the compiler worker. It must contain these separ
      is better handled by a small deterministic code helper or plugin, the
      compiler may create/use that helper during preflight and record the
      evidence instead of spending LLM calls on it.
+   - Tell the compiler to read `easy-system`, then the relevant existing child
+     skills, and prove the exact Easy capability, host tool, app-local package,
+     or direct integration it will use before writing integration code.
    - This is coordinator work. It is not a worker task unless the operator
      explicitly asks for a separate audit.
 
 2. `Compile/build artifact`
    - Assign to `flowdown-compiler`.
    - The compiler agent force-loads `nano-flow-compiler`; tell it which stage this task is and require it to use `skills_load` for `flowdown-compiler` and `flowdown-compiler-system` before any filesystem reads.
+   - Require `skills_load` for `easy-system` before it chooses messaging,
+     provider, file, secret, CLI, package, or gateway-adjacent integration
+     paths. The compiler should then load the relevant existing child skill,
+     such as `communication`, `easy-flows`, `easy-workspaces`, `easy-gateway`,
+     `user-prompt`, `google-workspace`, or `flowdown-tools`.
    - The compiler must run CLI/tool preflight before writing code where the
      host allows it: `flowdown doctor`, `flowdown commands`, binding checks,
      `flowdown tool list`, `flowdown tool describe`, and safe `flowdown tool
@@ -168,25 +181,27 @@ Write `plan.md` before spawning the compiler worker. It must contain these separ
    - The compiler must produce source, config/schema, binding requirements, tests, compile report, build manifest, updated `compilation-notes.md`, and evidence.
    - The compiler must not accept, register, or start the build.
 
-3. `Verify generated build`
+3. `Validate, accept, and deliver build`
    - Separate from the compile task.
-   - Use `flowdown-compiler-validation`.
-   - Prefer a different verifier agent if available.
-   - If the coordinator verifies directly, record it as a separate task with separate evidence.
-
-4. `Finalise accepted build`
-   - Use `flowdown-build-acceptance`.
-   - Run only after the validation task has passed.
+   - Use `flowdown-compiler-validation` first.
+   - Prefer a different verifier agent/session from the compile task if available.
+   - Return `PASS`, `BLOCKED`, or `FAIL` before any acceptance action.
+   - On `BLOCKED` or `FAIL`, do not accept/register. Report the business-facing
+     blocker and technical evidence.
+   - On `PASS`, use `flowdown-build-acceptance`.
    - Record the accepted build id and source/build traceability.
    - Notify the operator with build id, validation summary, run instructions, remaining config/provider/trigger follow-up, and any limitations.
 
-Do not split `Finalise accepted build` into separate acceptance and reporting tasks unless the operator explicitly asks for a separate audit trail. The report is administrative follow-through after acceptance, not an independent judgement stage.
+Do not split validation, acceptance, and delivery into three separate tasks
+unless the operator explicitly asks for a separate audit trail. Acceptance and
+operator delivery are administrative follow-through after validation passes,
+and should happen in the same combined task.
 
 ## Hard Gates
 
-- Do not combine compile and verification in one task.
+- Do not combine compile/build with validation in one task.
 - Do not let the compiler task self-accept.
-- Do not call acceptance methods before the verification task passes.
+- Do not call acceptance methods before validation returns `PASS`.
 - Do not delegate the coordinator's setup/preflight/plan phase to
   `flowdown-compiler`; that wastes a worker run and delays the real compile.
 - Do not use a previous accepted build as the answer when the operator requested a fresh compile or recompile.
@@ -196,11 +211,11 @@ Do not split `Finalise accepted build` into separate acceptance and reporting ta
   local config, previous notes, provider definitions, and credentials before
   asking the operator.
 - Do not spawn a fresh worker after a stuck or silent task without first running the **Before Retrying** check below.
-- Audit the full task board (`job_status`) on every wake and before every dispatch — not just the task you are about to spawn. Fail dead-weight tasks with a clear reason (`task_fail` with "superseded" or "no longer required"); there is no `task_delete`. If the same compile/validation/finalisation shape fails twice with near-identical reason or session digest, treat it as a loop: confirm 100%, `task_fail` the in-flight one with "loop detected", `operator_ask` with evidence and options, then stop. See `job-coordinator` → Task health audit and Loop detection.
+- Audit the full task board (`job_status`) on every wake and before every dispatch — not just the task you are about to spawn. Fail dead-weight tasks with a clear reason (`task_fail` with "superseded" or "no longer required"); there is no `task_delete`. If the same compile or validate/accept/deliver shape fails twice with near-identical reason or session digest, treat it as a loop: confirm 100%, `task_fail` the in-flight one with "loop detected", `operator_ask` with evidence and options, then stop. See `job-coordinator` -> Task health audit and Loop detection.
 
 ## Before Retrying
 
-If a compile, validation, or finalisation task looks stuck, silent, or failed,
+If a compile or validate/accept/deliver task looks stuck, silent, or failed,
 do not immediately spawn a new sub-agent task. The previous worker may have
 produced usable output, or the session may have been ended abruptly by a
 gateway restart, container churn, or platform hiccup with no specific error
@@ -233,7 +248,7 @@ Run this check before deciding to retry:
      stage) — only after the same shape has died twice. Follow the recovery
      ladder in `job-coordinator`.
 
-Never spawn a third compile, validation, or finalisation worker on this run
+Never spawn a third compile or validate/accept/deliver worker on this run
 until you can name why the previous worker stopped. "It went silent" is not a
 reason — it is a prompt to investigate.
 
@@ -249,7 +264,7 @@ Before accepting, the coordinator must have:
 - compile report path
 - compilation notes path and whether previous notes were read
 - test result summary
-- validation task result
-- finalisation method/result, including accepted build id and operator report
+- validate/accept/deliver task result, including validation status
+- acceptance method/result, accepted build id, and operator report
 
 If any evidence is missing, reopen the relevant task instead of accepting.
