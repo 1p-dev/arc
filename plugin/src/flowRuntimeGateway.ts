@@ -6,6 +6,7 @@ import { validateFlowRuntimeGrant } from "./flowRuntimeGrants.js";
 import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
 import { startFlowRuntimeLocalBridge, type FlowRuntimeMethodHandler } from "./flowRuntimeLocalBridge.js";
 import { startArtifactRun, stopArtifactRun } from "./flowArtifactRunner.js";
+import { askOperator, cancelOperatorRequest, type Urgency } from "./operatorChannel.js";
 import {
   createFlowBuild,
   cleanupFlowBuildArtifacts,
@@ -38,6 +39,47 @@ type ValidationResult =
 
 const TERMINAL_STATUSES = new Set(["completed", "failed", "stopped", "cancelled"]);
 const DEFAULT_RAW_LLM_AGENT_ID = "passthrough";
+
+const RUNTIME_TOOL_DESCRIPTORS = {
+  operator_notify: {
+    name: "operator_notify",
+    description: "Send a one-way notification through the operator's configured channels, including Telegram when configured.",
+    parameters: {
+      type: "object",
+      required: ["message"],
+      properties: {
+        message: { type: "string", description: "Notification text." },
+        urgency: { type: "string", enum: ["critical", "normal", "fyi"], description: "Routing hint. Default: normal." },
+      },
+    },
+    probe: {
+      safeByDefault: true,
+      liveRequires: "live: true",
+      description: "Default probe validates the tool contract without sending a message. live: true sends a test notification.",
+    },
+  },
+  operator_ask: {
+    name: "operator_ask",
+    description: "Ask the operator a question through configured channels and return the request id for reply tracking.",
+    parameters: {
+      type: "object",
+      required: ["question"],
+      properties: {
+        question: { type: "string", description: "Question for the operator." },
+        context: { type: "string", description: "Optional supporting context." },
+        urgency: { type: "string", enum: ["critical", "normal", "fyi"], description: "Routing hint. Default: normal." },
+        timeoutMs: { type: "number", description: "Optional operator request deadline." },
+      },
+    },
+    probe: {
+      safeByDefault: true,
+      liveRequires: "live: true",
+      description: "Default probe validates the tool contract without asking the operator. live: true creates a test ask.",
+    },
+  },
+} as const;
+
+type RuntimeToolName = keyof typeof RUNTIME_TOOL_DESCRIPTORS;
 
 export function registerFlowRuntimeGateway(api: OpenClawPluginApi): void {
   const handlers = createFlowRuntimeHandlers(api);
@@ -172,6 +214,153 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
     }),
   }));
 
+  handlers.set("flow.runtime.doctor", async (params) => {
+    const toolNames = Object.keys(RUNTIME_TOOL_DESCRIPTORS);
+    const run = typeof params.runId === "string" && params.runId.trim()
+      ? getRun(params.runId.trim())
+      : null;
+    return {
+      ok: true,
+      runtime: "flowdown",
+      commands: [
+        "doctor",
+        "bindings check",
+        "rpc",
+        "log",
+        "status",
+        "progress",
+        "event",
+        "call-agent",
+        "tool",
+        "result",
+        "heartbeat",
+      ],
+      runtimeMethods: [
+        "flow.runtime.log",
+        "flow.runtime.updateStatus",
+        "flow.runtime.setProgress",
+        "flow.runtime.emitEvent",
+        "flow.runtime.saveResult",
+        "flow.runtime.heartbeat",
+        "flow.runtime.callAgent",
+        "flow.runtime.tools.list",
+        "flow.runtime.tools.describe",
+        "flow.runtime.tools.probe",
+        "flow.runtime.tools.call",
+      ],
+      tools: toolNames,
+      context: {
+        runId: typeof params.runId === "string" ? params.runId : null,
+        runFound: Boolean(run),
+      },
+    };
+  });
+
+  handlers.set("flow.runtime.tools.list", async () => ({
+    tools: Object.values(RUNTIME_TOOL_DESCRIPTORS).map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      probe: tool.probe,
+    })),
+  }));
+
+  handlers.set("flow.runtime.tools.describe", async (params) => {
+    const tool = getRuntimeTool(requiredString(params.name ?? params.toolName, "name"));
+    return { tool };
+  });
+
+  handlers.set("flow.runtime.tools.probe", async (params) => {
+    const tool = getRuntimeTool(requiredString(params.name ?? params.toolName, "name"));
+    const live = params.live === true;
+    if (!live) {
+      return {
+        ok: true,
+        status: "dry_run",
+        tool: tool.name,
+        requestShape: tool.parameters,
+        responseShape: responseShapeForRuntimeTool(tool.name),
+        message: "Tool contract is available. No external action was performed.",
+      };
+    }
+
+    if (tool.name === "operator_notify") {
+      const run = requireRun(params);
+      const { requestId, notifiedChannels, failedChannels } = await askOperator({
+        question: "Flowdown runtime tool probe: operator_notify is available.",
+        source: { kind: "flow", runId: run.id, dispatchId: "tool-probe", stepName: "operator_notify probe" },
+        urgency: "fyi",
+        expectReply: false,
+      });
+      await cancelOperatorRequest({ requestId, reason: "runtime_tool_probe" });
+      return { ok: true, status: "live_probe_sent", tool: tool.name, requestId, notifiedChannels, failedChannels };
+    }
+
+    if (tool.name === "operator_ask") {
+      const run = requireRun(params);
+      const { requestId, token, notifiedChannels, failedChannels } = await askOperator({
+        question: "Flowdown runtime tool probe: operator_ask is available. No reply is required.",
+        source: { kind: "flow", runId: run.id, dispatchId: "tool-probe", stepName: "operator_ask probe" },
+        urgency: "fyi",
+        timeoutMs: 60_000,
+      });
+      return { ok: true, status: "live_probe_created", tool: tool.name, requestId, token, notifiedChannels, failedChannels };
+    }
+
+    return { ok: false, status: "unsupported_probe", tool: tool.name };
+  });
+
+  handlers.set("flow.runtime.tools.call", async (params) => {
+    validateRuntimeGrantIfPresent("flow.runtime.tools.call", params);
+    const run = requireRun(params);
+    const name = requiredString(params.name ?? params.toolName, "name");
+    const tool = getRuntimeTool(name);
+    const input = isPlainObject(params.input) ? params.input : {};
+
+    if (tool.name === "operator_notify") {
+      const message = requiredString(input.message, "message");
+      const urgency = parseUrgency(input.urgency);
+      const { requestId, notifiedChannels, failedChannels } = await askOperator({
+        question: message,
+        source: { kind: "flow", runId: run.id, dispatchId: "runtime-tool", stepName: "operator_notify" },
+        urgency,
+        expectReply: false,
+      });
+      await cancelOperatorRequest({ requestId, reason: "notify_only" });
+      return {
+        tool: tool.name,
+        status: "sent",
+        requestId,
+        notified: notifiedChannels.length > 0,
+        notifiedChannels,
+        failedChannels,
+      };
+    }
+
+    if (tool.name === "operator_ask") {
+      const question = requiredString(input.question, "question");
+      const context = typeof input.context === "string" ? input.context : undefined;
+      const urgency = parseUrgency(input.urgency);
+      const timeoutMs = input.timeoutMs == null ? undefined : numberParam(input.timeoutMs, "timeoutMs");
+      const { requestId, token, notifiedChannels, failedChannels } = await askOperator({
+        question,
+        context,
+        source: { kind: "flow", runId: run.id, dispatchId: "runtime-tool", stepName: "operator_ask" },
+        urgency,
+        timeoutMs,
+      });
+      return {
+        tool: tool.name,
+        status: "pending",
+        requestId,
+        token,
+        notifiedChannels,
+        failedChannels,
+      };
+    }
+
+    throw new Error(`unsupported runtime tool: ${name}`);
+  });
+
   handlers.set("flow.runtime.log", async (params) => {
     validateRuntimeGrantIfPresent("flow.runtime.log", params);
     const run = requireRun(params);
@@ -258,6 +447,37 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
   });
 
   return handlers;
+}
+
+function getRuntimeTool(name: string): (typeof RUNTIME_TOOL_DESCRIPTORS)[RuntimeToolName] {
+  const tool = RUNTIME_TOOL_DESCRIPTORS[name as RuntimeToolName];
+  if (!tool) throw new Error(`runtime tool not available: ${name}`);
+  return tool;
+}
+
+function responseShapeForRuntimeTool(name: RuntimeToolName): Record<string, unknown> {
+  if (name === "operator_notify") {
+    return {
+      tool: "operator_notify",
+      status: "sent|dry_run|live_probe_sent",
+      requestId: "string?",
+      notified: "boolean?",
+      notifiedChannels: "string[]?",
+      failedChannels: "string[]?",
+    };
+  }
+  return {
+    tool: "operator_ask",
+    status: "pending|dry_run|live_probe_created",
+    requestId: "string?",
+    token: "string?",
+    notifiedChannels: "string[]?",
+    failedChannels: "string[]?",
+  };
+}
+
+function parseUrgency(value: unknown): Urgency {
+  return value === "critical" || value === "fyi" || value === "normal" ? value : "normal";
 }
 
 function register(

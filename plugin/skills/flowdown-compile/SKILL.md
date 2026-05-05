@@ -55,6 +55,12 @@ Do this in the main operator chat before creating or rerunning the compile job.
 Do not defer normal binding questions to the coordinator, compiler, validation,
 or acceptance stages.
 
+All operator-facing language in this pass must be simple and business-facing.
+The operator should see what decision is needed, not how the implementation
+will store it. Keep internal names, JSON keys, schema names, provider ids,
+runtime methods, and CLI commands out of the question unless the operator asks
+for a technical view.
+
 Read the `FLOW.md` and identify every concrete operational dependency the
 compiled program will need:
 
@@ -87,6 +93,7 @@ Good labels:
 
 - "Which inbox should this check?"
 - "What Zendesk API key should this flow use?"
+- "Which Zendesk account should this flow use?"
 - "Where should Telegram summaries be sent?"
 - "Should simple replies be sent automatically?"
 - "Which guidance document should replies follow?"
@@ -97,6 +104,8 @@ Bad labels:
 - `zendesk_api_key value`
 - `notificationDestination`
 - `allowAutomaticReplies`
+- `operator_notify`
+- `FLOWDOWN_FLOW_CONFIG_PATH`
 
 Do not create or rerun the compile job while ordinary production binding gaps
 remain, unless the operator explicitly asks for a draft/demo compile or the
@@ -228,6 +237,12 @@ After spawning the coordinator, tell the operator:
 - the job title or id
 - that the compile is now running in the background
 - that the coordinator will report back with validation and acceptance status
+
+Say this in simple language. For example: "I have started the build. It will
+check the flow, build the runnable version, test it, and tell you whether it is
+ready to use." Avoid terms such as artifact, binding gap, runtime bridge,
+payload, schema, grant, or RPC unless the operator asks for implementation
+detail.
 
 Do not keep polling in the operator chat.
 

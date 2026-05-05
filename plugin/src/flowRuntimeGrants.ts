@@ -36,6 +36,11 @@ const DEFAULT_ALLOWED_METHODS = [
   "flow.runtime.saveResult",
   "flow.runtime.heartbeat",
   "flow.runtime.callAgent",
+  "flow.runtime.doctor",
+  "flow.runtime.tools.list",
+  "flow.runtime.tools.describe",
+  "flow.runtime.tools.probe",
+  "flow.runtime.tools.call",
 ];
 
 const DEFAULT_LIMITS: Required<FlowRuntimeGrantLimits> = {

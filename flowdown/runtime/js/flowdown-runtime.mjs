@@ -141,6 +141,31 @@ export class FlowdownRuntime {
     });
   }
 
+  async listTools() {
+    return this.call("flow.runtime.tools.list", {});
+  }
+
+  async describeTool(name) {
+    return this.call("flow.runtime.tools.describe", {
+      name: requiredString(name, "name"),
+    });
+  }
+
+  async probeTool(name, options = {}) {
+    return this.call("flow.runtime.tools.probe", {
+      name: requiredString(name, "name"),
+      live: options.live === true,
+      input: options.input ?? {},
+    });
+  }
+
+  async callTool(name, input = {}) {
+    return this.call("flow.runtime.tools.call", {
+      name: requiredString(name, "name"),
+      input,
+    });
+  }
+
   withRun(params) {
     return {
       ...params,

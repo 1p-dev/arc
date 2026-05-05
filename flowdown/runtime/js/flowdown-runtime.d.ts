@@ -72,6 +72,10 @@ export declare class FlowdownRuntime {
   callAgent(options: AgentCallOptions): Promise<any>;
   callAgentText(prompt: string, options?: Omit<AgentCallOptions, "prompt" | "responseFormat" | "schema" | "schemaName">): Promise<any>;
   callAgentJson(options: AgentCallOptions & { schema: Record<string, unknown> }): Promise<any>;
+  listTools(): Promise<any>;
+  describeTool(name: string): Promise<any>;
+  probeTool(name: string, options?: { live?: boolean; input?: Record<string, unknown> }): Promise<any>;
+  callTool(name: string, input?: Record<string, unknown>): Promise<any>;
 }
 
 export declare class FlowStopRequestedError extends Error {

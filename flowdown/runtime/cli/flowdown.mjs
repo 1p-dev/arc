@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import fs from "node:fs";
+import path from "node:path";
 
 const EXIT_INVALID_INPUT = 2;
 const EXIT_RUNTIME_FAILURE = 3;
@@ -7,6 +8,34 @@ const EXIT_AGENT_TIMEOUT = 4;
 const EXIT_SCHEMA_FAILED = 5;
 const EXIT_STOP_REQUESTED = 6;
 const DEFAULT_TIMEOUT_MS = 30_000;
+const LOCAL_RUNTIME_TOOL_DESCRIPTORS = {
+  operator_notify: {
+    name: "operator_notify",
+    description: "Send a one-way notification through the operator's configured channels.",
+    parameters: {
+      type: "object",
+      required: ["message"],
+      properties: {
+        message: { type: "string" },
+        urgency: { type: "string", enum: ["critical", "normal", "fyi"] },
+      },
+    },
+  },
+  operator_ask: {
+    name: "operator_ask",
+    description: "Ask the operator a question through configured channels and return a tracked request id.",
+    parameters: {
+      type: "object",
+      required: ["question"],
+      properties: {
+        question: { type: "string" },
+        context: { type: "string" },
+        urgency: { type: "string", enum: ["critical", "normal", "fyi"] },
+        timeoutMs: { type: "number" },
+      },
+    },
+  },
+};
 
 async function main(argv = process.argv.slice(2)) {
   const [command, ...args] = argv;
@@ -15,32 +44,44 @@ async function main(argv = process.argv.slice(2)) {
     return 0;
   }
 
-  const transport = createTransport();
   let payload;
   switch (command) {
+    case "doctor":
+      payload = await cmdDoctor(args);
+      break;
+    case "commands":
+      payload = commandCatalogue();
+      break;
+    case "bindings":
+      payload = await cmdBindings(args);
+      break;
     case "rpc":
-      payload = await cmdRpc(args, transport);
+      payload = await cmdRpc(args, createTransport());
       break;
     case "log":
-      payload = await cmdLog(args, transport);
+      payload = await cmdLog(args, createTransport());
       break;
     case "status":
-      payload = await cmdStatus(args, transport);
+      payload = await cmdStatus(args, createTransport());
       break;
     case "progress":
-      payload = await cmdProgress(args, transport);
+      payload = await cmdProgress(args, createTransport());
       break;
     case "event":
-      payload = await cmdEvent(args, transport);
+      payload = await cmdEvent(args, createTransport());
       break;
     case "call-agent":
-      payload = await cmdCallAgent(args, transport);
+      payload = await cmdCallAgent(args, createTransport());
+      break;
+    case "tool":
+    case "tools":
+      payload = await cmdTool(args);
       break;
     case "result":
-      payload = await cmdResult(args, transport);
+      payload = await cmdResult(args, createTransport());
       break;
     case "heartbeat":
-      payload = await callRuntime(transport, "flow.runtime.heartbeat", {});
+      payload = await callRuntime(createTransport(), "flow.runtime.heartbeat", {});
       break;
     default:
       throw new CliError(`unknown command: ${command}`, EXIT_INVALID_INPUT);
@@ -48,6 +89,93 @@ async function main(argv = process.argv.slice(2)) {
 
   writeJson(payload);
   return exitCodeForPayload(payload);
+}
+
+async function cmdDoctor(args) {
+  const parsed = parseOptions(args, {
+    flags: ["json", "runtime"],
+  });
+  const endpoint = process.env.FLOWDOWN_RUNTIME_ENDPOINT || process.env.EASY_GATEWAY_URL || null;
+  const cliPath = process.env.FLOWDOWN_CLI_PATH || process.argv[1] || null;
+  const local = {
+    ok: true,
+    cli: {
+      command: "flowdown",
+      argv0: process.argv[0],
+      script: process.argv[1] || null,
+      cliPath,
+      cliPathExists: cliPath ? fs.existsSync(cliPath) : false,
+      cwd: process.cwd(),
+      node: process.version,
+    },
+    env: {
+      hasRuntimeEndpoint: Boolean(endpoint),
+      hasRunId: Boolean(process.env.EASY_RUN_ID),
+      hasRunToken: Boolean(process.env.EASY_RUN_TOKEN),
+      hasCapabilityGrant: Boolean(process.env.FLOWDOWN_CAPABILITY_GRANT || process.env.FLOWDOWN_PROVIDER_GRANT),
+      hasWorkspaceId: Boolean(process.env.EASY_WORKSPACE_ID),
+      hasFlowName: Boolean(process.env.EASY_FLOW_NAME || process.env.EASY_FLOW_ID),
+      hasAppDataDir: Boolean(process.env.FLOWDOWN_APP_DATA_DIR),
+    },
+    commands: commandCatalogue().commands,
+  };
+
+  if (!parsed.flags.runtime || !endpoint) return local;
+
+  try {
+    return {
+      ...local,
+      runtime: await callRuntime(createTransport(), "flow.runtime.doctor", {}),
+    };
+  } catch (err) {
+    return {
+      ...local,
+      ok: false,
+      runtime: {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+      },
+    };
+  }
+}
+
+function commandCatalogue() {
+  return {
+    commands: [
+      { name: "doctor", purpose: "Check local CLI installation and optionally the runtime bridge." },
+      { name: "bindings check", purpose: "Validate a bindings JSON file against binding-requirements.json." },
+      { name: "rpc", purpose: "Call a documented runtime method directly." },
+      { name: "log", purpose: "Append a runtime log entry." },
+      { name: "status", purpose: "Update operator-facing run status." },
+      { name: "progress", purpose: "Report batch progress." },
+      { name: "event", purpose: "Emit a typed runtime event." },
+      { name: "call-agent", purpose: "Call an Easy agent or passthrough LLM." },
+      { name: "tool", purpose: "List, describe, probe, or call exposed Flowdown runtime tools." },
+      { name: "result", purpose: "Save the final run result." },
+      { name: "heartbeat", purpose: "Check stop status." },
+    ],
+  };
+}
+
+async function cmdBindings(args) {
+  const [subcommand, ...rest] = args;
+  if (subcommand !== "check") {
+    throw new CliError("bindings command must be: check", EXIT_INVALID_INPUT);
+  }
+  const parsed = parseOptions(rest, {
+    values: ["requirements-file", "bindings-file", "bindings-json"],
+  });
+  const requirementsPath = requiredString(parsed.values["requirements-file"], "requirements-file");
+  const requirements = readJsonFile(requirementsPath, "requirements-file");
+  const bindings = parsed.values["bindings-json"] != null
+    ? parseJson(parsed.values["bindings-json"], "bindings-json")
+    : parsed.values["bindings-file"] != null
+      ? readJsonFile(parsed.values["bindings-file"], "bindings-file")
+      : {};
+  return checkBindings(requirements, bindings, {
+    requirementsFile: path.resolve(requirementsPath),
+    bindingsFile: parsed.values["bindings-file"] ? path.resolve(parsed.values["bindings-file"]) : null,
+  });
 }
 
 async function cmdRpc(args, transport) {
@@ -161,6 +289,71 @@ async function cmdResult(args, transport) {
     result = fs.existsSync(value) ? readJsonFile(value, "result") : parseJson(value, "result");
   }
   return callRuntime(transport, "flow.runtime.saveResult", { result });
+}
+
+async function cmdTool(args) {
+  const [first, ...rest] = args;
+  if (!first) throw new CliError("tool command requires list, describe, probe, or a tool name", EXIT_INVALID_INPUT);
+  const hasEndpoint = Boolean(process.env.FLOWDOWN_RUNTIME_ENDPOINT || process.env.EASY_GATEWAY_URL);
+
+  if (first === "list") {
+    if (!hasEndpoint) {
+      return {
+        tools: Object.values(LOCAL_RUNTIME_TOOL_DESCRIPTORS),
+        runtimeReachable: false,
+        source: "local_cli_contract",
+      };
+    }
+    return callRuntime(createTransport(), "flow.runtime.tools.list", {});
+  }
+
+  if (first === "describe") {
+    const name = requiredString(rest[0], "tool name");
+    if (!hasEndpoint) {
+      return {
+        tool: getLocalRuntimeTool(name),
+        runtimeReachable: false,
+        source: "local_cli_contract",
+      };
+    }
+    return callRuntime(createTransport(), "flow.runtime.tools.describe", { name });
+  }
+
+  if (first === "probe") {
+    const [name, ...probeArgs] = rest;
+    const parsed = parseOptions(probeArgs, {
+      flags: ["live"],
+      values: ["json", "json-file"],
+    });
+    const input = await readPayloadFromOptions(parsed);
+    if (!hasEndpoint && !parsed.flags.live) {
+      const tool = getLocalRuntimeTool(requiredString(name, "tool name"));
+      return {
+        ok: true,
+        status: "dry_run",
+        tool: tool.name,
+        requestShape: tool.parameters,
+        runtimeReachable: false,
+        source: "local_cli_contract",
+        message: "Tool contract is documented locally. No runtime bridge was contacted.",
+      };
+    }
+    return callRuntime(createTransport(), "flow.runtime.tools.probe", {
+      name: requiredString(name, "tool name"),
+      live: parsed.flags.live === true,
+      input,
+    });
+  }
+
+  const parsed = parseOptions(rest, {
+    flags: ["json-stdin"],
+    values: ["json", "json-file"],
+  });
+  const input = await readPayloadFromOptions(parsed);
+  return callRuntime(createTransport(), "flow.runtime.tools.call", {
+    name: first,
+    input,
+  });
 }
 
 async function callRuntime(transport, method, params) {
@@ -355,6 +548,92 @@ function isPlainObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+function checkBindings(requirements, bindings, meta) {
+  const slots = normaliseBindingRequirements(requirements);
+  const bindingObject = isPlainObject(bindings) ? bindings : {};
+  const missing = [];
+  const present = [];
+  const optionalMissing = [];
+
+  for (const slot of slots) {
+    const found = hasBindingValue(bindingObject, slot.name);
+    if (found) {
+      present.push(slot.name);
+    } else if (slot.required) {
+      missing.push(slot);
+    } else {
+      optionalMissing.push(slot.name);
+    }
+  }
+
+  return {
+    ok: missing.length === 0,
+    status: missing.length === 0 ? "ready" : "missing_required_bindings",
+    files: meta,
+    requiredCount: slots.filter((slot) => slot.required).length,
+    present,
+    optionalMissing,
+    missing: missing.map((slot) => ({
+      name: slot.name,
+      sourcePhrase: slot.sourcePhrase ?? null,
+      kind: slot.kind ?? null,
+      prompt: slot.prompt ?? humaniseBindingName(slot.name),
+    })),
+  };
+}
+
+function normaliseBindingRequirements(requirements) {
+  const candidates = Array.isArray(requirements)
+    ? requirements
+    : Array.isArray(requirements?.slots)
+      ? requirements.slots
+      : Array.isArray(requirements?.bindings)
+        ? requirements.bindings
+        : Array.isArray(requirements?.requirements)
+          ? requirements.requirements
+          : [];
+  return candidates
+    .filter(isPlainObject)
+    .map((slot) => {
+      const name = String(slot.name ?? slot.slot ?? slot.id ?? slot.bindingSlot ?? "").trim();
+      if (!name) return null;
+      return {
+        name,
+        required: slot.required !== false && slot.optional !== true,
+        sourcePhrase: typeof slot.sourcePhrase === "string" ? slot.sourcePhrase : undefined,
+        kind: typeof slot.kind === "string" ? slot.kind : undefined,
+        prompt: typeof slot.prompt === "string" ? slot.prompt : undefined,
+      };
+    })
+    .filter(Boolean);
+}
+
+function hasBindingValue(bindings, dottedName) {
+  const parts = dottedName.split(".").filter(Boolean);
+  let current = bindings;
+  for (const part of parts) {
+    if (!isPlainObject(current) || !(part in current)) return false;
+    current = current[part];
+  }
+  return current !== undefined && current !== null && current !== "";
+}
+
+function humaniseBindingName(name) {
+  const spaced = name
+    .replace(/^llm:/, "")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[._-]+/g, " ")
+    .trim();
+  if (!spaced) return "Missing binding";
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+function getLocalRuntimeTool(name) {
+  const tool = LOCAL_RUNTIME_TOOL_DESCRIPTORS[name];
+  if (!tool) throw new CliError(`runtime tool not available: ${name}`, EXIT_INVALID_INPUT);
+  return tool;
+}
+
 async function readStdin() {
   let text = "";
   for await (const chunk of process.stdin) text += chunk;
@@ -370,11 +649,17 @@ function printUsage() {
 
 Usage:
   flowdown rpc <method> --json-stdin
+  flowdown doctor [--runtime]
+  flowdown bindings check --requirements-file FILE [--bindings-file FILE]
   flowdown log [--level info] <message> [--data-json JSON]
   flowdown status <message> [--data-json JSON]
   flowdown progress --completed N [--total N] [--label TEXT]
   flowdown event <type> [--payload-json JSON]
   flowdown call-agent --prompt-file FILE [--agent ID] [--schema-file FILE] [--timeout MS]
+  flowdown tool list
+  flowdown tool describe <tool-name>
+  flowdown tool probe <tool-name> [--live]
+  flowdown tool <tool-name> --json JSON
   flowdown result <result.json>
   flowdown heartbeat
 

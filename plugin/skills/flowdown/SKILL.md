@@ -115,6 +115,14 @@ An implementation may use a queue, loop, scratch file, cursor, JSON schema, trig
 
 Write for a normal business operator, not for a developer.
 
+Use everyday names for people, systems, choices, and outcomes. The operator
+should be able to read the flow and say "yes, that is the process" without
+understanding JSON, APIs, providers, schemas, bindings, payloads, jobs, runs, or
+runtime tools.
+
+If you need a technical note for the future compiler, hide it in a short
+`Hint:` block. Do not let hints become the main flow text.
+
 Bad source:
 
 ```markdown
@@ -136,6 +144,15 @@ If a future implementer needs technical detail, put it in a hint:
 ```
 
 The visible flow should still read cleanly if every hint is hidden.
+
+Operator-facing words should sound like business work:
+
+- "support inbox", not `supportInbox`
+- "Zendesk connection", not `zendeskApiKey`
+- "Telegram summary destination", not `operatorSummaryNotification`
+- "ask Frank for approval", not `operator_ask`
+- "send the daily summary", not "call runtime tool"
+- "store the review log", not "write durable app state"
 
 ## File Layout
 

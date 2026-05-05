@@ -123,6 +123,40 @@ Generated code must not persist runtime tokens, gateway credentials, or secrets.
 
 Use only these runtime command families unless the platform exposes a newer documented contract.
 
+### `flowdown doctor`
+
+Purpose: check that the Flowdown CLI is installed and, when requested, that the
+runtime bridge is reachable.
+
+Use:
+
+```bash
+flowdown doctor
+flowdown doctor --runtime
+```
+
+`flowdown doctor` is local-only and should work even before a run starts.
+`flowdown doctor --runtime` requires a runtime endpoint plus grant/token and
+probes `flow.runtime.doctor`.
+
+### `flowdown commands`
+
+Purpose: print the installed CLI command catalogue without contacting the
+runtime.
+
+### `flowdown bindings check`
+
+Purpose: validate a bindings file against `binding-requirements.json`.
+
+Use:
+
+```bash
+flowdown bindings check --requirements-file binding-requirements.json --bindings-file bindings.json
+```
+
+Production compile/acceptance should not continue when this reports missing
+required bindings, unless the operator explicitly asked for a draft/demo build.
+
 ### `flowdown log`
 
 Purpose: append a human-readable run log entry.
@@ -185,6 +219,23 @@ Rules:
 
 Purpose: call an Easy/platform tool from inside a run.
 
+Discovery and probes:
+
+```bash
+flowdown tool list
+flowdown tool describe <tool-name>
+flowdown tool probe <tool-name>
+flowdown tool probe <tool-name> --live
+```
+
+Calls:
+
+```bash
+flowdown tool <tool-name> --json JSON
+flowdown tool <tool-name> --json-file FILE
+flowdown tool <tool-name> --json-stdin
+```
+
 Use this when the operator has already configured a tool or channel and the artifact
 needs to use it deterministically, for example:
 
@@ -198,6 +249,16 @@ needs to use it deterministically, for example:
 The tool name and input schema must be present in the build's `toolPlan`.
 Generated artifacts must not assume the full operator chat tool list is
 available.
+
+The compiler must use `list`, `describe`, and safe `probe` results during
+preflight instead of guessing tool names or request shapes. `probe` is a dry-run
+by default; `probe --live` may create an external notification or ask and needs
+operator/test-plan permission.
+
+Current built-in runtime tools:
+
+- `operator_notify`
+- `operator_ask`
 
 ### `flowdown result`
 

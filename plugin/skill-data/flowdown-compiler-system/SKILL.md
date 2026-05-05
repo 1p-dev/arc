@@ -38,6 +38,40 @@ Lifecycle:
   should be reused through the Flowdown runtime when available.
 - Gateway management methods are for agents, coordinators, UI, and tests. A normal compiled artifact uses run-scoped runtime CLI/SDK/RPC only.
 
+## Operator Language
+
+Anything the operator sees should be plain business language first. Technical
+terms are allowed in internal reports and evidence, but they should not be the
+headline, question, or main explanation shown to a non-technical operator.
+
+Translate implementation terms before speaking to the operator:
+
+- binding slot -> needed setup choice
+- config key -> setting
+- provider id -> connected source
+- payload -> information received
+- runtime tool -> existing Easy capability
+- artifact -> runnable version
+- validation -> test and review
+- acceptance -> made ready to run
+
+Good operator wording:
+
+- "Which inbox should this process check?"
+- "The build needs the Zendesk account this process should use."
+- "The notification route was found and tested."
+- "The runnable version is ready to use."
+
+Bad operator wording:
+
+- "Missing `supportInbox.value`."
+- "Provider payload does not satisfy schema."
+- "Runtime grant lacks `flow.runtime.tools.call`."
+- "Artifact acceptance failed."
+
+If technical detail is useful, place it under a separate "Technical detail"
+section after the simple explanation.
+
 ## Mini-App Expectations
 
 Generated artifacts should be real software:
@@ -58,6 +92,40 @@ LLMs are for judgement: classification, drafting, interpretation, summarisation,
 
 Default raw judgement agent: `passthrough`.
 
+## Setup-Time Versus Run-Time Work
+
+The compiler should deliberately move stable setup work out of the generated
+program where sensible. The mini-app should not rediscover tools, install
+dependencies, infer credentials, or work out static API shapes on every run.
+
+The coordinator/compiler should do as much as possible before acceptance:
+
+- install or declare app-local dependencies
+- check host CLIs/packages and versions
+- verify auth/config with safe probes
+- resolve vault secrets or secret references into local flow bindings/config
+- confirm runtime tool schemas and provider samples
+- generate config, schema, prompt templates, SQL schema, and known contracts
+- create small deterministic setup helpers or probes when code can discover,
+  validate, transform, or test the needed setup more reliably than an LLM
+- run smoke tests, mocks, and approved live probes
+
+The compiler should normally choose installable tools, app-local packages, SDKs,
+or existing host CLIs ahead of time instead of leaving the generated mini-app to
+invent an integration during each run. If a simple code helper can do a narrow
+mechanical setup job, such as validating a config file, checking CLI auth,
+sampling a provider payload, probing a database migration, or confirming an API
+shape, use that helper and record the evidence. Use an LLM only for judgement,
+interpretation, or design choices that code cannot answer directly.
+
+The generated program should then load the prepared config/bindings/contracts,
+validate that required pieces still exist, and do the live business work. It
+must still handle runtime failures, expired credentials, changed tools, service
+outages, and unexpected data safely.
+
+Compile reports and notes must include the setup/runtime split so future
+recompiles know what was prepared once and what the program checks each run.
+
 ## Tool Planning
 
 Before writing code, the compiler must build a `toolPlan` for every external
@@ -77,6 +145,19 @@ preflight proves the exact call shape the program will use:
 - whether the call can be smoke-tested now, mocked only, or is blocked
 - evidence path or transcript for the probe, mock, or blocker
 
+Use the local Flowdown CLI for this where possible:
+
+- `flowdown doctor`
+- `flowdown commands`
+- `flowdown bindings check`
+- `flowdown tool list`
+- `flowdown tool describe <tool-name>`
+- `flowdown tool probe <tool-name>`
+
+The compiler may use `flowdown tool probe <tool-name> --live` only when the
+operator or test plan has allowed a live external probe. Otherwise probes must
+remain dry-run contract checks.
+
 If the runtime bridge, configured tool, provider payload, credential, or direct
 API contract cannot be confirmed, the compiler must mark it as a missing
 integration and stop production acceptance. Do not write artifact code that
@@ -89,6 +170,11 @@ Use these categories:
 - Easy platform tool: an operator-configured channel, workspace/file
   service, vault-backed credential, provider, or custom tool exposed to Flowdown
   through `flowdown tool`
+- installed host CLI/tool: a normal command-line tool already present on the
+  machine, such as Google Workspace tooling, Zendesk tooling, `gh`, `gcloud`,
+  `aws`, or another operator-installed CLI
+- app-local package: a package dependency owned by the generated mini-app and
+  installed/tested as part of the build output
 - direct integration: configured API/client/SDK, used only when no existing Easy
   tool covers the need
 - runtime command: logs, status, progress, events, heartbeats, agent calls, and
@@ -97,6 +183,15 @@ Use these categories:
 - agent call: judgement only
 - missing tool/integration: a binding, runtime bridge, or platform surface that
   must be added before production acceptance
+
+If the best implementation path is a normal CLI or package, the compiler should
+use its own knowledge to pick the right tool, but it must still prove the host
+contract before writing production code: installed command/package, version,
+auth/config source, safe probe, install/setup command if it had to add the
+dependency, and any credentials or secret references required. Prefer app-local
+dependencies over hidden global installs. Global installs, account logins, OAuth
+flows, and OS-level package changes must be explicit setup steps or operator
+approved actions.
 
 If the source says to notify Telegram, the artifact should normally use the
 operator-channel tool that already knows the operator's configured

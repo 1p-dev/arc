@@ -43,6 +43,12 @@ Load `user-prompt` only when required binding, provider, or secret values are mi
 
 Bindings are operator-facing business choices, not raw config chores.
 
+Use simple language whenever the operator may see the message. Internally you
+can track binding slots, config keys, provider ids, runtime tools, and compile
+evidence. Externally, translate them into the business decision or missing
+setup step. Do not make the operator read implementation words unless they ask
+for a technical view.
+
 Before asking anything, try to resolve the value from the current workspace,
 existing `bindings.json`, provider configs, saved credentials, previous
 `compilation-notes.md`, the job brief, and the operator's prior instructions.
@@ -70,12 +76,36 @@ Question wording must be plain English:
 
 - ask "Which inbox should this check?" not "supportInbox.value"
 - ask "What Zendesk API key should this flow use?" not "zendesk_api_key value"
+- ask "Which Zendesk account should this flow use?" when the exact key can be
+  found or selected by the system after the account is known
 - ask "Should simple replies be sent automatically?" not "allowAutomaticReplies"
 - use `secret` fields for API keys and tokens
 
 Never display raw keys, tokens, secret values, or internal field names unless the
 operator explicitly asks for a technical view. Never label a field simply
 `value`.
+
+## Operator-Facing Reports
+
+Reports, alerts, and blocked-job messages should explain the situation in plain
+business terms first. Put technical evidence in the job record, compile report,
+or notes, not in the headline shown to the operator.
+
+Good report wording:
+
+- "The build is waiting for the Zendesk account this flow should use."
+- "The build found the Telegram destination and tested the notification route."
+- "The flow is ready to run. It checks the support inbox, drafts safe replies,
+  and asks for approval on risky messages."
+
+Bad report wording:
+
+- "Missing `zendeskApiKey.value`."
+- "Runtime bridge method `flow.runtime.tools.probe` failed."
+- "Payload schema validation failed for provider metadata."
+
+If technical detail matters, add a short "Technical detail" section after the
+plain-language summary.
 
 ## Required Plan
 
@@ -93,12 +123,31 @@ Write `plan.md` before spawning the compiler worker. It must contain these separ
    - If an ordinary production binding is missing, stop before spawning the
      compile/build worker. Late binding questions are allowed only for deeper
      integration contracts that genuinely require compiler preflight.
+   - Tell the compiler to make an explicit setup-time versus run-time decision:
+     stable installs, auth checks, tool probes, provider samples, static config,
+     SQL schema, prompt templates, and contract discovery should happen before
+     acceptance where sensible; the generated program should load and validate
+     those prepared assets rather than rediscovering them every run.
+   - Tell the compiler to choose installable tools, app-local packages, SDKs,
+     or host CLIs before coding in most cases. If a narrow mechanical setup job
+     is better handled by a small deterministic code helper or plugin, the
+     compiler may create/use that helper during preflight and record the
+     evidence instead of spending LLM calls on it.
    - This is coordinator work. It is not a worker task unless the operator
      explicitly asks for a separate audit.
 
 2. `Compile/build artifact`
    - Assign to `flowdown-compiler`.
    - The compiler agent force-loads `nano-flow-compiler`; tell it which stage this task is and require it to use `skills_load` for `flowdown-compiler` and `flowdown-compiler-system` before any filesystem reads.
+   - The compiler must run CLI/tool preflight before writing code where the
+     host allows it: `flowdown doctor`, `flowdown commands`, binding checks,
+     `flowdown tool list`, `flowdown tool describe`, and safe `flowdown tool
+     probe` for every planned runtime tool.
+   - If the compiler chooses a normal host CLI or package, it must verify the
+     installed command/package, version, auth/config source, install/setup
+     command when needed, and safe probe evidence before writing production
+     code. Missing global installs, OAuth logins, or account setup must block
+     production acceptance until the operator approves or completes them.
    - The compiler must produce source, config/schema, binding requirements, tests, compile report, build manifest, updated `compilation-notes.md`, and evidence.
    - The compiler must not accept, register, or start the build.
 
