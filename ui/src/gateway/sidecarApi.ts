@@ -84,10 +84,11 @@ export function createSidecarApi(baseUrl: string, getToken: () => string): Sidec
       } catch {
         // body unreadable -- ignore
       }
-      const bodyMessage =
-        typeof body === "string" && body
-          ? body
-          : extractBodyMessage(body);
+      // Only surface body content as the error message when the server
+      // returned structured JSON. Raw text/HTML bodies (e.g. an nginx 405
+      // error page) leak server internals and confuse users, so we keep
+      // them on the error object for debugging but show only the status.
+      const bodyMessage = extractBodyMessage(body);
       throw new SidecarHttpError(
         res.status,
         res.statusText,
