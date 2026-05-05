@@ -1,6 +1,6 @@
-import { Fragment, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { AlertTriangle, ChevronDown, ChevronRight, Play, RefreshCw, Search, ShieldCheck, ShieldOff, Square, TestTube2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -40,6 +40,7 @@ export interface FlowProvidersTableProps {
 
 export default function FlowProvidersTable({ onCountChange }: FlowProvidersTableProps) {
   const gw = useContext(GatewayContext);
+  const [searchParams] = useSearchParams();
   const { providers, loading, error, refresh } = useFlowProviders();
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -48,11 +49,14 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
   const [killConfirm, setKillConfirm] = useState(false);
   const [reviewProviderId, setReviewProviderId] = useState<string | null>(null);
+  const providerParam = searchParams.get("provider")?.trim() ?? "";
+  const workspaceParam = searchParams.get("ws")?.trim() ?? "";
+  const queryParam = providerParam || searchParams.get("q")?.trim() || "";
 
-  const closeReview = () => {
+  const closeReview = useCallback(() => {
     setReviewProviderId(null);
     void refresh();
-  };
+  }, [refresh]);
 
   useEffect(() => {
     onCountChange?.(providers.length);
@@ -65,12 +69,20 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [reviewProviderId]);
+  }, [closeReview, reviewProviderId]);
+
+  useEffect(() => {
+    setQuery(queryParam);
+  }, [queryParam]);
 
   const filtered = useMemo(() => {
-    if (!query) return providers;
+    const scoped = workspaceParam
+      ? providers.filter((provider) => provider.workspaceId === workspaceParam)
+      : providers;
+    if (!query) return scoped;
     const q = query.toLowerCase();
-    return providers.filter((provider) =>
+    return scoped.filter((provider) =>
+      provider.id.toLowerCase().includes(q) ||
       provider.name.toLowerCase().includes(q) ||
       providerDescription(provider).toLowerCase().includes(q) ||
       providerConfigDescription(provider).toLowerCase().includes(q) ||
@@ -78,7 +90,7 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
       provider.kind.toLowerCase().includes(q) ||
       eventTypes(provider).some((type) => type.toLowerCase().includes(q)),
     );
-  }, [providers, query]);
+  }, [providers, query, workspaceParam]);
 
   const toggleExpanded = async (provider: FlowProvider) => {
     setExpanded((prev) => {
@@ -90,7 +102,7 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
     if (!events.has(provider.id) || !runs.has(provider.id)) await refreshProviderDetails(provider.id);
   };
 
-  const refreshProviderDetails = async (providerId: string) => {
+  const refreshProviderDetails = useCallback(async (providerId: string) => {
     const [eventResult, runResult] = await Promise.all([
       listProviderEvents(gw, providerId),
       listProviderRuns(gw, providerId),
@@ -105,7 +117,26 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
     } else {
       toast.error(runResult.error ?? "Failed to load provider runs");
     }
-  };
+  }, [gw]);
+
+  useEffect(() => {
+    if (!providerParam || providers.length === 0) return;
+    const target = providerParam.toLowerCase();
+    const match = providers.find((provider) => {
+      if (workspaceParam && provider.workspaceId !== workspaceParam) return false;
+      return provider.id.toLowerCase() === target ||
+        provider.name.toLowerCase() === target ||
+        eventTypes(provider).some((type) => type.toLowerCase() === target);
+    });
+    if (!match) return;
+    setExpanded((prev) => {
+      if (prev.has(match.id)) return prev;
+      const next = new Set(prev);
+      next.add(match.id);
+      return next;
+    });
+    if (!events.has(match.id) || !runs.has(match.id)) void refreshProviderDetails(match.id);
+  }, [events, providerParam, providers, refreshProviderDetails, runs, workspaceParam]);
 
   const changeState = async (provider: FlowProvider, active: boolean) => {
     if (active && provider.state !== "active") {

@@ -106,6 +106,53 @@ function workspaceFolderHref(workspaceId: string, flowPath: string): string {
   return `/workspaces/${encodeURIComponent(workspaceId)}${params}`;
 }
 
+function providerHref(workspaceId: string, value: string): string {
+  const params = new URLSearchParams({ ws: workspaceId, provider: value });
+  return `/manage/flows/providers?${params.toString()}`;
+}
+
+function triggerProviderLink(
+  trigger: FlowTriggerSummary,
+  workspaceId: string,
+): { label: string; href: string; title: string } | null {
+  const raw = trigger.declaration;
+  const filter = isRecord(raw.filter) ? raw.filter : {};
+  const provider = isRecord(raw.provider) ? raw.provider : null;
+  const source = isRecord(raw.source) ? raw.source : null;
+  const explicit =
+    stringField(raw.providerId) ||
+    stringField(provider?.id) ||
+    stringField(raw.providerName) ||
+    stringField(provider?.name) ||
+    stringField(raw.provider) ||
+    stringField(raw.sourceProvider);
+
+  if (explicit) {
+    return {
+      label: explicit,
+      href: providerHref(workspaceId, explicit),
+      title: `Open provider ${explicit}`,
+    };
+  }
+
+  const eventType =
+    stringField(raw.eventType) ||
+    stringField(filter.eventType) ||
+    stringField(filter.type) ||
+    stringField(filter.messageType) ||
+    stringField(source?.eventType);
+
+  if (eventType) {
+    return {
+      label: eventType,
+      href: providerHref(workspaceId, eventType),
+      title: `Find providers that emit ${eventType}`,
+    };
+  }
+
+  return null;
+}
+
 function errorMessage(err: unknown): string | undefined {
   if (!err) return undefined;
   if (typeof err === "string") return err;
@@ -113,6 +160,10 @@ function errorMessage(err: unknown): string | undefined {
     return String((err as { message: unknown }).message);
   }
   return String(err);
+}
+
+function stringField(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
 }
 
 export interface FlowLibraryTableProps {
@@ -638,6 +689,7 @@ function FlowRow({
               <SourceBlock workspaceId={flow.workspaceId} workspaceName={flow.workspaceName} flowPath={flow.path} />
               {flow.triggers.length > 0 && (
                 <TriggersBlock
+                  workspaceId={flow.workspaceId}
                   triggers={flow.triggers}
                   busyIds={busyIds}
                   onToggleTrigger={onToggleTrigger}
@@ -752,11 +804,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function TriggersBlock({
+  workspaceId,
   triggers,
   busyIds,
   onToggleTrigger,
   onTestFire,
 }: {
+  workspaceId: string;
   triggers: FlowTriggerSummary[];
   busyIds: Set<string>;
   onToggleTrigger: (t: FlowTriggerSummary) => void | Promise<void>;
@@ -768,6 +822,7 @@ function TriggersBlock({
         {triggers.map((t) => {
           const busy = busyIds.has(t.subscriptionId);
           const active = t.state === "active";
+          const providerLink = triggerProviderLink(t, workspaceId);
           return (
             <div
               key={t.subscriptionId}
@@ -782,6 +837,19 @@ function TriggersBlock({
               <div className="min-w-0 flex-1">
                 <div className="font-mono text-foreground truncate">{describeTrigger(t)}</div>
                 <div className="text-[11px] text-muted-foreground truncate">
+                  {providerLink && (
+                    <>
+                      <span>Provider </span>
+                      <Link
+                        to={providerLink.href}
+                        className="text-primary underline-offset-2 hover:underline"
+                        title={providerLink.title}
+                      >
+                        {providerLink.label}
+                      </Link>
+                      <span> · </span>
+                    </>
+                  )}
                   {t.fireCount} fire{t.fireCount === 1 ? "" : "s"}
                   {t.lastFiredAt ? ` · last ${formatRelative(t.lastFiredAt)}` : ""}
                   {t.nextFireAt ? ` · next ${formatRelative(t.nextFireAt)}` : ""}

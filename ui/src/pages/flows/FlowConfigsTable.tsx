@@ -25,6 +25,7 @@ type ConfigRow = {
   id: string;
   kind: ConfigKind;
   name: string;
+  providerId?: string;
   workspaceId: string;
   workspaceName: string;
   path: string;
@@ -277,7 +278,16 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
                     <div className="flex items-center gap-2 min-w-0">
                       <FileJson className="h-4 w-4 shrink-0 text-muted-foreground" />
                       <div className="min-w-0">
-                        <div className="truncate font-medium text-foreground">{row.name}</div>
+                        {row.kind === "provider-config" && row.providerId ? (
+                          <Link
+                            to={providerHref(row.workspaceId, row.providerId)}
+                            className="block truncate font-medium text-primary underline-offset-2 hover:underline"
+                          >
+                            {row.name}
+                          </Link>
+                        ) : (
+                          <div className="truncate font-medium text-foreground">{row.name}</div>
+                        )}
                         <div className="mt-0.5 truncate text-xs text-muted-foreground">{row.description}</div>
                       </div>
                     </div>
@@ -422,6 +432,7 @@ function providerToConfigRow(provider: FlowProvider): ConfigRow | null {
     id: `provider:${provider.workspaceId}:${provider.id}`,
     kind: "provider-config",
     name: provider.name,
+    providerId: provider.id,
     workspaceId: provider.workspaceId,
     workspaceName: provider.workspaceId,
     path: configuredPath,
@@ -517,6 +528,11 @@ function toWorkspaceRelative(path: string): string {
 
 function normaliseWorkspacePath(path: string): string {
   return toWorkspaceRelative(path).replace(/^\.?\//, "");
+}
+
+function providerHref(workspaceId: string, providerId: string): string {
+  const params = new URLSearchParams({ ws: workspaceId, provider: providerId });
+  return `/manage/flows/providers?${params.toString()}`;
 }
 
 function workspaceDirOf(relPath: string): string {
