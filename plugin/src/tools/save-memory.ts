@@ -67,6 +67,28 @@ async function appendToCore(memoryPath: string, entry: string): Promise<void> {
 const NOTES_HEADER = (skillName: string) =>
   `# Skill Notes: ${skillName}\n\nAppend-only lessons learned about this skill across sessions. \`skills_load\` surfaces this file under a "Skill Notes" section every time the skill is loaded. Newest entries are at the top.\n`;
 
+const MONTHS_SHORT = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+function ordinal(n: number): string {
+  const v = n % 100;
+  if (v >= 11 && v <= 13) return "th";
+  switch (n % 10) {
+    case 1: return "st";
+    case 2: return "nd";
+    case 3: return "rd";
+    default: return "th";
+  }
+}
+
+/** Format a date as e.g. "May 5th 2026" -- 3-letter month, ordinal day, year. */
+function formatFriendlyDate(d: Date): string {
+  const day = d.getDate();
+  return `${MONTHS_SHORT[d.getMonth()]} ${day}${ordinal(day)} ${d.getFullYear()}`;
+}
+
 /**
  * Append a lesson to <skill-dir>/NOTES.md. Creates the file with a header
  * if missing. New entries go at the top so the freshest lesson surfaces
@@ -129,8 +151,7 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
 
         const skillName = typeof params.skill === "string" ? params.skill.trim() : "";
         const kind = typeof params.kind === "string" ? params.kind : "note";
-        const date = new Date().toISOString().slice(0, 10);
-        const entry = `- ${date} [${kind}] ${lesson}`;
+        const now = new Date();
 
         if (skillName) {
           const resolved = await resolveSkill(skillName, workspaceDir, agentId);
@@ -141,8 +162,9 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
             );
           }
 
+          const skillEntry = `- ${formatFriendlyDate(now)} [${kind}] ${lesson}`;
           const notesPath = path.join(resolved.dir, "NOTES.md");
-          await appendToSkillNotes(notesPath, skillName, entry);
+          await appendToSkillNotes(notesPath, skillName, skillEntry);
 
           if (sessionKey) clearFailures(sessionKey);
 
@@ -152,15 +174,17 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
             skill: skillName,
             source: resolved.source,
             path: notesPath,
-            entry,
+            entry: skillEntry,
             message: `Saved to ${skillName}/NOTES.md (${resolved.source}). Future skills_load calls for '${skillName}' will surface this lesson under "Skill Notes".`,
           });
         }
 
         if (!workspaceDir) return err("no_workspace", "workspace not resolved; cannot determine engram/memory.md path");
 
+        const isoDate = now.toISOString().slice(0, 10);
+        const coreEntry = `- ${isoDate} [${kind}] ${lesson}`;
         const memoryPath = path.join(workspaceDir, "engram", "memory.md");
-        await appendToCore(memoryPath, entry);
+        await appendToCore(memoryPath, coreEntry);
 
         if (sessionKey) clearFailures(sessionKey);
 
@@ -168,7 +192,7 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
           saved: true,
           target: "engram_core",
           path: memoryPath,
-          entry,
+          entry: coreEntry,
           message: `Saved to engram/memory.md Core. Reminder: this only helps your future sessions in this project. If the lesson is tied to a specific skill, pass \`skill\` next time so it lands in <skill>/NOTES.md and reaches every agent loading that skill.`,
         });
       } catch (error) {
