@@ -3,6 +3,7 @@ import type { SQLInputValue } from "node:sqlite";
 import { getDb } from "./db.js";
 import type { TriggerDeclaration } from "../../flowdown/lib/types.js";
 import { inferTriggerType } from "../../flowdown/lib/triggerInference.js";
+import { computeFlowSourceHash, getLatestSuccessfulFlowBuild } from "./flowBuildRegistry.js";
 
 export type FlowTriggerRuntimeState = "active" | "draft" | "disabled";
 
@@ -51,6 +52,8 @@ export function buildFlowTriggerSubscriptions(params: {
 }): FlowTriggerSubscription[] {
   const triggerText = params.triggerText.trim();
   const registeredAt = Math.trunc(params.modifiedAt || Date.now());
+  const compiled = subscriptionsFromLatestAcceptedBuild({ ...params, registeredAt });
+  if (compiled.length > 0) return compiled;
   const declarations = params.declarations ?? [];
   if (declarations.length > 0) {
     return declarations.map((declaration, index) => subscriptionFromDeclaration({
@@ -62,6 +65,40 @@ export function buildFlowTriggerSubscriptions(params: {
   }
   if (!triggerText) return [];
   return [subscriptionFromPlainText({ ...params, triggerText, registeredAt })];
+}
+
+function subscriptionsFromLatestAcceptedBuild(params: {
+  workspaceId: string;
+  flowName: string;
+  flowPath: string;
+  registeredAt: number;
+}): FlowTriggerSubscription[] {
+  const build = getLatestSuccessfulFlowBuild({
+    workspaceId: params.workspaceId,
+    flowName: params.flowName,
+  });
+  if (!build?.artifactAvailable) return [];
+
+  const currentHash = computeFlowSourceHash(params.flowPath);
+  if (build.sourceHash && currentHash && build.sourceHash !== currentHash) return [];
+  if (build.sourceHash && !currentHash) return [];
+
+  const compileReport = isPlainObject(build.compileReport) ? build.compileReport : {};
+  const rawSubscriptions = Array.isArray(compileReport.triggerSubscriptions)
+    ? compileReport.triggerSubscriptions
+    : [];
+  if (rawSubscriptions.length === 0) return [];
+
+  return rawSubscriptions
+    .map((raw, index) => subscriptionFromCompiledContract({
+      workspaceId: params.workspaceId,
+      flowName: params.flowName,
+      flowPath: params.flowPath,
+      contract: raw,
+      index,
+      registeredAt: params.registeredAt,
+    }))
+    .filter((subscription): subscription is FlowTriggerSubscription => Boolean(subscription));
 }
 
 export function getFlowTriggerState(id: string): FlowTriggerStateRow | null {
@@ -205,6 +242,67 @@ function subscriptionFromDeclaration(params: {
   });
 }
 
+function subscriptionFromCompiledContract(params: {
+  workspaceId: string;
+  flowName: string;
+  flowPath: string;
+  contract: unknown;
+  index: number;
+  registeredAt: number;
+}): FlowTriggerSubscription | null {
+  if (!isPlainObject(params.contract)) return null;
+  const type = normaliseCompiledSubscriptionType(params.contract);
+  const declaration = compiledContractToDeclaration(params.contract);
+  if (!declaration) return null;
+  return hydrateSubscription({
+    id: makeSubscriptionId(
+      params.workspaceId,
+      params.flowName,
+      params.flowPath,
+      `compiled:${params.index}:${JSON.stringify(declaration)}`,
+    ),
+    workspaceId: params.workspaceId,
+    flowName: params.flowName,
+    flowPath: params.flowPath,
+    type,
+    declaration,
+    registeredAt: params.registeredAt,
+  });
+}
+
+function normaliseCompiledSubscriptionType(contract: Record<string, unknown>): string {
+  const kind = typeof contract.kind === "string" ? contract.kind.trim().toLowerCase() : "";
+  const eventType = typeof contract.eventType === "string" ? contract.eventType.trim().toLowerCase() : "";
+  if (kind === "cron" || kind === "webhook" || kind === "poller" || kind === "manual") return kind;
+  if (eventType || kind === "event") return "event";
+  return "event";
+}
+
+function compiledContractToDeclaration(contract: Record<string, unknown>): Record<string, unknown> | null {
+  const kind = typeof contract.kind === "string" ? contract.kind.trim().toLowerCase() : "event";
+  const eventType = typeof contract.eventType === "string" ? contract.eventType.trim() : undefined;
+  const channel = typeof contract.channel === "string" ? contract.channel.trim() : undefined;
+  const provider = typeof contract.provider === "string" ? contract.provider.trim() : undefined;
+  const filter = isPlainObject(contract.filter) ? { ...contract.filter } : {};
+
+  if (eventType === "channel.message" || kind === "event") {
+    if (eventType === "channel.message") {
+      filter.source = "channel";
+      filter.messageType = typeof filter.messageType === "string" ? filter.messageType : "text";
+      if (channel) filter.channel = channel;
+    }
+    if (provider && !filter.provider) filter.provider = provider;
+  }
+
+  const declaration: Record<string, unknown> = {
+    ...contract,
+    type: normaliseCompiledSubscriptionType(contract),
+    source: "compiled-build",
+  };
+  if (Object.keys(filter).length > 0) declaration.filter = filter;
+  return declaration;
+}
+
 function hydrateSubscription(params: {
   id: string;
   workspaceId: string;
@@ -279,4 +377,8 @@ function makeSubscriptionId(workspaceId: string, flowName: string, flowPath: str
     .digest("hex")
     .slice(0, 32);
   return `flow_trigger_${hash}`;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
 }

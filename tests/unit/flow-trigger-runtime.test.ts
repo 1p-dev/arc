@@ -396,6 +396,110 @@ describe("flow trigger runtime", () => {
     await waitFor(() => getRun(run.id)?.status === "completed");
   });
 
+  it("prefers compiled trigger subscriptions over runtime prose inference", async () => {
+    const flowPath = writeFlow("trigger-compiled-subscription", [
+      "# Flow: trigger-compiled-subscription",
+      "",
+      "> Test flow.",
+      "",
+      "## Trigger",
+      "When a message is received through the selected connected source.",
+      "",
+      "## Healing",
+      "### Safe to fix",
+      "- Generated artifact bugs.",
+      "### Warn operator",
+      "- Business rule changes.",
+      "### Notes",
+      "- Keep the behaviour unchanged.",
+      "",
+      "## Steps",
+      "### Reply",
+      "Reply to the message.",
+      "",
+      "## On Flow Error",
+      "Warn the operator and stop.",
+      "",
+    ].join("\n"));
+    const artifactPath = nodePath.join(tmpDir, "artifact-compiled-subscription.mjs");
+    nodeFs.writeFileSync(artifactPath, "console.log('compiled subscription trigger ran');\n");
+    createFlowBuild({
+      workspaceId: "ws_test",
+      flowName: "trigger-compiled-subscription",
+      flowPath,
+      sourceText: nodeFs.readFileSync(flowPath, "utf8"),
+      artifact: {
+        command: process.execPath,
+        args: [artifactPath],
+        cwd: tmpDir,
+      },
+      compileReport: {
+        triggerSubscriptions: [
+          {
+            kind: "event",
+            eventType: "channel.message",
+            channel: "telegram",
+            delivery: { payloadPath: "payload.message" },
+          },
+        ],
+      },
+    });
+
+    const api = makeApi();
+    const listed = await api.call("flowdown.triggers.list");
+    const sub = listed.payload.subscriptions.find((entry: any) => entry.flowName === "trigger-compiled-subscription");
+    expect(sub).toMatchObject({
+      type: "event",
+      declaration: {
+        source: "compiled-build",
+        eventType: "channel.message",
+        filter: {
+          source: "channel",
+          channel: "telegram",
+        },
+      },
+    });
+
+    await api.emit(
+      "message_received",
+      {
+        from: "slack:sender-1",
+        content: "wrong channel",
+        metadata: {
+          originatingChannel: "slack",
+          chatId: "123456",
+          messageId: "compiled-subscription-slack",
+        },
+      },
+      {
+        channelId: "slack",
+        conversationId: "123456",
+      },
+    );
+    expect(listRuns({ workspaceId: "ws_test", flowName: "trigger-compiled-subscription" })).toHaveLength(0);
+
+    await api.emit(
+      "message_received",
+      {
+        from: "telegram:sender-1",
+        content: "right channel",
+        metadata: {
+          originatingChannel: "telegram",
+          chatId: "123456",
+          messageId: "compiled-subscription-telegram",
+        },
+      },
+      {
+        channelId: "telegram",
+        conversationId: "123456",
+      },
+    );
+
+    await waitFor(() => listRuns({ workspaceId: "ws_test", flowName: "trigger-compiled-subscription" }).length === 1);
+    const run = listRuns({ workspaceId: "ws_test", flowName: "trigger-compiled-subscription" })[0];
+    await waitFor(() => getRun(run.id)?.status === "completed");
+  });
+
   it("refuses trigger execution when the source changed after the accepted build", async () => {
     const flowPath = writeFlow("trigger-stale", baseFlow("Every weekday morning."));
     const artifactPath = nodePath.join(tmpDir, "artifact.mjs");

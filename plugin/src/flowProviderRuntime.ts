@@ -576,10 +576,14 @@ function subscriptionMatchesProviderEvent(
   const declaration = subscription.declaration;
   if (typeof declaration.providerId === "string" && declaration.providerId !== provider.id) return false;
   if (typeof declaration.provider === "string" && declaration.provider !== provider.name) return false;
-  if (typeof declaration.eventType === "string" && declaration.eventType !== eventType) return false;
-  if (Array.isArray(declaration.eventTypes) && declaration.eventTypes.every((item) => typeof item === "string")) {
-    return declaration.eventTypes.includes(eventType);
+  if (typeof declaration.eventType === "string") {
+    return declaration.eventType === eventType || declaration.eventType === "*";
   }
+  if (Array.isArray(declaration.eventTypes) && declaration.eventTypes.every((item) => typeof item === "string")) {
+    return declaration.eventTypes.includes(eventType) || declaration.eventTypes.includes("*");
+  }
+
+  if (declaration.source === "compiled-build") return false;
 
   const description = typeof declaration.description === "string"
     ? declaration.description.toLowerCase()

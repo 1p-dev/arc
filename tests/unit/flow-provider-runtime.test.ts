@@ -36,6 +36,9 @@ function makeApi() {
     registerGatewayMethod(name: string, handler: any) {
       handlers.set(name, handler);
     },
+    on() {
+      // Provider runtime tests do not exercise OpenClaw channel hooks.
+    },
     runtime: {
       subagent: {
         run: async () => ({ runId: "agent_run_1" }),
@@ -231,6 +234,84 @@ describe("flow provider runtime", () => {
       },
     });
     await waitFor(() => getRun(runId)?.status === "completed");
+  });
+
+  it("uses compiled provider subscriptions instead of prose matching", async () => {
+    writeProvider("imap-inbox", "draft", {
+      eventTypes: ["email.received", "email.deleted"],
+    });
+    const flowPath = writeFlow("compiled-provider-route", [
+      "# Flow: compiled-provider-route",
+      "",
+      "> Handle the connected source when the compiled trigger says it should run.",
+      "",
+      "## Trigger",
+      "When something arrives from the connected source.",
+      "",
+      "## Healing",
+      "### Safe to fix",
+      "- Generated artifact bugs.",
+      "### Warn operator",
+      "- Business rule changes.",
+      "### Notes",
+      "- Keep the behaviour unchanged.",
+      "",
+      "## Steps",
+      "### Handle",
+      "Handle the message.",
+      "",
+      "## On Flow Error",
+      "Warn the operator and stop.",
+      "",
+    ].join("\n"));
+    const build = createAcceptedBuild("compiled-provider-route", flowPath, {
+      triggerSubscriptions: [
+        {
+          kind: "event",
+          provider: "imap-inbox",
+          eventType: "email.received",
+          delivery: { payloadPath: "payload" },
+        },
+      ],
+    });
+
+    const api = makeApi();
+    const provider = (await api.call("flow.providers.list", { workspaceId: "ws_test" })).payload.providers[0];
+    await api.call("flow.providers.setState", {
+      providerId: provider.id,
+      state: "active",
+      approvedBy: "operator-test",
+      overrideApproval: true,
+    });
+
+    const ignored = await api.call("flow.events.emit", {
+      providerId: provider.id,
+      type: "email.deleted",
+      payload: { mailbox: "support", messageId: "m-deleted" },
+    });
+    expect(ignored.payload.event).toMatchObject({
+      matchedFlowNames: [],
+      startedRunIds: [],
+      droppedReason: "no_matching_flow_trigger",
+    });
+
+    const accepted = await api.call("flow.events.emit", {
+      providerId: provider.id,
+      type: "email.received",
+      payload: { mailbox: "support", messageId: "m-received" },
+    });
+    expect(accepted.payload.event).toMatchObject({
+      matchedFlowNames: ["compiled-provider-route"],
+      startedRunIds: [expect.any(String)],
+      droppedReason: null,
+    });
+
+    const run = getRun(accepted.payload.event.startedRunIds[0]);
+    expect(run).toMatchObject({
+      flowName: "compiled-provider-route",
+      buildId: build.id,
+    });
+    await waitFor(() => getRun(accepted.payload.event.startedRunIds[0])?.status === "completed");
   });
 
   it("stores provider-owned state separately from flow run state", async () => {
@@ -508,7 +589,11 @@ function writeProviderScript(name: string, content: string): string {
   return scriptPath;
 }
 
-function createAcceptedBuild(flowName: string, flowPath = nodePath.join(workspaceDir, "flows", flowName, "FLOW.md")) {
+function createAcceptedBuild(
+  flowName: string,
+  flowPath = nodePath.join(workspaceDir, "flows", flowName, "FLOW.md"),
+  compileReport: Record<string, unknown> = {},
+) {
   const artifactPath = nodePath.join(tmpDir, `${flowName}.mjs`);
   nodeFs.writeFileSync(artifactPath, "console.log('provider-triggered artifact ran');\n");
   return createFlowBuild({
@@ -521,6 +606,7 @@ function createAcceptedBuild(flowName: string, flowPath = nodePath.join(workspac
       args: [artifactPath],
       cwd: tmpDir,
     },
+    compileReport,
   });
 }
 
