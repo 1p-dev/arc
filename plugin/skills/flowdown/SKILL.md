@@ -256,12 +256,26 @@ Every `WAIT` must have an `ON TIMEOUT`. Every risky external side effect must ha
 3. Identify missing real-world decisions and ask concise clarification questions when needed.
 4. Draft `flows/<kebab-name>/FLOW.md` in plain English.
 5. Read it back as if you were the operator. If it feels like code, rewrite it.
-6. Run `flowdown_lint` before presenting it as done.
-7. If lint fails, fix the source and lint again.
-8. Open the flow in the visualiser with `workspace_preview` in wide mode.
-9. Use `panel_command` to focus the most important changed step.
+6. Run the pre-lint checklist below before calling `flowdown_lint`.
+7. Run `flowdown_lint` before presenting it as done.
+8. If lint fails, fix the source and lint again.
+9. Open the flow in the visualiser with `workspace_preview` in wide mode.
+10. Use `panel_command` to focus the most important changed step.
 
 Do not present a new flow as accepted if it only passes structurally but still reads like implementation pseudo-code.
+
+## Pre-Lint Checklist
+
+Before calling `flowdown_lint`, inspect the draft yourself and fix these common mistakes:
+
+- `## Trigger` names exactly one activation mode: manual, scheduled, event-driven, webhook-driven, or poller-driven.
+- If a schedule, provider, or trigger might be added later, mention that outside `## Trigger`; do not combine possible future modes with the current trigger.
+- Every real decision uses bold uppercase keywords: `**IF**`, `**ELSE IF**`, and `**ELSE**`.
+- Every action under `**IF**`, `**ELSE IF**`, or `**ELSE**` is indented by at least two spaces so the branch scope is visually obvious.
+- Do not start ordinary prose with `If`. Use `When`, `Where`, or `For any...` unless it is a real Flowdown `**IF**` branch.
+- Do not use `RETURN` or `STOP` as ordinary words. Use `**RETURN**` and `**STOP**` only as terminators.
+- Keep each step to one meaningful business phase. If a step needs several independent decisions, split it into separate named steps.
+- Read the source without hints. If the visible flow is still clear to a non-technical operator, it is ready to lint.
 
 ## Non-Source Requests
 

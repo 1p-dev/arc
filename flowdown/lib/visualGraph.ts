@@ -267,8 +267,11 @@ function extractCardsForStep(step: FlowStep): FlowCard[] {
       continue;
     }
 
-    // List item: branch-item if we have an active branch, otherwise a
-    // top-level list block that we collapse into one card.
+    // List item: branch-item if we have an active branch (under IF /
+    // ELSE / ELSE IF -- bullets carry decision semantics there). At
+    // step level (no active branch) bullets are just descriptive
+    // prose, so we let collectProse absorb them along with surrounding
+    // narrative -- no separate "list" card.
     if (trimmed.startsWith('- ')) {
       if (activeBranch) {
         // Branch child -- one card per list item, carrying the parent id.
@@ -290,11 +293,8 @@ function extractCardsForStep(step: FlowStep): FlowCard[] {
         i = endIdx;
         continue;
       }
-      // Top-level list: gather contiguous bullets into one card
-      const { text, endIdx } = collectBareList(lines, i);
-      out.push(mkCard(step, bl.lineNum, text, 'list', 0));
-      i = endIdx;
-      continue;
+      // Top-level bullet: fall through to prose handling below so the
+      // bullet (and any neighbouring prose) ends up in a single card.
     }
 
     // Prose: accumulate until blank / list / IF / ELSE / blockquote
@@ -626,9 +626,10 @@ function collectProse(
         i = j;
         continue;
       }
-      // Structural breaks: list items, blockquote handlers, IF/ELSE/ELSE IF.
-      if (nextLine.startsWith('- ') || nextLine.startsWith('>')) break;
-      // Anything that opens with a bolded Flowdown keyword breaks too.
+      // Structural breaks: blockquote handlers, IF/ELSE/ELSE IF, and
+      // any bolded Flowdown keyword. Bare `- ` bullets at step level
+      // are NOT a break -- they read as part of the surrounding prose.
+      if (nextLine.startsWith('>')) break;
       if (isFlowdownKeywordLine(nextLine)) break;
       // Otherwise it's another prose paragraph -- merge it in.
       parts.push('');
@@ -636,7 +637,9 @@ function collectProse(
       continue;
     }
     if (trimmed.startsWith('>')) break;
-    if (trimmed.startsWith('- ')) break;
+    // Top-level `- bullet` lines stay in prose -- no break here. (Branch
+    // bullets under IF/ELSE never reach collectProse; the caller routes
+    // them to the branch-item handler first.)
     if (/^\*\*(IF|ELSE\s+IF|ELSE)\*\*/i.test(trimmed)) break;
     if (isFlowdownKeywordLine(trimmed)) break;
     if (/^```/.test(trimmed)) {
