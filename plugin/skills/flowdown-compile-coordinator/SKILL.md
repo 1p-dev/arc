@@ -150,6 +150,11 @@ coordinator-owned preflight plus these two downstream worker tasks:
      SQL schema, prompt templates, and contract discovery should happen before
      acceptance where sensible; the generated program should load and validate
      those prepared assets rather than rediscovering them every run.
+   - Tell the compiler to translate trigger intent into structured
+     subscriptions during compile. Runtime routing should follow accepted
+     subscription metadata, not re-interpret `FLOW.md` trigger prose on each
+     incoming event. Business filtering after an event arrives belongs in the
+     generated program and its config.
    - Tell the compiler to choose installable tools, app-local packages, SDKs,
      or host CLIs before coding in most cases. If a narrow mechanical setup job
      is better handled by a small deterministic code helper or plugin, the
@@ -179,6 +184,9 @@ coordinator-owned preflight plus these two downstream worker tasks:
      code. Missing global installs, OAuth logins, or account setup must block
      production acceptance until the operator approves or completes them.
    - The compiler must produce source, config/schema, binding requirements, tests, compile report, build manifest, updated `compilation-notes.md`, and evidence.
+   - The compiler must produce a structured trigger subscription file for
+     non-manual triggers and a non-destructive test mode that exercises the
+     important control-flow branches.
    - The compiler must not accept, register, or start the build.
 
 3. `Validate, accept, and deliver build`

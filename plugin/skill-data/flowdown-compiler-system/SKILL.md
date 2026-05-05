@@ -50,6 +50,44 @@ timestamp or short random suffix.
   should be reused through the Flowdown runtime when available.
 - Gateway management methods are for agents, coordinators, UI, and tests. A normal compiled artifact uses run-scoped runtime CLI/SDK/RPC only.
 
+## Reasoning/Execution Boundary
+
+Flowdown is the interface between two different worlds:
+
+- LLM reasoning: resolving ambiguity, discovering available tools, choosing an
+  implementation path, confirming bindings, checking credentials, probing tool
+  contracts, designing tests, and generating the mini-app.
+- CPU execution: deterministic control flow, state, retries, IO, logging,
+  events, test mode, and repeatable production runs.
+
+Do LLM work before acceptance whenever it can reduce runtime uncertainty. The
+compiler/coordinator should use skills, docs, local tools, safe probes, mocks,
+provider samples, and small deterministic helper scripts to confirm what will
+work before writing production code. Record the confirmed contracts in config,
+compile reports, and `compilation-notes.md`.
+
+The generated program is still allowed, and expected, to call:
+
+- Easy runtime tools for operator messages, channel sends/replies, workspace
+  files, provider handoff, vault-backed secrets, status, logs, events, and
+  results.
+- LLM/agent reasoning through `flowdown call-agent` when the source process
+  needs judgement, drafting, classification, interpretation, review, or other
+  language-model work.
+
+The generated program should not use an LLM to perform deterministic IO that a
+tool, provider payload, SDK, CLI, or direct API client can perform. It should
+call the confirmed tool directly through the runtime bridge or configured
+client, handle failures explicitly, and emit Flowdown events as it moves
+through the business steps.
+
+Plain-English trigger intent must become a structured trigger contract during
+compilation. The runtime should route by that accepted contract, not keep
+reinterpreting prose on every event. For example, "wait for Telegram messages"
+should compile into a subscription for channel-message events from Telegram.
+The generated program then receives those events and performs any business
+filtering that belongs to the flow.
+
 ## Installed Runtime Documentation
 
 Compiler agents must use installed public contracts, not private repository
@@ -142,6 +180,7 @@ Generated artifacts should be real software:
 - source files future compilers can inspect and patch
 - JSON config and schema
 - binding requirements
+- structured trigger subscriptions for every non-manual trigger
 - mini tests
 - compile report
 - build manifest
@@ -149,6 +188,8 @@ Generated artifacts should be real software:
 - explicit error handling
 - continuous Flowdown logging
 - debug mode
+- non-destructive test mode that exercises the control-flow backbone and
+  `IF`/`ELSE` structure with mock inputs
 - app-owned SQLite or equivalent durable store when cross-run state is needed
 
 LLMs are for judgement: classification, drafting, interpretation, summarisation, review, reasoning. They are not adapters for email, Telegram, files, databases, HTTP APIs, or provider payloads.
@@ -178,11 +219,12 @@ started, which trigger fired, and what declaration matched. It is not the
 business message body. Do not rely on channel message fields at the input root
 unless the flow is explicitly a manual run with that documented shape.
 
-Channel-message trigger wording must be specific enough for safe matching. A
-trigger that names Telegram, Slack, WhatsApp, email, webchat, or explicitly all
-channel messages can be matched against inbound conversations. A broad business
-event such as "when a new customer is created" is not a channel-message trigger
-and must not fire from arbitrary chat traffic.
+Accepted builds should carry structured trigger subscriptions produced by the
+compiler. Channel-message trigger wording in `FLOW.md` is source intent; it is
+not the runtime routing contract. A broad business event such as "when a new
+customer is created" must not fire from arbitrary chat traffic unless a
+provider or compiled trigger contract explicitly maps that business event to
+that source.
 
 Channel-message flows have two separate system layers:
 
@@ -227,6 +269,9 @@ outages, and unexpected data safely.
 
 Compile reports and notes must include the setup/runtime split so future
 recompiles know what was prepared once and what the program checks each run.
+They must also include the structured trigger subscriptions produced from the
+source trigger intent, so the runtime can route accepted events without
+guessing from prose.
 
 ## Tool Planning
 
