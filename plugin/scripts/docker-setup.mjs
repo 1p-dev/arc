@@ -90,25 +90,61 @@ function migrateConfig() {
   }
 
   // Register globally-installed npm plugins for existing tenants. The image
-  // bakes the package into /usr/lib/node_modules; the load path + entry
-  // must be present in the runtime config for the gateway to load it.
+  // bakes the package into /usr/local/lib/node_modules (default npm prefix
+  // on the node:24-bookworm base image); the load path + entry must be
+  // present in the runtime config for the gateway to load it.
+  //
+  // Self-healing: also clears any earlier wrong path baked into the
+  // tenant's openclaw.json. An earlier rollout used /usr/lib/node_modules
+  // by mistake; that path does not exist in the image and OpenClaw
+  // refuses to start when plugins.load.paths references a missing dir.
   const npmPlugins = [
-    { id: "@alfe.ai/openclaw-google", path: "/usr/lib/node_modules/@alfe.ai/openclaw-google" },
+    {
+      id: "@alfe.ai/openclaw-google",
+      path: "/usr/local/lib/node_modules/@alfe.ai/openclaw-google",
+      stalePaths: ["/usr/lib/node_modules/@alfe.ai/openclaw-google"],
+    },
   ];
-  for (const { id, path: pluginPath } of npmPlugins) {
+  for (const { id, path: pluginPath, stalePaths = [] } of npmPlugins) {
     if (!config.plugins) config.plugins = {};
     if (!config.plugins.load) config.plugins.load = {};
     if (!Array.isArray(config.plugins.load.paths)) config.plugins.load.paths = [];
-    if (!config.plugins.load.paths.includes(pluginPath)) {
+    if (!config.plugins.entries) config.plugins.entries = {};
+
+    // Strip any known-stale paths regardless of disk state.
+    for (const stale of stalePaths) {
+      if (config.plugins.load.paths.includes(stale)) {
+        config.plugins.load.paths = config.plugins.load.paths.filter((p) => p !== stale);
+        changed = true;
+        console.log(`Removed stale plugin path: ${stale}`);
+      }
+    }
+
+    const pathExists = fs.existsSync(pluginPath);
+    const inPaths = config.plugins.load.paths.includes(pluginPath);
+
+    if (pathExists && !inPaths) {
       config.plugins.load.paths.push(pluginPath);
       changed = true;
       console.log(`Registered plugin path: ${pluginPath}`);
-    }
-    if (!config.plugins.entries) config.plugins.entries = {};
-    if (config.plugins.entries[id] === undefined) {
-      config.plugins.entries[id] = { enabled: true };
+    } else if (!pathExists && inPaths) {
+      config.plugins.load.paths = config.plugins.load.paths.filter((p) => p !== pluginPath);
       changed = true;
-      console.log(`Enabled plugin entry: ${id}`);
+      console.log(`Removed stale plugin path: ${pluginPath}`);
+    }
+
+    if (pathExists) {
+      if (config.plugins.entries[id] === undefined) {
+        config.plugins.entries[id] = { enabled: true };
+        changed = true;
+        console.log(`Enabled plugin entry: ${id}`);
+      }
+    } else if (config.plugins.entries[id] !== undefined) {
+      // Entry without a load path produces a non-fatal warning but is
+      // misleading. Drop it when the package is not installed.
+      delete config.plugins.entries[id];
+      changed = true;
+      console.log(`Removed stale plugin entry: ${id}`);
     }
   }
 

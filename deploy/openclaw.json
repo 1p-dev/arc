@@ -36,7 +36,7 @@
       "paths": [
         "/app/team-orchestration",
         "/app/email",
-        "/usr/lib/node_modules/@alfe.ai/openclaw-google"
+        "/usr/local/lib/node_modules/@alfe.ai/openclaw-google"
       ]
     },
     "entries": {
