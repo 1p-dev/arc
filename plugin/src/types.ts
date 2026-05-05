@@ -173,6 +173,12 @@ export type OrchestratorState = {
   resumeAttempts?: number;
   /** Set when the originating session has been notified of job completion. */
   completionNotifiedAt?: string;
+  /**
+   * Set when the orchestrator has alerted the operator about resume-attempt
+   * exhaustion for this job. Prevents the same alert firing on every 30s
+   * poll. Cleared by `startupRecovery` (gateway restart re-arms the bell).
+   */
+  operatorAlertedAt?: string;
 };
 
 export type Job = {

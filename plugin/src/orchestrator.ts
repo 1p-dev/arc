@@ -103,7 +103,7 @@ async function resetTask(job: Job, task: Task, tasks: Task[], reason: string): P
   await saveMessages(job.id, msgs);
 }
 
-async function checkJob(job: Job, logger: Logger): Promise<void> {
+export async function checkJob(job: Job, logger: Logger): Promise<void> {
   const tasks = await listTasks(job.id);
   const runs = await listRuns(job.id);
   const activities = await listActivities(job.id);
@@ -207,11 +207,20 @@ async function checkJob(job: Job, logger: Logger): Promise<void> {
     if (canSetNeedsResume(job)) {
       setNeedsResume(job, resumeReason);
       await saveJob(job);
-    } else if ((job.orchestrator?.resumeAttempts ?? 0) >= MAX_RESUME_ATTEMPTS && !job.orchestrator?.needsResume) {
+    } else if (
+      (job.orchestrator?.resumeAttempts ?? 0) >= MAX_RESUME_ATTEMPTS &&
+      !job.orchestrator?.needsResume &&
+      !job.orchestrator?.operatorAlertedAt
+    ) {
       await alertOperator(
         job,
         `Coordinator for job "${job.title}" has failed to resume after ${MAX_RESUME_ATTEMPTS} attempts. Manual intervention required.`,
       );
+      job.orchestrator = {
+        ...job.orchestrator,
+        operatorAlertedAt: new Date().toISOString(),
+      };
+      await saveJob(job);
     }
   }
 }
@@ -237,6 +246,7 @@ async function startupRecovery(logger: Logger): Promise<void> {
       needsResumeReason: `Gateway restart: ${inFlight.length} in-flight task(s) recovered`,
       needsResumeSince: new Date().toISOString(),
       resumeAttempts: 0,
+      operatorAlertedAt: undefined,
     };
     await saveJob(job);
   }
