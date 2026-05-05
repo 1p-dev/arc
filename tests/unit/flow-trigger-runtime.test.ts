@@ -6,7 +6,10 @@ import { setDbPathForTests, closeDb, getDb } from "../../plugin/src/db.js";
 import { createFlowBuild } from "../../plugin/src/flowBuildRegistry.js";
 import { getRun, listEvents, listRuns } from "../../plugin/src/flowRegistry.js";
 import { registerFlowRuntimeGateway } from "../../plugin/src/flowRuntimeGateway.js";
-import { registerFlowTriggerGateway } from "../../plugin/src/flowTriggerRuntime.js";
+import {
+  normaliseMessageReceivedEvent,
+  registerFlowTriggerGateway,
+} from "../../plugin/src/flowTriggerRuntime.js";
 
 let tmpDir: string;
 let workspaceDir: string;
@@ -31,9 +34,19 @@ afterEach(() => {
 
 function makeApi() {
   const handlers = new Map<string, any>();
+  const hooks = new Map<string, Array<(event: unknown, context?: unknown) => Promise<void> | void>>();
   const api = {
     registerGatewayMethod(name: string, handler: any) {
       handlers.set(name, handler);
+    },
+    on(name: string, handler: any) {
+      const current = hooks.get(name) ?? [];
+      current.push(handler);
+      hooks.set(name, current);
+    },
+    logger: {
+      info() {},
+      warn() {},
     },
     runtime: {
       subagent: {
@@ -58,6 +71,11 @@ function makeApi() {
       });
       if (!response) throw new Error("handler did not respond");
       return response;
+    },
+    async emit(name: string, event: unknown, context?: unknown) {
+      for (const hook of hooks.get(name) ?? []) {
+        await hook(event, context);
+      }
     },
   };
 }
@@ -175,6 +193,87 @@ describe("flow trigger runtime", () => {
     });
   });
 
+  it("fires event triggers from live message_received hooks", async () => {
+    const flowPath = writeFlow("trigger-live-message", [
+      "# Flow: trigger-live-message",
+      "",
+      "> Test flow.",
+      "",
+      "## Trigger",
+      "When a Telegram message arrives.",
+      "",
+      "## Healing",
+      "### Safe to fix",
+      "- Generated artifact bugs.",
+      "### Warn operator",
+      "- Business rule changes.",
+      "### Notes",
+      "- Keep the behaviour unchanged.",
+      "",
+      "## Steps",
+      "### Reply",
+      "Reply to the message.",
+      "",
+      "## On Flow Error",
+      "Warn the operator and stop.",
+      "",
+    ].join("\n"));
+    const artifactPath = nodePath.join(tmpDir, "artifact-live-message.mjs");
+    nodeFs.writeFileSync(artifactPath, [
+      "const input = JSON.parse(process.env.EASY_FLOW_INPUT_JSON || '{}');",
+      "console.log(JSON.stringify(input.payload.message));",
+    ].join("\n"));
+    const build = createFlowBuild({
+      workspaceId: "ws_test",
+      flowName: "trigger-live-message",
+      flowPath,
+      sourceText: nodeFs.readFileSync(flowPath, "utf8"),
+      artifact: {
+        command: process.execPath,
+        args: [artifactPath],
+        cwd: tmpDir,
+      },
+    });
+
+    const api = makeApi();
+    await api.emit(
+      "message_received",
+      {
+        from: "telegram:sender-1",
+        content: "hello from channel",
+        timestamp: 1710000000,
+        metadata: {
+          originatingChannel: "telegram",
+          chatId: "123456",
+          conversationId: "123456",
+          messageId: "telegram-message-1",
+          senderId: "sender-1",
+          accountId: "support",
+        },
+      },
+      {
+        channelId: "telegram",
+        accountId: "support",
+        conversationId: "123456",
+      },
+    );
+
+    await waitFor(() => listRuns({ workspaceId: "ws_test", flowName: "trigger-live-message" }).length === 1);
+    const run = listRuns({ workspaceId: "ws_test", flowName: "trigger-live-message" })[0];
+    expect(run).toMatchObject({
+      flowName: "trigger-live-message",
+      buildId: build.id,
+    });
+    await waitFor(() => getRun(run.id)?.status === "completed");
+    const stdout = listEvents({ runId: run.id }).find((event) => event.kind === "artifact_stdout");
+    expect(stdout?.payload).toMatchObject({
+      text: expect.stringContaining('"channel":"telegram"'),
+    });
+    expect(stdout?.payload).toMatchObject({
+      text: expect.stringContaining('"text":"hello from channel"'),
+    });
+  });
+
   it("refuses trigger execution when the source changed after the accepted build", async () => {
     const flowPath = writeFlow("trigger-stale", baseFlow("Every weekday morning."));
     const artifactPath = nodePath.join(tmpDir, "artifact.mjs");
@@ -210,6 +309,40 @@ describe("flow trigger runtime", () => {
     });
     expect(fired.payload.outcome.runId).toBeUndefined();
     expect(listRuns({ workspaceId: "ws_test", flowName: "trigger-stale" })).toHaveLength(0);
+  });
+
+  it("normalises OpenClaw message_received event and context into Flowdown message shape", () => {
+    const message = normaliseMessageReceivedEvent(
+      {
+        from: "telegram:sender-1",
+        content: "hello",
+        timestamp: 1710000000,
+        metadata: {
+          originatingChannel: "telegram",
+          chatId: "123456",
+          messageId: "m1",
+          senderId: "sender-1",
+          accountId: "support",
+        },
+      },
+      {
+        channelId: "telegram",
+        accountId: "support",
+        conversationId: "123456",
+      },
+    );
+
+    expect(message).toMatchObject({
+      channel: "telegram",
+      accountId: "support",
+      chatId: "123456",
+      conversationId: "123456",
+      senderId: "sender-1",
+      messageId: "m1",
+      messageType: "text",
+      text: "hello",
+      timestamp: 1710000000,
+    });
   });
 });
 

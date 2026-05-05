@@ -145,6 +145,60 @@ Provider artifacts may receive:
 
 Generated code must not persist runtime tokens, gateway credentials, or secrets.
 
+## Runtime Input Contract
+
+Compiled flow artifacts read their run input from `EASY_FLOW_INPUT_JSON`.
+
+Manual starts may pass a caller-defined JSON object. Triggered starts use a
+stable envelope:
+
+```json
+{
+  "trigger": {
+    "type": "event",
+    "reason": "message_received",
+    "id": "flow_trigger_..."
+  },
+  "payload": {
+    "message": {
+      "channel": "telegram",
+      "chatId": "123456",
+      "conversationId": "123456",
+      "senderId": "sender-1",
+      "messageId": "message-1",
+      "messageType": "text",
+      "text": "Hello"
+    }
+  }
+}
+```
+
+For inbound conversation triggers, the business message is always
+`input.payload.message`. This is the normalised contract for Telegram, Slack,
+WhatsApp, email, webchat, and similar channels. Generated artifacts should use
+that object for message text, sender checks, human/system origin checks, and
+same-conversation reply targets.
+
+`input.trigger` is runtime metadata: which trigger fired and why. It is not the
+message body. Do not read live channel message fields from the input root or
+from `input.trigger`.
+
+The common message fields are:
+
+- `channel` -- normalised channel name, such as `telegram`, `slack`,
+  `whatsapp`, `email`, or `webchat`
+- `chatId` / `conversationId` -- where a same-conversation reply should go
+- `senderId` -- who sent the message, when the channel provides it
+- `messageId` -- provider message id, when available
+- `messageType` -- normally `text`, otherwise a broad type such as `unknown`
+- `text` -- normalised message text
+- `raw` or provider metadata -- optional source details for advanced cases
+
+The compiler should only read channel-specific OpenClaw docs when it needs
+channel-specific behaviour, for example Slack thread replies, WhatsApp media,
+Telegram topics, email headers, or direct channel tooling. The first choice for
+normal Flowdown artifacts is the normalised Easy message shape above.
+
 ## Runtime CLI Commands
 
 Use only these runtime command families unless the platform exposes a newer documented contract.

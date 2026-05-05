@@ -155,6 +155,39 @@ LLMs are for judgement: classification, drafting, interpretation, summarisation,
 
 Default raw judgement agent: `passthrough`.
 
+## Runtime Input Shape
+
+Compiled artifacts receive runtime input from `EASY_FLOW_INPUT_JSON` as:
+
+```json
+{
+  "trigger": { "type": "event", "reason": "message_received" },
+  "payload": { "message": {} }
+}
+```
+
+The exact payload depends on how the run starts. Inbound conversation triggers,
+including Telegram, Slack, WhatsApp, email, webchat, and similar channels, use
+`payload.message` as the business message. That object should carry fields such
+as `channel`, `chatId` or `conversationId`, `senderId`, `messageId`,
+`messageType`, `text`, and provider metadata.
+
+The generated program must read inbound message content and reply handles from
+`input.payload.message`. `input.trigger` is runtime metadata: why the program
+started, which trigger fired, and what declaration matched. It is not the
+business message body. Do not rely on channel message fields at the input root
+unless the flow is explicitly a manual run with that documented shape.
+
+Channel-message flows have two separate system layers:
+
+- the runtime bridge feeds real platform message events into Flowdown triggers
+- the compiled mini-app handles the normalised `payload.message`
+
+Compiler validation should check both layers when possible. A dry or manual
+`flowdown.dispatch_channel_event` check proves the Flowdown event shape and
+artifact mapping. A real channel message, or explicit evidence that the
+deployed message bridge is active, proves live trigger delivery.
+
 ## Setup-Time Versus Run-Time Work
 
 The compiler should deliberately move stable setup work out of the generated

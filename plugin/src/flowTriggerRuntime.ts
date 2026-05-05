@@ -18,6 +18,8 @@ type GatewayHandler = (args: {
 }) => Promise<void> | void;
 
 export function registerFlowTriggerGateway(api: OpenClawPluginApi): void {
+  registerFlowChannelMessageHook(api);
+
   api.registerGatewayMethod("flowdown.triggers.list", withResponse(async () => ({
     subscriptions: await getAllFlowTriggerSubscriptions(),
   })));
@@ -68,42 +70,120 @@ export function registerFlowTriggerGateway(api: OpenClawPluginApi): void {
 
   api.registerGatewayMethod("flowdown.dispatch_channel_event", withResponse(async (params) => {
     const message = isPlainObject(params.message) ? params.message : {};
-    const subscriptions = (await getAllFlowTriggerSubscriptions())
-      .filter((subscription) => subscription.state === "active" && subscription.type === "event");
-    const outcomes = [];
-    for (const subscription of subscriptions) {
-      const matched = channelEventMatches(subscription, message);
-      if (!matched) {
-        outcomes.push({
-          subscriptionId: subscription.id,
-          flowName: subscription.flowName,
-          matched: false,
-          fired: false,
-        });
-        continue;
+    return dispatchChannelEvent(api, message, "channel_event");
+  }));
+}
+
+function registerFlowChannelMessageHook(api: OpenClawPluginApi): void {
+  api.on(
+    "message_received",
+    async (event: unknown, context: unknown) => {
+      try {
+        const message = normaliseMessageReceivedEvent(event, context);
+        if (!message) return;
+        if (!claimLiveMessage(message)) return;
+        const result = await dispatchChannelEvent(api, message, "message_received");
+        const report = isPlainObject(result.report) ? result.report : {};
+        if (Number(report.matched ?? 0) > 0 || Number(report.fired ?? 0) > 0) {
+          api.logger.info(
+            `[flowdown] message_received channel=${message.channel ?? "?"} matched=${report.matched ?? 0} fired=${report.fired ?? 0}`,
+          );
+        }
+      } catch (err) {
+        api.logger.warn(`[flowdown] message_received dispatch failed: ${err instanceof Error ? err.message : String(err)}`);
       }
-      const outcome = await fireCompiledTrigger(api, subscription, {
-        reason: "channel_event",
-        payload: { message },
-      });
+    },
+    { priority: 80 },
+  );
+}
+
+async function dispatchChannelEvent(
+  api: OpenClawPluginApi,
+  message: Record<string, unknown>,
+  reason: string,
+): Promise<{ report: Record<string, unknown> }> {
+  const subscriptions = (await getAllFlowTriggerSubscriptions())
+    .filter((subscription) => subscription.state === "active" && subscription.type === "event");
+  const outcomes = [];
+  for (const subscription of subscriptions) {
+    const matched = channelEventMatches(subscription, message);
+    if (!matched) {
       outcomes.push({
         subscriptionId: subscription.id,
         flowName: subscription.flowName,
-        matched: true,
-        fired: outcome.ok,
-        runId: outcome.runId,
-        error: outcome.error,
+        matched: false,
+        fired: false,
       });
+      continue;
     }
-    return {
-      report: {
-        total: outcomes.length,
-        matched: outcomes.filter((outcome) => outcome.matched).length,
-        fired: outcomes.filter((outcome) => outcome.fired).length,
-        outcomes,
-      },
-    };
-  }));
+    const outcome = await fireCompiledTrigger(api, subscription, {
+      reason,
+      payload: { message },
+    });
+    outcomes.push({
+      subscriptionId: subscription.id,
+      flowName: subscription.flowName,
+      matched: true,
+      fired: outcome.ok,
+      runId: outcome.runId,
+      error: outcome.error,
+    });
+  }
+  return {
+    report: {
+      total: outcomes.length,
+      matched: outcomes.filter((outcome) => outcome.matched).length,
+      fired: outcomes.filter((outcome) => outcome.fired).length,
+      outcomes,
+    },
+  };
+}
+
+export function normaliseMessageReceivedEvent(event: unknown, context: unknown): Record<string, unknown> | null {
+  const eventObject = isPlainObject(event) ? event : {};
+  const contextObject = isPlainObject(context) ? context : {};
+  const metadata = isPlainObject(eventObject.metadata) ? eventObject.metadata : {};
+
+  const channel = firstString(
+    eventObject.channel,
+    contextObject.channelId,
+    metadata.originatingChannel,
+    metadata.provider,
+    metadata.surface,
+    metadata.channel,
+  );
+  if (!channel) return null;
+
+  const text = firstString(eventObject.content, eventObject.text, eventObject.body, eventObject.transcript);
+  const conversationId = firstString(
+    eventObject.conversationId,
+    contextObject.conversationId,
+    metadata.conversationId,
+    metadata.chatId,
+    metadata.originatingTo,
+    metadata.to,
+  );
+  const senderId = firstString(eventObject.senderId, metadata.senderId, eventObject.from);
+  const messageId = firstString(eventObject.messageId, metadata.messageId);
+  const accountId = firstString(eventObject.accountId, contextObject.accountId, metadata.accountId);
+  const threadId = firstString(eventObject.threadId, metadata.threadId);
+  const isGroup = asBoolean(eventObject.isGroup) ?? asBoolean(metadata.isGroup);
+  const timestamp = firstFiniteNumber(eventObject.timestamp, metadata.timestamp);
+
+  return {
+    channel,
+    accountId,
+    chatId: conversationId,
+    conversationId,
+    senderId,
+    messageId,
+    messageType: text ? "text" : "unknown",
+    text,
+    threadId,
+    isGroup,
+    timestamp,
+    raw: eventObject,
+  };
 }
 
 export async function fireCompiledTrigger(
@@ -230,6 +310,53 @@ function requiredString(value: unknown, name: string): string {
     throw new Error(`${name} is required`);
   }
   return value.trim();
+}
+
+function firstString(...values: unknown[]): string | undefined {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim()) return value.trim();
+    if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  }
+  return undefined;
+}
+
+function firstFiniteNumber(...values: unknown[]): number | undefined {
+  for (const value of values) {
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+  }
+  return undefined;
+}
+
+function asBoolean(value: unknown): boolean | undefined {
+  if (typeof value === "boolean") return value;
+  return undefined;
+}
+
+function claimLiveMessage(message: Record<string, unknown>): boolean {
+  const seen = getLiveMessageDedupe();
+  const now = Date.now();
+  for (const [key, expiresAt] of seen) {
+    if (expiresAt <= now) seen.delete(key);
+  }
+  const channel = typeof message.channel === "string" ? message.channel : "";
+  const accountId = typeof message.accountId === "string" ? message.accountId : "";
+  const chatId = typeof message.chatId === "string" ? message.chatId : "";
+  const messageId = typeof message.messageId === "string" ? message.messageId : "";
+  const text = typeof message.text === "string" ? message.text : "";
+  const timestamp = typeof message.timestamp === "number" && Number.isFinite(message.timestamp)
+    ? String(message.timestamp)
+    : "";
+  const key = [channel, accountId, chatId, messageId || `${timestamp}:${text}`].join(":");
+  if (!channel || !key.trim()) return false;
+  if (seen.has(key)) return false;
+  seen.set(key, now + 60_000);
+  return true;
+}
+
+function getLiveMessageDedupe(): Map<string, number> {
+  const root = globalThis as typeof globalThis & { __flowdownLiveMessageDedupe?: Map<string, number> };
+  if (!root.__flowdownLiveMessageDedupe) root.__flowdownLiveMessageDedupe = new Map();
+  return root.__flowdownLiveMessageDedupe;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
