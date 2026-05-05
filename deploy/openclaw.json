@@ -33,16 +33,11 @@
   },
   "plugins": {
     "load": {
-      "paths": [
-        "/app/team-orchestration",
-        "/app/email",
-        "/usr/local/lib/node_modules/@alfe.ai/openclaw-google"
-      ]
+      "paths": ["/app/team-orchestration", "/app/email"]
     },
     "entries": {
       "team-orchestration": { "enabled": true },
-      "email": { "enabled": true },
-      "@alfe.ai/openclaw-google": { "enabled": true }
+      "email": { "enabled": true }
     }
   },
   "agents": {

@@ -104,9 +104,6 @@ RUN npm install -g playwright-core \
 # Install Claude Code CLI (for setup-token auth flow)
 RUN npm install -g @anthropic-ai/claude-code && npm cache clean --force
 
-# Install OpenClaw Google plugin globally
-RUN npm install -g @alfe.ai/openclaw-google && npm cache clean --force
-
 # Copy built Sidecar
 COPY --from=sidecar-builder --chown=node:node /build/publish /app/sidecar
 
