@@ -33,6 +33,10 @@ Lifecycle:
 - Config changes tunable behaviour without recompilation.
 - The runtime owns run records, logs, events, stop requests, operator prompts, agent calls, final results, and trigger starts.
 - The mini-app owns deterministic mechanics and its own durable app state.
+- Existing Easy capabilities configured by the operator, such as operator
+  notifications, Telegram, Slack, email, workspace files, vault, and providers,
+  should be reused through the Flowdown runtime when available.
+- Gateway management methods are for agents, coordinators, UI, and tests. A normal compiled artifact uses run-scoped runtime CLI/SDK/RPC only.
 
 ## Mini-App Expectations
 
@@ -44,6 +48,7 @@ Generated artifacts should be real software:
 - mini tests
 - compile report
 - build manifest
+- source-adjacent `compilation-notes.md` for future recompiles
 - explicit error handling
 - continuous Flowdown logging
 - debug mode
@@ -52,6 +57,63 @@ Generated artifacts should be real software:
 LLMs are for judgement: classification, drafting, interpretation, summarisation, review, reasoning. They are not adapters for email, Telegram, files, databases, HTTP APIs, or provider payloads.
 
 Default raw judgement agent: `passthrough`.
+
+## Tool Planning
+
+Before writing code, the compiler must build a `toolPlan` for every external
+system or Easy platform action the artifact needs. This is not a sandbox model.
+It is the compiler's practical map of which existing tool, provider payload,
+local API, runtime command, or agent call the program will use.
+
+Use these categories:
+
+- provider payload: business data delivered to the run by an approved provider
+- Easy platform tool: an operator-configured channel, workspace/file
+  service, vault-backed credential, provider, or custom tool exposed to Flowdown
+  through `flowdown tool`
+- direct integration: configured API/client/SDK, used only when no existing Easy
+  tool covers the need
+- runtime command: logs, status, progress, events, heartbeats, agent calls, and
+  final result capture through the `flowdown` CLI/SDK
+- runtime RPC: a documented runtime method used when no named CLI command exists
+- agent call: judgement only
+- missing tool/integration: a binding, runtime bridge, or platform surface that
+  must be added before production acceptance
+
+If the source says to notify Telegram, the artifact should normally use the
+operator-channel tool that already knows the operator's configured
+Telegram, Slack, email, and in-app routes. It needs a binding for the business
+destination, urgency, and message policy, not new Telegram connection code. It
+should call the runtime tool bridge, for example `flowdown tool
+operator_notify`, when that bridge exists. It must not ask an agent to send the message
+unless the source separately requires agent judgement about the message content.
+
+Compile reports must include the `toolPlan` so validation can reject builds
+that use LLMs as tool or gateway adapters.
+
+## Compilation Notes
+
+Each flow should have a persistent Markdown notes file beside its source:
+
+```text
+flows/<flow-name>/compilation-notes.md
+```
+
+The notes are for future compiler sessions. They reduce recompile cost by
+preserving implementation decisions, accepted architecture, binding choices,
+tool paths, test strategy, known edge cases, and validation findings.
+
+The coordinator preflight should look for this file before spawning the
+compiler. The compiler must read it when present and update it after generating
+or changing an artifact. Validation must check that the notes match the current
+build output. Acceptance should record the accepted build id and source hash in
+the notes after a build is accepted.
+
+The notes are not a substitute for `FLOW.md`, `bindings.json`,
+`compile-report.json`, or `build-manifest.json`. They must not contain secrets,
+raw tokens, private customer payloads, or stale instructions that override the
+source flow. If notes conflict with `FLOW.md`, the source flow wins and the
+conflict must be reported.
 
 ## Bindings
 

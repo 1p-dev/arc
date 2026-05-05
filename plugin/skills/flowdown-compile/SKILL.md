@@ -40,6 +40,7 @@ Before creating the job:
 
 - Identify the workspace id.
 - Identify the exact `FLOW.md` path.
+- Note whether `compilation-notes.md` exists beside `FLOW.md`; pass that fact to the coordinator.
 - Run `flowdown_lint`.
 - If lint fails, route back to `flowdown` to fix the source.
 - If the flow still reads like implementation pseudo-code, route back to `flowdown`.
@@ -102,8 +103,10 @@ Coordinator instructions:
 - Read job-coordinator, flow-router, flowdown-tools, flowdown-compile-coordinator, and flowdown-compiler-system before planning.
 - Follow flowdown-compile-coordinator exactly.
 - The plan must have separate tasks for source/preflight, compile/build, verification, acceptance, and operator report.
+- Preflight must look for source-adjacent compilation-notes.md and pass it to compile and validation.
 - Delegate compile/build work to agentId "flowdown-compiler". That task produces files and evidence only.
 - Delegate verification to a separate task that uses flowdown-compiler-validation. The compiler task must not self-verify or self-accept.
+- Require the compiler to update compilation-notes.md for the current source hash before validation.
 - Accept/register the build only after the verification task passes, using flowdown-build-acceptance.
 - If required binding or provider config values are missing, load user-prompt and ask the operator with typed fields. Do not ask in loose prose and do not guess values.
 - Do not create cron jobs or scheduled watchers to poll compile status.

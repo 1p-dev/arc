@@ -13,7 +13,7 @@ EASY_WORKSPACE_ID
 EASY_FLOW_NAME
 EASY_AGENT_ID
 FLOWDOWN_RUNTIME_ENDPOINT
-FLOWDOWN_CAPABILITY_GRANT
+FLOWDOWN_CAPABILITY_GRANT (optional bridge token)
 FLOWDOWN_CLI_PATH
 FLOWDOWN_APP_DATA_DIR
 FLOWDOWN_DEBUG
@@ -54,6 +54,18 @@ Normal generated files:
 - `artifact.smoke.test.mjs`
 - optional `src/*.mjs` helpers for integrations, database access, config, and business logic
 - optional `src/schema.sql` when SQLite is used
+- source-adjacent `compilation-notes.md` beside `FLOW.md`
+
+Before starting a recompile, read `compilation-notes.md` when it exists in the
+same directory as `FLOW.md`. It should tell you the previous artifact structure,
+bindings, tool paths, config decisions, database shape, tests, and known
+pitfalls. Use it as implementation memory, not as source authority.
+
+After changing the artifact, update `compilation-notes.md` with the current
+source hash, the generated file layout, config and binding decisions, tool plan
+summary, durable state model, test command, validation findings, and safe
+future-maintenance notes. Do not write secrets, raw tokens, or private customer
+payloads into it.
 
 ## Configuration
 
@@ -107,6 +119,42 @@ Manual starts may pass any documented JSON object. Provider-triggered starts alw
 
 Generated artifacts must read provider event business data from `input.payload`. `input.trigger` is metadata only. Do not read provider fields such as `mailbox`, `from`, `subject`, webhook body, or source record ids from the input root unless the source flow explicitly defines a manual input shape.
 
+## Gateway and tool capabilities
+
+Generated JavaScript runs inside a Flowdown run. It does not inherit the
+operator chat's tool list. It should reach Easy through the `flowdown` CLI,
+the Flowdown runtime SDK, the runtime tool bridge, or documented runtime RPC
+methods.
+
+Before implementing an integration, classify it:
+
+- provider payload: data already delivered in `input.payload`
+- Easy platform tool: an operator-configured channel, workspace/file
+  service, vault-backed credential, provider, or custom tool exposed to the run
+  through `flowdown tool`
+- direct client/API: local SDK or HTTP call configured through bindings, used
+  only when no Easy tool already covers the need
+- runtime command: `log`, `status`, `progress`, `event`, `call-agent`, `result`, or `heartbeat`
+- runtime RPC: documented runtime method
+- agent call: judgement, drafting, classification, interpretation, research, or review
+- missing tool/integration: cannot be accepted until bindings, runtime bridge,
+  or local support exist
+
+Management methods such as listing providers, approving providers, accepting
+builds, starting runs, or changing trigger state belong to agents, coordinators,
+tests, and the UI. A normal artifact should not call them. If a flow appears to
+need a management operation during execution, report that as a design or runtime
+tool gap.
+
+For notifications such as Telegram or Slack, prefer Easy's operator-channel
+tool. The operator may already have Telegram, Slack, WhatsApp, email, and
+in-app routing configured. The artifact should call the documented Flowdown
+runtime tool bridge, for example `flowdown tool operator_notify` or
+`flowdown tool operator_ask`, when available. Do not implement Telegram bot code
+again. Do not call an agent just to send the message. Use an agent only when
+the source requires judgement about what to send, and then use the configured
+platform tool to deliver the approved message.
+
 ## Logging and debug mode
 
 Generated artifacts must log continually to Flowdown during the run:
@@ -156,7 +204,7 @@ If the Flowdown source says the default agent, a named agent, an LLM, or agent j
 
 For raw LLM judgement that does not need tools, skills, workspace actions, domain memory, or a named specialist, omit `--agent` when calling `flowdown call-agent`. The runtime defaults omitted agent calls to `passthrough`, which is the low-overhead raw LLM path. Specify an agent id only when the source names one or the work needs that agent's tools, skills, or context.
 
-Do not call the main agent or a named agent to perform deterministic IO such as reading email, sending Telegram, fetching a CRM record, writing a file, or querying a database. Implement those integrations directly through provider payloads, local clients, SDKs, APIs, runtime RPC, or configuration. If the capability is missing, report a compile gap.
+Do not call the main agent or a named agent to perform deterministic IO such as reading email, sending Telegram, fetching a CRM record, writing a file, or querying a database. Use existing Easy tools first, then provider payloads, local clients, SDKs, APIs, runtime RPC, or configuration where appropriate. If the tool or bridge is missing, report a compile gap.
 
 Good schemas:
 

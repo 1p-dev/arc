@@ -102,7 +102,7 @@ Flow artifacts may receive:
 - `EASY_AGENT_ID`
 - `EASY_FLOW_INPUT_JSON`
 - `FLOWDOWN_RUNTIME_ENDPOINT`
-- `FLOWDOWN_CAPABILITY_GRANT`
+- `FLOWDOWN_CAPABILITY_GRANT` (optional local bridge token)
 - `FLOWDOWN_CLI_PATH` (optional override; normal hosts should provide a default)
 - `FLOWDOWN_RUNTIME_TIMEOUT_MS`
 - `FLOWDOWN_DEBUG`
@@ -117,7 +117,7 @@ Provider artifacts may receive:
 - `FLOWDOWN_RUNTIME_ENDPOINT`
 - `FLOWDOWN_CLI_PATH`
 
-Generated code must not persist tokens, grants, gateway credentials, or secrets.
+Generated code must not persist runtime tokens, gateway credentials, or secrets.
 
 ## Runtime CLI Commands
 
@@ -180,6 +180,24 @@ Rules:
 - Use JSON Schema whenever generated code needs machine-readable output.
 - Handle `completed`, `timed_out`, `failed`, and `invalid_response`.
 - Do not parse prose as a fallback after schema validation fails.
+
+### `flowdown tool`
+
+Purpose: call an Easy/platform tool from inside a run.
+
+Use this when the operator has already configured a tool or channel and the artifact
+needs to use it deterministically, for example:
+
+- `operator_notify` to send through configured Telegram, Slack, email,
+  WhatsApp, and in-app routes
+- `operator_ask` to ask the operator and wait for a reply
+- workspace/file tools exposed to Flowdown
+- vault/secret tools exposed to Flowdown
+- custom tools exposed to Flowdown
+
+The tool name and input schema must be present in the build's `toolPlan`.
+Generated artifacts must not assume the full operator chat tool list is
+available.
 
 ### `flowdown result`
 
@@ -321,15 +339,15 @@ If the current environment does not expose a gateway/RPC tool for a needed manag
 3. Ask for the Flowdown management bridge or gateway method to be exposed.
 4. Continue with any read-only review, authoring, or preparation that does not require the missing method.
 
-If generated artifact code needs a runtime action that has no named CLI command, use `flowdown rpc` only for an allowed runtime method.
+If generated artifact code needs a runtime action that has no named CLI command, use `flowdown rpc` only for a documented runtime method.
 
 ## Do Not
 
 - Do not include local repository paths in operator-facing or portable skill instructions.
 - Do not invent CLI commands or flags.
 - Do not use the runtime CLI as if it were the full management CLI.
-- Do not expose or persist runtime tokens, provider grants, or gateway credentials.
-- Do not use provider grants for flow-run methods.
-- Do not use run grants for provider methods.
+- Do not expose or persist runtime tokens, provider tokens, or gateway credentials.
+- Do not use provider runtime tokens for flow-run methods.
+- Do not use flow-run tokens for provider methods.
 - Do not activate providers because a dry-run succeeded; approval is separate.
 - Do not fall back to the removed Flowdown interpreter.

@@ -37,12 +37,15 @@ Write `plan.md` before spawning the compiler worker. It must contain these separ
 1. `Source and binding preflight`
    - Confirm the exact workspace id, flow name, flow path, source hash, and lint status.
    - Check whether required binding/config documents exist.
+   - Check for `compilation-notes.md` in the same directory as `FLOW.md`.
+   - If notes exist, pass their path and relevant contents to the compiler and validator.
+   - If notes are missing, record that this is the first compile or that no previous notes were found.
    - If production values are missing, ask through `user_prompt` typed fields before acceptance.
 
 2. `Compile/build artifact`
    - Assign to `flowdown-compiler`.
    - The compiler agent force-loads `nano-flow-compiler`; tell it which stage this task is and require it to load `flowdown-compiler` and `flowdown-compiler-system`.
-   - The compiler must produce source, config/schema, binding requirements, tests, compile report, build manifest, and evidence.
+   - The compiler must produce source, config/schema, binding requirements, tests, compile report, build manifest, updated `compilation-notes.md`, and evidence.
    - The compiler must not accept, register, or start the build.
 
 3. `Verify generated build`
@@ -78,6 +81,7 @@ Before accepting, the coordinator must have:
 - generated file list
 - build manifest path
 - compile report path
+- compilation notes path and whether previous notes were read
 - test result summary
 - validation task result
 - final acceptance method/result

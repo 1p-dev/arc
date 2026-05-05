@@ -20,6 +20,8 @@ When this skill is invoked as the compile/build task inside a managed Flowdown c
 
 This skill describes what compiled Flowdown mini-apps need regardless of language. JavaScript is the current implemented compiler target, so generate Node-compatible JavaScript artifacts for now. The Flowdown runtime contract is language-neutral so other targets can be added later, but do not generate C#, Python, shell, or external-workflow artifacts unless the project has explicitly added that target.
 
+The compiler must understand Easy's tool and gateway model before choosing an integration strategy. Read the runtime/tool specs as the public contract. Generated programs should reuse Easy tools the operator has already configured, such as operator notifications, Telegram, Slack, email, workspace files, providers, vault-backed credentials, and custom tools. They reach those tools through the Flowdown CLI, SDK, or runtime tool/RPC bridge. They must not assume they can call operator-session tools directly, and they must not use an agent as a relay for deterministic tool work.
+
 ## Mission-Critical Contract
 
 Compile exactly what the Flowdown specification says. Make no hidden assumptions. If the specification does not define a required behaviour, branch, input, output, approval rule, external system, or failure case clearly enough to implement, compilation must stop and the missing rule must be reported. A vague generated behaviour is a compiler failure, not a useful guess.
@@ -30,7 +32,7 @@ The generated program must be robust enough for repeated unattended runs. Implem
 
 The generated program must also be observable throughout the run. It must log continually to Flowdown as it moves through the process, not only at start and finish. Long-running or batch flows must produce enough status, progress, and log events for the UI to show what is happening and where a failure occurred.
 
-The generated program must be real software, not a thin wrapper that asks an agent to do the work. Use ordinary APIs, SDKs, files, libraries, data structures, and direct integration clients for deterministic mechanics. Examples: read email through the provider payload, IMAP/Gmail API, or a configured mailbox client; send notifications through the configured notification API; write files directly; parse JSON locally. Do not call the main agent or a named specialist agent to act as an API adapter for Gmail, IMAP, Telegram, Slack, files, databases, or other deterministic systems. If the needed API, credential, provider payload, or runtime capability is missing, report a source gap or required configuration. Do not hide the gap by delegating the mechanics to an LLM.
+The generated program must be real software, not a thin wrapper that asks an agent to do the work. Use deterministic tools and code for deterministic mechanics. Prefer Easy tools the operator has already configured: provider payloads for observed events, operator-channel tools for Telegram/Slack/email/in-app notifications, workspace/file tools for files, vault tools for secrets, and custom tools for business systems. Use ordinary APIs, SDKs, files, libraries, data structures, and direct integration clients when the platform does not already provide the tool and the binding explicitly supplies what is needed. Do not call the main agent or a named specialist agent to act as an API adapter for Gmail, IMAP, Telegram, Slack, files, databases, or other deterministic systems. If the needed tool, provider payload, credential, or runtime bridge is missing, report a source gap or required configuration. Do not hide the gap by delegating the mechanics to an LLM.
 
 Concrete system access is supplied through bindings, not through `FLOW.md`.
 When the source says "the support inbox", "approved support guidance", "the
@@ -55,7 +57,7 @@ The compile coordinator should collect missing binding/provider values through
 the `user_prompt` tool using typed fields, then rerun or resume compilation with
 the completed binding document.
 
-Source-required agent judgement is mandatory. If the Flowdown source says to use the default agent, a named agent, an LLM, or agent judgement for classification, review, drafting, approval preparation, research, interpretation, or any other decision, the artifact must call the runtime agent interface for that work. Do not replace a source-required agent call with local deterministic rules or heuristics just because the answer seems obvious. If the required agent call cannot be implemented with the available runtime grants, stop compilation and report the missing runtime capability.
+Source-required agent judgement is mandatory. If the Flowdown source says to use the default agent, a named agent, an LLM, or agent judgement for classification, review, drafting, approval preparation, research, interpretation, or any other decision, the artifact must call the runtime agent interface for that work. Do not replace a source-required agent call with local deterministic rules or heuristics just because the answer seems obvious. If the required agent call cannot be implemented with the current runtime surface, stop compilation and report the missing runtime bridge.
 
 For plain LLM judgement that does not need tools, skills, workspace actions, domain memory, or a named specialist, use the `passthrough` agent. In CLI artifacts this normally means omitting `--agent` from `flowdown call-agent`; the runtime defaults omitted agent calls to `passthrough`. Specify `--agent passthrough` only when being explicit is clearer. Use named agents only when the source names one or the work needs that agent's tools, skills, or context.
 
@@ -71,8 +73,9 @@ manual handling. Use separate flags or lists for `needsAttention`,
 Read these before compiling:
 
 - `planning/flowdown/FLOW-SPEC.md` for the readable source format.
-- `planning/flowdown/FLOW-RUNTIME-SPEC.md` for gateway methods, CLI commands, grants, and run environment.
+- `planning/flowdown/FLOW-RUNTIME-SPEC.md` for gateway methods, CLI commands, runtime bridge, and run environment.
 - `planning/flowdown/FLOWDOWN-TOOLS-SPEC.md` for the canonical `flowdown` CLI command surface, flags, outputs, and exit codes.
+- `flowdown-tools` for the portable distinction between runtime CLI/SDK calls, runtime RPC, provider runtime calls, and gateway management methods.
 - `planning/flowdown/COMPILER-RUNTIME-PLAN.md` for the product direction.
 - The specific `FLOW.md` or process description being compiled.
 
@@ -99,8 +102,16 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
    - `artifact.smoke.test.mjs` -- focused mini test suite or smoke test
    - `compile-report.json`
    - `build-manifest.json`
+   - `compilation-notes.md` -- source-adjacent notes beside `FLOW.md`, updated for the next compiler run
 
    Generate additional `src/*.mjs` files when the program has more than trivial logic. Keep this source in the build output so the next compile can inspect, modify, and reuse the existing implementation instead of rewriting from scratch. If the compiler prompt includes an existing source directory or previous build source, use it as the starting point and patch it deliberately.
+
+   Before choosing an implementation, look for `compilation-notes.md` in the
+   same directory as the source `FLOW.md`. If it exists, read it as prior
+   compiler context. Use it to avoid rediscovering previous architecture,
+   binding decisions, tool decisions, test strategy, and known pitfalls.
+   Do not treat it as higher authority than `FLOW.md`, the specs, bindings, or
+   the current task. If it conflicts with the source flow, report the conflict.
 
 3. **Map Flowdown to code.**
    Convert readable process steps into ordinary program structure:
@@ -123,10 +134,10 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
    3. optional JSON file at `FLOWDOWN_FLOW_CONFIG_PATH`
    4. optional `config` object inside `EASY_FLOW_INPUT_JSON`
 
-   Validate the merged configuration against `config.schema.json` before doing work. Put operational parameters in config instead of hard-coding them: inbox names, polling limits, batch sizes, timeouts, retry counts, notification destinations, dry-run switches, API endpoint names, and feature flags. Do not put secrets in `default-config.json`; secrets must come from the local environment, provider grant, runtime grant, credential store, or another approved host mechanism.
+   Validate the merged configuration against `config.schema.json` before doing work. Put operational parameters in config instead of hard-coding them: inbox names, polling limits, batch sizes, timeouts, retry counts, notification destinations, dry-run switches, API endpoint names, and feature flags. Do not put secrets in `default-config.json`; secrets must come from the local environment, provider runtime token, run context, credential store, or another approved host mechanism.
 
 6. **Extract and validate bindings.**
-   Identify every business capability in the source that needs a concrete
+   Identify every business tool or resource in the source that needs a concrete
    resource: inboxes, senders, approval channels, guidance documents, logs,
    databases, providers, APIs, notification channels, and durable stores. Write
    those slots to `binding-requirements.json` with the source phrase, kind,
@@ -174,12 +185,30 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
 
    If the flow truly has no durable state, state that in the compile report. If a flow needs state but the target environment has no durable data directory or database library, report a source/runtime gap instead of faking persistence with unstable files.
 
-8. **Implement deterministic integrations directly.**
-   Use direct code for external systems whenever the task is mechanical. If the flow needs to read an inbox, the artifact should read the provider payload or call a mailbox API/client. If it needs to send a Telegram message, it should call the configured Telegram API/client. If it needs to write reports, it should write files. LLM calls are for reasoning, judgement, drafting, interpretation, summarisation, classification, or review, not for doing deterministic IO on behalf of the program.
+8. **Plan tools and integrations before coding.**
+   For every external action, pick the correct tool or integration path and record it in the compile report:
 
-   If direct integration is impossible because the source does not name the system, the config is missing, or the runtime does not expose the required capability, stop and report the missing item in `sourceGaps` or `unresolvedAssumptions`.
+   - provider payload: event business data already delivered to the run
+   - Easy platform tool: an already configured system tool or channel such as operator notify/ask, Telegram, Slack, email, workspace files, vault, or a custom operator-defined tool exposed to Flowdown through `flowdown tool`
+   - direct integration: a local API/client/SDK only when no Easy platform tool exists and the binding explicitly supplies the configuration
+   - Flowdown runtime command: `log`, `status`, `progress`, `event`, `call-agent`, `result`, or `heartbeat`
+   - Flowdown runtime RPC: an allowed run-scoped method that is documented in the runtime/tool specs
+   - provider runtime RPC: only for provider artifacts, not normal flow runs
+   - agent call: judgement, drafting, classification, interpretation, research, or review
+   - missing tool/integration: a source, binding, runtime bridge, or local setup gap that blocks working execution
 
-9. **Use Flowdown runtime calls deliberately.**
+   The compiler must know the difference between Easy gateway management methods, operator-chat tools, and runtime tools available to generated programs. Methods such as listing providers, accepting builds, starting runs, or approving triggers are management operations for agents/UI/coordinators. Operator-session tools are not automatically available inside a run. A generated flow artifact should use the Flowdown runtime tool bridge, normally `flowdown tool <tool-name>`, to call configured Easy tools/channels.
+
+   Example: if the flow says "send the Telegram summary", the artifact should prefer the operator-channel tool that already knows how to fan out through configured Telegram, Slack, and in-app routes. The binding should identify the business destination, urgency, and message policy, not raw bot code. The artifact should call the documented Flowdown runtime tool bridge, for example `flowdown tool operator_notify`, when that bridge exists.
+
+   It must not write a new Telegram client when Easy already has a configured Telegram/operator-channel path. It must not ask `main`, `coordinator`, or another agent to "send this Telegram message" unless the Flowdown source explicitly requires agent judgement before sending and a separate deterministic sending tool still exists. If the existing platform tool is not exposed to Flowdown yet, report a missing tool bridge instead of compiling a new ad hoc integration or an LLM workaround.
+
+9. **Implement deterministic integrations directly.**
+   Use deterministic calls for mechanical work, but prefer existing Easy platform tools over rebuilding integrations. If the flow needs to read an inbox, the artifact should read the provider payload or call the configured mailbox tool. If it needs to notify the operator, it should use the operator-channel runtime tool rather than raw Telegram code. If it needs to write reports, it should use the workspace/file tool exposed to the run or direct local file writes where that is the documented runtime surface. LLM calls are for reasoning, judgement, drafting, interpretation, summarisation, classification, or review, not for doing deterministic IO on behalf of the program.
+
+   If direct integration is impossible because the source does not name the system, the config is missing, or the runtime does not expose the required tool, stop and report the missing item in `sourceGaps` or `unresolvedAssumptions`.
+
+10. **Use Flowdown runtime calls deliberately.**
    Generated local artifacts should use the `flowdown` CLI or `FlowdownRuntime` SDK. At minimum:
    - log meaningful milestones
    - update status during long phases
@@ -192,19 +221,43 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
 
    For agent calls, timeout values are milliseconds. The canonical CLI flag is `--timeout-ms`. Do not use `--timeout-seconds`, `--timeoutSeconds`, natural-language timeout flags, or undocumented aliases.
 
-10. **Add debug support.**
+11. **Add debug support.**
    Every artifact must support debug mode through `FLOWDOWN_DEBUG=1` and `--debug`. In debug mode, emit `debug` level Flowdown logs for internal decisions, payload summaries, retry state, branch choices, and integration boundaries. If `FLOWDOWN_DEBUG_LOG_PATH` is set, also write an artifact-local JSONL debug log there. Do not write secrets, tokens, full credentials, or unnecessary customer data to debug logs.
 
-11. **Prefer structured agent results.**
+12. **Prefer structured agent results.**
    When code needs a machine decision from an agent, pass a JSON Schema. Treat invalid schema responses, timeouts, and failed calls as explicit branches in the program.
 
-12. **Generate and run a mini test suite.**
+13. **Generate and run a mini test suite.**
    Produce `artifact.smoke.test.mjs` or an equivalent small local test file. It must test the important deterministic paths without calling real external services or real LLMs. Mock the `flowdown` CLI, external API clients, provider payloads, and agent responses. At minimum, test config loading/validation, one successful path, one failure/skip/escalation path, and final result shape. If the source includes agent judgement, test the structured-response handling with a fake valid response and a fake invalid/timeout response.
 
-13. **Revalidate the produced code.**
+14. **Revalidate the produced code.**
    After generating code, do a second sweep against the source `FLOW.md`. Confirm every step, branch, gate, output, failure path, and runtime call is implemented exactly once in the right place. Fix any mismatch before reporting done.
 
-14. **Register and run only through acceptance.**
+15. **Update compilation notes.**
+   Write or update `compilation-notes.md` beside the source `FLOW.md` before
+   handing off to validation. This file is for the next recompile, not for
+   operator marketing copy.
+
+   Include:
+
+   - current source hash and compile attempt date
+   - artifact shape and main source files
+   - binding slots and important resolved binding decisions, without secrets
+   - tool plan summary, especially Easy platform tools and direct integrations
+   - config schema summary and important tunable values
+   - durable state design and database/schema notes
+   - LLM/agent use cases and why they are judgement calls
+   - provider input shape and trigger assumptions, if relevant
+   - tests produced and how to run them
+   - validation findings or expected acceptance follow-up
+   - known pitfalls, deliberate tradeoffs, and safe future refactor notes
+
+   Do not include secrets, raw tokens, private customer payloads, or stale
+   instructions that override `FLOW.md`. If a previous notes file contained
+   obsolete or conflicting details, rewrite it clearly rather than appending
+   confusion.
+
+16. **Register and run only through acceptance.**
    The local `flowdown` CLI is for code that is already running inside a Flowdown run. It is not the build registration API. In normal orchestrated compilation, do not register or start the build yourself. Write `build-manifest.json` and let the coordinator's validation and acceptance stage call `flow.build`.
 
    If the operator has explicitly asked for manual registration outside the managed compile job, report that this bypasses the normal acceptance workflow and ask the coordinator to handle acceptance through the documented gateway management methods in `FLOW-RUNTIME-SPEC.md`.
@@ -235,18 +288,27 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
          "binding-requirements.json",
          "artifact.smoke.test.mjs",
          "compile-report.json",
-         "build-manifest.json"
+         "build-manifest.json",
+         "../compilation-notes.md"
        ],
        "sourceFiles": ["artifact.mjs"],
        "configFiles": ["default-config.json", "config.schema.json"],
        "bindingFiles": ["binding-requirements.json"],
        "testFiles": ["artifact.smoke.test.mjs"],
+       "notes": {
+         "path": "flows/flow-name/compilation-notes.md",
+         "previousNotesRead": true,
+         "updatedForSourceHash": "sha256-of-FLOW.md",
+         "containsSecrets": false
+       },
        "runtimeCalls": ["log", "status", "progress", "result", "heartbeat"],
-       "runtimePermissions": {
+       "runtimeUse": {
          "agents": [],
          "providers": [],
-         "externalHosts": []
+         "externalHosts": [],
+         "runtimeRpcMethods": []
        },
+       "toolPlan": [],
        "persistence": {
          "usesDatabase": false,
          "reason": "No durable app state required."
@@ -284,7 +346,7 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
 
    If the workspace id is not available from the operator request, active workspace context, file path, or gateway workspace listing, stop and report that missing value. Do not invent a workspace id.
 
-15. **Produce the acceptance compile report.**
+17. **Produce the acceptance compile report.**
    The compile report is not chat prose. It is a machine-checked JSON file used
    by the Flowdown build orchestrator before the artifact can be accepted. It
    must prove that the generated code implements the source flow without hidden
@@ -305,18 +367,42 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
        "config.schema.json",
        "artifact.smoke.test.mjs",
        "compile-report.json",
-       "build-manifest.json"
+       "build-manifest.json",
+       "../compilation-notes.md"
      ],
      "sourceFiles": ["artifact.mjs", "src/integrations.mjs"],
      "configFiles": ["default-config.json", "config.schema.json"],
      "bindingFiles": ["binding-requirements.json"],
      "testFiles": ["artifact.smoke.test.mjs"],
+     "notes": {
+       "path": "flows/support-email-review/compilation-notes.md",
+       "previousNotesRead": true,
+       "updatedForSourceHash": "sha256-of-FLOW.md",
+       "containsSecrets": false,
+       "summary": [
+         "artifact structure documented",
+         "bindings and tool decisions documented",
+         "tests and known pitfalls documented"
+       ]
+     },
      "runtimeCalls": ["log", "status", "progress", "result", "heartbeat", "call-agent"],
-     "runtimePermissions": {
+     "runtimeUse": {
        "agents": ["passthrough"],
        "providers": [],
-       "externalHosts": []
+       "externalHosts": [],
+       "runtimeRpcMethods": []
      },
+     "toolPlan": [
+       {
+         "sourceNeed": "send Telegram summary",
+         "toolPath": "easy-platform-tool",
+         "bindingSlot": "operatorSummaryNotification",
+         "runtimeTool": "operator_notify",
+         "runtimeMethod": null,
+         "agent": null,
+         "acceptanceStatus": "resolved"
+       }
+     ],
      "persistence": {
        "usesDatabase": true,
        "engine": "sqlite",
@@ -383,11 +469,23 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
    Prompt properties must be listed by key and must have used the `llm:`
    property-name prefix in the binding document.
 
+   `notes` must show whether an existing `compilation-notes.md` was read and
+   whether the notes were updated for the current source hash. Validation must
+   fail if the notes are missing, stale, or contain obvious secrets.
+
    `llmUseCases` must list every runtime LLM or agent call and why it is true
    judgement rather than deterministic IO. `directIntegrations` must list
-   every non-LLM integration the program uses or expects through provider
-   payloads/configuration. A build that uses an agent as a generic email,
-   messaging, file, database, or API adapter must not be accepted.
+   every non-LLM integration or Easy platform tool the program uses or
+   expects through provider payloads/configuration. A build that uses an agent
+   as a generic email, messaging, file, database, or API adapter must not be
+   accepted.
+
+   `toolPlan` must list every external system or Easy platform tool
+   the artifact depends on, including operator notifications, Telegram, email,
+   files, provider payloads, runtime RPC methods, operator prompts, and agent
+   calls. For each item, state whether it is resolved through an existing Easy
+   tool, missing from bindings, missing from the runtime bridge, or
+   intentionally handled by a provider before the run starts.
 
    `persistence` must state whether the mini-app uses a database. If it does,
    name the engine, location, schema/migration files, and what durable state it
@@ -407,9 +505,11 @@ Every local artifact must:
 - read input from `EASY_FLOW_INPUT_JSON`
 - load and validate JSON configuration from `default-config.json`, optional Flowdown config environment values, and `input.config`
 - load and validate Flowdown bindings from `bindings.json` and runtime binding environment values
+- keep source-adjacent `compilation-notes.md` updated for future compiler sessions, without secrets or stale source overrides
+- use a documented tool path for every gateway/tool/platform action, prefer existing Easy tools the operator has configured, and report a missing runtime bridge instead of relaying deterministic work through an LLM
 - use `FLOWDOWN_APP_DATA_DIR` for durable mini-app data when persistent state is needed
 - use `EASY_RUN_ID` only through the CLI or SDK unless direct RPC is necessary
-- treat `FLOWDOWN_RUNTIME_ENDPOINT` and `FLOWDOWN_CAPABILITY_GRANT` as runtime-provided values
+- treat `FLOWDOWN_RUNTIME_ENDPOINT` and any bridge token such as `FLOWDOWN_CAPABILITY_GRANT` as runtime-provided values
 - emit logs/status/progress for operator visibility
 - log continually during the run at each meaningful phase, branch, item batch, retry, escalation, and finalisation
 - support debug mode via `FLOWDOWN_DEBUG=1` and `--debug`
@@ -424,7 +524,7 @@ Every local artifact must:
 - call `flowdown result` or SDK `saveResult` exactly once for the final business result, unless the run fails before a result exists
 - preserve final result cardinality rules exactly, such as one review-log entry per reviewed email
 - preserve primary business categories separately from attention/escalation handling
-- implement deterministic IO directly through code, provider payloads, configured clients, or runtime RPC rather than through LLM delegation
+- implement deterministic IO through existing Easy tools, provider payloads, configured clients, or runtime RPC rather than through LLM delegation
 - reject missing required production bindings instead of replacing them with fake run input
 - use only `llm:`-prefixed binding properties as LLM/agent prompt material
 - use a proper datastore, normally SQLite, for durable operational state across runs
@@ -439,7 +539,7 @@ When the source explicitly requires agent judgement, that call is not optional. 
 
 Default to `passthrough` for raw LLM judgement. Omit `--agent` in `flowdown call-agent` unless the flow names a specialist or the task genuinely needs agentic overhead such as tools, skills, workspace actions, or domain memory.
 
-Never ask the main agent or a named agent to read an inbox, send Telegram, fetch a record, write a file, call an API, or perform other mechanical IO simply because the generated code does not have an integration. That is a compile failure or missing capability, not a valid architecture.
+Never ask the main agent or a named agent to read an inbox, send Telegram, fetch a record, write a file, call an API, or perform other mechanical IO simply because the generated code does not have an integration. That is a compile failure or missing tool/integration, not a valid architecture.
 
 When structured output is needed, require JSON Schema. The schema should be narrow, explicit, and business-oriented. Include enums for categories and decisions where possible.
 
@@ -475,6 +575,8 @@ Before declaring the artifact complete, re-read the generated code and check it 
 - Any binding property used as LLM or agent prompt text is prefixed with `llm:`.
 - Durable state uses an app-owned datastore, normally SQLite under `FLOWDOWN_APP_DATA_DIR`, or the compile report explains why no durable datastore is needed.
 - Provider-triggered business data is read from `input.payload`, with `input.trigger` used only for metadata.
+- Every external system and Easy platform action has an explicit tool path: provider payload, Easy platform tool, direct integration, runtime command, runtime RPC, or agent judgement.
+- Runtime RPC calls are documented runtime methods; management methods are not called from normal flow artifacts.
 - Every required output is produced in the final result.
 - Every final result list has the source-required item cardinality, with no duplicate canonical entries for one source item.
 - Every risky action follows the specified approval or escalation path.
@@ -531,8 +633,10 @@ A compilation is done when:
 - generated code implements every source-required agent judgement point as a runtime agent call
 - agent calls use schemas where machine-readable decisions are expected
 - LLM calls are limited to reasoning/judgement and default to `passthrough` unless a specialist is truly needed
-- deterministic integrations are implemented directly or reported as source/runtime gaps
+- deterministic integrations use existing Easy capabilities where available, otherwise configured direct clients, or are reported as source/runtime gaps
+- every tool/gateway/platform need is represented in `toolPlan`, including Telegram or other notification channels
 - long-running loops can observe stop requests
 - the artifact can be started by `flow.runs.start`
 - a mini test suite is generated and at least one local smoke run or focused test proves the artifact can call the Flowdown runtime
 - the second-sweep revalidation checklist has been completed and reported
+- `compilation-notes.md` beside `FLOW.md` was read when present and updated for the current source hash

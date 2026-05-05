@@ -66,7 +66,7 @@ Fix:
 Symptoms:
 
 - Approval is blocked on dry-run sample.
-- Provider code may not have been run under runtime grants.
+- Provider code may not have been run under the provider runtime bridge.
 
 Fix:
 
