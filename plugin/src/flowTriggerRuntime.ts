@@ -268,14 +268,25 @@ async function requireSubscription(id: string): Promise<FlowTriggerSubscription>
 function channelEventMatches(subscription: FlowTriggerSubscription, message: Record<string, unknown>): boolean {
   const filter = isPlainObject(subscription.declaration.filter)
     ? subscription.declaration.filter
-    : {};
+    : inferChannelFilterFromTriggerText(subscription.declaration);
+  if (!hasUsableChannelFilter(filter)) return false;
+  const source = typeof filter.source === "string" ? filter.source.trim().toLowerCase() : "";
+  if (source && source !== "channel") return false;
   const expectedChannel = typeof filter.channel === "string" ? filter.channel : null;
+  const expectedAccountId = typeof filter.accountId === "string" ? filter.accountId : null;
+  const expectedChatId = typeof filter.chatId === "string" ? filter.chatId : null;
   const expectedType = typeof filter.messageType === "string" ? filter.messageType : null;
-  if (expectedChannel && message.channel !== expectedChannel) return false;
-  if (expectedType && message.messageType !== expectedType) return false;
+  if (expectedChannel && expectedChannel !== "*" && message.channel !== expectedChannel) return false;
+  if (expectedAccountId && expectedAccountId !== "*" && message.accountId !== expectedAccountId) return false;
+  if (expectedChatId && expectedChatId !== "*" && message.chatId !== expectedChatId && message.conversationId !== expectedChatId) return false;
+  if (expectedType && expectedType !== "*" && message.messageType !== expectedType) return false;
+  if (Array.isArray(filter.from) && filter.from.length > 0) {
+    const allowed = new Set(filter.from.filter((entry): entry is string => typeof entry === "string"));
+    if (!allowed.has(String(message.senderId ?? ""))) return false;
+  }
   const text = typeof message.text === "string" ? message.text : "";
   const exactText = typeof filter.text === "string" ? filter.text : null;
-  if (exactText && text !== exactText) return false;
+  if (exactText && !matchesTextFilter(exactText, text)) return false;
   const regex = typeof filter.textRegex === "string" ? filter.textRegex : null;
   if (regex) {
     try {
@@ -285,6 +296,51 @@ function channelEventMatches(subscription: FlowTriggerSubscription, message: Rec
     }
   }
   return true;
+}
+
+function inferChannelFilterFromTriggerText(declaration: Record<string, unknown>): Record<string, unknown> {
+  const text = firstString(declaration.eventText, declaration.description, declaration.triggerText) ?? "";
+  const lower = text.toLowerCase();
+  const channel = inferChannelName(lower);
+  if (channel) {
+    return {
+      source: "channel",
+      channel,
+      messageType: lower.includes("message") || lower.includes("text") ? "text" : undefined,
+    };
+  }
+  if (/\b(any|all)\s+(inbound\s+)?(channel|conversation|chat)\s+messages?\b/.test(lower)) {
+    return { source: "channel", channel: "*" };
+  }
+  return {};
+}
+
+function inferChannelName(text: string): string | undefined {
+  if (/\btelegram\b/.test(text)) return "telegram";
+  if (/\bslack\b/.test(text)) return "slack";
+  if (/\bwhats\s*app\b|\bwhatsapp\b/.test(text)) return "whatsapp";
+  if (/\bweb\s*chat\b|\bwebchat\b/.test(text)) return "webchat";
+  if (/\bemail\b|\be-mail\b/.test(text)) return "email";
+  return undefined;
+}
+
+function hasUsableChannelFilter(filter: Record<string, unknown>): boolean {
+  if (typeof filter.channel === "string" && filter.channel.trim()) return true;
+  if (typeof filter.accountId === "string" && filter.accountId.trim()) return true;
+  if (typeof filter.chatId === "string" && filter.chatId.trim()) return true;
+  if (Array.isArray(filter.from) && filter.from.some((entry) => typeof entry === "string" && entry.trim())) return true;
+  if (typeof filter.text === "string" && filter.text.trim()) return true;
+  if (typeof filter.textRegex === "string" && filter.textRegex.trim()) return true;
+  return false;
+}
+
+function matchesTextFilter(filterText: string, text: string): boolean {
+  if (!filterText.includes("*") && !filterText.includes("?")) return text === filterText;
+  const escaped = filterText
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*/g, ".*")
+    .replace(/\?/g, ".");
+  return new RegExp(`^${escaped}$`, "i").test(text);
 }
 
 function withResponse(fn: (params: Record<string, unknown>) => Promise<unknown>): GatewayHandler {

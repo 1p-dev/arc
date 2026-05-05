@@ -179,6 +179,12 @@ WhatsApp, email, webchat, and similar channels. Generated artifacts should use
 that object for message text, sender checks, human/system origin checks, and
 same-conversation reply targets.
 
+Readable channel-message triggers must be specific enough to match safely.
+They should name the channel or explicitly say all/any channel messages. For
+example, "When a Telegram message arrives" can match Telegram messages; "When
+a new customer is created" is an event trigger, but it is not a channel-message
+trigger and must not match arbitrary inbound chat messages.
+
 `input.trigger` is runtime metadata: which trigger fired and why. It is not the
 message body. Do not read live channel message fields from the input root or
 from `input.trigger`.

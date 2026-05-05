@@ -178,6 +178,12 @@ started, which trigger fired, and what declaration matched. It is not the
 business message body. Do not rely on channel message fields at the input root
 unless the flow is explicitly a manual run with that documented shape.
 
+Channel-message trigger wording must be specific enough for safe matching. A
+trigger that names Telegram, Slack, WhatsApp, email, webchat, or explicitly all
+channel messages can be matched against inbound conversations. A broad business
+event such as "when a new customer is created" is not a channel-message trigger
+and must not fire from arbitrary chat traffic.
+
 Channel-message flows have two separate system layers:
 
 - the runtime bridge feeds real platform message events into Flowdown triggers

@@ -274,6 +274,66 @@ describe("flow trigger runtime", () => {
     });
   });
 
+  it("does not fire broad non-channel event triggers for inbound messages", async () => {
+    const flowPath = writeFlow("trigger-broad-business-event", [
+      "# Flow: trigger-broad-business-event",
+      "",
+      "> Test flow.",
+      "",
+      "## Trigger",
+      "When a new customer is created.",
+      "",
+      "## Healing",
+      "### Safe to fix",
+      "- Generated artifact bugs.",
+      "### Warn operator",
+      "- Business rule changes.",
+      "### Notes",
+      "- Keep the behaviour unchanged.",
+      "",
+      "## Steps",
+      "### Review",
+      "Review the customer.",
+      "",
+      "## On Flow Error",
+      "Warn the operator and stop.",
+      "",
+    ].join("\n"));
+    const artifactPath = nodePath.join(tmpDir, "artifact-broad-business-event.mjs");
+    nodeFs.writeFileSync(artifactPath, "console.log('should not run');\n");
+    createFlowBuild({
+      workspaceId: "ws_test",
+      flowName: "trigger-broad-business-event",
+      flowPath,
+      sourceText: nodeFs.readFileSync(flowPath, "utf8"),
+      artifact: {
+        command: process.execPath,
+        args: [artifactPath],
+        cwd: tmpDir,
+      },
+    });
+
+    const api = makeApi();
+    await api.emit(
+      "message_received",
+      {
+        from: "telegram:sender-1",
+        content: "hello from channel",
+        metadata: {
+          originatingChannel: "telegram",
+          chatId: "123456",
+          messageId: "telegram-message-1",
+        },
+      },
+      {
+        channelId: "telegram",
+        conversationId: "123456",
+      },
+    );
+
+    expect(listRuns({ workspaceId: "ws_test", flowName: "trigger-broad-business-event" })).toHaveLength(0);
+  });
+
   it("refuses trigger execution when the source changed after the accepted build", async () => {
     const flowPath = writeFlow("trigger-stale", baseFlow("Every weekday morning."));
     const artifactPath = nodePath.join(tmpDir, "artifact.mjs");
