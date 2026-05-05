@@ -132,7 +132,6 @@ import { createOperatorNotifyTool } from "./src/tools/operator-notify.js";
 import { createOperatorChannelConfigTool } from "./src/tools/operator-channel-config.js";
 import { setupOperatorChannel } from "./src/setup-operator-channel.js";
 import { registerFlowRuntimeGateway } from "./src/flowRuntimeGateway.js";
-import { registerFlowCompileGateway } from "./src/flowCompileOrchestrator.js";
 import { registerFlowTriggerGateway } from "./src/flowTriggerRuntime.js";
 import { registerFlowProviderGateway } from "./src/flowProviderRuntime.js";
 import { buildZipFromDir } from "./src/zip-builder.js";
@@ -1355,7 +1354,6 @@ const teamOrchestration = {
 
     // --- Flowdown engine (UI + tools) ---
     registerFlowRuntimeGateway(api);
-    registerFlowCompileGateway(api);
     registerFlowTriggerGateway(api);
     registerFlowProviderGateway(api);
 
@@ -1366,7 +1364,7 @@ const teamOrchestration = {
         message: [
           "This system has been disabled. We're now using the new Flowdown v2 compiled-artifact runtime.",
           flowName ? `Requested flow: ${flowName}.` : null,
-          "Compile the FLOW.md with flow.compile.start, accept the build with flow.compile.accept, then start the accepted artifact with flow.runs.start.",
+          "Compile the FLOW.md through a managed Flowdown compile job, then start the accepted artifact with flow.runs.start.",
         ].filter(Boolean).join(" "),
       });
     });

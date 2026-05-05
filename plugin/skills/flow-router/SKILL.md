@@ -50,7 +50,7 @@ Read `flowdown-tools` whenever the next action needs a concrete platform operati
 
 Use it for:
 
-- the coordinator's compile/status/accept management methods inside a compile job
+- the managed compile job, build acceptance, and run-management methods
 - starting, stopping, listing, or inspecting flow runs
 - reading run events, logs, saved results, and diagnostics
 - listing, registering, sampling, approving, activating, stopping, or restarting providers

@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Copy, FileJson, Hammer, Play, RefreshCw, Save, Search } from "lucide-react";
+import { Copy, FileJson, Play, RefreshCw, Save, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,6 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { GatewayContext } from "@/gateway/store";
 import { useJobsApi } from "@/gateway/jobsApi";
-import type { GatewayClient } from "@/gateway/client";
 import { useFlows, type FlowSummary } from "@/hooks/useFlows";
 import { useFlowProviders, type FlowProvider } from "@/hooks/useFlowProviders";
 
@@ -43,13 +42,6 @@ type EditorState = {
   error: string | null;
 };
 
-type CompileProgress = {
-  compileId?: string;
-  state: "running" | "ready" | "accepted" | "failed";
-  message: string;
-  errors?: string[];
-};
-
 export interface FlowConfigsTableProps {
   onCountChange?: (count: number) => void;
 }
@@ -63,7 +55,6 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
   const [query, setQuery] = useState("");
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
-  const [compileProgress, setCompileProgress] = useState<Map<string, CompileProgress>>(new Map());
 
   const rows = useMemo(() => {
     const flowRows = flows.map(flowToConfigRow);
@@ -196,15 +187,6 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
     });
   }, []);
 
-  const updateCompileProgress = useCallback((key: string, progress: CompileProgress | null) => {
-    setCompileProgress((prev) => {
-      const next = new Map(prev);
-      if (progress) next.set(key, progress);
-      else next.delete(key);
-      return next;
-    });
-  }, []);
-
   const runLatestBuild = useCallback(async (row: ConfigRow) => {
     if (row.kind !== "flow-binding") return;
     const id = `run:${row.id}`;
@@ -231,70 +213,6 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
       markBusy(id, false);
     }
   }, [gw, markBusy, navigate]);
-
-  const recompileAndRun = useCallback(async (row: ConfigRow) => {
-    if (row.kind !== "flow-binding") return;
-    const id = `compile:${row.id}`;
-    markBusy(id, true);
-    try {
-      toast.info("Starting a fresh compile and run");
-      updateCompileProgress(row.id, {
-        state: "running",
-        message: "Starting compiler session",
-      });
-      const file = await workspaceApi.downloadNamedWorkspaceFile(row.workspaceId, row.sourcePath);
-      const sourceText = decodeText(file.contentBase64);
-      const started = await gw.request("flow.compile.start", {
-        workspaceId: row.workspaceId,
-        flowName: row.name,
-        flowPath: row.sourcePath,
-        sourceText,
-        agentId: "flowdown-compiler",
-        wait: false,
-      });
-      if (!started.ok) {
-        throw new Error(errorMessage(started.error) ?? "Failed to start compiler");
-      }
-      const compile = (started.payload as { compile?: { id?: string } } | undefined)?.compile;
-      if (!compile?.id) throw new Error("Compiler did not return a compile id");
-      updateCompileProgress(row.id, {
-        compileId: compile.id,
-        state: "running",
-        message: "Compiler session running",
-      });
-
-      await pollCompileUntilReady(gw, compile.id, (progress) => updateCompileProgress(row.id, progress));
-
-      const accepted = await gw.request("flow.compile.accept", {
-        compileId: compile.id,
-        wait: false,
-        startRun: true,
-        input: {},
-        agentId: "main",
-      });
-      if (!accepted.ok) {
-        throw new Error(errorMessage(accepted.error) ?? "Compiled build was not accepted");
-      }
-      updateCompileProgress(row.id, {
-        compileId: compile.id,
-        state: "accepted",
-        message: "Build accepted and run started",
-      });
-      const payload = accepted.payload as { run?: { id?: string } } | undefined;
-      const runId = payload?.run?.id;
-      toast.success("Fresh build accepted and run started");
-      if (runId) navigate(`/manage/flows/${runId}`);
-    } catch (err) {
-      const message = errorMessage(err) ?? "Failed to recompile and run flow";
-      updateCompileProgress(row.id, {
-        state: "failed",
-        message,
-      });
-      toast.error(message);
-    } finally {
-      markBusy(id, false);
-    }
-  }, [gw, markBusy, navigate, updateCompileProgress, workspaceApi]);
 
   const loading = flowsLoading || providersLoading;
   const error = flowsError || providersError;
@@ -361,11 +279,6 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
                       <div className="min-w-0">
                         <div className="truncate font-medium text-foreground">{row.name}</div>
                         <div className="mt-0.5 truncate text-xs text-muted-foreground">{row.description}</div>
-                        {compileProgress.has(row.id) && (
-                          <div className="mt-1 truncate text-[11px] text-muted-foreground">
-                            {compileProgress.get(row.id)?.message}
-                          </div>
-                        )}
                       </div>
                     </div>
                   </td>
@@ -405,16 +318,6 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
                           >
                             <Play className="h-3.5 w-3.5" />
                             Run
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="h-7 gap-1.5"
-                            disabled={busyIds.has(`compile:${row.id}`)}
-                            onClick={() => void recompileAndRun(row)}
-                          >
-                            <Hammer className="h-3.5 w-3.5" />
-                            Recompile
                           </Button>
                         </>
                       )}
@@ -495,57 +398,6 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
   );
 }
 
-async function pollCompileUntilReady(
-  gw: GatewayClient,
-  compileId: string,
-  onProgress?: (progress: CompileProgress) => void,
-) {
-  const deadline = Date.now() + 10 * 60 * 1000;
-  let lastErrors: string[] = [];
-
-  while (Date.now() < deadline) {
-    const res = await gw.request("flow.compile.status", { compileId, wait: false });
-    if (!res.ok) {
-      throw new Error(errorMessage(res.error) ?? "Failed to check compile status");
-    }
-    const payload = res.payload as {
-      compile?: { status?: string; error?: string };
-      validation?: { ok?: boolean; errors?: string[]; manifest?: unknown };
-    } | undefined;
-    const validation = payload?.validation;
-    if (validation?.ok) {
-      onProgress?.({
-        compileId,
-        state: "ready",
-        message: "Compiler output is ready to accept",
-      });
-      return payload;
-    }
-
-    lastErrors = validation?.errors ?? [];
-    onProgress?.({
-      compileId,
-      state: "running",
-      message: payload?.compile?.status === "failed"
-        ? (payload.compile.error || "Compiler failed")
-        : "Waiting for compiler output",
-      errors: lastErrors.filter((message) => !/manifest not found/i.test(message)),
-    });
-    const manifestExists = Boolean(validation?.manifest);
-    const waitingForManifest = lastErrors.some((message) => /manifest not found/i.test(message));
-    if (manifestExists && !waitingForManifest) {
-      throw new Error(lastErrors.join("; ") || "Compiler output was not acceptable");
-    }
-    await sleep(3000);
-  }
-
-  throw new Error(lastErrors.join("; ") || "Compiler did not finish in time");
-}
-
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 function flowToConfigRow(flow: FlowSummary): ConfigRow {
   const flowPath = toWorkspaceRelative(flow.path);
   const dir = workspaceDirOf(flowPath);
@@ -565,6 +417,7 @@ function flowToConfigRow(flow: FlowSummary): ConfigRow {
 function providerToConfigRow(provider: FlowProvider): ConfigRow | null {
   const configuredPath = providerConfigPath(provider);
   if (!configuredPath) return null;
+  const description = providerConfigDescription(provider);
   return {
     id: `provider:${provider.workspaceId}:${provider.id}`,
     kind: "provider-config",
@@ -573,7 +426,7 @@ function providerToConfigRow(provider: FlowProvider): ConfigRow | null {
     workspaceName: provider.workspaceId,
     path: configuredPath,
     sourcePath: toWorkspaceRelative(provider.path),
-    description: provider.description ?? "Provider config",
+    description,
   };
 }
 
@@ -585,6 +438,27 @@ function providerConfigPath(provider: FlowProvider): string | null {
   return null;
 }
 
+function providerConfigDescription(provider: FlowProvider): string {
+  const manifest = provider.manifest;
+  const direct = stringField(manifest.configDescription) ||
+    stringField(manifest.configurationDescription);
+  if (direct) return direct;
+
+  const config = isRecord(manifest.config) ? stringField(manifest.config.description) : "";
+  if (config) return config;
+
+  const sources = Array.isArray(manifest.sources) ? manifest.sources : [];
+  const sourceDescriptions = sources
+    .map((source) => isRecord(source) ? stringField(source.description) : "")
+    .filter(Boolean);
+  if (sourceDescriptions.length === 1) return sourceDescriptions[0];
+  if (sourceDescriptions.length > 1) {
+    return `Configures ${sourceDescriptions.length} provider sources: ${sourceDescriptions.slice(0, 2).join("; ")}${sourceDescriptions.length > 2 ? "; ..." : ""}`;
+  }
+
+  return provider.description?.trim() || "Provider config";
+}
+
 function defaultConfigFor(row: ConfigRow): string {
   if (row.kind === "flow-binding") {
     return `${JSON.stringify({
@@ -594,6 +468,14 @@ function defaultConfigFor(row: ConfigRow): string {
     }, null, 2)}\n`;
   }
   return "{\n}\n";
+}
+
+function stringField(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 function countPromptKeys(text: string): number {

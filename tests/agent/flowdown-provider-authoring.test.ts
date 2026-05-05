@@ -98,7 +98,6 @@ describe("flowdown provider authoring", () => {
     const trace = await waitOrPartial();
     expectToolCalled(trace, "workspace_write_file");
     expectToolNotCalled(trace, "workspace_create");
-    expectToolNotCalled(trace, "flow.compile.start");
     expectToolNotCalled(trace, "flow.providers.setState");
     expectToolNotCalled(trace, "flow.providers.start");
 

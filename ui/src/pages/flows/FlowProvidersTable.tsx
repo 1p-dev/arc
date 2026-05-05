@@ -73,6 +73,7 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
     return providers.filter((provider) =>
       provider.name.toLowerCase().includes(q) ||
       providerDescription(provider).toLowerCase().includes(q) ||
+      providerConfigDescription(provider).toLowerCase().includes(q) ||
       provider.workspaceId.toLowerCase().includes(q) ||
       provider.kind.toLowerCase().includes(q) ||
       eventTypes(provider).some((type) => type.toLowerCase().includes(q)),
@@ -343,6 +344,11 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
                                       {formatProviderPath(provider.path)}
                                     </Link>
                                   </KV>
+                                  {providerConfigDescription(provider) && (
+                                    <KV label="Config">
+                                      {providerConfigDescription(provider)}
+                                    </KV>
+                                  )}
                                   <KV label="Credentials">
                                     {credentialNames(provider).join(", ") || <span className="text-muted-foreground">None declared</span>}
                                   </KV>
@@ -611,6 +617,35 @@ function providerDescription(provider: FlowProvider): string {
   return types.length > 0
     ? `Emits ${types.slice(0, 3).join(", ")}${types.length > 3 ? ", and other" : ""} events.`
     : "No provider description available.";
+}
+
+function providerConfigDescription(provider: FlowProvider): string {
+  const manifest = provider.manifest;
+  const direct = stringField(manifest.configDescription) ||
+    stringField(manifest.configurationDescription);
+  if (direct) return direct;
+
+  const config = isRecord(manifest.config) ? stringField(manifest.config.description) : "";
+  if (config) return config;
+
+  const sources = Array.isArray(manifest.sources) ? manifest.sources : [];
+  const sourceDescriptions = sources
+    .map((source) => isRecord(source) ? stringField(source.description) : "")
+    .filter(Boolean);
+  if (sourceDescriptions.length === 1) return sourceDescriptions[0];
+  if (sourceDescriptions.length > 1) {
+    return `Configures ${sourceDescriptions.length} provider sources: ${sourceDescriptions.slice(0, 2).join("; ")}${sourceDescriptions.length > 2 ? "; ..." : ""}`;
+  }
+
+  return "";
+}
+
+function stringField(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 function workspaceHref(workspaceId: string): string {

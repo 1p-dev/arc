@@ -222,8 +222,6 @@ Use whatever gateway/RPC tool the environment provides. The public method names 
 
 Operator-facing compile/recompile work must be started as a background job, not as ad hoc chat tool work. The coordinator owns the compile lifecycle and delegates the actual build to the dedicated `flowdown-compiler` agent.
 
-Use direct gateway management calls for compile/status/accept only inside that managed job context, or in deterministic UI/test code. Do not start compile work from the operator chat by shelling out to gateway calls.
-
 If the only available bridge is the OpenClaw CLI, call methods directly with:
 
 ```bash
@@ -234,36 +232,12 @@ Do not search repository source or OpenClaw docs to discover these method names 
 
 ### Compile and Builds
 
-- `flow.compile.start`
-- `flow.compile.status`
-- `flow.compile.accept`
 - `flow.builds.get`
 - `flow.builds.list`
 
-`flow.compile.start` starts a compiler LLM session. Do not hand-write an artifact in the main session unless the operator explicitly asks for manual development rather than the Flowdown compiler path.
+There is no direct compile gateway family. Compile/recompile belongs to the managed job workflow in `flowdown-compile`.
 
-The default compiler target agent is `flowdown-compiler`. It is a dedicated compiler worker whose force-loaded skill is `flowdown-compiler`. Do not use `general`, `main`, or a normal job worker for compilation unless the operator is explicitly testing an alternative compiler. The compiler session must load and follow the compiler skill before generating files.
-
-For ordinary operator-initiated compilation, first create a job. The coordinator may then call `flow.compile.start` with no `agentId`, letting the platform default to `flowdown-compiler`, or delegate directly to the `flowdown-compiler` agent when the job is building a richer mini-app project.
-
-### Compile Status Waiting
-
-In an operator chat, do not wait on compile status. The compile belongs to a job.
-
-Inside the compile job, use this pattern:
-
-1. Start compilation with `flow.compile.start` and keep the returned `compileId`.
-2. Check progress with `flow.compile.status` using `wait: false`.
-3. If it is still running, let the coordinator record the state in the job plan and check again later.
-4. If the operator is waiting, report through the job/operator notification path instead of creating a background watcher.
-
-Do not:
-
-- Do not call `flow.compile.status` with a long `wait: true` timeout from chat.
-- Do not poll shell background processes that were created by a long gateway call.
-- Do not create cron jobs, scheduled jobs, or trigger watchers just to watch one compile finish.
-- Do not create an `oc_cron` watcher for compile status. A compile is already represented by its job, `compileId`, and compiler session.
-- Do not treat a status wait timeout as compiler failure. A wait timeout only means that status check stopped waiting. Check `flow.compile.status` again.
+The default compiler target agent is `flowdown-compiler`. It is a dedicated compiler worker whose force-loaded router is `nano-flow-compiler`. Do not use `general`, `main`, or a normal job worker for compilation unless the operator is explicitly testing an alternative compiler. The coordinator must delegate the build stage to `flowdown-compiler`, then run validation as a separate task before acceptance.
 
 Accept only after the build report, manifest, source gaps, assumptions, runtime calls, result contract, and second sweep are acceptable.
 
@@ -328,7 +302,7 @@ For a user asking to create and run real automation:
 2. Author or update readable `FLOW.md` with `flowdown`.
 3. Lint and preview source.
 4. Create a compile job with `flowdown-compile`.
-5. Let the coordinator use compile/status/accept management methods inside that job.
+5. Let the coordinator delegate build, validation, and acceptance as separate tasks inside that job.
 6. Accept only after report checks pass.
 7. If automation is needed, register or create a provider.
 8. Run `flow.providers.sample`.

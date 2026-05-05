@@ -124,6 +124,15 @@ export default function ProviderApprovalPane({ providerId, onClose }: ProviderAp
               </p>
             </section>
 
+            {providerConfigDescription(provider) && (
+              <section>
+                <div className="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">Configured source</div>
+                <p className="text-sm leading-6 text-foreground">
+                  {providerConfigDescription(provider)}
+                </p>
+              </section>
+            )}
+
             <section>
               <div className="mb-2 flex items-center justify-between gap-2">
                 <div className="text-[11px] uppercase tracking-wide text-muted-foreground">Approval checks</div>
@@ -236,4 +245,33 @@ function ApprovalInfo({ label, values, empty }: { label: string; values: string[
       )}
     </div>
   );
+}
+
+function providerConfigDescription(provider: ProviderApprovalSummary["provider"]): string {
+  const manifest = provider.manifest;
+  const direct = stringField(manifest.configDescription) ||
+    stringField(manifest.configurationDescription);
+  if (direct) return direct;
+
+  const config = isRecord(manifest.config) ? stringField(manifest.config.description) : "";
+  if (config) return config;
+
+  const sources = Array.isArray(manifest.sources) ? manifest.sources : [];
+  const sourceDescriptions = sources
+    .map((source) => isRecord(source) ? stringField(source.description) : "")
+    .filter(Boolean);
+  if (sourceDescriptions.length === 1) return sourceDescriptions[0];
+  if (sourceDescriptions.length > 1) {
+    return `Configures ${sourceDescriptions.length} provider sources: ${sourceDescriptions.slice(0, 2).join("; ")}${sourceDescriptions.length > 2 ? "; ..." : ""}`;
+  }
+
+  return "";
+}
+
+function stringField(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }

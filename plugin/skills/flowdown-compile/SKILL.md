@@ -136,7 +136,7 @@ Do not keep polling in the operator chat.
 
 ## Do Not
 
-- Do not use `exec` to call `openclaw gateway call flow.compile.start` from the operator chat.
+- Do not use `exec` to call old direct compile gateway methods from the operator chat.
 - Do not create `oc_cron` watchers for compile status.
 - Do not set the compiler agent to `general` or `main`.
 - Do not manually write or inspect generated artifact internals in the operator chat.
