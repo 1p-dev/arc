@@ -205,6 +205,8 @@ function resolveFlowdownCliPath(): string {
       nodePath.resolve(moduleDir, "..", "..", "flowdown", "flowdown.mjs"),
       nodePath.resolve(moduleDir, "..", "flowdown", "runtime", "cli", "flowdown.mjs"),
     ] : []),
+    nodePath.resolve("/app", "team-orchestration", "flowdown", "runtime", "cli", "flowdown.mjs"),
+    nodePath.resolve(process.env.HOME ?? "", ".openclaw", "extensions", "team-orchestration", "flowdown", "runtime", "cli", "flowdown.mjs"),
     nodePath.resolve(process.env.HOME ?? "", ".openclaw", "extensions", "team-orchestration", "dist", "flowdown", "flowdown.mjs"),
     nodePath.resolve(process.cwd(), "dist", "flowdown", "flowdown.mjs"),
     nodePath.resolve(process.cwd(), "flowdown", "flowdown.mjs"),

@@ -76,11 +76,13 @@ function validateInput(input) {
 }
 
 async function flowdown(command, args = [], options = {}) {
-  const cli = process.env.FLOWDOWN_CLI_PATH || "flowdown";
+  const cliPath = process.env.FLOWDOWN_CLI_PATH;
+  const spawnCommand = cliPath ? process.execPath : "flowdown";
+  const spawnArgs = cliPath ? [cliPath, command, ...args] : [command, ...args];
   await debugLocal("flowdown command starting", { command, args: redactArgs(args) });
   let child;
   try {
-    child = spawn(process.execPath, [cli, command, ...args], {
+    child = spawn(spawnCommand, spawnArgs, {
       env: process.env,
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,

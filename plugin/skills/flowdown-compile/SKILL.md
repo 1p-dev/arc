@@ -1,6 +1,6 @@
 ---
 name: flowdown-compile
-description: Start Flowdown compile/recompile work correctly from the operator chat by using a managed compile job, creating a fresh job run for each compile attempt, and spawning a coordinator that must load the Flowdown compile coordinator skill.
+description: Start Flowdown compile/recompile work correctly from the operator chat by creating a fresh managed compile job for each compile attempt and spawning a coordinator that must load the Flowdown compile coordinator skill.
 color: indigo
 emoji: "🏗️"
 vibe: Turns a lint-clean FLOW.md into a managed coordinator run instead of an ad hoc chat compile.
@@ -16,15 +16,15 @@ disable-model-invocation: true
 
 Use this skill when the operator asks to compile, recompile, build, regenerate, test for real, or make a `FLOW.md` runnable.
 
-This is the operator-chat entry point only. It starts the managed compile job and coordinator run. It does not contain the compiler or validator procedure.
+This is the operator-chat entry point only. It starts a fresh managed compile job and coordinator run. It does not contain the compiler or validator procedure.
 
 ## Rule
 
 The only normal operator-facing compile path is:
 
 1. lint the `FLOW.md`
-2. find or create the managed compile job
-3. start a fresh job run for this compile attempt
+2. create a fresh managed compile job for this compile attempt
+3. start the coordinator run returned by that job
 4. spawn the coordinator session returned for that run
 5. coordinator loads `flowdown-compile-coordinator`
 6. coordinator plans separate compile, validation, and finalisation tasks
@@ -115,22 +115,35 @@ an integration-discovery item, not as an ordinary binding question.
 
 ## Managed Compile Job
 
-Do not create a new job for every recompile. Reuse an existing compile job when one already exists for the same flow or compile workspace, then create a new run inside that job.
+Every compile or recompile attempt gets a new job.
 
-Recommended shape:
+Do not reuse compile jobs. Do not put multiple flows into one shared compile
+job. Do not call `job_run` for normal Flowdown compile/recompile work. Do not
+search for a previous compile job to reuse unless the operator explicitly says
+"continue this exact job" and gives the job id.
 
-- One managed compile job per flow when the flow has a stable identity.
-- A single shared Flowdown compile job is acceptable for early development or system-wide compile operations, provided every compile/recompile starts a distinct job run.
-- Every compile attempt must have its own run id, coordinator session, validation trail, and operator-visible result.
-- A rerun after config changes must not overwrite the previous compile attempt.
+There must be no static key, deterministic key, idempotency key, or reusable
+dedupe key for Flowdown compile jobs. Each compile attempt needs a fresh job id,
+fresh coordinator session, fresh validation trail, and fresh operator-visible
+result. This keeps different flows from sharing the same job conversation and
+prevents stale compile context from leaking across builds.
 
-If no suitable compile job exists, call `job_create` with `autoRun: true`.
+`job_create` derives a job slug from the title when no slug is supplied and
+rejects duplicate slugs. Flowdown compile titles must therefore never be a
+generic reusable title such as "Compile Flowdown Flow". Include the actual flow
+name and a short unique phrase for this attempt, and also pass an explicit
+unique slug. The slug may use the flow slug plus the current timestamp or a
+short random suffix. This is not a reusable key; it is only the unique job
+identity for this one compile attempt.
+
+Call `job_create` with `autoRun: true`.
 
 Use this shape:
 
 ```json
 {
-  "title": "Compile Flowdown flow: <flow name>",
+  "title": "Compile <flow name> Flow - <short unique phrase>",
+  "slug": "compile-flowdown-<flow-slug>-<unique-attempt-suffix>",
   "shortDescription": "Compile <flow name> into an accepted runnable Flowdown build.",
   "description": "<job brief below>",
   "members": [
@@ -151,8 +164,6 @@ Use this shape:
 If the tool rejects `members`, retry without `members` and keep the compiler-agent requirement in the job brief.
 
 After `job_create` returns, call `sessions_spawn` exactly as instructed in the tool result, using the returned coordinator agent, session key, label, and suggested task. Do not stop after creating the job.
-
-If a suitable compile job already exists, call `job_run` instead of `job_create`. The `task` must be the fresh compile brief for this attempt. Then call `sessions_spawn` exactly as instructed in the `job_run` result. Do not reuse an old run or old coordinator session.
 
 When spawning the coordinator, do not set a tiny timeout such as 5 seconds.
 Coordinator startup has to load skills, inspect the job, and write a plan. Use a
@@ -250,6 +261,10 @@ Do not keep polling in the operator chat.
 
 - Do not use `exec` to call old direct compile gateway methods from the operator chat.
 - Do not create `oc_cron` watchers for compile status.
+- Do not use `job_run` for normal Flowdown compile/recompile work.
+- Do not add `idempotencyKey`, deterministic keys, static keys, or dedupe keys
+  to compile job creation.
+- Do not reuse an old Flowdown compile job for a new compile attempt.
 - Do not set the compiler agent to `general` or `main`.
 - Do not manually write or inspect generated artifact internals in the operator chat.
 - Do not bypass the job/coordinator lifecycle.

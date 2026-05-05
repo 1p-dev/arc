@@ -22,6 +22,14 @@ This skill describes what compiled Flowdown mini-apps need regardless of languag
 
 The compiler must understand Easy's tool and gateway model before choosing an integration strategy. Read the runtime/tool specs as the public contract. Generated programs should reuse Easy tools the operator has already configured, such as operator notifications, Telegram, Slack, email, workspace files, providers, vault-backed credentials, and custom tools. They reach those tools through the Flowdown CLI, SDK, or runtime tool/RPC bridge. They must not assume they can call operator-session tools directly, and they must not use an agent as a relay for deterministic tool work.
 
+Compile only the flow named in your task. Do not inspect, copy, adapt, or use
+build outputs from sibling flows as templates or evidence. Prior work is
+allowed only when it is source-adjacent to the same flow: the same flow's
+`compilation-notes.md`, same-flow accepted build config, or same-flow source
+directory explicitly named by the coordinator. If the job plan or workspace
+contains another flow's previous compile history, stop and report job
+contamination instead of continuing.
+
 Operator-facing output from the compiler must use plain business language. The
 operator should hear what the flow will do, what is missing, what was tested,
 and whether it is ready to use. Keep JSON keys, runtime method names, CLI flags,
@@ -159,6 +167,9 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
    strategy, and known pitfalls.
    Do not treat it as higher authority than `FLOW.md`, the specs, bindings, or
    the current task. If it conflicts with the source flow, report the conflict.
+   Do not use other flows' build directories, compile reports, tests, manifests,
+   or artifacts as a shortcut. Packaged examples inside this skill are allowed
+   for style only; workspace sibling-flow artifacts are not.
 
 3. **Map Flowdown to code.**
    Convert readable process steps into ordinary program structure:
@@ -805,10 +816,15 @@ await flowdown("call-agent", ["--agent", "support-agent", "--prompt-file", speci
 await flowdown("result", ["--json", JSON.stringify(result)]);
 ```
 
-For JavaScript artifacts, the `flowdown(...)` helper must run the CLI through Node:
+For JavaScript artifacts, the `flowdown(...)` helper must run
+`FLOWDOWN_CLI_PATH` through Node when it is set. If it is not set, call
+`flowdown` from PATH directly. Do not run `node flowdown`.
 
 ```js
-spawn(process.execPath, [process.env.FLOWDOWN_CLI_PATH || "flowdown", command, ...args], options);
+const cliPath = process.env.FLOWDOWN_CLI_PATH;
+const child = cliPath
+  ? spawn(process.execPath, [cliPath, command, ...args], options)
+  : spawn("flowdown", [command, ...args], options);
 ```
 
 Do not spawn `FLOWDOWN_CLI_PATH` directly from JavaScript. The CLI file may not have executable file mode after deployment.

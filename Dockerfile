@@ -111,6 +111,8 @@ COPY --from=sidecar-builder --chown=node:node /build/publish /app/sidecar
 COPY --chown=node:node plugin /app/team-orchestration
 # Flowdown linter lib (imported by the plugin's flowdown-lint tool)
 COPY --chown=node:node flowdown/lib /app/flowdown/lib
+# Flowdown runtime CLI/SDK used by compiled flow artifacts and providers.
+COPY --chown=node:node flowdown/runtime /app/team-orchestration/flowdown/runtime
 # Version-tagged release notes read by the main-update skill at runtime.
 # Distinct from plugin/updates/ (the silent before_prompt_build channel).
 COPY --chown=node:node updates /app/team-orchestration/version-updates
@@ -183,6 +185,7 @@ ENV TOOLBOX_DIR=/data/tools
 ENV PIP_TARGET=/data/tools/pip
 ENV PYTHONPATH=/data/tools/pip
 ENV PATH="/data/tools/bin:/data/tools/pip/bin:/data/tools/npm/bin:${PATH}"
+ENV FLOWDOWN_CLI_PATH=/app/team-orchestration/flowdown/runtime/cli/flowdown.mjs
 # Runtime npm-global prefix -- so `npm i -g` from elevated agents writes to the
 # /data volume (persists across pod rebuilds) instead of root-owned /usr/lib.
 # Set AFTER the build-time globals above so those still bake into the image.

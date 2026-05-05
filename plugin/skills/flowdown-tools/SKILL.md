@@ -69,7 +69,8 @@ need to know where it is installed.
 The default is:
 
 1. use the runtime-supplied command path when available
-2. otherwise use the `flowdown` command exposed by the host environment
+2. otherwise use the host's default installed CLI path when known
+3. otherwise use the `flowdown` command exposed by the host environment
 
 The override is:
 
@@ -81,10 +82,35 @@ FLOWDOWN_CLI_PATH
 that need to point generated code at a specific CLI file. It should not be
 required in normal deployments.
 
-JavaScript artifacts should launch the CLI through the current Node executable instead of assuming the CLI file is directly executable:
+Current Easy hosts install the CLI at one of these default paths:
+
+```text
+# Docker / hosted containers
+/app/team-orchestration/flowdown/runtime/cli/flowdown.mjs
+
+# Bare-metal mai-style hosts
+~/.openclaw/extensions/team-orchestration/flowdown/runtime/cli/flowdown.mjs
+```
+
+If `flowdown` is not on `PATH`, use the installed file through Node:
+
+```bash
+node /app/team-orchestration/flowdown/runtime/cli/flowdown.mjs doctor
+node ~/.openclaw/extensions/team-orchestration/flowdown/runtime/cli/flowdown.mjs doctor
+```
+
+Do not mark the CLI unavailable until both `FLOWDOWN_CLI_PATH`, the default
+host paths above, and `flowdown` on `PATH` have been checked.
+
+JavaScript artifacts should use `FLOWDOWN_CLI_PATH` through the current Node
+executable when it is set. If it is not set, call `flowdown` from PATH directly.
+Do not run `node flowdown`.
 
 ```javascript
-spawn(process.execPath, [process.env.FLOWDOWN_CLI_PATH || "flowdown", command, ...args], options)
+const cliPath = process.env.FLOWDOWN_CLI_PATH;
+const child = cliPath
+  ? spawn(process.execPath, [cliPath, command, ...args], options)
+  : spawn("flowdown", [command, ...args], options);
 ```
 
 Other languages should call the provided command path when set, otherwise call

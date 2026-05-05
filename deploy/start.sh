@@ -11,6 +11,18 @@ chown -R node:node /home/node/.openclaw /data 2>/dev/null || true
 mkdir -p /data/tools/bin /data/tools/pip /data/tools/npm
 chown -R node:node /data/tools
 
+# Make the Flowdown runtime CLI available to generated flow artifacts and
+# provider processes in both documented forms:
+# - FLOWDOWN_CLI_PATH points at the Node module
+# - `flowdown` is available on PATH for non-JavaScript callers
+cat > /data/tools/bin/flowdown <<'EOF'
+#!/usr/bin/env sh
+exec node /app/team-orchestration/flowdown/runtime/cli/flowdown.mjs "$@"
+EOF
+chmod 755 /data/tools/bin/flowdown
+chown node:node /data/tools/bin/flowdown
+export FLOWDOWN_CLI_PATH="${FLOWDOWN_CLI_PATH:-/app/team-orchestration/flowdown/runtime/cli/flowdown.mjs}"
+
 # ── IP protection: gateway home must be mode 700 so agents (as their
 #    own uid) cannot read openclaw.json, plugin source, session state.
 #    Volume mounts can reset mode; reapply here.

@@ -18,6 +18,19 @@ Use this skill only inside the coordinator session for a Flowdown compile or rec
 
 The coordinator does not write the artifact. The coordinator designs the job plan, delegates build work, delegates validation, accepts only after validation passes, and reports the result.
 
+Each compile job is for one flow and one compile attempt. If the job workspace,
+plan, task history, title, or description contains another flow's previous
+compile path, treat the job as contaminated. Do not mark the old history as
+"superseded" and continue. Stop the run and report that the operator chat must
+start a fresh compile job with `flowdown-compile`.
+
+The job title and slug must also identify this specific compile attempt. A
+generic title such as "Compile Flowdown Flow" is invalid because `job_create`
+derives duplicate slugs from generic titles. If the job title or slug is generic
+or does not name the target flow, stop before planning and report that the
+operator chat must create a fresh compile job with a flow-specific unique title
+and slug.
+
 Do the source/binding preflight and `plan.md` yourself in the coordinator
 session. Do not create or delegate a generic "Setup & Plan" worker task, and do
 not assign planning to `flowdown-compiler`. The first compiler-agent worker task
@@ -113,6 +126,10 @@ Write `plan.md` before spawning the compiler worker. It must contain these separ
 
 1. `Source and binding preflight`
    - Confirm the exact workspace id, flow name, flow path, source hash, and lint status.
+   - Confirm the job workspace and existing `plan.md`, if any, are for this
+     same flow and compile attempt only. If they mention another flow's active
+     or historical compile path, stop as contaminated rather than reusing the
+     job.
    - Check whether required binding/config documents exist.
    - Check for `compilation-notes.md` in the same directory as `FLOW.md`.
    - If notes exist, pass their path and relevant contents to the compiler and validator.

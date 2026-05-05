@@ -25,6 +25,18 @@ Lifecycle:
 7. coordinator finalises by accepting/registering the verified build and reporting the result
 8. runtime starts accepted builds on demand or from approved triggers/providers
 
+Each compile attempt should have a fresh job, coordinator session, validation
+trail, and operator-visible result. Compile jobs must not be reused across
+flows. A job workspace or plan that contains another flow's compile history is
+contaminated and should be stopped rather than reused.
+
+Compile job titles and slugs must identify the target flow and the specific
+compile attempt. A generic title such as "Compile Flowdown Flow" is invalid:
+the job system derives duplicate slugs from titles when no explicit slug is
+supplied. Flowdown compile jobs should be created with a flow-specific title and
+an explicit unique slug for that attempt, for example using the flow slug plus a
+timestamp or short random suffix.
+
 ## Boundaries
 
 - `FLOW.md` says what the business process does.
@@ -245,6 +257,11 @@ The notes are not a substitute for `FLOW.md`, `bindings.json`,
 raw tokens, private customer payloads, or stale instructions that override the
 source flow. If notes conflict with `FLOW.md`, the source flow wins and the
 conflict must be reported.
+
+Only same-flow notes and same-flow accepted build context are reusable compile
+context. Do not use sibling flows' build outputs, compile reports, tests,
+manifests, or generated artifacts as templates or evidence unless the operator
+explicitly asks for a cross-flow reference.
 
 ## Bindings
 
