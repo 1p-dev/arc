@@ -1,11 +1,13 @@
 import { randomUUID } from "crypto";
+import * as nodeFs from "node:fs";
+import * as nodePath from "node:path";
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import type { FlowRun } from "../../flowdown/lib/types.js";
 import { validateFlowRuntimeGrant } from "./flowRuntimeGrants.js";
 import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
 import { startFlowRuntimeLocalBridge, type FlowRuntimeMethodHandler } from "./flowRuntimeLocalBridge.js";
-import { startArtifactRun, stopArtifactRun } from "./flowArtifactRunner.js";
+import { startArtifactRun, stopArtifactRun, type FlowArtifactSpec } from "./flowArtifactRunner.js";
 import { askOperator, cancelOperatorRequest, type Urgency } from "./operatorChannel.js";
 import {
   createFlowBuild,
@@ -23,6 +25,10 @@ import {
   newId,
   saveRunResult,
 } from "./flowRegistry.js";
+import {
+  registerFlowTriggerStatesForFlow,
+  type FlowTriggerRuntimeState,
+} from "./flowTriggerRegistry.js";
 import {
   createLoopbackGatewaySubagentBackend,
   createPluginSubagentBackend,
@@ -115,17 +121,53 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
   const handlers = new Map<string, FlowRuntimeMethodHandler>();
 
   handlers.set("flow.build", async (params) => {
+    const workspaceId = requiredString(params.workspaceId, "workspaceId");
+    const flowName = requiredString(params.flowName, "flowName");
+    const flowPath = requiredString(params.flowPath ?? params.sourcePath, "flowPath");
+    const status = params.status === "failed" ? "failed" : "built";
+    const artifact = params.artifact as FlowArtifactSpec;
+    const compileReport = params.compileReport;
+    let acceptanceSmoke: Awaited<ReturnType<typeof runAcceptanceSmoke>> | null = null;
+
+    if (status === "built") {
+      validateBuildAcceptanceInputs({ artifact, compileReport });
+      acceptanceSmoke = await runAcceptanceSmoke({
+        workspaceId,
+        flowName,
+        flowPath,
+        artifact,
+        compileReport,
+      });
+    }
+
     const build = createFlowBuild({
-      workspaceId: requiredString(params.workspaceId, "workspaceId"),
-      flowName: requiredString(params.flowName, "flowName"),
-      flowPath: requiredString(params.flowPath ?? params.sourcePath, "flowPath"),
+      workspaceId,
+      flowName,
+      flowPath,
       sourceText: typeof params.sourceText === "string" ? params.sourceText : undefined,
-      artifact: params.artifact as any,
-      compileReport: params.compileReport,
+      artifact,
+      compileReport,
       specHashes: isPlainObject(params.specHashes) ? params.specHashes as Record<string, string> : undefined,
-      status: params.status === "failed" ? "failed" : "built",
+      status,
     });
-    return { build };
+
+    const triggers = status === "built"
+      ? registerFlowTriggerStatesForFlow({
+        workspaceId,
+        flowName,
+        flowPath,
+        state: parseTriggerState(params.triggerState) ?? triggerStateFromCompileReport(compileReport) ?? "active",
+      })
+      : [];
+
+    return {
+      build,
+      acceptance: acceptanceSmoke,
+      triggers: {
+        registered: triggers.length,
+        subscriptions: triggers,
+      },
+    };
   });
 
   handlers.set("flow.builds.get", async (params) => {
@@ -362,6 +404,17 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
     if (tool.name === "operator_notify") {
       const message = requiredString(input.message, "message");
       const urgency = parseUrgency(input.urgency);
+      if (isAcceptanceSmokeRun(run)) {
+        return {
+          tool: tool.name,
+          status: "dry_run",
+          notified: false,
+          notifiedChannels: [],
+          failedChannels: [],
+          message,
+          urgency,
+        };
+      }
       const { requestId, notifiedChannels, failedChannels } = await askOperator({
         question: message,
         source: { kind: "flow", runId: run.id, dispatchId: "runtime-tool", stepName: "operator_notify" },
@@ -384,6 +437,19 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
       const context = typeof input.context === "string" ? input.context : undefined;
       const urgency = parseUrgency(input.urgency);
       const timeoutMs = input.timeoutMs == null ? undefined : numberParam(input.timeoutMs, "timeoutMs");
+      if (isAcceptanceSmokeRun(run)) {
+        return {
+          tool: tool.name,
+          status: "dry_run",
+          requestId: null,
+          token: null,
+          notifiedChannels: [],
+          failedChannels: [],
+          question,
+          context,
+          urgency,
+        };
+      }
       const { requestId, token, notifiedChannels, failedChannels } = await askOperator({
         question,
         context,
@@ -402,10 +468,23 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
     }
 
     if (tool.name === "channel_send") {
+      const channel = requiredString(input.channel, "channel");
+      const to = requiredString(input.to ?? input.chatId ?? input.conversationId, "to");
+      const text = requiredString(input.text ?? input.message, "text");
+      if (isAcceptanceSmokeRun(run)) {
+        return {
+          tool: tool.name,
+          status: "dry_run",
+          channel,
+          to,
+          accountId: typeof input.accountId === "string" ? input.accountId : null,
+          text,
+        };
+      }
       const result = await sendRuntimeChannelMessage(api, {
-        channel: requiredString(input.channel, "channel"),
-        to: requiredString(input.to ?? input.chatId ?? input.conversationId, "to"),
-        text: requiredString(input.text ?? input.message, "text"),
+        channel,
+        to,
+        text,
         accountId: typeof input.accountId === "string" ? input.accountId : undefined,
         idempotencyKey: typeof input.idempotencyKey === "string" && input.idempotencyKey.trim()
           ? input.idempotencyKey.trim()
@@ -510,6 +589,298 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
   });
 
   return handlers;
+}
+
+interface AcceptanceSmokeResult {
+  status: "passed";
+  runId: string;
+  events: number;
+}
+
+const FLOWDOWN_COMMAND_OPTIONS: Record<string, Set<string>> = {
+  doctor: new Set(["json", "runtime"]),
+  commands: new Set(),
+  bindings: new Set(["requirements-file", "bindings-file", "bindings-json"]),
+  rpc: new Set(["json", "json-file", "json-stdin"]),
+  log: new Set(["level", "data-json", "data-file"]),
+  status: new Set(["data-json", "data-file"]),
+  progress: new Set(["completed", "total", "label"]),
+  event: new Set(["payload-json", "payload-file"]),
+  "call-agent": new Set(["agent", "prompt", "prompt-file", "response-format", "schema-file", "timeout-ms", "max-validation-attempts"]),
+  tool: new Set(["json", "json-file", "json-stdin", "live"]),
+  result: new Set(["json", "file"]),
+  heartbeat: new Set(),
+};
+
+const FLOWDOWN_COMMAND_NAMES = new Set(Object.keys(FLOWDOWN_COMMAND_OPTIONS));
+
+function validateBuildAcceptanceInputs(params: {
+  artifact: FlowArtifactSpec;
+  compileReport: unknown;
+}): void {
+  const errors: string[] = [];
+  const report = isPlainObject(params.compileReport) ? params.compileReport : null;
+  if (!report) {
+    errors.push("compileReport is required before a Flowdown build can be accepted.");
+  }
+
+  if (report) {
+    for (const key of ["bindingGaps", "sourceGaps", "unresolvedAssumptions"]) {
+      const value = report[key];
+      if (Array.isArray(value) && value.length > 0) {
+        errors.push(`compileReport.${key} must be empty before acceptance.`);
+      }
+    }
+
+    const runtimeCalls = collectRuntimeCalls(report.runtimeCalls);
+    if (runtimeCalls.length === 0) {
+      errors.push("compileReport.runtimeCalls must list the runtime commands or external tool routes the program will use.");
+    }
+    const contracts = collectRuntimeCommandContracts(report.runtimeCommandContracts);
+    const contractedCommands = new Set(contracts.map((contract) => contract.command));
+    for (const command of runtimeCalls) {
+      if (FLOWDOWN_COMMAND_NAMES.has(command) && !contractedCommands.has(command)) {
+        errors.push(`compileReport.runtimeCommandContracts must include the exact argument shape for '${command}'.`);
+      }
+    }
+    for (const contract of contracts) {
+      errors.push(...validateRuntimeCommandContract(contract));
+    }
+
+    const smoke = getAcceptanceSmokeInput(report);
+    if (!smoke.ok) {
+      errors.push("compileReport.testMode.acceptanceSmokeInput is required so the platform can run a real non-destructive smoke before accepting the build.");
+    }
+    const testMode = isPlainObject(report.testMode) ? report.testMode : {};
+    if (testMode.nonDestructive !== true) {
+      errors.push("compileReport.testMode.nonDestructive must be true before the platform runs acceptance smoke.");
+    }
+  }
+
+  errors.push(...scanArtifactForInvalidFlowdownCommands(params.artifact));
+
+  if (errors.length > 0) {
+    throw new Error(`Flowdown build acceptance failed:\n- ${errors.join("\n- ")}`);
+  }
+}
+
+async function runAcceptanceSmoke(params: {
+  workspaceId: string;
+  flowName: string;
+  flowPath: string;
+  artifact: FlowArtifactSpec;
+  compileReport: unknown;
+}): Promise<AcceptanceSmokeResult> {
+  const report = isPlainObject(params.compileReport) ? params.compileReport : {};
+  const smoke = getAcceptanceSmokeInput(report);
+  if (!smoke.ok) throw new Error(smoke.error);
+  const timeoutMs = acceptanceSmokeTimeoutMs(report);
+  const run = await startArtifactRun({
+    workspaceId: params.workspaceId,
+    flowName: params.flowName,
+    flowPath: params.flowPath,
+    artifact: {
+      ...params.artifact,
+      env: {
+        ...(params.artifact.env ?? {}),
+        FLOWDOWN_TEST_MODE: "1",
+        FLOWDOWN_ACCEPTANCE_SMOKE: "1",
+        FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS: "1",
+      },
+    },
+    input: smoke.input,
+    agentId: "passthrough",
+    triggeredBy: { kind: "validation", ref: "flow.build.acceptance_smoke" },
+  });
+  const final = await waitForTerminalRun(run.id, timeoutMs);
+  if (final.status !== "completed") {
+    const events = listEvents({ runId: run.id, limit: 10 });
+    const lastError = events
+      .slice()
+      .reverse()
+      .find((event) => event.kind === "runtime_log" || event.kind === "artifact_failed" || event.kind === "artifact_stderr");
+    throw new Error(
+      `Flowdown acceptance smoke failed for run ${run.id}: ${final.terminalReason ?? final.status}${lastError ? ` (${JSON.stringify(lastError.payload)})` : ""}`,
+    );
+  }
+  return {
+    status: "passed",
+    runId: run.id,
+    events: listEvents({ runId: run.id }).length,
+  };
+}
+
+async function waitForTerminalRun(runId: string, timeoutMs: number): Promise<FlowRun> {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const run = getRun(runId);
+    if (!run) throw new Error(`flow run not found: ${runId}`);
+    if (TERMINAL_STATUSES.has(run.status)) return run;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`Flowdown acceptance smoke timed out after ${timeoutMs}ms for run ${runId}.`);
+}
+
+function acceptanceSmokeTimeoutMs(report: Record<string, unknown>): number {
+  const testMode = isPlainObject(report.testMode) ? report.testMode : {};
+  const value = testMode.acceptanceSmokeTimeoutMs ?? (isPlainObject(report.acceptanceSmoke) ? report.acceptanceSmoke.timeoutMs : undefined);
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.max(1_000, Math.min(value, 120_000))
+    : 20_000;
+}
+
+function getAcceptanceSmokeInput(report: Record<string, unknown>): { ok: true; input: Record<string, unknown> } | { ok: false; error: string } {
+  const testMode = isPlainObject(report.testMode) ? report.testMode : {};
+  const acceptanceSmoke = isPlainObject(report.acceptanceSmoke) ? report.acceptanceSmoke : {};
+  const input = testMode.acceptanceSmokeInput ?? testMode.smokeInput ?? acceptanceSmoke.input;
+  if (!isPlainObject(input)) {
+    return { ok: false, error: "compileReport.testMode.acceptanceSmokeInput must be an object." };
+  }
+  return { ok: true, input };
+}
+
+function collectRuntimeCalls(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const calls = new Set<string>();
+  for (const item of value) {
+    const raw = typeof item === "string"
+      ? item
+      : isPlainObject(item)
+        ? firstString(item.command, item.name, item.tool, item.route)
+        : undefined;
+    const command = normaliseRuntimeCommandName(raw);
+    if (command) calls.add(command);
+  }
+  return Array.from(calls);
+}
+
+interface RuntimeCommandContract {
+  command: string;
+  argv: string[];
+  source: string;
+}
+
+function collectRuntimeCommandContracts(value: unknown): RuntimeCommandContract[] {
+  if (!Array.isArray(value)) return [];
+  const contracts: RuntimeCommandContract[] = [];
+  for (const item of value) {
+    if (!isPlainObject(item)) continue;
+    const command = normaliseRuntimeCommandName(firstString(item.command, item.name, item.runtimeCommand));
+    if (!command) continue;
+    const rawArgv = Array.isArray(item.argv)
+      ? item.argv
+      : Array.isArray(item.args)
+        ? item.args
+        : Array.isArray(item.options)
+          ? item.options
+          : [];
+    const argv = rawArgv.filter((arg): arg is string => typeof arg === "string");
+    contracts.push({
+      command,
+      argv,
+      source: firstString(item.source, item.evidence, item.notes) ?? "compileReport.runtimeCommandContracts",
+    });
+  }
+  return contracts;
+}
+
+function validateRuntimeCommandContract(contract: RuntimeCommandContract): string[] {
+  const allowed = FLOWDOWN_COMMAND_OPTIONS[contract.command];
+  if (!allowed) return [`Unknown Flowdown runtime command '${contract.command}' in runtimeCommandContracts.`];
+  const errors: string[] = [];
+  for (const option of extractLongOptions(contract.argv)) {
+    if (!allowed.has(option)) {
+      errors.push(`Flowdown command '${contract.command}' does not accept '--${option}' (${contract.source}).`);
+    }
+  }
+  if (contract.command === "event" && contract.argv.some((arg) => arg === "--json" || arg === "--json-file" || arg === "--json-stdin")) {
+    errors.push("Flowdown command 'event' must use '--payload-json' or '--payload-file', not '--json'.");
+  }
+  if (contract.argv.length === 0 && allowed.size > 0) {
+    errors.push(`runtimeCommandContracts entry for '${contract.command}' must include the exact argv/options used by the program.`);
+  }
+  return errors;
+}
+
+function extractLongOptions(argv: string[]): string[] {
+  const options: string[] = [];
+  for (const arg of argv) {
+    if (!arg.startsWith("--")) continue;
+    const option = arg.slice(2).split("=")[0]?.trim();
+    if (option) options.push(option);
+  }
+  return options;
+}
+
+function normaliseRuntimeCommandName(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const trimmed = value.trim().toLowerCase();
+  if (trimmed.startsWith("tool:") || trimmed.startsWith("runtime-tool:")) return "tool";
+  if (trimmed.startsWith("rpc:")) return "rpc";
+  if (trimmed.startsWith("call-agent") || trimmed === "agent" || trimmed === "llm") return "call-agent";
+  if (trimmed.startsWith("bindings ")) return "bindings";
+  const first = trimmed.split(/[\s:.]/)[0] ?? "";
+  return FLOWDOWN_COMMAND_NAMES.has(first) ? first : trimmed;
+}
+
+function scanArtifactForInvalidFlowdownCommands(artifact: FlowArtifactSpec): string[] {
+  const errors: string[] = [];
+  for (const file of resolveArtifactSourceFiles(artifact)) {
+    let text = "";
+    try {
+      text = nodeFs.readFileSync(file, "utf8");
+    } catch {
+      continue;
+    }
+    if (/flowdown\s*\(\s*["']event["'][\s\S]{0,400}?["']--json["']/m.test(text)) {
+      errors.push(`${file} calls 'flowdown event' with '--json'. Use '--payload-json' or '--payload-file'.`);
+    }
+    if (/\bflowdown\s+event\b[^\n]*--json(?:\s|=|$)/m.test(text)) {
+      errors.push(`${file} calls 'flowdown event' with '--json'. Use '--payload-json' or '--payload-file'.`);
+    }
+  }
+  return errors;
+}
+
+function resolveArtifactSourceFiles(artifact: FlowArtifactSpec): string[] {
+  const files = new Set<string>();
+  const cwd = typeof artifact.cwd === "string" && artifact.cwd.trim()
+    ? nodePath.resolve(artifact.cwd)
+    : process.cwd();
+  for (const arg of artifact.args ?? []) {
+    if (!/\.(?:mjs|cjs|js)$/i.test(arg)) continue;
+    const resolved = nodePath.isAbsolute(arg) ? arg : nodePath.resolve(cwd, arg);
+    if (nodeFs.existsSync(resolved) && nodeFs.statSync(resolved).isFile()) files.add(resolved);
+  }
+  addSourceFilesUnder(cwd, files, 40);
+  return Array.from(files);
+}
+
+function addSourceFilesUnder(dir: string, files: Set<string>, limit: number): void {
+  if (files.size >= limit) return;
+  if (!nodeFs.existsSync(dir) || !nodeFs.statSync(dir).isDirectory()) return;
+  for (const entry of nodeFs.readdirSync(dir, { withFileTypes: true })) {
+    if (files.size >= limit) return;
+    if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
+    const fullPath = nodePath.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      addSourceFilesUnder(fullPath, files, limit);
+      continue;
+    }
+    if (!entry.isFile() || !/\.(?:mjs|cjs|js)$/i.test(entry.name)) continue;
+    const stat = nodeFs.statSync(fullPath);
+    if (stat.size <= 1_000_000) files.add(fullPath);
+  }
+}
+
+function triggerStateFromCompileReport(compileReport: unknown): FlowTriggerRuntimeState | null {
+  if (!isPlainObject(compileReport)) return null;
+  const value = compileReport.triggerState ?? (isPlainObject(compileReport.triggerActivation) ? compileReport.triggerActivation.state : undefined);
+  return parseTriggerState(value);
+}
+
+function parseTriggerState(value: unknown): FlowTriggerRuntimeState | null {
+  return value === "active" || value === "draft" || value === "disabled" ? value : null;
 }
 
 function getRuntimeTool(name: string): (typeof RUNTIME_TOOL_DESCRIPTORS)[RuntimeToolName] {
@@ -837,11 +1208,24 @@ function requireRun(params: Record<string, unknown>): FlowRun {
   return run;
 }
 
+function isAcceptanceSmokeRun(run: FlowRun): boolean {
+  const triggeredBy = run.triggeredBy as { kind?: string; ref?: string } | undefined;
+  return triggeredBy?.kind === "validation" && triggeredBy?.ref === "flow.build.acceptance_smoke";
+}
+
 function requiredString(value: unknown, name: string): string {
   if (typeof value !== "string" || !value.trim()) {
     throw new Error(`${name} is required`);
   }
   return value;
+}
+
+function firstString(...values: unknown[]): string | undefined {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim()) return value.trim();
+    if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  }
+  return undefined;
 }
 
 function stringParam(value: unknown, fallback: string): string {

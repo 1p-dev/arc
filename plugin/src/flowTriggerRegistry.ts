@@ -129,6 +129,25 @@ export function setFlowTriggerState(params: {
   return { ...params.subscription, state: params.state };
 }
 
+export function registerFlowTriggerStatesForFlow(params: {
+  workspaceId: string;
+  flowName: string;
+  flowPath: string;
+  state?: FlowTriggerRuntimeState;
+}): FlowTriggerSubscription[] {
+  const subscriptions = buildFlowTriggerSubscriptions({
+    workspaceId: params.workspaceId,
+    flowName: params.flowName,
+    flowPath: params.flowPath,
+    triggerText: "",
+    modifiedAt: Date.now(),
+  });
+  return subscriptions.map((subscription) => setFlowTriggerState({
+    subscription,
+    state: params.state ?? subscription.state ?? "active",
+  }));
+}
+
 export function recordFlowTriggerFire(params: {
   subscription: FlowTriggerSubscription;
   runId?: string | null;

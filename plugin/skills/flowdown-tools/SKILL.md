@@ -179,11 +179,13 @@ WhatsApp, email, webchat, and similar channels. Generated artifacts should use
 that object for message text, sender checks, human/system origin checks, and
 same-conversation reply targets.
 
-For same-conversation replies, use the runtime tool `channel_send` when it is
-available. Pass the message's `channel`, its `chatId` or `conversationId` as
-`to`, and the reply text. Do not create a new Telegram, Slack, WhatsApp, or
-email client inside the artifact when that channel is already configured in
-Easy.
+For same-conversation replies, use a confirmed installed route. That may be a
+runtime tool, an OpenClaw message command, a provider reply API, an installed
+CLI, an SDK, or a direct client configured by bindings. Read the channel and
+reply target from `input.payload.message` unless the confirmed route documents
+another shape. Do not create a new Telegram, Slack, WhatsApp, or email client
+inside the artifact when the system already has a configured deterministic
+route.
 
 Readable channel-message triggers must be specific enough to match safely.
 They should name the channel or explicitly say all/any channel messages. For
@@ -329,13 +331,13 @@ flowdown tool <tool-name> --json-stdin
 ```
 
 Use this when the operator has already configured a tool or channel and the artifact
-needs to use it deterministically, for example:
+needs to use it deterministically. Examples include:
 
-- `channel_send` to send a text message through an already configured channel,
-  such as Telegram, Slack, WhatsApp, Discord, Signal, iMessage, or Line
 - `operator_notify` to send through configured Telegram, Slack, email,
   WhatsApp, and in-app routes
 - `operator_ask` to ask the operator and wait for a reply
+- a channel send/reply tool when `flowdown tool list` and
+  `flowdown tool describe` confirm one is installed
 - workspace/file tools exposed to Flowdown
 - vault/secret tools exposed to Flowdown
 - custom tools exposed to Flowdown
@@ -349,9 +351,9 @@ preflight instead of guessing tool names or request shapes. `probe` is a dry-run
 by default; `probe --live` may create an external notification or ask and needs
 operator/test-plan permission.
 
-Current built-in runtime tools:
+Current built-in runtime tools may vary by deployment. Always check with
+`flowdown tool list` before generating code. Common built-ins include:
 
-- `channel_send`
 - `operator_notify`
 - `operator_ask`
 
@@ -406,14 +408,24 @@ Do not search repository source or OpenClaw docs to discover these method names 
 
 ### Compile and Builds
 
+- `flow.build`
 - `flow.builds.get`
 - `flow.builds.list`
 
-There is no direct compile gateway family. Compile/recompile belongs to the managed job workflow in `flowdown-compile`.
+There is no direct compile gateway family. Compile/recompile belongs to the managed job workflow in `flowdown-compile`. `flow.build` is the acceptance/registration method used after validation passes; it is not a shortcut for the compiler to build or self-accept its own output.
 
 The default compiler target agent is `flowdown-compiler`. It is a dedicated compiler worker whose force-loaded router is `nano-flow-compiler`. Do not use `general`, `main`, or a normal job worker for compilation unless the operator is explicitly testing an alternative compiler. The coordinator must delegate the build stage to `flowdown-compiler`, then run validation as a separate task before acceptance.
 
 Accept only after the build report, manifest, source gaps, assumptions, runtime calls, result contract, and second sweep are acceptable.
+
+The build acceptance method is a hard gate. It checks the compile report before
+saving the build, including empty gaps, `runtimeCalls`,
+`runtimeCommandContracts`, non-destructive test mode, and an
+`acceptanceSmokeInput`. It starts the artifact once in non-destructive smoke
+mode, blocks real operator/channel sends through runtime tools during that
+smoke, and registers compiled trigger subscriptions for the accepted build.
+If the response includes registered trigger subscriptions, do not create a
+manual trigger-registration follow-up for those subscriptions.
 
 ### Runs
 
@@ -435,6 +447,11 @@ Before `flow.runs.start`, confirm an accepted build exists and that the current 
 - `flowdown.triggers.unregisterFlow`
 
 Trigger subscriptions are runtime bindings derived from readable `## Trigger` prose. They are not provider code and they are not JSON trigger declarations in `FLOW.md`.
+
+Accepted builds can also register compiled trigger subscriptions directly from
+their compile report. Use `flowdown.triggers.reregisterFlow` when a flow source
+or accepted build needs its subscriptions refreshed manually, but do not use it
+as a substitute for normal acceptance registration.
 
 ### Providers
 
@@ -476,8 +493,8 @@ For a user asking to create and run real automation:
 2. Author or update readable `FLOW.md` with `flowdown`.
 3. Lint and preview source.
 4. Create a compile job with `flowdown-compile`.
-5. Let the coordinator delegate build, validation, and acceptance as separate tasks inside that job.
-6. Accept only after report checks pass.
+5. Let the coordinator delegate build, then one combined validate/accept/deliver task inside that job.
+6. Accept only after report checks pass, the platform smoke succeeds, and compiled triggers are registered or explicitly reported as absent/draft/disabled.
 7. If automation is needed, register or create a provider.
 8. Run `flow.providers.sample`.
 9. Inspect provider runs and events.

@@ -50,11 +50,17 @@ export function registerFlowTriggerGateway(api: OpenClawPluginApi): void {
   api.registerGatewayMethod("flowdown.triggers.reregisterFlow", withResponse(async (params) => {
     const workspaceId = requiredString(params.workspaceId, "workspaceId");
     const flowName = requiredString(params.flowName, "flowName");
+    const state = params.state == null ? "active" : parseState(params.state);
     const flows = await listFlows({ workspaceId });
     const flow = flows.find((entry) => entry.name === flowName);
+    const subscriptions = (flow?.triggers ?? []).map((subscription) => setFlowTriggerState({
+      subscription,
+      state,
+    }));
     return {
       flowName,
-      registered: flow?.triggers.length ?? 0,
+      registered: subscriptions.length,
+      subscriptions,
       errors: flow?.parseError ? [flow.parseError] : [],
     };
   }));

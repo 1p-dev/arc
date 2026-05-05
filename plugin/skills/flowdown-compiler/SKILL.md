@@ -22,13 +22,15 @@ This skill describes what compiled Flowdown mini-apps need regardless of languag
 
 The compiler must understand Easy's tool and gateway model before choosing an integration strategy. Read the runtime/tool specs as the public contract. Generated programs should reuse Easy tools the operator has already configured, such as operator notifications, Telegram, Slack, email, workspace files, providers, vault-backed credentials, and custom tools. They reach those tools through the Flowdown CLI, SDK, or runtime tool/RPC bridge. They must not assume they can call operator-session tools directly, and they must not use an agent as a relay for deterministic tool work.
 
-For conversation replies, prefer the platform channel bridge. If a flow is
-triggered by a Telegram, Slack, WhatsApp, Discord, Signal, iMessage, or Line
-message and needs to answer in that same conversation, the generated program
-should call `flowdown tool channel_send` with the normalised `channel`,
-`chatId` or `conversationId`, and reply text from `input.payload.message`.
-Only write direct channel client code when the runtime bridge is missing and
-the operator has explicitly selected that route.
+For conversation replies, use the route that the installed system already
+supports and that you have proven during preflight. For a Telegram, Slack,
+WhatsApp, Discord, Signal, iMessage, Line, email, or webchat reply, first check
+the available Easy/OpenClaw channel route, such as a documented Flowdown tool,
+OpenClaw message command, provider reply API, installed CLI, SDK, or direct
+client configured by bindings. Read reply handles from `input.payload.message`
+unless the confirmed contract says otherwise. Do not create new channel client
+code, and do not ask an agent to send the message, when an existing confirmed
+route can do it deterministically.
 
 Flowdown compilation is the boundary between LLM reasoning and deterministic
 software. Use the LLM during pre-compile work to understand intent, resolve
@@ -421,6 +423,21 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
      provider sample, existing `compilation-notes.md`, or is blocked
    - the evidence path or transcript summary
 
+   For Flowdown CLI commands, the exact argument shape is part of the
+   integration contract. Check the installed/public contract through
+   `flowdown commands`, `flowdown doctor`, `flowdown tool describe`,
+   `flowdown-tools`, or a safe real invocation. Do not infer flags from a
+   different command. For example, `flowdown tool` uses `--json`, but
+   `flowdown event` uses `--payload-json` or `--payload-file`. A build that
+   only proves these calls through a `TEST_MODE` stub has not proven the real
+   command contract.
+
+   Record this proof in `runtimeCommandContracts` in `compile-report.json`.
+   Each entry must name the command family, exact argv/options shape, checked
+   source, evidence, and whether the generated source uses that same shape.
+   Production acceptance rejects missing contracts or mismatched flags before
+   the build is saved.
+
    If previous `compilation-notes.md` contains a confirmed contract for the same
    source need, binding slot, and tool/API shape, reuse it as the starting point
    and run only a cheap compatibility check when possible. Do not rediscover the
@@ -467,9 +484,11 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
    After generating code, do a second sweep against the source `FLOW.md`. Confirm every step, branch, gate, output, failure path, and runtime call is implemented exactly once in the right place. Fix any mismatch before reporting done.
 
 17. **Update compilation notes.**
-   Write or update `compilation-notes.md` beside the source `FLOW.md` before
-   handing off to validation. This file is for the next recompile, not for
-   operator marketing copy.
+   Write or update the canonical `compilation-notes.md` beside the source
+   `FLOW.md` before handing off to validation. This file belongs to the flow,
+   not to this compile attempt. Compile/build directories may contain evidence
+   copies or links, but the reusable notes that future compilers read must live
+   at `flows/<flow-name>/compilation-notes.md`.
 
    Include:
 
@@ -479,6 +498,8 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
    - tool plan summary, especially Easy platform tools and direct integrations
    - confirmed integration contracts: exact request/response shapes, evidence,
      and what can be reused by the next compile
+   - real Flowdown/OpenClaw/CLI command shapes that were checked, including
+     flags and safe probe evidence
    - config schema summary and important tunable values
    - durable state design and database/schema notes
    - LLM/agent use cases and why they are judgement calls
@@ -632,11 +653,21 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
        "externalHosts": [],
        "runtimeRpcMethods": []
      },
+     "runtimeCommandContracts": [
+       {
+         "command": "event",
+         "argvShape": ["<eventType>", "--payload-json", "<json>"],
+         "checkedBy": "flowdown commands",
+         "evidence": "evidence/flowdown-commands.txt",
+         "usedBySource": ["artifact.mjs"]
+       }
+     ],
      "triggerSubscriptions": [
        {
          "kind": "event",
          "eventType": "channel.message",
          "channel": "telegram",
+         "state": "active",
          "businessFiltering": "implemented in artifact.mjs",
          "testEvidence": "artifact.smoke.test.mjs"
        }
@@ -708,6 +739,10 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
      },
      "testMode": {
        "nonDestructive": true,
+       "acceptanceSmokeInput": {
+         "trigger": { "type": "validation", "reason": "acceptance_smoke" },
+         "payload": {}
+       },
        "branchCoverage": ["no items", "safe automatic path", "operator approval path", "failure path"],
        "sideEffectsMocked": ["external sends", "record updates"]
      },
@@ -774,11 +809,17 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
    stores. If it does not, explain why no durable app state is required.
 
    `triggerSubscriptions` must list the structured routing contract for every
-   non-manual trigger. Do not rely on runtime matching of the readable trigger
-   prose as the production contract.
+   non-manual trigger. Include the intended default state when it is not the
+   normal active state. Do not rely on runtime matching of the readable trigger
+   prose as the production contract. After validation passes, platform
+   acceptance registers these subscriptions; do not leave registration as a
+   manual follow-up unless acceptance reports that no subscriptions were
+   registered or that one was intentionally draft/disabled.
 
    `testMode` must describe how the artifact can run without destructive
-   external side effects and which important branches are covered.
+   external side effects and which important branches are covered. It must
+   include an `acceptanceSmokeInput` object that the platform can use for a
+   real non-destructive start of the artifact before accepting the build.
 
    If a final result field is defined as one entry per source item, produce one
    canonical entry per item in that field and update or merge it as more details
@@ -885,6 +926,9 @@ Before declaring the artifact complete, re-read the generated code and check it 
 - Every specified retry, skip, fail, escalation, or operator gate exists in code.
 - No implementation behaviour relies on an unstated business rule.
 - The artifact passes syntax checks and the most focused available runtime test.
+- Every generated Flowdown CLI wrapper or SDK/runtime call has been checked
+  against the real installed/public command contract. Mock-only tests are not
+  enough for command syntax.
 - The mini test suite exists and covers config validation, success, failure/escalation, and any structured LLM response handling.
 - Non-destructive test mode covers the important `IF`/`ELSE` branches without
   real external side effects.

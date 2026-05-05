@@ -19,7 +19,9 @@ Use this skill only inside the coordinator session for a Flowdown compile or rec
 The coordinator does not write the artifact. The coordinator designs the job
 plan, delegates build work, then delegates one combined validate/accept/deliver
 task. That combined task validates first, accepts only after validation passes,
-and delivers the operator report.
+and returns the validation, acceptance, smoke, and trigger registration result
+to the coordinator. The coordinator owns the final operator-facing delivery in
+the job/source chat.
 
 Each compile job is for one flow and one compile attempt. If the job workspace,
 plan, task history, title, or description contains another flow's previous
@@ -197,19 +199,32 @@ coordinator-owned preflight plus these two downstream worker tasks:
    - On `BLOCKED` or `FAIL`, do not accept/register. Report the business-facing
      blocker and technical evidence.
    - On `PASS`, use `flowdown-build-acceptance`.
+   - Let the platform acceptance method run its hard gates: command-contract
+     checks, non-destructive artifact smoke, side-effect-safe runtime tool
+     calls, and compiled trigger registration.
    - Record the accepted build id and source/build traceability.
-   - Notify the operator with build id, validation summary, run instructions, remaining config/provider/trigger follow-up, and any limitations.
+   - Return the build id, validation summary, smoke result, registered trigger
+     count, run instructions, remaining provider follow-up, and any limitations
+     to the coordinator. The coordinator sends the final plain-English
+     operator update in the source chat or job update.
 
 Do not split validation, acceptance, and delivery into three separate tasks
 unless the operator explicitly asks for a separate audit trail. Acceptance and
-operator delivery are administrative follow-through after validation passes,
-and should happen in the same combined task.
+the acceptance report are administrative follow-through after validation
+passes, and should happen in the same combined task. Final operator delivery is
+still coordinator-owned; do not make a worker send independent completion
+notifications.
 
 ## Hard Gates
 
 - Do not combine compile/build with validation in one task.
 - Do not let the compiler task self-accept.
 - Do not call acceptance methods before validation returns `PASS`.
+- Do not leave trigger registration as a manual follow-up after acceptance. If
+  `flow.build` returns registered trigger subscriptions, report them as done.
+  Only list trigger follow-up when the response says no subscriptions were
+  registered, the trigger was intentionally draft/disabled, or a provider still
+  needs separate approval/activation.
 - Do not delegate the coordinator's setup/preflight/plan phase to
   `flowdown-compiler`; that wastes a worker run and delays the real compile.
 - Do not use a previous accepted build as the answer when the operator requested a fresh compile or recompile.
@@ -273,6 +288,7 @@ Before accepting, the coordinator must have:
 - compilation notes path and whether previous notes were read
 - test result summary
 - validate/accept/deliver task result, including validation status
-- acceptance method/result, accepted build id, and operator report
+- acceptance method/result, accepted build id, acceptance smoke result,
+  registered trigger subscriptions, and coordinator-owned operator report
 
 If any evidence is missing, reopen the relevant task instead of accepting.

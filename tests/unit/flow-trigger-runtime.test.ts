@@ -460,6 +460,28 @@ describe("flow trigger runtime", () => {
       },
     });
 
+    const registered = await api.call("flowdown.triggers.reregisterFlow", {
+      workspaceId: "ws_test",
+      flowName: "trigger-compiled-subscription",
+    });
+    expect(registered).toMatchObject({
+      ok: true,
+      payload: {
+        flowName: "trigger-compiled-subscription",
+        registered: 1,
+        subscriptions: [
+          {
+            id: sub.id,
+            state: "active",
+          },
+        ],
+      },
+    });
+    const row = getDb()
+      .prepare("SELECT id, state FROM flow_trigger_state WHERE id = ?")
+      .get(sub.id) as { id: string; state: string } | undefined;
+    expect(row).toEqual({ id: sub.id, state: "active" });
+
     await api.emit(
       "message_received",
       {

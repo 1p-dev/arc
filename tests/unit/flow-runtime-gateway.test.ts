@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setDbPathForTests, closeDb } from "../../plugin/src/db.js";
+import { setDbPathForTests, closeDb, getDb } from "../../plugin/src/db.js";
 import {
   createRun,
   getRun,
@@ -314,6 +314,128 @@ describe("flow runtime gateway", () => {
       },
     });
     expect(typeof api.sentMessages[0].opts.idempotencyKey).toBe("string");
+  });
+
+  it("rejects accepted builds with invalid Flowdown command contracts", async () => {
+    const dir = nodePath.dirname(tmpDb);
+    const flowPath = nodePath.join(dir, "FLOW.md");
+    const artifactPath = nodePath.join(dir, "bad-artifact.mjs");
+    nodeFs.writeFileSync(flowPath, "# Flow: bad\n\n## Steps\n### Start\nRun.\n");
+    nodeFs.writeFileSync(artifactPath, [
+      "function flowdown(command, args) { return [command, args]; }",
+      "flowdown('event', ['smoke.checked', '--json', JSON.stringify({ ok: true })]);",
+    ].join("\n"));
+    const api = makeApi();
+
+    const response = await api.call("flow.build", {
+      workspaceId: "ws_test",
+      flowName: "bad-command-contract",
+      flowPath,
+      sourceText: nodeFs.readFileSync(flowPath, "utf8"),
+      artifact: {
+        command: process.execPath,
+        args: [artifactPath],
+        cwd: dir,
+      },
+      compileReport: {
+        bindingGaps: [],
+        sourceGaps: [],
+        unresolvedAssumptions: [],
+        runtimeCalls: ["event"],
+        runtimeCommandContracts: [
+          { command: "event", argv: ["smoke.checked", "--json", "{}"] },
+        ],
+        testMode: {
+          nonDestructive: true,
+          acceptanceSmokeInput: {},
+        },
+      },
+    });
+
+    expect(response).toMatchObject({
+      ok: false,
+      payload: {
+        error: "flow_runtime_error",
+        message: expect.stringContaining("Flowdown build acceptance failed"),
+      },
+    });
+    expect(JSON.stringify(response.payload)).toContain("--payload-json");
+    const builds = getDb().prepare("SELECT COUNT(*) AS count FROM flow_builds").get() as { count: number };
+    expect(builds.count).toBe(0);
+  });
+
+  it("runs non-destructive smoke and registers compiled triggers before accepting a build", async () => {
+    const dir = nodePath.dirname(tmpDb);
+    const flowPath = nodePath.join(dir, "FLOW.md");
+    const artifactPath = nodePath.join(dir, "good-artifact.mjs");
+    nodeFs.writeFileSync(flowPath, "# Flow: good\n\n## Trigger\nWhen a Telegram message arrives.\n\n## Steps\n### Reply\nReply.\n");
+    nodeFs.writeFileSync(artifactPath, [
+      "import { spawnSync } from 'node:child_process';",
+      "const cli = process.env.FLOWDOWN_CLI_PATH;",
+      "function run(args) {",
+      "  const res = spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });",
+      "  if (res.status !== 0) { process.stderr.write(res.stderr || res.stdout || 'failed'); process.exit(res.status || 1); }",
+      "}",
+      "run(['status', 'Acceptance smoke']);",
+      "run(['event', 'smoke.checked', '--payload-json', JSON.stringify({ ok: true })]);",
+      "run(['tool', 'channel_send', '--json', JSON.stringify({ channel: 'telegram', to: '123', text: 'dry smoke' })]);",
+    ].join("\n"));
+    const api = makeApi();
+
+    const response = await api.call("flow.build", {
+      workspaceId: "ws_test",
+      flowName: "good-command-contract",
+      flowPath,
+      sourceText: nodeFs.readFileSync(flowPath, "utf8"),
+      artifact: {
+        command: process.execPath,
+        args: [artifactPath],
+        cwd: dir,
+      },
+      compileReport: {
+        bindingGaps: [],
+        sourceGaps: [],
+        unresolvedAssumptions: [],
+        runtimeCalls: ["status", "event", "tool:channel_send"],
+        runtimeCommandContracts: [
+          { command: "status", argv: ["Acceptance smoke"] },
+          { command: "event", argv: ["smoke.checked", "--payload-json", "{}"] },
+          { command: "tool", argv: ["channel_send", "--json", "{}"] },
+        ],
+        testMode: {
+          nonDestructive: true,
+          acceptanceSmokeInput: { message: { channel: "telegram", text: "hello" } },
+          acceptanceSmokeTimeoutMs: 10_000,
+        },
+        triggerSubscriptions: [
+          {
+            kind: "event",
+            eventType: "channel.message",
+            channel: "telegram",
+          },
+        ],
+      },
+    });
+
+    expect(response).toMatchObject({
+      ok: true,
+      payload: {
+        build: {
+          flowName: "good-command-contract",
+          status: "built",
+        },
+        acceptance: {
+          status: "passed",
+          runId: expect.any(String),
+        },
+        triggers: {
+          registered: 1,
+        },
+      },
+    });
+    expect(api.sentMessages).toHaveLength(0);
+    const rows = getDb().prepare("SELECT flowName, state FROM flow_trigger_state").all() as Array<{ flowName: string; state: string }>;
+    expect(rows).toEqual([{ flowName: "good-command-contract", state: "active" }]);
   });
 });
 

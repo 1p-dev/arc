@@ -349,17 +349,45 @@ operator_notify`, when that bridge exists.
 
 If the source says to reply to the same Telegram, Slack, WhatsApp, Discord,
 Signal, iMessage, or Line conversation that triggered the run, the artifact
-should normally use `flowdown tool channel_send`. Read `channel` and the reply
-target from `input.payload.message`, usually `chatId` or `conversationId`, and
-send the generated reply text through the configured channel runtime. Do not
-write a fresh Telegram/Slack/WhatsApp client unless the channel runtime tool is
-missing and the operator has explicitly chosen a direct integration.
+should use the existing installed channel route that preflight proves works.
+That route may be a documented Flowdown tool, OpenClaw message command,
+provider reply API, installed CLI, SDK, or direct client configured by
+bindings. Read the reply target from `input.payload.message` unless the
+confirmed contract says otherwise. Do not write a fresh
+Telegram/Slack/WhatsApp client, and do not ask an agent to send the message,
+when the system already has a deterministic route.
 
 The artifact must not ask an agent to send a message unless the source
 separately requires agent judgement about the message content.
 
 Compile reports must include the `toolPlan` so validation can reject builds
 that use LLMs as tool or gateway adapters.
+
+## Runtime Command Contracts
+
+Flowdown CLI commands are ordinary tool contracts. The compiler must prove the
+exact command and argument shape it generates before production acceptance.
+Mocked `TEST_MODE` calls are useful for branch coverage, but they do not prove
+that the real installed CLI will accept the generated arguments.
+
+Before writing or accepting a generated Flowdown CLI wrapper, check the
+installed/public contract through `flowdown commands`, `flowdown doctor`,
+`flowdown tool describe`, `flowdown-tools`, or a safe real invocation. Do not
+copy flags from a different command. For example, `flowdown tool` uses
+`--json`, but `flowdown event` uses `--payload-json` or `--payload-file`.
+
+Record the command family, exact argv shape, checked source, and evidence in
+`compile-report.json` and the source-adjacent `compilation-notes.md`. Future
+compiles may reuse that contract only when the source need, tool version, and
+runtime contract still match.
+
+Production build acceptance enforces this mechanically. A build with missing
+`runtimeCommandContracts`, invalid command flags, non-empty
+`bindingGaps`/`sourceGaps`/`unresolvedAssumptions`, missing
+`testMode.nonDestructive`, or missing `testMode.acceptanceSmokeInput` must be
+rejected before it is saved as the accepted build. The platform then starts the
+artifact once in non-destructive smoke mode and blocks operator/channel runtime
+tool sends during that smoke. If the smoke fails, the build is not accepted.
 
 ## Compilation Notes
 
@@ -458,7 +486,9 @@ or any operator-visible status text.
 - `flowdown-compiler` builds the artifact and evidence.
 - `flowdown-compiler-validation` verifies the generated output.
 - `flowdown-build-acceptance` performs the mechanical acceptance step after validation `PASS`.
-- Validation, acceptance, and operator delivery should normally be one combined
-  task after build. Keep that combined task separate from the build task.
+- Validation, acceptance, and acceptance reporting should normally be one
+  combined task after build. Keep that combined task separate from the build
+  task. The coordinator or originating main chat owns the final operator-facing
+  delivery.
 
 The same task must not both create and accept the build.
