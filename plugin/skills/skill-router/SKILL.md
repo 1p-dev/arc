@@ -83,7 +83,6 @@ These are facts about *all* skills, not any one operation. Carry them whenever y
 ## See also
 
 - [plugin/docs/skills.md](../../docs/skills.md) -- platform-level skill system docs (tiers, sources, RPC endpoints)
-- [planning/unified-skills/README.md](../../../planning/unified-skills/README.md) -- the unified-skills design that established this model
 - `skill-learning`, `universal-skills-manager`, `refactor-skill` -- the three write paths
 - `work-router` -- META path for skill requests
 - `agent-security` -- credential handling

@@ -72,11 +72,13 @@ manual handling. Use separate flags or lists for `needsAttention`,
 
 Read these before compiling:
 
-- `planning/flowdown/FLOW-SPEC.md` for the readable source format.
-- `planning/flowdown/FLOW-RUNTIME-SPEC.md` for gateway methods, CLI commands, runtime bridge, and run environment.
-- `planning/flowdown/FLOWDOWN-TOOLS-SPEC.md` for the canonical `flowdown` CLI command surface, flags, outputs, and exit codes.
-- `flowdown-tools` for the portable distinction between runtime CLI/SDK calls, runtime RPC, provider runtime calls, and gateway management methods.
-- `planning/flowdown/COMPILER-RUNTIME-PLAN.md` for the product direction.
+- `flowdown-compiler-system` for the product model, artifact boundary,
+  bindings, notes, and separation of duties.
+- `flowdown-tools` for gateway methods, runtime CLI/SDK calls, runtime RPC,
+  provider runtime calls, management methods, command flags, outputs, and exit
+  codes.
+- `easy-flows` when you need the operator-facing Flowdown lifecycle and routing
+  model.
 - The specific `FLOW.md` or process description being compiled.
 
 For JavaScript artifacts, also read `references/js-artifact-guidelines.md` in this skill.
@@ -122,7 +124,15 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
    - local variables or files for transient state
    - runtime calls for visibility and Easy-specific powers
 
-   Runtime input must be mapped from the contract in `FLOW-RUNTIME-SPEC.md`. Provider-triggered runs receive `EASY_FLOW_INPUT_JSON` as `{ "trigger": { ...metadata }, "payload": { ...business data } }`. Read provider event details such as emails, webhook bodies, file changes, or API records from `input.payload`. Use `input.trigger` only for runtime metadata such as event type, event id, provider id, and trigger reason. Do not search for provider event fields at the input root unless the flow is explicitly a manual run with that documented shape.
+   Runtime input must be mapped from the contract in `flowdown-tools` and
+   `flowdown-compiler-system`. Provider-triggered runs receive
+   `EASY_FLOW_INPUT_JSON` as `{ "trigger": { ...metadata }, "payload": {
+   ...business data } }`. Read provider event details such as emails, webhook
+   bodies, file changes, or API records from `input.payload`. Use
+   `input.trigger` only for runtime metadata such as event type, event id,
+   provider id, and trigger reason. Do not search for provider event fields at
+   the input root unless the flow is explicitly a manual run with that
+   documented shape.
 
 4. **Implement full failure handling.**
    For every operation that can fail, decide from the specification whether to retry, escalate, skip, stop, or fail the run. If the specification does not say, stop compilation and report the missing rule.
@@ -145,7 +155,7 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
    required flag, permissions, and validation rules.
 
    Load resolved bindings from `flows/<flow-name>/bindings.json` and the runtime
-   binding environment described in `FLOW-RUNTIME-SPEC.md`. Validate them before
+   binding environment described in `flowdown-compiler-system`. Validate them before
    work starts. Required unresolved bindings must appear in `bindingGaps` in the
    compile report, and the build must not be accepted for production while any
    required binding gap remains.
@@ -239,7 +249,9 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
    - call agents for every source-required judgement point
    - call agents for judgement-heavy work when the source leaves the implementation choice open
    - save one final result
-   Use only tool commands and flags documented in `planning/flowdown/FLOWDOWN-TOOLS-SPEC.md`. If a needed tool is missing from that spec, stop and report the missing surface instead of inventing one.
+   Use only tool commands and flags documented in `flowdown-tools`. If a needed
+   tool is missing from that skill's public contract, stop and report the
+   missing surface instead of inventing one.
 
    For agent calls, timeout values are milliseconds. The canonical CLI flag is `--timeout-ms`. Do not use `--timeout-seconds`, `--timeoutSeconds`, natural-language timeout flags, or undocumented aliases.
 
@@ -284,7 +296,10 @@ For a complete source-to-artifact example, inspect `examples/random-number-files
 16. **Register and run only through acceptance.**
    The local `flowdown` CLI is for code that is already running inside a Flowdown run. It is not the build registration API. In normal orchestrated compilation, do not register or start the build yourself. Write `build-manifest.json` and let the coordinator's validation and acceptance stage call `flow.build`.
 
-   If the operator has explicitly asked for manual registration outside the managed compile job, report that this bypasses the normal acceptance workflow and ask the coordinator to handle acceptance through the documented gateway management methods in `FLOW-RUNTIME-SPEC.md`.
+   If the operator has explicitly asked for manual registration outside the
+   managed compile job, report that this bypasses the normal acceptance workflow
+   and ask the coordinator to handle acceptance through the documented gateway
+   management methods in `flowdown-tools`.
 
    `flow.build` requires this full shape. Do not call it with only `flowName`:
 

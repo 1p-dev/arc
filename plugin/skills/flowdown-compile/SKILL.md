@@ -88,6 +88,12 @@ After `job_create` returns, call `sessions_spawn` exactly as instructed in the t
 
 If a suitable compile job already exists, call `job_run` instead of `job_create`. The `task` must be the fresh compile brief for this attempt. Then call `sessions_spawn` exactly as instructed in the `job_run` result. Do not reuse an old run or old coordinator session.
 
+When spawning the coordinator, do not set a tiny timeout such as 5 seconds.
+Coordinator startup has to load skills, inspect the job, and write a plan. Use a
+long enough timeout for startup, normally 180 seconds, or omit the timeout when
+the tool's push-based completion mechanism is available. A short timeout creates
+false "timed out" events even though the job is still alive.
+
 ## Job Brief
 
 The job description must include:
@@ -102,8 +108,13 @@ Flow name: <flow name>
 Coordinator instructions:
 - Read job-coordinator, flow-router, flowdown-tools, flowdown-compile-coordinator, and flowdown-compiler-system before planning.
 - Follow flowdown-compile-coordinator exactly.
-- The plan must have separate tasks for source/preflight, compile/build, verification, acceptance, and operator report.
-- Preflight must look for source-adjacent compilation-notes.md and pass it to compile and validation.
+- The coordinator must do source/preflight and write the plan itself before
+  spawning any worker. Do not delegate the setup/plan task to
+  `flowdown-compiler`.
+- The plan must have separate downstream tasks for compile/build,
+  verification, acceptance, and operator report.
+- Preflight must look for source-adjacent compilation-notes.md and pass it to
+  compile and validation.
 - Delegate compile/build work to agentId "flowdown-compiler". That task produces files and evidence only.
 - Delegate verification to a separate task that uses flowdown-compiler-validation. The compiler task must not self-verify or self-accept.
 - Require the compiler to update compilation-notes.md for the current source hash before validation.

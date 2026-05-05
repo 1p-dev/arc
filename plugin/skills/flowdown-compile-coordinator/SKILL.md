@@ -18,6 +18,11 @@ Use this skill only inside the coordinator session for a Flowdown compile or rec
 
 The coordinator does not write the artifact. The coordinator designs the job plan, delegates build work, delegates validation, accepts only after validation passes, and reports the result.
 
+Do the source/binding preflight and `plan.md` yourself in the coordinator
+session. Do not create or delegate a generic "Setup & Plan" worker task, and do
+not assign planning to `flowdown-compiler`. The first compiler-agent worker task
+should be the actual compile/build stage after coordinator preflight is done.
+
 ## Load First
 
 Read these before planning:
@@ -41,6 +46,8 @@ Write `plan.md` before spawning the compiler worker. It must contain these separ
    - If notes exist, pass their path and relevant contents to the compiler and validator.
    - If notes are missing, record that this is the first compile or that no previous notes were found.
    - If production values are missing, ask through `user_prompt` typed fields before acceptance.
+   - This is coordinator work. It is not a worker task unless the operator
+     explicitly asks for a separate audit.
 
 2. `Compile/build artifact`
    - Assign to `flowdown-compiler`.
@@ -67,6 +74,8 @@ Write `plan.md` before spawning the compiler worker. It must contain these separ
 - Do not combine compile and verification in one task.
 - Do not let the compiler task self-accept.
 - Do not call acceptance methods before the verification task passes.
+- Do not delegate the coordinator's setup/preflight/plan phase to
+  `flowdown-compiler`; that wastes a worker run and delays the real compile.
 - Do not use a previous accepted build as the answer when the operator requested a fresh compile or recompile.
 - Do not create cron jobs, scheduled watchers, or polling reminders for compile status.
 - Do not guess missing bindings, credentials, provider configs, chat ids, inbox ids, prompts, or API endpoints.

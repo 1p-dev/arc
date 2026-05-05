@@ -326,5 +326,6 @@ If a flow passes lint but still contains runtime mechanics, treat that as a lint
 
 ## References
 
-- `planning/flowdown/FLOW-SPEC.md`
-- `plugin/skills/flowdown-compile/SKILL.md`
+- `easy-flows`
+- `flow-router`
+- `flowdown-compile`
