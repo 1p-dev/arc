@@ -16,11 +16,11 @@ export function createDebugSessionReadTool() {
     name: "debug_session_read",
     label: "Read Session",
     description:
-      "Read messages from a session transcript. Accepts sessionKey or transcriptFile path.",
+      "Read messages from a session transcript. Accepts sessionKey (canonical form 'agent:<agent>:<key>', e.g. 'agent:main:v3-routed2-1778056864' — NOT the 'session:agent:...' lane id from search-indexer logs), or transcriptFile path.",
     parameters: DebugSessionReadInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const {
-        sessionKey,
+        sessionKey: rawSessionKey,
         sessionId: paramSessionId,
         transcriptFile: paramTranscriptFile,
         offset,
@@ -38,6 +38,13 @@ export function createDebugSessionReadTool() {
         fullSystemPrompt?: boolean;
         tokenAnalysis?: boolean;
       };
+
+      // Forgive the common mistake of pasting the lane id ("session:agent:...")
+      // from search-indexer logs as the sessionKey. The canonical sessionKey
+      // does not include the "session:" prefix.
+      const sessionKey = rawSessionKey?.startsWith("session:")
+        ? rawSessionKey.slice("session:".length)
+        : rawSessionKey;
 
       let filePath: string | null = null;
       let meta: Record<string, unknown> | null = null;
@@ -96,8 +103,8 @@ export function createDebugSessionReadTool() {
               type: "text",
               text: JSON.stringify({
                 error: "session_not_found",
-                message: `Could not locate transcript. Provide sessionKey (for active sessions), or transcriptFile path (from debug_job_trace output), or sessionKey + sessionId (for deleted sessions).`,
-                hint: "Use debug_session_list for active sessions, or debug_job_trace to get transcript paths for completed job sessions.",
+                message: `Could not locate transcript. Provide sessionKey (canonical form 'agent:<agent>:<key>', not the 'session:agent:...' lane id from logs), or transcriptFile path (from debug_job_trace output), or sessionKey + sessionId (for deleted sessions).`,
+                hint: "Use debug_session_list for active sessions, or debug_job_trace to get transcript paths for completed job sessions. Canonical sessionKey shape is 'agent:main:my-session-key' — drop any 'session:' prefix you see in search-indexer logs.",
               }),
             },
           ],

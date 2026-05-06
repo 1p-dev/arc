@@ -118,9 +118,14 @@ export function createSessionDigestTool(callerSessionKey?: string) {
 
       const effectiveMaxChars = maxChars ?? 30_000;
 
-      // Resolve "self" to the caller's own session key
-      const sessionKey =
+      // Resolve "self" to the caller's own session key, and forgive the
+      // common mistake of pasting a "session:agent:..." lane id from
+      // search-indexer logs as the sessionKey.
+      const resolvedKey =
         rawSessionKey === "self" ? callerSessionKey : rawSessionKey;
+      const sessionKey = resolvedKey?.startsWith("session:")
+        ? resolvedKey.slice("session:".length)
+        : resolvedKey;
 
       if (rawSessionKey === "self" && !callerSessionKey) {
         return {
