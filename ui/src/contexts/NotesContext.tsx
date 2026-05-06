@@ -1,7 +1,5 @@
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -20,8 +18,17 @@ import {
   writeNote,
   type NoteMeta,
 } from "@/lib/notes-api";
+import {
+  NOTES_STICKER_LIMIT,
+  NotesContext,
+  type NoteEntry,
+  type NotesContextValue,
+  type StickerEntry,
+  type StickerLayout,
+} from "./useNotes";
 
-// Generate a noteId on the client and write empty content for it.
+// Generate a noteId on the client and write an empty file for it. Empty
+// notes are silently dropped at close time (see deleteIfEmpty).
 async function apiCreateEmptyNote(
   gw: ReturnType<typeof useGateway>,
   workspaceId: string,
@@ -31,51 +38,17 @@ async function apiCreateEmptyNote(
   return { id, modifiedAt: result.modifiedAt };
 }
 
-export type StickerEntry = {
-  noteId: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  z: number;
-};
-
-export type NoteEntry = {
-  id: string;
-  modifiedAt: string;
-  size: number;
-  content: string;
-  preview: { first: string; second: string };
-};
-
-interface NotesContextValue {
-  ready: boolean;
-  workspaceId: string | null;
-  loading: boolean;
-  error: string | null;
-  notes: NoteEntry[];
-  refresh: () => Promise<void>;
-
-  getContent: (id: string) => Promise<string>;
-  createNote: () => Promise<string | null>;
-  saveNote: (id: string, markdown: string) => Promise<void>;
-  deleteNote: (id: string) => void;
-  undoDelete: (id: string) => boolean;
-
-  openStickers: StickerEntry[];
-  isPinned: (id: string) => boolean;
-  pinSticker: (id: string) => boolean;
-  unpinSticker: (id: string) => void;
-  moveSticker: (id: string, x: number, y: number) => void;
-  resizeSticker: (id: string, w: number, h: number) => void;
-  bringStickerToFront: (id: string) => void;
-}
-
-const STICKER_LIMIT = 5;
-const DELETE_GRACE_MS = 5000;
+// Grace window before the deferred server delete fires. Slightly longer than
+// the toast duration (5s) so a last-moment Undo click can still find the
+// pending entry.
+const DELETE_GRACE_MS = 6000;
 const STICKERS_LS_KEY = "agency-agent:notes:open-stickers";
-
-const NotesContext = createContext<NotesContextValue | null>(null);
+const STICKER_POSITIONS_LS_KEY = "agency-agent:notes:sticker-positions";
+// Cached content for currently-pinned notes only. Lets stickers render
+// instantly on reload (with last-known content) before the gateway refresh
+// returns. Notes that are not on the desk aren't cached -- the popover loads
+// them lazily from the gateway.
+const ACTIVE_NOTES_CACHE_LS_KEY = "agency-agent:notes:active-cache";
 
 function readStickersFromStorage(): StickerEntry[] {
   if (typeof window === "undefined") return [];
@@ -108,6 +81,84 @@ function writeStickersToStorage(stickers: StickerEntry[]): void {
   }
 }
 
+function readPositionsFromStorage(): Record<string, StickerLayout> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(STICKER_POSITIONS_LS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return {};
+    const out: Record<string, StickerLayout> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (
+        v &&
+        typeof v === "object" &&
+        typeof (v as StickerLayout).x === "number" &&
+        typeof (v as StickerLayout).y === "number" &&
+        typeof (v as StickerLayout).w === "number" &&
+        typeof (v as StickerLayout).h === "number"
+      ) {
+        out[k] = v as StickerLayout;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writePositionsToStorage(map: Record<string, StickerLayout>): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(STICKER_POSITIONS_LS_KEY, JSON.stringify(map));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function readActiveNotesFromStorage(): Map<string, NoteEntry> {
+  if (typeof window === "undefined") return new Map();
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_NOTES_CACHE_LS_KEY);
+    if (!raw) return new Map();
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return new Map();
+    const map = new Map<string, NoteEntry>();
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (
+        v &&
+        typeof v === "object" &&
+        typeof (v as NoteEntry).id === "string" &&
+        typeof (v as NoteEntry).modifiedAt === "string" &&
+        typeof (v as NoteEntry).content === "string"
+      ) {
+        const n = v as NoteEntry;
+        map.set(k, {
+          id: n.id,
+          modifiedAt: n.modifiedAt,
+          size: typeof n.size === "number" ? n.size : 0,
+          content: n.content,
+          preview: n.preview ?? notePreview(n.content),
+        });
+      }
+    }
+    return map;
+  } catch {
+    return new Map();
+  }
+}
+
+function writeActiveNotesToStorage(map: Map<string, NoteEntry>): void {
+  if (typeof window === "undefined") return;
+  try {
+    const obj: Record<string, NoteEntry> = {};
+    for (const [k, v] of map.entries()) obj[k] = v;
+    window.localStorage.setItem(ACTIVE_NOTES_CACHE_LS_KEY, JSON.stringify(obj));
+  } catch {
+    // ignore quota errors
+  }
+}
+
 function sortByMtimeDesc(a: NoteEntry, b: NoteEntry): number {
   return b.modifiedAt.localeCompare(a.modifiedAt);
 }
@@ -116,28 +167,52 @@ export function NotesProvider({ children }: { children: ReactNode }) {
   const gw = useGateway();
   const { status } = useGatewayStatus();
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
-  const [notesById, setNotesById] = useState<Map<string, NoteEntry>>(new Map());
+  const [notesById, setNotesById] = useState<Map<string, NoteEntry>>(() =>
+    readActiveNotesFromStorage(),
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openStickers, setOpenStickers] = useState<StickerEntry[]>(() =>
     readStickersFromStorage(),
   );
 
-  // Pending deletions: noteId -> timer + snapshot for undo.
   const pendingDeletesRef = useRef<Map<string, { timer: ReturnType<typeof setTimeout>; snapshot: NoteEntry }>>(
     new Map(),
   );
+  const silentlyDeletedRef = useRef<Set<string>>(new Set());
 
-  // Latest workspaceId for use inside async closures and event listeners.
   const workspaceIdRef = useRef<string | null>(null);
   useEffect(() => { workspaceIdRef.current = workspaceId; }, [workspaceId]);
 
-  // Persist sticker list to localStorage whenever it changes.
+  const notesByIdRef = useRef<Map<string, NoteEntry>>(notesById);
+  useEffect(() => { notesByIdRef.current = notesById; }, [notesById]);
+
+  const openStickersRef = useRef<StickerEntry[]>(openStickers);
+  useEffect(() => { openStickersRef.current = openStickers; }, [openStickers]);
+
+  const positionsRef = useRef<Record<string, StickerLayout>>(
+    readPositionsFromStorage(),
+  );
+  const persistPositions = useCallback(() => {
+    writePositionsToStorage(positionsRef.current);
+  }, []);
+
   useEffect(() => {
     writeStickersToStorage(openStickers);
   }, [openStickers]);
 
-  // -- Initial workspace setup -----------------------------------------------
+  useEffect(() => {
+    if (openStickers.length === 0) {
+      try { window.localStorage.removeItem(ACTIVE_NOTES_CACHE_LS_KEY); } catch { /* ignore */ }
+      return;
+    }
+    const pinnedIds = new Set(openStickers.map((s) => s.noteId));
+    const subset = new Map<string, NoteEntry>();
+    for (const [id, note] of notesById.entries()) {
+      if (pinnedIds.has(id)) subset.set(id, note);
+    }
+    writeActiveNotesToStorage(subset);
+  }, [notesById, openStickers]);
 
   useEffect(() => {
     if (status !== "connected") return;
@@ -156,18 +231,16 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     return () => { cancelled = true; };
   }, [status, gw]);
 
-  // -- Refresh: list metadata then fetch all content in parallel -------------
-
   const refresh = useCallback(async () => {
     const wsId = workspaceIdRef.current;
     if (!wsId) return;
     setLoading(true);
     try {
       const metas: NoteMeta[] = await listNotes(gw, wsId);
-      // Fetch content in parallel; reuse cached content when mtime hasn't moved.
+      const cache = notesByIdRef.current;
       const entries = await Promise.all(
         metas.map(async (m) => {
-          const cached = notesById.get(m.id);
+          const cached = cache.get(m.id);
           if (cached && cached.modifiedAt === m.modifiedAt) {
             return cached;
           }
@@ -186,11 +259,12 @@ export function NotesProvider({ children }: { children: ReactNode }) {
           } satisfies NoteEntry;
         }),
       );
-      // Skip notes that are pending deletion locally so they don't reappear.
       const pendingIds = new Set(pendingDeletesRef.current.keys());
+      const silentIds = silentlyDeletedRef.current;
       const next = new Map<string, NoteEntry>();
       for (const e of entries) {
         if (pendingIds.has(e.id)) continue;
+        if (silentIds.has(e.id)) continue;
         next.set(e.id, e);
       }
       setNotesById(next);
@@ -200,16 +274,13 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, [gw, notesById]);
+  }, [gw]);
 
-  // First refresh after workspace becomes ready.
   useEffect(() => {
     if (!workspaceId) return;
     void refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceId]);
-
-  // -- Live sync: refresh on workspace.files.updated for the notes ws --------
 
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scheduleRefresh = useCallback(() => {
@@ -232,13 +303,11 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     ),
   );
 
-  // -- CRUD ------------------------------------------------------------------
-
   const getContent = useCallback(
     async (id: string): Promise<string> => {
       const wsId = workspaceIdRef.current;
       if (!wsId) return "";
-      const cached = notesById.get(id);
+      const cached = notesByIdRef.current.get(id);
       if (cached) return cached.content;
       try {
         return await readNote(gw, wsId, id);
@@ -246,7 +315,7 @@ export function NotesProvider({ children }: { children: ReactNode }) {
         return "";
       }
     },
-    [gw, notesById],
+    [gw],
   );
 
   const createNote = useCallback(async (): Promise<string | null> => {
@@ -277,8 +346,6 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     async (id: string, markdown: string) => {
       const wsId = workspaceIdRef.current;
       if (!wsId) return;
-      // Optimistic local update -- so previews and editors stay coherent
-      // before the round-trip resolves.
       setNotesById((m) => {
         const prev = m.get(id);
         const next = new Map(m);
@@ -310,10 +377,12 @@ export function NotesProvider({ children }: { children: ReactNode }) {
   const deleteNote = useCallback((id: string) => {
     const wsId = workspaceIdRef.current;
     if (!wsId) return;
-    const snapshot = notesById.get(id);
+    const snapshot = notesByIdRef.current.get(id);
     if (!snapshot) return;
 
-    // Optimistic local removal.
+    const prior = pendingDeletesRef.current.get(id);
+    if (prior) clearTimeout(prior.timer);
+
     setNotesById((m) => {
       const next = new Map(m);
       next.delete(id);
@@ -321,13 +390,11 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     });
     setOpenStickers((s) => s.filter((st) => st.noteId !== id));
 
-    // Schedule the actual server delete after the grace window.
     const timer = setTimeout(async () => {
       pendingDeletesRef.current.delete(id);
       try {
         await apiDeleteNote(gw, wsId, id);
       } catch (err) {
-        // If the server delete fails, restore the note locally.
         setNotesById((m) => {
           const next = new Map(m);
           next.set(id, snapshot);
@@ -338,7 +405,7 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     }, DELETE_GRACE_MS);
 
     pendingDeletesRef.current.set(id, { timer, snapshot });
-  }, [gw, notesById]);
+  }, [gw]);
 
   const undoDelete = useCallback((id: string): boolean => {
     const pending = pendingDeletesRef.current.get(id);
@@ -353,7 +420,42 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     return true;
   }, []);
 
-  // -- Sticker management ----------------------------------------------------
+  const deleteIfEmpty = useCallback(
+    async (id: string, expectedContent?: string): Promise<boolean> => {
+      const wsId = workspaceIdRef.current;
+      if (!wsId) return false;
+
+      let content: string;
+      if (expectedContent !== undefined) {
+        content = expectedContent;
+      } else {
+        const note = notesByIdRef.current.get(id);
+        if (!note) return false;
+        content = note.content;
+      }
+      if (content.trim().length > 0) return false;
+
+      silentlyDeletedRef.current.add(id);
+
+      setNotesById((m) => {
+        if (!m.has(id)) return m;
+        const next = new Map(m);
+        next.delete(id);
+        return next;
+      });
+      setOpenStickers((s) => s.filter((st) => st.noteId !== id));
+
+      try {
+        await apiDeleteNote(gw, wsId, id);
+      } catch {
+        // best-effort
+      } finally {
+        silentlyDeletedRef.current.delete(id);
+      }
+      return true;
+    },
+    [gw],
+  );
 
   const isPinned = useCallback(
     (id: string) => openStickers.some((s) => s.noteId === id),
@@ -364,41 +466,81 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     let success = true;
     setOpenStickers((current) => {
       if (current.some((s) => s.noteId === id)) return current;
-      if (current.length >= STICKER_LIMIT) {
+      if (current.length >= NOTES_STICKER_LIMIT) {
         success = false;
         return current;
       }
-      // New stickers appear "out from the corner toward the middle". Cascade
-      // each subsequent sticker so they don't stack exactly.
+
       const w = 320;
       const h = 360;
+      const maxZ = current.reduce((acc, s) => Math.max(acc, s.z), 0);
+
+      const remembered = positionsRef.current[id];
+      if (remembered) {
+        const clampedW = Math.min(remembered.w, Math.max(220, window.innerWidth - 8));
+        const clampedH = Math.min(remembered.h, Math.max(200, window.innerHeight - 8));
+        const maxX = Math.max(4, window.innerWidth - clampedW - 4);
+        const maxY = Math.max(4, window.innerHeight - 36);
+        const x = Math.min(Math.max(4, remembered.x), maxX);
+        const y = Math.min(Math.max(4, remembered.y), maxY);
+        return [
+          ...current,
+          { noteId: id, x, y, w: clampedW, h: clampedH, z: maxZ + 1 },
+        ];
+      }
+
       const offset = current.length * 28;
       const baseX = Math.max(40, window.innerWidth - w - 80 - offset);
       const baseY = Math.max(
         40,
         Math.floor(window.innerHeight / 2) - Math.floor(h / 2) + offset,
       );
-      const maxZ = current.reduce((acc, s) => Math.max(acc, s.z), 0);
       return [...current, { noteId: id, x: baseX, y: baseY, w, h, z: maxZ + 1 }];
     });
     return success;
   }, []);
 
   const unpinSticker = useCallback((id: string) => {
+    const sticker = openStickersRef.current.find((s) => s.noteId === id);
+    if (sticker) {
+      positionsRef.current[id] = {
+        x: sticker.x,
+        y: sticker.y,
+        w: sticker.w,
+        h: sticker.h,
+      };
+      persistPositions();
+    }
     setOpenStickers((current) => current.filter((s) => s.noteId !== id));
-  }, []);
+  }, [persistPositions]);
 
   const moveSticker = useCallback((id: string, x: number, y: number) => {
     setOpenStickers((current) =>
       current.map((s) => (s.noteId === id ? { ...s, x, y } : s)),
     );
-  }, []);
+    const layout = positionsRef.current[id];
+    if (layout) {
+      positionsRef.current[id] = { ...layout, x, y };
+    } else {
+      const cur = openStickersRef.current.find((s) => s.noteId === id);
+      if (cur) positionsRef.current[id] = { x, y, w: cur.w, h: cur.h };
+    }
+    persistPositions();
+  }, [persistPositions]);
 
   const resizeSticker = useCallback((id: string, w: number, h: number) => {
     setOpenStickers((current) =>
       current.map((s) => (s.noteId === id ? { ...s, w, h } : s)),
     );
-  }, []);
+    const layout = positionsRef.current[id];
+    if (layout) {
+      positionsRef.current[id] = { ...layout, w, h };
+    } else {
+      const cur = openStickersRef.current.find((s) => s.noteId === id);
+      if (cur) positionsRef.current[id] = { x: cur.x, y: cur.y, w, h };
+    }
+    persistPositions();
+  }, [persistPositions]);
 
   const bringStickerToFront = useCallback((id: string) => {
     setOpenStickers((current) => {
@@ -410,13 +552,10 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  // -- Final list (sorted) ---------------------------------------------------
-
   const notes = useMemo(() => {
     return Array.from(notesById.values()).sort(sortByMtimeDesc);
   }, [notesById]);
 
-  // Drop stickers whose note no longer exists (e.g. deleted on another device).
   useEffect(() => {
     if (openStickers.length === 0) return;
     const missing = openStickers.filter((s) => !notesById.has(s.noteId));
@@ -438,6 +577,7 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     saveNote,
     deleteNote,
     undoDelete,
+    deleteIfEmpty,
     openStickers,
     isPinned,
     pinSticker,
@@ -449,13 +589,3 @@ export function NotesProvider({ children }: { children: ReactNode }) {
 
   return <NotesContext.Provider value={value}>{children}</NotesContext.Provider>;
 }
-
-export function useNotes(): NotesContextValue {
-  const ctx = useContext(NotesContext);
-  if (!ctx) {
-    throw new Error("useNotes must be used within NotesProvider");
-  }
-  return ctx;
-}
-
-export const NOTES_STICKER_LIMIT = STICKER_LIMIT;

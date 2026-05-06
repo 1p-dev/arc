@@ -218,7 +218,7 @@ const btnBase = cn(
   "disabled:pointer-events-none disabled:opacity-50",
 );
 
-function ToolbarSep() {
+export function ToolbarSep() {
   return (
     <div className="mx-1.5 self-stretch flex items-center">
       <div className="w-px h-4 bg-border" />
@@ -226,7 +226,7 @@ function ToolbarSep() {
   );
 }
 
-function MarkButton({
+export function MarkButton({
   mark,
   children,
   title,
@@ -259,7 +259,7 @@ function MarkButton({
   );
 }
 
-function BlockButton({
+export function BlockButton({
   type,
   children,
   title,

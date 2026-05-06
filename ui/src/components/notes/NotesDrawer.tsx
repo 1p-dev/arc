@@ -29,7 +29,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { MarkdownEditor } from "@/components/MarkdownEditor";
-import { useNotes, NOTES_STICKER_LIMIT, type NoteEntry } from "@/contexts/NotesContext";
+import { useNotes, NOTES_STICKER_LIMIT, type NoteEntry } from "@/contexts/useNotes";
 import { cn } from "@/lib/utils";
 import { useStickerCapable } from "./useStickerCapable";
 
@@ -350,13 +350,15 @@ interface NoteEditorViewProps {
 }
 
 function NoteEditorView({ note, onBack, onDelete, onTogglePin, pinned }: NoteEditorViewProps) {
-  const { saveNote } = useNotes();
+  const { saveNote, deleteIfEmpty } = useNotes();
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [savedTick, setSavedTick] = useState(0); // forces re-render of "Saved Xs ago"
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingRef = useRef<string | null>(null);
   const noteIdRef = useRef(note.id);
   noteIdRef.current = note.id;
+  const contentRef = useRef(note.content);
+  useEffect(() => { contentRef.current = note.content; }, [note.content]);
 
   // Tick the saved indicator label every 10s while the editor is open.
   useEffect(() => {
@@ -365,20 +367,29 @@ function NoteEditorView({ note, onBack, onDelete, onTogglePin, pinned }: NoteEdi
     return () => clearInterval(handle);
   }, [savedAt]);
 
-  // Flush pending edits on unmount (drawer close, switch note, etc).
+  // On unmount: flush any pending save, AND drop the note silently if it
+  // turned out empty (covers "+ New note" then immediate Back / drawer close).
   useEffect(() => {
     return () => {
+      const id = noteIdRef.current;
       if (saveTimerRef.current) {
         clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
       }
-      if (pendingRef.current !== null) {
-        const value = pendingRef.current;
-        pendingRef.current = null;
-        void saveNote(noteIdRef.current, value);
+      const pending = pendingRef.current;
+      pendingRef.current = null;
+
+      const finalContent = pending !== null ? pending : contentRef.current;
+
+      if (finalContent.trim().length === 0) {
+        void deleteIfEmpty(id, finalContent);
+        return;
+      }
+      if (pending !== null) {
+        void saveNote(id, pending);
       }
     };
-  }, [saveNote]);
+  }, [saveNote, deleteIfEmpty]);
 
   const handleChange = useCallback(
     (md: string) => {

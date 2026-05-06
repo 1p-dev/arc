@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
-import { useNotes } from "@/contexts/NotesContext";
+import { useNotes } from "@/contexts/useNotes";
 import { NoteSticker } from "./NoteSticker";
 import { useStickerCapable } from "./useStickerCapable";
 

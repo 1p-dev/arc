@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
-import { GripHorizontal, X } from "lucide-react";
-import { MarkdownEditor } from "@/components/MarkdownEditor";
-import { useNotes, type NoteEntry, type StickerEntry } from "@/contexts/NotesContext";
+import { GripVertical, X } from "lucide-react";
+import {
+  MarkdownEditorContent,
+  MarkdownEditorRoot,
+} from "@/components/MarkdownEditor";
+import { NotesToolbar } from "./NotesToolbar";
+import { useNotes, type NoteEntry, type StickerEntry } from "@/contexts/useNotes";
 
 interface NoteStickerProps {
   sticker: StickerEntry;
@@ -19,6 +23,7 @@ export function NoteSticker({ sticker, note }: NoteStickerProps) {
     moveSticker,
     resizeSticker,
     bringStickerToFront,
+    deleteIfEmpty,
   } = useNotes();
 
   // Local position/size during drag; pushed to global state on pointerup so
@@ -44,6 +49,10 @@ export function NoteSticker({ sticker, note }: NoteStickerProps) {
   const handleHeaderPointerDown = useCallback(
     (e: PointerEvent<HTMLDivElement>) => {
       if (e.button !== 0) return;
+      // Don't start a drag when the user is clicking an interactive control
+      // inside the toolbar (markdown buttons, close X, etc).
+      const target = e.target as HTMLElement;
+      if (target.closest("button, input, [role=\"button\"]")) return;
       bringStickerToFront(note.id);
       e.currentTarget.setPointerCapture(e.pointerId);
       dragRef.current = {
@@ -135,20 +144,35 @@ export function NoteSticker({ sticker, note }: NoteStickerProps) {
   const noteIdRef = useRef(note.id);
   noteIdRef.current = note.id;
 
-  // Flush pending edits when the sticker is unmounted (closed/unpinned).
+  // Latest content from props -- used by the unmount cleanup to know the
+  // committed (last-saved) value without depending on async cache freshness.
+  const contentRef = useRef(note.content);
+  useEffect(() => { contentRef.current = note.content; }, [note.content]);
+
+  // On tear-down: flush any pending save AND silently drop the note if it
+  // ended up empty (covers "user popped open a fresh sticker, didn't type,
+  // closed it" — we don't want orphan empty notes piling up).
   useEffect(() => {
     return () => {
+      const id = noteIdRef.current;
       if (saveTimerRef.current) {
         clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
       }
-      if (pendingRef.current !== null) {
-        const value = pendingRef.current;
-        pendingRef.current = null;
-        void saveNote(noteIdRef.current, value);
+      const pending = pendingRef.current;
+      pendingRef.current = null;
+
+      const finalContent = pending !== null ? pending : contentRef.current;
+
+      if (finalContent.trim().length === 0) {
+        void deleteIfEmpty(id, finalContent);
+        return;
+      }
+      if (pending !== null) {
+        void saveNote(id, pending);
       }
     };
-  }, [saveNote]);
+  }, [saveNote, deleteIfEmpty]);
 
   const handleChange = useCallback(
     (md: string) => {
@@ -177,33 +201,47 @@ export function NoteSticker({ sticker, note }: NoteStickerProps) {
       }}
       className="bg-yellow-100 text-gray-900 rounded-md shadow-xl border border-yellow-300/80 flex flex-col overflow-hidden"
     >
-      <div
-        onPointerDown={handleHeaderPointerDown}
-        onPointerMove={handleHeaderPointerMove}
-        onPointerUp={handleHeaderPointerUp}
-        onPointerCancel={handleHeaderPointerUp}
-        className="flex items-center gap-1 px-2 h-7 cursor-grab active:cursor-grabbing bg-yellow-200/70 border-b border-yellow-300/70 shrink-0 touch-none select-none"
+      <MarkdownEditorRoot
+        value={note.content}
+        readOnly={false}
+        onChange={handleChange}
       >
-        <GripHorizontal className="w-3.5 h-3.5 text-yellow-900/70" />
-        <div className="flex-1" />
-        <button
-          onClick={(e) => { e.stopPropagation(); unpinSticker(note.id); }}
-          onPointerDown={(e) => e.stopPropagation()}
-          className="flex items-center justify-center w-5 h-5 rounded hover:bg-yellow-300/80 transition-colors"
-          title="Close (note stays in Notes)"
+        {/* Floating toolbar: replaces the old window-style header. The whole
+            row is the drag-handle (cursor-grab on empty space), but pointer
+            events on individual buttons skip the drag (see handler). */}
+        <div
+          onPointerDown={handleHeaderPointerDown}
+          onPointerMove={handleHeaderPointerMove}
+          onPointerUp={handleHeaderPointerUp}
+          onPointerCancel={handleHeaderPointerUp}
+          className="flex items-center gap-1 px-1.5 py-1 cursor-grab active:cursor-grabbing bg-yellow-200/70 border-b border-yellow-300/70 shrink-0 touch-none select-none"
         >
-          <X className="w-3 h-3 text-yellow-900" />
-        </button>
-      </div>
-      <div className="flex-1 overflow-y-auto px-3 py-2 scrollbar-thin">
-        <MarkdownEditor
-          value={note.content}
-          readOnly={false}
-          onChange={handleChange}
-          placeholder="Write..."
-          className="prose prose-sm max-w-none focus:outline-none min-h-full text-sm text-gray-900"
-        />
-      </div>
+          {/* Drag affordance: pinned to the left of the toolbar so it's
+              always visible even when the markdown buttons overflow into
+              their horizontal scroll area. */}
+          <GripVertical
+            aria-hidden
+            className="shrink-0 w-3.5 h-3.5 text-yellow-900/60"
+          />
+          <div className="flex-1 min-w-0 overflow-x-auto scrollbar-none">
+            <NotesToolbar />
+          </div>
+          <button
+            onClick={(e) => { e.stopPropagation(); unpinSticker(note.id); }}
+            onPointerDown={(e) => e.stopPropagation()}
+            className="shrink-0 flex items-center justify-center w-6 h-6 rounded hover:bg-yellow-300/80 transition-colors"
+            title="Close (note stays in Notes)"
+          >
+            <X className="w-3.5 h-3.5 text-yellow-900" />
+          </button>
+        </div>
+        <div className="flex-1 overflow-y-auto px-3 py-2 scrollbar-thin">
+          <MarkdownEditorContent
+            placeholder="Write..."
+            className="prose prose-sm max-w-none focus:outline-none min-h-full text-sm text-gray-900"
+          />
+        </div>
+      </MarkdownEditorRoot>
       <div
         onPointerDown={handleResizePointerDown}
         onPointerMove={handleResizePointerMove}
