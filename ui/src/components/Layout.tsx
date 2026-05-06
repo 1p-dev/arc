@@ -10,6 +10,7 @@ import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useSession } from "@/contexts/SessionContext";
 import { GatewayContext } from "@/gateway/store";
 import OperatorInbox from "./OperatorInbox";
+import { NotesButton } from "./notes/NotesButton";
 import { PluginBanner } from "./setup/PluginBanner";
 import Sidebar, { SidebarRestoreButton } from "./Sidebar";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
@@ -668,6 +669,7 @@ export default function Layout() {
           >
             <Search className="w-4 h-4" />
           </button>
+          <NotesButton />
           <OperatorInbox />
           <div className="hidden md:flex items-center gap-4 text-sm">
             <div className="text-right cursor-pointer hover:opacity-80 transition-opacity" onClick={() => navigate("/jobs")}>

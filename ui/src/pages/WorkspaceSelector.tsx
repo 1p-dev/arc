@@ -28,6 +28,7 @@ import {
   type OrchestrationEvent,
 } from "@/gateway/jobsApi";
 import { useGatewayStatus } from "@/gateway/hooks";
+import { isNotesWorkspace } from "@/lib/notes-api";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { Button } from "@/components/ui/button";
@@ -293,10 +294,13 @@ export default function WorkspaceSelector() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [ws, rm] = await Promise.all([
+      const [wsRaw, rm] = await Promise.all([
         api.listNamedWorkspaces(),
         api.listRemotes(),
       ]);
+      // Hide the system Notes workspace from the workspace selector -- it's
+      // managed by the Notes UI surface (drawer + stickers), not here.
+      const ws = wsRaw.filter((w) => !isNotesWorkspace(w));
       setWorkspaces(ws);
       setRemotes(rm);
 
