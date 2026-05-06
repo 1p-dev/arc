@@ -32,66 +32,19 @@ import {
   getAllFlowTriggerSubscriptions,
 } from "./flowTriggerRuntime.js";
 import type { FlowTriggerSubscription } from "./flowTriggerRegistry.js";
-import { listOperatorChannelAdapters } from "./operatorChannel.js";
+import {
+  reconcileChannelProvidersOnce,
+  startChannelProviderReconciler,
+} from "./channelProviderReconciler.js";
 
 // ---------------------------------------------------------------------------
-// Synthetic providers: surface every enabled OpenClaw operator-channel
-// adapter (Telegram, Slack, WhatsApp, email, etc.) as a first-class
-// channel-message provider in `flow.providers.list`. The adapters live
-// at the OpenClaw plugin layer and emit `channel.message` events
-// straight into the dispatcher — they don't have a `flow_providers`
-// row, so without this merge the UI's provider list looks empty even
-// though the trigger plumbing works end-to-end.
-//
-// These synthetic providers are NOT writable: flow.providers.setState,
-// .start, .stop, etc. do not affect them. They reflect the channel
-// adapter's own enabled() state.
+// Channel-adapter providers (Telegram, Slack, WhatsApp, email, etc.)
+// are real `flow_providers` rows reconciled from `~/.openclaw/openclaw.json`
+// by `channelProviderReconciler`. The reconciler runs at plugin startup,
+// on a 60-second tick, and on demand at the top of the list/get handlers
+// here so a UI refresh always sees current state. No synthesis at request
+// time — the rows exist in the DB and are filtered like any other.
 // ---------------------------------------------------------------------------
-
-function synthesiseChannelMessageProviders(workspaceId: string | undefined): FlowProvider[] {
-  const adapters = listOperatorChannelAdapters();
-  const out: FlowProvider[] = [];
-  const now = new Date().toISOString();
-  for (const adapter of adapters) {
-    if (adapter.id === "in-app") continue; // not a channel users would subscribe a flow to
-    const enabled = (() => { try { return adapter.enabled(); } catch { return false; } })();
-    out.push({
-      id: `channel-message-${adapter.id}`,
-      // Channel adapters are workspace-agnostic; surface them in every
-      // workspace's list so flows can subscribe regardless of which
-      // workspace they live in. The caller filters by workspaceId for
-      // real (DB) providers; we attach the queried workspaceId to the
-      // synthetic row so the response shape is consistent.
-      workspaceId: workspaceId ?? "*",
-      name: `${adapter.id}-channel`,
-      description: `OpenClaw ${adapter.id} channel adapter — emits channel.message events for inbound messages.`,
-      path: `(synthetic: channel-message ${adapter.id})`,
-      kind: "channel-message",
-      state: enabled ? "active" : "disabled",
-      manifestHash: "synthetic",
-      manifest: {
-        synthetic: true,
-        channel: adapter.id,
-        eventTypes: ["channel.message"],
-      },
-      createdAt: now,
-      updatedAt: now,
-      approvedAt: enabled ? now : null,
-      approvedBy: enabled ? "operator-channel-config" : null,
-      lastError: null,
-    });
-  }
-  return out;
-}
-
-function findSyntheticChannelProvider(providerId: string): FlowProvider | null {
-  if (!providerId.startsWith("channel-message-")) return null;
-  const channelId = providerId.slice("channel-message-".length);
-  const adapter = listOperatorChannelAdapters().find((a) => a.id === channelId);
-  if (!adapter) return null;
-  const [synthetic] = synthesiseChannelMessageProviders(undefined).filter((p) => p.id === providerId);
-  return synthetic ?? null;
-}
 
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;
@@ -133,24 +86,19 @@ interface ProviderApprovalSummary {
 
 export function registerFlowProviderGateway(api: OpenClawPluginApi): void {
   registerFlowRuntimeLocalBridgeHandlers(createFlowProviderBridgeHandlers(api));
+  startChannelProviderReconciler();
 
   api.registerGatewayMethod("flow.providers.list", withResponse(async (params) => {
     const workspaceId = typeof params.workspaceId === "string" ? params.workspaceId : undefined;
     const stateFilter = parseOptionalState(params.state);
+    reconcileChannelProvidersOnce();
     await discoverFlowProviders({ workspaceId });
-    const fromDb = listFlowProviders({ workspaceId, state: stateFilter });
-    const synthetic = synthesiseChannelMessageProviders(workspaceId)
-      .filter((p) => stateFilter === undefined || p.state === stateFilter);
-    return { providers: [...synthetic, ...fromDb] };
+    return { providers: listFlowProviders({ workspaceId, state: stateFilter }) };
   }));
 
   api.registerGatewayMethod("flow.providers.get", withResponse(async (params) => {
     const providerId = requiredString(params.providerId, "providerId");
-    // Synthetic channel-message providers (Telegram, Slack, etc.) are
-    // resolved without a DB lookup -- they reflect the live adapter
-    // registry rather than a flow_providers row.
-    const synthetic = findSyntheticChannelProvider(providerId);
-    if (synthetic) return { provider: synthetic };
+    reconcileChannelProvidersOnce();
     await discoverFlowProviders();
     const provider = getFlowProvider(providerId);
     if (!provider) throw new Error(`provider not found: ${providerId}`);
@@ -176,9 +124,11 @@ export function registerFlowProviderGateway(api: OpenClawPluginApi): void {
 
   api.registerGatewayMethod("flow.providers.sample", withResponse(async (params) => {
     const providerId = requiredString(params.providerId, "providerId");
+    reconcileChannelProvidersOnce();
     await discoverFlowProviders();
     const provider = getFlowProvider(providerId);
     if (!provider) throw new Error(`provider not found: ${providerId}`);
+    rejectChannelAdapterLifecycle(provider, "sample");
     const run = await startFlowProvider({
       providerId,
       dryRun: true,
@@ -191,24 +141,46 @@ export function registerFlowProviderGateway(api: OpenClawPluginApi): void {
     };
   }));
 
-  api.registerGatewayMethod("flow.providers.start", withResponse(async (params) => ({
-    run: await startFlowProvider({
-      providerId: requiredString(params.providerId, "providerId"),
-      dryRun: params.dryRun === true,
-      extraArgs: stringArray(params.extraArgs),
-    }),
-  })));
+  api.registerGatewayMethod("flow.providers.start", withResponse(async (params) => {
+    const providerId = requiredString(params.providerId, "providerId");
+    reconcileChannelProvidersOnce();
+    await discoverFlowProviders();
+    const provider = getFlowProvider(providerId);
+    if (!provider) throw new Error(`provider not found: ${providerId}`);
+    rejectChannelAdapterLifecycle(provider, "start");
+    return {
+      run: await startFlowProvider({
+        providerId,
+        dryRun: params.dryRun === true,
+        extraArgs: stringArray(params.extraArgs),
+      }),
+    };
+  }));
 
-  api.registerGatewayMethod("flow.providers.stop", withResponse(async (params) => ({
-    run: await stopFlowProviderRun({
-      runId: typeof params.runId === "string" ? params.runId : undefined,
-      providerId: typeof params.providerId === "string" ? params.providerId : undefined,
-      reason: typeof params.reason === "string" ? params.reason : undefined,
-    }),
-  })));
+  api.registerGatewayMethod("flow.providers.stop", withResponse(async (params) => {
+    const providerId = typeof params.providerId === "string" ? params.providerId : undefined;
+    if (providerId) {
+      reconcileChannelProvidersOnce();
+      await discoverFlowProviders();
+      const provider = getFlowProvider(providerId);
+      if (provider) rejectChannelAdapterLifecycle(provider, "stop");
+    }
+    return {
+      run: await stopFlowProviderRun({
+        runId: typeof params.runId === "string" ? params.runId : undefined,
+        providerId,
+        reason: typeof params.reason === "string" ? params.reason : undefined,
+      }),
+    };
+  }));
 
   api.registerGatewayMethod("flow.providers.restart", withResponse(async (params) => {
     const providerId = requiredString(params.providerId, "providerId");
+    reconcileChannelProvidersOnce();
+    await discoverFlowProviders();
+    const provider = getFlowProvider(providerId);
+    if (!provider) throw new Error(`provider not found: ${providerId}`);
+    rejectChannelAdapterLifecycle(provider, "restart");
     try {
       await stopFlowProviderRun({ providerId, reason: "provider_restart" });
     } catch {
@@ -228,6 +200,7 @@ export function registerFlowProviderGateway(api: OpenClawPluginApi): void {
   })));
 
   api.registerGatewayMethod("flow.providers.approval", withResponse(async (params) => {
+    reconcileChannelProvidersOnce();
     await discoverFlowProviders();
     return await buildProviderApprovalSummary(requiredString(params.providerId, "providerId"));
   }));
@@ -235,7 +208,14 @@ export function registerFlowProviderGateway(api: OpenClawPluginApi): void {
   api.registerGatewayMethod("flow.providers.setState", withResponse(async (params) => {
     const providerId = requiredString(params.providerId, "providerId");
     const state = parseRequiredState(params.state);
+    reconcileChannelProvidersOnce();
     await discoverFlowProviders();
+    const existing = getFlowProvider(providerId);
+    if (existing?.managedBy === "channel-adapter") {
+      throw new Error(
+        "channel-adapter providers are managed by ~/.openclaw/openclaw.json — edit the channels block (or use the operator-channel-config tool) and the provider state will follow within 60 seconds.",
+      );
+    }
     if (state === "active" && params.overrideApproval !== true) {
       const approval = await buildProviderApprovalSummary(providerId);
       if (!approval.ready) {
@@ -303,6 +283,37 @@ export function registerFlowProviderGateway(api: OpenClawPluginApi): void {
 async function buildProviderApprovalSummary(providerId: string): Promise<ProviderApprovalSummary> {
   const provider = getFlowProvider(providerId);
   if (!provider) throw new Error(`provider not found: ${providerId}`);
+
+  // Channel-adapter providers are operator-approved by virtue of being
+  // present in `~/.openclaw/openclaw.json`. Short-circuit the approval
+  // dance — there is no compiled artifact to sample, no build report to
+  // verify, no allowed-hosts list to police; the OpenClaw channel
+  // adapter handles the wire and emits `channel.message`.
+  if (provider.managedBy === "channel-adapter") {
+    const eventTypes = stringList(provider.manifest.eventTypes);
+    const matchingFlows = await providerMatchingFlows(provider, eventTypes);
+    return {
+      provider,
+      ready: true,
+      checks: [
+        {
+          id: "channel-adapter",
+          label: "Channel adapter",
+          severity: "pass",
+          message: "Channel-adapter providers are approved by their presence in ~/.openclaw/openclaw.json. Edit the channel config to enable or disable.",
+        },
+      ],
+      matchingFlows,
+      recentRuns: [],
+      recentEvents: listFlowProviderEvents({ providerId, limit: 10 }),
+      eventTypes,
+      requiredCredentials: [],
+      allowedHosts: [],
+      hasProviderScript: false,
+      hasBuildReport: false,
+      hasSuccessfulSample: false,
+    };
+  }
 
   const eventTypes = stringList(provider.manifest.eventTypes);
   const requiredCredentials = credentialNames(provider);
@@ -446,6 +457,13 @@ async function providerMatchingFlows(
     });
   }
   return out;
+}
+
+function rejectChannelAdapterLifecycle(provider: FlowProvider, op: string): void {
+  if (provider.managedBy !== "channel-adapter") return;
+  throw new Error(
+    `flow.providers.${op} is not supported for channel-adapter providers. ${provider.name} is supervised by the OpenClaw channel adapter; manage it via ~/.openclaw/openclaw.json (or the operator-channel-config tool).`,
+  );
 }
 
 function hasRunnableArtifact(provider: FlowProvider): boolean {

@@ -9,6 +9,20 @@ import { workspaceList } from "./tools/workspace-manager.js";
 export type FlowProviderKind = "cron" | "poller" | "webhook" | "listener" | "channel-message";
 export type FlowProviderState = "draft" | "active" | "disabled";
 
+/**
+ * Who owns the lifecycle of this provider row.
+ *
+ * - `compiled-artifact` — written by the Flowdown compiler, supervised by
+ *   `flowProviderSupervisor`. Standard provider lifecycle (draft →
+ *   approval → active). Default for legacy rows.
+ * - `channel-adapter` — reflects an OpenClaw channel adapter from
+ *   `openclaw.json`. Reconciled from config by
+ *   `channelProviderReconciler`. State follows the adapter's enabled
+ *   flag. Cannot be started/stopped/sampled by the platform — the
+ *   channel adapter is supervised by OpenClaw core.
+ */
+export type FlowProviderManagedBy = "compiled-artifact" | "channel-adapter";
+
 export interface FlowProvider {
   id: string;
   workspaceId: string;
@@ -25,6 +39,7 @@ export interface FlowProvider {
   approvedAt: string | null;
   approvedBy: string | null;
   lastError: string | null;
+  managedBy: FlowProviderManagedBy;
 }
 
 export interface FlowProviderEvent {
@@ -129,7 +144,9 @@ export function listFlowProviders(params: {
   const clauses: string[] = [];
   const args: SQLInputValue[] = [];
   if (params.workspaceId) {
-    clauses.push("workspaceId = ?");
+    // Sentinel workspaceId="*" rows (channel-adapter providers) are
+    // workspace-agnostic — surface them in every workspace's list.
+    clauses.push("(workspaceId = ? OR workspaceId = '*')");
     args.push(params.workspaceId);
   }
   if (params.state) {
@@ -489,13 +506,14 @@ function upsertDiscoveredProvider(discovered: FlowProvider): FlowProvider {
   const approvedAt = existing?.approvedAt ?? null;
   const approvedBy = existing?.approvedBy ?? null;
   const lastError = existing?.lastError ?? null;
+  const managedBy = existing?.managedBy ?? discovered.managedBy ?? "compiled-artifact";
   const updatedAt = nowIso();
   getDb().prepare(
     `INSERT INTO flow_providers (
       id, workspaceId, name, description, path, kind, state, manifestHash,
       manifestJson, artifactJson, createdAt, updatedAt, approvedAt, approvedBy,
-      lastError
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      lastError, managedBy
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       workspaceId = excluded.workspaceId,
       name = excluded.name,
@@ -522,8 +540,72 @@ function upsertDiscoveredProvider(discovered: FlowProvider): FlowProvider {
     sql(approvedAt),
     sql(approvedBy),
     sql(lastError),
+    sql(managedBy),
   );
   return getFlowProvider(discovered.id)!;
+}
+
+/**
+ * Upsert a channel-adapter-managed provider. Distinct from
+ * `upsertDiscoveredProvider` (which is for compiled-artifact providers
+ * read from disk): this one writes the row reflecting an OpenClaw
+ * channel adapter's enabled state, and keeps managedBy as
+ * `channel-adapter` regardless of any prior row.
+ *
+ * Used by `channelProviderReconciler`. The state in the DB tracks the
+ * adapter's `enabled()` directly — there's no draft-then-approve
+ * lifecycle for channel-managed providers.
+ */
+export function upsertChannelAdapterProvider(provider: FlowProvider): FlowProvider {
+  const existing = getFlowProvider(provider.id);
+  const createdAt = existing?.createdAt ?? provider.createdAt ?? nowIso();
+  const approvedAt = existing?.approvedAt ?? provider.approvedAt;
+  const approvedBy = existing?.approvedBy ?? provider.approvedBy;
+  const updatedAt = nowIso();
+  getDb().prepare(
+    `INSERT INTO flow_providers (
+      id, workspaceId, name, description, path, kind, state, manifestHash,
+      manifestJson, artifactJson, createdAt, updatedAt, approvedAt, approvedBy,
+      lastError, managedBy
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      workspaceId = excluded.workspaceId,
+      name = excluded.name,
+      description = excluded.description,
+      path = excluded.path,
+      kind = excluded.kind,
+      state = excluded.state,
+      manifestHash = excluded.manifestHash,
+      manifestJson = excluded.manifestJson,
+      updatedAt = excluded.updatedAt,
+      managedBy = excluded.managedBy`,
+  ).run(
+    sql(provider.id),
+    sql(provider.workspaceId),
+    sql(provider.name),
+    sql(provider.description),
+    sql(provider.path),
+    sql(provider.kind),
+    sql(provider.state),
+    sql(provider.manifestHash),
+    JSON.stringify(provider.manifest),
+    null,
+    sql(createdAt),
+    sql(updatedAt),
+    sql(approvedAt),
+    sql(approvedBy),
+    sql(provider.lastError),
+    sql("channel-adapter"),
+  );
+  return getFlowProvider(provider.id)!;
+}
+
+/** List provider rows owned by a specific managedBy value. */
+export function listFlowProvidersByManagedBy(managedBy: FlowProviderManagedBy): FlowProvider[] {
+  const rows = getDb()
+    .prepare("SELECT * FROM flow_providers WHERE managedBy = ?")
+    .all(managedBy) as Record<string, unknown>[];
+  return rows.map(rowToProvider);
 }
 
 function rowToProvider(row: Record<string, unknown>): FlowProvider {
@@ -544,7 +626,12 @@ function rowToProvider(row: Record<string, unknown>): FlowProvider {
     approvedAt: (row.approvedAt as string) ?? null,
     approvedBy: (row.approvedBy as string) ?? null,
     lastError: (row.lastError as string) ?? null,
+    managedBy: parseManagedBy(row.managedBy),
   };
+}
+
+function parseManagedBy(value: unknown): FlowProviderManagedBy {
+  return value === "channel-adapter" ? "channel-adapter" : "compiled-artifact";
 }
 
 function rowToEvent(row: Record<string, unknown>): FlowProviderEvent {
@@ -734,7 +821,9 @@ function parseScalar(value: string): unknown {
 }
 
 function parseKind(value: unknown): FlowProviderKind {
-  return value === "cron" || value === "webhook" || value === "listener" ? value : "poller";
+  return value === "cron" || value === "webhook" || value === "listener" || value === "channel-message"
+    ? value
+    : "poller";
 }
 
 function parseState(value: unknown): FlowProviderState | null {
