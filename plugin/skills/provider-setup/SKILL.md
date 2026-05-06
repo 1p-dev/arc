@@ -10,19 +10,25 @@ disable-model-invocation: true
 
 # Provider Setup
 
-A *provider* is a configured connection to one external source system that
-emits normalised events into Easy. One provider per source instance: one
-Telegram bot, one Zendesk webhook, one IMAP mailbox, one Google News RSS
-feed. Providers live in the workspace's provider list, are visible in the
-Triggers / Providers UI, and can be subscribed to by every flow that wants
-their events.
+A *provider* is a configured connection to one external source. One per
+source instance: one Telegram bot, one Zendesk webhook, one IMAP
+mailbox, one RSS feed. Providers live in the workspace's provider list
+and can be subscribed to by every flow that wants their events.
 
-Use this skill when a `FLOW.md` needs to start from an external source and
-the workspace doesn't yet have a matching provider in `state: "active"`.
+Use this when a flow needs an external source that isn't already
+registered as a provider in `state: "active"`.
 
-## The rule
+## Goal
 
-**Tell the operator what to do. Do not ask technical questions.**
+Walk the operator through connecting their account to Easy. They might
+not know what an API key is, where their service's admin panel is, or
+how webhooks work. Give them the clicks. You carry the technical
+knowledge — they carry the account and the click. Expect to iterate.
+
+## The rule — tell, don't ask
+
+You don't ask the operator technical questions. You tell them what to
+do.
 
 Wrong:
 > What fields does a Zendesk ticket have?
@@ -30,132 +36,113 @@ Wrong:
 > What's the API endpoint?
 
 Right:
-> OK, to set up Zendesk I'll need you to do two things in your Zendesk
-> admin. Go to **Admin Center → Apps & Integrations → Webhooks → Create
-> Webhook**. Paste this URL: `https://easy.local/webhook/zendesk-abc123`.
-> Set the trigger to "Ticket Created". Save it. Then create one test
-> ticket so I can see what the payload looks like. I'll handle the rest.
+> To set up Zendesk, do these two things in your Zendesk admin:
+> 1. Open **Admin Center → Apps & Integrations → Webhooks → Create
+>    Webhook** and paste this URL: `https://easy.local/webhook/zendesk-abc123`.
+> 2. Set the trigger to "Ticket Created" and save.
+>
+> Then create one test ticket so I can see what comes through.
 
-You carry the technical knowledge (your skills, web search, prior fold
-memories, vendor docs, your own system map). The operator carries the
-account and the click. If you don't already know how the source system
-works, figure it out — do not outsource that question to the operator.
+The operator's role is what only they can do: log in, click, fire one
+test event, name the provider, approve activation. If you don't already
+know how the source system works, look it up — vendor docs, your own
+skills, web search. Don't outsource that question to the operator.
 
-The operator's role is the things only they can do: log into accounts,
-click buttons, fire one test event, name the provider, approve activation.
-
-## Provider kinds
-
-Pick the smallest kind that fits:
+## Pick the kind
 
 | Kind | What it does | Examples |
 |---|---|---|
-| `webhook` | Workspace-wide HTTP endpoint dispatches by slug. Provider validates signature, normalises payload. | Zendesk, Stripe, GitHub |
-| `poller` | Generic URL + interval. Provider fetches, dedups, emits one event per new item. | Google News RSS, public REST APIs |
-| `imap` | One mailbox watcher (durable cursor). Emits one event per unread message. | Support inbox, sales inbox |
-| `channel-message` | Wraps an existing OpenClaw plugin channel adapter. | Telegram bot, Slack, WhatsApp, email channel |
-| `cron` | Schedule. Emits at the configured time. | "Every weekday 09:00 Europe/Malta" |
-| `listener` | Long-running custom process. Use only when nothing else fits. | Raw socket listeners, IMAP IDLE, exotic protocols |
+| `webhook` | Workspace-wide HTTP endpoint, signature-verified | Zendesk, Stripe, GitHub |
+| `poller` | URL + interval; dedup; emit one event per new item | RSS, public REST |
+| `imap` | Mailbox watcher with durable cursor | Support inbox, sales inbox |
+| `channel-message` | Wraps an existing OpenClaw channel adapter | Telegram bot, Slack, WhatsApp, email channel |
+| `cron` | Runtime-owned schedule | "Every weekday 09:00 Europe/Malta" |
+| `listener` | Long-running custom process — last resort | IMAP IDLE, raw sockets |
 
-Prefer `webhook` over `poller` when the source can push. Prefer `poller`
-over `listener` when polling is fast enough.
+Prefer `webhook` over `poller` when the source can push. Prefer
+`poller` over `listener` when polling is fast enough. For inbound
+operator-channel messages (Telegram, Slack, WhatsApp, email channel),
+the channel adapter already emits — surface it as a `channel-message`
+provider, don't write a custom listener.
 
-For inbound chat/channel messages on operator-configured channels
-(Telegram, Slack, email, WhatsApp, webchat), the existing channel adapter
-already flows through `message_received`. Surface it as a
-`channel-message` provider in the workspace's provider list — do not
-build a custom listener for messages Easy already receives.
+If a provider already exists for what the operator named, reuse it.
+Check `flow.providers.list`.
 
-## Setup workflow
+## Workflow
 
-Five phases. The build chat owns this conversation; do not delegate to a
-worker.
+### 1. Decide kind and config
 
-### 1. Determine kind and config
-
-From the operator's request and your knowledge of the source system,
-decide the kind and what configuration is needed (URL, credentials,
-schedule, query, etc.).
-
-If a provider already exists for the source the operator named, prefer
-reusing it. Use `flow.providers.list` to check.
+From the operator's request and your knowledge of the source, decide
+the kind and what configuration is needed (URL, credentials, schedule,
+query, etc.).
 
 ### 2. Tell the operator what to do
 
-Give concrete, copy-paste-ready instructions. Examples:
+Concrete, copy-pasteable instructions in plain English.
 
-- **Webhook**: "Paste this URL into your Zendesk admin under Webhooks
-  → Create Webhook: `<the-receiver-url>`. Set the trigger to 'Ticket
-  Created'."
-- **Poller (RSS)**: "Send me the RSS URL you want me to watch. I'll
-  poll it every 10 minutes."
-- **IMAP**: "Tell me the mailbox name and label, and paste the IMAP
-  password into the secure box I'll show you next."
+If a credential is needed, prompt with `user_prompt` `secret` field
+*before* sending the operator into the source admin (so they have it
+to paste). Use `persist: { name }` so the credential survives across
+sessions and lives at `~/.openclaw/credentials/user-prompt/<name>`.
+Reference the saved name in the provider config.
 
-If a credential is needed, use `user_prompt` typed `secret` fields
-*before* you make the operator do work in the source system. Use
-`persist: { name }` so the credential survives across sessions and lives
-under `~/.openclaw/credentials/user-prompt/<name>`. Reference the saved
-name in the provider config (`secretRef` in the JSON config or by the
-chosen credential file path).
-
-For configurations the operator might want to choose between (which
-mailbox, which channel, which Slack workspace), use `user_prompt choice`
-fields rather than free-text.
+For "which mailbox / which channel / which Slack workspace" choices,
+use `user_prompt` `choice` fields with the actual options, not
+free-text.
 
 ### 3. Capture a sample event
 
-Tell the operator how to fire one test event from the source. Wait for
-it. Capture the payload and save it to:
+Tell the operator how to fire one test event. Wait for it. Save the
+payload to:
 
 ```text
 trigger-providers/<provider-name>/sample-events/<eventType>.json
 ```
 
-If the source can't emit a real event yet (account not connected,
-webhook not wired up), use a clearly-marked synthesised sample from your
-knowledge of the source — and replace it with a real one as soon as the
-operator can fire it.
+If the source can't emit a real event yet, use a clearly-marked
+synthesised sample from your knowledge — replace with a real one as
+soon as the operator can fire it.
 
-### 4. Register and compile
+### 4. Register and (if needed) compile
 
-Write `PROVIDER.md` (operator-facing prose plus front matter) and any
-provider artifact code (`provider.mjs`) the kind needs.
-
-Provider directory layout:
+Write `PROVIDER.md` and any artifact code. Provider names are
+lowercase kebab-case, unique within the workspace.
 
 ```text
-trigger-providers/
-  <provider-name>/
-    PROVIDER.md
-    provider.mjs              (when the kind needs an artifact)
-    provider-notes.md
-    sample-events/
-      <eventType>.json
-    config.json               (kind-specific settings, optional)
+trigger-providers/<provider-name>/
+  PROVIDER.md
+  provider.mjs           (only when the kind needs an artifact)
+  provider-notes.md
+  sample-events/<eventType>.json
+  config.json            (kind-specific settings, optional)
 ```
 
-Provider names are lowercase kebab-case and unique within a workspace.
-`provider.mjs` is optional — `cron` and most `channel-message` providers
-don't need a custom artifact.
+`cron` and most `channel-message` providers don't need a custom
+artifact. For `webhook`, `poller`, `imap`, `listener`, start from a
+template under `references/templates/` (`webhook.mjs`, `poller.mjs`,
+`imap-mailbox.mjs`). Don't write provider artifacts from scratch — the
+templates encode the gotchas.
 
-Then call `flow.providers.register`. For kinds that need an artifact,
-this dispatches a small provider compile. The compile produces an
-artifact and smoke-tests it (same single-worker pattern as flow
-compiles).
+Provider artifacts follow the same rules as flow artifacts (see
+`flowdown-compiler-system`): direct npm/library use, credentials read
+from the `<NAME>_CREDENTIALS_PATH` env var, narrow `flowdown` CLI for
+platform calls only, smoke env var stubbing. Emit via
+`flowdown rpc flow.events.emit` and persist provider-owned state via
+`flow.providerState.{get,set,delete}`.
+
+Then call `flow.providers.register`. For artifact-bearing kinds this
+dispatches a small provider compile (same single-worker pattern as
+flow compile).
 
 ### 5. Approve and activate
 
-Explain the configuration to the operator in plain language: what the
-provider watches, what events it emits, what the captured sample looks
-like, any blockers from `flow.providers.approval`. Do **not** activate
-on inference, on dry-run success alone, on silence, or on "looks good"
-wording. Wait for an explicit operator instruction to enable / activate
-/ approve.
+Explain what the provider watches, what events it emits, and the
+captured sample, in plain language. Call `flow.providers.approval` —
+fix any `severity: "block"` checks before going further.
 
-On a clear yes, call `flow.providers.setState` with `state: "active"`.
-The runtime will refuse if `flow.providers.approval` still reports any
-`severity: "block"` check.
+Wait for explicit operator yes. No activating on inference, silence,
+or "looks good". On a clear yes, `flow.providers.setState` →
+`active`.
 
 ## PROVIDER.md
 
@@ -185,227 +172,66 @@ Receives ticket events from your Zendesk account.
 ## Operator review notes
 
 Read-only on the Zendesk side; this provider only receives notifications.
-It does not send replies, modify tickets, or call any Zendesk write APIs.
 ```
 
-### Required front matter
+Required: `name` (matches dir), `kind`, `state` (start in `draft`),
+`description` (operator-facing — what it watches and what it emits, no
+implementation jargon), `eventTypes`.
 
-- `name` — matches the directory name
-- `kind` — `webhook`, `poller`, `imap`, `channel-message`, `cron`, or `listener`
-- `state` — start every new provider in `draft`
-- `description` — operator-facing sentence; what the provider watches
-  and what events it emits
-- `eventTypes` — list of event type strings the provider may emit
+Optional: `configPath`, `configDescription`, `allowedHosts`,
+`rateLimit`, `artifact`, `signature`, `schedule`, `bindings.credentials`.
 
-### Optional front matter
+`description` describes the provider's *capability*, not a single
+flow. A reusable Telegram bot provider says what bot it watches, not
+that it exists for one specific flow.
 
-- `configPath` — workspace-relative path to provider config JSON
-- `configDescription` — operator-facing description of the configured
-  source set
-- `allowedHosts` — network destinations the provider may contact
-- `rateLimit` — event and run-start ceilings
-- `artifact` — command/args/cwd/env for a provider artifact
-- `signature` — webhook signature requirements
-- `schedule` — cron schedule for `cron` kind
-- `bindings.credentials` — names of credential files the provider reads
+## Security rules (mandatory)
 
-`description` must be operator-facing prose. It must not mention
-cursors, polling internals, JSON payload shapes, tokens, or
-implementation details.
-
-`description` should describe the provider's *capability*, not a single
-flow. A reusable Telegram bot provider should say what bot it watches,
-not that it exists for one specific flow.
-
-## Start from a template
-
-Every provider compile that needs an artifact begins by copying the
-closest matching reference template from `references/templates/` and
-adapting it. **Do not write provider artifacts from scratch.** The
-templates encode every gotcha learned the hard way (signature
-verification timing-safe compare, dedup keys, provider state
-persistence, smoke env var stubbing, etc.).
-
-| Template | When to use |
-|---|---|
-| `references/templates/poller.mjs` | URL/RSS/feed polling at fixed interval |
-| `references/templates/webhook.mjs` | HTTP endpoint receiving signed webhooks (Zendesk, Stripe, GitHub) |
-| `references/templates/imap-mailbox.mjs` | IMAP mailbox watcher emitting `channel.message:email` events |
-
-Read the template you're starting from in full. The constants and
-`// ----- adapt these -----` blocks are the intended edit points;
-everything else is shared boilerplate.
-
-For `cron` providers, no artifact is needed — the runtime owns the
-schedule. For `channel-message` providers (existing OpenClaw plugin
-adapters surfaced as Flowdown providers), no artifact is needed — the
-adapter already emits events through `message_received`.
-
-## Provider artifacts
-
-When the kind needs an artifact (`webhook`, `poller`, `imap`,
-`listener`), the artifact follows the same v3 rules as flow artifacts:
-
-- direct npm/library use for external API calls (no platform-mediated
-  tool catalogue)
-- read credentials from `process.env.<NAME>_CREDENTIALS_PATH` files (or
-  the workspace's shared credentials directory)
-- use the narrow `flowdown` CLI only for platform-mediated operations
-- emit normalised events through `flowdown rpc flow.events.emit`
-- use `flow.providerState.{get,set,delete}` for durable provider-owned
-  state (typically polling cursors, dedup keys, nonce caches)
-- honour smoke env vars (`FLOWDOWN_TEST_MODE`,
-  `FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS`) — dry-run real external
-  calls during smoke
-
-A typical webhook provider:
-
-```javascript
-import http from "node:http";
-import crypto from "node:crypto";
-import fs from "node:fs";
-import { execFileSync } from "node:child_process";
-
-const SMOKE = process.env.FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS === "1";
-const FLOWDOWN_CLI = process.env.FLOWDOWN_CLI_PATH ?? "flowdown";
-const creds = JSON.parse(fs.readFileSync(process.env.ZENDESK_CREDENTIALS_PATH, "utf8"));
-const port = Number(process.env.PROVIDER_PORT ?? 0);
-
-http.createServer(async (req, res) => {
-  const body = await readBody(req);
-  if (!verifyZendeskSignature(req.headers, body, creds.signingSecret)) {
-    res.statusCode = 401; res.end(); return;
-  }
-  const ticket = JSON.parse(body);
-  execFileSync(FLOWDOWN_CLI, [
-    "rpc", "flow.events.emit", "--json", JSON.stringify({
-      providerId: process.env.FLOWDOWN_PROVIDER_ID,
-      type: "zendesk.ticket.created",
-      payload: { ticket },
-      dedupeKey: `zendesk:ticket:${ticket.id}`,
-    }),
-  ]);
-  res.statusCode = 200; res.end();
-}).listen(port);
-```
-
-Direct `crypto`/`http`/`fs` use, plain credential file read, only one
-platform call (`flow.events.emit`).
-
-Provider artifacts run with provider-scoped environment, not flow-run
-environment:
-
-| Variable | Meaning |
-|---|---|
-| `FLOWDOWN_PROVIDER_ID` | Provider id assigned by Easy. |
-| `FLOWDOWN_PROVIDER_NAME` | Provider name from `PROVIDER.md`. |
-| `EASY_WORKSPACE_ID` | Workspace id. |
-| `FLOWDOWN_RUNTIME_ENDPOINT` | Local bridge or gateway HTTP endpoint. |
-| `FLOWDOWN_PROVIDER_GRANT` | Provider-scoped grant. |
-| `FLOWDOWN_CLI_PATH` | Preferred path to the `flowdown` CLI. |
-| `FLOWDOWN_DEBUG` | Enables debug logging. |
-
-## Provider notes
-
-`provider-notes.md` is the provider's compiler memory across recompiles.
-Same convention as `compilation-notes.md` for flows. Records:
-
-- the source system and account configured
-- which npm package or HTTP API the artifact uses
-- which credential files the artifact reads (by name only)
-- captured sample event paths
-- decisions reusable by the next compile (signature scheme, polling
-  interval, dedup key shape, operator-specific quirks)
-
-Notes must not contain raw secrets.
-
-## Security rules
-
-These are mandatory:
-
-1. New providers start in `draft`.
-2. Draft providers may produce sample events but must not start real
-   flow runs.
-3. Only the operator can promote a provider to `active`. No agent
-   self-promotion. No activation from inference, silence, or "looks
-   good" wording.
-4. Declare every credential under `bindings.credentials` (or
-   front-matter `requiredCredentials`).
-5. Declare every network destination under `allowedHosts` where the
-   runtime supports enforcement.
-6. Never log secrets.
-7. Never pass secrets in emitted events.
-8. Use the smallest credential scope possible.
-9. Respect source rate limits.
-10. Emit sanitised event payloads only.
-11. Fail closed on auth, signature, or validation errors.
-12. Support clean shutdown for long-running listener kinds.
+1. New providers start in `draft`. Draft providers may emit sample
+   events but must not start real flow runs.
+2. Only the operator promotes to `active`. No self-promotion, no
+   inference, no "looks good".
+3. Declare every credential under `bindings.credentials`.
+4. Declare every network destination under `allowedHosts`.
+5. Never log secrets, never pass secrets in emitted payloads.
+6. Smallest credential scope possible.
+7. Respect source rate limits.
+8. Fail closed on auth / signature / validation errors.
+9. Listener kinds support clean shutdown.
 
 ## Useful runtime methods
 
-- `flow.providers.list` — list providers in a workspace
-- `flow.providers.get` — fetch one provider
-- `flow.providers.register` — register a new provider (or refresh from
-  workspace files)
-- `flow.providers.approval` — readiness / approval summary
-- `flow.providers.setState` — change state (`draft` → `active` /
-  `disabled`); refuses `active` while approval has `severity: "block"`
-- `flow.providers.start` / `stop` / `restart` — control provider
-  artifacts
-- `flow.providers.events` — list events emitted by a provider
-- `flow.providers.sample` — run a draft provider once for sample
-  collection
-- `flow.events.list` — inspect event audit entries
+- `flow.providers.list` / `.get` — list / fetch
+- `flow.providers.register` — register or refresh from workspace files
+- `flow.providers.approval` — readiness check
+- `flow.providers.setState` — `draft` → `active` / `disabled` (refuses
+  `active` while approval has a `block`)
+- `flow.providers.start` / `.stop` / `.restart` — control artifacts
+- `flow.providers.sample` — run a draft once for sample collection
+- `flow.providers.events` / `flow.events.list` — inspect event audit
 
 ## Activation checklist
 
-Before activating a provider:
+Before flipping to `active`:
 
-- Provider is in `draft`.
-- `PROVIDER.md` has a clear non-technical `description`.
-- Event types are declared.
-- Required credentials and scopes are declared.
-- Allowed hosts are declared where network access is needed.
-- A real or clearly-marked synthesised sample event exists in
-  `sample-events/`.
-- `provider-notes.md` exists with the build decisions documented.
-- Sample events do not contain secrets.
-- For provider artifacts: smoke ran clean.
-- The operator has explicitly said "yes, activate".
+- Provider is `draft`
+- `PROVIDER.md` description is non-technical
+- Event types declared
+- Credentials + scopes declared, allowed hosts declared
+- Sample event captured (real or clearly-marked synthesised)
+- `provider-notes.md` exists with build decisions
+- Sample events contain no secrets
+- For artifact kinds: smoke passed
+- Operator has explicitly said yes
 
 If a hard blocker remains, fix it or explain it. Do not activate.
 
 ## Handoff
 
-When setup is complete, report to the operator:
+When setup is done, tell the operator: provider name, what it
+watches, event types, current state, whether any flow currently
+subscribes (or that flows can subscribe later), and what happens next
+time the external event fires.
 
-- the provider name and what it watches
-- the event types it emits
-- whether it is now `active`
-- whether any flow currently subscribes to its events (or that none do
-  yet — flows can subscribe later by compiling against this provider)
-- what will happen the next time the external event fires
-
-Then return to whatever the operator originally asked for. If the whole
-reason this provider exists is so a flow can subscribe, hand back to
-`flowdown-compile` to compile that flow.
-
-## Do not
-
-- Do not put provider code, JSON trigger declarations, cron syntax, API
-  payloads, credentials, queues, cursors, state hashes, or polling
-  details into `FLOW.md`.
-- Do not hand-write provider code when the LLM can author it from the
-  source description.
-- Do not activate from inference, silence, dry-run success alone, or
-  "looks good" wording.
-- Do not silently change a provider's watched sources at runtime based
-  on which flows exist.
-- Do not create a provider per flow when an existing provider can serve
-  the same event stream — one Zendesk webhook serves every flow that
-  wants Zendesk ticket events.
-- Do not ask the operator to write provider code or explain payload
-  shapes; figure those out yourself from your skills, web search, or the
-  captured sample.
-- Do not embed listener code in the flow artifact when a provider can
-  do the listening.
+If the whole reason this provider exists is so a flow can subscribe,
+hand back to `flowdown-compile` to compile that flow.
