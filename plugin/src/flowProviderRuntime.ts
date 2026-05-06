@@ -32,6 +32,66 @@ import {
   getAllFlowTriggerSubscriptions,
 } from "./flowTriggerRuntime.js";
 import type { FlowTriggerSubscription } from "./flowTriggerRegistry.js";
+import { listOperatorChannelAdapters } from "./operatorChannel.js";
+
+// ---------------------------------------------------------------------------
+// Synthetic providers: surface every enabled OpenClaw operator-channel
+// adapter (Telegram, Slack, WhatsApp, email, etc.) as a first-class
+// channel-message provider in `flow.providers.list`. The adapters live
+// at the OpenClaw plugin layer and emit `channel.message` events
+// straight into the dispatcher — they don't have a `flow_providers`
+// row, so without this merge the UI's provider list looks empty even
+// though the trigger plumbing works end-to-end.
+//
+// These synthetic providers are NOT writable: flow.providers.setState,
+// .start, .stop, etc. do not affect them. They reflect the channel
+// adapter's own enabled() state.
+// ---------------------------------------------------------------------------
+
+function synthesiseChannelMessageProviders(workspaceId: string | undefined): FlowProvider[] {
+  const adapters = listOperatorChannelAdapters();
+  const out: FlowProvider[] = [];
+  const now = new Date().toISOString();
+  for (const adapter of adapters) {
+    if (adapter.id === "in-app") continue; // not a channel users would subscribe a flow to
+    const enabled = (() => { try { return adapter.enabled(); } catch { return false; } })();
+    out.push({
+      id: `channel-message-${adapter.id}`,
+      // Channel adapters are workspace-agnostic; surface them in every
+      // workspace's list so flows can subscribe regardless of which
+      // workspace they live in. The caller filters by workspaceId for
+      // real (DB) providers; we attach the queried workspaceId to the
+      // synthetic row so the response shape is consistent.
+      workspaceId: workspaceId ?? "*",
+      name: `${adapter.id}-channel`,
+      description: `OpenClaw ${adapter.id} channel adapter — emits channel.message events for inbound messages.`,
+      path: `(synthetic: channel-message ${adapter.id})`,
+      kind: "channel-message",
+      state: enabled ? "active" : "disabled",
+      manifestHash: "synthetic",
+      manifest: {
+        synthetic: true,
+        channel: adapter.id,
+        eventTypes: ["channel.message"],
+      },
+      createdAt: now,
+      updatedAt: now,
+      approvedAt: enabled ? now : null,
+      approvedBy: enabled ? "operator-channel-config" : null,
+      lastError: null,
+    });
+  }
+  return out;
+}
+
+function findSyntheticChannelProvider(providerId: string): FlowProvider | null {
+  if (!providerId.startsWith("channel-message-")) return null;
+  const channelId = providerId.slice("channel-message-".length);
+  const adapter = listOperatorChannelAdapters().find((a) => a.id === channelId);
+  if (!adapter) return null;
+  const [synthetic] = synthesiseChannelMessageProviders(undefined).filter((p) => p.id === providerId);
+  return synthetic ?? null;
+}
 
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;
@@ -75,21 +135,25 @@ export function registerFlowProviderGateway(api: OpenClawPluginApi): void {
   registerFlowRuntimeLocalBridgeHandlers(createFlowProviderBridgeHandlers(api));
 
   api.registerGatewayMethod("flow.providers.list", withResponse(async (params) => {
-    await discoverFlowProviders({
-      workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
-    });
-    return {
-      providers: listFlowProviders({
-        workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
-        state: parseOptionalState(params.state),
-      }),
-    };
+    const workspaceId = typeof params.workspaceId === "string" ? params.workspaceId : undefined;
+    const stateFilter = parseOptionalState(params.state);
+    await discoverFlowProviders({ workspaceId });
+    const fromDb = listFlowProviders({ workspaceId, state: stateFilter });
+    const synthetic = synthesiseChannelMessageProviders(workspaceId)
+      .filter((p) => stateFilter === undefined || p.state === stateFilter);
+    return { providers: [...synthetic, ...fromDb] };
   }));
 
   api.registerGatewayMethod("flow.providers.get", withResponse(async (params) => {
+    const providerId = requiredString(params.providerId, "providerId");
+    // Synthetic channel-message providers (Telegram, Slack, etc.) are
+    // resolved without a DB lookup -- they reflect the live adapter
+    // registry rather than a flow_providers row.
+    const synthetic = findSyntheticChannelProvider(providerId);
+    if (synthetic) return { provider: synthetic };
     await discoverFlowProviders();
-    const provider = getFlowProvider(requiredString(params.providerId, "providerId"));
-    if (!provider) throw new Error(`provider not found: ${params.providerId}`);
+    const provider = getFlowProvider(providerId);
+    if (!provider) throw new Error(`provider not found: ${providerId}`);
     return { provider };
   }));
 

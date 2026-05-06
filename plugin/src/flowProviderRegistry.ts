@@ -6,7 +6,7 @@ import { getDb } from "./db.js";
 import { newId } from "./flowRegistry.js";
 import { workspaceList } from "./tools/workspace-manager.js";
 
-export type FlowProviderKind = "cron" | "poller" | "webhook" | "listener";
+export type FlowProviderKind = "cron" | "poller" | "webhook" | "listener" | "channel-message";
 export type FlowProviderState = "draft" | "active" | "disabled";
 
 export interface FlowProvider {
