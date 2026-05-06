@@ -66,12 +66,16 @@ export function NewStickerCorner() {
 
   // Side-specific class strings written out in full so Tailwind's JIT picks
   // them up. Both sides share the same base proportions / colours.
+  // The `data-[state=open]:...` variants keep the corner in its extended
+  // pose while the HoverCard is open — without them, the cursor leaving
+  // the trigger snaps it back to rest and the tooltip flies away before
+  // the user can reach the toggle below it.
   const sideClasses = isRight
-    ? "right-0 origin-right translate-x-[70%] hover:translate-x-[28%] rotate-[-22deg] hover:rotate-[-10deg] bg-gradient-to-br shadow-[-12px_6px_22px_-6px_rgba(0,0,0,0.18)]"
-    : "left-0 origin-left translate-x-[-70%] hover:translate-x-[-28%] rotate-[22deg] hover:rotate-[10deg] bg-gradient-to-bl shadow-[12px_6px_22px_-6px_rgba(0,0,0,0.18)]";
+    ? "right-0 origin-right translate-x-[70%] hover:translate-x-[28%] data-[state=open]:translate-x-[28%] rotate-[-22deg] hover:rotate-[-10deg] data-[state=open]:rotate-[-10deg] bg-gradient-to-br shadow-[-12px_6px_22px_-6px_rgba(0,0,0,0.18)]"
+    : "left-0 origin-left translate-x-[-70%] hover:translate-x-[-28%] data-[state=open]:translate-x-[-28%] rotate-[22deg] hover:rotate-[10deg] data-[state=open]:rotate-[10deg] bg-gradient-to-bl shadow-[12px_6px_22px_-6px_rgba(0,0,0,0.18)]";
 
   return (
-    <HoverCard openDelay={120} closeDelay={150}>
+    <HoverCard openDelay={120} closeDelay={300}>
       <HoverCardTrigger asChild>
         <button
           onClick={handleClick}
