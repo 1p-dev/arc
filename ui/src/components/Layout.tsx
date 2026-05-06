@@ -11,6 +11,7 @@ import { useSession } from "@/contexts/SessionContext";
 import { GatewayContext } from "@/gateway/store";
 import OperatorInbox from "./OperatorInbox";
 import { NotesButton } from "./notes/NotesButton";
+import { NewStickerCorner } from "./notes/NewStickerCorner";
 import { PluginBanner } from "./setup/PluginBanner";
 import Sidebar, { SidebarRestoreButton } from "./Sidebar";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
@@ -735,6 +736,10 @@ export default function Layout() {
         <main className="flex-1 min-h-0 min-w-0 overflow-hidden relative z-10">
           <PluginBanner />
           <Outlet />
+          {/* Notes corner peek lives inside <main> so its overflow-hidden
+              clips the off-content portion of the sticker, making it look
+              like the page corner is tucked behind the sidebar. */}
+          <NewStickerCorner />
         </main>
       </div>
     </div>

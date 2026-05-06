@@ -6,7 +6,6 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import ChatWidget from "./components/ChatWidget";
 import { ChatDebugPanel } from "./components/ChatDebugPanel";
-import { NewStickerCorner } from "./components/notes/NewStickerCorner";
 import { StickyLayer } from "./components/notes/StickyLayer";
 import Layout from "./components/Layout";
 import { OnboardingGate } from "./components/setup/OnboardingGate";
@@ -108,7 +107,6 @@ const App = () => (
                 <ChatWidget />
                 <ChatDebugPanel />
                 <StickyLayer />
-                <NewStickerCorner />
               </BrowserRouter>
               </UpdateGate>
               </BootstrapGate>

@@ -529,8 +529,18 @@ export function NotesProvider({ children }: { children: ReactNode }) {
         ];
       }
 
+      // Pop the new sticker out from whichever side the corner peek is on
+      // (user preference, persisted under "agency-agent:notes:corner-side").
+      // Cascade subsequent stickers diagonally so they don't stack exactly.
       const offset = current.length * 28;
-      const baseX = Math.max(40, vw - w - 80 - offset);
+      let cornerSide: "left" | "right" = "right";
+      try {
+        const raw = window.localStorage.getItem("agency-agent:notes:corner-side");
+        if (raw === "left" || raw === "right") cornerSide = raw;
+      } catch { /* ignore */ }
+      const baseX = cornerSide === "right"
+        ? Math.max(40, vw - w - 80 - offset)
+        : Math.max(40, 80 + offset);
       const baseY = Math.max(40, Math.floor(vh / 2) - Math.floor(h / 2) + offset);
       return [
         ...current,

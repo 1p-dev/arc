@@ -1,11 +1,11 @@
-import { useCallback } from "react";
-import { Plus } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { toast } from "sonner";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from "@/components/ui/hover-card";
 import {
   useNotes,
   NOTES_STICKER_LIMIT,
@@ -13,9 +13,37 @@ import {
 import { useStickerCapable } from "./useStickerCapable";
 import { cn } from "@/lib/utils";
 
+type CornerSide = "left" | "right";
+const SIDE_LS_KEY = "agency-agent:notes:corner-side";
+
+function readSide(): CornerSide {
+  if (typeof window === "undefined") return "right";
+  try {
+    const raw = window.localStorage.getItem(SIDE_LS_KEY);
+    if (raw === "left" || raw === "right") return raw;
+  } catch {
+    /* ignore */
+  }
+  return "right";
+}
+
+function writeSide(side: CornerSide): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(SIDE_LS_KEY, side);
+  } catch {
+    /* ignore */
+  }
+}
+
 export function NewStickerCorner() {
   const { ready, createNote, pinSticker, openStickers } = useNotes();
   const stickerCapable = useStickerCapable();
+  const [side, setSide] = useState<CornerSide>(() => readSide());
+
+  useEffect(() => {
+    writeSide(side);
+  }, [side]);
 
   const handleClick = useCallback(async () => {
     if (openStickers.length >= NOTES_STICKER_LIMIT) {
@@ -34,51 +62,66 @@ export function NewStickerCorner() {
   if (!ready) return null;
 
   const atLimit = openStickers.length >= NOTES_STICKER_LIMIT;
+  const isRight = side === "right";
+
+  // Side-specific class strings written out in full so Tailwind's JIT picks
+  // them up. Both sides share the same base proportions / colours.
+  const sideClasses = isRight
+    ? "right-0 origin-right translate-x-[70%] hover:translate-x-[28%] rotate-[-22deg] hover:rotate-[-10deg] bg-gradient-to-br shadow-[-12px_6px_22px_-6px_rgba(0,0,0,0.18)]"
+    : "left-0 origin-left translate-x-[-70%] hover:translate-x-[-28%] rotate-[22deg] hover:rotate-[10deg] bg-gradient-to-bl shadow-[12px_6px_22px_-6px_rgba(0,0,0,0.18)]";
 
   return (
-    <Tooltip delayDuration={100}>
-      <TooltipTrigger asChild>
+    <HoverCard openDelay={120} closeDelay={150}>
+      <HoverCardTrigger asChild>
         <button
           onClick={handleClick}
           aria-label="Add a note"
           className={cn(
-            // Anchored to the right edge ~30% from the bottom.
-            "group fixed right-0 top-[70%] -translate-y-1/2 z-30",
-            // Sticky-note proportion. Big enough to read as paper.
-            "w-32 h-40",
-            // Pivot on the right edge so the page swings out from a hinge
-            // behind the screen — only one corner (the top-left of the
-            // page after rotation) peeks into the viewport.
-            "origin-right",
-            "translate-x-[70%] hover:translate-x-[28%]",
-            "rotate-[-22deg] hover:rotate-[-10deg]",
-            "transition-all duration-200 ease-out",
-            // Paper look: subtle gradient for slight curl, soft border on
-            // the visible edges, drop shadow toward the screen centre.
-            "bg-gradient-to-br from-yellow-50 to-yellow-200",
+            // Mounted inside <main>'s overflow-hidden box so the off-content
+            // portion of the page is clipped (looks like the corner is
+            // tucked behind the sidebar / past the viewport edge).
+            "group absolute top-[70%] -translate-y-1/2 z-30",
+            "w-32 h-40 rounded-sm border border-yellow-400/25",
+            "from-yellow-50 to-yellow-200",
             "group-hover:from-yellow-100 group-hover:to-yellow-200",
-            "border border-yellow-400/25 rounded-sm",
-            "shadow-[-12px_6px_22px_-6px_rgba(0,0,0,0.18)]",
-            "text-yellow-800",
+            "transition-all duration-200 ease-out",
+            sideClasses,
             atLimit && "opacity-60",
           )}
+        />
+      </HoverCardTrigger>
+      {/* Wrapper is transparent / unstyled so the two inner pieces float
+          as visually separate cards: the main "Add a note" tooltip card
+          and a small toggle pill below it. */}
+      <HoverCardContent
+        side={isRight ? "left" : "right"}
+        align="center"
+        sideOffset={8}
+        className="w-auto p-0 bg-transparent border-none shadow-none space-y-1.5"
+      >
+        <div className="bg-popover text-popover-foreground border border-border rounded-md shadow-md px-3 py-1.5 text-sm font-medium">
+          {atLimit
+            ? `Sticker limit (${NOTES_STICKER_LIMIT}) reached`
+            : "Add a note"}
+        </div>
+        <button
+          type="button"
+          onClick={() => setSide(isRight ? "left" : "right")}
+          className="block mx-auto text-[11px] text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1"
         >
-          {/* Plus sits near the visible corner — the top-left of the page
-              after rotation about the right hinge. */}
-          <Plus
-            className={cn(
-              "absolute w-5 h-5 top-3 left-3",
-              "transition-transform duration-200",
-              "group-hover:scale-110",
-            )}
-          />
+          {isRight ? (
+            <>
+              <ArrowLeft className="w-3 h-3" />
+              <span>Move to left</span>
+            </>
+          ) : (
+            <>
+              <span>Move to right</span>
+              <ArrowRight className="w-3 h-3" />
+            </>
+          )}
         </button>
-      </TooltipTrigger>
-      <TooltipContent side="left" className="text-xs">
-        {atLimit
-          ? `Sticker limit (${NOTES_STICKER_LIMIT}) reached`
-          : "Add a note"}
-      </TooltipContent>
-    </Tooltip>
+      </HoverCardContent>
+    </HoverCard>
   );
 }
