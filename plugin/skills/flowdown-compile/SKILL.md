@@ -26,7 +26,7 @@ procedure itself.
 The only normal operator-facing compile path is:
 
 1. lint the `FLOW.md`
-2. complete the Binding Readiness Pass below
+2. complete the Pre-flight below
 3. create a fresh managed compile job for this compile attempt
 4. spawn the coordinator session returned for that run
 5. the coordinator loads `flowdown-compile-coordinator`, runs preflight
@@ -55,7 +55,7 @@ Before creating the job:
 - Identify the exact `FLOW.md` path.
 - Note whether `compilation-notes.md` exists beside `FLOW.md`; pass that
   fact to the coordinator.
-- Complete the Binding Readiness Pass below.
+- Complete the Pre-flight below.
 - Run `flowdown_lint`. If lint fails, route back to `flowdown` to fix
   the source.
 - If the flow still reads like implementation pseudo-code, route back
@@ -64,76 +64,151 @@ Before creating the job:
 If the source file or workspace is unknown, ask for that missing
 reference. Do not ask why the operator wants a compile.
 
-## Binding Readiness Pass
+## Pre-flight
 
-Do this in the main operator chat before creating the compile job.
-Do not defer ordinary binding questions to the coordinator or compiler.
+Pre-flight runs in the main operator chat before creating the compile
+job. Its job is to find the things the compiled program will need and,
+where the system can't know them, ask the operator in plain English.
 
-All operator-facing language in this pass must be simple and
-business-facing. The operator should see what decision is needed, not
-how the implementation will store it. Keep internal names, JSON keys,
-schema names, provider ids, runtime methods, and CLI commands out of
-the question unless the operator asks for a technical view.
+### The rule
 
-Read the `FLOW.md` and identify every concrete operational dependency
-the compiled program will need:
+**Speak the operator's language. Never use implementation jargon when
+addressing the operator.**
 
-- external systems, APIs, inboxes, channels, tools, providers, files,
-  folders, databases, guidance documents, notification routes, approval
-  destinations, credentials, secret values, prompt text, feature flags,
-  limits, schedules, and durable state choices
-- named business phrases such as "support inbox", "Zendesk", "Telegram
-  summary", "approved guidance", "review log", "ask Frank", or "weekday
-  morning"
-- any operator choice that would change what the program does in
-  production
+Words to keep out of operator-facing prompts, labels, and replies (in
+this skill *and* in anything the agent says to the chat):
 
-Try to resolve each value before asking, in this order:
+`binding`, `tool binding`, `runtime binding`, `bindings.json`,
+`bindings`, `provider id`, `manifestHash`, `event type`, `payload`,
+`schema`, `RPC`, `gateway`, `config path`, `credential ref`,
+`runtimeCommandContracts`, `workspaceId`, `manifest`, `artifact`,
+`sample-events`, `subscription`.
 
-- nearby `bindings.json`
-- provider config
-- existing flow config
-- accepted build config
-- saved credentials or credential references visible to this agent
-- source-adjacent `compilation-notes.md`
-- current workspace files
+The operator's mental model is products and accounts: "Gmail account",
+"the support inbox", "the Telegram bot we use for alerts", "Zendesk".
+Use those names. If you don't know what to call something the operator
+would recognise, ask yourself what a non-developer business owner would
+type.
+
+### Step 1 — Read the source
+
+Read the `FLOW.md` and list every concrete operational dependency the
+compiled program will need:
+
+- external systems and accounts (Gmail, Zendesk, Telegram, Slack, S3,
+  databases, …)
+- credentials, API keys, secrets
+- inputs the operator names by phrase ("support inbox", "weekday
+  morning", "approved guidance", "ask Frank", "the main Telegram bot")
+- any choice that changes what the program does in production
+  (schedules, thresholds, recipients, automation toggles, addresses)
+
+### Step 2 — Resolve silently from existing state
+
+For each item, try to find an existing answer in this order before
+asking the operator anything. Only what's missing after this step
+becomes a question.
+
+- source-adjacent `compilation-notes.md` (durable per-flow Q&A from
+  prior compiles — check first, this is where past answers live)
 - the operator's prior instructions in this chat
+- existing flow config / accepted build manifest in this workspace
+- providers in `flow.providers.list` for this workspace (and the
+  sentinel workspace `*` for channel adapters)
+- provider config under `trigger-providers/<name>/PROVIDER.md`
+- saved credential files under
+  `<workspace>/config/credentials/<service>.json`
+- nearby `bindings.json` (where a previous compile recorded its
+  declarations)
+- current workspace files generally
 
-If a production binding is still missing, ask now in this main chat
-with `user_prompt` typed fields. Use business labels, not internal
-config words. Never label a field `value`. Use `secret` fields for API
-keys, tokens, passwords, and webhook secrets.
+If you find a value, treat it as resolved silently. Do not surface it
+back to the operator for confirmation unless the value looks stale or
+ambiguous (e.g. two candidate Gmail accounts, no single obvious match).
+
+### Step 3 — Categorise what's still missing
+
+After silent resolution, sort the remaining gaps into two buckets:
+
+| Bucket | What it is | How to handle |
+|---|---|---|
+| **Missing connection** | An external account / service / credential that hasn't been set up yet (no provider, no credential file, no API key) | Run the `provider-setup` skill. Tell, don't ask. The operator gets concrete steps ("open Gmail → Apps & Integrations → …"), the system handles the rest. |
+| **Operator choice** | A business decision only the operator can make: which account to use when there are several, which addresses count as "support", what schedule, what threshold, what recipient list, automation on/off | Ask in plain English. One question per gap. No multiple-choice fallback that says "I don't know" — if the operator wouldn't recognise the question, the question is wrong. |
+
+If the same gap could be either bucket — e.g. "Gmail isn't connected at
+all" vs "Gmail is connected but you have two accounts and we don't know
+which one" — that's the difference between the two paths. The first is
+provider-setup; the second is a single business question.
+
+### Step 4 — Ask only the operator-choice questions
+
+For each operator-choice gap:
+
+- Ask in business language. The label is the question a colleague would
+  type into a chat ("Which Gmail account should this check?", "What
+  schedule — weekday mornings, daily, on demand?").
+- One question per concept. Don't bundle.
+- Free-text or simple value, not a multiple-choice picker that hides
+  jargon options. The operator types or picks from real choices (the
+  two Gmail accounts they have, the three Telegram chats they use), not
+  abstract labels.
+- Use `user_prompt` typed fields. Use `secret` fields for API keys,
+  tokens, passwords, webhook secrets — never a plain text field.
+- Never present an "I don't know / what does this mean?" option. That's
+  a sign the question itself is broken.
 
 Good labels:
 
-- "Which inbox should this check?"
-- "What Zendesk API key should this flow use?"
-- "Where should Telegram summaries be sent?"
-- "Should simple replies be sent automatically?"
-- "Which guidance document should replies follow?"
+- "Which Gmail account should this flow check?"
+- "What schedule should this run on?"
+- "Where should the Telegram summary go?"
+- "Should simple replies be sent automatically, or do you want to
+  approve each one?"
+- "Which addresses count as support emails?"
 
-Bad labels:
+Bad labels (do not generate these):
 
+- "Which Gmail binding should the flow use?"
+- "Which credential reference?"
+- "Provide the binding name"
 - `supportInbox.value`
-- `zendesk_api_key value`
 - `notificationDestination`
-- `allowAutomaticReplies`
-- `operator_notify`
-- `FLOWDOWN_FLOW_CONFIG_PATH`
+- "What does this mean?" (offered as a choice)
 
-Do not create or rerun the compile job while ordinary production
-binding gaps remain, unless the operator explicitly asks for a
+### Step 5 — Persist the answers
+
+Once the operator has answered, write the answers down so the next
+compile doesn't re-ask:
+
+- **Business choices and operator decisions** → append to
+  `compilation-notes.md` beside the `FLOW.md`. Use plain headings
+  ("Schedule", "Gmail account", "Support addresses") and the
+  operator's wording. This is the durable record per-flow.
+- **Credentials** → save under
+  `<workspace>/config/credentials/<service>.json`. Never store secrets
+  in `compilation-notes.md`, in the operator chat transcript, in
+  `bindings.json`, or in task output. Never echo secrets back.
+- **Provider configuration that doesn't already live in
+  PROVIDER.md** → update the relevant
+  `trigger-providers/<name>/PROVIDER.md` directly.
+
+Pre-flight should converge towards zero questions over time — every
+answered question becomes a recorded answer that the next compile
+finds in step 2.
+
+Do not create or rerun the compile job while operator-choice questions
+are still unanswered, unless the operator explicitly asks for a
 draft/demo compile.
 
 ### Provider readiness
 
-If the flow's `## Trigger` section refers to an external source, also
-confirm the matching provider exists and is `active` in this workspace
-through `flow.providers.list`. If not, run provider setup interactively
-in the build chat (see `flowdown-tools` and the provider lifecycle
-docs) before starting the compile job. Tell the operator the concrete
-steps to wire the source up; do not ask them technical questions about
-event shapes.
+If the flow's `## Trigger` section refers to an external source,
+confirm a matching provider exists and is `active` in this workspace
+via `flow.providers.list`. If it's missing or disabled, that's a
+"missing connection" — run `provider-setup` before creating the
+compile job. The build chat tells the operator the concrete clicks
+(open the source's admin, paste the URL, fire one test event); it
+does not ask them technical questions about event shapes or payloads.
 
 ## Managed Compile Job
 
@@ -228,25 +303,31 @@ Coordinator instructions:
   and return to the originating chat with the missing provider name.
 - Delegate the single compile-and-accept work to agentId
   "flowdown-compiler".
-- The main chat completed the Binding Readiness Pass before starting
-  this run. Treat any remaining ordinary production binding gap as a
-  preflight miss: do not continue to compile. Report it back to the
-  originating chat as a clean business question for user_prompt, then
-  pause until the binding is filled.
-- If required binding or provider config values are missing, first try
-  to infer them from existing bindings, provider configs, credentials,
-  previous notes, current workspace files, and the operator's prior
-  instructions. These run in the operator's own environment, so local
-  config can contain the values needed for the mini-app.
-- If values are still missing, ask the operator in the originating
-  main chat with user_prompt. Binding collection is main-chat work,
-  not a notification inbox form.
+- The main chat completed Pre-flight before starting this run. Treat
+  any remaining operator-choice gap as a preflight miss: do not
+  continue to compile. Report it back to the originating chat as a
+  plain-English business question, then pause until it is filled. Do
+  not invent technical multiple-choice options.
+- If a required value is missing, first infer from existing
+  compilation-notes.md, provider config, accepted build, credentials,
+  workspace files, and the operator's prior instructions. These run
+  in the operator's own environment, so local config can contain the
+  values needed for the mini-app.
+- If a value is still missing, return it to the originating main chat.
+  Pre-flight Q&A is main-chat work, not a notification inbox form. Use
+  business labels — never "binding", "credential reference", "provider
+  id", or similar implementation jargon in operator-facing text.
 - Use secret fields for API keys/tokens. If the operator provides or
   confirms a credential, write the local credential file under
   workspace/config/credentials/<service>.json (or the equivalent
   shared workspace credentials directory) so the artifact reads it
   via fs.readFileSync. Do not print raw secrets in chat, reports,
   logs, compile notes, or task output.
+- After the operator answers a Pre-flight question, persist the answer
+  so the next compile finds it: business choices into
+  compilation-notes.md beside the FLOW.md (plain headings, operator's
+  wording); credentials into config/credentials/<service>.json;
+  provider settings into the relevant trigger-providers/<name>/PROVIDER.md.
 - Do not create cron jobs or scheduled watchers to poll compile
   status.
 - If the worker looks stuck, silent, or failed, do not spawn a fresh
@@ -290,9 +371,9 @@ After spawning the coordinator, tell the operator:
 
 Say this in simple language. For example: "I have started the build.
 It will write the runnable program, test it once safely, and tell you
-whether it is ready." Avoid terms such as artifact, binding gap,
-runtime bridge, payload, schema, grant, or RPC unless the operator
-asks for implementation detail.
+whether it is ready." Avoid terms such as artifact, binding, runtime
+bridge, payload, schema, grant, manifest, subscription, or RPC unless
+the operator asks for implementation detail.
 
 Do not keep polling in the operator chat.
 
