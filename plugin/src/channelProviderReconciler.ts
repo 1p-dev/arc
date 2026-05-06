@@ -54,6 +54,63 @@ function readOpenClawConfig(): Record<string, unknown> | null {
   }
 }
 
+const PROVIDER_ID_PREFIX = "channel-message-";
+
+interface ChannelAdapterTarget {
+  channelId: string;
+  accountId: string;
+}
+
+/**
+ * Parse a `channel-message-<channelId>-<accountId>` provider id back
+ * into its parts. Channel ids are short (telegram, slack, whatsapp,
+ * email, …) and never contain `-`; account ids are operator-chosen and
+ * may contain `-`. So the first segment after the prefix is the
+ * channel and the rest is the account id.
+ */
+export function parseChannelAdapterProviderId(providerId: string): ChannelAdapterTarget | null {
+  if (!providerId.startsWith(PROVIDER_ID_PREFIX)) return null;
+  const rest = providerId.slice(PROVIDER_ID_PREFIX.length);
+  const dash = rest.indexOf("-");
+  if (dash < 0) return null;
+  const channelId = rest.slice(0, dash);
+  const accountId = rest.slice(dash + 1);
+  if (!channelId || !accountId) return null;
+  return { channelId, accountId };
+}
+
+/**
+ * Flip the `enabled` flag for a channel adapter directly in
+ * openclaw.json, then trigger an immediate reconcile so the
+ * `flow_providers` row reflects the change without waiting for the
+ * 60-second tick. Synchronous read-modify-write — same pattern as
+ * `operator-channel-config` and `setup-operator-channel`. The race
+ * window with concurrent writes is the same as today's tools.
+ *
+ * For accounts represented under `channels.<id>.accounts.<accountId>`,
+ * flips the per-account `enabled`. For single-instance channels (no
+ * `accounts` block; reconciler synthesises a "default" accountId),
+ * flips the channel-level `enabled`.
+ */
+export function setChannelAdapterEnabled(target: ChannelAdapterTarget, enabled: boolean): void {
+  const raw = fsSync.readFileSync(CONFIG_PATH, "utf-8");
+  const config = JSON.parse(raw) as Record<string, unknown>;
+  const channels = isPlainObject(config.channels) ? config.channels : (config.channels = {} as Record<string, unknown>);
+  const channelValue = isPlainObject(channels[target.channelId]) ? channels[target.channelId] : null;
+  if (!channelValue) {
+    throw new Error(`channel "${target.channelId}" not found in openclaw.json`);
+  }
+  const accounts = isPlainObject(channelValue.accounts) ? channelValue.accounts : null;
+  if (accounts && isPlainObject(accounts[target.accountId])) {
+    (accounts[target.accountId] as Record<string, unknown>).enabled = enabled;
+  } else if (target.accountId === "default") {
+    channelValue.enabled = enabled;
+  } else {
+    throw new Error(`channel account "${target.channelId}/${target.accountId}" not found in openclaw.json`);
+  }
+  fsSync.writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

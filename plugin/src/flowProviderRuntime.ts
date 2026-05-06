@@ -33,7 +33,9 @@ import {
 } from "./flowTriggerRuntime.js";
 import type { FlowTriggerSubscription } from "./flowTriggerRegistry.js";
 import {
+  parseChannelAdapterProviderId,
   reconcileChannelProvidersOnce,
+  setChannelAdapterEnabled,
   startChannelProviderReconciler,
 } from "./channelProviderReconciler.js";
 
@@ -212,9 +214,20 @@ export function registerFlowProviderGateway(api: OpenClawPluginApi): void {
     await discoverFlowProviders();
     const existing = getFlowProvider(providerId);
     if (existing?.managedBy === "channel-adapter") {
-      throw new Error(
-        "channel-adapter providers are managed by ~/.openclaw/openclaw.json — edit the channels block (or use the operator-channel-config tool) and the provider state will follow within 60 seconds.",
-      );
+      // Toggling a channel-adapter provider routes through openclaw.json
+      // — flip the channel/account `enabled` flag and re-run the
+      // reconciler so the row state mirrors immediately. `draft` makes
+      // no sense for adapters: collapse it to `disabled`.
+      if (state === "draft") {
+        throw new Error(`Channel-adapter providers only support active or disabled (got: ${state}).`);
+      }
+      const target = parseChannelAdapterProviderId(providerId);
+      if (!target) throw new Error(`unrecognised channel-adapter provider id: ${providerId}`);
+      setChannelAdapterEnabled(target, state === "active");
+      reconcileChannelProvidersOnce();
+      const updated = getFlowProvider(providerId);
+      if (!updated) throw new Error(`provider not found after toggle: ${providerId}`);
+      return { provider: updated };
     }
     if (state === "active" && params.overrideApproval !== true) {
       const approval = await buildProviderApprovalSummary(providerId);
