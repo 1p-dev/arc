@@ -132,13 +132,50 @@ After silent resolution, sort the remaining gaps into two buckets:
 
 | Bucket | What it is | How to handle |
 |---|---|---|
-| **Missing connection** | An external account / service / credential that hasn't been set up yet (no provider, no credential file, no API key) | Run the `provider-setup` skill. Tell, don't ask. The operator gets concrete steps ("open Gmail → Apps & Integrations → …"), the system handles the rest. |
+| **Missing connection** | An external account / service / credential that hasn't been set up yet (no provider, no credential file, no API key) | Switch to `provider-setup` for that service *in this same chat, right now*. Walk the operator through the setup ritual. Do not stop and report. |
 | **Operator choice** | A business decision only the operator can make: which account to use when there are several, which addresses count as "support", what schedule, what threshold, what recipient list, automation on/off | Ask in plain English. One question per gap. No multiple-choice fallback that says "I don't know" — if the operator wouldn't recognise the question, the question is wrong. |
 
-If the same gap could be either bucket — e.g. "Gmail isn't connected at
-all" vs "Gmail is connected but you have two accounts and we don't know
-which one" — that's the difference between the two paths. The first is
-provider-setup; the second is a single business question.
+Before flagging a "missing connection", verify it really is missing.
+Common false positives:
+
+- **Outbound to a configured channel** (Telegram send, Slack send,
+  WhatsApp send, email send to a configured channel). These are not
+  missing connections — they're handled by `channel_send` against an
+  existing channel-message provider. Check `flow.providers.list` for a
+  matching `channel-message` provider in `state: "active"`.
+- **Operator-notification routes**. `operator_notify` already routes
+  via the operator's configured channels in `operator.json`.
+- **Read tools the runtime already exposes**. Check the live runtime
+  surface in `flowdown-tools` before declaring a tool gap.
+
+If a gap could be either bucket — e.g. "Gmail isn't connected at all"
+vs "Gmail is connected but you have two accounts and we don't know
+which one" — the first is provider-setup; the second is a single
+business question.
+
+**If you have one or more missing connections, do this now. Do not
+stop, do not ask the operator whether to proceed, do not list what's
+missing as a status update. The "missing connection" path *is* a
+ritual you walk the operator through — opening provider-setup and
+following its `Tell the operator what to do` step is the action. The
+listing-without-acting pattern is exactly what the
+"tell, don't ask" rule prohibits.**
+
+Right:
+> Easy needs read-only access to your Gmail to count messages. To set
+> that up:
+> 1. Open https://console.cloud.google.com/apis/credentials in a tab
+>    where you're signed in as the account this should read from.
+> 2. Click **Create Credentials → Service account**, name it
+>    "easy-gmail-reader", and click Done.
+> 3. Open the new service account, go to **Keys → Add key → JSON**.
+>    Download the file.
+> 4. Paste the file contents here when I prompt for it.
+
+Wrong (this is what the agent must not do):
+> The compile stopped at preflight. Two real connections are missing:
+> Gmail access for <operator-email>, and a Telegram send path.
+> Please set them up before I can continue.
 
 ### Step 4 — Ask only the operator-choice questions
 
