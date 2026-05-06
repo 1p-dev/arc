@@ -1,6 +1,4 @@
 import { randomUUID } from "crypto";
-import * as nodeFs from "node:fs";
-import * as nodePath from "node:path";
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import type { FlowRun } from "../../flowdown/lib/types.js";
@@ -126,17 +124,20 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
     const flowPath = requiredString(params.flowPath ?? params.sourcePath, "flowPath");
     const status = params.status === "failed" ? "failed" : "built";
     const artifact = params.artifact as FlowArtifactSpec;
-    const compileReport = params.compileReport;
+    const effectiveCompileReport = mergeCompileReportFromManifest(params);
     let acceptanceSmoke: Awaited<ReturnType<typeof runAcceptanceSmoke>> | null = null;
 
     if (status === "built") {
-      validateBuildAcceptanceInputs({ artifact, compileReport });
+      const smokeInput = resolveSmokeInput(params);
+      validateBuildAcceptanceInputs({ artifact, smokeInput });
       acceptanceSmoke = await runAcceptanceSmoke({
         workspaceId,
         flowName,
         flowPath,
         artifact,
-        compileReport,
+        smokeInput: smokeInput as Record<string, unknown>,
+        smokeTimeoutMs: resolveSmokeTimeoutMs(params),
+        credentialEnv: resolveCredentialEnv(params),
       });
     }
 
@@ -146,7 +147,7 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
       flowPath,
       sourceText: typeof params.sourceText === "string" ? params.sourceText : undefined,
       artifact,
-      compileReport,
+      compileReport: effectiveCompileReport,
       specHashes: isPlainObject(params.specHashes) ? params.specHashes as Record<string, string> : undefined,
       status,
     });
@@ -156,7 +157,7 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
         workspaceId,
         flowName,
         flowPath,
-        state: parseTriggerState(params.triggerState) ?? triggerStateFromCompileReport(compileReport) ?? "active",
+        state: parseTriggerState(params.triggerState) ?? triggerStateFromCompileReport(effectiveCompileReport) ?? "active",
       })
       : [];
 
@@ -597,67 +598,22 @@ interface AcceptanceSmokeResult {
   events: number;
 }
 
-const FLOWDOWN_COMMAND_OPTIONS: Record<string, Set<string>> = {
-  doctor: new Set(["json", "runtime"]),
-  commands: new Set(),
-  bindings: new Set(["requirements-file", "bindings-file", "bindings-json"]),
-  rpc: new Set(["json", "json-file", "json-stdin"]),
-  log: new Set(["level", "data-json", "data-file"]),
-  status: new Set(["data-json", "data-file"]),
-  progress: new Set(["completed", "total", "label"]),
-  event: new Set(["payload-json", "payload-file"]),
-  "call-agent": new Set(["agent", "prompt", "prompt-file", "response-format", "schema-file", "timeout-ms", "max-validation-attempts"]),
-  tool: new Set(["json", "json-file", "json-stdin", "live"]),
-  result: new Set(["json", "file"]),
-  heartbeat: new Set(),
-};
-
-const FLOWDOWN_COMMAND_NAMES = new Set(Object.keys(FLOWDOWN_COMMAND_OPTIONS));
-
 function validateBuildAcceptanceInputs(params: {
   artifact: FlowArtifactSpec;
-  compileReport: unknown;
+  smokeInput: unknown;
 }): void {
   const errors: string[] = [];
-  const report = isPlainObject(params.compileReport) ? params.compileReport : null;
-  if (!report) {
-    errors.push("compileReport is required before a Flowdown build can be accepted.");
+
+  if (!isPlainObject(params.smokeInput)) {
+    errors.push("smokeInput must be a JSON object the platform can pass to the artifact during acceptance smoke.");
   }
 
-  if (report) {
-    for (const key of ["bindingGaps", "sourceGaps", "unresolvedAssumptions"]) {
-      const value = report[key];
-      if (Array.isArray(value) && value.length > 0) {
-        errors.push(`compileReport.${key} must be empty before acceptance.`);
-      }
-    }
-
-    const runtimeCalls = collectRuntimeCalls(report.runtimeCalls);
-    if (runtimeCalls.length === 0) {
-      errors.push("compileReport.runtimeCalls must list the runtime commands or external tool routes the program will use.");
-    }
-    const contracts = collectRuntimeCommandContracts(report.runtimeCommandContracts);
-    const contractedCommands = new Set(contracts.map((contract) => contract.command));
-    for (const command of runtimeCalls) {
-      if (FLOWDOWN_COMMAND_NAMES.has(command) && !contractedCommands.has(command)) {
-        errors.push(`compileReport.runtimeCommandContracts must include the exact argument shape for '${command}'.`);
-      }
-    }
-    for (const contract of contracts) {
-      errors.push(...validateRuntimeCommandContract(contract));
-    }
-
-    const smoke = getAcceptanceSmokeInput(report);
-    if (!smoke.ok) {
-      errors.push("compileReport.testMode.acceptanceSmokeInput is required so the platform can run a real non-destructive smoke before accepting the build.");
-    }
-    const testMode = isPlainObject(report.testMode) ? report.testMode : {};
-    if (testMode.nonDestructive !== true) {
-      errors.push("compileReport.testMode.nonDestructive must be true before the platform runs acceptance smoke.");
-    }
+  if (!params.artifact || typeof params.artifact.command !== "string" || !params.artifact.command.trim()) {
+    errors.push("artifact.command is required and must be a non-empty string.");
   }
-
-  errors.push(...scanArtifactForInvalidFlowdownCommands(params.artifact));
+  if (!Array.isArray(params.artifact?.args)) {
+    errors.push("artifact.args is required and must be an array.");
+  }
 
   if (errors.length > 0) {
     throw new Error(`Flowdown build acceptance failed:\n- ${errors.join("\n- ")}`);
@@ -669,12 +625,11 @@ async function runAcceptanceSmoke(params: {
   flowName: string;
   flowPath: string;
   artifact: FlowArtifactSpec;
-  compileReport: unknown;
+  smokeInput: Record<string, unknown>;
+  smokeTimeoutMs?: number;
+  credentialEnv?: Record<string, string>;
 }): Promise<AcceptanceSmokeResult> {
-  const report = isPlainObject(params.compileReport) ? params.compileReport : {};
-  const smoke = getAcceptanceSmokeInput(report);
-  if (!smoke.ok) throw new Error(smoke.error);
-  const timeoutMs = acceptanceSmokeTimeoutMs(report);
+  const timeoutMs = clampSmokeTimeoutMs(params.smokeTimeoutMs);
   const run = await startArtifactRun({
     workspaceId: params.workspaceId,
     flowName: params.flowName,
@@ -683,12 +638,13 @@ async function runAcceptanceSmoke(params: {
       ...params.artifact,
       env: {
         ...(params.artifact.env ?? {}),
+        ...(params.credentialEnv ?? {}),
         FLOWDOWN_TEST_MODE: "1",
         FLOWDOWN_ACCEPTANCE_SMOKE: "1",
         FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS: "1",
       },
     },
-    input: smoke.input,
+    input: params.smokeInput,
     agentId: "passthrough",
     triggeredBy: { kind: "validation", ref: "flow.build.acceptance_smoke" },
   });
@@ -721,156 +677,70 @@ async function waitForTerminalRun(runId: string, timeoutMs: number): Promise<Flo
   throw new Error(`Flowdown acceptance smoke timed out after ${timeoutMs}ms for run ${runId}.`);
 }
 
-function acceptanceSmokeTimeoutMs(report: Record<string, unknown>): number {
-  const testMode = isPlainObject(report.testMode) ? report.testMode : {};
-  const value = testMode.acceptanceSmokeTimeoutMs ?? (isPlainObject(report.acceptanceSmoke) ? report.acceptanceSmoke.timeoutMs : undefined);
+function clampSmokeTimeoutMs(value: number | undefined): number {
   return typeof value === "number" && Number.isFinite(value)
     ? Math.max(1_000, Math.min(value, 120_000))
     : 20_000;
 }
 
-function getAcceptanceSmokeInput(report: Record<string, unknown>): { ok: true; input: Record<string, unknown> } | { ok: false; error: string } {
-  const testMode = isPlainObject(report.testMode) ? report.testMode : {};
-  const acceptanceSmoke = isPlainObject(report.acceptanceSmoke) ? report.acceptanceSmoke : {};
-  const input = testMode.acceptanceSmokeInput ?? testMode.smokeInput ?? acceptanceSmoke.input;
-  if (!isPlainObject(input)) {
-    return { ok: false, error: "compileReport.testMode.acceptanceSmokeInput must be an object." };
-  }
-  return { ok: true, input };
+function resolveSmokeInput(params: Record<string, unknown>): Record<string, unknown> | null {
+  if (isPlainObject(params.smokeInput)) return params.smokeInput;
+  // Transition fallback: previous shape nested smokeInput under compileReport.testMode.
+  // The new compiler skill writes top-level smokeInput; this fallback keeps any
+  // in-flight callers working without a hard break.
+  const report = isPlainObject(params.compileReport) ? params.compileReport : null;
+  if (!report) return null;
+  const testMode = isPlainObject(report.testMode) ? report.testMode : null;
+  const candidate = testMode?.acceptanceSmokeInput ?? testMode?.smokeInput;
+  return isPlainObject(candidate) ? candidate : null;
 }
 
-function collectRuntimeCalls(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  const calls = new Set<string>();
-  for (const item of value) {
-    const raw = typeof item === "string"
-      ? item
-      : isPlainObject(item)
-        ? firstString(item.command, item.name, item.tool, item.route)
-        : undefined;
-    const command = normaliseRuntimeCommandName(raw);
-    if (command) calls.add(command);
-  }
-  return Array.from(calls);
+function resolveSmokeTimeoutMs(params: Record<string, unknown>): number | undefined {
+  if (typeof params.smokeTimeoutMs === "number") return params.smokeTimeoutMs;
+  const report = isPlainObject(params.compileReport) ? params.compileReport : null;
+  const testMode = report && isPlainObject(report.testMode) ? report.testMode : null;
+  const fromTestMode = testMode?.acceptanceSmokeTimeoutMs;
+  if (typeof fromTestMode === "number") return fromTestMode;
+  return undefined;
 }
 
-interface RuntimeCommandContract {
-  command: string;
-  argv: string[];
-  source: string;
+function mergeCompileReportFromManifest(params: Record<string, unknown>): Record<string, unknown> | undefined {
+  const fromCompileReport = isPlainObject(params.compileReport) ? { ...params.compileReport } : undefined;
+  const merged: Record<string, unknown> = fromCompileReport ?? {};
+
+  // The v3 manifest puts triggerSubscriptions, smokeInput, and bindings at the
+  // top level. The build registry persistence still reads compileReport for
+  // historical reasons (trigger routing, healing context). Promote top-level
+  // fields into compileReport so persistence keeps working.
+  if (Array.isArray(params.triggerSubscriptions) && !Array.isArray(merged.triggerSubscriptions)) {
+    merged.triggerSubscriptions = params.triggerSubscriptions;
+  }
+  if (isPlainObject(params.smokeInput) && !isPlainObject(merged.smokeInput)) {
+    merged.smokeInput = params.smokeInput;
+  }
+  if (isPlainObject(params.bindings) && !isPlainObject(merged.bindings)) {
+    merged.bindings = params.bindings;
+  }
+
+  return Object.keys(merged).length > 0 ? merged : undefined;
 }
 
-function collectRuntimeCommandContracts(value: unknown): RuntimeCommandContract[] {
-  if (!Array.isArray(value)) return [];
-  const contracts: RuntimeCommandContract[] = [];
-  for (const item of value) {
-    if (!isPlainObject(item)) continue;
-    const command = normaliseRuntimeCommandName(firstString(item.command, item.name, item.runtimeCommand));
-    if (!command) continue;
-    const rawArgv = Array.isArray(item.argv)
-      ? item.argv
-      : Array.isArray(item.args)
-        ? item.args
-        : Array.isArray(item.options)
-          ? item.options
-          : [];
-    const argv = rawArgv.filter((arg): arg is string => typeof arg === "string");
-    contracts.push({
-      command,
-      argv,
-      source: firstString(item.source, item.evidence, item.notes) ?? "compileReport.runtimeCommandContracts",
-    });
+function resolveCredentialEnv(params: Record<string, unknown>): Record<string, string> {
+  const env: Record<string, string> = {};
+  const bindings = isPlainObject(params.bindings) ? params.bindings : null;
+  const credentials = bindings && Array.isArray(bindings.credentials) ? bindings.credentials : [];
+  const workspaceId = typeof params.workspaceId === "string" ? params.workspaceId : "";
+  for (const entry of credentials) {
+    if (!isPlainObject(entry)) continue;
+    const envVar = typeof entry.envVar === "string" ? entry.envVar : null;
+    const name = typeof entry.name === "string" ? entry.name : null;
+    if (!envVar || !name || !workspaceId) continue;
+    // Convention: shared workspace credentials live under
+    //   ~/.openclaw/workspaces/<workspaceId>/config/credentials/<name>.json
+    // The artifact reads the file with fs.readFileSync.
+    env[envVar] = `${workspaceId}/config/credentials/${name}.json`;
   }
-  return contracts;
-}
-
-function validateRuntimeCommandContract(contract: RuntimeCommandContract): string[] {
-  const allowed = FLOWDOWN_COMMAND_OPTIONS[contract.command];
-  if (!allowed) return [`Unknown Flowdown runtime command '${contract.command}' in runtimeCommandContracts.`];
-  const errors: string[] = [];
-  for (const option of extractLongOptions(contract.argv)) {
-    if (!allowed.has(option)) {
-      errors.push(`Flowdown command '${contract.command}' does not accept '--${option}' (${contract.source}).`);
-    }
-  }
-  if (contract.command === "event" && contract.argv.some((arg) => arg === "--json" || arg === "--json-file" || arg === "--json-stdin")) {
-    errors.push("Flowdown command 'event' must use '--payload-json' or '--payload-file', not '--json'.");
-  }
-  if (contract.argv.length === 0 && allowed.size > 0) {
-    errors.push(`runtimeCommandContracts entry for '${contract.command}' must include the exact argv/options used by the program.`);
-  }
-  return errors;
-}
-
-function extractLongOptions(argv: string[]): string[] {
-  const options: string[] = [];
-  for (const arg of argv) {
-    if (!arg.startsWith("--")) continue;
-    const option = arg.slice(2).split("=")[0]?.trim();
-    if (option) options.push(option);
-  }
-  return options;
-}
-
-function normaliseRuntimeCommandName(value: unknown): string | null {
-  if (typeof value !== "string" || !value.trim()) return null;
-  const trimmed = value.trim().toLowerCase();
-  if (trimmed.startsWith("tool:") || trimmed.startsWith("runtime-tool:")) return "tool";
-  if (trimmed.startsWith("rpc:")) return "rpc";
-  if (trimmed.startsWith("call-agent") || trimmed === "agent" || trimmed === "llm") return "call-agent";
-  if (trimmed.startsWith("bindings ")) return "bindings";
-  const first = trimmed.split(/[\s:.]/)[0] ?? "";
-  return FLOWDOWN_COMMAND_NAMES.has(first) ? first : trimmed;
-}
-
-function scanArtifactForInvalidFlowdownCommands(artifact: FlowArtifactSpec): string[] {
-  const errors: string[] = [];
-  for (const file of resolveArtifactSourceFiles(artifact)) {
-    let text = "";
-    try {
-      text = nodeFs.readFileSync(file, "utf8");
-    } catch {
-      continue;
-    }
-    if (/flowdown\s*\(\s*["']event["'][\s\S]{0,400}?["']--json["']/m.test(text)) {
-      errors.push(`${file} calls 'flowdown event' with '--json'. Use '--payload-json' or '--payload-file'.`);
-    }
-    if (/\bflowdown\s+event\b[^\n]*--json(?:\s|=|$)/m.test(text)) {
-      errors.push(`${file} calls 'flowdown event' with '--json'. Use '--payload-json' or '--payload-file'.`);
-    }
-  }
-  return errors;
-}
-
-function resolveArtifactSourceFiles(artifact: FlowArtifactSpec): string[] {
-  const files = new Set<string>();
-  const cwd = typeof artifact.cwd === "string" && artifact.cwd.trim()
-    ? nodePath.resolve(artifact.cwd)
-    : process.cwd();
-  for (const arg of artifact.args ?? []) {
-    if (!/\.(?:mjs|cjs|js)$/i.test(arg)) continue;
-    const resolved = nodePath.isAbsolute(arg) ? arg : nodePath.resolve(cwd, arg);
-    if (nodeFs.existsSync(resolved) && nodeFs.statSync(resolved).isFile()) files.add(resolved);
-  }
-  addSourceFilesUnder(cwd, files, 40);
-  return Array.from(files);
-}
-
-function addSourceFilesUnder(dir: string, files: Set<string>, limit: number): void {
-  if (files.size >= limit) return;
-  if (!nodeFs.existsSync(dir) || !nodeFs.statSync(dir).isDirectory()) return;
-  for (const entry of nodeFs.readdirSync(dir, { withFileTypes: true })) {
-    if (files.size >= limit) return;
-    if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
-    const fullPath = nodePath.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      addSourceFilesUnder(fullPath, files, limit);
-      continue;
-    }
-    if (!entry.isFile() || !/\.(?:mjs|cjs|js)$/i.test(entry.name)) continue;
-    const stat = nodeFs.statSync(fullPath);
-    if (stat.size <= 1_000_000) files.add(fullPath);
-  }
+  return env;
 }
 
 function triggerStateFromCompileReport(compileReport: unknown): FlowTriggerRuntimeState | null {
@@ -1218,14 +1088,6 @@ function requiredString(value: unknown, name: string): string {
     throw new Error(`${name} is required`);
   }
   return value;
-}
-
-function firstString(...values: unknown[]): string | undefined {
-  for (const value of values) {
-    if (typeof value === "string" && value.trim()) return value.trim();
-    if (typeof value === "number" && Number.isFinite(value)) return String(value);
-  }
-  return undefined;
 }
 
 function stringParam(value: unknown, fallback: string): string {
