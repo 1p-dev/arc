@@ -83,7 +83,7 @@ The request is to change *how the agent platform works*, not to produce a delive
 | Skills (split a too-long skill, audit shape) | `refactor-skill` |
 | Agents | `agent-ops` (then `site_admin` tools) |
 | Flows (authoring / editing / compiling / running) | `flow-router` |
-| Triggers / cron / scheduling / providers | `flow-router`, then `trigger-setup` or `provider-builder` |
+| Triggers / cron / scheduling / providers | `flow-router`, then `provider-setup` |
 | Memory (engram, save_memory, skill updates) | `agent-memory` |
 | Credentials / secrets / API keys | `agent-security` (collection via `user_prompt` `type: "secret"`) |
 
@@ -340,7 +340,7 @@ Operator says "do X"
 | META path (skills, co-design / mechanics / refactor) | `skill-learning`, `universal-skills-manager`, `refactor-skill` |
 | META/FLOW path (any Flowdown work) | `flow-router` |
 | Flow authoring/editing | `flowdown` after `flow-router` chooses that path |
-| Trigger/provider setup | `trigger-setup`, or `provider-builder` after `flow-router` chooses that path |
+| Trigger/provider setup | `provider-setup` after `flow-router` chooses that path |
 | META path (agents) | `agent-ops` |
 | META path (memory) | `agent-memory` |
 | META path (credentials) | `agent-security` |

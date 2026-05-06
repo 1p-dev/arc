@@ -120,15 +120,13 @@ multi-source provider only when the external system works better with one shared
 watcher, and make that topology explicit in the provider config and review
 evidence.
 
-Provider work can be done entirely in chat:
-
-1. Use `provider-builder` to create or update the provider.
-2. Register/list providers.
-3. Run a dry-run sample.
-4. Inspect provider runs and event audit entries.
-5. Check `flow.providers.approval`.
-6. Explain the evidence to the operator.
-7. Activate only after the operator explicitly approves.
+Provider setup happens entirely in chat through `provider-setup`. The
+build chat tells the operator the concrete steps to wire the source up
+(do not ask technical questions about payload shapes — figure those out
+from your knowledge or the captured sample event), captures one real
+sample, registers the provider, gets explicit operator approval, then
+activates. See `provider-setup` for the full ritual and PROVIDER.md
+shape.
 
 The Triggers tab in `/manage/flows/providers` shows the same provider evidence and approval checks, but it is not required for the workflow. The UI is a review surface; the gateway methods are the control surface.
 
@@ -163,11 +161,11 @@ Use this map whenever a user mentions flows, Flowdown, `FLOW.md`, compiling, acc
 | Decide if work should become a flow | "make this repeatable", "every time this happens", "run this every morning", "approval/audit needed" | `work-router`, then `flowdown` if yes | Recommend a flow only when repeatability, audit, approvals, or automation justify it. |
 | Author or edit source | "write a flow", "create FLOW.md", "edit this flow", "it looks like code" | `flowdown` | Co-author readable business source. Ask practical exception questions when the process is under-specified. |
 | Lint, review, or preview | "check this flow", "lint it", "does this read properly?", "safe to compile?" | `flowdown` | Run lint, fix code-like wording, and preview with the visualiser. |
-| Compile or recompile | "compile this", "make it runnable", "build the artifact", "test this for real" | `flowdown-compile` | Create a background compile job. The coordinator delegates to `flowdown-compiler`, validates the output, accepts the build, and reports back. |
-| Accept or run | "run this flow", "kick it off", "start the accepted build", "stop this run" | `flowdown`, `flowdown-tools` | Use the compiled runtime. Compile first if no accepted build exists or source changed. |
+| Compile or recompile | "compile this", "make it runnable", "build the artifact", "test this for real" | `flowdown-compile` | Create a background compile job. One worker writes the artifact + manifest + notes and calls `flow.build` itself; smoke is the contract. |
+| Accept or run | "run this flow", "kick it off", "start the accepted build", "stop this run" | `flowdown-compile`, `flowdown-tools` | Use the compiled runtime. Compile first if no accepted build exists or source changed. |
 | Manage tool surface | "what CLI should I use?", "which method lists providers?", "where is the SDK?", "check provider approval" | `flowdown-tools` | Use documented CLI/runtime paths and gateway methods. Do not invent commands or flags. |
-| Set up automatic starts | "run every weekday", "when an email arrives", "watch this API", "connect this webhook" | `trigger-setup`, maybe `provider-builder`, plus `flowdown-tools` | Keep trigger prose plain. Put polling, webhooks, cursors, credentials, and event normalisation in providers. |
-| Approve or activate provider | "approve this provider", "turn on this trigger", "is this provider ready?" | `trigger-setup`, `provider-builder`, `flowdown-tools` | Inspect `flow.providers.approval`, explain evidence, activate only after explicit approval and no blockers. |
+| Set up automatic starts | "run every weekday", "when an email arrives", "watch this API", "connect this webhook" | `provider-setup`, plus `flowdown-tools` | Tell the operator the steps; capture a real sample event; register; activate after explicit approval. |
+| Approve or activate provider | "approve this provider", "turn on this trigger", "is this provider ready?" | `provider-setup`, `flowdown-tools` | Inspect `flow.providers.approval`, explain evidence, activate only after explicit approval and no blockers. |
 | Debug trigger/provider/run | "did not fire", "fired too often", "provider approval failed", "artifact crashed" | `trigger-debugging`, `flowdown-tools`, then `flowdown` or `flowdown-compiler` as needed | Debug source trigger, accepted build, provider state, event audit, trigger match, source hash, artifact run, logs, result, and healing. |
 | Credentials or secrets | "connect account", "API key", "password", "OAuth" | `agent-security`, `user-prompt` | Collect secrets through secure prompts/vault references. Never put them in `FLOW.md`, provider notes, or chat. |
 
@@ -193,15 +191,12 @@ Use this map whenever a user mentions flows, Flowdown, `FLOW.md`, compiling, acc
 
 - `flowdown` — authoring, linting, and previewing readable Flowdown source
 - `flow-router` — chooses the correct Flowdown sub-workflow before acting
-- `flowdown-compile` — operator entry point for job-based compile/recompile workflow
-- `flowdown-compile-coordinator` — coordinator-only compile job plan and task split
-- `flowdown-tools` — concrete CLI, SDK, and gateway method surface for Flowdown lifecycle operations
-- `flowdown-compiler` — compile readable FLOW.md source into executable artifacts
-- `flowdown-compiler-validation` — independent second sweep before build acceptance
-- `flowdown-build-acceptance` — mechanical registration/acceptance after validation passes
-- `nano-flow-compiler` — force-loaded compiler-agent router for choosing the correct compile-stage skill
-- `trigger-setup` — operator-facing trigger wiring
-- `provider-builder` — author a custom trigger provider when stock primitives don't fit
+- `flowdown-compile` — operator entry point: creates a managed compile job
+- `flowdown-compile-coordinator` — coordinator-session method (single worker per compile)
+- `flowdown-compiler` — the dedicated compiler agent's per-task procedure (writes artifact + manifest + notes, calls `flow.build`)
+- `flowdown-compiler-system` — the compiler agent's persistent identity / mental model
+- `flowdown-tools` — concrete CLI and gateway method surface for Flowdown lifecycle operations
+- `provider-setup` — operator-chat-led trigger source setup (any kind: webhook, poller, IMAP, channel-message, cron, listener)
 - `trigger-debugging` — diagnose "trigger isn't firing as expected"
 - `easy-orchestration` — how flows compose with jobs
 - `work-router` — routing between chat / flow / job tiers

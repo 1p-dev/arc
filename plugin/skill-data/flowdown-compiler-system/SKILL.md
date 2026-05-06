@@ -250,8 +250,9 @@ code in the flow artifact, or quietly downgrade the flow.
 - The four-sub-agent fan-out (coordinator → compiler → validator →
   acceptance) collapses to one worker per compile.
 - The `flowdown-compiler-validation` and `flowdown-build-acceptance`
-  skills are tombstoned. The compiler smokes its own work; the platform
-  smokes the accepted manifest.
+  skills were deleted entirely. The compiler smokes its own work; the
+  platform smokes the accepted manifest. There is no separate
+  validation or acceptance worker.
 - The universal tool catalogue (`flowdown tool list`/`describe`/`probe`
   and `flowdown tool <name>` for arbitrary external systems) is gone.
 - The static contract validator (`runtimeCommandContracts`, `argvShape`,

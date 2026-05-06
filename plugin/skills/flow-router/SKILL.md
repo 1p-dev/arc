@@ -72,11 +72,10 @@ For full explanations of these routes, read `easy-flows`.
 | New or edited `FLOW.md` | `flowdown` |
 | Lint/review/preview source | `flowdown` |
 | Compile into executable artifact | `flowdown-compile` |
-| Accept or run a build | `flowdown`, `flowdown-tools` |
+| Accept or run a build | `flowdown-compile` (creates a managed compile job that smokes and accepts), then `flowdown-tools` for inspection |
 | Manage CLI, SDK, gateway methods, runs, providers, or diagnostics | `flowdown-tools` |
-| Scheduled/event automation | `trigger-setup`, `flowdown-tools` |
-| Custom watcher/provider | `provider-builder` |
-| Provider approval | `trigger-setup`, `provider-builder`, `flowdown-tools` |
+| Set up a trigger source (webhook, poller, IMAP, channel, cron, custom listener) | `provider-setup` |
+| Provider approval / activation | `provider-setup`, `flowdown-tools` |
 | Trigger/provider failure | `trigger-debugging`, `flowdown-tools` |
 | Runtime/artifact failure | `flowdown`, `flowdown-compile`, `flowdown-tools`, then runtime healing evidence |
 | Credentials/secrets | `agent-security`, usually with `user-prompt` |

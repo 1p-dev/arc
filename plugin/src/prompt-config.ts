@@ -160,15 +160,13 @@ export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
   coordinator: ["work-router", "job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
   general: ["work-router", "google-workspace", "web-tools", "sidecar", ...COMMON_HINTS],
   "flowdown-compiler": [
-    "nano-flow-compiler",
+    "flowdown-compiler-system",
     "flowdown",
     "flowdown-compile-coordinator",
     "flow-router",
     "flowdown-tools",
-    "flowdown-compiler-validation",
-    "flowdown-build-acceptance",
-    "flowdown-executor",
-    "flowdown-post-run-review",
+    "provider-setup",
+    "trigger-debugging",
     "engineering-backend-architect",
     "engineering-database-optimizer",
     ...COMMON_HINTS,
@@ -276,7 +274,7 @@ export const ROLE_FORCE_DEFAULTS: Record<string, string[]> = {
   sysadmin: [...NANO_BASELINE, ...NANO_WORKER, ...NANO_CONFIG, "nano-services", ...SECURITY, "job-worker-sysadmin"],
   debugger: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "job-debugger"],
   general: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY],
-  "flowdown-compiler": [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "nano-flow-compiler"],
+  "flowdown-compiler": [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "flowdown-compiler-system"],
   passthrough: [],
   /** Sandboxed agents (any sandbox=true). Keyed by the literal 'sandbox'
    *  pseudo-role so callers can request it when they know the agent is

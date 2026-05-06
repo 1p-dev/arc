@@ -43,13 +43,12 @@ const FLOWDOWN_SKILL_HINTS = [
   "flowdown",
   "flowdown-compile",
   "flowdown-compile-coordinator",
+  "flowdown-compiler",
+  "flowdown-compiler-system",
   "flow-router",
   "flowdown-tools",
-  "flowdown-compiler",
-  "flowdown-compiler-validation",
-  "flowdown-build-acceptance",
-  "flowdown-executor",
-  "flowdown-post-run-review",
+  "provider-setup",
+  "trigger-debugging",
   "engineering-backend-architect",
   "engineering-database-optimizer",
 ];
@@ -196,7 +195,7 @@ async function ensureFlowdownCompilerPromptConfig(
       skillPreload: true,
     },
     skills: {
-      forceLoaded: [...new Set([...requiredForce, ...currentForce, "nano-flow-compiler"])],
+      forceLoaded: [...new Set([...requiredForce, ...currentForce, "flowdown-compiler-system"])],
       hinted: [...new Set([...requiredHints, ...currentHints, ...FLOWDOWN_SKILL_HINTS])],
     },
   };
