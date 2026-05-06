@@ -18,6 +18,37 @@ This skill is the coordinator's field manual. The core step-by-step workflow liv
 
 ---
 
+## Step 0 (do FIRST every session): Detect specialist coordinator skill
+
+**Before any planning, read the job title and brief.** Some job kinds have
+a dedicated coordinator skill that overrides the generic patterns in this
+file. If one applies, load it first and follow it exclusively for the
+rest of the run. Do not write a generic "Setup & Plan + delegate to a
+general worker" plan when a specialist coordinator says otherwise.
+
+| Job kind | Signals (in title, slug, or brief) | Load and follow |
+|---|---|---|
+| Flowdown compile / recompile | "Compile Flowdown", "compile-flowdown-<flow-slug>", brief mentions `FLOW.md` / Flowdown / `flowdown-compiler` / `flow.build` / `flowdown-compile-coordinator` | `flowdown-compile-coordinator` |
+
+**How to do this**: call `skills_load({ skill: "flowdown-compile-coordinator" })`
+(or whichever specialist applies) **before** you write `plan.md`, before you
+spawn any worker, and before you run job_status more than once. The
+specialist skill will tell you what plan to write, what tasks to create,
+and which agents to assign. The patterns below in this file are the
+generic fallback for jobs that don't match any specialist.
+
+If you skip this step and start planning generically when a specialist
+applies, you will produce a wrong-shaped plan (e.g. a v2-style three-task
+fan-out for a Flowdown compile that should be one single-worker task).
+That wastes a job, contaminates the workspace, and the operator has to
+start over. Don't.
+
+If a job's brief contains explicit "Coordinator instructions: Read X, Y,
+Z before planning", treat that as imperative -- load each named skill
+before continuing.
+
+---
+
 ## Operator Communication
 
 The operator is the human who created this job.
