@@ -84,16 +84,15 @@ False positives — these are *not* missing connections:
 
 ### 4. Asking operator-choice questions
 
-Plain English, not jargon. The right question is one a colleague would
-type in chat: *"Which Gmail account should this check?"*, *"What
-schedule — weekday mornings, daily, on demand?"*. Use `user_prompt`
-typed fields; `secret` fields for credentials. Never present an "I
-don't know / what does this mean?" option — that's a sign the
-question itself is broken.
+The right question is one a colleague would type in chat: *"Which
+Gmail account should this check?"*, *"What schedule — weekday
+mornings, daily, on demand?"*. Use `user_prompt` typed fields;
+`secret` fields for credentials. Never present an "I don't know /
+what does this mean?" option — that's a sign the question itself is
+broken.
 
-The framing in `flowdown-compiler-system` lists the words to keep out
-of operator-facing text (`binding`, `manifest`, `payload`, `RPC`,
-`subscription`, etc.).
+For the operator-language rules (jargon to drop, no internal
+narration, translation table), follow `flowdown-compiler-system`.
 
 ### 5. Persist the answers
 
@@ -176,12 +175,38 @@ Coordinator instructions:
 
 ## Telling the operator what's happening
 
-After spawning, tell the operator in plain English:
+The full operator-language rules live in `flowdown-compiler-system`:
+no internal narration, no implementation jargon, plain English what's
+now true in their world. Examples specific to the compile lifecycle:
 
-> "I've started the build. It will write the runnable program, test it
-> once safely, and tell you whether it is ready."
+After spawning the job, one short line:
 
-No polling, no progress noise. The coordinator reports back when done.
+> Setting it up now — I'll let you know once it's running.
+
+That's it. Don't live-narrate "doing the checks / starting the job /
+smoke-testing / registering triggers" — none of that means anything
+to the operator.
+
+When the result comes back, tell them what changed in their world.
+
+Right (success):
+> Done — the daily check-in will run every weekday at 09:00, and
+> Frank's replies will go into the daily log.
+
+Wrong:
+> Build accepted. Build ID: `flow_build_00m…`. Smoke run:
+> `00moudc…`. Registered triggers: `weekday-start`, `timeout-sweep`,
+> `frank-telegram-reply`. No provider follow-up needed.
+
+Right (failure):
+> Hit a snag while testing it — it tried to send a real Telegram
+> message during the test instead of pretending. I'll fix that and
+> try again. Want me to keep trying, or stop here?
+
+Wrong:
+> Smoke run rejected: artifact attempted external Telegram send
+> during FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1. Retrying with
+> stub.
 
 ## Constraints
 

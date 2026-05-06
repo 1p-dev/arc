@@ -161,9 +161,31 @@ people) needs an explicit approval or safety rule.
 6. Run `flowdown_lint`. Fix and re-lint until clean.
 7. Open with `workspace_preview` (mode `wide`); use `panel_command`
    to focus important steps.
+8. **Offer the next step.** Source on its own doesn't run anything —
+   compiling is what makes it actually work. After a new flow or any
+   edit that changes how the flow would behave at runtime (steps,
+   triggers, approvals, recipients, schedules, business rules, etc.),
+   end your reply with a `confirm` `user_prompt` asking whether to
+   build it now. Don't make the operator remember the next step
+   themselves.
 
 Don't present a flow as done if it passes lint but still reads like
 pseudo-code.
+
+### Offering the rebuild
+
+For a brand-new flow or any behaviour-changing edit:
+
+> Want me to set this up to run?
+> [Yes, set it up] [Not yet]
+
+Operator language only — see `flowdown-compiler-system` for the rules
+on what words to keep out. On a yes, hand off to `flowdown-compile`.
+On no, stop.
+
+For tiny cosmetic edits (typo fixes, healing-note wording tweaks that
+don't change runtime behaviour), don't offer the rebuild — just say
+the change is saved.
 
 ## Lint failures to know
 

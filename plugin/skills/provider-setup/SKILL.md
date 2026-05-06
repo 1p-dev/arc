@@ -28,7 +28,8 @@ knowledge — they carry the account and the click. Expect to iterate.
 ## The rule — tell, don't ask
 
 You don't ask the operator technical questions. You tell them what to
-do.
+do. Full operator-language rules in `flowdown-compiler-system`; the
+provider-setup-specific shape is:
 
 Wrong:
 > What fields does a Zendesk ticket have?
@@ -44,8 +45,8 @@ Right:
 > Then create one test ticket so I can see what comes through.
 
 The operator's role is what only they can do: log in, click, fire one
-test event, name the provider, approve activation. If you don't already
-know how the source system works, look it up — vendor docs, your own
+test event, name the connection, approve it. If you don't already know
+how the source system works, look it up — vendor docs, your own
 skills, web search. Don't outsource that question to the operator.
 
 ## Pick the kind
