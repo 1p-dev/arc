@@ -4,6 +4,8 @@ import {
   MarkdownEditorContent,
   MarkdownEditorRoot,
 } from "@/components/MarkdownEditor";
+import { isEffectivelyEmpty } from "@/lib/notes-api";
+import { EditorBody } from "./EditorBody";
 import { NotesToolbar } from "./NotesToolbar";
 import { useNotes, type NoteEntry, type StickerEntry } from "@/contexts/useNotes";
 
@@ -149,6 +151,14 @@ export function NoteSticker({ sticker, note }: NoteStickerProps) {
   const contentRef = useRef(note.content);
   useEffect(() => { contentRef.current = note.content; }, [note.content]);
 
+  // Refs to the latest saveNote / deleteIfEmpty so the unmount cleanup can
+  // be registered with empty deps (= run only on real unmount, never on
+  // intermediate re-renders where the callback identity might shift).
+  const saveNoteRef = useRef(saveNote);
+  saveNoteRef.current = saveNote;
+  const deleteIfEmptyRef = useRef(deleteIfEmpty);
+  deleteIfEmptyRef.current = deleteIfEmpty;
+
   // On tear-down: flush any pending save AND silently drop the note if it
   // ended up empty (covers "user popped open a fresh sticker, didn't type,
   // closed it" — we don't want orphan empty notes piling up).
@@ -164,15 +174,15 @@ export function NoteSticker({ sticker, note }: NoteStickerProps) {
 
       const finalContent = pending !== null ? pending : contentRef.current;
 
-      if (finalContent.trim().length === 0) {
-        void deleteIfEmpty(id, finalContent);
+      if (isEffectivelyEmpty(finalContent)) {
+        void deleteIfEmptyRef.current(id, finalContent);
         return;
       }
       if (pending !== null) {
-        void saveNote(id, pending);
+        void saveNoteRef.current(id, pending);
       }
     };
-  }, [saveNote, deleteIfEmpty]);
+  }, []);
 
   const handleChange = useCallback(
     (md: string) => {
@@ -199,7 +209,7 @@ export function NoteSticker({ sticker, note }: NoteStickerProps) {
         height: size.h,
         zIndex: Z_BASE + sticker.z,
       }}
-      className="bg-yellow-100 text-gray-900 rounded-md shadow-xl border border-yellow-300/80 flex flex-col overflow-hidden"
+      className="bg-yellow-50 text-gray-900 rounded-md shadow-xl border border-yellow-200/70 flex flex-col overflow-hidden"
     >
       <MarkdownEditorRoot
         value={note.content}
@@ -214,14 +224,14 @@ export function NoteSticker({ sticker, note }: NoteStickerProps) {
           onPointerMove={handleHeaderPointerMove}
           onPointerUp={handleHeaderPointerUp}
           onPointerCancel={handleHeaderPointerUp}
-          className="flex items-center gap-1 px-1.5 py-1 cursor-grab active:cursor-grabbing bg-yellow-200/70 border-b border-yellow-300/70 shrink-0 touch-none select-none"
+          className="flex items-center gap-1 px-1.5 py-1 cursor-grab active:cursor-grabbing bg-yellow-100/70 border-b border-yellow-200/60 shrink-0 touch-none select-none"
         >
           {/* Drag affordance: pinned to the left of the toolbar so it's
               always visible even when the markdown buttons overflow into
               their horizontal scroll area. */}
           <GripVertical
             aria-hidden
-            className="shrink-0 w-3.5 h-3.5 text-yellow-900/60"
+            className="shrink-0 w-3.5 h-3.5 text-yellow-800/55"
           />
           <div className="flex-1 min-w-0 overflow-x-auto scrollbar-none">
             <NotesToolbar />
@@ -229,30 +239,42 @@ export function NoteSticker({ sticker, note }: NoteStickerProps) {
           <button
             onClick={(e) => { e.stopPropagation(); unpinSticker(note.id); }}
             onPointerDown={(e) => e.stopPropagation()}
-            className="shrink-0 flex items-center justify-center w-6 h-6 rounded hover:bg-yellow-300/80 transition-colors"
+            className="shrink-0 flex items-center justify-center w-6 h-6 rounded hover:bg-yellow-200/70 transition-colors"
             title="Close (note stays in Notes)"
           >
-            <X className="w-3.5 h-3.5 text-yellow-900" />
+            <X className="w-3.5 h-3.5 text-yellow-800" />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto px-3 py-2 scrollbar-thin">
+        <EditorBody>
           <MarkdownEditorContent
             placeholder="Write..."
-            className="prose prose-sm max-w-none focus:outline-none min-h-full text-sm text-gray-900"
+            className="prose prose-sm max-w-none focus:outline-none min-h-full px-3 py-2 text-sm text-gray-900"
           />
-        </div>
+        </EditorBody>
       </MarkdownEditorRoot>
       <div
         onPointerDown={handleResizePointerDown}
         onPointerMove={handleResizePointerMove}
         onPointerUp={handleResizePointerUp}
         onPointerCancel={handleResizePointerUp}
-        className="absolute bottom-0 right-0 w-3.5 h-3.5 cursor-nwse-resize touch-none"
-        style={{
-          background:
-            "linear-gradient(135deg, transparent 50%, rgba(120, 100, 0, 0.45) 50%)",
-        }}
-      />
+        className="absolute bottom-0 right-0 p-1 cursor-nwse-resize touch-none flex items-end justify-end"
+        title="Drag to resize"
+      >
+        {/* Triangle of dots: 1 / 2 / 3 from top-right to bottom row,
+            concentrated in the corner like a stair-step grip. */}
+        <svg
+          aria-hidden
+          viewBox="0 0 12 12"
+          className="w-3 h-3 text-yellow-700/45"
+        >
+          <circle cx="10" cy="4" r="1" fill="currentColor" />
+          <circle cx="7" cy="7" r="1" fill="currentColor" />
+          <circle cx="10" cy="7" r="1" fill="currentColor" />
+          <circle cx="4" cy="10" r="1" fill="currentColor" />
+          <circle cx="7" cy="10" r="1" fill="currentColor" />
+          <circle cx="10" cy="10" r="1" fill="currentColor" />
+        </svg>
+      </div>
     </div>
   );
 }

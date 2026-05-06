@@ -33,6 +33,8 @@ import {
   MarkdownEditorContent,
   MarkdownEditorRoot,
 } from "@/components/MarkdownEditor";
+import { isEffectivelyEmpty } from "@/lib/notes-api";
+import { EditorBody } from "./EditorBody";
 import { NotesToolbar } from "./NotesToolbar";
 import {
   useNotes,
@@ -428,7 +430,13 @@ function EditorView({ note, pinned, onClose, onTogglePin, onDelete }: EditorView
   const contentRef = useRef(note.content);
   useEffect(() => { contentRef.current = note.content; }, [note.content]);
 
+  const saveNoteRef = useRef(saveNote);
+  saveNoteRef.current = saveNote;
+  const deleteIfEmptyRef = useRef(deleteIfEmpty);
+  deleteIfEmptyRef.current = deleteIfEmpty;
+
   // On unmount: flush any pending edit, AND silently drop the note if empty.
+  // Refs are used so this fires only on real unmount, never on re-renders.
   useEffect(() => {
     return () => {
       const id = noteIdRef.current;
@@ -441,15 +449,15 @@ function EditorView({ note, pinned, onClose, onTogglePin, onDelete }: EditorView
 
       const finalContent = pending !== null ? pending : contentRef.current;
 
-      if (finalContent.trim().length === 0) {
-        void deleteIfEmpty(id, finalContent);
+      if (isEffectivelyEmpty(finalContent)) {
+        void deleteIfEmptyRef.current(id, finalContent);
         return;
       }
       if (pending !== null) {
-        void saveNote(id, pending);
+        void saveNoteRef.current(id, pending);
       }
     };
-  }, [saveNote, deleteIfEmpty]);
+  }, []);
 
   const handleChange = useCallback(
     (md: string) => {
@@ -515,12 +523,12 @@ function EditorView({ note, pinned, onClose, onTogglePin, onDelete }: EditorView
           <X className="w-3.5 h-3.5" />
         </button>
       </div>
-      <div className="h-[min(22rem,calc(100vh-14rem))] overflow-y-auto px-3 py-2 scrollbar-thin">
+      <EditorBody className="h-[min(22rem,calc(100vh-14rem))] flex-none">
         <MarkdownEditorContent
           placeholder="Type your note..."
-          className="prose prose-sm dark:prose-invert max-w-none focus:outline-none min-h-full text-sm"
+          className="prose prose-sm dark:prose-invert max-w-none focus:outline-none min-h-full px-3 py-2 text-sm"
         />
-      </div>
+      </EditorBody>
     </MarkdownEditorRoot>
   );
 }

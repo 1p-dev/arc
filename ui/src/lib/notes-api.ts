@@ -139,10 +139,21 @@ export function parseNoteIdFromPath(path: string): string | null {
   return m ? m[1] : null;
 }
 
+// Plate.js emits an "empty" editor as `​\n` (zero-width space +
+// newline). JavaScript's trim() doesn't strip ZWSP / similar invisible
+// characters, so a vanilla `s.trim() === ""` check would treat freshly
+// created empty notes as non-empty. This helper strips the invisible
+// joiners we've actually seen Plate emit and then trims regular whitespace.
+const INVISIBLE_RE = /[​‌‍⁠﻿]/g;
+
+export function isEffectivelyEmpty(s: string): boolean {
+  return s.replace(INVISIBLE_RE, "").trim().length === 0;
+}
+
 export function notePreview(markdown: string): { first: string; second: string } {
   const lines = markdown
     .split("\n")
-    .map((l) => l.replace(/^#+\s*/, "").trim())
+    .map((l) => l.replace(/^#+\s*/, "").replace(INVISIBLE_RE, "").trim())
     .filter((l) => l.length > 0);
   return { first: lines[0] ?? "", second: lines[1] ?? "" };
 }

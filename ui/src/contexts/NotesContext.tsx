@@ -11,6 +11,7 @@ import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import {
   deleteNote as apiDeleteNote,
   ensureNotesWorkspace,
+  isEffectivelyEmpty,
   listNotes,
   notePreview,
   newNoteId,
@@ -52,21 +53,37 @@ const ACTIVE_NOTES_CACHE_LS_KEY = "agency-agent:notes:active-cache";
 
 function readStickersFromStorage(): StickerEntry[] {
   if (typeof window === "undefined") return [];
+  const vw = window.innerWidth || 1920;
+  const vh = window.innerHeight || 1080;
   try {
     const raw = window.localStorage.getItem(STICKERS_LS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (s): s is StickerEntry =>
-        s &&
-        typeof s.noteId === "string" &&
-        typeof s.x === "number" &&
-        typeof s.y === "number" &&
-        typeof s.w === "number" &&
-        typeof s.h === "number" &&
-        typeof s.z === "number",
-    );
+    const out: StickerEntry[] = [];
+    for (const s of parsed) {
+      if (!s || typeof s !== "object") continue;
+      if (typeof s.noteId !== "string") continue;
+      if (typeof s.w !== "number" || typeof s.h !== "number") continue;
+      if (typeof s.z !== "number") continue;
+      // Canonical position is xPct/yPct. If absent (legacy entries that
+      // stored only pixels), derive percentages from the current viewport
+      // — best-effort, but keeps positions sane.
+      const hasPct =
+        typeof s.xPct === "number" && typeof s.yPct === "number";
+      const xPct = hasPct ? s.xPct : (typeof s.x === "number" ? s.x / vw : 0.5);
+      const yPct = hasPct ? s.yPct : (typeof s.y === "number" ? s.y / vh : 0.3);
+      // ALWAYS rederive pixel x/y from canonical xPct/yPct against the
+      // CURRENT viewport. Stored x/y is from whatever viewport was active
+      // at save time and is stale on reload (different monitor / size).
+      // Clamp visually so stickers stay on-screen.
+      const maxX = Math.max(4, vw - s.w - 4);
+      const maxY = Math.max(4, vh - 36);
+      const x = Math.min(Math.max(4, xPct * vw), maxX);
+      const y = Math.min(Math.max(4, yPct * vh), maxY);
+      out.push({ noteId: s.noteId, x, y, xPct, yPct, w: s.w, h: s.h, z: s.z });
+    }
+    return out;
   } catch {
     return [];
   }
@@ -83,6 +100,8 @@ function writeStickersToStorage(stickers: StickerEntry[]): void {
 
 function readPositionsFromStorage(): Record<string, StickerLayout> {
   if (typeof window === "undefined") return {};
+  const vw = window.innerWidth || 1920;
+  const vh = window.innerHeight || 1080;
   try {
     const raw = window.localStorage.getItem(STICKER_POSITIONS_LS_KEY);
     if (!raw) return {};
@@ -90,16 +109,22 @@ function readPositionsFromStorage(): Record<string, StickerLayout> {
     if (!parsed || typeof parsed !== "object") return {};
     const out: Record<string, StickerLayout> = {};
     for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-      if (
-        v &&
-        typeof v === "object" &&
-        typeof (v as StickerLayout).x === "number" &&
-        typeof (v as StickerLayout).y === "number" &&
-        typeof (v as StickerLayout).w === "number" &&
-        typeof (v as StickerLayout).h === "number"
-      ) {
-        out[k] = v as StickerLayout;
-      }
+      if (!v || typeof v !== "object") continue;
+      const r = v as Partial<StickerLayout> & { x?: number; y?: number };
+      if (typeof r.w !== "number" || typeof r.h !== "number") continue;
+      const xPct =
+        typeof r.xPct === "number"
+          ? r.xPct
+          : typeof r.x === "number"
+          ? r.x / vw
+          : 0.5;
+      const yPct =
+        typeof r.yPct === "number"
+          ? r.yPct
+          : typeof r.y === "number"
+          ? r.y / vh
+          : 0.3;
+      out[k] = { xPct, yPct, w: r.w, h: r.h };
     }
     return out;
   } catch {
@@ -433,7 +458,7 @@ export function NotesProvider({ children }: { children: ReactNode }) {
         if (!note) return false;
         content = note.content;
       }
-      if (content.trim().length > 0) return false;
+      if (!isEffectivelyEmpty(content)) return false;
 
       silentlyDeletedRef.current.add(id);
 
@@ -447,11 +472,11 @@ export function NotesProvider({ children }: { children: ReactNode }) {
 
       try {
         await apiDeleteNote(gw, wsId, id);
-      } catch {
-        // best-effort
-      } finally {
-        silentlyDeletedRef.current.delete(id);
+      } catch (err) {
+        // eslint-disable-next-line no-console
+        console.warn("[Notes] deleteIfEmpty server delete failed", { id, err });
       }
+      setTimeout(() => silentlyDeletedRef.current.delete(id), 3000);
       return true;
     },
     [gw],
@@ -471,31 +496,55 @@ export function NotesProvider({ children }: { children: ReactNode }) {
         return current;
       }
 
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
       const w = 320;
       const h = 360;
       const maxZ = current.reduce((acc, s) => Math.max(acc, s.z), 0);
 
       const remembered = positionsRef.current[id];
       if (remembered) {
-        const clampedW = Math.min(remembered.w, Math.max(220, window.innerWidth - 8));
-        const clampedH = Math.min(remembered.h, Math.max(200, window.innerHeight - 8));
-        const maxX = Math.max(4, window.innerWidth - clampedW - 4);
-        const maxY = Math.max(4, window.innerHeight - 36);
-        const x = Math.min(Math.max(4, remembered.x), maxX);
-        const y = Math.min(Math.max(4, remembered.y), maxY);
+        const clampedW = Math.min(remembered.w, Math.max(220, vw - 8));
+        const clampedH = Math.min(remembered.h, Math.max(200, vh - 8));
+        const x = Math.min(
+          Math.max(4, remembered.xPct * vw),
+          Math.max(4, vw - clampedW - 4),
+        );
+        const y = Math.min(
+          Math.max(4, remembered.yPct * vh),
+          Math.max(4, vh - 36),
+        );
         return [
           ...current,
-          { noteId: id, x, y, w: clampedW, h: clampedH, z: maxZ + 1 },
+          {
+            noteId: id,
+            x,
+            y,
+            xPct: remembered.xPct,
+            yPct: remembered.yPct,
+            w: clampedW,
+            h: clampedH,
+            z: maxZ + 1,
+          },
         ];
       }
 
       const offset = current.length * 28;
-      const baseX = Math.max(40, window.innerWidth - w - 80 - offset);
-      const baseY = Math.max(
-        40,
-        Math.floor(window.innerHeight / 2) - Math.floor(h / 2) + offset,
-      );
-      return [...current, { noteId: id, x: baseX, y: baseY, w, h, z: maxZ + 1 }];
+      const baseX = Math.max(40, vw - w - 80 - offset);
+      const baseY = Math.max(40, Math.floor(vh / 2) - Math.floor(h / 2) + offset);
+      return [
+        ...current,
+        {
+          noteId: id,
+          x: baseX,
+          y: baseY,
+          xPct: vw > 0 ? baseX / vw : 0.5,
+          yPct: vh > 0 ? baseY / vh : 0.3,
+          w,
+          h,
+          z: maxZ + 1,
+        },
+      ];
     });
     return success;
   }, []);
@@ -504,8 +553,8 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     const sticker = openStickersRef.current.find((s) => s.noteId === id);
     if (sticker) {
       positionsRef.current[id] = {
-        x: sticker.x,
-        y: sticker.y,
+        xPct: sticker.xPct,
+        yPct: sticker.yPct,
         w: sticker.w,
         h: sticker.h,
       };
@@ -515,15 +564,21 @@ export function NotesProvider({ children }: { children: ReactNode }) {
   }, [persistPositions]);
 
   const moveSticker = useCallback((id: string, x: number, y: number) => {
+    const vw = window.innerWidth || 1;
+    const vh = window.innerHeight || 1;
+    const xPct = x / vw;
+    const yPct = y / vh;
     setOpenStickers((current) =>
-      current.map((s) => (s.noteId === id ? { ...s, x, y } : s)),
+      current.map((s) =>
+        s.noteId === id ? { ...s, x, y, xPct, yPct } : s,
+      ),
     );
     const layout = positionsRef.current[id];
     if (layout) {
-      positionsRef.current[id] = { ...layout, x, y };
+      positionsRef.current[id] = { ...layout, xPct, yPct };
     } else {
       const cur = openStickersRef.current.find((s) => s.noteId === id);
-      if (cur) positionsRef.current[id] = { x, y, w: cur.w, h: cur.h };
+      if (cur) positionsRef.current[id] = { xPct, yPct, w: cur.w, h: cur.h };
     }
     persistPositions();
   }, [persistPositions]);
@@ -537,10 +592,43 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       positionsRef.current[id] = { ...layout, w, h };
     } else {
       const cur = openStickersRef.current.find((s) => s.noteId === id);
-      if (cur) positionsRef.current[id] = { x: cur.x, y: cur.y, w, h };
+      if (cur) {
+        positionsRef.current[id] = {
+          xPct: cur.xPct,
+          yPct: cur.yPct,
+          w,
+          h,
+        };
+      }
     }
     persistPositions();
   }, [persistPositions]);
+
+  const applyViewport = useCallback(() => {
+    if (typeof window === "undefined") return;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    setOpenStickers((curr) => {
+      let mutated = false;
+      const next = curr.map((s) => {
+        const maxW = Math.max(220, vw - 8);
+        const maxH = Math.max(200, vh - 8);
+        const w = Math.min(s.w, maxW);
+        const h = Math.min(s.h, maxH);
+        const maxX = Math.max(4, vw - w - 4);
+        const maxY = Math.max(4, vh - 36);
+        const x = Math.min(Math.max(4, s.xPct * vw), maxX);
+        const y = Math.min(Math.max(4, s.yPct * vh), maxY);
+        if (x === s.x && y === s.y && w === s.w && h === s.h) return s;
+        mutated = true;
+        // IMPORTANT: keep xPct / yPct untouched. The clamp to current
+        // viewport bounds is a *render* concern; the user's canonical
+        // position must survive shrink-then-expand cycles.
+        return { ...s, x, y, w, h };
+      });
+      return mutated ? next : curr;
+    });
+  }, []);
 
   const bringStickerToFront = useCallback((id: string) => {
     setOpenStickers((current) => {
@@ -584,6 +672,7 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     unpinSticker,
     moveSticker,
     resizeSticker,
+    applyViewport,
     bringStickerToFront,
   };
 

@@ -55,11 +55,11 @@ export function NewStickerCorner() {
             "transition-all duration-200 ease-out",
             // Paper look: subtle gradient for slight curl, soft border on
             // the visible edges, drop shadow toward the screen centre.
-            "bg-gradient-to-br from-yellow-100 to-yellow-300",
-            "group-hover:from-yellow-200 group-hover:to-yellow-300",
-            "border border-yellow-600/25 rounded-sm",
-            "shadow-[-12px_6px_22px_-6px_rgba(0,0,0,0.25)]",
-            "text-yellow-900",
+            "bg-gradient-to-br from-yellow-50 to-yellow-200",
+            "group-hover:from-yellow-100 group-hover:to-yellow-200",
+            "border border-yellow-400/25 rounded-sm",
+            "shadow-[-12px_6px_22px_-6px_rgba(0,0,0,0.18)]",
+            "text-yellow-800",
             atLimit && "opacity-60",
           )}
         >

@@ -5,30 +5,19 @@ import { NoteSticker } from "./NoteSticker";
 import { useStickerCapable } from "./useStickerCapable";
 
 export function StickyLayer() {
-  const { openStickers, notes, moveSticker, resizeSticker } = useNotes();
+  const { openStickers, notes, applyViewport } = useNotes();
   const stickerCapable = useStickerCapable();
 
-  // Clamp sticker positions/sizes back into the viewport when the window
-  // shrinks. We accept a stale sticker for one tick to avoid lag.
+  // On window resize / monitor change: re-derive every sticker's pixel
+  // position from its canonical xPct/yPct for the new viewport. Pure render
+  // adjustment -- the user's canonical position is preserved, so when the
+  // window grows back the sticker returns to the same relative spot.
   useEffect(() => {
     if (!stickerCapable) return;
-    const handler = () => {
-      for (const s of openStickers) {
-        const maxW = Math.max(220, window.innerWidth - 8);
-        const maxH = Math.max(200, window.innerHeight - 8);
-        const newW = Math.min(s.w, maxW);
-        const newH = Math.min(s.h, maxH);
-        const maxX = window.innerWidth - newW - 4;
-        const maxY = window.innerHeight - 36;
-        const newX = Math.min(Math.max(4, s.x), Math.max(4, maxX));
-        const newY = Math.min(Math.max(4, s.y), Math.max(4, maxY));
-        if (newW !== s.w || newH !== s.h) resizeSticker(s.noteId, newW, newH);
-        if (newX !== s.x || newY !== s.y) moveSticker(s.noteId, newX, newY);
-      }
-    };
+    const handler = () => applyViewport();
     window.addEventListener("resize", handler);
     return () => window.removeEventListener("resize", handler);
-  }, [openStickers, stickerCapable, moveSticker, resizeSticker]);
+  }, [stickerCapable, applyViewport]);
 
   if (!stickerCapable) return null;
   if (openStickers.length === 0) return null;
