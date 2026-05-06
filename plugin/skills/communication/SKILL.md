@@ -12,6 +12,34 @@ disable-model-invocation: true
 
 # Communication
 
+## Scope: OUTBOUND only (system → operator)
+
+This skill is **only** for the system reaching the operator. Operator
+notifications, operator questions, configuring which channels the
+operator wants to receive things on. One direction: out.
+
+**Do NOT use this skill when the operator wants a flow that responds to
+inbound messages.** Examples that are NOT this skill's job:
+
+- "When someone sends me a Telegram message, reply with X"
+- "When a Slack message mentions me, run a job"
+- "When an email arrives in my support inbox, summarise it"
+- "When a webhook fires from Zendesk, do Y"
+
+Those are flow-shaped requests with a channel-message (or webhook)
+trigger. Telegram / Slack / WhatsApp / email channel adapters
+**already exist** at the OpenClaw plugin layer; inbound messages
+already flow through `message_received` into the EventDispatcher as
+`channel.message:<channel>` events. The build chat just needs to
+author a `FLOW.md` and dispatch a compile job — no provider setup
+needed for these already-configured channels, and definitely no
+channel-binding or agent-thread-routing fiddling.
+
+For inbound-message flows, hand straight to `flow-router` →
+`flowdown-compile`.
+
+This skill is for the other direction.
+
 ## What this is for
 
 The **operator** is the human who owns this system -- the person agents, flows, and jobs are ultimately working for. Most of the time they're in a chat session with you directly, and normal chat or `user_prompt` is enough. But lots of work runs *without* them watching: scheduled jobs, flows paused on approval, long-running research, webhooks firing overnight. When any of that needs a human decision, a heads-up, or a go/no-go, it needs a way to reach the operator **wherever they actually are** -- their phone, their laptop, their inbox -- not just the chat window they've long since closed.

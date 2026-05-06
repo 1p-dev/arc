@@ -83,7 +83,9 @@ The request is to change *how the agent platform works*, not to produce a delive
 | Skills (split a too-long skill, audit shape) | `refactor-skill` |
 | Agents | `agent-ops` (then `site_admin` tools) |
 | Flows (authoring / editing / compiling / running) | `flow-router` |
-| Triggers / cron / scheduling / providers | `flow-router`, then `provider-setup` |
+| Triggers / cron / scheduling / providers | `flow-router`, then `provider-setup` if a new external source is needed |
+| Messaging — operator wants a flow that responds to Telegram / Slack / email / WhatsApp / etc. messages ("when I get X, do Y", "reply to Telegram with Z") | `flow-router` (this is a flow with a `channel.message` trigger; the channel adapter already exists, **don't** load `communication`) |
+| Messaging — operator wants the system to send THEM notifications on Telegram / Slack / etc. ("send my alerts here", "stop pinging me on Slack") | `communication` |
 | Memory (engram, save_memory, skill updates) | `agent-memory` |
 | Credentials / secrets / API keys | `agent-security` (collection via `user_prompt` `type: "secret"`) |
 
