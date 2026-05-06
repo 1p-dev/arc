@@ -52,44 +52,69 @@ top-of-file check that swaps real clients for no-op stubs in smoke mode.
 Side-effect-bearing platform calls (`operator-notify`, `operator-ask`)
 already dry-run inside the runtime when this flag is set.
 
-## What the artifact looks like
+## Start from a template
 
-A typical compiled artifact:
+Every flow compile begins by copying the closest matching reference
+template from `references/templates/` and adapting it. **Do not write
+artifacts from scratch.** The templates encode every gotcha learned the
+hard way (CLI invocation when `FLOWDOWN_CLI_PATH` points at a `.mjs`
+file, real-channel-event prefix stripping, smoke-mode side-effect
+stubbing, idempotency, etc.). Copying the template and editing a few
+constants converges in one or two attempts; greenfield generation
+typically burns the whole retry budget on rediscovering basic Node API
+shapes.
 
-```javascript
-import { Telegraf } from "telegraf";
-import fs from "node:fs";
-import { execFileSync } from "node:child_process";
+| Template | When to use |
+|---|---|
+| `references/templates/channel-reply.mjs` | Inbound channel.message → reply (Telegram, Slack, WhatsApp, email, webchat) |
+| `references/templates/cron-report.mjs` | Scheduled flows that gather data and produce a structured report |
+| `references/templates/webhook-action.mjs` | Webhook events (Zendesk, Stripe, GitHub, etc.) → external API call → notify |
+| `references/templates/email-triage.mjs` | Inbound email → agent classifies → auto-reply / escalate / archive |
+| `references/templates/human-approval-gate.mjs` | Preflight → block on operator approval → take destructive action |
+| `references/templates/multi-step-pipeline.mjs` | Batch processing with SQLite state, progress, heartbeat, agent calls |
 
-const SMOKE = process.env.FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS === "1";
-const FLOWDOWN_CLI = process.env.FLOWDOWN_CLI_PATH ?? "flowdown";
+Read the template you're starting from in full before editing. The
+constants and `// ----- adapt these for your flow -----` blocks are the
+intended edit points; everything else is shared boilerplate that's
+been tested.
 
-function flowdown(command, args = []) {
-  return execFileSync(FLOWDOWN_CLI, [command, ...args], { encoding: "utf8" });
-}
+## Node API conventions
 
-const event = JSON.parse(process.env.EASY_FLOW_INPUT_JSON);
-const creds = JSON.parse(fs.readFileSync(process.env.TELEGRAM_CREDENTIALS_PATH, "utf8"));
-const bot = SMOKE
-  ? { telegram: { sendMessage: async () => ({ ok: true, dryRun: true }) } }
-  : new Telegraf(creds.botToken);
+These are the conventions every Node artifact must follow. The templates
+already implement them; if you're editing or extending, keep them.
 
-flowdown("status", ["Replying to message"]);
-
-const incoming = event.payload.message;
-if (incoming.from?.isBot) {
-  flowdown("result", ["--json", JSON.stringify({ ok: true, action: "ignored-bot" })]);
-  process.exit(0);
-}
-
-await bot.telegram.sendMessage(incoming.chatId, `# ${incoming.text}`);
-flowdown("result", ["--json", JSON.stringify({ ok: true, action: "replied" })]);
-```
-
-That is the shape: `import` real packages, read credentials from
-shared files, do the work, save the result. Two CLI calls
-(`status`, `result`) for platform-mediated state. Direct telegraf for the
-external action.
+- **Use `execFileSync` from `node:child_process`** for invoking the
+  `flowdown` CLI. Not `spawn` (would need manual stdout piping). Not
+  `spawnFile` (does not exist in Node). Not `exec` (shell invocation —
+  argument escaping risk).
+- **Resolve `FLOWDOWN_CLI_PATH` via the `cliCommand()` helper** in the
+  templates. If it's a `.mjs`/`.cjs`/`.js` file or contains a path
+  separator, run it through `process.execPath` (i.e. `node <path>
+  args`). Otherwise invoke directly.
+- **Honour smoke env vars at the top of the file**:
+  ```javascript
+  const SMOKE = process.env.FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS === "1";
+  ```
+  Then short-circuit any external send / write / API call when
+  `SMOKE` is true.
+- **Real channel.message events arrive in `<channel>:<id>` form**
+  (e.g. `chatId: "telegram:555000123"`). The templates' `pickString` +
+  `stripChannelPrefix` pattern tolerates either form. Don't compare
+  against bare ids without normalising.
+- **`flowdown rpc flow.runtime.tools.call`** is the right RPC for
+  platform-mediated tools (`channel_send`, `operator_notify`,
+  `operator_ask`). Not `flow.tools.call`, not just the tool name.
+- **Reply to the inbound conversation** — use `event.chatId` (the
+  prefixed form the runtime delivered) as the `to:` field for
+  `channel_send`. Don't hardcode the destination from config; the
+  trigger filter already constrains which conversations fire.
+- **Always end with `process.exitCode = 1` on the failure branch** of
+  `main().catch`. The smoke run reads exit code; non-zero is the only
+  reliable failure signal.
+- **Stderr is captured by the smoke run** — write to `console.error`
+  alongside `flowdown log --level error` for important failures so the
+  smoke output names what went wrong even if the runtime log call
+  itself failed.
 
 ## Where credentials come from
 

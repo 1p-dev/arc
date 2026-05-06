@@ -217,6 +217,30 @@ implementation details.
 flow. A reusable Telegram bot provider should say what bot it watches,
 not that it exists for one specific flow.
 
+## Start from a template
+
+Every provider compile that needs an artifact begins by copying the
+closest matching reference template from `references/templates/` and
+adapting it. **Do not write provider artifacts from scratch.** The
+templates encode every gotcha learned the hard way (signature
+verification timing-safe compare, dedup keys, provider state
+persistence, smoke env var stubbing, etc.).
+
+| Template | When to use |
+|---|---|
+| `references/templates/poller.mjs` | URL/RSS/feed polling at fixed interval |
+| `references/templates/webhook.mjs` | HTTP endpoint receiving signed webhooks (Zendesk, Stripe, GitHub) |
+| `references/templates/imap-mailbox.mjs` | IMAP mailbox watcher emitting `channel.message:email` events |
+
+Read the template you're starting from in full. The constants and
+`// ----- adapt these -----` blocks are the intended edit points;
+everything else is shared boilerplate.
+
+For `cron` providers, no artifact is needed — the runtime owns the
+schedule. For `channel-message` providers (existing OpenClaw plugin
+adapters surfaced as Flowdown providers), no artifact is needed — the
+adapter already emits events through `message_received`.
+
 ## Provider artifacts
 
 When the kind needs an artifact (`webhook`, `poller`, `imap`,
