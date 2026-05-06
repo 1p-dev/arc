@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, useSearchParams } from "react-router-dom";
-import { AlertTriangle, ChevronDown, ChevronRight, Play, RefreshCw, Search, ShieldCheck, ShieldOff, Square, TestTube2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, Lock, Play, RefreshCw, Search, ShieldCheck, ShieldOff, Square, TestTube2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -293,7 +293,18 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
                         {isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                       </td>
                       <td className="px-3 py-3 align-top">
-                        <div className="truncate font-medium leading-5 text-foreground">{provider.name}</div>
+                        <div className="flex items-center gap-1.5">
+                          {provider.managedBy === "channel-adapter" && (
+                            <span
+                              className="inline-flex shrink-0 text-muted-foreground"
+                              title="Core system: managed by ~/.openclaw/openclaw.json. Toggling will edit the channel config directly."
+                              aria-label="Core system provider"
+                            >
+                              <Lock className="h-3.5 w-3.5" />
+                            </span>
+                          )}
+                          <div className="truncate font-medium leading-5 text-foreground">{provider.name}</div>
+                        </div>
                         <div className="mt-1 max-w-full truncate text-xs text-muted-foreground" title={providerDescription(provider)}>
                           {providerDescription(provider)}
                         </div>

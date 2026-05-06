@@ -3,7 +3,8 @@ import { GatewayContext } from "@/gateway/store";
 import type { GatewayClient } from "@/gateway/client";
 
 export type FlowProviderState = "draft" | "active" | "disabled";
-export type FlowProviderKind = "cron" | "poller" | "webhook" | "listener";
+export type FlowProviderKind = "cron" | "poller" | "webhook" | "listener" | "channel-message";
+export type FlowProviderManagedBy = "compiled-artifact" | "channel-adapter";
 
 export interface FlowProvider {
   id: string;
@@ -21,6 +22,7 @@ export interface FlowProvider {
   approvedAt: string | null;
   approvedBy: string | null;
   lastError: string | null;
+  managedBy: FlowProviderManagedBy;
 }
 
 export interface FlowProviderEvent {
