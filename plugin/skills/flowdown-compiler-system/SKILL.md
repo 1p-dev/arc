@@ -109,7 +109,9 @@ unless the operator explicitly asks for technical detail:
 `build` (as a noun) · `build id` · `runnable build` · `accepted build` ·
 `smoke` · `smoke-test` · `smoke run` · `smoke run id` ·
 `artifact` · `artefact` · `artifact id` ·
-`workspace id` · `flow id` · `job id` · UUIDs in general
+`workspace id` · `flow id` · `job id` · `run id` · `run ID` ·
+any `*_id` / `*ID` field · UUIDs in general (`flow_build_00…`,
+`flow_run_…`, `00mou…`, etc.)
 
 What to say instead:
 
@@ -124,6 +126,8 @@ What to say instead:
 | "compile notes" | "what we decided last time" |
 | "Telegram channel-message provider" | "your Telegram bot" |
 | "subscription filter on chatId" | "messages from Frank's chat" |
+| "Run ID: `00movaums…`" | (don't show; the operator doesn't need it) |
+| "Started run `00m…`" | "Setting it off now" / "On it" |
 
 If the operator asks "what's a build ID?" or "show me the technical
 detail", *then* you can use those words. Default is plain language.
