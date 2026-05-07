@@ -6,7 +6,7 @@
 
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ChevronDown, ChevronRight, Pencil, Play, RefreshCw, Search, ShieldAlert } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, Pencil, Play, RefreshCw, Search, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -378,24 +378,26 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
 
   return (
     <>
-      <div className="py-3 flex items-center gap-2 flex-wrap">
-        <div className="relative">
-          <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+      <div className="py-3 flex items-center gap-3 flex-wrap">
+        <div className="relative flex-1 min-w-[220px] max-w-md">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
-            className="pl-8 w-64"
+            className="pl-8 h-9"
             placeholder="Search flow, workspace, trigger type"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
-        <div className="text-xs text-muted-foreground ml-1 whitespace-nowrap">
-          {activeTriggers} active · {totalTriggers} total triggers
+        <div className="text-xs text-muted-foreground whitespace-nowrap tabular-nums">
+          <span className="text-foreground font-medium">{activeTriggers}</span> active
+          <span className="mx-1.5 text-border">·</span>
+          {totalTriggers} total
         </div>
         <div className="flex-1" />
         <Button
-          variant="outline"
+          variant="ghost"
           size="sm"
-          className="text-rose-700 hover:text-rose-700"
+          className="text-muted-foreground hover:text-rose-700"
           onClick={() => setKillConfirm(true)}
           disabled={totalTriggers === 0}
           title="Disable every trigger system-wide"
@@ -404,8 +406,9 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
           Kill all
         </Button>
         <Button
-          variant="outline"
+          variant="ghost"
           size="icon"
+          className="h-9 w-9"
           onClick={() => void refresh()}
           aria-label="Refresh"
           disabled={loading}
@@ -635,7 +638,7 @@ function FlowRow({
           )}
         </td>
         <td className="px-2 py-1.5">
-          <BuildCell build={latestBuild} />
+          <BuildCell build={latestBuild} hasTriggers={flow.triggers.length > 0} />
         </td>
         <td className="px-2 py-1.5">
           <span className="inline-flex items-center gap-1">
@@ -676,32 +679,43 @@ function FlowRow({
       {open && (
         <tr className="border-t bg-muted/10">
           <td></td>
-          <td colSpan={6} className="px-3 py-3 space-y-3">
+          <td colSpan={6} className="px-4 py-3">
+            <MetaStrip
+              workspaceId={flow.workspaceId}
+              flowPath={flow.path}
+              build={latestBuild}
+            />
             {flow.parseError && (
-              <div className="rounded border border-rose-500/40 bg-rose-500/8 px-2 py-1.5 text-[12px] text-rose-700">
+              <div className="mt-2 rounded border border-rose-500/40 bg-rose-500/8 px-2 py-1.5 text-[12px] text-rose-700">
                 Parse error: {flow.parseError}
               </div>
             )}
-            {/* Single column. The blocks vary too much in height for a 2-col
-                grid to balance cleanly; stacking gives a predictable reading
-                rhythm. Each inner block is compacted to keep density high. */}
-            <div className="space-y-3">
-              <SourceBlock workspaceId={flow.workspaceId} workspaceName={flow.workspaceName} flowPath={flow.path} />
-              {flow.triggers.length > 0 && (
-                <TriggersBlock
-                  workspaceId={flow.workspaceId}
-                  triggers={flow.triggers}
-                  busyIds={busyIds}
-                  onToggleTrigger={onToggleTrigger}
-                  onTestFire={onTestFire}
-                />
-              )}
-              {latestBuild && (
-                <BuildBlock build={latestBuild} />
-              )}
-              {flow.steps.length > 0 && (
-                <StepsBlock steps={flow.steps} workspaceId={flow.workspaceId} />
-              )}
+            {!latestBuild && flow.triggers.length > 0 && (
+              <div className="mt-2 flex items-start gap-2 rounded border border-amber-500/30 bg-amber-500/8 px-2.5 py-1.5 text-[12px] text-amber-800">
+                <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+                <span>No accepted build yet. Compile and accept the flow before triggers will execute.</span>
+              </div>
+            )}
+            <div className="mt-3 grid gap-x-6 gap-y-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+              <div className="space-y-3 min-w-0">
+                {flow.triggers.length > 0 && (
+                  <TriggersBlock
+                    workspaceId={flow.workspaceId}
+                    triggers={flow.triggers}
+                    busyIds={busyIds}
+                    onToggleTrigger={onToggleTrigger}
+                    onTestFire={onTestFire}
+                  />
+                )}
+                {latestBuild && (
+                  <BuildBlock build={latestBuild} />
+                )}
+              </div>
+              <div className="min-w-0">
+                {flow.steps.length > 0 && (
+                  <StepsBlock steps={flow.steps} workspaceId={flow.workspaceId} />
+                )}
+              </div>
             </div>
           </td>
         </tr>
@@ -714,9 +728,21 @@ function FlowRow({
 // Expanded blocks
 // ---------------------------------------------------------------------------
 
-function BuildCell({ build }: { build?: FlowBuildSummary }) {
+function BuildCell({ build, hasTriggers }: { build?: FlowBuildSummary; hasTriggers: boolean }) {
   if (!build) {
-    return <span className="text-[12px] text-muted-foreground">none</span>;
+    if (hasTriggers) {
+      return (
+        <Badge
+          variant="outline"
+          className="bg-amber-500/10 text-amber-700 border-amber-500/30 text-[11px] px-1.5 py-0 gap-1"
+          title="Triggers will not fire until a build is accepted"
+        >
+          <AlertTriangle className="h-3 w-3" />
+          needs build
+        </Badge>
+      );
+    }
+    return <span className="text-[12px] text-muted-foreground">—</span>;
   }
   return (
     <div className="leading-tight">
@@ -736,7 +762,7 @@ function BuildCell({ build }: { build?: FlowBuildSummary }) {
 function DetailBlock({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
-      <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1.5">
+      <div className="text-[10px] uppercase tracking-[0.08em] text-muted-foreground/80 mb-1.5 font-medium">
         {label}
       </div>
       <div className="text-[12px]">{children}</div>
@@ -757,42 +783,49 @@ function KV({ label, children, mono }: { label: string; children: React.ReactNod
 }
 
 function BuildBlock({ build }: { build?: FlowBuildSummary }) {
-  const report = isRecord(build?.compileReport) ? build.compileReport : {};
+  if (!build) return null;
+  const report = isRecord(build.compileReport) ? build.compileReport : {};
   const runtimeCalls = Array.isArray(report.runtimeCalls)
     ? report.runtimeCalls.filter((value): value is string => typeof value === "string")
     : [];
+  const artifactCmd = build.artifact
+    ? [build.artifact.command, ...(build.artifact.args ?? [])].filter(Boolean).join(" ")
+    : null;
+  const notes: Array<{ label: string; value: string }> = [];
+  if (typeof report.sourceGaps === "string") notes.push({ label: "Source gaps", value: report.sourceGaps });
+  if (typeof report.assumptions === "string") notes.push({ label: "Assumptions", value: report.assumptions });
+  if (typeof report.secondSweep === "string") notes.push({ label: "Second sweep", value: report.secondSweep });
 
   return (
     <DetailBlock label="Build">
-      <div className="space-y-2">
-        {build ? (
-          <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 gap-y-1">
-            <KV label="Build" mono>{build.id}</KV>
-            <KV label="Created">{new Date(build.createdAt).toLocaleString()}</KV>
-            {build.sourceHash && <KV label="Source" mono>{build.sourceHash.slice(0, 10)}</KV>}
-            {build.artifact && (
-              <KV label="Artifact" mono>
-                {[build.artifact.command, ...(build.artifact.args ?? [])].filter(Boolean).join(" ")}
-              </KV>
-            )}
-            {typeof report.sourceGaps === "string" && <KV label="Source gaps">{report.sourceGaps}</KV>}
-            {typeof report.assumptions === "string" && <KV label="Assumptions">{report.assumptions}</KV>}
-            {typeof report.secondSweep === "string" && <KV label="Second sweep">{report.secondSweep}</KV>}
-            {runtimeCalls.length > 0 && (
-              <>
-                <dt className="text-muted-foreground">Runtime calls</dt>
-                <dd className="flex items-center gap-1 flex-wrap min-w-0">
-                  {runtimeCalls.map((call) => (
-                    <Badge key={call} variant="outline" className="text-[10px] px-1.5 py-0 font-mono">
-                      {call}
-                    </Badge>
-                  ))}
-                </dd>
-              </>
-            )}
+      <div className="space-y-1.5">
+        <div className="flex items-center gap-2 flex-wrap font-mono text-[11px] min-w-0">
+          <span className="text-muted-foreground/70">id</span>
+          <span className="truncate min-w-0 max-w-full" title={build.id}>{build.id}</span>
+          {artifactCmd && (
+            <>
+              <span className="text-border">·</span>
+              <span className="text-muted-foreground/70">artifact</span>
+              <span className="truncate min-w-0 max-w-full" title={artifactCmd}>{artifactCmd}</span>
+            </>
+          )}
+        </div>
+        {runtimeCalls.length > 0 && (
+          <div className="flex items-center gap-1 flex-wrap">
+            <span className="text-[11px] text-muted-foreground/70 mr-1">runtime calls</span>
+            {runtimeCalls.map((call) => (
+              <Badge key={call} variant="outline" className="text-[10px] px-1.5 py-0 font-mono">
+                {call}
+              </Badge>
+            ))}
+          </div>
+        )}
+        {notes.length > 0 && (
+          <dl className="text-[11px] grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5">
+            {notes.map((n) => (
+              <KV key={n.label} label={n.label}>{n.value}</KV>
+            ))}
           </dl>
-        ) : (
-          <div className="text-muted-foreground">No accepted build yet.</div>
         )}
       </div>
     </DetailBlock>
@@ -818,7 +851,7 @@ function TriggersBlock({
 }) {
   return (
     <DetailBlock label="Triggers">
-      <div className="divide-y divide-border/50">
+      <div className="space-y-1.5">
         {triggers.map((t) => {
           const busy = busyIds.has(t.subscriptionId);
           const active = t.state === "active";
@@ -826,58 +859,72 @@ function TriggersBlock({
           return (
             <div
               key={t.subscriptionId}
-              className="flex items-center gap-3 py-1.5 first:pt-0 last:pb-0"
+              className="rounded border border-border/60 bg-background/50"
             >
-              <Badge
-                variant="outline"
-                className={`${STATE_CLASS[t.state]} text-[11px] px-1.5 py-0 font-mono shrink-0`}
-              >
-                {t.state}
-              </Badge>
-              <div className="min-w-0 flex-1">
-                <div className="font-mono text-foreground truncate">{describeTrigger(t)}</div>
-                <div className="text-[11px] text-muted-foreground truncate">
-                  {providerLink && (
-                    <>
-                      <span>Provider </span>
-                      <Link
-                        to={providerLink.href}
-                        className="text-primary underline-offset-2 hover:underline"
-                        title={providerLink.title}
-                      >
-                        {providerLink.label}
-                      </Link>
-                      <span> · </span>
-                    </>
-                  )}
-                  {t.fireCount} fire{t.fireCount === 1 ? "" : "s"}
-                  {t.lastFiredAt ? ` · last ${formatRelative(t.lastFiredAt)}` : ""}
-                  {t.nextFireAt ? ` · next ${formatRelative(t.nextFireAt)}` : ""}
-                  {t.lastError && (
-                    <span className="text-rose-600" title={t.lastError}> · {t.lastError}</span>
-                  )}
+              <div className="flex items-center gap-3 px-2.5 py-1.5">
+                <Badge
+                  variant="outline"
+                  className={`${STATE_CLASS[t.state]} text-[11px] px-1.5 py-0 font-mono shrink-0`}
+                >
+                  {t.state}
+                </Badge>
+                <div className="min-w-0 flex-1">
+                  <div className="font-mono text-foreground truncate">{describeTrigger(t)}</div>
+                  <div className="text-[11px] text-muted-foreground truncate">
+                    {providerLink && (
+                      <>
+                        <Link
+                          to={providerLink.href}
+                          className="text-primary underline-offset-2 hover:underline"
+                          title={providerLink.title}
+                        >
+                          {providerLink.label}
+                        </Link>
+                        <span className="mx-1.5 text-border">·</span>
+                      </>
+                    )}
+                    <span className="tabular-nums">{t.fireCount}</span> fire{t.fireCount === 1 ? "" : "s"}
+                    {t.lastFiredAt && (
+                      <>
+                        <span className="mx-1.5 text-border">·</span>
+                        last {formatRelative(t.lastFiredAt)}
+                      </>
+                    )}
+                    {t.nextFireAt && (
+                      <>
+                        <span className="mx-1.5 text-border">·</span>
+                        next {formatRelative(t.nextFireAt)}
+                      </>
+                    )}
+                  </div>
+                </div>
+                <div className="shrink-0 flex items-center gap-2">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7"
+                    disabled={busy}
+                    onClick={() => void onTestFire(t)}
+                    title="Test fire"
+                    aria-label="Test fire"
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                  </Button>
+                  <Switch
+                    checked={active}
+                    disabled={busy}
+                    onCheckedChange={() => void onToggleTrigger(t)}
+                    aria-label={active ? "Disable trigger" : "Enable trigger"}
+                    title={active ? "Disable" : "Enable"}
+                  />
                 </div>
               </div>
-              <div className="shrink-0 flex items-center gap-2">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7"
-                  disabled={busy}
-                  onClick={() => void onTestFire(t)}
-                  title="Test fire"
-                  aria-label="Test fire"
-                >
-                  <Play className="h-3.5 w-3.5" />
-                </Button>
-                <Switch
-                  checked={active}
-                  disabled={busy}
-                  onCheckedChange={() => void onToggleTrigger(t)}
-                  aria-label={active ? "Disable trigger" : "Enable trigger"}
-                  title={active ? "Disable" : "Enable"}
-                />
-              </div>
+              {t.lastError && (
+                <div className="border-t border-rose-500/20 bg-rose-500/8 px-2.5 py-1.5 text-[11px] text-rose-700 flex items-start gap-1.5">
+                  <AlertTriangle className="h-3 w-3 mt-0.5 shrink-0" />
+                  <span className="min-w-0 break-words">{t.lastError}</span>
+                </div>
+              )}
             </div>
           );
         })}
@@ -886,35 +933,43 @@ function TriggersBlock({
   );
 }
 
-function SourceBlock({
+function MetaStrip({
   workspaceId,
-  workspaceName,
   flowPath,
+  build,
 }: {
   workspaceId: string;
-  workspaceName: string;
   flowPath: string;
+  build?: FlowBuildSummary;
 }) {
   const rel = toWorkspaceRelative(flowPath);
   return (
-    <DetailBlock label="Source">
-      <div className="flex items-baseline gap-2 flex-wrap min-w-0 text-[12px]">
-        <Link
-          to={`/workspaces/${encodeURIComponent(workspaceId)}`}
-          className="font-medium text-primary underline-offset-2 hover:underline"
-        >
-          {workspaceName}
-        </Link>
-        <span className="text-muted-foreground">·</span>
-        <Link
-          to={workspaceFolderHref(workspaceId, flowPath)}
-          className="font-mono text-primary underline-offset-2 hover:underline truncate min-w-0"
-          title={rel}
-        >
-          {rel}
-        </Link>
-      </div>
-    </DetailBlock>
+    <div className="flex items-center gap-x-4 gap-y-1 flex-wrap text-[11px] text-muted-foreground">
+      <Link
+        to={workspaceFolderHref(workspaceId, flowPath)}
+        className="font-mono hover:text-primary hover:underline underline-offset-2 truncate min-w-0 max-w-full"
+        title={rel}
+      >
+        {rel}
+      </Link>
+      {build && (
+        <>
+          <span className="text-border">·</span>
+          <span>
+            Built <span className="text-foreground">{formatRelative(Date.parse(build.createdAt))}</span>
+          </span>
+          {build.sourceHash && (
+            <>
+              <span className="text-border">·</span>
+              <span className="font-mono">
+                <span className="text-muted-foreground/70">source </span>
+                <span className="text-foreground">{build.sourceHash.slice(0, 10)}</span>
+              </span>
+            </>
+          )}
+        </>
+      )}
+    </div>
   );
 }
 

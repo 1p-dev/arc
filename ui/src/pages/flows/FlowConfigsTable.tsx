@@ -264,11 +264,10 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
           <table className="w-full table-fixed text-sm">
             <thead className="border-b bg-muted/35 text-xs text-muted-foreground">
               <tr>
-                <th className="w-[34%] px-3 py-2 text-left font-medium">Config</th>
-                <th className="w-[18%] px-3 py-2 text-left font-medium">Type</th>
-                <th className="w-[20%] px-3 py-2 text-left font-medium">Workspace</th>
-                <th className="px-3 py-2 text-left font-medium">Path</th>
-                <th className="w-[230px] px-3 py-2 text-right font-medium">Actions</th>
+                <th className="w-[40%] px-3 py-2 text-left font-medium">Config</th>
+                <th className="w-[20%] px-3 py-2 text-left font-medium">Type</th>
+                <th className="px-3 py-2 text-left font-medium">Workspace</th>
+                <th className="w-[200px] px-3 py-2 text-right font-medium">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -298,22 +297,22 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
                     </Badge>
                   </td>
                   <td className="px-3 py-3 align-top">
-                    <Link
-                      to={`/workspaces/${encodeURIComponent(row.workspaceId)}`}
-                      className="truncate text-primary underline-offset-2 hover:underline"
-                    >
-                      {row.workspaceName || row.workspaceId}
-                    </Link>
-                  </td>
-                  <td className="px-3 py-3 align-top">
-                    <button
-                      type="button"
-                      onClick={() => copyPath(row.path)}
-                      className="block max-w-full truncate font-mono text-xs text-muted-foreground hover:text-foreground"
-                      title={row.path}
-                    >
-                      {row.path}
-                    </button>
+                    <div className="min-w-0">
+                      <Link
+                        to={`/workspaces/${encodeURIComponent(row.workspaceId)}`}
+                        className="block truncate text-primary underline-offset-2 hover:underline"
+                      >
+                        {row.workspaceName || row.workspaceId}
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => copyPath(row.path)}
+                        className="mt-0.5 block max-w-full truncate font-mono text-xs text-muted-foreground hover:text-foreground"
+                        title={`Click to copy: ${row.path}`}
+                      >
+                        {row.path}
+                      </button>
+                    </div>
                   </td>
                   <td className="px-3 py-3 text-right align-top">
                     <div className="inline-flex items-center justify-end gap-1">

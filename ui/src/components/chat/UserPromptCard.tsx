@@ -9,6 +9,9 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkBreaks from "remark-breaks";
+import remarkGfm from "remark-gfm";
 import { Button } from "@/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -25,6 +28,43 @@ import {
   MessageSquare,
   SkipForward,
 } from "lucide-react";
+
+// Lightweight markdown renderer for description text. Links open in a new tab.
+function MarkdownText({ text, className }: { text: string; className?: string }) {
+  return (
+    <div
+      className={cn(
+        "[&_p]:my-1 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_ul]:my-1 [&_ol]:my-1 [&_li]:my-0",
+        className,
+      )}
+    >
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, remarkBreaks]}
+        components={{
+          a: ({ href, children, node: _node, ...props }) => (
+            <a
+              {...props}
+              href={href}
+              target="_blank"
+              rel="noreferrer"
+              className="text-primary underline underline-offset-2 hover:text-primary/80"
+            >
+              {children}
+            </a>
+          ),
+          code: ({ children }) => (
+            <code className="text-[11px] bg-muted px-1 py-0.5 rounded">{children}</code>
+          ),
+          strong: ({ children }) => (
+            <strong className="font-medium text-foreground">{children}</strong>
+          ),
+        }}
+      >
+        {text}
+      </ReactMarkdown>
+    </div>
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Types (mirror the plugin schema)
@@ -825,7 +865,10 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
             </div>
           )}
           {args.description && (
-            <p className="text-xs text-muted-foreground mt-1">{args.description}</p>
+            <MarkdownText
+              text={args.description}
+              className="text-xs text-muted-foreground mt-1"
+            />
           )}
         </div>
       )}
@@ -842,14 +885,33 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
               <div className="space-y-2" role="group" aria-labelledby={`field-label-${currentField.id}`}>
                 <Label id={`field-label-${currentField.id}`} className="text-sm font-medium">{currentField.label}</Label>
                 {currentField.description && (
-                  <p className="text-xs text-muted-foreground">{currentField.description}</p>
+                  <MarkdownText
+                    text={currentField.description}
+                    className="text-xs text-muted-foreground"
+                  />
                 )}
 
                 {currentField.type === "choice" && (
                   <ChoiceFieldRenderer
                     field={currentField}
                     value={answers[currentField.id] as string}
-                    onChange={(v) => updateAnswer(currentField.id, v)}
+                    onChange={(v) => {
+                      updateAnswer(currentField.id, v);
+                      // Single-field choice without allowCustom or a default:
+                      // clicking a radio is the answer, commit immediately
+                      // (mirrors the confirm Yes/No pattern). Skip the empty
+                      // string and the __custom__ sentinel so we never
+                      // auto-submit nothing.
+                      if (
+                        !isPaginated &&
+                        !currentField.allowCustom &&
+                        !currentField.default &&
+                        v &&
+                        v !== "__custom__"
+                      ) {
+                        void handleSubmit({ [currentField.id]: v });
+                      }
+                    }}
                     disabled={submitted}
                   />
                 )}
@@ -943,17 +1005,32 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
               </Button>
             )}
 
-            {/* Submit -- hidden for single-field confirm (Yes/No is the answer) */}
-            {isPaginated && !isLastPage ? (
-              <Button size="sm" onClick={() => setCurrentPage((p) => p + 1)}>
-                Next
-                <ChevronRight className="w-3.5 h-3.5 ml-1" />
-              </Button>
-            ) : !isPaginated && currentField?.type === "confirm" ? null : (
-              <Button size="sm" onClick={() => handleSubmit()} disabled={submitting}>
-                {submitting ? "Submitting..." : (args.submitLabel ?? "Submit")}
-              </Button>
-            )}
+            {/* Submit -- hidden for forms whose interaction IS the answer:
+                single-field confirm (Yes/No) and single-field choice with no
+                default and no allowCustom (clicking a radio commits). */}
+            {(() => {
+              const autoSubmitChoice =
+                !isPaginated &&
+                currentField?.type === "choice" &&
+                !currentField.allowCustom &&
+                !currentField.default;
+              const autoSubmitConfirm =
+                !isPaginated && currentField?.type === "confirm";
+              if (isPaginated && !isLastPage) {
+                return (
+                  <Button size="sm" onClick={() => setCurrentPage((p) => p + 1)}>
+                    Next
+                    <ChevronRight className="w-3.5 h-3.5 ml-1" />
+                  </Button>
+                );
+              }
+              if (autoSubmitConfirm || autoSubmitChoice) return null;
+              return (
+                <Button size="sm" onClick={() => handleSubmit()} disabled={submitting}>
+                  {submitting ? "Submitting..." : (args.submitLabel ?? "Submit")}
+                </Button>
+              );
+            })()}
           </div>
     </div>
   );

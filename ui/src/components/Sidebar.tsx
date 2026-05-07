@@ -530,6 +530,7 @@ const navItems: NavGroup[] = [
   { to: "/jobs", label: "Jobs", icon: CheckSquare, children: [
     { to: "/activity", label: "Messages", icon: Activity },
   ]},
+  { to: "/manage/flows", label: "Flows", icon: Workflow },
   { to: "/agents", label: "Agents", icon: Bot, children: [
     { to: "/skills", label: "Skills", icon: Sparkles },
   ]},
@@ -537,7 +538,6 @@ const navItems: NavGroup[] = [
 
 const manageNavItems: NavItem[] = [
   { to: "/workspaces", label: "Workspaces", icon: HardDrive },
-  { to: "/manage/flows", label: "Flows", icon: Workflow },
   { to: "/cron", label: "Scheduled Jobs", icon: Clock },
   { to: "/manage/alerts", label: "Alerts", icon: MessageSquare },
   { to: "/manage/messaging", label: "Messaging", icon: PlugZap },

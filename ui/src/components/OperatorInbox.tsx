@@ -233,7 +233,7 @@ export default function OperatorInbox() {
       sessionKeyCacheRef.current.set(jobId, payload.sessionKey);
       await markRead([messageId]).catch(() => {});
       setOpen(false);
-      navigate(`/?session=${encodeURIComponent(payload.sessionKey)}`);
+      navigate(`/chat/${payload.sessionKey.replaceAll(":", "/")}`);
     } finally {
       setStartingMessageId(null);
     }
@@ -325,7 +325,7 @@ export default function OperatorInbox() {
         const sessionKey = await resolveRequestSessionKey(req);
         setOpen(false);
         if (sessionKey) {
-          navigate(`/?session=${encodeURIComponent(sessionKey)}`);
+          navigate(`/chat/${sessionKey.replaceAll(":", "/")}`);
           return;
         }
 
@@ -351,7 +351,7 @@ export default function OperatorInbox() {
         const sessionKey = await resolveSessionKey(msg);
         setOpen(false);
         if (sessionKey) {
-          navigate(`/?session=${encodeURIComponent(sessionKey)}`);
+          navigate(`/chat/${sessionKey.replaceAll(":", "/")}`);
         } else {
           navigate(`/jobs/${encodeURIComponent(msg.jobId)}?tab=coordinator`);
         }
