@@ -31,6 +31,7 @@ import {
 } from "./operatorChannel.js";
 import { inAppAdapter } from "./operatorChannels/inApp.js";
 import { createTelegramAdapter } from "./operatorChannels/telegram.js";
+import { emitProviderEvent } from "./flowProviderRuntime.js";
 
 function coerceTarget(obj: Record<string, unknown>): Record<string, string> {
   const out: Record<string, string> = {};
@@ -443,7 +444,13 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
           raw: event,
         });
 
-        if (!result.matched) return;
+        if (!result.matched) {
+          // No pending operator-ask claimed this message — bridge it into
+          // the flow dispatcher as a `channel.message` event so flow
+          // subscriptions on the channel-adapter provider can fire.
+          await emitChannelMessageToFlowDispatcher(api, event, channel);
+          return;
+        }
 
         const matchedRequest = opGetRequest(result.requestId);
         await opRespondToRequest({
@@ -493,4 +500,68 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
   }
 
   api.logger.info("[operator-channel] wired (gateway methods + inbound_claim + outbound + flow callback)");
+}
+
+/**
+ * Bridge an inbound channel message into the flow dispatcher as a
+ * `channel.message` event against the channel-adapter provider for
+ * (channel, accountId). The reconciler (channelProviderReconciler)
+ * keeps a row in `flow_providers` for every (channel, account) pair
+ * declared in `~/.openclaw/openclaw.json`; we emit the event against
+ * that row so flow subscriptions to it can fire.
+ *
+ * Best-effort. Failures are swallowed — the operator-ask path
+ * (the priority case) has already completed by the time we get here.
+ */
+async function emitChannelMessageToFlowDispatcher(
+  api: OpenClawPluginApi,
+  event: any,
+  channel: string,
+): Promise<void> {
+  try {
+    const accountId = typeof event?.accountId === "string" && event.accountId.trim()
+      ? event.accountId.trim()
+      : "default";
+    const providerId = `channel-message-${channel}-${accountId}`;
+
+    const conversationId = typeof event?.conversationId === "string" ? event.conversationId : "";
+    const senderId = typeof event?.senderId === "string" ? event.senderId : "";
+    const text = typeof event?.content === "string" ? event.content : "";
+    const messageId = typeof event?.messageId === "string" ? event.messageId : undefined;
+    const isGroup = !!event?.isGroup;
+
+    const chatId = conversationId.includes(":")
+      ? conversationId
+      : `${channel}:${conversationId}`;
+
+    const payload = {
+      message: {
+        channel,
+        accountId,
+        chatId,
+        chatIdBare: conversationId,
+        senderId,
+        text,
+        messageId: messageId ?? null,
+        messageType: "text",
+        isFromBot: !!event?.isFromBot,
+        isGroup,
+        replyToMessageId: typeof event?.metadata?.replyToMessageId === "string"
+          ? event.metadata.replyToMessageId
+          : null,
+      },
+    };
+
+    await emitProviderEvent(api, {
+      providerId,
+      type: "channel.message",
+      payload,
+      dedupeKey: messageId ?? null,
+      occurredAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    api.logger.warn(
+      `[operator-channel] channel.message dispatch failed: ${(err as Error).message}`,
+    );
+  }
 }
