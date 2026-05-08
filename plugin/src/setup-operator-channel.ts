@@ -326,9 +326,12 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
   // OpenClaw fires inbound_claim only for conversations already bound to
   // our plugin. The Telegram adapter binds the chat at outbound time (via
   // createConversationBindingRecord) so subsequent inbound on that chat
-  // arrives here. We delegate to the per-channel adapter; if it matches,
-  // we route via respondToOperatorRequest and swallow the message so the
-  // agent pipeline never sees the operator's reply.
+  // arrives here. We try in order:
+  //   1. operator-ask match — if a pending request matches, route + claim
+  //   2. flow bridge — emit `channel.message` against the channel-adapter
+  //      provider; if any active flow subscription matches, claim
+  //   3. otherwise, fall through (returning `handled: false`) so the
+  //      agent pipeline can handle it as ordinary chat
   api.on(
     "inbound_claim",
     async (event: any) => {
@@ -361,7 +364,13 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
           raw: event,
         });
 
-        if (!result.matched) return { handled: false };
+        if (!result.matched) {
+          // No operator-ask matched. Try the flow bridge: if any active
+          // flow subscription matches the channel.message event we'd
+          // emit, claim the inbound away from the agent pipeline.
+          const claimed = await tryBridgeInboundToFlowDispatcher(api, event, channel);
+          return { handled: claimed };
+        }
 
         const matchedRequest = opGetRequest(result.requestId);
 
@@ -445,10 +454,11 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
         });
 
         if (!result.matched) {
-          // No pending operator-ask claimed this message — bridge it into
-          // the flow dispatcher as a `channel.message` event so flow
-          // subscriptions on the channel-adapter provider can fire.
-          await emitChannelMessageToFlowDispatcher(api, event, channel);
+          // No operator-ask matched. Best-effort safety-net bridge:
+          // emit channel.message for flows. Cannot claim here (this hook
+          // is fire-and-forget); the inbound_claim hook does the
+          // claiming when OpenClaw routes through it.
+          await tryBridgeInboundToFlowDispatcher(api, event, channel);
           return;
         }
 
@@ -502,23 +512,47 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
   api.logger.info("[operator-channel] wired (gateway methods + inbound_claim + outbound + flow callback)");
 }
 
+// In-memory dedup cache: messageId → expiry-ms. Both inbound_claim
+// and message_received hooks fire for the same message; without this
+// each inbound would emit two channel.message events and fire each
+// matched flow twice.
+const recentBridgedMessageIds = new Map<string, number>();
+const BRIDGE_DEDUP_TTL_MS = 5 * 60_000;
+
+function gcRecentBridgedMessageIds(): void {
+  const now = Date.now();
+  for (const [k, expiresAt] of recentBridgedMessageIds) {
+    if (expiresAt < now) recentBridgedMessageIds.delete(k);
+  }
+}
+
 /**
  * Bridge an inbound channel message into the flow dispatcher as a
  * `channel.message` event against the channel-adapter provider for
- * (channel, accountId). The reconciler (channelProviderReconciler)
- * keeps a row in `flow_providers` for every (channel, account) pair
- * declared in `~/.openclaw/openclaw.json`; we emit the event against
- * that row so flow subscriptions to it can fire.
+ * (channel, accountId). Returns `true` if at least one active flow
+ * subscription matched (caller may use that to claim the inbound away
+ * from the agent pipeline).
  *
- * Best-effort. Failures are swallowed — the operator-ask path
- * (the priority case) has already completed by the time we get here.
+ * Deduplicates on messageId so the inbound_claim and message_received
+ * hooks firing for the same message only emit once.
  */
-async function emitChannelMessageToFlowDispatcher(
+async function tryBridgeInboundToFlowDispatcher(
   api: OpenClawPluginApi,
   event: any,
   channel: string,
-): Promise<void> {
+): Promise<boolean> {
   try {
+    const messageId = typeof event?.messageId === "string" ? event.messageId : undefined;
+    gcRecentBridgedMessageIds();
+    if (messageId && recentBridgedMessageIds.has(messageId)) {
+      // Already bridged by the other hook; the result of that emission
+      // already drove (or didn't drive) the claim decision.
+      return false;
+    }
+    if (messageId) {
+      recentBridgedMessageIds.set(messageId, Date.now() + BRIDGE_DEDUP_TTL_MS);
+    }
+
     const accountId = typeof event?.accountId === "string" && event.accountId.trim()
       ? event.accountId.trim()
       : "default";
@@ -527,7 +561,6 @@ async function emitChannelMessageToFlowDispatcher(
     const conversationId = typeof event?.conversationId === "string" ? event.conversationId : "";
     const senderId = typeof event?.senderId === "string" ? event.senderId : "";
     const text = typeof event?.content === "string" ? event.content : "";
-    const messageId = typeof event?.messageId === "string" ? event.messageId : undefined;
     const isGroup = !!event?.isGroup;
 
     const chatId = conversationId.includes(":")
@@ -552,16 +585,25 @@ async function emitChannelMessageToFlowDispatcher(
       },
     };
 
-    await emitProviderEvent(api, {
+    const emitted = await emitProviderEvent(api, {
       providerId,
       type: "channel.message",
       payload,
       dedupeKey: messageId ?? null,
       occurredAt: new Date().toISOString(),
     });
+
+    const matched = Array.isArray(emitted?.matchedFlowNames) && emitted.matchedFlowNames.length > 0;
+    if (matched) {
+      api.logger.info(
+        `[operator-channel] channel.message claimed by flow(s): ${emitted.matchedFlowNames.join(", ")}`,
+      );
+    }
+    return matched;
   } catch (err) {
     api.logger.warn(
       `[operator-channel] channel.message dispatch failed: ${(err as Error).message}`,
     );
+    return false;
   }
 }
