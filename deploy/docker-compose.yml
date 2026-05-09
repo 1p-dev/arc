@@ -150,6 +150,7 @@ services:
       - ../.docker-volumes/openclaw:/home/node/.openclaw
       - ../.docker-volumes/state:/data/state
       - ../.docker-volumes/tools:/data/tools
+    shm_size: '512mb'
     healthcheck:
       test: ["CMD", "curl", "-f", "http://127.0.0.1:8080/health"]
       interval: 30s

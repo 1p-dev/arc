@@ -1,15 +1,23 @@
 {
   "gateway": {
     "mode": "local",
-    "trustedProxies": ["172.16.0.0/12", "192.168.0.0/16", "10.0.0.0/8"],
+    "trustedProxies": [
+      "172.16.0.0/12",
+      "192.168.0.0/16",
+      "10.0.0.0/8"
+    ],
     "http": {
       "endpoints": {
-        "chatCompletions": { "enabled": true }
+        "chatCompletions": {
+          "enabled": true
+        }
       }
     },
     "controlUi": {
       "enabled": false,
-      "allowedOrigins": ["*"],
+      "allowedOrigins": [
+        "*"
+      ],
       "dangerouslyAllowHostHeaderOriginFallback": true,
       "dangerouslyDisableDeviceAuth": true,
       "allowInsecureAuth": true
@@ -27,17 +35,26 @@
     "elevated": {
       "enabled": true,
       "allowFrom": {
-        "webchat": ["*"]
+        "webchat": [
+          "*"
+        ]
       }
     }
   },
   "plugins": {
     "load": {
-      "paths": ["/app/team-orchestration", "/app/email"]
+      "paths": [
+        "/app/team-orchestration",
+        "/app/email"
+      ]
     },
     "entries": {
-      "team-orchestration": { "enabled": true },
-      "email": { "enabled": true }
+      "team-orchestration": {
+        "enabled": true
+      },
+      "email": {
+        "enabled": true
+      }
     }
   },
   "agents": {
@@ -54,12 +71,20 @@
         "default": true,
         "name": "Agency",
         "workspace": "/home/node/.openclaw/workspaces/main",
-        "subagents": { "allowAgents": ["*"] },
+        "subagents": {
+          "allowAgents": [
+            "*"
+          ]
+        },
         "identity": {
           "name": "Agency",
-          "emoji": "🤖"
+          "emoji": "\ud83e\udd16"
         }
       }
     ]
+  },
+  "browser": {
+    "headless": true,
+    "noSandbox": true
   }
 }
