@@ -1366,50 +1366,61 @@ const teamOrchestration = {
     //     ends. While locked, this hook returns { cancel: true } from
     //     message_sending so the main agent's outbound never reaches the
     //     channel adapter.
-    api.on("message_sending", async (event: any, ctx: any) => {
-      try {
-        // TEMP: verbose log of every message_sending so we can spot
-        // the shape OpenClaw uses for agent → Telegram replies and
-        // wire the lock check against the right fields.
-        const eventKeys = event && typeof event === "object" ? Object.keys(event).join(",") : typeof event;
-        const ctxKeys = ctx && typeof ctx === "object" ? Object.keys(ctx).join(",") : typeof ctx;
-        api.logger.info(
-          `[flow-conversation-lock] message_sending fired: eventKeys=${eventKeys} ctxKeys=${ctxKeys} event.to=${event?.to ?? "?"} event.channel=${event?.channel ?? "?"} event.accountId=${event?.accountId ?? "?"} event.metadata.channelId=${event?.metadata?.channelId ?? "?"} ctx.channelId=${ctx?.channelId ?? "?"} ctx.conversationId=${ctx?.conversationId ?? "?"} ctx.accountId=${ctx?.accountId ?? "?"}`,
-        );
-        const channel = typeof ctx?.channelId === "string"
-          ? ctx.channelId
-          : typeof event?.channel === "string"
-            ? event.channel
-            : "";
-        if (!channel) return;
-        const conversationId = typeof event?.metadata?.channelId === "string"
-          ? event.metadata.channelId
-          : typeof event?.to === "string"
-            ? event.to
-            : typeof ctx?.conversationId === "string"
-              ? ctx.conversationId
-              : "";
-        if (!conversationId) return;
-        const accountId = typeof event?.accountId === "string"
-          ? event.accountId
-          : typeof ctx?.accountId === "string"
-            ? ctx.accountId
-            : null;
-        const lock = isConversationLocked({ channel, accountId, conversationId });
-        if (!lock) {
-          api.logger.info(
-            `[flow-conversation-lock] no lock matched: channel=${channel} accountId=${accountId ?? "*"} conversationId=${conversationId}`,
-          );
-          return;
-        }
-        api.logger.info(
-          `[flow-conversation-lock] cancelling outbound to ${channel}/${accountId ?? "*"}/${conversationId} — owned by flow ${lock.flowName} (run ${lock.runId ?? "?"})`,
-        );
-        return { cancel: true };
-      } catch (err) {
-        api.logger.warn(`[flow-conversation-lock] message_sending hook error: ${err instanceof Error ? err.message : String(err)}`);
+    // Wrap api.runtime.channel.<chan>.sendMessage<Channel> with a lock
+    // check. The message_sending hook doesn't fire for direct calls to
+    // the per-channel SDK functions, which is the path agents and
+    // flows actually use for Telegram/Slack/etc., so the hook can't
+    // muzzle the agent reliably. Monkey-patching the runtime functions
+    // at boot is invasive but it's the only intercept point that sees
+    // every outbound on the wire.
+    try {
+      const runtime = (api as any)?.runtime;
+      const SEND_FN: Record<string, string> = {
+        telegram: "sendMessageTelegram",
+        slack: "sendMessageSlack",
+        discord: "sendMessageDiscord",
+        signal: "sendMessageSignal",
+        whatsapp: "sendMessageWhatsApp",
+        imessage: "sendMessageIMessage",
+        line: "sendMessageLine",
+      };
+      for (const [channelId, fnName] of Object.entries(SEND_FN)) {
+        const channelRuntime = runtime?.channel?.[channelId];
+        if (!channelRuntime) continue;
+        const original = channelRuntime[fnName];
+        if (typeof original !== "function") continue;
+        if (channelRuntime[`__lockWrapped_${fnName}`]) continue;
+        channelRuntime[fnName] = async function lockGuardedSend(to: any, text: any, opts?: any) {
+          try {
+            // Flow-runtime sends mark themselves with __flowSend so they
+            // bypass the lock check (a flow can't be blocked from sending
+            // into the chat it owns). All other sends — agent replies,
+            // operator-channel adapter, anything else — get the lock
+            // check and are dropped silently if the chat is owned.
+            const isFlowSend = !!(opts && typeof opts === "object" && (opts as any).__flowSend);
+            if (isFlowSend) {
+              return original.call(this, to, text, opts);
+            }
+            const conversationId = typeof to === "string" ? to : String(to ?? "");
+            const accountId = (opts && typeof opts === "object" && typeof opts.accountId === "string") ? opts.accountId : null;
+            const lock = isConversationLocked({ channel: channelId, accountId, conversationId });
+            if (lock) {
+              api.logger.info(
+                `[flow-conversation-lock] dropping ${channelId} outbound to ${accountId ?? "*"}/${conversationId} — owned by flow ${lock.flowName} (run ${lock.runId ?? "?"})`,
+              );
+              return { ok: true, dropped: true, reason: "conversation_locked", lock };
+            }
+          } catch (err) {
+            api.logger.warn(`[flow-conversation-lock] send-wrap check failed: ${err instanceof Error ? err.message : String(err)}`);
+          }
+          return original.call(this, to, text, opts);
+        };
+        channelRuntime[`__lockWrapped_${fnName}`] = true;
+        api.logger.info(`[flow-conversation-lock] wrapped api.runtime.channel.${channelId}.${fnName}`);
       }
-    });
+    } catch (err) {
+      api.logger.warn(`[flow-conversation-lock] wrap failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
 
     api.registerGatewayMethod("flowdown.startRun", async ({ params, respond }: any) => {
       const flowName = typeof params?.flowName === "string" ? params.flowName : "";

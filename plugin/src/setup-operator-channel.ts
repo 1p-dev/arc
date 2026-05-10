@@ -139,7 +139,11 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
         };
       }
       // Plugin-sdk send functions are positional: (to, text, opts?).
-      await sendFn(to, text, { accountId, idempotencyKey });
+      // __flowSend bypasses the conversation-lock wrap — operator-
+      // channel outbound is for explicit operator_notify/ask calls,
+      // not LLM-generated chat, so we don't want it muzzled by a
+      // flow's lock on the same chat.
+      await sendFn(to, text, { accountId, idempotencyKey, __flowSend: true } as any);
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };

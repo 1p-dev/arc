@@ -855,10 +855,15 @@ async function sendRuntimeChannelMessage(
   }
 
   try {
+    // __flowSend marker tells the conversation-lock wrap (in
+    // plugin/index.ts) that this is a flow-initiated send, so it
+    // bypasses the lock check. Without this, a flow's own outbound
+    // into a chat it owns would be dropped by the wrap.
     await sendFn(to, text, {
       accountId: params.accountId,
       idempotencyKey: params.idempotencyKey,
-    });
+      __flowSend: true,
+    } as any);
     return {
       ok: true,
       channel,
