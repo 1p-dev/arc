@@ -7,6 +7,7 @@ import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
 import { startFlowRuntimeLocalBridge, type FlowRuntimeMethodHandler } from "./flowRuntimeLocalBridge.js";
 import { startArtifactRun, stopArtifactRun, type FlowArtifactSpec } from "./flowArtifactRunner.js";
 import { askOperator, cancelOperatorRequest, type Urgency } from "./operatorChannel.js";
+import { acquireConversationLock, releaseConversationLocksByRunId } from "./flowConversationLocks.js";
 import {
   createFlowBuild,
   cleanupFlowBuildArtifacts,
@@ -492,6 +493,21 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
           : `flow_${run.id}_channel_send_${randomUUID()}`,
       });
       if (!result.ok) throw new Error(result.error);
+      // The flow just sent into this conversation — claim it so the
+      // main agent's outbound on the same chat gets cancelled until
+      // the flow run ends (or the lock TTL expires).
+      try {
+        acquireConversationLock({
+          channel: result.channel,
+          accountId: result.accountId ?? null,
+          conversationId: result.to,
+          flowName: run.flowName,
+          runId: run.id,
+          reason: "channel_send_outbound",
+        });
+      } catch (err) {
+        api.logger?.warn?.(`[flow-conversation-lock] acquire failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
       return {
         tool: tool.name,
         status: "sent",

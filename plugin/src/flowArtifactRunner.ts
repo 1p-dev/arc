@@ -4,6 +4,7 @@ import * as nodePath from "node:path";
 import { homedir } from "node:os";
 import type { FlowRun, FlowRunStatus } from "../../flowdown/lib/types.js";
 import { createFlowRuntimeGrant, revokeFlowRuntimeGrant } from "./flowRuntimeGrants.js";
+import { releaseConversationLocksByRunId } from "./flowConversationLocks.js";
 import { getFlowRuntimeLocalBridgeEndpoint } from "./flowRuntimeLocalBridge.js";
 import {
   appendRuntimeEvent,
@@ -287,7 +288,7 @@ async function finishRun(
   payload: Record<string, unknown>,
   terminalReason: string,
 ): Promise<FlowRun> {
-  return applyTransition(runId, (current) => {
+  const result = await applyTransition(runId, (current) => {
     if (TERMINAL_STATUSES.has(current.status)) {
       return { runAfter: current, events: [] };
     }
@@ -305,6 +306,11 @@ async function finishRun(
       }],
     };
   });
+  // Release any conversation locks this flow run was holding so the
+  // main agent can resume normal chat on the same channel after the
+  // flow finishes its turn.
+  try { releaseConversationLocksByRunId(runId); } catch { /* swallow */ }
+  return result;
 }
 
 async function notifyRuntimeError(

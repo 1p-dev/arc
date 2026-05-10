@@ -135,6 +135,7 @@ import { registerFlowRuntimeGateway } from "./src/flowRuntimeGateway.js";
 import { registerFlowTriggerGateway } from "./src/flowTriggerRuntime.js";
 import { registerFlowProviderGateway } from "./src/flowProviderRuntime.js";
 import { startFlowCronScheduler } from "./src/flowCronScheduler.js";
+import { isConversationLocked } from "./src/flowConversationLocks.js";
 import { buildZipFromDir } from "./src/zip-builder.js";
 import {
   ensureGatewayWarmup,
@@ -1358,6 +1359,44 @@ const teamOrchestration = {
     registerFlowTriggerGateway(api);
     registerFlowProviderGateway(api);
     startFlowCronScheduler(api);
+
+    // --- Flow conversation lock: cancel agent sends to chats currently
+    //     owned by an active flow run. The flow's artifact registers the
+    //     lock when it calls channel_send, and releases it when the run
+    //     ends. While locked, this hook returns { cancel: true } from
+    //     message_sending so the main agent's outbound never reaches the
+    //     channel adapter.
+    api.on("message_sending", async (event: any, ctx: any) => {
+      try {
+        const channel = typeof ctx?.channelId === "string"
+          ? ctx.channelId
+          : typeof event?.channel === "string"
+            ? event.channel
+            : "";
+        if (!channel) return;
+        const conversationId = typeof event?.metadata?.channelId === "string"
+          ? event.metadata.channelId
+          : typeof event?.to === "string"
+            ? event.to
+            : typeof ctx?.conversationId === "string"
+              ? ctx.conversationId
+              : "";
+        if (!conversationId) return;
+        const accountId = typeof event?.accountId === "string"
+          ? event.accountId
+          : typeof ctx?.accountId === "string"
+            ? ctx.accountId
+            : null;
+        const lock = isConversationLocked({ channel, accountId, conversationId });
+        if (!lock) return;
+        api.logger.info(
+          `[flow-conversation-lock] cancelling outbound to ${channel}/${accountId ?? "*"}/${conversationId} — owned by flow ${lock.flowName} (run ${lock.runId ?? "?"})`,
+        );
+        return { cancel: true };
+      } catch (err) {
+        api.logger.warn(`[flow-conversation-lock] message_sending hook error: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    });
 
     api.registerGatewayMethod("flowdown.startRun", async ({ params, respond }: any) => {
       const flowName = typeof params?.flowName === "string" ? params.flowName : "";

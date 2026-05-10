@@ -11,6 +11,7 @@ import {
   type FlowTriggerSubscription,
 } from "./flowTriggerRegistry.js";
 import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
+import { acquireConversationLock } from "./flowConversationLocks.js";
 
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;
@@ -110,16 +111,10 @@ async function dispatchChannelEvent(
 ): Promise<{ report: Record<string, unknown> }> {
   const subscriptions = (await getAllFlowTriggerSubscriptions())
     .filter((subscription) => subscription.state === "active" && subscription.type === "event");
-  api.logger.info(
-    `[flowdown] dispatchChannelEvent reason=${reason} message.channel=${message.channel ?? "?"} accountId=${message.accountId ?? "?"} chatId=${message.chatId ?? "?"} senderId=${message.senderId ?? "?"} messageType=${message.messageType ?? "?"} subs=${subscriptions.length}`,
-  );
   const outcomes = [];
   for (const subscription of subscriptions) {
     const matched = channelEventMatches(subscription, message);
     if (!matched) {
-      api.logger.info(
-        `[flowdown] no match: ${subscription.flowName}/${subscription.id} filter=${JSON.stringify(isPlainObject(subscription.declaration.filter) ? subscription.declaration.filter : "<inferred>")}`,
-      );
       outcomes.push({
         subscriptionId: subscription.id,
         flowName: subscription.flowName,
@@ -132,6 +127,33 @@ async function dispatchChannelEvent(
       reason,
       payload: { message },
     });
+    if (outcome.ok && outcome.runId) {
+      // Refresh the conversation lock so the agent stays muzzled while
+      // this flow keeps processing inbounds on this chat. The lock will
+      // be released when the run terminates (flowArtifactRunner) or
+      // when its TTL expires.
+      try {
+        const channel = typeof message.channel === "string" ? message.channel : "";
+        const accountId = typeof message.accountId === "string" ? message.accountId : null;
+        const conversationId = typeof message.chatId === "string"
+          ? message.chatId
+          : typeof message.conversationId === "string"
+            ? message.conversationId
+            : "";
+        if (channel && conversationId) {
+          acquireConversationLock({
+            channel,
+            accountId,
+            conversationId,
+            flowName: subscription.flowName,
+            runId: outcome.runId,
+            reason: `flow_inbound:${reason}`,
+          });
+        }
+      } catch (err) {
+        api.logger?.warn?.(`[flow-conversation-lock] inbound-acquire failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
     outcomes.push({
       subscriptionId: subscription.id,
       flowName: subscription.flowName,
