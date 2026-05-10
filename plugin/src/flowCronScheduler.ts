@@ -52,13 +52,15 @@ function readSchedule(subscription: FlowTriggerSubscription): { expression: stri
 }
 
 /**
- * Return the most recent scheduled fire time at or before `now` that
- * is strictly after `previousFireAt`. Returns null when no such slot
- * exists (e.g. cron expression doesn't match any time in the window).
+ * Return the next scheduled fire time strictly after `previousFireAt`
+ * if it is already due (i.e. <= now). Otherwise return null.
  *
- * Croner has a `previous(now)` that gives the previous-from-now fire,
- * which is what we want. If `previous(now)` is after `previousFireAt`,
- * a slot was missed and we should fire.
+ * Croner's `nextRun(from)` returns the next scheduled fire strictly
+ * after `from`. We use the subscription's lastFiredAt (or
+ * registeredAt) as `from`, so the first overdue slot since the last
+ * fire is what we return. Single fire per missed slot — we don't try
+ * to catch up multiple missed fires from long downtime; the next tick
+ * will pick up the slot after that.
  */
 function findDueSlot(
   expression: string,
@@ -67,13 +69,11 @@ function findDueSlot(
   now: number,
 ): Date | null {
   try {
+    const fromDate = previousFireAt > 0 ? new Date(previousFireAt) : new Date(now - 60_000);
     const job = new Cron(expression, timezone ? { timezone } : {});
-    // Croner's `previousRun(from)` gives the most recent fire time
-    // strictly before `from`. Use `now + 1ms` so we catch slots that
-    // just landed.
-    const slot = job.previousRun(new Date(now + 1));
+    const slot = job.nextRun(fromDate);
     if (!slot) return null;
-    if (slot.getTime() <= previousFireAt) return null;
+    if (slot.getTime() > now) return null;
     return slot;
   } catch {
     return null;
