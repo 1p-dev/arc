@@ -90,13 +90,16 @@ runtime handles it:
   `text`/`textRegex`. `chatId` is prefix-tolerant — `"12345678"`
   and `"telegram:12345678"` match each other, so the bare id from
   `openclaw.json` works fine.
-- **The agent stays quiet while your flow owns a chat.** Calling
-  `channel_send` (via `flow.runtime.tools.call`) acquires a 4h
-  conversation lock on `(channel, accountId, conversationId)`. While
-  the lock is held, the main agent's outbound to that chat is
-  cancelled by a `message_sending` hook — the operator only sees
-  your flow's responses. Locks auto-refresh on every flow engagement
-  on the chat. No artifact bookkeeping needed.
+- **The agent stays quiet only when the flow asks it to.** `channel_send`
+  takes an opt-in `awaitReply` flag. Pass `awaitReply: true` when the
+  flow is genuinely waiting for the operator's next message on this
+  chat (a question, an approval gate). That acquires a 4h conversation
+  lock on `(channel, accountId, conversationId)` and the platform's
+  `inbound_claim` handler swallows incoming messages so the main agent
+  never sees them. Default — and what echo / notification / auto-reply
+  sends should use — is `awaitReply: false`: no lock, agent chat keeps
+  working on the same channel. A stuck `true` muzzles the agent for
+  hours, so set it deliberately.
 
 ## Tell, don't ask
 

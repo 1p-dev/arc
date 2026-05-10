@@ -121,6 +121,16 @@ templates implement them all; check yours has them after editing.
 - **`flowdown rpc flow.runtime.tools.call`** is the right RPC for
   platform-mediated tools (`channel_send`, `operator_notify`,
   `operator_ask`).
+- **`channel_send` accepts `awaitReply: boolean` and you almost always
+  want `false`.** Default it to `false` on every `channel_send`. Pass
+  `true` *only* when the flow is asking a question and will WAIT for
+  the operator's next inbound message on the same chat (a question
+  the flow's own code consumes — not just any message that happens to
+  follow). While `awaitReply` is true the platform binds the
+  conversation to this flow and the main agent is muzzled there for
+  ~4 hours, so a stuck `true` value silently breaks normal agent chat
+  on that channel. Echo / notification / auto-reply / forward-operator
+  sends are all `false`.
 - **Telegram strips leading `#`** when the adapter runs Markdown
   rendering. If the flow needs a literal `#`, use the markdown-escape
   helper or a different prefix.

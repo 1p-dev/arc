@@ -95,19 +95,25 @@ matching inbound, run the dispatcher debug:
 
 ### Conversation locks
 
-When a flow's artifact calls `channel_send` (via
-`flow.runtime.tools.call`) OR processes an inbound that matched its
-subscription, the plugin acquires a row in `flow_conversation_locks`
-keyed on `(channel, accountId, conversationId)`. While the lock is
+Locks are **opt-in**. A flow's artifact takes a conversation lock only
+when it calls `channel_send` with `awaitReply: true` (or `lock: true`).
+That writes a row to `flow_conversation_locks` keyed on
+`(channel, accountId, conversationId)` and binds the conversation to
+this plugin via OpenClaw's session-binding system. While the lock is
 active:
 
-- The main agent's outbound to that chat is cancelled by the
-  `message_sending` hook (returns `{ cancel: true }`). The operator
-  only sees the flow's responses, not parallel agent chatter.
-- The lock has a 4h TTL by default and gets refreshed on every flow
-  engagement on that chat.
-- Locks survive flow-run completion — each run is short-lived but
-  the conversation may stay "owned" for hours.
+- The plugin's `inbound_claim` hook returns `{ handled: true }` for
+  any inbound on the chat, so the main agent never sees the message
+  and never replies on that channel.
+- The lock has a 4h TTL by default. It is NOT refreshed by other flow
+  activity — it expires unless the flow takes another `awaitReply`
+  send.
+- Locks survive flow-run completion — each run is short-lived but the
+  conversation stays "owned" until TTL.
+
+Echo / notification / auto-reply sends (the common case) must pass
+`awaitReply: false`. If they don't, every casual flow send muzzles
+the agent for 4h on that chat — that's the bug the opt-in shape fixes.
 
 To inspect or clear:
 
@@ -121,10 +127,12 @@ FROM flow_conversation_locks;
 If a chat is unexpectedly muzzled, look for an active row. The
 operator can wait for TTL expiry, or
 `DELETE FROM flow_conversation_locks WHERE conversationId = '...'`
-clears it immediately.
+clears it immediately. Stale OpenClaw bindings also need clearing
+from `~/.openclaw/<channel>/thread-bindings-*.json` if the agent
+remains routed to the plugin after the DB row is gone.
 
-The cancel-decision log: `[flow-conversation-lock] cancelling
-outbound to <channel>/<accountId>/<conversationId> — owned by flow
+The claim log: `[flow-conversation-lock] inbound_claim swallowing
+inbound on <channel>/<accountId>/<conversationId> — owned by flow
 <flowName> (run <runId>)`.
 
 ## First Checks
