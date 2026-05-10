@@ -32,6 +32,7 @@ import {
 import { inAppAdapter } from "./operatorChannels/inApp.js";
 import { createTelegramAdapter } from "./operatorChannels/telegram.js";
 import { emitProviderEvent } from "./flowProviderRuntime.js";
+import { isConversationLocked } from "./flowConversationLocks.js";
 
 function coerceTarget(obj: Record<string, unknown>): Record<string, string> {
   const out: Record<string, string> = {};
@@ -139,11 +140,7 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
         };
       }
       // Plugin-sdk send functions are positional: (to, text, opts?).
-      // __flowSend bypasses the conversation-lock wrap — operator-
-      // channel outbound is for explicit operator_notify/ask calls,
-      // not LLM-generated chat, so we don't want it muzzled by a
-      // flow's lock on the same chat.
-      await sendFn(to, text, { accountId, idempotencyKey, __flowSend: true } as any);
+      await sendFn(to, text, { accountId, idempotencyKey });
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -372,8 +369,37 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
           // No operator-ask matched. Try the flow bridge: if any active
           // flow subscription matches the channel.message event we'd
           // emit, claim the inbound away from the agent pipeline.
-          const claimed = await tryBridgeInboundToFlowDispatcher(api, event, channel);
-          return { handled: claimed };
+          // Two responsibilities here:
+          //
+          // 1. Best-effort bridge: emit a channel.message event for any
+          //    plugin/listener that didn't already pick this up via the
+          //    flowdown dispatcher's message_received hook (priority 80).
+          //    Dedup on messageId keeps this from double-firing.
+          //
+          // 2. Claim decision: check our own conversation lock. If the
+          //    chat is locked by an active flow, return handled:true so
+          //    OpenClaw stops routing this inbound to the agent. The
+          //    flows have already fired through the message_received
+          //    path at priority 80; we just need to tell OpenClaw
+          //    "we're handling this" so the agent stays silent.
+          await tryBridgeInboundToFlowDispatcher(api, event, channel);
+          const lockChannel = channel;
+          const lockAccountId = typeof event?.accountId === "string" ? event.accountId : null;
+          const lockConversationId = typeof event?.conversationId === "string" ? event.conversationId : "";
+          if (lockChannel && lockConversationId) {
+            const lock = isConversationLocked({
+              channel: lockChannel,
+              accountId: lockAccountId,
+              conversationId: lockConversationId,
+            });
+            if (lock) {
+              api.logger.info(
+                `[flow-conversation-lock] inbound_claim swallowing inbound on ${lockChannel}/${lockAccountId ?? "*"}/${lockConversationId} — owned by flow ${lock.flowName} (run ${lock.runId ?? "?"})`,
+              );
+              return { handled: true };
+            }
+          }
+          return { handled: false };
         }
 
         const matchedRequest = opGetRequest(result.requestId);

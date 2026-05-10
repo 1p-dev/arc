@@ -7,7 +7,8 @@ import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
 import { startFlowRuntimeLocalBridge, type FlowRuntimeMethodHandler } from "./flowRuntimeLocalBridge.js";
 import { startArtifactRun, stopArtifactRun, type FlowArtifactSpec } from "./flowArtifactRunner.js";
 import { askOperator, cancelOperatorRequest, type Urgency } from "./operatorChannel.js";
-import { acquireConversationLock, releaseConversationLocksByRunId } from "./flowConversationLocks.js";
+import { acquireConversationLock } from "./flowConversationLocks.js";
+import { createConversationBindingRecord } from "openclaw/plugin-sdk/conversation-runtime";
 import {
   createFlowBuild,
   cleanupFlowBuildArtifacts,
@@ -493,21 +494,73 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
           : `flow_${run.id}_channel_send_${randomUUID()}`,
       });
       if (!result.ok) throw new Error(result.error);
-      // The flow just sent into this conversation — claim it so the
-      // main agent's outbound on the same chat gets cancelled until
-      // the flow run ends (or the lock TTL expires).
-      try {
-        acquireConversationLock({
-          channel: result.channel,
-          accountId: result.accountId ?? null,
-          conversationId: result.to,
-          flowName: run.flowName,
-          runId: run.id,
-          reason: "channel_send_outbound",
-          logger: api.logger,
+      // Lock + bind only when the artifact opts in via opts.awaitReply
+      // (or opts.lock). Most channel_send calls — hash-echo replies,
+      // notification fan-outs, transient progress updates — don't want
+      // to hold the chat. Flows that ASK something and then wait for a
+      // human reply (daily-incident's "Anything important happen
+      // yesterday?") pass awaitReply: true so the agent stays silent
+      // on the locked chat until the flow releases or the TTL expires.
+      const shouldClaim = input.awaitReply === true || input.lock === true;
+      if (shouldClaim) {
+        try {
+          acquireConversationLock({
+            channel: result.channel,
+            accountId: result.accountId ?? null,
+            conversationId: result.to,
+            flowName: run.flowName,
+            runId: run.id,
+            reason: "channel_send_outbound",
+            logger: api.logger,
+          });
+        } catch (err) {
+          api.logger?.warn?.(`[flow-conversation-lock] acquire failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+        try {
+        // OpenClaw's session-binding adapter is registered per
+        // (channel, accountId). Fall back to "main" when the artifact
+        // doesn't pass an accountId.
+        //
+        // The metadata MUST identify this as plugin-owned (per
+        // isPluginOwnedBindingMetadata in plugins/conversation-binding.ts).
+        // Without the pluginBindingOwner/pluginId/pluginRoot fields,
+        // OpenClaw treats the binding as anonymous and doesn't fire
+        // inbound_claim against our plugin.
+        const bindAccountId = (typeof result.accountId === "string" && result.accountId.trim()) || "main";
+        // Strip any `<channel>:` prefix from the conversation id —
+        // OpenClaw's inbound dispatcher looks up bindings using the
+        // bare form (e.g. "555000123", not "telegram:555000123").
+        const bareConversationId = result.to.toLowerCase().startsWith(`${result.channel.toLowerCase()}:`)
+          ? result.to.slice(result.channel.length + 1)
+          : result.to;
+        const bindRecord = await createConversationBindingRecord({
+          targetSessionKey: `flow:${run.workspaceId}:${run.flowName}`,
+          targetKind: "session",
+          conversation: {
+            channel: result.channel,
+            accountId: bindAccountId,
+            conversationId: bareConversationId,
+          },
+          placement: "current",
+          metadata: {
+            pluginBindingOwner: "plugin",
+            pluginId: "team-orchestration",
+            pluginName: "Job Orchestration",
+            pluginRoot: process.env.OPENCLAW_PLUGIN_ROOT
+              ?? `${process.env.HOME ?? ""}/.openclaw/extensions/team-orchestration`,
+            summary: `flow-conversation-lock for ${run.flowName}`,
+            source: "flow-conversation-lock",
+            flowName: run.flowName,
+            runId: run.id,
+          },
+          ttlMs: 4 * 60 * 60 * 1000,
         });
-      } catch (err) {
-        api.logger?.warn?.(`[flow-conversation-lock] acquire failed: ${err instanceof Error ? err.message : String(err)}`);
+        api.logger?.info?.(
+          `[flow-conversation-lock] bound conversation channel=${result.channel} accountId=${bindAccountId} conversationId=${result.to} bindingId=${bindRecord?.bindingId ?? "?"} status=${bindRecord?.status ?? "?"} expiresAt=${bindRecord?.expiresAt ?? "none"}`,
+        );
+        } catch (err) {
+          api.logger?.warn?.(`[flow-conversation-lock] bind failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
       }
       return {
         tool: tool.name,
@@ -855,15 +908,10 @@ async function sendRuntimeChannelMessage(
   }
 
   try {
-    // __flowSend marker tells the conversation-lock wrap (in
-    // plugin/index.ts) that this is a flow-initiated send, so it
-    // bypasses the lock check. Without this, a flow's own outbound
-    // into a chat it owns would be dropped by the wrap.
     await sendFn(to, text, {
       accountId: params.accountId,
       idempotencyKey: params.idempotencyKey,
-      __flowSend: true,
-    } as any);
+    });
     return {
       ok: true,
       channel,

@@ -135,7 +135,6 @@ import { registerFlowRuntimeGateway } from "./src/flowRuntimeGateway.js";
 import { registerFlowTriggerGateway } from "./src/flowTriggerRuntime.js";
 import { registerFlowProviderGateway } from "./src/flowProviderRuntime.js";
 import { startFlowCronScheduler } from "./src/flowCronScheduler.js";
-import { isConversationLocked } from "./src/flowConversationLocks.js";
 import { buildZipFromDir } from "./src/zip-builder.js";
 import {
   ensureGatewayWarmup,
@@ -1360,89 +1359,16 @@ const teamOrchestration = {
     registerFlowProviderGateway(api);
     startFlowCronScheduler(api);
 
-    // --- Flow conversation lock: cancel agent sends to chats currently
-    //     owned by an active flow run. The flow's artifact registers the
-    //     lock when it calls channel_send, and releases it when the run
-    //     ends. While locked, this hook returns { cancel: true } from
-    //     message_sending so the main agent's outbound never reaches the
-    //     channel adapter.
-    // Wrap api.runtime.channel.<chan>.sendMessage<Channel> with a lock
-    // check. The message_sending hook doesn't fire for direct calls to
-    // the per-channel SDK functions, which is the path agents and
-    // flows actually use for Telegram/Slack/etc., so the hook can't
-    // muzzle the agent reliably. Monkey-patching the runtime functions
-    // is invasive but it's the only intercept point that sees every
-    // outbound on the wire. Defer to gateway_start so the channel SDKs
-    // are fully initialised before we look up their send functions.
-    const SEND_FN: Record<string, string> = {
-      telegram: "sendMessageTelegram",
-      slack: "sendMessageSlack",
-      discord: "sendMessageDiscord",
-      signal: "sendMessageSignal",
-      whatsapp: "sendMessageWhatsApp",
-      imessage: "sendMessageIMessage",
-      line: "sendMessageLine",
-    };
-    const installSendWraps = () => {
-      try {
-        const runtime = (api as any)?.runtime;
-        let wrapped = 0;
-        for (const [channelId, fnName] of Object.entries(SEND_FN)) {
-          const channelRuntime = runtime?.channel?.[channelId];
-          if (!channelRuntime) continue;
-          const original = channelRuntime[fnName];
-          if (typeof original !== "function") continue;
-          if (channelRuntime[`__lockWrapped_${fnName}`]) continue;
-          channelRuntime[fnName] = async function lockGuardedSend(to: any, text: any, opts?: any) {
-          try {
-            // Flow-runtime sends mark themselves with __flowSend so they
-            // bypass the lock check (a flow can't be blocked from sending
-            // into the chat it owns). All other sends — agent replies,
-            // operator-channel adapter, anything else — get the lock
-            // check and are dropped silently if the chat is owned.
-            const isFlowSend = !!(opts && typeof opts === "object" && (opts as any).__flowSend);
-            if (isFlowSend) {
-              return original.call(this, to, text, opts);
-            }
-            const conversationId = typeof to === "string" ? to : String(to ?? "");
-            const accountId = (opts && typeof opts === "object" && typeof opts.accountId === "string") ? opts.accountId : null;
-            const lock = isConversationLocked({ channel: channelId, accountId, conversationId });
-            if (lock) {
-              api.logger.info(
-                `[flow-conversation-lock] dropping ${channelId} outbound to ${accountId ?? "*"}/${conversationId} — owned by flow ${lock.flowName} (run ${lock.runId ?? "?"})`,
-              );
-              return { ok: true, dropped: true, reason: "conversation_locked", lock };
-            }
-          } catch (err) {
-            api.logger.warn(`[flow-conversation-lock] send-wrap check failed: ${err instanceof Error ? err.message : String(err)}`);
-          }
-          return original.call(this, to, text, opts);
-        };
-        channelRuntime[`__lockWrapped_${fnName}`] = true;
-        wrapped += 1;
-        api.logger.info(`[flow-conversation-lock] wrapped api.runtime.channel.${channelId}.${fnName}`);
-        }
-        return wrapped;
-      } catch (err) {
-        api.logger.warn(`[flow-conversation-lock] wrap failed: ${err instanceof Error ? err.message : String(err)}`);
-        return 0;
-      }
-    };
-    api.on("gateway_start", () => {
-      // Channel SDKs are wired by now. Retry a few times to catch
-      // any that initialise slightly later than gateway_start.
-      let attempts = 0;
-      const tryWrap = () => {
-        const wrapped = installSendWraps();
-        attempts += 1;
-        if (wrapped === 0 && attempts < 6) {
-          setTimeout(tryWrap, 1000).unref?.();
-        }
-      };
-      tryWrap();
-    });
-    // Also try once immediately in case gateway_start already fired.
-    installSendWraps();
+    // Flow conversation lock — note: the actual muzzle happens in the
+    // existing inbound_claim handler in setup-operator-channel.ts.
+    // When a flow's artifact calls channel_send, flowRuntimeGateway
+    // both acquires the lock AND binds the conversation to our plugin
+    // session via createConversationBindingRecord. OpenClaw then fires
+    // inbound_claim for every subsequent inbound on that chat (it
+    // only fires for plugin-bound conversations) — the handler checks
+    // the lock and returns { handled: true } to swallow. The agent
+    // never sees the inbound, so it never replies. No outbound
+    // intercept is needed.
 
     api.registerGatewayMethod("flowdown.startRun", async ({ params, respond }: any) => {
       const flowName = typeof params?.flowName === "string" ? params.flowName : "";
