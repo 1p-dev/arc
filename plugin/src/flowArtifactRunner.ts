@@ -4,7 +4,6 @@ import * as nodePath from "node:path";
 import { homedir } from "node:os";
 import type { FlowRun, FlowRunStatus } from "../../flowdown/lib/types.js";
 import { createFlowRuntimeGrant, revokeFlowRuntimeGrant } from "./flowRuntimeGrants.js";
-import { releaseConversationLocksByRunId } from "./flowConversationLocks.js";
 import { getFlowRuntimeLocalBridgeEndpoint } from "./flowRuntimeLocalBridge.js";
 import {
   appendRuntimeEvent,
@@ -288,7 +287,7 @@ async function finishRun(
   payload: Record<string, unknown>,
   terminalReason: string,
 ): Promise<FlowRun> {
-  const result = await applyTransition(runId, (current) => {
+  return applyTransition(runId, (current) => {
     if (TERMINAL_STATUSES.has(current.status)) {
       return { runAfter: current, events: [] };
     }
@@ -306,11 +305,14 @@ async function finishRun(
       }],
     };
   });
-  // Release any conversation locks this flow run was holding so the
-  // main agent can resume normal chat on the same channel after the
-  // flow finishes its turn.
-  try { releaseConversationLocksByRunId(runId); } catch { /* swallow */ }
-  return result;
+  // Note: we deliberately do NOT release conversation locks on run end.
+  // Each flow run is short-lived (send the prompt, return) but the
+  // "conversation is owned by the flow" state persists across runs
+  // until the operator replies. Locks expire on their TTL (default 4h)
+  // and get refreshed every time the flow sends or processes an
+  // inbound on the chat. An artifact that wants to end its ownership
+  // earlier should call the (future) flowdown release-conversation
+  // command — for now the TTL is the only release path.
 }
 
 async function notifyRuntimeError(
