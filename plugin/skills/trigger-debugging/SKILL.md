@@ -20,14 +20,112 @@ An automatic run needs every link:
 
 1. `FLOW.md` has a clear plain-English `## Trigger`.
 2. The flow has an accepted compiled build.
-3. A provider exists for the external source.
-4. The provider is approved and active.
-5. The provider emits a declared event type.
-6. A trigger subscription matches the provider event.
-7. The accepted flow build is not stale compared with the current source.
+3. For external sources: a provider exists, is approved, and active.
+4. For channel triggers: the channel adapter (Telegram, Slack, etc.) is
+   enabled in `~/.openclaw/openclaw.json` and present as a
+   `channel-message` provider row in `flow_providers` with
+   `managedBy='channel-adapter'`.
+5. The provider emits or the channel adapter delivers a declared event
+   type.
+6. A trigger subscription matches.
+7. The accepted flow build is not stale compared with the current
+   source.
 8. The flow artifact starts and completes or reports a run error.
 
 Debug in that order.
+
+## How the runtime fires triggers
+
+### Cron triggers
+
+Compiled manifests with `triggerSubscriptions[].kind === "cron"` get
+fired by `flowCronScheduler` — a 30s `setInterval` ticker in the
+plugin. On each tick:
+
+- For every active cron subscription, Croner computes the next
+  scheduled fire strictly after `lastFiredAt` (or `registeredAt` if
+  it has never fired).
+- If that next fire time is already `<= now`, the trigger fires once
+  and `lastFiredAt` advances. Next tick picks up the slot after that.
+- Schedule + timezone come from the manifest's
+  `schedule` / `timezone` fields.
+
+A boot log line confirms: `[flow-cron] scheduler started (tick=30000ms)`.
+A fire log line says: `[flow-cron] firing <flowName> trigger <id>
+(schedule="..." tz=... slot=...)`.
+
+If a cron trigger isn't firing:
+
+- Confirm `fireCount` and `lastFiredAt` in `flow_trigger_state`.
+- Confirm the cron expression with `flow_trigger_state` filtered to
+  the trigger id — `schedule` and `timezone` live in
+  `subscription.declaration`.
+- Check the gateway journal for `[flow-cron]` lines.
+- Restart the gateway if you suspect the scheduler crashed.
+
+### channel.message triggers
+
+Inbound chat messages from the operator's configured channels
+(Telegram bot, Slack, WhatsApp, etc.) reach flows through OpenClaw's
+`message_received` hook, then `dispatchChannelEvent` in
+`flowTriggerRuntime`. Matching uses `channelEventMatches`, which
+checks:
+
+- `filter.source` (must be `channel` if set)
+- `filter.channel`, `filter.accountId`, `filter.chatId`,
+  `filter.messageType`
+- `filter.from` (array of allowed sender ids)
+- `filter.text` / `filter.textRegex`
+
+`chatId` is tolerant of `<channel>:<id>` prefixing — manifest filter
+`555000123` matches inbound `telegram:555000123`, both ways. Don't
+add the prefix manually in `FLOW.md`; the compiler doesn't need to
+either.
+
+If a channel.message trigger isn't firing for what looks like a
+matching inbound, run the dispatcher debug:
+
+- Tail `journalctl --user -u openclaw-gateway` for
+  `[flowdown] no match:` lines — each non-matching subscription is
+  logged with the filter shape so you can spot the mismatch
+  (accountId, chatId, from, etc.).
+- Confirm the channel adapter delivered the inbound — look for
+  `[telegram] [main] starting provider` at boot, then absence of
+  errors when the bot polls.
+
+### Conversation locks
+
+When a flow's artifact calls `channel_send` (via
+`flow.runtime.tools.call`) OR processes an inbound that matched its
+subscription, the plugin acquires a row in `flow_conversation_locks`
+keyed on `(channel, accountId, conversationId)`. While the lock is
+active:
+
+- The main agent's outbound to that chat is cancelled by the
+  `message_sending` hook (returns `{ cancel: true }`). The operator
+  only sees the flow's responses, not parallel agent chatter.
+- The lock has a 4h TTL by default and gets refreshed on every flow
+  engagement on that chat.
+- Locks survive flow-run completion — each run is short-lived but
+  the conversation may stay "owned" for hours.
+
+To inspect or clear:
+
+```sql
+SELECT channel, accountId, conversationId, flowName, runId,
+       datetime(acquiredAt/1000, 'unixepoch', 'localtime') AS acquired,
+       datetime(expiresAt/1000, 'unixepoch', 'localtime') AS expires
+FROM flow_conversation_locks;
+```
+
+If a chat is unexpectedly muzzled, look for an active row. The
+operator can wait for TTL expiry, or
+`DELETE FROM flow_conversation_locks WHERE conversationId = '...'`
+clears it immediately.
+
+The cancel-decision log: `[flow-conversation-lock] cancelling
+outbound to <channel>/<accountId>/<conversationId> — owned by flow
+<flowName> (run <runId>)`.
 
 ## First Checks
 

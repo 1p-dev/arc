@@ -72,6 +72,32 @@ in smoke mode, it ships.
 - **CPU**: everything else. Don't ask an LLM to do mechanical work the
   artifact can do directly.
 
+## What the runtime does for you
+
+You don't need to write any of this in your artifact. The plugin
+runtime handles it:
+
+- **Cron triggers fire automatically.** A 30-second scheduler tick
+  reads `triggerSubscriptions[].schedule` + `.timezone` from your
+  manifest and calls the artifact when due. Missed slots (gateway
+  down at fire time) get caught up once on the next tick. Just
+  declare the cron in the manifest; don't reach for `node-cron` or
+  similar inside the artifact.
+- **Channel inbounds get dispatched.** Operator messages on
+  configured channels (Telegram, Slack, etc.) reach your flow when
+  a `channel.message` `triggerSubscriptions` entry matches. Filter
+  on `channel`, `accountId`, `chatId`, `from`, `messageType`,
+  `text`/`textRegex`. `chatId` is prefix-tolerant — `"555000123"`
+  and `"telegram:555000123"` match each other, so the bare id from
+  `openclaw.json` works fine.
+- **The agent stays quiet while your flow owns a chat.** Calling
+  `channel_send` (via `flow.runtime.tools.call`) acquires a 4h
+  conversation lock on `(channel, accountId, conversationId)`. While
+  the lock is held, the main agent's outbound to that chat is
+  cancelled by a `message_sending` hook — the operator only sees
+  your flow's responses. Locks auto-refresh on every flow engagement
+  on the chat. No artifact bookkeeping needed.
+
 ## Tell, don't ask
 
 When the operator is missing a connection, credential, or account,
