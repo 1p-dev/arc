@@ -113,7 +113,7 @@ These are the failures that burn retry budget if you forget them. The
 templates implement them all; check yours has them after editing.
 
 - **Real `channel.message` events arrive as `<channel>:<id>` for
-  `chatId`** (e.g. `"telegram:555000123"`). Use the templates'
+  `chatId`** (e.g. `"telegram:12345678"`). Use the templates'
   `stripChannelPrefix` helper before comparing to a bare id.
 - **Reply to `event.chatId`**, not a hardcoded id from config. The
   trigger filter constrains which conversations can fire; the chat id

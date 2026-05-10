@@ -87,8 +87,8 @@ runtime handles it:
   configured channels (Telegram, Slack, etc.) reach your flow when
   a `channel.message` `triggerSubscriptions` entry matches. Filter
   on `channel`, `accountId`, `chatId`, `from`, `messageType`,
-  `text`/`textRegex`. `chatId` is prefix-tolerant — `"555000123"`
-  and `"telegram:555000123"` match each other, so the bare id from
+  `text`/`textRegex`. `chatId` is prefix-tolerant — `"12345678"`
+  and `"telegram:12345678"` match each other, so the bare id from
   `openclaw.json` works fine.
 - **The agent stays quiet while your flow owns a chat.** Calling
   `channel_send` (via `flow.runtime.tools.call`) acquires a 4h
