@@ -1371,26 +1371,29 @@ const teamOrchestration = {
     // the per-channel SDK functions, which is the path agents and
     // flows actually use for Telegram/Slack/etc., so the hook can't
     // muzzle the agent reliably. Monkey-patching the runtime functions
-    // at boot is invasive but it's the only intercept point that sees
-    // every outbound on the wire.
-    try {
-      const runtime = (api as any)?.runtime;
-      const SEND_FN: Record<string, string> = {
-        telegram: "sendMessageTelegram",
-        slack: "sendMessageSlack",
-        discord: "sendMessageDiscord",
-        signal: "sendMessageSignal",
-        whatsapp: "sendMessageWhatsApp",
-        imessage: "sendMessageIMessage",
-        line: "sendMessageLine",
-      };
-      for (const [channelId, fnName] of Object.entries(SEND_FN)) {
-        const channelRuntime = runtime?.channel?.[channelId];
-        if (!channelRuntime) continue;
-        const original = channelRuntime[fnName];
-        if (typeof original !== "function") continue;
-        if (channelRuntime[`__lockWrapped_${fnName}`]) continue;
-        channelRuntime[fnName] = async function lockGuardedSend(to: any, text: any, opts?: any) {
+    // is invasive but it's the only intercept point that sees every
+    // outbound on the wire. Defer to gateway_start so the channel SDKs
+    // are fully initialised before we look up their send functions.
+    const SEND_FN: Record<string, string> = {
+      telegram: "sendMessageTelegram",
+      slack: "sendMessageSlack",
+      discord: "sendMessageDiscord",
+      signal: "sendMessageSignal",
+      whatsapp: "sendMessageWhatsApp",
+      imessage: "sendMessageIMessage",
+      line: "sendMessageLine",
+    };
+    const installSendWraps = () => {
+      try {
+        const runtime = (api as any)?.runtime;
+        let wrapped = 0;
+        for (const [channelId, fnName] of Object.entries(SEND_FN)) {
+          const channelRuntime = runtime?.channel?.[channelId];
+          if (!channelRuntime) continue;
+          const original = channelRuntime[fnName];
+          if (typeof original !== "function") continue;
+          if (channelRuntime[`__lockWrapped_${fnName}`]) continue;
+          channelRuntime[fnName] = async function lockGuardedSend(to: any, text: any, opts?: any) {
           try {
             // Flow-runtime sends mark themselves with __flowSend so they
             // bypass the lock check (a flow can't be blocked from sending
@@ -1416,11 +1419,30 @@ const teamOrchestration = {
           return original.call(this, to, text, opts);
         };
         channelRuntime[`__lockWrapped_${fnName}`] = true;
+        wrapped += 1;
         api.logger.info(`[flow-conversation-lock] wrapped api.runtime.channel.${channelId}.${fnName}`);
+        }
+        return wrapped;
+      } catch (err) {
+        api.logger.warn(`[flow-conversation-lock] wrap failed: ${err instanceof Error ? err.message : String(err)}`);
+        return 0;
       }
-    } catch (err) {
-      api.logger.warn(`[flow-conversation-lock] wrap failed: ${err instanceof Error ? err.message : String(err)}`);
-    }
+    };
+    api.on("gateway_start", () => {
+      // Channel SDKs are wired by now. Retry a few times to catch
+      // any that initialise slightly later than gateway_start.
+      let attempts = 0;
+      const tryWrap = () => {
+        const wrapped = installSendWraps();
+        attempts += 1;
+        if (wrapped === 0 && attempts < 6) {
+          setTimeout(tryWrap, 1000).unref?.();
+        }
+      };
+      tryWrap();
+    });
+    // Also try once immediately in case gateway_start already fired.
+    installSendWraps();
 
     api.registerGatewayMethod("flowdown.startRun", async ({ params, respond }: any) => {
       const flowName = typeof params?.flowName === "string" ? params.flowName : "";
