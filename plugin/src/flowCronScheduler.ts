@@ -1,0 +1,141 @@
+/**
+ * Periodic ticker that fires cron-type flow trigger subscriptions on
+ * their declared schedule. Without this, manifests that declare cron
+ * triggers (`schedule: "0 9 * * 1-5"`, etc.) get registered in
+ * `flow_trigger_state` but never actually run.
+ *
+ * Approach:
+ *   - Every 30 seconds, list all active cron subscriptions.
+ *   - For each, use `croner` to find the next fire time after the
+ *     subscription's `lastFiredAt` (or `registeredAt`).
+ *   - If that next-fire time is <= now, fire the trigger via
+ *     `fireCompiledTrigger` and update `lastFiredAt` so we don't
+ *     re-fire the same slot on the next tick.
+ *   - Single fire per missed slot. We do not catch up multiple missed
+ *     fires from a long downtime — if the gateway was down across a
+ *     day's worth of slots, we fire the most recent due slot only.
+ *
+ * Runs single-instance via `_running` guard. Timer is unref'd so it
+ * doesn't keep the process alive on its own.
+ */
+
+import { Cron } from "croner";
+import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import {
+  fireCompiledTrigger,
+  getAllFlowTriggerSubscriptions,
+} from "./flowTriggerRuntime.js";
+import type { FlowTriggerSubscription } from "./flowTriggerRegistry.js";
+
+const TICK_INTERVAL_MS = 30_000;
+
+let _timer: NodeJS.Timeout | null = null;
+let _running = false;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readSchedule(subscription: FlowTriggerSubscription): { expression: string; timezone?: string } | null {
+  const declaration = subscription.declaration;
+  if (!isPlainObject(declaration)) return null;
+  const expression = typeof declaration.schedule === "string" && declaration.schedule.trim()
+    ? declaration.schedule.trim()
+    : typeof declaration.scheduleText === "string" && declaration.scheduleText.trim()
+      ? declaration.scheduleText.trim()
+      : null;
+  if (!expression) return null;
+  const timezone = typeof declaration.timezone === "string" && declaration.timezone.trim()
+    ? declaration.timezone.trim()
+    : undefined;
+  return { expression, timezone };
+}
+
+/**
+ * Return the most recent scheduled fire time at or before `now` that
+ * is strictly after `previousFireAt`. Returns null when no such slot
+ * exists (e.g. cron expression doesn't match any time in the window).
+ *
+ * Croner has a `previous(now)` that gives the previous-from-now fire,
+ * which is what we want. If `previous(now)` is after `previousFireAt`,
+ * a slot was missed and we should fire.
+ */
+function findDueSlot(
+  expression: string,
+  timezone: string | undefined,
+  previousFireAt: number,
+  now: number,
+): Date | null {
+  try {
+    const job = new Cron(expression, timezone ? { timezone } : {});
+    // Croner's `previousRun(from)` gives the most recent fire time
+    // strictly before `from`. Use `now + 1ms` so we catch slots that
+    // just landed.
+    const slot = job.previousRun(new Date(now + 1));
+    if (!slot) return null;
+    if (slot.getTime() <= previousFireAt) return null;
+    return slot;
+  } catch {
+    return null;
+  }
+}
+
+async function tick(api: OpenClawPluginApi): Promise<void> {
+  if (_running) return;
+  _running = true;
+  try {
+    const all = await getAllFlowTriggerSubscriptions();
+    const now = Date.now();
+
+    for (const subscription of all) {
+      if (subscription.type !== "cron") continue;
+      if (subscription.state !== "active") continue;
+
+      const schedule = readSchedule(subscription);
+      if (!schedule) continue;
+
+      const previousFireAt = subscription.lastFiredAt ?? subscription.registeredAt ?? 0;
+      const slot = findDueSlot(schedule.expression, schedule.timezone, previousFireAt, now);
+      if (!slot) continue;
+
+      api.logger.info(
+        `[flow-cron] firing ${subscription.flowName} trigger ${subscription.id} (schedule="${schedule.expression}" tz=${schedule.timezone ?? "local"}, slot=${slot.toISOString()})`,
+      );
+      try {
+        const outcome = await fireCompiledTrigger(api, subscription, {
+          reason: "cron_tick",
+          payload: { scheduledFor: slot.toISOString() },
+          trigger: { scheduledFor: slot.toISOString() },
+        });
+        if (!outcome.ok) {
+          api.logger.warn(
+            `[flow-cron] fire failed for ${subscription.flowName}/${subscription.id}: ${outcome.error ?? "unknown"}`,
+          );
+        }
+      } catch (err) {
+        api.logger.warn(
+          `[flow-cron] fire threw for ${subscription.flowName}/${subscription.id}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+  } finally {
+    _running = false;
+  }
+}
+
+export function startFlowCronScheduler(api: OpenClawPluginApi): void {
+  if (_timer) return;
+  // Run once shortly after startup so a freshly-restarted gateway
+  // picks up missed slots without waiting for the first interval.
+  setTimeout(() => { void tick(api); }, 5_000).unref?.();
+  _timer = setInterval(() => { void tick(api); }, TICK_INTERVAL_MS);
+  if (typeof _timer.unref === "function") _timer.unref();
+  api.logger.info(`[flow-cron] scheduler started (tick=${TICK_INTERVAL_MS}ms)`);
+}
+
+export function stopFlowCronScheduler(): void {
+  if (_timer) {
+    clearInterval(_timer);
+    _timer = null;
+  }
+}
