@@ -64,6 +64,7 @@ export function acquireConversationLock(params: ConversationLockKey & {
   runId?: string | null;
   ttlMs?: number;
   reason?: string | null;
+  logger?: { info?: (msg: string) => void };
 }): ConversationLock {
   const key = normaliseKey(params);
   const now = Date.now();
@@ -88,6 +89,9 @@ export function acquireConversationLock(params: ConversationLockKey & {
     now,
     expiresAt,
     params.reason ?? null,
+  );
+  params.logger?.info?.(
+    `[flow-conversation-lock] acquired channel=${key.channel} accountId=${key.accountId || "*"} conversationId=${key.conversationId} flow=${params.flowName} run=${params.runId ?? "?"} reason=${params.reason ?? "?"} ttlMs=${ttl}`,
   );
   return {
     channel: key.channel,

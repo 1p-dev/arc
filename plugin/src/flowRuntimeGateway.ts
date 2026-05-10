@@ -504,6 +504,7 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
           flowName: run.flowName,
           runId: run.id,
           reason: "channel_send_outbound",
+          logger: api.logger,
         });
       } catch (err) {
         api.logger?.warn?.(`[flow-conversation-lock] acquire failed: ${err instanceof Error ? err.message : String(err)}`);

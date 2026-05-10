@@ -148,6 +148,7 @@ async function dispatchChannelEvent(
             flowName: subscription.flowName,
             runId: outcome.runId,
             reason: `flow_inbound:${reason}`,
+            logger: api.logger,
           });
         }
       } catch (err) {

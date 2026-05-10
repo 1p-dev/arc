@@ -1368,6 +1368,14 @@ const teamOrchestration = {
     //     channel adapter.
     api.on("message_sending", async (event: any, ctx: any) => {
       try {
+        // TEMP: verbose log of every message_sending so we can spot
+        // the shape OpenClaw uses for agent → Telegram replies and
+        // wire the lock check against the right fields.
+        const eventKeys = event && typeof event === "object" ? Object.keys(event).join(",") : typeof event;
+        const ctxKeys = ctx && typeof ctx === "object" ? Object.keys(ctx).join(",") : typeof ctx;
+        api.logger.info(
+          `[flow-conversation-lock] message_sending fired: eventKeys=${eventKeys} ctxKeys=${ctxKeys} event.to=${event?.to ?? "?"} event.channel=${event?.channel ?? "?"} event.accountId=${event?.accountId ?? "?"} event.metadata.channelId=${event?.metadata?.channelId ?? "?"} ctx.channelId=${ctx?.channelId ?? "?"} ctx.conversationId=${ctx?.conversationId ?? "?"} ctx.accountId=${ctx?.accountId ?? "?"}`,
+        );
         const channel = typeof ctx?.channelId === "string"
           ? ctx.channelId
           : typeof event?.channel === "string"
@@ -1388,7 +1396,12 @@ const teamOrchestration = {
             ? ctx.accountId
             : null;
         const lock = isConversationLocked({ channel, accountId, conversationId });
-        if (!lock) return;
+        if (!lock) {
+          api.logger.info(
+            `[flow-conversation-lock] no lock matched: channel=${channel} accountId=${accountId ?? "*"} conversationId=${conversationId}`,
+          );
+          return;
+        }
         api.logger.info(
           `[flow-conversation-lock] cancelling outbound to ${channel}/${accountId ?? "*"}/${conversationId} — owned by flow ${lock.flowName} (run ${lock.runId ?? "?"})`,
         );
