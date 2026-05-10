@@ -110,10 +110,16 @@ async function dispatchChannelEvent(
 ): Promise<{ report: Record<string, unknown> }> {
   const subscriptions = (await getAllFlowTriggerSubscriptions())
     .filter((subscription) => subscription.state === "active" && subscription.type === "event");
+  api.logger.info(
+    `[flowdown] dispatchChannelEvent reason=${reason} message.channel=${message.channel ?? "?"} accountId=${message.accountId ?? "?"} chatId=${message.chatId ?? "?"} senderId=${message.senderId ?? "?"} messageType=${message.messageType ?? "?"} subs=${subscriptions.length}`,
+  );
   const outcomes = [];
   for (const subscription of subscriptions) {
     const matched = channelEventMatches(subscription, message);
     if (!matched) {
+      api.logger.info(
+        `[flowdown] no match: ${subscription.flowName}/${subscription.id} filter=${JSON.stringify(isPlainObject(subscription.declaration.filter) ? subscription.declaration.filter : "<inferred>")}`,
+      );
       outcomes.push({
         subscriptionId: subscription.id,
         flowName: subscription.flowName,
@@ -284,7 +290,7 @@ function channelEventMatches(subscription: FlowTriggerSubscription, message: Rec
   const expectedType = typeof filter.messageType === "string" ? filter.messageType : null;
   if (expectedChannel && expectedChannel !== "*" && message.channel !== expectedChannel) return false;
   if (expectedAccountId && expectedAccountId !== "*" && message.accountId !== expectedAccountId) return false;
-  if (expectedChatId && expectedChatId !== "*" && message.chatId !== expectedChatId && message.conversationId !== expectedChatId) return false;
+  if (expectedChatId && expectedChatId !== "*" && !chatIdMatches(expectedChatId, message)) return false;
   if (expectedType && expectedType !== "*" && message.messageType !== expectedType) return false;
   if (Array.isArray(filter.from) && filter.from.length > 0) {
     const allowed = new Set(filter.from.filter((entry): entry is string => typeof entry === "string"));
@@ -334,6 +340,37 @@ function inferChannelName(text: string): string | undefined {
   if (/\bweb\s*chat\b|\bwebchat\b/.test(text)) return "webchat";
   if (/\bemail\b|\be-mail\b/.test(text)) return "email";
   return undefined;
+}
+
+/**
+ * Match an expected chatId against a normalised inbound message.
+ *
+ * Channel adapters deliver `chatId`/`conversationId` as `<channel>:<id>`
+ * (e.g. `telegram:555000123`), but flow manifest filters often store the
+ * bare id (`555000123`). Accept any of: exact match, prefix-stripped
+ * match, or expected-prefix-added match — so the dispatcher matches in
+ * either direction regardless of which form the compiler wrote.
+ */
+function chatIdMatches(expected: string, message: Record<string, unknown>): boolean {
+  const candidates = [message.chatId, message.conversationId]
+    .map((v) => typeof v === "string" ? v : "")
+    .filter(Boolean);
+  if (candidates.length === 0) return false;
+
+  const channelPrefix = typeof message.channel === "string" && message.channel
+    ? `${message.channel}:`
+    : null;
+  const expectedBare = expected.includes(":") ? expected.slice(expected.indexOf(":") + 1) : expected;
+  const expectedWithPrefix = channelPrefix ? `${channelPrefix}${expectedBare}` : expected;
+
+  for (const candidate of candidates) {
+    if (candidate === expected) return true;
+    if (candidate === expectedBare) return true;
+    if (candidate === expectedWithPrefix) return true;
+    const candidateBare = candidate.includes(":") ? candidate.slice(candidate.indexOf(":") + 1) : candidate;
+    if (candidateBare === expectedBare) return true;
+  }
+  return false;
 }
 
 function hasUsableChannelFilter(filter: Record<string, unknown>): boolean {
