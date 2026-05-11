@@ -11,6 +11,7 @@ import {
   type FlowTriggerSubscription,
 } from "./flowTriggerRegistry.js";
 import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
+import { releaseConversationLock } from "./flowConversationLocks.js";
 
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;
@@ -135,6 +136,38 @@ async function dispatchChannelEvent(
       error: outcome.error,
     });
   }
+  // If an inbound matched at least one flow subscription, the flow has
+  // now consumed the operator's reply -- the conversation is handed
+  // back to the agent. Release any lock on this chat so the agent is
+  // reachable again without waiting for the 4h TTL. If the flow wants
+  // another turn of dialogue, its artifact has to call channel_send
+  // with awaitReply: true again, which re-acquires a fresh lock.
+  const matchedSomething = outcomes.some((outcome) => outcome.matched);
+  if (matchedSomething) {
+    const channel = typeof message.channel === "string" ? message.channel : "";
+    const accountId = typeof message.accountId === "string" ? message.accountId : null;
+    const conversationId = typeof message.chatId === "string"
+      ? message.chatId
+      : typeof message.conversationId === "string"
+        ? message.conversationId
+        : "";
+    if (channel && conversationId) {
+      try {
+        const released = await releaseConversationLock(
+          { channel, accountId, conversationId },
+          "flow_consumed_inbound",
+        );
+        if (released) {
+          api.logger?.info?.(
+            `[flow-conversation-lock] released after inbound match channel=${channel} accountId=${accountId ?? "*"} conversationId=${conversationId}`,
+          );
+        }
+      } catch (err) {
+        api.logger?.warn?.(`[flow-conversation-lock] release-after-match failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+
   return {
     report: {
       total: outcomes.length,
