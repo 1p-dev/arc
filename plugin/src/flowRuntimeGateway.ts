@@ -7,7 +7,14 @@ import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
 import { startFlowRuntimeLocalBridge, type FlowRuntimeMethodHandler } from "./flowRuntimeLocalBridge.js";
 import { startArtifactRun, stopArtifactRun, type FlowArtifactSpec } from "./flowArtifactRunner.js";
 import { askOperator, cancelOperatorRequest, type Urgency } from "./operatorChannel.js";
-import { acquireConversationLock, setConversationLockBindingId } from "./flowConversationLocks.js";
+import {
+  acquireConversationLock,
+  clearAllConversationLocks,
+  listConversationLocks,
+  releaseConversationLock,
+  releaseConversationLocksByRunId,
+  setConversationLockBindingId,
+} from "./flowConversationLocks.js";
 import { createConversationBindingRecord } from "openclaw/plugin-sdk/conversation-runtime";
 import {
   createFlowBuild,
@@ -278,6 +285,37 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
       limit: params.limit == null ? undefined : numberParam(params.limit, "limit"),
     }),
   }));
+
+  handlers.set("flow.conversation-locks.list", async () => ({
+    locks: listConversationLocks(),
+  }));
+
+  // Force-release conversation locks. Operator escape hatch: when a flow
+  // has muzzled a chat and won't release until TTL (4h), this lets the
+  // operator clear it deliberately. Also unbinds the paired OpenClaw
+  // session-binding so the agent can take over the chat immediately.
+  handlers.set("flow.conversation-locks.clear", async (params) => {
+    const reason = stringParam(params.reason, "cleared_by_operator");
+    if (typeof params.runId === "string" && params.runId.trim()) {
+      const removed = await releaseConversationLocksByRunId(params.runId.trim(), reason);
+      return { removed, mode: "byRunId" as const };
+    }
+    if (
+      typeof params.channel === "string" &&
+      typeof params.conversationId === "string" &&
+      params.channel.trim() &&
+      params.conversationId.trim()
+    ) {
+      const ok = await releaseConversationLock({
+        channel: params.channel.trim(),
+        accountId: typeof params.accountId === "string" ? params.accountId : null,
+        conversationId: params.conversationId.trim(),
+      }, reason);
+      return { removed: ok ? 1 : 0, mode: "byConversation" as const };
+    }
+    const removed = await clearAllConversationLocks(reason);
+    return { removed, mode: "all" as const };
+  });
 
   handlers.set("flow.runtime.doctor", async (params) => {
     const toolNames = Object.keys(RUNTIME_TOOL_DESCRIPTORS);
