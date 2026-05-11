@@ -98,6 +98,15 @@ async function main(argv = process.argv.slice(2)) {
     case "heartbeat":
       payload = await callRuntime(createTransport(), "flow.runtime.heartbeat", {});
       break;
+    case "lint":
+      payload = await cmdLint(args, createTransport());
+      break;
+    case "operator-notify":
+      payload = await cmdOperatorNotify(args, createTransport());
+      break;
+    case "operator-ask":
+      payload = await cmdOperatorAsk(args, createTransport());
+      break;
     default:
       throw new CliError(`unknown command: ${command}`, EXIT_INVALID_INPUT);
   }
@@ -168,6 +177,9 @@ function commandCatalogue() {
       { name: "tool", purpose: "List, describe, probe, or call exposed Flowdown runtime tools." },
       { name: "result", purpose: "Save the final run result." },
       { name: "heartbeat", purpose: "Check stop status." },
+      { name: "lint", purpose: "Static lint a FLOW.md (or PROVIDER.md) before compiling." },
+      { name: "operator-notify", purpose: "Send an operator-facing notification (alias of `tool operator_notify`)." },
+      { name: "operator-ask", purpose: "Ask the operator a question and wait for a tracked reply (alias of `tool operator_ask`)." },
     ],
   };
 }
@@ -304,6 +316,69 @@ async function cmdResult(args, transport) {
     result = fs.existsSync(value) ? readJsonFile(value, "result") : parseJson(value, "result");
   }
   return callRuntime(transport, "flow.runtime.saveResult", { result });
+}
+
+async function cmdLint(args, transport) {
+  // `flowdown lint <path> [--workspace-id ID] [--flows-dir PATH]`
+  // Wraps the gateway's `flowdown.lint` RPC. Lint is a static check on
+  // the FLOW.md file, not a runtime concern; the run context fields
+  // added by callRuntime are ignored by the handler.
+  const parsed = parseOptions(args, {
+    values: ["workspace-id", "flows-dir"],
+    positionals: ["path"],
+  });
+  const path = requiredString(parsed.positionals[0], "path");
+  return callRuntime(transport, "flowdown.lint", {
+    path,
+    workspaceId: parsed.values["workspace-id"] ?? process.env.EASY_WORKSPACE_ID,
+    flowsDir: parsed.values["flows-dir"] ?? undefined,
+  });
+}
+
+async function cmdOperatorNotify(args, transport) {
+  // `flowdown operator-notify --message TEXT [--urgency low|fyi|normal|urgent]`
+  // Thin alias for the operator_notify runtime tool. Use this directly
+  // from artifacts (or as a CLI for diagnostics); under the hood it
+  // goes through flow.runtime.tools.call exactly like
+  // `flowdown tool operator_notify --json '{...}'` does.
+  const parsed = parseOptions(args, {
+    values: ["message", "urgency", "channels"],
+  });
+  const message = requiredString(parsed.values.message, "message");
+  const urgency = parsed.values.urgency ?? undefined;
+  const channels = parsed.values.channels ? parsed.values.channels.split(",").map((c) => c.trim()).filter(Boolean) : undefined;
+  return callRuntime(transport, "flow.runtime.tools.call", {
+    name: "operator_notify",
+    input: {
+      message,
+      ...(urgency != null ? { urgency } : {}),
+      ...(channels != null ? { channels } : {}),
+    },
+  });
+}
+
+async function cmdOperatorAsk(args, transport) {
+  // `flowdown operator-ask --message TEXT [--correlation-id ID] [--timeout-ms N]`
+  // Thin alias for the operator_ask runtime tool. Same shape as
+  // operator-notify above.
+  const parsed = parseOptions(args, {
+    values: ["message", "correlation-id", "timeout-ms", "channels"],
+  });
+  const message = requiredString(parsed.values.message, "message");
+  const correlationId = parsed.values["correlation-id"] ?? undefined;
+  const timeoutMs = parsed.values["timeout-ms"] == null
+    ? undefined
+    : requiredNumber(parsed.values["timeout-ms"], "timeout-ms");
+  const channels = parsed.values.channels ? parsed.values.channels.split(",").map((c) => c.trim()).filter(Boolean) : undefined;
+  return callRuntime(transport, "flow.runtime.tools.call", {
+    name: "operator_ask",
+    input: {
+      message,
+      ...(correlationId != null ? { correlationId } : {}),
+      ...(timeoutMs != null ? { timeoutMs } : {}),
+      ...(channels != null ? { channels } : {}),
+    },
+  });
 }
 
 async function cmdTool(args) {

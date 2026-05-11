@@ -206,6 +206,7 @@ import { createSkillsRefreshTool } from "./src/tools/skills-refresh.js";
 import { createSkillsPromoteTool } from "./src/tools/skills-promote.js";
 import { createSkillsLoadTool } from "./src/tools/skills-load.js";
 import { createFlowdownLintTool, handleFlowdownLint } from "./src/tools/flowdown-lint.js";
+import { createFlowCompilationNotesTool } from "./src/tools/flow-compilation-notes.js";
 import { createFlowdownCheckCapabilitiesTool, handleFlowdownCheckCapabilities } from "./src/tools/flowdown-check-capabilities.js";
 import { createListFlowsTool } from "./src/tools/flow-admin.js";
 import { listFlows as flowListFlows } from "./src/flowList.js";
@@ -877,6 +878,9 @@ const teamOrchestration = {
     // --- Flowdown linting ---
     api.registerTool((ctx: any) => createFlowdownLintTool(ctx.workspaceDir));
     api.registerTool((ctx: any) => createFlowdownCheckCapabilitiesTool(ctx.workspaceDir));
+
+    // --- Flowdown compilation notes (structured writer) ---
+    api.registerTool((ctx: any) => createFlowCompilationNotesTool(ctx.workspaceDir));
 
     // --- Flowdown v2 runtime ---
     // The old interpreter is intentionally not registered. FLOW.md runs only

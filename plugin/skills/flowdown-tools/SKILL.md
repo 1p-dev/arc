@@ -51,10 +51,13 @@ stderr.
 | `flowdown rpc <method> --json JSON` | Escape hatch for documented runtime methods |
 | `flowdown doctor [--runtime]` | Local CLI / runtime health check |
 | `flowdown commands` | Print local command catalogue |
+| `flowdown lint <FLOW.md> [--workspace-id ID] [--flows-dir PATH]` | Static lint a FLOW.md (or PROVIDER.md) before compiling. Returns JSON; non-zero exit on parse/structural errors. |
+| `flowdown tool <name> --json '{...}'` | Call any exposed Flowdown runtime tool (`channel_send`, `operator_notify`, `operator_ask`, `bindings.check`, ...) |
+| `flowdown bindings check --requirements-file F.json --bindings-file F.json` | Validate a bindings JSON against a requirements file |
 
-That's the whole runtime CLI. There is no `tool list`, `tool
-describe`, `tool probe`, `tool <name>`, or `bindings check`. The v2
-catalogue model is gone.
+`operator-notify` and `operator-ask` are aliases of `tool operator_notify` / `tool operator_ask` — same RPC underneath, friendlier surface.
+
+That's the whole runtime CLI.
 
 Spec: [FLOWDOWN-TOOLS-SPEC.md](../../planning/flowdown/FLOWDOWN-TOOLS-SPEC.md).
 

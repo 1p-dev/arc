@@ -200,19 +200,38 @@ Easy's own database.
 
 ## Compilation notes
 
-Update `compilation-notes.md` for the current source hash before
-calling `flow.build`. Record:
+Always update `compilation-notes.md` for the current source hash BEFORE
+calling `flow.build`. Use the **`flow_compilation_notes`** tool — never
+raw `write` for these files. The tool takes structured input and lays
+the markdown out in the canonical shape; raw `write` lets prose
+paraphrases of the operator's request and invented integrations slip
+in.
 
-- the source hash this compile was made against
-- which npm packages the artifact uses, and why
-- which credential files it reads (by name only)
-- sample-event paths the artifact relies on
-- reusable decisions: send route, polling interval, retry policy,
-  operator-specific quirks
-- pitfalls and safe-to-heal vs warn-the-operator items
+```
+flow_compilation_notes({
+  flowName: "<flow>",
+  sourceHash: "<hash you computed>",
+  packages: [{ name: "imapflow", why: "IMAP APPEND-to-Drafts" }, ...],
+  credentials: [{ name: "imap.json", why: "Gmail login for drafts" }],
+  samples: ["sample-events/channel.message.json"],
+  decisions: [
+    "Send route: append to operator's Gmail Drafts via IMAP, never SMTP",
+    "Filter: subject contains 'test' case-insensitive"
+  ],
+  pitfalls: [
+    { kind: "safe_to_heal", description: "Wrong Drafts folder name (try \\Drafts, then Drafts, INBOX/Drafts, [Gmail]/Drafts)" },
+    { kind: "warn_operator", description: "Any change that would send mail automatically instead of draft-only" }
+  ],
+})
+```
 
-Read the existing notes before writing. Reuse decisions still valid for
-the current source; update what's stale. Never put raw secrets in
+The tool requires `sourceHash`. Everything else is optional but the
+more you fill in, the more useful the notes are next compile. The same
+tool writes `provider-notes.md` when you pass `providerName` + `kind:
+"provider"`.
+
+Read existing notes before writing. Reuse decisions still valid for
+the current source; replace what's stale. Never put raw secrets in
 notes.
 
 ## Provider compiles
