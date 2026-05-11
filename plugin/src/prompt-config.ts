@@ -356,17 +356,15 @@ export function getDefaultForceLoadedSkills(agentId: string): string[] {
 // ---------------------------------------------------------------------------
 // Tiered tools defaults (mirrors the skills tier model -- see
 // planning/tiered-tools-visibility/README.md). Force-loaded = full schema on
-// the API tools field every turn (today every allowed tool ships every turn;
-// the per-turn filter lands in Phase 2 via a small G1 patch). Hinted = a
-// one-line `name -- description` row in the `## Available Tools` table in the
-// system prompt; agent calls `tools_promote` to pull the full schema in for
-// the rest of the session. Discoverable = registry minus the two; found via
-// `tools_search`.
+// the API tools field every turn. Hinted = a one-line `name -- description`
+// row in the `## Available Tools` table in the system prompt; agent calls
+// `tools_load` to pull the full schema in for the rest of the session.
+// Discoverable = registry minus the two; found via `tools_search`.
 // ---------------------------------------------------------------------------
 
 /**
  * Discovery + memory kernel that every active agent loads, regardless of role.
- * Lets any agent search for skills/tools/context and promote what it needs.
+ * Lets any agent search for skills/tools/context and load what it needs.
  * `context_search` is the unified Fold + FTS + skills + flows + tools fan-out
  * (see plugin/src/tools/context-search.ts).
  */
@@ -374,9 +372,8 @@ const TOOLS_DISCOVERY_KERNEL = [
   "context_search",
   "skills_search",
   "skills_load",
-  "skills_promote",
   "tools_search",
-  "tools_promote",
+  "tools_load",
 ];
 
 /**

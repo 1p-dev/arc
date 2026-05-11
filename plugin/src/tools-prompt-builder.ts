@@ -4,7 +4,7 @@
  * Mirrors plugin/src/skills-prompt-builder.ts. The hinted set is rendered as
  * a compact `name -- description` markdown table. The agent sees the
  * surface area without paying for each schema in the API tools field; when
- * it wants to actually call one, it runs `tools_promote` (or `tools_search`
+ * it wants to actually call one, it runs `tools_load` (or `tools_search`
  * with `name=` to inspect the schema first).
  *
  * Force-loaded tools are NOT rendered here -- their full schema is on the
@@ -35,7 +35,7 @@ export function buildHintedToolsSection(
   return [
     "## Available Tools",
     "",
-    "Tools you can use this session. Their schemas are not loaded by default -- call `tools_promote` with the name to attach the full schema for the rest of the session, or `tools_search` with `name=` to inspect the schema inline.",
+    "Tools you can use this session. Their schemas are not loaded by default -- call `tools_load` with the name to attach the full schema for the rest of the session, or `tools_search` with `name=` to inspect the schema inline.",
     "",
     "| Tool | Description |",
     "|------|-------------|",
@@ -46,7 +46,7 @@ export function buildHintedToolsSection(
 /**
  * Render the available toolsets as a markdown table. Toolsets are addressable
  * groups of related tools (e.g. `job-admin`, `workspace-use`) -- the agent
- * promotes a whole group with one `tools_promote` call.
+ * promotes a whole group with one `tools_load` call.
  */
 export function buildToolsetsSection(): string {
   const sets = listToolsets();
@@ -60,7 +60,7 @@ export function buildToolsetsSection(): string {
   return [
     "## Available Toolsets",
     "",
-    "Named groups of related tools you can pull in with one call. Use `tools_promote` with `toolset=<id>` for a session-only change, or `tools_manage` with `action=force|hint` and `toolset=<id>` to persist it.",
+    "Named groups of related tools you can pull in with one call. Use `tools_load` with `toolset=<id>` for a session-only change, or `tools_manage` with `action=force|hint` and `toolset=<id>` to persist it.",
     "",
     "| Toolset | Tools | Description |",
     "|---------|-------|-------------|",

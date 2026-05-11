@@ -1,6 +1,6 @@
 /**
  * tools_list -- read-only view of the agent's current tool visibility config
- * and the toolsets available for `tools_manage` / `tools_promote`.
+ * and the toolsets available for `tools_manage` / `tools_load`.
  *
  * (Plural name to avoid colliding with `tool_list` from the dynamic-tools
  * system, which lists user-created custom tools -- a different feature.)
@@ -12,7 +12,7 @@
  *   - toolsets:   id, label, description, and tool count for every defined
  *                 toolset, so the agent can pick one to promote/force/hint
  *
- * No mutations. Use `tools_manage` for changes, `tools_promote` for
+ * No mutations. Use `tools_manage` for changes, `tools_load` for
  * session-only promotion.
  */
 
@@ -39,7 +39,7 @@ export function createToolsListTool(workspaceDir?: string, agentId?: string, reg
     name: "tools_list",
     label: "Tools List",
     description:
-      "Show your current tool visibility config (force-loaded, hinted) plus every toolset you can promote. Read-only. Use `tools_manage` to change the persistent config; use `tools_promote` for a session-only change.",
+      "Show your current tool visibility config (force-loaded, hinted) plus every toolset you can promote. Read-only. Use `tools_manage` to change the persistent config; use `tools_load` for a session-only change.",
     parameters: {
       type: "object",
       properties: {},
@@ -79,8 +79,8 @@ export function createToolsListTool(workspaceDir?: string, agentId?: string, reg
           notes: [
             "configured = explicit overrides on disk (prompt-config.json:tools).",
             "effective = configured ?? role defaults; this is what gets rendered.",
-            "sessionPromoted = added via tools_promote; lost on session end / restart.",
-            "Call tools_manage to change configured. Call tools_promote for a session-only change.",
+            "sessionPromoted = added via tools_load; lost on session end / restart.",
+            "Call tools_manage to change configured. Call tools_load for a session-only change.",
           ],
         });
       } catch (error) {

@@ -1009,6 +1009,16 @@ const TOOL_DISPLAY_NAMES: Record<string, string> = {
   user_prompt: "Ask user",
   // Plugin -- agent management
   agent_create: "Create agent",
+  // Plugin -- discovery + tier management
+  context_search: "Context Search",
+  skills_search: "Skill Search",
+  skills_load: "Load Skill",
+  skills_refresh: "Refresh Skills",
+  tools_search: "Tool Search",
+  tools_load: "Load Tools",
+  tools_list: "List Tools",
+  tools_manage: "Manage Tools",
+  save_memory: "Save Memory",
   // Plugin -- workspace management
   workspace_create: "Create workspace",
   workspace_list: "List workspaces",
@@ -3209,7 +3219,7 @@ const UserMessage = () => {
     );
   }
 
-  // Auto-continuation marker emitted by tools_promote: render a "Tools Loaded"
+  // Auto-continuation marker emitted by tools_load: render a "Tools Loaded"
   // card instead of the raw `[[oc:tools-loaded]] {...}` text. This is a
   // synthetic user message the runtime injected so the agent can resume with
   // the new tool schemas; the user did not type it.

@@ -72,7 +72,7 @@ export function createToolsManageTool(workspaceDir?: string, agentId?: string) {
     name: "tools_manage",
     label: "Tools Manage",
     description:
-      "Persist a change to your tool visibility config (survives sessions and restarts). Use 'force' for tools you need every turn, 'hint' for tools you want to know about, 'remove' to drop a tool back to discoverable, or 'reset' to clear all overrides. Pass `tool` or `toolset`. For a session-only change use tools_promote instead. Read your current config with tools_list.",
+      "Persist a change to your tool visibility config (survives sessions and restarts). Use 'force' for tools you need every turn, 'hint' for tools you want to know about, 'remove' to drop a tool back to discoverable, or 'reset' to clear all overrides. Pass `tool` or `toolset`. For a session-only change use tools_load instead. Read your current config with tools_list.",
     parameters: {
       type: "object",
       required: ["action"],

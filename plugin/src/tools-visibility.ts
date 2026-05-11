@@ -43,19 +43,34 @@ const promotionStore: PromotionStore =
   ((globalThis as any).__toolPromotions ??= { map: new Map() });
 
 /** Promote a tool to force-loaded for the current session. */
-export function promoteTool(sessionKey: string, toolName: string): void {
-  promoteTools(sessionKey, [toolName]);
+export function promoteTool(sessionKey: string, toolName: string): { added: string[]; alreadyPresent: string[] } {
+  return promoteTools(sessionKey, [toolName]);
 }
 
-/** Promote multiple tools at once (e.g. when expanding a toolset). */
-export function promoteTools(sessionKey: string, toolNames: readonly string[]): void {
-  if (toolNames.length === 0) return;
+/**
+ * Promote multiple tools at once (e.g. when expanding a toolset). Returns
+ * the diff so callers can detect no-op re-promotions and skip the
+ * auto-bump (which would otherwise burn a session bump for nothing and
+ * render a duplicate "Tools Loaded" card in the UI).
+ */
+export function promoteTools(sessionKey: string, toolNames: readonly string[]): { added: string[]; alreadyPresent: string[] } {
+  if (toolNames.length === 0) return { added: [], alreadyPresent: [] };
   let set = promotionStore.map.get(sessionKey);
   if (!set) {
     set = new Set();
     promotionStore.map.set(sessionKey, set);
   }
-  for (const name of toolNames) set.add(name);
+  const added: string[] = [];
+  const alreadyPresent: string[] = [];
+  for (const name of toolNames) {
+    if (set.has(name)) {
+      alreadyPresent.push(name);
+    } else {
+      set.add(name);
+      added.push(name);
+    }
+  }
+  return { added, alreadyPresent };
 }
 
 /** Get all promoted tool names for a session. */

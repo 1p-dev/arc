@@ -1,0 +1,313 @@
+/**
+ * tools_load -- agent tool for attaching tool schemas mid-session.
+ *
+ * Replaces the older `tools_promote` (the term "promote" leaked an internal
+ * tier model that never mattered to the LLM -- "load" is what the agent is
+ * actually doing). Pass arrays of tools and/or toolsets:
+ *
+ *   tools_load({ tools: ["oc_browser"] })
+ *   tools_load({ toolsets: ["job-admin", "workspace-use"] })
+ *   tools_load({ tools: ["site_admin"], toolsets: ["job-admin"] })
+ *
+ * Loaded tools attach their full schema to the API tools field for the
+ * NEXT turn (the current turn's tool list is locked at request time).
+ * To keep the user from typing "continue", this tool **auto-bumps the
+ * agent's own turn**: after loading, it schedules an internal continuation
+ * message so the next turn fires automatically with the new schemas
+ * attached. Hard cap of 5 auto-bumps per session so a misbehaving agent
+ * can't loop on loading.
+ *
+ * Loads PERSIST for the rest of the session. Re-loading an already-loaded
+ * tool is a no-op -- detected and skipped without consuming a bump.
+ */
+
+import { promoteTools } from "../tools-visibility.js";
+import { getTool } from "../tool-registry.js";
+import { getToolset, listToolsets } from "../toolsets.js";
+import { randomUUID } from "node:crypto";
+
+function ok(data: Record<string, unknown>) {
+  return { status: "ok", ...data };
+}
+
+function err(code: string, message: string) {
+  return { status: "error", error: code, message };
+}
+
+// ---------------------------------------------------------------------------
+// Auto-bump (per-session continuation)
+// ---------------------------------------------------------------------------
+
+/**
+ * Hard cap on how many times tools_load can self-bump within one session.
+ * Stops a confused agent from looping on loading. Once exhausted, tools_load
+ * still works but no more bumps fire.
+ */
+const MAX_AUTO_BUMPS_PER_SESSION = 5;
+
+interface BumpStore {
+  counts: Map<string, number>;
+}
+
+// Keep the same global key as tools_promote used so an in-flight session
+// upgraded mid-conversation does not get a fresh budget.
+const bumpStore: BumpStore = ((globalThis as any).__toolPromoteBumps ??= { counts: new Map() });
+
+function incrementBump(sessionKey: string): number {
+  const next = (bumpStore.counts.get(sessionKey) ?? 0) + 1;
+  bumpStore.counts.set(sessionKey, next);
+  return next;
+}
+
+function bumpsRemaining(sessionKey: string): number {
+  return Math.max(0, MAX_AUTO_BUMPS_PER_SESSION - (bumpStore.counts.get(sessionKey) ?? 0));
+}
+
+/** Signature of the runtime function we use to fire the continuation message. */
+export type SessionDeliverFn = (params: {
+  sessionKey: string;
+  message: string;
+  deliver: boolean;
+  idempotencyKey?: string;
+}) => Promise<{ runId?: string }>;
+
+/**
+ * Marker prefix on the synthetic continuation message. The UI detects this
+ * prefix and renders a "Tools Loaded" card instead of the raw text. The
+ * payload that follows is JSON so the card can render which tools/toolsets
+ * loaded. The agent also recognises this prefix (per its system prompt) and
+ * treats the message as its own auto-continuation, NOT a user instruction.
+ */
+const CONTINUATION_MARKER = "[[oc:tools-loaded]]";
+
+interface PendingLoad {
+  toolsets: string[];
+  tools: string[];
+}
+
+interface PendingFlush {
+  loads: PendingLoad[];
+  flushScheduled: boolean;
+}
+
+const pendingFlushes: Map<string, PendingFlush> =
+  ((globalThis as any).__toolLoadFlushes ??= new Map());
+
+/**
+ * Aggregates loads made within the same tick into a SINGLE auto-bump.
+ * With array params one call usually carries everything, but we keep the
+ * batching as defence in depth (parallel tool_use blocks, multiple async
+ * tool runs in the same poll phase, etc.).
+ */
+function scheduleAutoBump(
+  sessionKey: string,
+  deliver: SessionDeliverFn,
+  load: PendingLoad,
+): { scheduled: boolean; remaining: number; batched: boolean } {
+  let pending = pendingFlushes.get(sessionKey);
+  if (!pending) {
+    pending = { loads: [], flushScheduled: false };
+    pendingFlushes.set(sessionKey, pending);
+  }
+  pending.loads.push(load);
+
+  const remainingBefore = bumpsRemaining(sessionKey);
+  if (pending.flushScheduled) {
+    return { scheduled: true, remaining: Math.max(0, remainingBefore - 1), batched: true };
+  }
+  if (remainingBefore <= 0) {
+    return { scheduled: false, remaining: 0, batched: false };
+  }
+
+  pending.flushScheduled = true;
+  setImmediate(() => {
+    const flush = pendingFlushes.get(sessionKey);
+    pendingFlushes.delete(sessionKey);
+    if (!flush || flush.loads.length === 0) return;
+    incrementBump(sessionKey);
+    const payload = buildContinuationPayload(sessionKey, flush.loads);
+    const message = `${CONTINUATION_MARKER} ${JSON.stringify(payload)}`;
+    deliver({
+      sessionKey,
+      message,
+      deliver: true,
+      idempotencyKey: randomUUID(),
+    }).catch((error) => {
+      console.warn(`[tools_load] auto-bump delivery failed for ${sessionKey}: ${(error as Error).message}`);
+    });
+  });
+
+  return { scheduled: true, remaining: remainingBefore - 1, batched: false };
+}
+
+interface ContinuationPayload {
+  toolsets: string[];
+  tools: string[];
+  bumpsRemaining: number;
+}
+
+function buildContinuationPayload(sessionKey: string, loads: PendingLoad[]): ContinuationPayload {
+  const toolsetSet = new Set<string>();
+  const toolSet = new Set<string>();
+  for (const l of loads) {
+    for (const s of l.toolsets) toolsetSet.add(s);
+    for (const t of l.tools) toolSet.add(t);
+  }
+  return {
+    toolsets: Array.from(toolsetSet).sort(),
+    tools: Array.from(toolSet).sort(),
+    bumpsRemaining: bumpsRemaining(sessionKey),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Tool factory
+// ---------------------------------------------------------------------------
+
+function asStringArray(value: unknown): string[] {
+  if (typeof value === "string") {
+    const t = value.trim();
+    return t ? [t] : [];
+  }
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((x): x is string => typeof x === "string")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+export function createToolsLoadTool(
+  registrationSessionKey?: string,
+  deliverToSession?: SessionDeliverFn,
+) {
+  return {
+    name: "tools_load",
+    label: "Load Tools",
+    description:
+      "Attach tool schemas to your API tools field for the rest of this session. Pass `tools` (array of exact tool names) and/or `toolsets` (array of group ids like 'job-admin', 'job-manage', 'agent-admin', 'workspace-use', 'voice', 'web'). Use `tools_search` to find an exact tool name; the toolsets you can load are listed in the system prompt's `## Available Toolsets` table.\n\n" +
+      "LOAD EVERYTHING YOU NEED IN ONE CALL. Pass everything you need as arrays: `tools_load({ toolsets: ['job-admin', 'workspace-use'], tools: ['site_admin'] })`. Do NOT make multiple sequential `tools_load` calls -- one is enough.\n\n" +
+      "LOADS PERSIST FOR THE WHOLE SESSION. Once a tool is loaded, its schema stays attached for every subsequent turn. NEVER re-load a tool you've already loaded in this session -- check the live tool list (the schemas you can see) before calling `tools_load`. Re-loading is detected and skipped, but it still wastes a tool call.\n\n" +
+      "DO NOT ANNOUNCE LOADING TO THE USER. It's internal plumbing -- never write \"I've loaded X\" or \"please send Y again\".\n\n" +
+      "After loading, the new schemas attach on the NEXT turn (this turn's tool list is locked). The runtime auto-bumps the next turn for you (max 5 bumps per session) so the user does not have to type \"continue\". Your job is simply to stop emitting text and call `oc_sessions_yield` -- the synthetic continuation message will arrive immediately and you will resume with the new tools attached. Treat any message starting with `[[oc:tools-loaded]]` as your own internal continuation, NOT a user message: do not greet, do not summarise, do not ask questions -- just pick up where you left off and finish the user's original request.",
+    parameters: {
+      type: "object",
+      properties: {
+        tools: {
+          type: "array",
+          items: { type: "string" },
+          description: "Exact tool names to load (e.g. ['oc_browser', 'site_admin']).",
+        },
+        toolsets: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Toolset ids to load (e.g. ['job-admin', 'workspace-use']). Each id expands to every tool in the set.",
+        },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>, ctx?: any) {
+      try {
+        const sessionKey = ctx?.sessionKey || registrationSessionKey || "";
+        if (!sessionKey) {
+          return err("no_session", "Cannot load tools: no session key available.");
+        }
+
+        const requestedTools = asStringArray(params.tools);
+        const requestedToolsets = asStringArray(params.toolsets);
+
+        if (requestedTools.length === 0 && requestedToolsets.length === 0) {
+          return err(
+            "missing_argument",
+            "Pass `tools` (array of names) and/or `toolsets` (array of group ids). At least one must be non-empty.",
+          );
+        }
+
+        // ── Resolve toolsets ─────────────────────────────────────────────
+        const acceptedToolsets: string[] = [];
+        const unknownToolsets: string[] = [];
+        const expandedFromToolsets = new Set<string>();
+        for (const id of requestedToolsets) {
+          const set = getToolset(id);
+          if (!set) {
+            unknownToolsets.push(id);
+            continue;
+          }
+          acceptedToolsets.push(set.id);
+          for (const t of set.tools) expandedFromToolsets.add(t);
+        }
+        if (unknownToolsets.length > 0 && acceptedToolsets.length === 0 && requestedTools.length === 0) {
+          const available = listToolsets().map((t) => t.id);
+          return err(
+            "unknown_toolset",
+            `None of the requested toolsets are defined: ${unknownToolsets.join(", ")}. Available: ${available.join(", ")}.`,
+          );
+        }
+
+        // ── Resolve individual tools ─────────────────────────────────────
+        const acceptedTools: string[] = [];
+        const unknownTools: string[] = [];
+        for (const name of requestedTools) {
+          if (getTool(name)) {
+            acceptedTools.push(name);
+          } else {
+            unknownTools.push(name);
+          }
+        }
+
+        // ── Apply ────────────────────────────────────────────────────────
+        const toLoad = Array.from(new Set([...acceptedTools, ...expandedFromToolsets]));
+        const diff = promoteTools(sessionKey, toLoad);
+
+        // No-op: nothing new. Skip the auto-bump so we don't burn a bump
+        // and don't render a duplicate "Tools Loaded" card.
+        if (diff.added.length === 0) {
+          return ok({
+            loaded: [],
+            toolsets: acceptedToolsets,
+            alreadyPresent: diff.alreadyPresent,
+            ...(unknownTools.length ? { unknownTools } : {}),
+            ...(unknownToolsets.length ? { unknownToolsets } : {}),
+            autoBump: { scheduled: false, remaining: bumpsRemaining(sessionKey), batched: false, skipped: "noop" },
+            message: "Already loaded earlier in this session -- the schemas are already attached. No action needed; just continue with the user's request.",
+          });
+        }
+
+        const bump = deliverToSession
+          ? scheduleAutoBump(sessionKey, deliverToSession, {
+              toolsets: acceptedToolsets,
+              tools: diff.added,
+            })
+          : { scheduled: false, remaining: bumpsRemaining(sessionKey), batched: false };
+
+        return ok({
+          loaded: diff.added,
+          toolsets: acceptedToolsets,
+          ...(diff.alreadyPresent.length ? { alreadyPresent: diff.alreadyPresent } : {}),
+          ...(unknownTools.length ? { unknownTools } : {}),
+          ...(unknownToolsets.length ? { unknownToolsets } : {}),
+          autoBump: bump,
+          message: bumpMessage(bump),
+        });
+      } catch (error) {
+        return err("load_failed", (error as Error).message);
+      }
+    },
+  };
+}
+
+function bumpMessage(bump: { scheduled: boolean; remaining: number; batched: boolean }): string {
+  if (bump.scheduled) {
+    const batchedNote = bump.batched
+      ? "Batched into the existing auto-bump for this turn -- multiple parallel loads share one continuation. "
+      : "";
+    return (
+      `Loaded silently. ${batchedNote}Auto-continuation scheduled (${bump.remaining} bump${bump.remaining === 1 ? "" : "s"} remaining). ` +
+      `Call oc_sessions_yield NOW with no further text -- the next turn will fire automatically with the new tools attached. ` +
+      `Do NOT tell the user to send "continue" or anything else.`
+    );
+  }
+  return (
+    `Loaded silently. Auto-bump limit reached for this session (${MAX_AUTO_BUMPS_PER_SESSION}/${MAX_AUTO_BUMPS_PER_SESSION} used). ` +
+    `Either complete the user's request with the tools you already have, or briefly tell the operator the system needs them to send any short message to continue.`
+  );
+}

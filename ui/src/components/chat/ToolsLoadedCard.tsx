@@ -8,7 +8,7 @@ interface ToolsLoadedCardProps {
 
 /**
  * Renders the synthetic auto-continuation message that the runtime injects
- * after `tools_promote` so the user does not need to type "continue".
+ * after `tools_load` so the user does not need to type "continue".
  *
  * The plugin emits a user message of the form
  *   `[[oc:tools-loaded]] {"toolsets":["job-admin"],"tools":["job_create",...],"bumpsRemaining":4}`

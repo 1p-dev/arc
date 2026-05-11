@@ -166,7 +166,7 @@ export async function resolveSkillVisibility(
 
 /**
  * Read a single skill's SKILL.md content from disk.
- * Used by the skills_promote tool.
+ * Used by skills_load(persistent: true).
  */
 export async function readSkillContent(skillName: string): Promise<string | null> {
   // Check universal skills dir first, then role-specific dirs (main, sandbox,

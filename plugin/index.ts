@@ -194,7 +194,7 @@ import { createDebugSessionReadTool } from "./src/tools/debug-session-read.js";
 import { createSessionDigestTool } from "./src/tools/session-digest.js";
 import { createSkillsSearchTool } from "./src/tools/skills-search.js";
 import { createToolsSearchTool } from "./src/tools/tools-search.js";
-import { createToolsPromoteTool } from "./src/tools/tools-promote.js";
+import { createToolsLoadTool } from "./src/tools/tools-load.js";
 import { createToolsListTool } from "./src/tools/tools-list.js";
 import { createToolsManageTool } from "./src/tools/tools-manage.js";
 import { resolveToolVisibility } from "./src/tools-visibility.js";
@@ -203,7 +203,6 @@ import { createSaveMemoryTool } from "./src/tools/save-memory.js";
 import { recordPluginTool } from "./src/tool-registry.js";
 import { recordToolFailure, detectToolFailure, TOOL_FAILURE_INLINE_HINT, TOOL_SUCCESS_AFTER_FAILURE_HINT, consumeSuccessHint } from "./src/turn-failures.js";
 import { createSkillsRefreshTool } from "./src/tools/skills-refresh.js";
-import { createSkillsPromoteTool } from "./src/tools/skills-promote.js";
 import { createSkillsLoadTool } from "./src/tools/skills-load.js";
 import { createFlowdownLintTool, handleFlowdownLint } from "./src/tools/flowdown-lint.js";
 import { createFlowCompilationNotesTool } from "./src/tools/flow-compilation-notes.js";
@@ -852,22 +851,21 @@ const teamOrchestration = {
 
     // --- Skills search & refresh ---
     api.registerTool((ctx: any) => createSkillsSearchTool(ctx.workspaceDir, ctx.agentId));
-    api.registerTool((ctx: any) => createSkillsLoadTool(ctx.workspaceDir, ctx.agentId));
-    api.registerTool((ctx: any) => createSkillsPromoteTool());
+    api.registerTool((ctx: any) => createSkillsLoadTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
     api.registerTool((_ctx: any) => createSkillsRefreshTool(api.logger));
 
-    // --- Tools search + promote + self-management (tiered tool visibility) ---
+    // --- Tools search + load + self-management (tiered tool visibility) ---
     // sessionKey/workspaceDir/agentId are captured at registration time
     // because the per-call ctx passed to execute() does not reliably carry
-    // session context for plugin tools. tools_promote also receives the
+    // session context for plugin tools. tools_load also receives the
     // runtime delivery function so it can auto-bump the next turn after a
-    // successful promotion (max 5 bumps per session).
+    // successful load (max 5 bumps per session).
     api.registerTool((_ctx: any) => createToolsSearchTool());
     api.registerTool((ctx: any) => {
       const deliverToSession = async (params: { sessionKey: string; message: string; deliver: boolean; idempotencyKey?: string }) => {
         return await api.runtime.subagent.run(params);
       };
-      return createToolsPromoteTool(ctx.sessionKey, deliverToSession);
+      return createToolsLoadTool(ctx.sessionKey, deliverToSession);
     });
     api.registerTool((ctx: any) => createToolsListTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
     api.registerTool((ctx: any) => createToolsManageTool(ctx.workspaceDir, ctx.agentId));
