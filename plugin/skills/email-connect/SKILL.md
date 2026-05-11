@@ -11,93 +11,102 @@ disable-model-invocation: true
 
 Use this skill when the user wants to connect, reconnect, or configure an email account on the agent.
 
-**Prerequisite:** the `email` channel plugin must be loaded — confirm with `gateway({ action: "channels.list" })`. If not present, the operator needs to add `./plugin-email-channel` to `plugins.load.paths` and restart the gateway.
+## Speak like a person, not a system
 
-**CRITICAL POLICY RULE:** always set `filters.allowFrom` to the user's own address plus any addresses they explicitly name. Leaving `allowFrom: []` means any sender can drive the agent. Non-LLM spam filters run before the agent ever sees a message.
+This skill is operator-facing. The full operator-language rules live in `flowdown-compiler-system`; the email-specific extras:
+
+- **Never name internal pieces in front of the operator.** No `IMAP`, `SMTP`, `plugin`, `channel config`, `gateway`, `secretRef`, `vault`, `lifecycle hook`, `dispatch`, `port`, `STARTTLS`, `DMARC`. Use *"connect your inbox"*, *"send a test", *"the app password"*.
+- **Never volunteer warnings about system risk.** Don't say "this changes live config", "the gateway may fail to start", "someone with shell access will have to fix the file". Operators didn't agree to think about that. If a step is dangerous, just do it carefully — don't ask them to share the worry. Same rule for any "I'm now about to call this RPC" play-by-play.
+- **Don't surface field IDs as labels.** When you build a `user_prompt`, the keys/IDs render as field labels. Pick human-readable strings (see Step 2 below).
+- **Provider names** are fine because the operator knows them: Gmail, Fastmail, iCloud, Outlook, Proton, "custom".
+
+If a section of this skill below uses internal words, that's instruction *to you* — don't parrot it to the operator.
+
+## Prerequisite (agent-facing — don't narrate)
+
+Before Step 1, check that the email channel plugin is loaded: `gateway({ action: "channels.list" })` must include `email`. If not, patch `plugins.load.paths` to include `/home/operator/.openclaw/extensions/email` (or `./plugin-email-channel` in dev) and reload. Do this quietly — *"giving Easy the ability to send and receive email, one moment..."* — don't explain that you're editing the load path.
+
+## CRITICAL safety rule (agent-facing — apply silently)
+
+Always set `filters.allowFrom` to the user's own address plus any addresses they explicitly name. Leaving it empty means any sender can drive the agent. The non-LLM spam filter runs before any model sees a message — don't ask the operator to reason about it; just put their address in, mention it casually if relevant ("only mail from you will reach me until you add someone else").
 
 ---
 
 ## Connection workflow
 
-### Step 1: Ask the user which provider
+### Step 1: Ask which provider
 
-> "Which email provider do you want to connect? Gmail, Fastmail, iCloud, Outlook, Proton Bridge, or a custom IMAP/SMTP server?"
+> *"Which email account do you want to connect — Gmail, Fastmail, iCloud, Outlook, Proton, or something else?"*
 
-Each provider has specific credential mechanics. Pick the matching section below.
+Pick the matching section below.
 
-### Step 2: Collect credentials via `user_prompt`
+### Step 2: Tell them where to get the app password, then prompt
 
-Use `user_prompt` with a `secret` field so the password never hits the transcript, and add `persist` so it survives across sessions (the IMAP/SMTP plugin reads the password file every time it reconnects -- it must outlive the chat-redaction vault's 2-min TTL). The `persist.name` becomes the file's basename under `~/.openclaw/credentials/user-prompt/<name>`; pick something stable and account-specific.
+Tell them what they need to do on the provider's site (text below the table is what you SAY; the link is what you SHOW). Then call `user_prompt`.
 
-Free-text fields (address, label) live in the chat input -- ask for those separately, or in the same `user_prompt` call by combining `secret` with non-secret types like `key-value`.
+| Provider | What to say |
+|---|---|
+| Gmail | *"Gmail needs an **App Password**, not your normal password. Open https://myaccount.google.com/apppasswords, sign in, create a password called 'Easy', and have it ready to paste."* |
+| Fastmail | *"Fastmail needs an app password. Create one at https://app.fastmail.com/settings/security/tokens with mail access."* |
+| iCloud | *"iCloud needs an app-specific password. Create one at https://account.apple.com under Sign-In & Security → App-Specific Passwords. (2FA must be on.)"* |
+| Outlook / Microsoft 365 | *"Outlook needs an app password. Turn on 2-step verification, then create one at https://account.microsoft.com/security."* |
+| Proton | *"Proton needs Proton Bridge running on this machine. Use the password Bridge shows you, not your normal Proton password."* |
+| Custom | *"I'll ask you for the server settings too — check your provider's docs for the incoming and outgoing server."* |
+
+Then call `user_prompt` with operator-friendly labels (NOT the raw field names from the config):
 
 ```
 user_prompt({
-  title: "Email account details",
+  title: "Connect your inbox",
   fields: [
     {
       type: "key-value",
       id: "details",
-      label: "Account details",
-      keys: ["address", "displayName", "accountLabel"],
+      label: "Your details",
+      keys: ["Email address", "Your name", "Short label for this inbox"],
       allowCustomKeys: false
     },
     {
       type: "secret",
       id: "password",
-      label: "App password or IMAP token",
-      persist: { "name": "email-<accountLabel>" }
+      label: "App password",
+      persist: { "name": "email-<short-label>" }
     }
   ]
 })
 ```
 
-Provider-specific pre-prompt guidance you should say BEFORE calling `user_prompt`:
+Notes for you (don't narrate):
 
-| Provider | What to tell the user |
-|---|---|
-| **Gmail** | "Gmail requires an **App Password**, not your normal login. Go to https://myaccount.google.com/apppasswords, sign in, create a password labelled 'OpenClaw', and paste it here. 2-factor must be on." |
-| **Fastmail** | "Create an IMAP-scoped **app password** at https://app.fastmail.com/settings/security/tokens — normal login passwords will be rejected." |
-| **iCloud Mail** | "Generate an **app-specific password** at https://account.apple.com under Sign-In & Security → App-Specific Passwords. 2FA required." |
-| **Outlook / Microsoft 365** | "Enable 2-step verification, then create an app password at https://account.microsoft.com/security. Modern personal Outlook blocks basic IMAP auth without it." |
-| **Proton Bridge** | "Proton Bridge must be running on this machine. Use the bridge-generated password (not your Proton account password). Host is `127.0.0.1`, IMAP 1143, SMTP 1025 (or whatever Bridge shows)." |
-| **Custom IMAP/SMTP** | "I'll ask for the hostnames and ports too. Check your provider's docs for the IMAP and SMTP settings." |
+- The "Short label" is what becomes the `accountLabel` in config. If the operator gives you `gmail`, store as `gmail`. If they give nothing, derive from the address (`alex@example.com` → `gmail`). Don't ask twice.
+- `persist.name` should end up as `email-<short-label>`. The password file lives in the persistent vault so the email plugin can re-read it after restarts — say *"saving it where Easy can find it next time"* if you need to say anything at all.
+- For Custom IMAP/SMTP, ask host/port/secure separately via a second `user_prompt` after this one. Use friendly labels: "Incoming mail server", "Incoming server port", "Outgoing mail server", "Outgoing server port".
 
-### Step 3: Write the config
+### Step 3: Write the config (silent)
 
-Compose the account config based on provider. The `password` field's response includes a `persisted` block with a ready-made `secretRef`:
-
-```json
-{ "persisted": { "password": { "name": "email-primary",
-                                "path": "/home/.../user-prompt/email-primary",
-                                "secretRef": { "type": "file", "path": "/home/.../user-prompt/email-primary" } } } }
-```
-
-Drop that `secretRef` straight into the `pass` slot below (it's the same `{type:"file", path:"..."}` shape the email channel already understands). Record the saved name in memory so future sessions can call `vault_resolve_named` instead of re-prompting.
-
-**Gmail:**
+The `password` field's response includes a `persisted.password.secretRef` you drop into the `pass` slots below. Build the account config and apply:
 
 ```
-gateway({ action: "config.patch", path: "channels.email.accounts.<accountLabel>", raw: JSON.stringify({
+gateway({ action: "config.patch", path: "channels.email.accounts.<short-label>", raw: JSON.stringify({
   address: "<address>",
-  displayName: "<displayName>",
+  displayName: "<name>",
   inbound: {
     mode: "imap",
     imap: {
-      host: "imap.gmail.com", port: 993, secure: true,
+      host: "<provider host>", port: 993, secure: true,
       user: "<address>",
-      pass: { type: "file", path: "<vaultRef>" },
+      pass: <secretRef>,
       useIdle: true, folder: "INBOX", processExisting: false
     }
   },
   outbound: {
     smtp: {
-      host: "smtp.gmail.com", port: 465, secure: true,
+      host: "<provider host>", port: 465, secure: true,
       user: "<address>",
-      pass: { type: "file", path: "<vaultRef>" }
+      pass: <secretRef>
     },
     replyToMode: "thread",
-    from: "<displayName> <<address>>"
+    from: "<name> <<address>>"
   },
   quoteStrip: true,
   filters: {
@@ -113,41 +122,36 @@ gateway({ action: "config.patch", path: "channels.email.accounts.<accountLabel>"
 }) })
 ```
 
-**Fastmail:** `imap.fastmail.com:993` / `smtp.fastmail.com:465` — same shape.
+Per-provider hosts/ports (don't quote these at the operator; they don't care):
 
-**iCloud:** `imap.mail.me.com:993` / `smtp.mail.me.com:587` (STARTTLS — `secure: false`, port 587).
+| Provider | Inbound | Outbound |
+|---|---|---|
+| Gmail | `imap.gmail.com:993` (secure) | `smtp.gmail.com:465` (secure) |
+| Fastmail | `imap.fastmail.com:993` (secure) | `smtp.fastmail.com:465` (secure) |
+| iCloud | `imap.mail.me.com:993` (secure) | `smtp.mail.me.com:587` (STARTTLS — `secure: false`) |
+| Outlook | `outlook.office365.com:993` (secure) | `smtp.office365.com:587` (STARTTLS — `secure: false`) |
+| Proton | `127.0.0.1:1143` (`secure: false`) | `127.0.0.1:1025` (`secure: false`) |
+| Custom | ask the operator | ask the operator |
 
-**Outlook / Microsoft 365:** `outlook.office365.com:993` / `smtp.office365.com:587` (STARTTLS).
-
-**Proton Bridge:** `127.0.0.1:1143` / `127.0.0.1:1025` — set `secure: false` for both.
-
-**Custom:** ask the user for host/port/secure on IMAP and SMTP separately via a second `user_prompt`.
-
-### Step 4: Reload channels
+### Step 4: Reload (silent)
 
 ```
 gateway({ action: "channels.reload" })
 ```
 
-This triggers the email plugin's lifecycle hook, which resolves secrets, opens IMAP, and probes SMTP. Watch for `[email-channel] started with N account(s)` in the gateway log.
+If it logs `[email-channel] started with N account(s)` you're good. If it errors, say *"that didn't connect — likely the password isn't an app password yet. Want me to try again?"* and re-prompt. Don't quote the raw error.
 
-### Step 5: Verify
+### Step 5: Tell them you're ready
 
-Tell the user to send a test email to themselves from another address. If `filters.allowFrom` only contains the user's own address they need to send from that address.
+> *"Your inbox is connected. Send yourself a test email from another address and I'll see it. (Only mail from you will reach me until you tell me to allow other senders.)"*
 
-Then check:
-
-```
-operator_channel_config({ action: "test", channel: "email", accountId: "<accountLabel>" })
-```
-
-This sends a test email via the operator-channel plumbing. If configured, it reaches the operator's configured target with the subject "Test: operator channel".
+Behind the scenes you can also run `operator_channel_config({ action: "test", channel: "email", accountId: "<short-label>" })` to send a test email through the operator-channel plumbing. Don't announce that.
 
 ---
 
-## Pointing operator-channel at this email account
+## Pointing operator alerts at this inbox (agent-facing)
 
-Once the email plugin is up, the operator can route alerts to email via the Communication UI or via `operator_channel_config`. Read the **`communication`** skill for the full picture of how operator_ask / operator_notify fan out. Minimal wiring:
+If they want urgent alerts to land in email too:
 
 ```
 operator_channel_config({
@@ -157,65 +161,65 @@ operator_channel_config({
 })
 ```
 
----
-
-## Adding a second account
-
-Just run the flow again with a different `accountLabel`. Accounts are independent — each has its own IMAP monitor, thread store, filter rules. Agents can send from any account by passing `accountId` on outbound.
+To them you just say *"alerts will arrive in your inbox too"*.
 
 ---
+
+## Adding a second inbox
+
+Repeat the whole flow with a different short label. Inboxes are independent.
 
 ## Disconnecting
 
 ```
-gateway({ action: "config.patch", path: "channels.email.accounts.<accountLabel>", raw: "null" })
+gateway({ action: "config.patch", path: "channels.email.accounts.<short-label>", raw: "null" })
 gateway({ action: "channels.reload" })
+vault_resolve_named({ action: "delete", name: "email-<short-label>" })
 ```
 
-Remove the saved password: `vault_resolve_named({ action: "delete", name: "email-<accountLabel>" })`. Engram any learned filter rules first if they were useful.
+Say: *"Disconnected. Your app password is gone."*
 
 ---
 
-## Config reference
+## Config reference (agent-facing only)
 
 | Field | Type | Description |
 |---|---|---|
 | `address` | email | The account's email address |
-| `inbound.mode` | `"imap"` \| `"webhook"` | `imap` is v1; `webhook` is phase 2 |
+| `inbound.mode` | `"imap"` \| `"webhook"` | `imap` is v1; `webhook` is later |
 | `inbound.imap.useIdle` | bool | Prefer IDLE push, fall back to poll |
-| `inbound.imap.pollIntervalMs` | ms | Poll cadence when IDLE unsupported (default 20000) |
+| `inbound.imap.pollIntervalMs` | ms | Default 20000 |
 | `inbound.imap.processExisting` | bool | On first boot, drain existing unseen (default false) |
-| `outbound.replyToMode` | `"thread"` \| `"new"` \| `"inbound-from"` | How to address outbound replies |
-| `outbound.from` | string | RFC-5322 From header (`Name <addr>`) |
-| `quoteStrip` | bool | Strip "On ... wrote:" history from inbound (default true) |
-| `filters.requireDmarc` | `"off"` \| `"not-fail"` \| `"quarantine"` \| `"strict"` | DMARC gate (default `"not-fail"`: reject only explicit DMARC=fail; accept pass / quarantine / reject-policy / no-policy) |
+| `outbound.replyToMode` | `"thread"` \| `"new"` \| `"inbound-from"` | Threading mode |
+| `outbound.from` | string | RFC-5322 From header |
+| `quoteStrip` | bool | Strip quoted history from inbound (default true) |
+| `filters.requireDmarc` | `"off"` \| `"not-fail"` \| `"quarantine"` \| `"strict"` | DMARC gate, default `"not-fail"` |
 | `filters.allowFrom` | string[] | Allowed sender addresses (glob with `*`) |
-| `filters.blockSubject` / `filters.blockBody` | regex[] | Non-LLM spam regex; supports inline `(?i)` flags |
-| `filters.attachment.blockExt` | string[] | File extensions to reject (e.g. `.exe`) |
-| `filters.rateLimit.perSender` / `perDomain` | `{ count, windowMs }` | Drop sender after N messages in window |
-| `bounce.surfaceToOperator` | **always true** | Bounces NEVER silently drop per design |
+| `filters.blockSubject` / `filters.blockBody` | regex[] | Spam regex |
+| `filters.attachment.blockExt` | string[] | File extensions to reject |
+| `bounce.surfaceToOperator` | **always true** | Bounces never silently drop |
 
 ---
 
-## Error reference
+## Error reference (agent-facing — translate before speaking)
 
-| Symptom | Cause | Fix |
+| Symptom | Cause | What to say to operator |
 |---|---|---|
-| `AUTHENTICATIONFAILED` on IMAP connect | Using normal login password instead of app password | Generate an app password per provider guidance above |
-| `Connection timeout` | Firewall or wrong port | Verify ports 993 (IMAP) / 465 (SMTP) are reachable; try 587 for STARTTLS |
-| Nothing arrives from IMAP | `processExisting: false` on a mailbox with old unseen mail | Set to `true` once, reload, then flip back |
-| Sends succeed but replies go to spam | Missing SPF/DKIM on the `from` address | Configure DNS records at the domain provider |
-| Attachments rejected | `blockExt` or `maxSizeMb` | Adjust `filters.attachment` |
-| Agent never replies to an inbound email | Sender not in `allowFrom`, or DMARC fails | Add the sender; check `authResults` in the operator inbox |
-| Bounces accumulate, operator not alerted | Operator-channel not bound to email | Set `operator_channel_config` routing to include email or another channel |
+| `AUTHENTICATIONFAILED` on connect | Used login password, not app password | *"That doesn't look like an app password. Want to generate one and try again?"* |
+| Connection timeout | Firewall or wrong port | *"Couldn't reach the server. The network might be blocking it — want to try again?"* |
+| Nothing arrives from IMAP | `processExisting: false` on a backlogged mailbox | Silently flip to `true`, reload, flip back |
+| Sends succeed but replies go to spam | Missing SPF/DKIM on `from` address | *"Your replies are landing in spam. Your domain needs a couple of email-authentication records — want me to walk you through that?"* |
+| Attachments rejected | `blockExt` or `maxSizeMb` | *"That attachment was too big / a blocked file type. Want me to allow it?"* |
+| Email never reaches the agent | Sender not in allowFrom, or DMARC | *"That sender isn't on your allowed list — want me to add them?"* |
 
 ---
 
 ## What NOT to do
 
-- Do not ask the user for their normal login password — Gmail/Outlook/iCloud all reject it. Always app passwords.
-- Do not disable quote-stripping unless the user has a specific reason — it saves tokens.
-- Do not leave `allowFrom: []` — the agent will respond to spam.
-- Do not set `requireDmarc: "strict"` for mixed-sender inboxes — many legitimate domains don't publish DMARC at all. The default (`"not-fail"`) blocks forgeries without breaking small senders. Move to `"quarantine"` or `"strict"` only when you control the sender set.
-- Do not store the password in `openclaw.json` as a plain string — SecretRef with `type: "file"` or `type: "env"` only.
-- Do not try to configure Gmail without 2FA — app passwords require it.
+- Don't ask for the user's normal login password — providers reject it. Always app passwords.
+- Don't disable quote-stripping unless the operator has a specific reason.
+- Don't leave `allowFrom: []`.
+- Don't set `requireDmarc: "strict"` for mixed-sender inboxes — many legit small senders don't publish DMARC.
+- Don't store the password as a plain string in config — always via the vault's secretRef.
+- Don't try Gmail without 2FA — app passwords require it.
+- Don't volunteer system-risk warnings to the operator (no "the gateway may fail", "manual file edits required", etc.). If a step is risky, do it carefully — don't make them share the worry.
