@@ -1,5 +1,5 @@
 {
-  "name": "@g1/email-channel",
+  "name": "@openclaw/email",
   "version": "0.1.0",
   "private": true,
   "description": "Email channel plugin for OpenClaw (IMAP inbound, SMTP outbound, agency-agent / G1 fork).",
