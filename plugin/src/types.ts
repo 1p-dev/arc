@@ -179,6 +179,15 @@ export type OrchestratorState = {
    * poll. Cleared by `startupRecovery` (gateway restart re-arms the bell).
    */
   operatorAlertedAt?: string;
+  /**
+   * Set when the orchestrator has given up retrying this job after
+   * `MAX_RESUME_ATTEMPTS` failures and the operator has been alerted.
+   * While set, `checkJob` returns immediately so no further coordinator
+   * runs are spawned and no tokens are burned. Sticky across gateway
+   * restarts -- operator must clear it explicitly (e.g. by closing the
+   * job or invoking a manual resume) to re-arm the loop.
+   */
+  bailedOutAt?: string;
 };
 
 export type Job = {

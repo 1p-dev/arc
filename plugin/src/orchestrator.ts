@@ -104,6 +104,12 @@ async function resetTask(job: Job, task: Task, tasks: Task[], reason: string): P
 }
 
 export async function checkJob(job: Job, logger: Logger): Promise<void> {
+  // Hard stop: the orchestrator already gave up on this job. Do not poll,
+  // do not spawn, do not log "idle coordinator" once per tick (that line
+  // alone burned through one instance's quota overnight). Sticky across restarts;
+  // an operator must clear `bailedOutAt` to re-arm the loop.
+  if (job.orchestrator?.bailedOutAt) return;
+
   const tasks = await listTasks(job.id);
   const runs = await listRuns(job.id);
   const activities = await listActivities(job.id);
@@ -216,11 +222,23 @@ export async function checkJob(job: Job, logger: Logger): Promise<void> {
         job,
         `Coordinator for job "${job.title}" has failed to resume after ${MAX_RESUME_ATTEMPTS} attempts. Manual intervention required.`,
       );
+      const nowIso = new Date().toISOString();
       job.orchestrator = {
         ...job.orchestrator,
-        operatorAlertedAt: new Date().toISOString(),
+        operatorAlertedAt: nowIso,
+        // Bail out for good. Without this gate, the orchestrator keeps
+        // logging "idle coordinator" every 30s and any reset of
+        // resumeAttempts (e.g. a partially successful coordinator run that
+        // immediately rate-limits again) would let the alert spam back to
+        // life. Bailing here puts the burden on the operator: clear
+        // bailedOutAt manually before the loop runs again.
+        bailedOutAt: nowIso,
       };
       await saveJob(job);
+      logger.info(
+        `orchestrator: bailed out on job "${job.title}" after ` +
+          `${MAX_RESUME_ATTEMPTS} resume attempts; awaiting operator action`,
+      );
     }
   }
 }
