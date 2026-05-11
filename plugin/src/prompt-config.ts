@@ -26,6 +26,13 @@ export interface SkillsConfig {
   hinted: string[];
 }
 
+export interface ToolsConfig {
+  /** Tool names whose full schema is sent on the API tools field every turn. */
+  forceLoaded: string[];
+  /** Tool names rendered as a one-line hint in the system prompt. Empty = role defaults. */
+  hinted: string[];
+}
+
 export interface PromptConfig {
   version: 1 | 2;
   basePrompt: {
@@ -55,6 +62,8 @@ export interface PromptConfig {
   };
   /** Tiered skill visibility config. Added in version 2. */
   skills?: SkillsConfig;
+  /** Tiered tool visibility config. Optional; defaults via getEffectiveToolsConfig. */
+  tools?: ToolsConfig;
 }
 
 export type SkillsRoleHint =
@@ -265,8 +274,8 @@ export const ROLE_FORCE_DEFAULTS: Record<string, string[]> = {
    * extras, then security. Adding a nano-skill to NANO_BASELINE now
    * propagates here automatically.
    */
-  main: ["nano-main-identity", ...NANO_BASELINE, ...NANO_MAIN_EXTRAS, ...SECURITY, "work-router"],
-  coordinator: [...NANO_BASELINE, ...NANO_CONFIG, ...SECURITY, "work-router", "job-coordinator"],
+  main: ["nano-main-identity", ...NANO_BASELINE, ...NANO_MAIN_EXTRAS, ...SECURITY],
+  coordinator: [...NANO_BASELINE, ...NANO_CONFIG, ...SECURITY, "job-coordinator"],
   coder: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "job-worker-code"],
   writer: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "job-worker-writing"],
   designer: [...NANO_BASELINE, ...NANO_WORKER, ...SECURITY, "job-worker-creative"],
@@ -318,6 +327,173 @@ export async function resolveEffectiveHintedSkills(
 /** Get the default force-loaded skills for an agent (by id or role). */
 export function getDefaultForceLoadedSkills(agentId: string): string[] {
   return ROLE_FORCE_DEFAULTS[agentId] ?? DEFAULT_FORCE;
+}
+
+// ---------------------------------------------------------------------------
+// Tiered tools defaults (mirrors the skills tier model -- see
+// planning/tiered-tools-visibility/README.md). Force-loaded = full schema on
+// the API tools field every turn (today every allowed tool ships every turn;
+// the per-turn filter lands in Phase 2 via a small G1 patch). Hinted = a
+// one-line `name -- description` row in the `## Available Tools` table in the
+// system prompt; agent calls `tools_promote` to pull the full schema in for
+// the rest of the session. Discoverable = registry minus the two; found via
+// `tools_search`.
+// ---------------------------------------------------------------------------
+
+/**
+ * Discovery + memory kernel that every active agent loads, regardless of role.
+ * Lets any agent search for skills/tools/context and promote what it needs.
+ * `context_search` is the unified Fold + FTS + skills + flows + tools fan-out
+ * (see plugin/src/tools/context-search.ts).
+ */
+const TOOLS_DISCOVERY_KERNEL = [
+  "context_search",
+  "skills_search",
+  "skills_load",
+  "skills_promote",
+  "tools_search",
+  "tools_promote",
+];
+
+/**
+ * Default force-loaded tools per role. Every role inherits the discovery
+ * kernel; role-specific tools cover the calls the agent makes constantly
+ * (file ops for active agents, task lifecycle for workers, orchestration
+ * for coordinators, channel + workspace for main).
+ *
+ * These defaults take effect when `tools.forceLoaded` is empty in the
+ * agent's prompt-config.json. Per-agent overrides win.
+ */
+export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
+  main: [
+    ...TOOLS_DISCOVERY_KERNEL,
+    "read",
+    "write",
+    "edit",
+    "exec",
+    "workspace_read_file",
+    "workspace_write_file",
+    "oc_sessions_spawn",
+  ],
+  coordinator: [
+    ...TOOLS_DISCOVERY_KERNEL,
+    "read",
+    "write",
+    "task_add",
+    "task_claim",
+    "task_complete",
+    "task_fail",
+    "oc_sessions_spawn",
+  ],
+  worker: [
+    ...TOOLS_DISCOVERY_KERNEL,
+    "read",
+    "write",
+    "edit",
+    "exec",
+    // Task lifecycle: workers MUST be able to claim/complete/fail and submit
+    // plans + attachments + session digests. Without these the worker hits
+    // the task assignment, can't transition state, and the coordinator hangs.
+    "task_claim",
+    "task_complete",
+    "task_fail",
+    "task_submit_plan",
+    "task_log",
+    "task_attach",
+    "session_digest",
+    "workspace_read_file",
+    "workspace_write_file",
+  ],
+  general: [
+    ...TOOLS_DISCOVERY_KERNEL,
+    "read",
+    "write",
+    "edit",
+    "exec",
+    "workspace_read_file",
+    "workspace_write_file",
+  ],
+  sandbox: [
+    "read",
+    "user_prompt",
+    "operator_notify",
+    "tools_search",
+  ],
+  passthrough: [],
+};
+
+/**
+ * Default hinted tools per role. Empty arrays mean "use the role's hint
+ * recipe in tools-visibility.ts" (which by default hints every plugin tool
+ * in the registry that isn't already force-loaded). Operators can pin an
+ * explicit list per agent via the prompt config UI.
+ */
+export const ROLE_TOOL_HINT_DEFAULTS: Record<string, string[]> = {
+  main: [],
+  coordinator: [],
+  worker: [],
+  general: [],
+  sandbox: [],
+  passthrough: [],
+};
+
+/** Fallback baseline for any agent id not in ROLE_TOOL_FORCE_DEFAULTS. */
+const DEFAULT_TOOL_FORCE = [
+  ...TOOLS_DISCOVERY_KERNEL,
+  "read",
+  "write",
+];
+
+/**
+ * Get the default force-loaded tools for an agent. Resolution order:
+ *   1. Direct match on agentId (e.g. "main", "coordinator", "worker")
+ *   2. Role inference from the agent identity (catches Forge-named agents
+ *      like "stella" that should be treated as workers)
+ *   3. DEFAULT_TOOL_FORCE fallback
+ *
+ * Without step 2, any agent whose id is not literally a known role key
+ * (every Forge-created worker, sandboxed agent, custom name, etc.) falls
+ * straight to DEFAULT_TOOL_FORCE -- which has no task lifecycle tools, so
+ * workers can't claim/complete/fail their assigned tasks. That broke the
+ * job lifecycle in production until fixed.
+ */
+export function getDefaultForceLoadedTools(agentId: string): string[] {
+  if (ROLE_TOOL_FORCE_DEFAULTS[agentId]) return ROLE_TOOL_FORCE_DEFAULTS[agentId];
+  const role = inferPromptConfigRoleHint({ agentId });
+  return ROLE_TOOL_FORCE_DEFAULTS[role] ?? DEFAULT_TOOL_FORCE;
+}
+
+/**
+ * Get the default hinted tools for an agent. Same resolution order as
+ * getDefaultForceLoadedTools.
+ */
+export function getDefaultHintedTools(agentId: string): string[] {
+  if (ROLE_TOOL_HINT_DEFAULTS[agentId]) return ROLE_TOOL_HINT_DEFAULTS[agentId];
+  const role = inferPromptConfigRoleHint({ agentId });
+  return ROLE_TOOL_HINT_DEFAULTS[role] ?? [];
+}
+
+/**
+ * Resolve the effective tools config, falling back to role defaults when
+ * the agent has not set explicit lists. Sandboxed agents always use the
+ * sandbox kernel and never inherit the wider discoverable surface.
+ */
+export function getEffectiveToolsConfig(
+  config: PromptConfig,
+  agentId: string,
+  isSandbox: boolean = false,
+): ToolsConfig {
+  const tools = config.tools ?? { forceLoaded: [], hinted: [] };
+  if (isSandbox) {
+    return {
+      forceLoaded: tools.forceLoaded.length > 0 ? tools.forceLoaded : getDefaultForceLoadedTools("sandbox"),
+      hinted: [],
+    };
+  }
+  return {
+    forceLoaded: tools.forceLoaded.length > 0 ? tools.forceLoaded : getDefaultForceLoadedTools(agentId),
+    hinted: tools.hinted.length > 0 ? tools.hinted : getDefaultHintedTools(agentId),
+  };
 }
 
 /**
@@ -409,6 +585,7 @@ function defaultActiveConfig(_mode: "full" | "minimal"): PromptConfig {
       skillPreload: true,
     },
     skills: { forceLoaded: [], hinted: [] },
+    tools: { forceLoaded: [], hinted: [] },
   };
 }
 
@@ -425,6 +602,7 @@ function defaultPassthroughConfig(): PromptConfig {
       skillPreload: false,
     },
     skills: { forceLoaded: [], hinted: [] },
+    tools: { forceLoaded: [], hinted: [] },
   };
 }
 
@@ -702,6 +880,7 @@ function defaultSandboxConfig(): PromptConfig {
       updates: false,
     },
     skills: { forceLoaded: ["sandbox-agent-core", "sandbox-remember"], hinted: [] },
+    tools: { forceLoaded: [], hinted: [] },
   };
 }
 

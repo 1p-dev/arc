@@ -194,6 +194,11 @@ import { createDebugSessionReadTool } from "./src/tools/debug-session-read.js";
 import { createSessionDigestTool } from "./src/tools/session-digest.js";
 import { createSkillsSearchTool } from "./src/tools/skills-search.js";
 import { createToolsSearchTool } from "./src/tools/tools-search.js";
+import { createToolsPromoteTool } from "./src/tools/tools-promote.js";
+import { createToolsListTool } from "./src/tools/tools-list.js";
+import { createToolsManageTool } from "./src/tools/tools-manage.js";
+import { resolveToolVisibility } from "./src/tools-visibility.js";
+import { buildHintedToolsSection, buildToolsetsSection } from "./src/tools-prompt-builder.js";
 import { createSaveMemoryTool } from "./src/tools/save-memory.js";
 import { recordPluginTool } from "./src/tool-registry.js";
 import { recordToolFailure, detectToolFailure, TOOL_FAILURE_INLINE_HINT, TOOL_SUCCESS_AFTER_FAILURE_HINT, consumeSuccessHint } from "./src/turn-failures.js";
@@ -850,8 +855,14 @@ const teamOrchestration = {
     api.registerTool((ctx: any) => createSkillsPromoteTool());
     api.registerTool((_ctx: any) => createSkillsRefreshTool(api.logger));
 
-    // --- Tools search (live tool catalogue) ---
+    // --- Tools search + promote + self-management (tiered tool visibility) ---
+    // sessionKey/workspaceDir/agentId are captured at registration time
+    // because the per-call ctx passed to execute() does not reliably carry
+    // session context for plugin tools.
     api.registerTool((_ctx: any) => createToolsSearchTool());
+    api.registerTool((ctx: any) => createToolsPromoteTool(ctx.sessionKey));
+    api.registerTool((ctx: any) => createToolsListTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
+    api.registerTool((ctx: any) => createToolsManageTool(ctx.workspaceDir, ctx.agentId));
 
     // --- Save memory (step 3 low-friction save) ---
     api.registerTool((ctx: any) => createSaveMemoryTool(ctx.workspaceDir, ctx.sessionKey, ctx.agentId));
@@ -1969,8 +1980,30 @@ const teamOrchestration = {
     api.on("before_prompt_build", async (_event: any, ctx: any) => {
       const agentId = ctx.agentId ?? "unknown";
       const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
-      const event = _event as { messages?: unknown[]; extraSystemPrompt?: string };
+      const event = _event as { messages?: unknown[]; extraSystemPrompt?: string; phase?: "tools" | "context" };
       const isFirstTurn = !event.messages || event.messages.length === 0;
+
+      // G1 patch (tiered-tools-visibility): "tools" phase fires early, before
+      // OpenClaw builds effectiveTools. We return only the per-turn API tools
+      // filter here; the prompt context is built on the "context" phase below.
+      // See planning/tiered-tools-visibility/README.md.
+      if (event.phase === "tools") {
+        try {
+          const agentEntry = (ctx.config?.agents?.list ?? []).find(
+            (a: any) => a.id === agentId || (a.default && agentId === "main"),
+          );
+          const workspaceDir = agentEntry?.workspace
+            ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
+          const promptConfig = await getPromptConfigCached(workspaceDir, resolveRoleHint(agentId));
+          const visibility = resolveToolVisibility(promptConfig, agentId, sessionKey);
+          const allow = visibility.forceLoaded.map((t) => t.name);
+          if (allow.length === 0) return {};
+          return { tools: { allow } };
+        } catch (err) {
+          console.warn(`[tools-visibility] tools phase failed: ${(err as Error).message}`);
+          return {};
+        }
+      }
 
 
       // Resolve agent workspace for prompt config lookup
@@ -2099,6 +2132,19 @@ const teamOrchestration = {
         ].filter(Boolean).join("\n\n");
       }
 
+      // --- Tiered tools injection: render the `## Available Tools` table for
+      // hinted tools. Force-loaded tools rely on the API tools field; the
+      // per-turn filter that subsets the API tools list lands in Phase 2 via
+      // a small G1 patch (see planning/tiered-tools-visibility/README.md).
+      // Phase 1 only renders the hint table -- promotions are recorded in the
+      // session map but have no observable effect until the patch ships.
+      const toolsVisibility = resolveToolVisibility(promptConfig, agentId, sessionKey);
+      console.log(`[tools-visibility] agent=${agentId} force=${toolsVisibility.forceLoaded.length} hinted=${toolsVisibility.hinted.length} discoverable=${toolsVisibility.discoverable.length}`);
+      const toolsPrompt = [
+        buildHintedToolsSection(toolsVisibility.hinted),
+        buildToolsetsSection(),
+      ].filter(Boolean).join("\n\n");
+
       // Legacy preload directive -- kept as fallback if the new system has zero force-loaded skills
       // AND the old preloadSkills config exists. Will be removed once all agents migrate.
       const skillsDir = nodePath.join(os.homedir(), ".openclaw", "skills");
@@ -2206,6 +2252,7 @@ const teamOrchestration = {
           forgeSessionDirective,
           flowEditorDirective,
           skillsPrompt,        // nano-* are anchored first inside; load before anything else
+          toolsPrompt,         // ## Available Tools (hinted tier)
           systemPaths,
           bootstrapBlock,      // ROLE.md, USER.md, AGENTS.md, memory dumps
           sourceInstructions,  // channel instructions (WEBCHAT.md / VOICE.md)
@@ -2232,6 +2279,7 @@ const teamOrchestration = {
           voiceContext,
           updatesDirective,
           skillsPrompt,
+          toolsPrompt,
           systemPaths,
           preloadDirective,
           imageIntentDirective,
