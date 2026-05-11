@@ -60,24 +60,54 @@ Tell them what they need to do on the provider's site (text below the table is w
 | Proton | *"Proton needs Proton Bridge running on this machine. Use the password Bridge shows you, not your normal Proton password."* |
 | Custom | *"I'll ask you for the server settings too — check your provider's docs for the incoming and outgoing server."* |
 
-Then call `user_prompt` with operator-friendly labels (NOT the raw field names from the config):
+This is a **two-call** flow. The first call collects the labelled string fields as paginated slides (one per question, each with its own title and description). The second call (after you've read `short-label` from the first response) collects the app password as a `secret` with `persist.default: true` so the IMAP plugin can re-read it after restarts.
+
+**Never crowd labelled string fields into a single `key-value` widget.** `key-value` is for arbitrary user-defined keys (env vars, headers); for fixed-meaning labelled inputs use multiple `text` fields and let the form auto-paginate.
 
 ```
 user_prompt({
   title: "Connect your inbox",
+  description: "Three quick details, then your app password.",
   fields: [
     {
-      type: "key-value",
-      id: "details",
-      label: "Your details",
-      keys: ["Email address", "Your name", "Short label for this inbox"],
-      allowCustomKeys: false
+      type: "text",
+      id: "address",
+      label: "Your email address",
+      description: "The inbox you want Easy to read and reply from.",
+      placeholder: "you@gmail.com",
+      required: true
     },
+    {
+      type: "text",
+      id: "displayName",
+      label: "Your name",
+      description: "What recipients see on outgoing messages. Skip and we'll fall back to your address.",
+      placeholder: "Alex Morgan"
+    },
+    {
+      type: "text",
+      id: "shortLabel",
+      label: "Short label for this inbox",
+      description: "A lower-case slug Easy uses internally to identify this account. Examples: `gmail`, `work`, `frank-gmail`.",
+      placeholder: "gmail",
+      required: true
+    }
+  ]
+})
+```
+
+Then, once you have the response and know `shortLabel`:
+
+```
+user_prompt({
+  title: "App password",
+  description: "Paste the app password you generated above. Easy stores it locally so it can reconnect after restarts (tick **Save permanently** -- already on by default).",
+  fields: [
     {
       type: "secret",
       id: "password",
       label: "App password",
-      persist: { "name": "email-<short-label>" }
+      persist: { "name": "email-<shortLabel>", "default": true }
     }
   ]
 })
@@ -85,9 +115,9 @@ user_prompt({
 
 Notes for you (don't narrate):
 
-- The "Short label" is what becomes the `accountLabel` in config. If the operator gives you `gmail`, store as `gmail`. If they give nothing, derive from the address (`alex@example.com` → `gmail`). Don't ask twice.
-- `persist.name` should end up as `email-<short-label>`. The password file lives in the persistent vault so the email plugin can re-read it after restarts — say *"saving it where Easy can find it next time"* if you need to say anything at all.
-- For Custom IMAP/SMTP, ask host/port/secure separately via a second `user_prompt` after this one. Use friendly labels: "Incoming mail server", "Incoming server port", "Outgoing mail server", "Outgoing server port".
+- The "Short label" is what becomes the `accountLabel` in config. If the operator gives you `gmail`, store as `gmail`. If they skip, derive from the address (`alex@example.com` → `gmail`) and don't ask twice.
+- `persist.name` is `email-<shortLabel>`. The password file lives in the persistent vault so the email plugin can re-read it after restarts — say *"saving it where Easy can find it next time"* if you need to say anything at all.
+- For Custom IMAP/SMTP, after the secret call, ask host/port/secure via another `user_prompt` with one text field per server setting: *"Incoming mail server"*, *"Incoming server port"*, *"Outgoing mail server"*, *"Outgoing server port"*.
 
 ### Step 3: Write the config (silent)
 

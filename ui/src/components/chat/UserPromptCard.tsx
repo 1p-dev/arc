@@ -83,7 +83,7 @@ interface PromptPersistConfig {
 }
 
 interface PromptField {
-  type: "choice" | "multi-choice" | "confirm" | "secret" | "key-value";
+  type: "text" | "choice" | "multi-choice" | "confirm" | "secret" | "key-value";
   id: string;
   label: string;
   description?: string;
@@ -329,6 +329,30 @@ function ConfirmFieldRenderer({
   );
 }
 
+function TextFieldRenderer({
+  field,
+  value,
+  onChange,
+  disabled,
+}: {
+  field: PromptField;
+  value: string;
+  onChange: (v: string) => void;
+  disabled: boolean;
+}) {
+  return (
+    <Input
+      type="text"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      disabled={disabled}
+      placeholder={field.placeholder ?? ""}
+      autoFocus
+      className="h-9 text-sm"
+    />
+  );
+}
+
 function SecretFieldRenderer({
   field,
   value,
@@ -505,6 +529,9 @@ function getInitialAnswers(fields: PromptField[]): AnswerState {
   const answers: AnswerState = {};
   for (const f of fields) {
     switch (f.type) {
+      case "text":
+        answers[f.id] = f.default ?? "";
+        break;
       case "choice":
         answers[f.id] = f.default ?? "";
         break;
@@ -700,7 +727,9 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
       const answerLines: string[] = [];
       for (const f of fields) {
         const val = resolvedAnswers[f.id];
-        if (f.type === "choice" && val) {
+        if (f.type === "text" && val) {
+          answerLines.push(`**${f.label}:** ${val}`);
+        } else if (f.type === "choice" && val) {
           const opt = f.options?.find((o) => o.value === val);
           answerLines.push(`**${f.label}:** ${opt?.label ?? String(val)}`);
         } else if (f.type === "multi-choice" && Array.isArray(val) && val.length) {
@@ -888,6 +917,15 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
                   <MarkdownText
                     text={currentField.description}
                     className="text-xs text-muted-foreground"
+                  />
+                )}
+
+                {currentField.type === "text" && (
+                  <TextFieldRenderer
+                    field={currentField}
+                    value={answers[currentField.id] as string}
+                    onChange={(v) => updateAnswer(currentField.id, v)}
+                    disabled={submitted}
                   />
                 )}
 
