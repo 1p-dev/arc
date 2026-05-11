@@ -120,6 +120,28 @@ const DEFAULT_OFF_FILES: readonly string[] = ["HEARTBEAT.md", "SOUL.md", "IDENTI
  */
 export const FORCE_DISABLED_FILES: readonly string[] = ["SOUL.md", "IDENTITY.md", "TOOLS.md"];
 
+/**
+ * Skills that are ALWAYS stripped from any agent's force-loaded list,
+ * regardless of role defaults or per-agent overrides. Use this to retire
+ * skills that have been demoted to hint-only -- without this guard, an
+ * operator who had previously clicked Save in PromptTab while the skill
+ * was in the defaults now has it pinned in their prompt-config.json
+ * forever, and changing the defaults won't help them.
+ *
+ * Layers of enforcement:
+ *   1. `getDefaultForceLoadedSkills` filters its return so role defaults
+ *      can never include a deprecated entry, even by accident.
+ *   2. `getEffectiveSkillsConfig` filters the resolved list so a stale
+ *      persisted config never renders into the system prompt.
+ *   3. `stripDeprecatedForceLoadedFromConfig` is run on startup by
+ *      agent-provision.ts -- it rewrites any prompt-config.json that
+ *      still has these entries on disk, so the file matches the runtime.
+ *
+ * To retire another force-loaded skill: add its name here. No new
+ * migration code needed; the existing path catches it on next boot.
+ */
+export const DEPRECATED_FORCE_LOADED_SKILLS: readonly string[] = ["agent-core", "work-router"];
+
 /** All standard bootstrap file names (for hook filtering). */
 export const STANDARD_BOOTSTRAP_FILES = [
   ...ALWAYS_LOADED_FILES,
@@ -324,9 +346,11 @@ export async function resolveEffectiveHintedSkills(
   return new Set(getDefaultHintedSkills(agentId));
 }
 
-/** Get the default force-loaded skills for an agent (by id or role). */
+/** Get the default force-loaded skills for an agent (by id or role).
+ *  Deprecated entries are always stripped (see DEPRECATED_FORCE_LOADED_SKILLS). */
 export function getDefaultForceLoadedSkills(agentId: string): string[] {
-  return ROLE_FORCE_DEFAULTS[agentId] ?? DEFAULT_FORCE;
+  const list = ROLE_FORCE_DEFAULTS[agentId] ?? DEFAULT_FORCE;
+  return list.filter((s) => !DEPRECATED_FORCE_LOADED_SKILLS.includes(s));
 }
 
 // ---------------------------------------------------------------------------
@@ -353,6 +377,29 @@ const TOOLS_DISCOVERY_KERNEL = [
   "skills_promote",
   "tools_search",
   "tools_promote",
+];
+
+/**
+ * Worker / general kernel, extracted so the two roles can share it.
+ * Any agent that can be assigned a task needs the full task lifecycle.
+ * Splitting these in the past dropped task_claim/complete/fail from
+ * `general` and broke job execution.
+ */
+const WORKER_TOOL_KERNEL: string[] = [
+  ...TOOLS_DISCOVERY_KERNEL,
+  "read",
+  "write",
+  "edit",
+  "exec",
+  "task_claim",
+  "task_complete",
+  "task_fail",
+  "task_submit_plan",
+  "task_log",
+  "task_attach",
+  "session_digest",
+  "workspace_read_file",
+  "workspace_write_file",
 ];
 
 /**
@@ -385,34 +432,13 @@ export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
     "task_fail",
     "oc_sessions_spawn",
   ],
-  worker: [
-    ...TOOLS_DISCOVERY_KERNEL,
-    "read",
-    "write",
-    "edit",
-    "exec",
-    // Task lifecycle: workers MUST be able to claim/complete/fail and submit
-    // plans + attachments + session digests. Without these the worker hits
-    // the task assignment, can't transition state, and the coordinator hangs.
-    "task_claim",
-    "task_complete",
-    "task_fail",
-    "task_submit_plan",
-    "task_log",
-    "task_attach",
-    "session_digest",
-    "workspace_read_file",
-    "workspace_write_file",
-  ],
-  general: [
-    ...TOOLS_DISCOVERY_KERNEL,
-    "read",
-    "write",
-    "edit",
-    "exec",
-    "workspace_read_file",
-    "workspace_write_file",
-  ],
+  worker: WORKER_TOOL_KERNEL,
+  // `general` is the catch-all worker shape: the literal agent named
+  // "general" on every install plus any Forge agent that didn't match a
+  // more specific role. Same kernel as worker so they can claim/complete/
+  // fail tasks. Earlier split dropped these tools from general and broke
+  // job execution -- see engram inbox 2026-05-11.
+  general: WORKER_TOOL_KERNEL,
   sandbox: [
     "read",
     "user_prompt",
@@ -514,7 +540,15 @@ function mergeBaselineNanoSkills(forceLoaded: string[]): string[] {
   return [...new Set([...NANO_BASELINE, ...forceLoaded])];
 }
 
-/** Get the effective skills config, falling back to role defaults for empty arrays. */
+/** Get the effective skills config, falling back to role defaults for empty arrays.
+ *
+ *  Runtime guard: regardless of where the entries came from -- role defaults,
+ *  persisted overrides, or a stale config on disk that hasn't been migrated yet
+ *  -- any name in DEPRECATED_FORCE_LOADED_SKILLS is stripped before the list
+ *  reaches the system prompt builder. This is the critical "can never reach
+ *  the LLM" layer; the disk migration in agent-provision.ts is a courtesy that
+ *  also keeps prompt-config.json files honest.
+ */
 export function getEffectiveSkillsConfig(config: PromptConfig, agentId: string, isSandbox: boolean = false): SkillsConfig {
   const skills = config.skills ?? { forceLoaded: [], hinted: [] };
   // Sandboxed agents: force-loaded defaults to ONLY `sandbox-agent-core`
@@ -524,10 +558,11 @@ export function getEffectiveSkillsConfig(config: PromptConfig, agentId: string, 
     ? getDefaultForceLoadedSkillsForAgent(agentId, true)
     : getDefaultForceLoadedSkills(agentId);
   const defaultHints = isSandbox ? [] : getDefaultHintedSkills(agentId);
+  const resolvedForce = skills.forceLoaded.length > 0
+    ? (isSandbox ? skills.forceLoaded : mergeBaselineNanoSkills(skills.forceLoaded))
+    : defaultForce;
   return {
-    forceLoaded: skills.forceLoaded.length > 0
-      ? (isSandbox ? skills.forceLoaded : mergeBaselineNanoSkills(skills.forceLoaded))
-      : defaultForce,
+    forceLoaded: resolvedForce.filter((s) => !DEPRECATED_FORCE_LOADED_SKILLS.includes(s)),
     hinted: skills.hinted.length > 0 ? skills.hinted : defaultHints,
   };
 }
@@ -991,29 +1026,46 @@ export async function writePromptConfigIfMissing(workspaceDir: string, config: P
 }
 
 /**
- * One-shot migration: strip the deprecated `agent-core` entry from any agent's
- * persisted `skills.forceLoaded` list. The skill was split into nano-* skills
- * on 2026-04-16 (see `ROLE_FORCE_DEFAULTS` rewire); operators who had saved a
- * custom list via the Skills tab would otherwise still try to load a missing
- * skill. If stripping leaves the list empty, the next read falls through to
- * the nano-* role defaults via `getEffectiveSkillsConfig`. Any other custom
- * entries the operator added are preserved.
+ * Strip every name in `DEPRECATED_FORCE_LOADED_SKILLS` from an agent's
+ * persisted `skills.forceLoaded` list and rewrite the file. Idempotent --
+ * safe to run on every boot; once nothing matches it is a no-op.
  *
- * Returns true if the file was modified, false if there was nothing to do
- * (no config on disk, no `agent-core` entry, or no `skills` field).
+ * This is the on-disk layer of the deprecation guard. The runtime layer in
+ * `getEffectiveSkillsConfig` already prevents these names from rendering
+ * into the system prompt, so this function exists only to keep the file
+ * honest -- so an operator opening PromptTab sees the same list the LLM
+ * sees, and so future code can trust the file on disk.
+ *
+ * To retire a skill, append its name to `DEPRECATED_FORCE_LOADED_SKILLS`.
+ * No new migration code needed; the call site in `agent-provision.ts`
+ * picks up the additions automatically.
+ *
+ * Returns true if the file was modified, false otherwise (no config on
+ * disk, no deprecated entries, or no `skills` field).
  */
-export async function stripDeprecatedAgentCoreFromConfig(workspaceDir: string): Promise<boolean> {
+export async function stripDeprecatedForceLoadedFromConfig(workspaceDir: string): Promise<{ changed: boolean; removed: string[] }> {
   const config = await readPromptConfig(workspaceDir);
-  if (!config?.skills?.forceLoaded?.length) return false;
+  if (!config?.skills?.forceLoaded?.length) return { changed: false, removed: [] };
   const before = config.skills.forceLoaded;
-  const after = before.filter((n) => n !== "agent-core");
-  if (after.length === before.length) return false;
+  const removed = before.filter((n) => DEPRECATED_FORCE_LOADED_SKILLS.includes(n));
+  if (removed.length === 0) return { changed: false, removed: [] };
+  const after = before.filter((n) => !DEPRECATED_FORCE_LOADED_SKILLS.includes(n));
   const next: PromptConfig = {
     ...config,
     skills: { ...config.skills, forceLoaded: after },
   };
   await writePromptConfig(workspaceDir, next);
-  return true;
+  return { changed: true, removed };
+}
+
+/**
+ * @deprecated Use `stripDeprecatedForceLoadedFromConfig` instead. Kept as a
+ * thin shim so any external import (or in-flight branch) keeps compiling
+ * while callers migrate. Remove after one release cycle.
+ */
+export async function stripDeprecatedAgentCoreFromConfig(workspaceDir: string): Promise<boolean> {
+  const { changed } = await stripDeprecatedForceLoadedFromConfig(workspaceDir);
+  return changed;
 }
 
 // ---------------------------------------------------------------------------

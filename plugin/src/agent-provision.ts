@@ -20,7 +20,7 @@ import {
   getDefaultForceLoadedSkills,
   getDefaultHintedSkills,
   readPromptConfig,
-  stripDeprecatedAgentCoreFromConfig,
+  stripDeprecatedForceLoadedFromConfig,
   writePromptConfig,
   writePromptConfigIfMissing,
   type PromptConfig,
@@ -613,19 +613,21 @@ export async function ensureCoreAgents(
     }
   }
 
-  // agent-core -> nano-* migration (2026-04-16): strip the deprecated
-  // `agent-core` entry from any agent's saved `skills.forceLoaded`. Only
-  // touches agents whose operator had previously customised the list via
-  // the Skills tab; empty/default configs are a no-op and fall through to
-  // the new nano-* ROLE_FORCE_DEFAULTS on next read. Safe to re-run -- once
-  // stripped, subsequent boots find nothing to do.
+  // Deprecated force-loaded skills migration: strip any names listed in
+  // DEPRECATED_FORCE_LOADED_SKILLS (prompt-config.ts) from each agent's
+  // persisted `skills.forceLoaded`. Originally added for the agent-core ->
+  // nano-* split (2026-04-16); now covers any demoted skill (e.g.
+  // work-router, demoted 2026-05-11). The runtime guard in
+  // getEffectiveSkillsConfig already keeps these names out of the system
+  // prompt; this loop just keeps the on-disk file honest so operators see
+  // what the LLM sees. Idempotent and safe to re-run on every boot.
   for (const agent of config.agents.list) {
     if (!agent.id) continue;
     const ws = typeof agent.workspace === "string" ? agent.workspace : agentWorkspaceDir(agent.id);
     try {
-      const changed = await stripDeprecatedAgentCoreFromConfig(ws);
+      const { changed, removed } = await stripDeprecatedForceLoadedFromConfig(ws);
       if (changed) {
-        log.info(`agent-provision: stripped deprecated 'agent-core' from '${agent.id}' force-loaded skills`);
+        log.info(`agent-provision: stripped deprecated force-loaded skill(s) [${removed.join(", ")}] from '${agent.id}'`);
       }
     } catch (err) {
       log.warn(`agent-provision: failed to migrate prompt-config for '${agent.id}': ${err}`);
