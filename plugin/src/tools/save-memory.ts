@@ -138,8 +138,7 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
         kind: {
           type: "string",
           description:
-            "Optional tag: 'mistake' (something went wrong), 'preference' (operator stated a preference), 'decision' (operator chose X over Y), 'fact' (new info about user/system), 'workflow' (reusable approach).",
-          enum: ["mistake", "preference", "decision", "fact", "workflow"],
+            "Optional short tag rendered in brackets before the lesson, e.g. [mistake], [preference], [decision], [fact], [workflow], [tool behaviour]. Free-form -- pick whatever short label best categorises the lesson. No enum, so existing tags in skill NOTES.md (which may use any label) can be matched.",
         },
       },
     },
