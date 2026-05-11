@@ -61,9 +61,19 @@ Run these checks in the coordinator session before dispatching:
    sample for the relevant event type. If not, return to the build
    chat — provider setup didn't capture enough.
 4. **Credentials.** Confirm `<workspace>/config/credentials/` has
-   files for any service the flow obviously needs (Telegram → telegram.json,
-   etc.). If a clearly-needed file is missing, return the service name
-   to the build chat.
+   files for every service the flow obviously needs. The expected
+   names match the table in `flowdown-compiler` → Credentials:
+   - Telegram bot → `telegram.json`
+   - Inbound email monitoring → `imap.json`
+   - Direct email outbound from artifact (drafts, raw SMTP) → `smtp.json`
+   - Anything else (Zendesk, Stripe, GitHub, Notion, ...) → `<service>.json`
+
+   Read FLOW.md for outbound shape. If the flow drafts replies in the
+   operator's Drafts folder (template: `email-draft-reply.mjs`), the
+   artifact does its own IMAP APPEND and needs `imap.json` — even if
+   the inbound is already covered by the email channel-message provider.
+   If a clearly-needed file is missing, return the service name to the
+   build chat. Don't try to author or fill credentials from here.
 5. **Plan.** Write a short `plan.md` with exactly one downstream task:
    "compile and accept the build". No setup/validate/accept split.
 

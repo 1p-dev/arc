@@ -44,10 +44,35 @@ blocks; leave the boilerplate.
 | `cron-report.mjs` | Scheduled flows that gather data and produce a structured report |
 | `webhook-action.mjs` | Webhook events (Zendesk, Stripe, GitHub) → external API call → notify |
 | `email-triage.mjs` | Inbound email → classify → reply / escalate / archive |
+| `email-draft-reply.mjs` | Inbound email → draft a reply with the LLM → stage in the operator's Drafts folder for review-in-Gmail |
 | `human-approval-gate.mjs` | Pre-flight → block on operator approval → take action |
 | `multi-step-pipeline.mjs` | Batch processing with SQLite state, progress, heartbeat, agent calls |
 
 Read the template you pick in full before editing.
+
+## Templates are a shortcut, not the boundary
+
+If the closest template still doesn't match what the flow needs, write
+the artifact as ordinary Node code. The platform CLI (`log`, `status`,
+`progress`, `event`, `result`, `heartbeat`, `call-agent`,
+`operator-notify`, `operator-ask`, `rpc`, `doctor`, `commands`) is the
+only platform-mediated surface. Everything else — Zendesk, Stripe,
+GitHub, AWS, Notion, GraphQL endpoints, arbitrary HTTP APIs — is
+normal language code:
+
+- `import` a real npm package (e.g. `import { ZendeskClient } from
+  "node-zendesk"`) or `fetch` directly
+- Read the service's credentials from the `<NAME>_CREDENTIALS_PATH`
+  shared workspace file (see Credentials below)
+- Honour `FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1` by stubbing the
+  real client during smoke
+- Call the service's API and translate to whatever the flow needs
+
+There will never be a platform tool for every integration — that's why
+templates cover the common cases and the pattern above covers the long
+tail. The build chat captured a real sample event during provider
+setup; use that to know the inbound shape, write the artifact, smoke
+it. No probing live services from the compiler.
 
 ## Manifest
 
@@ -84,9 +109,33 @@ Declare what the artifact needs in `manifest.bindings.credentials`. The
 runtime sets `<NAME>_CREDENTIALS_PATH`; the artifact does
 `fs.readFileSync` and parses.
 
+```js
+const creds = JSON.parse(readFileSync(process.env.ZENDESK_CREDENTIALS_PATH, "utf8"));
+// creds.subdomain, creds.email, creds.token  -- whatever the operator wrote
+```
+
 If a credential file is missing, stop and tell the build chat — the
 chat collects from the operator via `user_prompt secret`. Don't collect
 secrets from inside the worker.
+
+### Common service / credential names
+
+These are the names the rest of the stack already uses. Reuse them so
+the build chat and provider artifacts find the same files:
+
+| Service                                  | Credentials file                              | Env var                                    |
+|------------------------------------------|-----------------------------------------------|--------------------------------------------|
+| Telegram bot                             | `telegram.json` (`{ botToken }`)              | `TELEGRAM_CREDENTIALS_PATH`                |
+| IMAP mailbox (Gmail, Fastmail, ...)      | `imap.json` (`{ host, port, secure, user, pass }`) | `IMAP_CREDENTIALS_PATH`                |
+| SMTP outbound (direct from artifact)     | `smtp.json` (`{ host, port, secure, user, pass, from }`) | `SMTP_CREDENTIALS_PATH`            |
+| Zendesk / Stripe / GitHub / Notion / ... | `<service>.json` whatever shape the operator filled in | `<SERVICE>_CREDENTIALS_PATH`        |
+
+For email specifically: inbound monitoring (channel.message events)
+flows through the email channel plugin; direct outbound from the
+artifact (IMAP APPEND-to-Drafts, raw SMTP) uses the credential files
+above. Don't write a draft "via channel_send" — channel_send is for
+gateway-level sends. Drafts and direct sends are artifact code with
+its own IMAP/SMTP client and creds path.
 
 ## What the artifact must honour
 
