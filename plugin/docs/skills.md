@@ -47,6 +47,7 @@ Agents find skills through the `skills_search` tool:
 Agent calls: skills_search({ query: "design a landing page" })
 Returns: [{ name: "frontend-design", description: "...", path: "...", emoji: "🎨", tags: [...] }]
 Agent then loads the skill: skills_load({ skill: "frontend-design" })
+   (or skills_load({ skills: ["frontend-design", "laws-of-ux"] }) to batch)
 ```
 
 Agents must use `skills_load` rather than the file-reading tool: `skills_load` resolves hidden `skill-data/` entries and auto-attaches the skill's `NOTES.md` (accumulated lessons). Reading the path directly silently misses both.

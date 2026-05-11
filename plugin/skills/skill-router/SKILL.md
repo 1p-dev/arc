@@ -42,7 +42,7 @@ Workspace-local skills (`<workspace>/skills/`) override platform skills with the
 | Validate frontmatter, scan for security, run install mechanics | `universal-skills-manager` |
 | Split a too-long skill into router + sub-skills, audit a skill's shape | `refactor-skill` |
 | Just find a skill by topic at runtime | `skills_search` tool (no skill needed) |
-| Load a skill by exact name | `skills_load` tool (no skill needed) |
+| Load one or more skills by exact name (batch when you know the names) | `skills_load` tool (no skill needed) |
 | Force-loaded skills for an agent role / template | edit the agent's `prompt-config.json` or template `skills.yaml` |
 
 The two write paths -- `skill-learning` (author) and `universal-skills-manager` (mechanics) -- frequently chain: skill-learning runs the co-design loop, then hands off to universal-skills-manager for install / scan / refresh.

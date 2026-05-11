@@ -34,7 +34,9 @@ minus a tool call". It is a strictly worse load that misses content.
 
 ## Workflow
 
-- Know the skill name → `skills_load` by name.
+- Know the skill name(s) → `skills_load` by name. When you need more than
+  one skill, batch them in a single call (`skills: ["a", "b"]`) instead of
+  loading sequentially.
 - Need to discover a skill → `skills_search`, then `skills_load` by name on
   the result. Do not pass the returned path to the file-reading tool.
 - Editing a skill's source → use the file-reading/edit tool on the path
@@ -45,7 +47,8 @@ minus a tool call". It is a strictly worse load that misses content.
 
 A `skills_search` result containing a path like
 `/home/.../.openclaw/skills/foo/SKILL.md` is **not** an invitation to read
-that file. Call `skills_load skill="foo"` instead.
+that file. Call `skills_load({ skill: "foo" })` instead — or
+`skills_load({ skills: ["foo", "bar"] })` if you need several at once.
 
 ## When a guess fails
 

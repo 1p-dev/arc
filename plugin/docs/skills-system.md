@@ -59,7 +59,7 @@ When an agent receives a task:
 4. Catalogue tells agent to call skills_search tool
 5. Agent calls skills_search("describe the task")
 6. Tool returns matching skill names (paths are debug breadcrumbs)
-7. Agent calls skills_load({ skill: "<name>" }) -- never the file-reading tool
+7. Agent calls skills_load({ skill: "<name>" }) -- or skills_load({ skills: ["a","b"] }) to batch -- never the file-reading tool
 8. Agent follows the skill's instructions
 ```
 
@@ -146,7 +146,7 @@ metadata:
 
 ## Per-agent skill preloading
 
-Agents can have specific skills automatically loaded at session start via `preloadSkills` in their agent profile. On the first turn, the `before_prompt_build` hook injects a directive telling the agent to call `skills_load` for each one before doing anything. Agents must use `skills_load`, not the file-reading tool, so that hidden `skill-data/` entries resolve and `NOTES.md` lessons attach.
+Agents can have specific skills automatically loaded at session start via `preloadSkills` in their agent profile. On the first turn, the `before_prompt_build` hook injects a directive telling the agent to load them all in a single `skills_load({ skills: [...] })` call before doing anything. Agents must use `skills_load`, not the file-reading tool, so that hidden `skill-data/` entries resolve and `NOTES.md` lessons attach.
 
 This is separate from tier:
 - **Tier** controls prompt visibility (core) vs search-only (deferred)
