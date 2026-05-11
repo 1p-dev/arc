@@ -11,7 +11,6 @@ import {
   type FlowTriggerSubscription,
 } from "./flowTriggerRegistry.js";
 import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
-import { acquireConversationLock } from "./flowConversationLocks.js";
 
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;
@@ -127,34 +126,6 @@ async function dispatchChannelEvent(
       reason,
       payload: { message },
     });
-    if (outcome.ok && outcome.runId) {
-      // Refresh the conversation lock so the agent stays muzzled while
-      // this flow keeps processing inbounds on this chat. The lock will
-      // be released when the run terminates (flowArtifactRunner) or
-      // when its TTL expires.
-      try {
-        const channel = typeof message.channel === "string" ? message.channel : "";
-        const accountId = typeof message.accountId === "string" ? message.accountId : null;
-        const conversationId = typeof message.chatId === "string"
-          ? message.chatId
-          : typeof message.conversationId === "string"
-            ? message.conversationId
-            : "";
-        if (channel && conversationId) {
-          acquireConversationLock({
-            channel,
-            accountId,
-            conversationId,
-            flowName: subscription.flowName,
-            runId: outcome.runId,
-            reason: `flow_inbound:${reason}`,
-            logger: api.logger,
-          });
-        }
-      } catch (err) {
-        api.logger?.warn?.(`[flow-conversation-lock] inbound-acquire failed: ${err instanceof Error ? err.message : String(err)}`);
-      }
-    }
     outcomes.push({
       subscriptionId: subscription.id,
       flowName: subscription.flowName,
