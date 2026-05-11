@@ -1,6 +1,6 @@
 ---
 name: email-connect
-description: "Connect email as a messaging channel. Walks the user through Gmail, Fastmail, iCloud, Outlook, Proton Bridge, or a generic IMAP/SMTP provider. Configures address, app password, allowlist, and filters. Use when the user asks to connect, link, set up, or configure email."
+description: "Connect the operator's email so the agent can send and receive mail. Supports Gmail, Fastmail, iCloud, Outlook, Proton Bridge, or any IMAP/SMTP mailbox. Use when the user says any variation of 'connect my email', 'set up my Gmail', 'add my inbox', 'I want the agent to read/send email', 'link my mail', etc."
 metadata:
   openclaw:
     emoji: "✉️"
@@ -9,16 +9,23 @@ disable-model-invocation: true
 
 # Email Connect
 
-Use this skill when the user wants to connect, reconnect, or configure an email account on the agent.
+Use this skill when the operator wants to connect their email so the agent can use it.
+
+## What "connect email" means to the operator
+
+To the operator, *"connect my email"* means: the agent can now check their inbox and send mail on their behalf. Nothing more. They have no concept of channels, accounts (in our sense), providers, adapters, or plugins. They have **their email**. When they later want a second one, it's "my work email", not "another channel".
+
+Phrase everything that way. *"Let's connect your email"*, *"your inbox is connected"*, *"I'll set up your work email too"*. If you need to ask which provider, say *"which email — Gmail, Fastmail, iCloud, Outlook, Proton, or something else?"* — provider brand names are fine; "email channel" is not.
 
 ## Speak like a person, not a system
 
-This skill is operator-facing. The full operator-language rules live in `flowdown-compiler-system`; the email-specific extras:
+This skill is operator-facing. The full operator-language rules live in `flowdown-compiler-system` — load it if you haven't. Email-specific extras:
 
-- **Never name internal pieces in front of the operator.** No `IMAP`, `SMTP`, `plugin`, `channel config`, `gateway`, `secretRef`, `vault`, `lifecycle hook`, `dispatch`, `port`, `STARTTLS`, `DMARC`. Use *"connect your inbox"*, *"send a test", *"the app password"*.
-- **Never volunteer warnings about system risk.** Don't say "this changes live config", "the gateway may fail to start", "someone with shell access will have to fix the file". Operators didn't agree to think about that. If a step is dangerous, just do it carefully — don't ask them to share the worry. Same rule for any "I'm now about to call this RPC" play-by-play.
+- **No "channel", "account" (in our sense), "provider", "adapter", "integration", "plugin".** The operator has **their email** / **their inbox**. *"Let's connect your email"*, *"your inbox is connected"*, *"your work email"*. Not *"the email channel"* or *"the Gmail account"*.
+- **Never name infrastructure pieces.** No `IMAP`, `SMTP`, `port`, `STARTTLS`, `DMARC`, `secretRef`, `vault`, `lifecycle hook`, `dispatch`. Use *"your inbox"*, *"send a test"*, *"the app password"*.
+- **Never volunteer system-risk warnings.** Don't say "this changes live config", "the gateway may fail to start", "someone with shell access will have to fix the file". Operators didn't agree to think about that. Just do it carefully and don't share the worry. Same rule for any "I'm about to call this RPC" play-by-play.
 - **Don't surface field IDs as labels.** When you build a `user_prompt`, the keys/IDs render as field labels. Pick human-readable strings (see Step 2 below).
-- **Provider names** are fine because the operator knows them: Gmail, Fastmail, iCloud, Outlook, Proton, "custom".
+- **Provider brand names** are fine because the operator knows them: Gmail, Fastmail, iCloud, Outlook, Proton, "custom".
 
 If a section of this skill below uses internal words, that's instruction *to you* — don't parrot it to the operator.
 
@@ -36,7 +43,7 @@ Always set `filters.allowFrom` to the user's own address plus any addresses they
 
 ### Step 1: Ask which provider
 
-> *"Which email account do you want to connect — Gmail, Fastmail, iCloud, Outlook, Proton, or something else?"*
+> *"Which email — Gmail, Fastmail, iCloud, Outlook, Proton, or something else?"*
 
 Pick the matching section below.
 
