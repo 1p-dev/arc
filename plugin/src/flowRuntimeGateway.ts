@@ -7,7 +7,7 @@ import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
 import { startFlowRuntimeLocalBridge, type FlowRuntimeMethodHandler } from "./flowRuntimeLocalBridge.js";
 import { startArtifactRun, stopArtifactRun, type FlowArtifactSpec } from "./flowArtifactRunner.js";
 import { askOperator, cancelOperatorRequest, type Urgency } from "./operatorChannel.js";
-import { acquireConversationLock } from "./flowConversationLocks.js";
+import { acquireConversationLock, setConversationLockBindingId } from "./flowConversationLocks.js";
 import { createConversationBindingRecord } from "openclaw/plugin-sdk/conversation-runtime";
 import {
   createFlowBuild,
@@ -558,6 +558,23 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
         api.logger?.info?.(
           `[flow-conversation-lock] bound conversation channel=${result.channel} accountId=${bindAccountId} conversationId=${result.to} bindingId=${bindRecord?.bindingId ?? "?"} status=${bindRecord?.status ?? "?"} expiresAt=${bindRecord?.expiresAt ?? "none"}`,
         );
+        if (bindRecord?.bindingId) {
+          // Persist the bindingId on the lock so the release/clear
+          // paths can unbind precisely rather than relying on
+          // OpenClaw's own TTL.
+          try {
+            setConversationLockBindingId(
+              {
+                channel: result.channel,
+                accountId: result.accountId ?? null,
+                conversationId: result.to,
+              },
+              bindRecord.bindingId,
+            );
+          } catch (err) {
+            api.logger?.warn?.(`[flow-conversation-lock] persist bindingId failed: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        }
         } catch (err) {
           api.logger?.warn?.(`[flow-conversation-lock] bind failed: ${err instanceof Error ? err.message : String(err)}`);
         }

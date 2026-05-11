@@ -8,18 +8,25 @@
  *   - acquireConversationLock — called when a flow's artifact sends an
  *     outbound, or when a flow processes an inbound. Sets/extends the
  *     lock for the chat.
- *   - isConversationLocked — called from the message_sending hook to
- *     decide whether to cancel the agent's outbound.
- *   - releaseConversationLockByRunId — called when a flow run ends
- *     (agent_end hook) so locks don't persist past their useful life.
- *   - listConversationLocks / clearAllConversationLocks — operator
- *     visibility + kill switch.
+ *   - setConversationLockBindingId — paired with the OpenClaw
+ *     session-binding the gateway creates alongside the lock, so we
+ *     can later unbind precisely instead of waiting for OpenClaw's
+ *     own binding TTL.
+ *   - isConversationLocked — called from inbound_claim to decide
+ *     whether to swallow the inbound on behalf of the flow.
+ *   - releaseConversationLock / releaseConversationLocksByRunId /
+ *     clearAllConversationLocks — async variants that unbind the
+ *     paired OpenClaw binding before deleting the row. Use these in
+ *     preference to the sync variants when the caller can await.
+ *   - listConversationLocks — operator visibility.
  *
- * The lock table is small and bounded by TTL. GC happens lazily on
- * read paths.
+ * The lock table is small and bounded by TTL. Expired rows get GC'd
+ * lazily on read paths; the unbind for those rows is scheduled
+ * fire-and-forget so reads stay sync.
  */
 
 import { getDb } from "./db.js";
+import { unbindConversationBindingRecord } from "openclaw/plugin-sdk/conversation-runtime";
 
 export interface ConversationLock {
   channel: string;
@@ -30,6 +37,7 @@ export interface ConversationLock {
   acquiredAt: number;
   expiresAt: number;
   reason: string | null;
+  bindingId: string | null;
 }
 
 const DEFAULT_TTL_MS = 4 * 60 * 60 * 1000; // 4h, matches typical WAIT windows
@@ -53,10 +61,35 @@ function stripChannelPrefix(channel: string, raw: string): string {
   return raw.toLowerCase().startsWith(prefix) ? raw.slice(prefix.length) : raw;
 }
 
+// Reads expired rows, schedules fire-and-forget unbinds for any that
+// carry a bindingId, then deletes them. Kept sync so the existing read
+// paths (isConversationLocked, listConversationLocks) don't have to
+// become async.
 function gcExpired(now: number): void {
+  const expired = getDb()
+    .prepare(`SELECT bindingId, flowName FROM flow_conversation_locks WHERE expiresAt <= ?`)
+    .all(now) as { bindingId: string | null; flowName: string }[];
+  if (expired.length === 0) return;
   getDb()
     .prepare("DELETE FROM flow_conversation_locks WHERE expiresAt <= ?")
     .run(now);
+  for (const row of expired) {
+    if (!row.bindingId) continue;
+    fireUnbind(row.bindingId, `lock_expired:${row.flowName}`);
+  }
+}
+
+function fireUnbind(bindingId: string, reason: string): void {
+  // Fire-and-forget. We log on failure but never throw — a failed
+  // unbind isn't worth derailing the caller. OpenClaw's binding TTL
+  // is the eventual safety net.
+  void (async () => {
+    try {
+      await unbindConversationBindingRecord({ bindingId, reason });
+    } catch {
+      // intentionally swallowed; binding will TTL-expire if needed
+    }
+  })();
 }
 
 export function acquireConversationLock(params: ConversationLockKey & {
@@ -71,9 +104,12 @@ export function acquireConversationLock(params: ConversationLockKey & {
   gcExpired(now);
   const ttl = Math.max(60_000, params.ttlMs ?? DEFAULT_TTL_MS);
   const expiresAt = now + ttl;
+  // ON CONFLICT preserves any bindingId already attached (from a
+  // previous acquire on this chat). The gateway calls
+  // setConversationLockBindingId after a fresh bind succeeds.
   getDb().prepare(`
-    INSERT INTO flow_conversation_locks (channel, accountId, conversationId, flowName, runId, acquiredAt, expiresAt, reason)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO flow_conversation_locks (channel, accountId, conversationId, flowName, runId, acquiredAt, expiresAt, reason, bindingId)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
     ON CONFLICT(channel, accountId, conversationId) DO UPDATE SET
       flowName = excluded.flowName,
       runId = excluded.runId,
@@ -102,7 +138,32 @@ export function acquireConversationLock(params: ConversationLockKey & {
     acquiredAt: now,
     expiresAt,
     reason: params.reason ?? null,
+    bindingId: null,
   };
+}
+
+export function setConversationLockBindingId(
+  key: ConversationLockKey,
+  bindingId: string,
+): void {
+  const k = normaliseKey(key);
+  // If a previous bindingId is being overwritten, unbind the stale one
+  // so we don't leak bindings when a flow re-acquires a lock with a
+  // fresh bind.
+  const prior = getDb()
+    .prepare(`
+      SELECT bindingId FROM flow_conversation_locks
+      WHERE channel = ? AND accountId = ? AND conversationId = ?
+    `)
+    .get(k.channel, k.accountId, k.conversationId) as { bindingId: string | null } | undefined;
+  if (prior?.bindingId && prior.bindingId !== bindingId) {
+    fireUnbind(prior.bindingId, "lock_rebound");
+  }
+  getDb().prepare(`
+    UPDATE flow_conversation_locks
+    SET bindingId = ?
+    WHERE channel = ? AND accountId = ? AND conversationId = ?
+  `).run(bindingId, k.channel, k.accountId, k.conversationId);
 }
 
 export function isConversationLocked(key: ConversationLockKey): ConversationLock | null {
@@ -119,8 +180,27 @@ export function isConversationLocked(key: ConversationLockKey): ConversationLock
   return row ? rowToLock(row) : null;
 }
 
-export function releaseConversationLock(key: ConversationLockKey): boolean {
+// Async: unbinds any paired OpenClaw binding, then deletes the row.
+// Returns true if a row was deleted.
+export async function releaseConversationLock(
+  key: ConversationLockKey,
+  reason = "lock_released",
+): Promise<boolean> {
   const k = normaliseKey(key);
+  const row = getDb()
+    .prepare(`
+      SELECT bindingId FROM flow_conversation_locks
+      WHERE channel = ? AND accountId = ? AND conversationId = ?
+    `)
+    .get(k.channel, k.accountId, k.conversationId) as { bindingId: string | null } | undefined;
+  if (!row) return false;
+  if (row.bindingId) {
+    try {
+      await unbindConversationBindingRecord({ bindingId: row.bindingId, reason });
+    } catch {
+      // best-effort — proceed with the DB delete regardless
+    }
+  }
   const result = getDb().prepare(`
     DELETE FROM flow_conversation_locks
     WHERE channel = ? AND accountId = ? AND conversationId = ?
@@ -128,7 +208,22 @@ export function releaseConversationLock(key: ConversationLockKey): boolean {
   return Number(result.changes ?? 0) > 0;
 }
 
-export function releaseConversationLocksByRunId(runId: string): number {
+export async function releaseConversationLocksByRunId(
+  runId: string,
+  reason = "run_ended",
+): Promise<number> {
+  const rows = getDb()
+    .prepare(`SELECT bindingId FROM flow_conversation_locks WHERE runId = ?`)
+    .all(runId) as { bindingId: string | null }[];
+  if (rows.length === 0) return 0;
+  for (const row of rows) {
+    if (!row.bindingId) continue;
+    try {
+      await unbindConversationBindingRecord({ bindingId: row.bindingId, reason });
+    } catch {
+      // best-effort
+    }
+  }
   const result = getDb().prepare(`
     DELETE FROM flow_conversation_locks WHERE runId = ?
   `).run(runId);
@@ -144,7 +239,20 @@ export function listConversationLocks(): ConversationLock[] {
   return rows.map(rowToLock);
 }
 
-export function clearAllConversationLocks(): number {
+export async function clearAllConversationLocks(
+  reason = "cleared_by_operator",
+): Promise<number> {
+  const rows = getDb()
+    .prepare(`SELECT bindingId FROM flow_conversation_locks`)
+    .all() as { bindingId: string | null }[];
+  for (const row of rows) {
+    if (!row.bindingId) continue;
+    try {
+      await unbindConversationBindingRecord({ bindingId: row.bindingId, reason });
+    } catch {
+      // best-effort
+    }
+  }
   const result = getDb().prepare("DELETE FROM flow_conversation_locks").run();
   return Number(result.changes ?? 0);
 }
@@ -159,5 +267,6 @@ function rowToLock(row: Record<string, unknown>): ConversationLock {
     acquiredAt: Number(row.acquiredAt ?? 0),
     expiresAt: Number(row.expiresAt ?? 0),
     reason: (row.reason as string) ?? null,
+    bindingId: (row.bindingId as string) ?? null,
   };
 }
