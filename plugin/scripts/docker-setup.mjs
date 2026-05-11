@@ -89,6 +89,21 @@ function migrateConfig() {
     }
   }
 
+  // Ensure browser.headless and browser.noSandbox are enabled for
+  // container environments (k8s, Docker). Without these, Chromium
+  // cannot start: no $DISPLAY for GUI, no sandbox capabilities.
+  if (!config.browser) config.browser = {};
+  if (config.browser.headless === undefined) {
+    config.browser.headless = true;
+    changed = true;
+    console.log("Set browser.headless=true (container environment)");
+  }
+  if (config.browser.noSandbox === undefined) {
+    config.browser.noSandbox = true;
+    changed = true;
+    console.log("Set browser.noSandbox=true (container environment)");
+  }
+
   // Plugins formerly baked into the image. The system no longer bundles
   // these -- the agent installs them on demand via `npm i -g` (lands in
   // /data/tools/npm via NPM_CONFIG_PREFIX). Strip the old bundled paths

@@ -6,12 +6,14 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import ChatWidget from "./components/ChatWidget";
 import { ChatDebugPanel } from "./components/ChatDebugPanel";
+import { StickyLayer } from "./components/notes/StickyLayer";
 import Layout from "./components/Layout";
 import { OnboardingGate } from "./components/setup/OnboardingGate";
 import { BootstrapGate, TestBootstrapChat } from "./components/setup/BootstrapGate";
 import { SetupGate } from "./components/setup/SetupGate";
 import { UpdateGate } from "./components/setup/UpdateGate";
 import { ChatProvider } from "./contexts/ChatContext";
+import { NotesProvider } from "./contexts/NotesContext";
 import { PageSubtitleProvider } from "./contexts/PageSubtitleContext";
 import { SessionProvider } from "./contexts/SessionContext";
 import { ClipboardProvider } from "./contexts/ClipboardContext";
@@ -59,6 +61,7 @@ const App = () => (
         <PageSubtitleProvider>
         <SetupGate>
         <OnboardingGate>
+          <NotesProvider>
           <SessionProvider>
             <ChatProvider>
             <VoiceSessionProvider>
@@ -107,12 +110,14 @@ const App = () => (
                 </ClipboardProvider>
                 <ChatWidget />
                 <ChatDebugPanel />
+                <StickyLayer />
               </BrowserRouter>
               </UpdateGate>
               </BootstrapGate>
             </VoiceSessionProvider>
             </ChatProvider>
           </SessionProvider>
+          </NotesProvider>
         </OnboardingGate>
         </SetupGate>
         </PageSubtitleProvider>

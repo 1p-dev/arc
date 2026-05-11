@@ -99,7 +99,9 @@ RUN CHROME_JSON=$(curl -fsSL https://googlechromelabs.github.io/chrome-for-testi
 ENV PLAYWRIGHT_BROWSERS_PATH=/home/node/.cache/ms-playwright
 RUN npm install -g playwright-core \
     && playwright-core install chromium \
-    && chown -R node:node /home/node/.cache
+    && chown -R node:node /home/node/.cache \
+    && CHROMIUM_PATH=$(find /home/node/.cache/ms-playwright -name "chrome" -path "*/chrome-linux64/*" | head -1) \
+    && ln -sf "$CHROMIUM_PATH" /usr/bin/chromium
 
 # Install Claude Code CLI (for setup-token auth flow)
 RUN npm install -g @anthropic-ai/claude-code && npm cache clean --force
