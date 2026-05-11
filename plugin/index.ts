@@ -858,9 +858,16 @@ const teamOrchestration = {
     // --- Tools search + promote + self-management (tiered tool visibility) ---
     // sessionKey/workspaceDir/agentId are captured at registration time
     // because the per-call ctx passed to execute() does not reliably carry
-    // session context for plugin tools.
+    // session context for plugin tools. tools_promote also receives the
+    // runtime delivery function so it can auto-bump the next turn after a
+    // successful promotion (max 5 bumps per session).
     api.registerTool((_ctx: any) => createToolsSearchTool());
-    api.registerTool((ctx: any) => createToolsPromoteTool(ctx.sessionKey));
+    api.registerTool((ctx: any) => {
+      const deliverToSession = async (params: { sessionKey: string; message: string; deliver: boolean; idempotencyKey?: string }) => {
+        return await api.runtime.subagent.run(params);
+      };
+      return createToolsPromoteTool(ctx.sessionKey, deliverToSession);
+    });
     api.registerTool((ctx: any) => createToolsListTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
     api.registerTool((ctx: any) => createToolsManageTool(ctx.workspaceDir, ctx.agentId));
 

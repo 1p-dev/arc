@@ -64,6 +64,7 @@ import { describeChatAttachmentUploadError } from "@/lib/chat-attachment-store";
 import { useChatComposer, useChatUploadProgress, useMessageWindow } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { UserPromptCard } from "@/components/chat/UserPromptCard";
 import { HandoffCard, HandoffArrivalCard } from "@/components/chat/HandoffCard";
+import { ToolsLoadedCard, parseToolsLoadedMarker } from "@/components/chat/ToolsLoadedCard";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
 import ReactMarkdown from "react-markdown";
@@ -3204,6 +3205,23 @@ const UserMessage = () => {
     return (
       <MessagePrimitive.Root>
         <HandoffArrivalCard fromAgentId={handoff.fromAgentId} briefText={briefText || null} />
+      </MessagePrimitive.Root>
+    );
+  }
+
+  // Auto-continuation marker emitted by tools_promote: render a "Tools Loaded"
+  // card instead of the raw `[[oc:tools-loaded]] {...}` text. This is a
+  // synthetic user message the runtime injected so the agent can resume with
+  // the new tool schemas; the user did not type it.
+  const toolsLoaded = parseToolsLoadedMarker(rawText);
+  if (toolsLoaded) {
+    return (
+      <MessagePrimitive.Root>
+        <ToolsLoadedCard
+          toolsets={toolsLoaded.toolsets}
+          tools={toolsLoaded.tools}
+          bumpsRemaining={toolsLoaded.bumpsRemaining}
+        />
       </MessagePrimitive.Root>
     );
   }
