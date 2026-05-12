@@ -350,6 +350,36 @@
   background: hsl(var(--muted) / 0.3);
 }
 
+/* Figures with captions -- image and caption tight together,
+   big gap between consecutive figures so it's obvious which caption belongs to which image. */
+.prose figure {
+  margin: 2.75em 0;
+  padding: 0;
+}
+.prose figure + figure {
+  margin-top: 3em;
+}
+.prose figure img {
+  margin: 0;
+  border-radius: 8px;
+  width: 100%;
+  max-width: 640px;
+  display: block;
+}
+.prose figure > a {
+  display: inline-block;
+  line-height: 0;
+}
+.prose figure figcaption {
+  margin-top: 0.4em;
+  font-size: 0.875em;
+  line-height: 1.45;
+  color: hsl(var(--muted-foreground));
+}
+.prose figure figcaption strong {
+  color: hsl(var(--foreground));
+}
+
 /* Hide scrollbar but keep scrollability (horizontal tab bars, etc.) */
 .scrollbar-none {
   -ms-overflow-style: none;

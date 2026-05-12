@@ -90,6 +90,8 @@ const mediaSanitizeSchema = {
     "audio",
     "source",
     "iframe",
+    "figure",
+    "figcaption",
   ],
   attributes: {
     ...defaultSchema.attributes,
