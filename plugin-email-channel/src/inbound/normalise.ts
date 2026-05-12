@@ -110,9 +110,27 @@ function headersToObject(headers: ParsedMail["headers"]): Record<string, string>
   return out;
 }
 
+/**
+ * Stringify a mailparser header value WITHOUT pulling in the rendered HTML.
+ *
+ * mailparser parses address headers (From, To, Sender, Reply-To, Return-Path)
+ * into an object shaped roughly `{ value: [{address, name}, ...], html: "<span ...>", text: "Display <addr@x>, ..." }`.
+ * JSON-stringifying that object dragged the `html` field into our raw-header
+ * cache, where the sender canonicaliser's regex then matched `mp_address_group`
+ * etc. as bogus "extra addresses" and rejected legitimate inbound mail.
+ *
+ * Preference order:
+ *   1. plain string  -> use as-is
+ *   2. object with `.text` (mailparser address header) -> use the clean text
+ *   3. anything else -> JSON.stringify as a last-resort fallback
+ */
 function stringify(v: unknown): string {
   if (v == null) return "";
   if (typeof v === "string") return v;
+  if (typeof v === "object") {
+    const obj = v as { text?: unknown };
+    if (typeof obj.text === "string" && obj.text.trim()) return obj.text;
+  }
   try {
     return JSON.stringify(v);
   } catch {
