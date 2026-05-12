@@ -196,6 +196,15 @@ type Phase =
 
 const ALL_PROVIDER_DEFS = [...PROVIDERS, ...API_KEY_PROVIDERS];
 
+// Strip trailing slashes and a trailing API-version segment so URL composition
+// stays correct whether the operator pastes the base with or without it.
+// OpenAI-compatible: tolerates a trailing `/v1`. Ollama: tolerates a trailing `/api`.
+function stripApiSuffix(input: string, isOllama: boolean): string {
+  const trimmed = input.replace(/\/+$/, "");
+  if (isOllama) return trimmed.replace(/\/api$/i, "");
+  return trimmed.replace(/\/v1$/i, "");
+}
+
 export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProviderId }: Props) {
   const gw = useGateway();
 
@@ -387,9 +396,9 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
     const startMs = Date.now();
 
     try {
-      const base = cpBaseUrl.trim().replace(/\/+$/, "");
-      const key = cpApiKey.trim() || undefined;
       const isOllama = cpApiType === "ollama";
+      const base = stripApiSuffix(cpBaseUrl.trim(), isOllama);
+      const key = cpApiKey.trim() || undefined;
 
       // Auto-discover a model to test with
       const listUrl = isOllama ? `${base}/api/tags` : `${base}/v1/models`;
@@ -447,13 +456,18 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
       const baseHash = configPayload.hash;
 
       const providerId = cpName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-      const base = cpBaseUrl.trim().replace(/\/+$/, "");
-      const key = cpApiKey.trim() || undefined;
+      const isOllama = cpApiType === "ollama";
+      const base = stripApiSuffix(cpBaseUrl.trim(), isOllama);
+      const enteredKey = cpApiKey.trim();
+      // OpenClaw's openai-completions adapter rejects an empty apiKey even when
+      // the upstream (vLLM, LM Studio, mlx-vlm, etc.) doesn't validate it. Default
+      // to a non-empty placeholder so local servers work without an explicit key.
+      const storedApiKey = isOllama ? enteredKey : (enteredKey || `${providerId}-local`);
+      const key = enteredKey || undefined;
 
       // Fetch available models via gateway proxy
       let models: Array<{ id: string; name: string }> = [];
       try {
-        const isOllama = cpApiType === "ollama";
         const listUrl = isOllama ? `${base}/api/tags` : `${base}/v1/models`;
         const listRes = await gw.request("provider.test", { url: listUrl, authKey: key });
         if (listRes.ok) {
@@ -467,13 +481,11 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
       } catch { /* fall through with empty models */ }
 
       const providerCfg: Record<string, unknown> = {
-        apiKey: key,
-        baseUrl: base,
+        apiKey: storedApiKey,
+        baseUrl: isOllama ? base : `${base}/v1`,
+        api: isOllama ? "ollama" : "openai-completions",
         models,
       };
-      if (cpApiType === "ollama") {
-        providerCfg.api = "ollama";
-      }
 
       const patch: Record<string, unknown> = {
         models: {
@@ -1065,13 +1077,13 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
                   type="text"
                   value={cpBaseUrl}
                   onChange={(e) => setCpBaseUrl(e.target.value)}
-                  placeholder={cpApiType === "ollama" ? "https://my-domain.com:11434" : "https://api.example.com/v1"}
+                  placeholder={cpApiType === "ollama" ? "https://my-domain.com:11434" : "https://api.example.com"}
                   className={inputCls + " font-mono text-xs"}
                 />
                 <p className="text-xs text-muted-foreground">
                   {cpApiType === "ollama"
                     ? "Base URL only, without /api (e.g. https://my-server:11434)."
-                    : "OpenAI-compatible chat completions endpoint (without /chat/completions)."}
+                    : "Host URL without /v1 or /chat/completions (e.g. https://api.example.com). A trailing /v1 is tolerated."}
                 </p>
                 {cpApiType === "ollama" && (
                   <p className="text-xs text-muted-foreground italic">
