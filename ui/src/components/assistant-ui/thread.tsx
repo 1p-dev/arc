@@ -129,26 +129,88 @@ interface MessageCallbacks {
 }
 const MessageCallbacksContext = createContext<MessageCallbacks>({});
 
-/** Code block with copy button. */
-const CodeBlock = ({ children, className, ...rest }: HTMLAttributes<HTMLPreElement>) => {
+/** Click-to-copy inline `<code>` with a hover tooltip. */
+const InlineCode = ({ children }: { children: ReactNode }) => {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = () => {
+    const selection = typeof window !== "undefined" ? window.getSelection() : null;
+    if (selection && selection.toString().length > 0) return;
     navigator.clipboard.writeText(textFromNode(children));
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
 
   return (
-    <div className="relative group">
-      <pre className={`${className ?? ""} overflow-x-auto`} {...rest}>{children}</pre>
-      <button
-        type="button"
+    <span className="relative group/inline-code inline-block">
+      <code
+        role="button"
+        tabIndex={0}
+        aria-label="Copy code to clipboard"
         onClick={handleCopy}
-        className="absolute top-2 right-2 p-1.5 rounded-md bg-background/80 border border-border text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 transition-opacity"
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            handleCopy();
+          }
+        }}
+        className="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {children}
+      </code>
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 z-10 whitespace-nowrap rounded-md border border-border bg-popover px-2 py-0.5 text-xs text-popover-foreground shadow-sm opacity-0 group-hover/inline-code:opacity-100 group-focus-within/inline-code:opacity-100 transition-opacity"
+      >
+        {copied ? "Copied!" : "Click to copy"}
+      </span>
+    </span>
+  );
+};
+
+/** Click-to-copy code block with a hover tooltip. */
+const CodeBlock = ({ children, className, ...rest }: HTMLAttributes<HTMLPreElement>) => {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = () => {
+    // Respect an active text selection inside the block so users can still
+    // copy a sub-string by dragging without triggering a full-block copy.
+    const selection = typeof window !== "undefined" ? window.getSelection() : null;
+    if (selection && selection.toString().length > 0) return;
+    navigator.clipboard.writeText(textFromNode(children));
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  const tooltip = copied ? "Copied!" : "Click to copy";
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label="Copy code to clipboard"
+      onClick={handleCopy}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          handleCopy();
+        }
+      }}
+      className="relative group/code cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
+    >
+      <pre className={`${className ?? ""} overflow-x-auto`} {...rest}>{children}</pre>
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute top-2 right-2 p-1.5 rounded-md bg-background/80 border border-border text-muted-foreground opacity-0 group-hover/code:opacity-100 group-focus-visible/code:opacity-100 transition-opacity"
       >
         {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-      </button>
+      </span>
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md border border-border bg-popover px-2 py-0.5 text-xs text-popover-foreground shadow-sm opacity-0 group-hover/code:opacity-100 group-focus-visible/code:opacity-100 transition-opacity"
+      >
+        {tooltip}
+      </span>
     </div>
   );
 };
@@ -673,6 +735,16 @@ const MarkdownText = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTextPro
       urlTransform={transformMarkdownUrl}
       components={{
         pre: CodeBlock,
+        code: ({ className, children, node: _node, ...props }: ComponentPropsWithoutRef<"code"> & { node?: unknown }) => {
+          // Block code (inside <pre>) is handled by CodeBlock — pass through.
+          // Detect block via `language-` className or multi-line content.
+          const text = typeof children === "string" ? children : "";
+          const isBlock = (className && className.startsWith("language-")) || text.includes("\n");
+          if (isBlock) {
+            return <code className={className} {...props}>{children}</code>;
+          }
+          return <InlineCode>{children}</InlineCode>;
+        },
         a: ({ href, children, node: _node, ...props }: ComponentPropsWithoutRef<"a"> & { node?: unknown }) => {
           if (href?.startsWith(ARTIFACT_LINK_PREFIX)) {
             const parsed = parseArtifactHref(href);
