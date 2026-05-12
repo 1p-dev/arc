@@ -69,7 +69,24 @@ export type SessionDeliverFn = (params: {
   message: string;
   deliver: boolean;
   idempotencyKey?: string;
+  channel?: string;
 }) => Promise<{ runId?: string }>;
+
+/**
+ * Extract the channel segment from a sessionKey of the form
+ * `agent:<agentId>:<channel>:<conversationId>`. OpenClaw's subagent.run
+ * requires an explicit `channel` when more than one channel plugin is
+ * configured (e.g. mai with telegram + email both connected). The session
+ * already lives on a specific channel; we just need to surface it.
+ */
+function extractChannelFromSessionKey(sessionKey: string): string | undefined {
+  const parts = sessionKey.split(":");
+  // agent:<id>:<channel>:<rest>
+  if (parts.length >= 4 && parts[0] === "agent") {
+    return parts[2];
+  }
+  return undefined;
+}
 
 /**
  * Marker prefix on the synthetic continuation message. The UI detects this
@@ -127,11 +144,13 @@ function scheduleAutoBump(
     incrementBump(sessionKey);
     const payload = buildContinuationPayload(sessionKey, flush.loads);
     const message = `${CONTINUATION_MARKER} ${JSON.stringify(payload)}`;
+    const channel = extractChannelFromSessionKey(sessionKey);
     deliver({
       sessionKey,
       message,
       deliver: true,
       idempotencyKey: randomUUID(),
+      ...(channel ? { channel } : {}),
     }).catch((error) => {
       console.warn(`[tools_load] auto-bump delivery failed for ${sessionKey}: ${(error as Error).message}`);
     });

@@ -765,11 +765,18 @@ const teamOrchestration = {
     // --- Handoff (linked session transfer between agents, web UI only) ---
     api.registerTool((ctx: any) => {
       const spawnSession = async (sessionKey: string, message: string, _agentId: string) => {
+        // Extract channel from sessionKey (`agent:<id>:<channel>:<rest>`).
+        // Required when multiple channel plugins are configured (e.g. mai
+        // with telegram + email + aa) -- otherwise subagent.run rejects
+        // with "Channel is required when multiple channels are configured".
+        const parts = sessionKey.split(":");
+        const channel = parts.length >= 4 && parts[0] === "agent" ? parts[2] : undefined;
         const { runId } = await api.runtime.subagent.run({
           sessionKey,
           message,
           deliver: true,
           idempotencyKey: randomUUID(),
+          ...(channel ? { channel } : {}),
         });
         return { sessionId: runId, created: true };
       };
