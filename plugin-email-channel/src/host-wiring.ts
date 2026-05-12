@@ -77,23 +77,47 @@ export class EmailChannelRuntime {
     return Object.keys(this.opts.channelConfig.accounts);
   }
 
+  /** Update the underlying channel config so subsequent startAccount calls see fresh accounts. */
+  updateChannelConfig(cfg: EmailChannelConfig): void {
+    this.opts.channelConfig = cfg;
+  }
+
   async start(): Promise<void> {
     if (this.started) return;
     this.started = true;
     for (const accountId of this.listAccountIds()) {
-      await this.bringUpAccount(accountId);
+      await this.startAccount(accountId);
     }
   }
 
   async stop(): Promise<void> {
     this.started = false;
-    for (const rt of this.accounts.values()) {
-      if (rt.monitor) {
-        await rt.monitor.stop();
-      }
-      await rt.transport.close().catch(() => undefined);
+    for (const accountId of [...this.accounts.keys()]) {
+      await this.stopAccount(accountId);
     }
-    this.accounts.clear();
+  }
+
+  /**
+   * Start (or restart) the IMAP monitor + SMTP transport for one account.
+   * Idempotent: if the account is already up, it is stopped and reopened so
+   * config changes (rotated app password, changed folder) take effect.
+   */
+  async startAccount(accountId: string): Promise<void> {
+    if (this.accounts.has(accountId)) {
+      await this.stopAccount(accountId);
+    }
+    await this.bringUpAccount(accountId);
+  }
+
+  /** Stop the monitor + close SMTP for one account. No-op if already stopped. */
+  async stopAccount(accountId: string): Promise<void> {
+    const rt = this.accounts.get(accountId);
+    if (!rt) return;
+    if (rt.monitor) {
+      await rt.monitor.stop().catch(() => undefined);
+    }
+    await rt.transport.close().catch(() => undefined);
+    this.accounts.delete(accountId);
   }
 
   async send(accountId: string, msg: OutboundSendInput): Promise<OutboundSendOutcome> {
@@ -139,21 +163,37 @@ export class EmailChannelRuntime {
       monitor = new ImapMonitor(
         account,
         async (bytes, acct) => {
+          console.log(`[email-channel] imap fetched uid=${bytes.uid} bytes=${bytes.raw.length} account=${acct.accountId}`);
           try {
             const outcome = await runInboundPipeline(pipeline, {
               source: "imap",
               accountId: acct.accountId,
               raw: bytes.raw,
             });
+            console.log(`[email-channel] pipeline outcome=${outcome.outcome} account=${acct.accountId}`);
             if (outcome.outcome === "accept" || outcome.outcome === "autoreply") {
-              await this.opts.dispatch?.(outcome);
+              if (this.opts.dispatch) {
+                await this.opts.dispatch(outcome);
+                console.log(`[email-channel] dispatched accepted message account=${acct.accountId}`);
+              } else {
+                console.warn(`[email-channel] outcome=${outcome.outcome} but no dispatch wired account=${acct.accountId}`);
+              }
             }
           } catch (err) {
             this.opts.onMonitorError?.(err as Error, accountId);
           }
         },
         {
-          onError: (err) => this.opts.onMonitorError?.(err, accountId),
+          onConnect: (acct) => {
+            console.log(`[email-channel] imap connected account=${acct.accountId} host=${acct.inbound.mode === "imap" ? acct.inbound.imap.host : "?"}`);
+          },
+          onDisconnect: (acct) => {
+            console.log(`[email-channel] imap disconnected account=${acct.accountId}`);
+          },
+          onError: (err) => {
+            console.warn(`[email-channel] imap error account=${accountId}: ${err.message}`);
+            this.opts.onMonitorError?.(err, accountId);
+          },
         },
         this.opts.imapClientFactory,
       );

@@ -64,6 +64,77 @@ export async function shutdownEmailChannel(): Promise<void> {
   }
 }
 
+/**
+ * Lazily construct the EmailChannelRuntime on first lifecycle hook fire,
+ * or update its config on subsequent fires. The framework drives lifecycle
+ * per account, so the runtime exists from the first account that lands.
+ */
+function ensureRuntime(parsed: EmailChannelConfig): EmailChannelRuntime {
+  if (!runtimeSingleton) {
+    runtimeSingleton = new EmailChannelRuntime({
+      channelConfig: parsed,
+      agentIdFor: hostBinding?.agentIdFor ?? (() => "main"),
+      alerts: hostBinding?.alerts ?? new InMemoryAlertEmitter(),
+      dispatch: hostBinding?.dispatch,
+      stateDir: hostBinding?.stateDir,
+      onMonitorError: (err, accountId) => {
+        console.warn(`[email-channel] monitor error ${accountId}: ${err.message}`);
+      },
+    });
+  } else {
+    runtimeSingleton.updateChannelConfig(parsed);
+  }
+  return runtimeSingleton;
+}
+
+/**
+ * Initial bootstrap from the plugin's `registerFull` callback. The framework
+ * doesn't auto-start monitors for external (non-bundled) channel plugins,
+ * so we read the current config here and bring up every configured account.
+ * Lifecycle hooks handle subsequent reloads.
+ */
+let bootstrapDone = false;
+
+export async function bootstrapEmailChannelFromApi(api: {
+  config: unknown;
+  logger?: { info?: (m: string) => void; warn?: (m: string) => void };
+}): Promise<void> {
+  // The plugin's register/registerFull callbacks fire once per registration
+  // mode (snapshot, full, etc.). Bootstrap only once per process — subsequent
+  // calls would race with already-running monitors and trigger spurious
+  // disconnect/reconnect cycles. Lifecycle hooks handle config changes from
+  // here on.
+  if (bootstrapDone) {
+    return;
+  }
+  bootstrapDone = true;
+  console.log("[email-channel] bootstrap: starting");
+  try {
+    const parsed = readEmailConfig(api.config);
+    const accountIds = Object.keys(parsed.accounts);
+    console.log(`[email-channel] bootstrap: found ${accountIds.length} account(s): ${accountIds.join(",")}`);
+    if (accountIds.length === 0) {
+      console.log("[email-channel] bootstrap: no accounts configured at boot; waiting for config reload");
+      // Allow retry if someone later patches config in this process.
+      bootstrapDone = false;
+      return;
+    }
+    const rt = ensureRuntime(parsed);
+    for (const accountId of accountIds) {
+      try {
+        await rt.startAccount(accountId);
+        console.log(`[email-channel] account=${accountId} started at boot`);
+      } catch (err) {
+        console.warn(`[email-channel] account=${accountId} boot start failed: ${(err as Error).message}`);
+      }
+    }
+    console.log(`[email-channel] bootstrap complete with ${accountIds.length} account(s)`);
+  } catch (err) {
+    console.warn(`[email-channel] bootstrap failed: ${(err as Error).message}`);
+    bootstrapDone = false; // let a retry happen if config gets fixed
+  }
+}
+
 /** The ChannelPlugin registered with the openclaw host. */
 export const emailChannelPlugin = {
   id: CHANNEL_ID,
@@ -144,36 +215,48 @@ export const emailChannelPlugin = {
     textChunkLimit: 100_000,
   },
   lifecycle: {
-    async runStartupMaintenance({
-      cfg,
-      log,
+    // The framework calls onAccountConfigChanged once per configured
+    // account on initial boot (with prevCfg lacking the account) and
+    // again whenever the config reloads with a change to that account.
+    // We treat it as "(re)start this account's monitor + transport".
+    // No more singleton init in a fake startup hook -- the framework
+    // drives lifecycle, we react.
+    async onAccountConfigChanged({
+      nextCfg,
+      accountId,
     }: {
-      cfg: unknown;
-      log: { info?: (m: string) => void; warn?: (m: string) => void };
+      prevCfg: unknown;
+      nextCfg: unknown;
+      accountId: string;
+      runtime?: unknown;
     }) {
-      const parsed = readEmailConfig(cfg);
-      if (Object.keys(parsed.accounts).length === 0) {
-        log.info?.("[email-channel] no accounts configured; skipping startup");
+      const parsed = readEmailConfig(nextCfg);
+      if (!parsed.accounts[accountId]) {
+        // Account was dropped in this reload -- defer to onAccountRemoved.
         return;
       }
-      if (runtimeSingleton) {
-        log.info?.("[email-channel] runtime already started");
-        return;
+      const rt = ensureRuntime(parsed);
+      try {
+        await rt.startAccount(accountId);
+        console.log(`[email-channel] account=${accountId} started`);
+      } catch (err) {
+        console.warn(`[email-channel] account=${accountId} start failed: ${(err as Error).message}`);
       }
-      runtimeSingleton = new EmailChannelRuntime({
-        channelConfig: parsed,
-        agentIdFor: hostBinding?.agentIdFor ?? (() => "main"),
-        alerts: hostBinding?.alerts ?? new InMemoryAlertEmitter(),
-        dispatch: hostBinding?.dispatch,
-        stateDir: hostBinding?.stateDir,
-        onMonitorError: (err, accountId) => {
-          log.warn?.(`[email-channel] monitor error ${accountId}: ${err.message}`);
-        },
-      });
-      await runtimeSingleton.start();
-      log.info?.(
-        `[email-channel] started with ${Object.keys(parsed.accounts).length} account(s)`,
-      );
+    },
+    async onAccountRemoved({
+      accountId,
+    }: {
+      prevCfg: unknown;
+      accountId: string;
+      runtime?: unknown;
+    }) {
+      if (!runtimeSingleton) return;
+      try {
+        await runtimeSingleton.stopAccount(accountId);
+        console.log(`[email-channel] account=${accountId} stopped (removed)`);
+      } catch (err) {
+        console.warn(`[email-channel] account=${accountId} stop failed: ${(err as Error).message}`);
+      }
     },
   },
   reload: {

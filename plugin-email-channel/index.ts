@@ -6,7 +6,7 @@
 // (e.g. wire the operator-inbox alert emitter).
 
 import { defineChannelPluginEntry } from "openclaw/plugin-sdk/core";
-import { CHANNEL_ID, emailChannelPlugin } from "./src/channel.js";
+import { CHANNEL_ID, emailChannelPlugin, bootstrapEmailChannelFromApi } from "./src/channel.js";
 
 export default defineChannelPluginEntry({
   id: CHANNEL_ID,
@@ -14,6 +14,17 @@ export default defineChannelPluginEntry({
   description:
     "Email channel plugin — IMAP IDLE inbound, SMTP outbound, non-LLM filter pipeline, bounces routed to operator inbox.",
   plugin: emailChannelPlugin,
+  setRuntime: (runtime) => {
+    console.log(`[email-channel] setRuntime called runtime=${runtime ? "present" : "missing"}`);
+  },
+  registerFull: (api) => {
+    console.log(`[email-channel] registerFull called mode=${api.registrationMode} pluginId=${api.id}`);
+    // External channel plugins (unlike bundled extensions like telegram)
+    // don't have a framework-owned monitor starter. We bootstrap our own
+    // IMAP runtime here at plugin registration time. After this, the
+    // lifecycle.onAccountConfigChanged hooks pick up subsequent changes.
+    void bootstrapEmailChannelFromApi(api);
+  },
 });
 
 export {
