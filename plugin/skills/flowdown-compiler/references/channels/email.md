@@ -43,16 +43,46 @@ The trigger fires with `EASY_FLOW_INPUT_JSON.payload.message` shaped like the st
 
 `chatId` for email is the canonical sender address, NOT prefixed with `email:`. So `stripChannelPrefix` is a no-op here — use the raw value.
 
-## Auth results (DMARC / SPF / DKIM)
+## Subject / From / Auth header in `message.text`
 
-The channel logs DMARC/SPF/DKIM on every accept (visible in journal as `[email-channel] auth ... dmarc=... spf=... dkim=...`) and the result is always carried on the accepted envelope's `message.authResults` inside the channel pipeline.
+The framework `channel.message` envelope was designed for chat channels (Telegram, Slack, WhatsApp) and doesn't carry subject, full From, or auth fields. The email channel works around this by **prepending a small header block to `message.text`**:
 
-By default the channel pre-filter is **`requireDmarc: "off"`** — every inbound email is delivered to subscribed flows regardless of DMARC outcome. Flows that need to reject untrusted senders should do it themselves, either:
+```
+Subject: <subject>
+From: <name <addr>> | <addr>
+Auth: dmarc=<status> spf=<status> dkim=<status>
 
-- Tighten the channel pre-filter for that account (operator sets `channels.email.accounts.<id>.filters.requireDmarc` to `"not-fail"` / `"quarantine"` / `"strict"` in `openclaw.json`)
-- Or filter inside the artifact (rare — requires reading auth from raw headers since auth results aren't yet on the message envelope).
+<original body>
+```
 
-For now, the simplest pattern for a flow that needs DMARC enforcement is to instruct the operator to set `requireDmarc` on the account.
+A blank line separates the header from the original body. Each header line is optional — if the email has no subject, the `Subject:` line is omitted.
+
+Artifacts that care about subject/from/auth parse them out of `msg.text`:
+
+```js
+function parseEmailHeader(text) {
+  if (typeof text !== "string" || !text.includes("\n\n")) {
+    return { subject: null, from: null, auth: null, body: text ?? "" };
+  }
+  const [headerBlock, ...rest] = text.split("\n\n");
+  const body = rest.join("\n\n");
+  const subject = headerBlock.match(/^Subject:\s*(.+)$/m)?.[1]?.trim() ?? null;
+  const from = headerBlock.match(/^From:\s*(.+)$/m)?.[1]?.trim() ?? null;
+  const authMatch = headerBlock.match(/^Auth:\s*(.+)$/m);
+  const auth = authMatch
+    ? Object.fromEntries(authMatch[1].split(/\s+/).map((kv) => kv.split("=")))
+    : null;
+  return { subject, from, auth, body };
+}
+```
+
+Flow triggers that need to match on subject can do so with `filter.textRegex`:
+
+```json
+{ "filter": { "channel": "email", "textRegex": "^Subject:.*invoice" } }
+```
+
+DMARC enforcement: by default the channel pre-filter is **`requireDmarc: "off"`** — every inbound email is delivered with its auth result in the header block. Flows that need to gate on auth check `parsed.auth.dmarc === "pass"` themselves. Operators who want stricter channel-level rejection set `channels.email.accounts.<id>.filters.requireDmarc` to `"not-fail"` / `"quarantine"` / `"strict"` in `openclaw.json`.
 
 ## Outbound: replies and drafts
 

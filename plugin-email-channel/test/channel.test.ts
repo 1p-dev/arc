@@ -107,7 +107,7 @@ describe("emailChannelPlugin — SDK shape", () => {
   });
 });
 
-describe("lifecycle.runStartupMaintenance", () => {
+describe("lifecycle.onAccountConfigChanged", () => {
   const originalEnv = process.env;
   afterEach(async () => {
     await shutdownEmailChannel();
@@ -115,50 +115,52 @@ describe("lifecycle.runStartupMaintenance", () => {
     process.env = originalEnv;
   });
 
-  it("skips startup when no accounts are configured", async () => {
-    const logs: string[] = [];
-    await emailChannelPlugin.lifecycle.runStartupMaintenance({
-      cfg: { channels: { email: { accounts: {} } } } as never,
-      log: { info: (m) => logs.push(m) },
+  it("returns early when the named account is missing from the config", async () => {
+    await emailChannelPlugin.lifecycle.onAccountConfigChanged({
+      prevCfg: {} as never,
+      nextCfg: { channels: { email: { accounts: {} } } } as never,
+      accountId: "support",
     });
+    // No runtime is created when there's nothing to bring up.
     expect(getEmailChannelRuntime()).toBeNull();
-    expect(logs.some((l) => l.includes("no accounts configured"))).toBe(true);
   });
 
-  it("boots the runtime when at least one account is configured", async () => {
+  it("creates a runtime and starts the named account when it appears in the config", async () => {
     process.env = { ...originalEnv, EMAIL_PASS: "pw" };
-    const alerts = new InMemoryAlertEmitter();
-    setEmailChannelBinding({
-      alerts,
-      // Use an ImapClientFactory-less path: host-wiring ImapMonitor will try
-      // to connect to imap.example.com and fail; the onMonitorError hook
-      // catches that so startup still succeeds.
-    });
+    setEmailChannelBinding({ alerts: new InMemoryAlertEmitter() });
 
-    const logs: string[] = [];
-    const warnings: string[] = [];
-    await emailChannelPlugin.lifecycle.runStartupMaintenance({
-      cfg: exampleCfg as never,
-      log: { info: (m) => logs.push(m), warn: (w) => warnings.push(w) },
+    await emailChannelPlugin.lifecycle.onAccountConfigChanged({
+      prevCfg: { channels: { email: { accounts: {} } } } as never,
+      nextCfg: exampleCfg as never,
+      accountId: "support",
     });
 
     const runtime = getEmailChannelRuntime();
     expect(runtime).not.toBeNull();
     expect(runtime!.listAccountIds()).toEqual(["support"]);
-    expect(logs.some((l) => l.includes("started with 1 account"))).toBe(true);
   });
 
-  it("is idempotent (second call reuses the singleton)", async () => {
+  it("is idempotent across plugin-module re-evaluations (globalThis singleton)", async () => {
     process.env = { ...originalEnv, EMAIL_PASS: "pw" };
     setEmailChannelBinding({ alerts: new InMemoryAlertEmitter() });
-    const logs: string[] = [];
-    const log = { info: (m: string) => logs.push(m), warn: () => {} };
 
-    await emailChannelPlugin.lifecycle.runStartupMaintenance({ cfg: exampleCfg as never, log });
+    await emailChannelPlugin.lifecycle.onAccountConfigChanged({
+      prevCfg: { channels: { email: { accounts: {} } } } as never,
+      nextCfg: exampleCfg as never,
+      accountId: "support",
+    });
     const first = getEmailChannelRuntime();
-    await emailChannelPlugin.lifecycle.runStartupMaintenance({ cfg: exampleCfg as never, log });
+
+    await emailChannelPlugin.lifecycle.onAccountConfigChanged({
+      prevCfg: exampleCfg as never,
+      nextCfg: exampleCfg as never,
+      accountId: "support",
+    });
     const second = getEmailChannelRuntime();
+
+    // The runtime singleton lives on globalThis so the second call to
+    // ensureRuntime (and a hypothetical second plugin-module evaluation)
+    // reuses the same instance instead of allocating a new one.
     expect(second).toBe(first);
-    expect(logs.some((l) => l.includes("already started"))).toBe(true);
   });
 });

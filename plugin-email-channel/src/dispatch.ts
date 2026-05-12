@@ -21,6 +21,7 @@
 
 import type { PluginRuntime } from "openclaw/plugin-sdk/core";
 import type { AcceptedInbound, AutoReplyOutcome } from "./inbound/pipeline.js";
+import type { NormalisedInboundEmail } from "./types.js";
 
 /** No-op dispatcher (same shape used by feishu's observer-agent path). */
 const NOOP_DISPATCHER = {
@@ -31,6 +32,48 @@ const NOOP_DISPATCHER = {
   getQueuedCounts: () => ({ tool: 0, block: 0, final: 0 }),
   markComplete: () => {},
 };
+
+/**
+ * Compose the agent-readable body for an inbound email.
+ *
+ * The OpenClaw plugin-event shape passed to `message_received` listeners
+ * (and through to flow triggers) doesn't carry Subject, From, or auth-
+ * results as separate envelope fields — it was built for short-form chat
+ * channels (Telegram, Slack, WhatsApp) where the whole message is one
+ * string. To make those email-specific fields visible to flows without
+ * patching the framework, we prepend them to the body as a small header
+ * block. The contract is:
+ *
+ *   Subject: <subject>
+ *   From: <name <addr>> | <addr>
+ *   Auth: dmarc=<status> spf=<status> dkim=<status>
+ *
+ *   <body>
+ *
+ * The blank line separates the header from the original body. Flows that
+ * care about subject parse the first lines (see
+ * references/channels/email.md in the flowdown-compiler skill). Flows
+ * that don't care just see slightly longer text.
+ *
+ * `RawBody` (a separate MsgContext field) keeps the unprefixed original
+ * body for callers that explicitly want it.
+ */
+export function composeAgentBody(email: NormalisedInboundEmail): string {
+  const originalBody = email.strippedBodyText || email.bodyText || "";
+  const headerLines: string[] = [];
+  const subject = email.subject?.trim();
+  if (subject) headerLines.push(`Subject: ${subject}`);
+  const fromName = email.from.name?.trim();
+  const fromAddress = email.from.address?.trim();
+  if (fromName && fromAddress) headerLines.push(`From: ${fromName} <${fromAddress}>`);
+  else if (fromAddress) headerLines.push(`From: ${fromAddress}`);
+  const auth = email.authResults;
+  if (auth) {
+    headerLines.push(`Auth: dmarc=${auth.dmarc} spf=${auth.spf} dkim=${auth.dkim}`);
+  }
+  if (headerLines.length === 0) return originalBody;
+  return `${headerLines.join("\n")}\n\n${originalBody}`;
+}
 
 /**
  * Build a MsgContext from an accepted-pipeline outcome and hand it to
@@ -53,13 +96,18 @@ export async function dispatchAcceptedEmail(params: {
   const fromAddress = email.from.address || "";
   const toAddress = email.to[0]?.address || "";
 
+  const agentBody = composeAgentBody(email);
+
   // Build the legacy MsgContext shape. finalizeInboundContext fills in the
   // BodyForAgent / BodyForCommands derived fields and normalises types.
+  // The header-prefixed body goes to Body / BodyForAgent / CommandBody so
+  // agents, flow triggers (text/textRegex), and command parsers all see
+  // Subject / From / Auth. RawBody keeps the original unprefixed body.
   const ctx = runtime.channel.reply.finalizeInboundContext({
-    Body: email.strippedBodyText || email.bodyText || "",
-    BodyForAgent: email.strippedBodyText || email.bodyText || "",
+    Body: agentBody,
+    BodyForAgent: agentBody,
     RawBody: email.bodyText || "",
-    CommandBody: email.strippedBodyText || email.bodyText || "",
+    CommandBody: agentBody,
     Subject: email.subject || "",
     From: fromAddress,
     To: toAddress,
