@@ -22,6 +22,14 @@ import { EmailChannelRuntime } from "./host-wiring.js";
 import { InMemoryAlertEmitter, type OperatorAlertEmitter } from "./operator-alerts.js";
 import type { AcceptedEmailDispatcher } from "./host-wiring.js";
 import type { EmailChannelConfig, ResolvedEmailAccount } from "./types.js";
+import { hasEmailRuntime } from "./runtime.js";
+
+async function waitForRuntime(timeoutMs: number): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!hasEmailRuntime() && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
 
 export const CHANNEL_ID = "email" as const;
 
@@ -46,21 +54,44 @@ export type EmailChannelBinding = {
   stateDir?: string;
 };
 
-let runtimeSingleton: EmailChannelRuntime | null = null;
-let hostBinding: EmailChannelBinding | null = null;
+// Plugin-state singletons live on globalThis so they survive across the
+// multiple plugin-default-export evaluations OpenClaw performs per gateway
+// start (hooks ctx + gateway ctx + per-agent ctxs). Without this, each
+// evaluation re-runs bootstrap and spins up a duplicate IMAP monitor.
+// See engram/concepts/problems/openclaw-plugin-double-evaluation.md.
+type EmailGlobals = {
+  runtimeSingleton: EmailChannelRuntime | null;
+  hostBinding: EmailChannelBinding | null;
+  bootstrapDone: boolean;
+};
+
+const GKEY = "__openclawEmailChannelGlobals__";
+
+function emailGlobals(): EmailGlobals {
+  const g = globalThis as unknown as Record<string, EmailGlobals | undefined>;
+  if (!g[GKEY]) {
+    g[GKEY] = {
+      runtimeSingleton: null,
+      hostBinding: null,
+      bootstrapDone: false,
+    };
+  }
+  return g[GKEY] as EmailGlobals;
+}
 
 export function setEmailChannelBinding(binding: EmailChannelBinding): void {
-  hostBinding = binding;
+  emailGlobals().hostBinding = binding;
 }
 
 export function getEmailChannelRuntime(): EmailChannelRuntime | null {
-  return runtimeSingleton;
+  return emailGlobals().runtimeSingleton;
 }
 
 export async function shutdownEmailChannel(): Promise<void> {
-  if (runtimeSingleton) {
-    await runtimeSingleton.stop();
-    runtimeSingleton = null;
+  const g = emailGlobals();
+  if (g.runtimeSingleton) {
+    await g.runtimeSingleton.stop();
+    g.runtimeSingleton = null;
   }
 }
 
@@ -70,21 +101,22 @@ export async function shutdownEmailChannel(): Promise<void> {
  * per account, so the runtime exists from the first account that lands.
  */
 function ensureRuntime(parsed: EmailChannelConfig): EmailChannelRuntime {
-  if (!runtimeSingleton) {
-    runtimeSingleton = new EmailChannelRuntime({
+  const g = emailGlobals();
+  if (!g.runtimeSingleton) {
+    g.runtimeSingleton = new EmailChannelRuntime({
       channelConfig: parsed,
-      agentIdFor: hostBinding?.agentIdFor ?? (() => "main"),
-      alerts: hostBinding?.alerts ?? new InMemoryAlertEmitter(),
-      dispatch: hostBinding?.dispatch,
-      stateDir: hostBinding?.stateDir,
+      agentIdFor: g.hostBinding?.agentIdFor ?? (() => "main"),
+      alerts: g.hostBinding?.alerts ?? new InMemoryAlertEmitter(),
+      dispatch: g.hostBinding?.dispatch,
+      stateDir: g.hostBinding?.stateDir,
       onMonitorError: (err, accountId) => {
         console.warn(`[email-channel] monitor error ${accountId}: ${err.message}`);
       },
     });
   } else {
-    runtimeSingleton.updateChannelConfig(parsed);
+    g.runtimeSingleton.updateChannelConfig(parsed);
   }
-  return runtimeSingleton;
+  return g.runtimeSingleton;
 }
 
 /**
@@ -93,22 +125,31 @@ function ensureRuntime(parsed: EmailChannelConfig): EmailChannelRuntime {
  * so we read the current config here and bring up every configured account.
  * Lifecycle hooks handle subsequent reloads.
  */
-let bootstrapDone = false;
-
 export async function bootstrapEmailChannelFromApi(api: {
   config: unknown;
   logger?: { info?: (m: string) => void; warn?: (m: string) => void };
 }): Promise<void> {
   // The plugin's register/registerFull callbacks fire once per registration
-  // mode (snapshot, full, etc.). Bootstrap only once per process — subsequent
-  // calls would race with already-running monitors and trigger spurious
-  // disconnect/reconnect cycles. Lifecycle hooks handle config changes from
-  // here on.
-  if (bootstrapDone) {
+  // mode (snapshot, full, etc.), and the plugin default export is evaluated
+  // multiple times per gateway start (hooks ctx + gateway ctx + per-agent
+  // ctxs). Bootstrap only once per process — `bootstrapDone` lives on
+  // `globalThis` (via `emailGlobals()`) so subsequent evaluations see the
+  // existing flag and skip. Without this, we spin up a duplicate IMAP
+  // monitor per evaluation.
+  //
+  // Bootstrap waits until setRuntime has fired so the inbound dispatch path
+  // (host-wiring.ts → dispatch.ts → runtime.channel.reply) has a real
+  // PluginRuntime to dispatch through. registerFull's `api` arg is NOT a
+  // PluginRuntime — only `setRuntime` receives the runtime. Without this
+  // wait, the first email accepted after boot logs "runtime dispatch failed"
+  // because the runtime container is still null.
+  const g = emailGlobals();
+  if (g.bootstrapDone) {
     return;
   }
-  bootstrapDone = true;
+  g.bootstrapDone = true;
   console.log("[email-channel] bootstrap: starting");
+  await waitForRuntime(5_000);
   try {
     const parsed = readEmailConfig(api.config);
     const accountIds = Object.keys(parsed.accounts);
@@ -116,7 +157,7 @@ export async function bootstrapEmailChannelFromApi(api: {
     if (accountIds.length === 0) {
       console.log("[email-channel] bootstrap: no accounts configured at boot; waiting for config reload");
       // Allow retry if someone later patches config in this process.
-      bootstrapDone = false;
+      g.bootstrapDone = false;
       return;
     }
     const rt = ensureRuntime(parsed);
@@ -131,7 +172,7 @@ export async function bootstrapEmailChannelFromApi(api: {
     console.log(`[email-channel] bootstrap complete with ${accountIds.length} account(s)`);
   } catch (err) {
     console.warn(`[email-channel] bootstrap failed: ${(err as Error).message}`);
-    bootstrapDone = false; // let a retry happen if config gets fixed
+    g.bootstrapDone = false; // let a retry happen if config gets fixed
   }
 }
 
@@ -250,9 +291,10 @@ export const emailChannelPlugin = {
       accountId: string;
       runtime?: unknown;
     }) {
-      if (!runtimeSingleton) return;
+      const g = emailGlobals();
+      if (!g.runtimeSingleton) return;
       try {
-        await runtimeSingleton.stopAccount(accountId);
+        await g.runtimeSingleton.stopAccount(accountId);
         console.log(`[email-channel] account=${accountId} stopped (removed)`);
       } catch (err) {
         console.warn(`[email-channel] account=${accountId} stop failed: ${(err as Error).message}`);

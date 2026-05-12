@@ -38,6 +38,8 @@ import type {
   ResolvedEmailAccount,
 } from "./types.js";
 import type { OperatorAlertEmitter } from "./operator-alerts.js";
+import { getEmailRuntime, hasEmailRuntime } from "./runtime.js";
+import { dispatchAcceptedEmail } from "./dispatch.js";
 
 export type AcceptedEmailDispatcher = (outcome: Extract<InboundOutcome, { outcome: "accept" | "autoreply" }>) => Promise<void> | void;
 
@@ -174,11 +176,31 @@ export class EmailChannelRuntime {
             const stage = (outcome as { stage?: string }).stage ?? "";
             console.log(`[email-channel] pipeline outcome=${outcome.outcome}${stage ? " stage=" + stage : ""}${reason ? " reason=" + reason : ""} account=${acct.accountId}`);
             if (outcome.outcome === "accept" || outcome.outcome === "autoreply") {
+              // Two delivery paths, in priority order:
+              //
+              // 1. Host-supplied `dispatch` callback (legacy, used by
+              //    tests + alternative hosts that want raw outcomes).
+              // 2. The standard openclaw inbound entry point via
+              //    `runtime.channel.reply.dispatchReplyFromConfig`. This
+              //    is the same call every other channel plugin makes; it
+              //    fires `message_received` so flow-trigger systems
+              //    pick up the inbound and dispatch matching flows.
               if (this.opts.dispatch) {
                 await this.opts.dispatch(outcome);
-                console.log(`[email-channel] dispatched accepted message account=${acct.accountId}`);
+                console.log(`[email-channel] dispatched accepted message via host callback account=${acct.accountId}`);
+              } else if (hasEmailRuntime()) {
+                try {
+                  await dispatchAcceptedEmail({
+                    runtime: getEmailRuntime(),
+                    accountId: acct.accountId,
+                    outcome,
+                  });
+                  console.log(`[email-channel] dispatched via runtime.channel.reply account=${acct.accountId} from=${outcome.message.from.address} subject=${JSON.stringify(outcome.message.subject)}`);
+                } catch (err) {
+                  console.warn(`[email-channel] runtime dispatch failed account=${acct.accountId}: ${(err as Error).message}`);
+                }
               } else {
-                console.warn(`[email-channel] outcome=${outcome.outcome} but no dispatch wired account=${acct.accountId}`);
+                console.warn(`[email-channel] outcome=${outcome.outcome} but no dispatch path available (host callback unset + runtime not captured) account=${acct.accountId}`);
               }
             }
           } catch (err) {

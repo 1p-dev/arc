@@ -142,6 +142,14 @@ export async function processMessage(
   const peer = derivePeer(message, ctx.account);
   const sessionKey = buildSessionKey(peer, { agentId: ctx.agentId });
 
+  // Surface auth-result outcomes so listeners (operator log, dashboards,
+  // flows) can see DMARC/SPF/DKIM without re-parsing headers. We log
+  // regardless of acceptance so a downgrade from "strict" to "off" still
+  // leaves an audit trail.
+  console.log(
+    `[email-channel] auth account=${ctx.account.accountId} dmarc=${message.authResults.dmarc} spf=${message.authResults.spf} dkim=${message.authResults.dkim} from=${senders.primary || "?"}`,
+  );
+
   // 5. Auto-reply classification is informational — still routed, callers
   // may choose to elide agent run for autoreplies.
   if (bounce.kind === "autoreply") {

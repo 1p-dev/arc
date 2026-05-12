@@ -1,0 +1,141 @@
+---
+created: 2026-05-12
+---
+# Channel reference: email
+
+Email is a first-class channel like Telegram or Slack. Any flow can subscribe to inbound emails by saying so in `## Trigger`. The channel handles IMAP IDLE inbound, SMTP outbound, dedupe, security filters, and bounce routing.
+
+## When the compiler picks this channel
+
+The operator's FLOW.md mentions "email", "inbox", "mail", "reply" (in an email sense). The trigger reads as "when an email arrives", "for every inbound email", "when a customer emails us", etc. `inferChannelName` in the platform matches `\bemail\b` or `\be-mail\b` and emits `{ source: "channel", channel: "email" }` automatically.
+
+Trigger filters the compiler can write in the manifest (all optional):
+
+| Filter key  | Meaning                                                                          |
+|-------------|----------------------------------------------------------------------------------|
+| `channel`   | Always `"email"` (set automatically when the trigger text mentions email)        |
+| `accountId` | The configured email account name (`"sales"`, `"support"`) — required when the operator binds a flow to a specific mailbox |
+| `from`      | Array of canonical sender addresses to allow                                     |
+| `text`      | Glob match against the stripped body (`*`, `?` supported)                        |
+| `textRegex` | Case-insensitive regex against the stripped body                                 |
+| `messageType` | `"text"` (default) — emails always normalise to text                           |
+
+Subject filtering is not yet a first-class filter; compile it into the artifact (`if (!subject.toLowerCase().includes(...)) return`) if needed.
+
+## What lands on the artifact's input
+
+The trigger fires with `EASY_FLOW_INPUT_JSON.payload.message` shaped like the standard `channel.message` envelope:
+
+```json
+{
+  "channel": "email",
+  "accountId": "sales",
+  "chatId": "alice@example.com",
+  "conversationId": "alice@example.com",
+  "senderId": "alice@example.com",
+  "messageId": "<abc123@mail.gmail.com>",
+  "messageType": "text",
+  "text": "Hi, can you send me a quote for...",
+  "threadId": "<root-message@example.com>",
+  "timestamp": 1747037114000
+}
+```
+
+`chatId` for email is the canonical sender address, NOT prefixed with `email:`. So `stripChannelPrefix` is a no-op here — use the raw value.
+
+## Auth results (DMARC / SPF / DKIM)
+
+The channel logs DMARC/SPF/DKIM on every accept (visible in journal as `[email-channel] auth ... dmarc=... spf=... dkim=...`) and the result is always carried on the accepted envelope's `message.authResults` inside the channel pipeline.
+
+By default the channel pre-filter is **`requireDmarc: "off"`** — every inbound email is delivered to subscribed flows regardless of DMARC outcome. Flows that need to reject untrusted senders should do it themselves, either:
+
+- Tighten the channel pre-filter for that account (operator sets `channels.email.accounts.<id>.filters.requireDmarc` to `"not-fail"` / `"quarantine"` / `"strict"` in `openclaw.json`)
+- Or filter inside the artifact (rare — requires reading auth from raw headers since auth results aren't yet on the message envelope).
+
+For now, the simplest pattern for a flow that needs DMARC enforcement is to instruct the operator to set `requireDmarc` on the account.
+
+## Outbound: replies and drafts
+
+The compiler has two outbound paths and must pick the right one:
+
+| Goal                                                  | Path                                                                          |
+|-------------------------------------------------------|-------------------------------------------------------------------------------|
+| Send an email reply that goes out immediately         | `flowdown rpc flow.runtime.tools.call` → `channel_send` (gateway-mediated)    |
+| Stage a draft in the operator's Gmail/IMAP Drafts     | Direct IMAP APPEND from the artifact (template `email-draft-reply.mjs`)       |
+| Send arbitrary mail (not a reply to an inbound)       | Direct SMTP from the artifact using `smtp.json` credentials                   |
+
+`channel_send` knows how to thread (it reads the inbound's `RootMessageId` / `ReplyToId`) and writes `In-Reply-To` / `References` headers correctly. Direct IMAP/SMTP is only needed for drafts or for sending to non-inbox addresses.
+
+`channel_send` defaults to `awaitReply: false` and that's almost always right for email. Set `awaitReply: true` only when the flow will block-and-wait for the operator's next reply to use as its own input.
+
+## Credentials
+
+| Service                       | File                                                            | Env                          |
+|-------------------------------|-----------------------------------------------------------------|------------------------------|
+| IMAP (drafts / mailbox read)  | `imap.json` (`{ host, port, secure, user, pass, draftsFolder }`) | `IMAP_CREDENTIALS_PATH`      |
+| SMTP outbound (direct)        | `smtp.json` (`{ host, port, secure, user, pass, from }`)         | `SMTP_CREDENTIALS_PATH`      |
+
+Gmail Drafts folder lookup is fiddly — try `[Gmail]/Drafts`, `[Google Mail]/Drafts`, `Drafts`, `INBOX/Drafts` in that order. The `email-draft-reply.mjs` template handles this.
+
+## Smoke input shape
+
+`smokeInput.payload.message` should look like a real production inbound — the runtime hands this to the artifact unchanged during `flow.build` acceptance:
+
+```json
+{
+  "trigger": { "type": "channel.message", "name": "any-email" },
+  "payload": {
+    "message": {
+      "channel": "email",
+      "accountId": "sales",
+      "chatId": "smoke@example.com",
+      "conversationId": "smoke@example.com",
+      "senderId": "smoke@example.com",
+      "messageId": "<smoke@example.com>",
+      "messageType": "text",
+      "text": "smoke body",
+      "subject": "smoke subject",
+      "from": { "address": "smoke@example.com", "isBot": false }
+    }
+  }
+}
+```
+
+`subject` is in the smoke payload because real inbound emails carry it; the artifact reads `msg.subject` when present.
+
+## Manifest example for an email flow
+
+```json
+{
+  "flowName": "support-triage",
+  "flowPath": "flows/support-triage/FLOW.md",
+  "sourceHash": "<computed>",
+  "artifact": { "command": "node", "args": ["artifact.mjs"], "cwd": "." },
+  "triggerSubscriptions": [
+    {
+      "type": "event",
+      "eventType": "channel.message",
+      "channel": "email",
+      "filter": { "accountId": "support" },
+      "description": "Inbound emails on the support mailbox"
+    }
+  ],
+  "smokeInput": { /* see above */ },
+  "bindings": {
+    "credentials": [
+      { "envVar": "IMAP_CREDENTIALS_PATH", "name": "imap" },
+      { "envVar": "SMTP_CREDENTIALS_PATH", "name": "smtp" }
+    ]
+  }
+}
+```
+
+`triggerSubscriptions` is optional. If you omit it, the platform infers the filter from the FLOW.md `## Trigger` prose — `\bemail\b` → `{ source: "channel", channel: "email" }` with no `accountId` restriction (every account fires). Only set `triggerSubscriptions` when the flow must be scoped to a specific account, sender, or text pattern.
+
+## Pre-existing pitfalls
+
+- **`from` arrives as a structured object on the inbound envelope** (`{ address, name }`), not a bare string. Use `msg.senderId` for the canonical address, or `msg.from?.address` if reading the structured field.
+- **`subject` is not part of the standard `channel.message` envelope** — but the email channel includes it. Read `msg.subject` defensively.
+- **Bounces never reach flows.** The channel routes them to the operator's inbox as alerts. Flows don't need to filter out bounces.
+- **Auto-replies (`Auto-Submitted: auto-replied`) are routed but tagged with `outcome: "autoreply"`.** Most flows should ignore these to avoid loops; the templates include the skip pattern.
+- **Each email account is an isolated IMAP connection.** Filtering by `accountId` is the right scoping mechanism, not by `from`-address-belonging-to-our-domain.

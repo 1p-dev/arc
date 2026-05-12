@@ -137,6 +137,22 @@ above. Don't write a draft "via channel_send" — channel_send is for
 gateway-level sends. Drafts and direct sends are artifact code with
 its own IMAP/SMTP client and creds path.
 
+## Per-channel reference docs
+
+When the operator's flow targets a specific channel, read the matching
+reference doc before writing the artifact — it documents the message
+envelope shape, available trigger filters, outbound options, gotchas,
+and a known-good manifest skeleton for that channel.
+
+| Channel  | Doc                                  |
+|----------|--------------------------------------|
+| Email    | `references/channels/email.md`       |
+
+(More channel docs land here as they're documented. If the operator's
+flow targets a channel not listed, fall back to the template that most
+closely matches and the per-channel notes in
+`references/templates/<template>.mjs`.)
+
 ## What the artifact must honour
 
 - Read `EASY_FLOW_INPUT_JSON` as the input envelope (`trigger` +

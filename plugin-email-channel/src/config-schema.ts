@@ -13,13 +13,20 @@ const RateBucketSchema = z.object({
 
 export const EmailFilterConfigSchema = z.object({
   // DMARC enforcement tiers, in increasing strictness:
-  //   off         - accept everything (opt-out; only use for triage)
-  //   not-fail    - reject only explicit DMARC=fail; default. Blocks
-  //                 forged mail from domains that DO publish DMARC
-  //                 without breaking small senders who don't.
+  //   off         - accept everything; pass the auth result through to
+  //                 listeners so each flow can decide for itself (default)
+  //   not-fail    - reject only explicit DMARC=fail. Blocks forged mail
+  //                 from domains that DO publish DMARC without breaking
+  //                 small senders who don't
   //   quarantine  - require pass or quarantine
   //   strict      - require pass only
-  requireDmarc: z.enum(["off", "not-fail", "quarantine", "strict"]).default("not-fail"),
+  //
+  // Auth results (dmarc/spf/dkim) are always logged at the channel layer
+  // and always carried on the accepted envelope's `message.authResults`,
+  // regardless of this setting. This setting only controls whether the
+  // channel layer pre-filters; flows that want their own policy should
+  // leave this on "off" and gate at the flow trigger / artifact level.
+  requireDmarc: z.enum(["off", "not-fail", "quarantine", "strict"]).default("off"),
   rejectAutoSubmitted: z.boolean().default(true),
   rejectListUnsubscribe: z.boolean().default(false),
   allowFrom: z.array(z.string()).default([]),
