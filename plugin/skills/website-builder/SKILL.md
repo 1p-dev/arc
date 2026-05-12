@@ -194,7 +194,9 @@ When building the frontend, also load the `frontend-design` skill. It provides a
 
 ### Finding design references
 
-If the operator wants inspiration, a specific style, or references to look at together before (or during) the build, load the `webdesign-source-browser` skill. It curates approved inspiration galleries, template libraries, and motion-first sources with consistent metadata (region, access, preview handling) so you can shortlist 3-5 strong references quickly instead of guessing. Use it when the brief is vague ("something modern", "show me options"), when the operator wants to compare directions, or when you need regional/aesthetic signal (Japan, DACH, minimal, motion-heavy) before committing to a look. Suggest this whenever you're in a design discussion.
+**Default starting point: the `refero-styles` skill.** Refero Styles (https://styles.refero.design) is a curated gallery of brand design styles — each one ships with a colour palette, font stack, DESIGN.md, prompt blurb, and hero screenshot. Browse mode shows the operator a stacked figure-caption shortlist they can pick from in one turn; apply mode wires the chosen style's `tokens.css` + `DESIGN.md` into `.refero/<brand>/` so the build is anchored to a specific aesthetic from line one. Use it for **any** brief that mentions a style, brand, vibe, or visual direction — or, when the brief is open, lead with "want me to show you some refero styles to pick from?" before writing code.
+
+If Refero Styles doesn't fit the brief (e.g. the operator wants regional taste, motion-heavy references, template starting points, or to compare full landing-page layouts), load the `webdesign-source-browser` skill. It curates approved inspiration galleries, template libraries, and motion-first sources with consistent metadata (region, access, preview handling) so you can shortlist 3-5 strong references quickly.
 
 ## Single-file vs multi-file decision
 

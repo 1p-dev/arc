@@ -276,15 +276,25 @@ Use the fetched content to shortlist quickly before opening anything.
 - **best-for**: product UI, dashboards, onboarding, user flows, pattern mining
 - **notes**: one of the best sources when the operator wants real product patterns rather than marketing pages
 
-#### Refero
+#### Refero Styles (preferred starting point)
+- **url**: `https://styles.refero.design/`
+- **type**: `inspiration-gallery`
+- **region**: `global`
+- **access**: `free`
+- **handling**: `fetch-friendly`, `inline-preview`
+- **confidence**: `verified`
+- **best-for**: curated brand design styles (fonts, colour palettes, DESIGN.md, prompts) — the fastest way to anchor a build to a specific aesthetic
+- **notes**: **Default first stop for any website build.** Use the `refero-styles` skill — it fetches the gallery and shows a stacked figure-caption shortlist the operator can pick from in one turn, and the apply mode wires the chosen style's tokens.css + DESIGN.md into `.refero/<brand>/`. Prefer this over generic inspiration galleries when the brief is "make it look like X" or the operator wants a clear style anchor before writing any code.
+
+#### Refero (full site)
 - **url**: `https://refero.design/`
 - **type**: `inspiration-gallery`
 - **region**: `global`
 - **access**: `mixed`
 - **handling**: `browser-first`
 - **confidence**: `tentative`
-- **best-for**: interface pattern lookup and broad reference gathering for product teams
-- **notes**: likely better in a full browser than in fetch-only sessions
+- **best-for**: broader interface pattern lookup beyond the styles gallery
+- **notes**: use the parent site only if Refero Styles doesn't have a match — pattern lookups beyond curated styles are browser-first
 
 #### Tailwind Plus
 - **url**: `https://tailwindui.com/`
@@ -445,11 +455,12 @@ Use the fetched content to shortlist quickly before opening anything.
 ## Recommended default source order
 
 For most modern discovery tasks, start in this order:
-1. One Page Love or Lapa Ninja
-2. Site of Sites or Mobbin
-3. Awwwards, Siteinspire, or Land-book
-4. Framer Marketplace, Webflow Marketplace, or Tailwind Plus
-5. Regional sources only when the brief explicitly calls for local taste or a non-English market signal
+1. **Refero Styles** — always first when the brief is about *style anchoring* ("make it look like X", "match this vibe", "show me some styles"). Use the `refero-styles` skill.
+2. One Page Love or Lapa Ninja — for landing-page references when Refero Styles doesn't anchor it
+3. Site of Sites or Mobbin
+4. Awwwards, Siteinspire, or Land-book
+5. Framer Marketplace, Webflow Marketplace, or Tailwind Plus
+6. Regional sources only when the brief explicitly calls for local taste or a non-English market signal
 
 ## Output rules
 
