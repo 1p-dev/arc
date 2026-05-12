@@ -170,7 +170,9 @@ export class EmailChannelRuntime {
               accountId: acct.accountId,
               raw: bytes.raw,
             });
-            console.log(`[email-channel] pipeline outcome=${outcome.outcome} account=${acct.accountId}`);
+            const reason = (outcome as { reason?: string }).reason ?? "";
+            const stage = (outcome as { stage?: string }).stage ?? "";
+            console.log(`[email-channel] pipeline outcome=${outcome.outcome}${stage ? " stage=" + stage : ""}${reason ? " reason=" + reason : ""} account=${acct.accountId}`);
             if (outcome.outcome === "accept" || outcome.outcome === "autoreply") {
               if (this.opts.dispatch) {
                 await this.opts.dispatch(outcome);
