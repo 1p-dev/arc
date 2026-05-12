@@ -149,6 +149,37 @@ people) needs an explicit approval or safety rule.
 - Domain knowledge belongs in skills (`**RUN SKILL:** …`), not
   embedded as long manuals in source.
 
+## Showing a flow
+
+Whenever you display, search-and-find, read aloud, or otherwise surface a
+specific `FLOW.md` to the operator — including search results that return
+matching flow paths — **open it in the preview pane**:
+
+```
+workspace_preview({ workspaceId, path: "flows/<flow-name>/FLOW.md", mode: "wide" })
+```
+
+This applies to every read-only case where the operator's attention lands
+on a specific flow:
+
+- "Show me the support-triage flow."
+- "Find any flow that handles invoices." (after the search returns hits,
+  preview the most relevant hit; if there are multiple, preview the top
+  one and list the rest.)
+- "What does this flow do?"
+- "Explain the steps in `daily-incident-check-in`."
+
+`workspace_preview` is a no-op outside the web UI, so it's safe to call
+unconditionally — don't gate it on a runtime check. The first call opens
+the pane; subsequent writes to the same file refresh it automatically
+(see `easy-system`). Use `panel_command` (`flowdown.focus_step`,
+`flowdown.zoom_fit`, `flowdown.open`) to steer attention to the relevant
+step when the operator asks about a specific phase.
+
+Do not preview the flow if the operator only asked for a flat list of
+flow *names* and didn't pick one — in that case the search tool's table
+output is enough.
+
 ## Workflow
 
 1. Search existing flows for relevant context.
