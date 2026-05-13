@@ -2,8 +2,11 @@
  * In-memory secret vault with TTL expiration.
  *
  * Secrets are stored keyed by opaque tokens (`vault:UUID`). Each entry
- * expires after a configurable TTL (default 2 minutes). The vault is
- * never persisted to disk -- session death means all tokens die.
+ * expires after a configurable TTL. The vault is never persisted to
+ * disk -- a gateway restart wipes every token regardless of TTL. For
+ * credentials that need to survive restarts, callers should use the
+ * `persist: { name }` flow on `user_prompt secret` (writes to disk via
+ * `saveUserPromptCredential`) and resolve later via `vault_resolve_named`.
  *
  * Flow:
  *   1. UI POSTs the plaintext to `POST /__jobs__/vault/store`
@@ -21,16 +24,20 @@ interface VaultEntry {
 
 const store = new Map<string, VaultEntry>();
 
-const DEFAULT_TTL_MS = 2 * 60 * 1000; // 2 minutes
+const DEFAULT_TTL_MS = 60 * 60 * 1000; // 1 hour (non-owner / sandbox)
 /**
- * Owner agents (main + any explicit owners) frequently collect secrets
- * at the start of multi-step setup flows (create sandbox agent -> write
- * ROLE.md / knowledge / workspace -> bind channel). The 2-min TTL for
- * sandboxed callers expired mid-flow in the 2026-04-16 live build. Bump
- * to 15 min when the caller is an owner-class agent. Sandboxed and other
- * callers keep the stricter 2-min default.
+ * Owner agents (main + any explicit owners) collect secrets at the start
+ * of multi-step setup flows (create sandbox agent -> write ROLE.md /
+ * knowledge / workspace -> bind channel) and also pass them down to
+ * coordinator/worker subagents that may not run until much later. The
+ * original 15-min owner TTL expired mid-flow during a long Apollo.io
+ * orchestrator run on 2026-05-13 (the in-memory map was actually wiped
+ * by a gateway restart, but the short window made it worse). Bumped to
+ * 24h so the working-session lifetime, not the TTL, is what governs
+ * expiry. Non-owner / sandbox callers keep the shorter 1h default as a
+ * defence-in-depth boundary.
  */
-const OWNER_TTL_MS = 15 * 60 * 1000;  // 15 minutes
+const OWNER_TTL_MS = 24 * 60 * 60 * 1000;  // 24 hours
 const SWEEP_INTERVAL_MS = 30 * 1000;  // sweep every 30s
 
 // Periodic sweep of expired entries
@@ -60,7 +67,7 @@ function ensureSweep() {
 /**
  * Store a secret and return an opaque token.
  * @param value  The plaintext secret.
- * @param ttlMs  Time-to-live in milliseconds. Default 2 minutes.
+ * @param ttlMs  Time-to-live in milliseconds. Default 1 hour.
  * @returns      Token string in the form `vault:UUID`.
  */
 export function vaultStore(value: string, ttlMs: number = DEFAULT_TTL_MS): string {
@@ -76,8 +83,8 @@ export function vaultStore(value: string, ttlMs: number = DEFAULT_TTL_MS): strin
 
 /**
  * Pick the right TTL for a secret based on the requesting agent. Owner
- * agents (main, agents designated via ownerAgent) get 15 min to cover
- * multi-step setup flows; sandboxed / other callers keep the 2-min
+ * agents (main, agents designated via ownerAgent) get 24h to cover the
+ * working-session lifetime; sandboxed / other callers keep the 1h
  * default.
  */
 export function ttlForAgent(agentId: string | null | undefined): number {

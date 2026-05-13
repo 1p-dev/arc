@@ -1061,10 +1061,12 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
       json(res, 400, { error: "invalid_request", message: "Missing value" });
       return;
     }
-    // Pick the TTL. The body may hint a value (UI historically sends 120s)
-    // but owner agents (main + any recorded owner) need a longer window to
-    // cover multi-step setup flows. Use the MAX of the two so neither side
-    // has to know about the other. Non-owner callers keep the 2-min default.
+    // Pick the TTL. The body may hint a value (UI historically sends 120s
+    // when the chat-redaction window was 2 min) but owner agents (main +
+    // any recorded owner) get the much longer 24h window so the working-
+    // session lifetime, not the TTL, is what governs expiry. Use the MAX
+    // of the two so neither side has to know about the other. Non-owner
+    // callers keep the 1h default.
     const bodyTtl = typeof body.ttl === "number" && body.ttl > 0 ? body.ttl * 1000 : 0;
     const agentId = typeof body.agentId === "string" ? body.agentId : null;
     const agentTtl = ttlForAgent(agentId);

@@ -10,9 +10,11 @@ disable-model-invocation: true
 
 **Never ask for passwords, API keys, tokens, or secrets in plain text.** Use the `user_prompt` tool with `type: "secret"`. It renders a secure input -- the value goes straight to the vault and you receive an opaque token (`vault:xxxx`).
 
-When you need to use the secret value (pass to an API, write to a config, etc.), call `vault_resolve` with the token. It returns the plaintext in the tool result. Tokens expire after 2 minutes -- if expired, ask the user to re-enter.
+When you need to use the secret value (pass to an API, write to a config, etc.), call `vault_resolve` with the token. It returns the plaintext in the tool result. Tokens last 24h for owner agents (main + recorded owners) and 1h for sandboxed callers. The vault is in-memory only -- a gateway restart wipes every token regardless of TTL.
 
-**For any long-lived service credential** -- SSH passwords, deploy keys, third-party service tokens, anything the user shouldn't have to retype next session -- you MUST add `persist: { name: "<stable-slug>" }` to the secret field. The user gets a "Save permanently" checkbox; if they tick it, the credential is written to a durable file and you can resolve it across sessions via `vault_resolve_named({action:"read", name})` instead of re-prompting. Record the saved name in engram memory so future sessions find it. Skip `persist` only for genuinely one-shot secrets (an OTP, a one-time paste).
+**If `vault_resolve` returns `expired_or_not_found`** (TTL expired, or the gateway restarted mid-flow), do NOT mark the task as failed. Re-issue the same `user_prompt` secret field, mention briefly to the operator that the previous token expired, and continue. This is a recoverable signal, not a terminal error. Coordinators delegating tasks that need a secret should treat worker failures with `expired_or_not_found` the same way -- redispatch with a fresh prompt rather than escalating.
+
+**For any long-lived service credential** -- SSH passwords, deploy keys, third-party service tokens, anything the user shouldn't have to retype next session, OR anything that a coordinator/worker will need to re-resolve after a hand-off, sleep, or possible restart -- you MUST add `persist: { name: "<stable-slug>" }` to the secret field. The user gets a "Save permanently" checkbox; if they tick it, the credential is written to a durable file and you can resolve it across sessions via `vault_resolve_named({action:"read", name})` instead of re-prompting. Record the saved name in engram memory so future sessions find it. Skip `persist` only for genuinely one-shot secrets (an OTP, a one-time paste).
 
 ## Rules
 
