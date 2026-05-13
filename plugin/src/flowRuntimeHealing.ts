@@ -59,7 +59,15 @@ export async function requestFlowRunHealing(
     const request = {
       sessionKey: `flow-healing:${run.id}`,
       message,
-      deliver: true,
+      // `deliver: false` because the healing subagent's result is consumed
+      // internally by the flow runtime -- there is no user-facing destination
+      // to route to. The sessionKey here is a synthetic `flow-healing:<run>`
+      // (not the `agent:<id>:<channel>:<rest>` shape), so the channel-from-
+      // sessionKey extraction used by tools_load / handoff doesn't apply.
+      // With deliver:true, OpenClaw's outbound resolver throws "Channel is
+      // required when multiple channels are configured" on installs with >1
+      // channel plugin (e.g. mai with telegram + email).
+      deliver: false,
       idempotencyKey: `flow-healing:${run.id}:${event.id}:${newId()}`,
     };
     let backend = createPluginSubagentBackend(api);
