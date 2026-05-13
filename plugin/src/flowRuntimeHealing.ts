@@ -88,7 +88,7 @@ export async function requestFlowRunHealing(
         error: message,
       }, "healing");
     } catch {
-      api.logger?.warn?.("[flow-runtime] failed to record healing request failure", message);
+      api.logger?.warn?.(`[flow-runtime] failed to record healing request failure: ${message}`);
     }
   }
 }

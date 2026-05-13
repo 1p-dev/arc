@@ -30,7 +30,17 @@ type SubagentBackend = {
 type PluginApiLike = {
   runtime: {
     subagent: {
-      run: (request: Record<string, unknown>) => Promise<{ runId: string }>;
+      run: (request: {
+        sessionKey: string;
+        message: string;
+        provider?: string;
+        model?: string;
+        extraSystemPrompt?: string;
+        lane?: string;
+        deliver?: boolean;
+        idempotencyKey?: string;
+        agentId?: string;
+      }) => Promise<{ runId: string }>;
       waitForRun: (params: { runId: string; timeoutMs?: number }) => Promise<{ status: "ok" | "error" | "timeout"; error?: string }>;
       getSessionMessages: (params: { sessionKey: string; limit?: number }) => Promise<{ messages: unknown[] }>;
     };

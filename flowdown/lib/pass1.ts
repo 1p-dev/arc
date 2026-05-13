@@ -603,7 +603,7 @@ CHECKERS.C7 = (_flow, options) => {
       'C7',
       check.message,
       null,
-      findFirstLine(raw, check.trigger),
+      findFirstLine(raw, check.trigger) ?? undefined,
       check.fix,
     ));
   }

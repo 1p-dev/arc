@@ -496,6 +496,7 @@ function readProviderManifest(params: {
     approvedAt: null,
     approvedBy: null,
     lastError: null,
+    managedBy: "compiled-artifact",
   };
 }
 

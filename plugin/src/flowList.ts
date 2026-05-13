@@ -17,7 +17,7 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import { parseFlow } from "../../flowdown/lib/parser.js";
 import { workspaceList } from "./tools/workspace-manager.js";
-import { buildFlowTriggerSubscriptions } from "./flowTriggerRegistry.js";
+import { buildFlowTriggerSubscriptions, type FlowTriggerSubscription } from "./flowTriggerRegistry.js";
 
 // ---------------------------------------------------------------------------
 // Public shape
@@ -54,7 +54,7 @@ export interface FlowSummary {
   workspaceName: string;
   stepCount: number;
   steps: FlowStepSummary[];
-  triggers: FlowTriggerSummary[];
+  triggers: FlowTriggerSubscription[];
   /** Declared in file but NOT matched to a live subscription. */
   unregisteredTriggerCount: number;
   /** mtime of the FLOW.md file in epoch ms. Drives the Library "latest first" sort. */

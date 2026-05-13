@@ -499,7 +499,7 @@ function credentialNames(provider: FlowProvider): string[] {
 }
 
 function createFlowProviderBridgeHandlers(api: OpenClawPluginApi): Map<string, (params: Record<string, unknown>) => Promise<unknown>> {
-  return new Map([
+  return new Map<string, (params: Record<string, unknown>) => Promise<unknown>>([
     ["flow.events.emit", async (params) => ({
       event: await emitProviderEvent(api, {
         providerId: requiredString(params.providerId, "providerId"),

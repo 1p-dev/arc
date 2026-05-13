@@ -2112,14 +2112,8 @@ const teamOrchestration = {
             if (alreadyLoaded.has(name)) continue;
             const content = await readSkillContent(name);
             if (content) {
-              skillsVisibility.forceLoaded.push({
-                name,
-                description: name === "forge"
-                  ? "Forge UI mechanics: gallery/preview/building modes, panel_command verbs"
-                  : "Agent creation decision tree and conversation flow",
-                content,
-                tier: "core" as const,
-              });
+              const skillPath = nodePath.join(os.homedir(), ".openclaw", "skills", name, "SKILL.md");
+              skillsVisibility.forceLoaded.push({ name, content, path: skillPath });
             }
           }
         }
@@ -6502,7 +6496,7 @@ const teamOrchestration = {
             message: finalMessage,
             timestamp,
             idempotencyKey,
-          }),
+          }) as Parameters<ReturnType<typeof SessionManager.open>["appendMessage"]>[0],
         );
 
         sessionIndexOnStart({ sessionKey, sessionId, agentId });

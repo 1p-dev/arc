@@ -120,7 +120,8 @@ export function registerFlowRuntimeGateway(api: OpenClawPluginApi): void {
     register(api, method, handler);
   }
   void startFlowRuntimeLocalBridge(handlers, api.logger).catch((err) => {
-    api.logger?.warn?.("[flow-runtime] failed to start local bridge", err);
+    const reason = err instanceof Error ? err.message : String(err);
+    api.logger?.warn?.(`[flow-runtime] failed to start local bridge: ${reason}`);
   });
 }
 
@@ -432,7 +433,7 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
       };
     }
 
-    return { ok: false, status: "unsupported_probe", tool: tool.name };
+    return { ok: false, status: "unsupported_probe", tool: (tool as { name: string }).name };
   });
 
   handlers.set("flow.runtime.tools.call", async (params) => {

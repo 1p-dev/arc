@@ -96,11 +96,13 @@ export function setChannelAdapterEnabled(target: ChannelAdapterTarget, enabled: 
   const raw = fsSync.readFileSync(CONFIG_PATH, "utf-8");
   const config = JSON.parse(raw) as Record<string, unknown>;
   const channels = isPlainObject(config.channels) ? config.channels : (config.channels = {} as Record<string, unknown>);
-  const channelValue = isPlainObject(channels[target.channelId]) ? channels[target.channelId] : null;
+  const channelValueRaw = channels[target.channelId];
+  const channelValue: Record<string, unknown> | null = isPlainObject(channelValueRaw) ? channelValueRaw : null;
   if (!channelValue) {
     throw new Error(`channel "${target.channelId}" not found in openclaw.json`);
   }
-  const accounts = isPlainObject(channelValue.accounts) ? channelValue.accounts : null;
+  const accountsRaw = channelValue.accounts;
+  const accounts: Record<string, unknown> | null = isPlainObject(accountsRaw) ? accountsRaw : null;
   if (accounts && isPlainObject(accounts[target.accountId])) {
     (accounts[target.accountId] as Record<string, unknown>).enabled = enabled;
   } else if (target.accountId === "default") {

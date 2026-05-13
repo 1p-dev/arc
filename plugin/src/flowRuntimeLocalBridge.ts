@@ -25,7 +25,7 @@ export function registerFlowRuntimeLocalBridgeHandlers(
 
 export function startFlowRuntimeLocalBridge(
   handlers: Map<string, FlowRuntimeMethodHandler>,
-  logger?: { warn?: (...args: unknown[]) => void; info?: (...args: unknown[]) => void },
+  logger?: { warn?: (message: string) => void; info?: (message: string) => void },
 ): Promise<string> {
   registerFlowRuntimeLocalBridgeHandlers(handlers);
   if (bridge) {
@@ -39,7 +39,7 @@ export function startFlowRuntimeLocalBridge(
     });
   }
 
-  starting = new Promise((resolve, reject) => {
+  const pending = new Promise<BridgeState>((resolve, reject) => {
     const server = http.createServer(async (req, res) => {
       if (req.method !== "POST") {
         writeJson(res, 405, { ok: false, error: { message: "method not allowed" } });
@@ -93,11 +93,13 @@ export function startFlowRuntimeLocalBridge(
       logger?.info?.(`[flow-runtime] local bridge listening on ${bridge.endpoint}`);
       resolve(bridge);
     });
-  }).finally(() => {
+  });
+
+  starting = pending.finally(() => {
     starting = null;
   });
 
-  return starting.then((state) => state.endpoint);
+  return pending.then((state) => state.endpoint);
 }
 
 function validateBridgeGrant(params: {
