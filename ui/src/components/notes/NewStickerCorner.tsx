@@ -13,6 +13,8 @@ import {
 import { useStickerCapable } from "./useStickerCapable";
 import { cn } from "@/lib/utils";
 
+export const STICKER_CORNER_ENABLED = false;
+
 type CornerSide = "left" | "right";
 const SIDE_LS_KEY = "agency-agent:notes:corner-side";
 
