@@ -6555,13 +6555,13 @@ const teamOrchestration = {
           const agentId = parseAgentIdFromKey(sourceSessionKey);
           if (agentId) {
             const candidates = await fs.readdir(
-              nodePath.join(os.homedir(), ".openclaw", "agents", agentId, "sessions"),
+              nodePath.join(getStateDir(), "agents", agentId, "sessions"),
             ).catch(() => [] as string[]);
             for (const f of candidates) {
               if (f.endsWith(".jsonl") && f !== "sessions.json") {
                 // Check if this file's session key matches
                 const candidate = nodePath.join(
-                  os.homedir(), ".openclaw", "agents", agentId, "sessions", f,
+                  getStateDir(), "agents", agentId, "sessions", f,
                 );
                 sourceFile = candidate;
                 break;
@@ -6580,8 +6580,12 @@ const teamOrchestration = {
         const sourceAgentId = parseAgentIdFromKey(sourceSessionKey) || "main";
         const newSessionId = randomUUID();
         const newSessionKey = `agent:${sourceAgentId}:aa:${randomUUID()}`;
+        // Use the gateway's resolved state directory (e.g. /data/state on the
+        // k8s deployment, ~/.openclaw on dev) -- NOT os.homedir(), which is
+        // wrong on any install that overrides the state dir. The destination
+        // sessions.json that chat.history reads lives under getStateDir().
         const sessionsDir = nodePath.join(
-          os.homedir(), ".openclaw", "agents", sourceAgentId, "sessions",
+          getStateDir(), "agents", sourceAgentId, "sessions",
         );
         await fs.mkdir(sessionsDir, { recursive: true });
         const newFile = nodePath.join(sessionsDir, `${newSessionId}.jsonl`);
