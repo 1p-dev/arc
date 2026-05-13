@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const EXIT_INVALID_INPUT = 2;
 const EXIT_RUNTIME_FAILURE = 3;
@@ -99,7 +100,10 @@ async function main(argv = process.argv.slice(2)) {
       payload = await callRuntime(createTransport(), "flow.runtime.heartbeat", {});
       break;
     case "lint":
-      payload = await cmdLint(args, createTransport());
+      // Lint is a pure static check on a FLOW.md file (parser + pass1
+      // + format). No transport, no env vars — works from the agent's
+      // exec tool or a plain dev shell.
+      payload = await cmdLint(args);
       break;
     case "operator-notify":
       payload = await cmdOperatorNotify(args, createTransport());
@@ -318,21 +322,106 @@ async function cmdResult(args, transport) {
   return callRuntime(transport, "flow.runtime.saveResult", { result });
 }
 
-async function cmdLint(args, transport) {
-  // `flowdown lint <path> [--workspace-id ID] [--flows-dir PATH]`
-  // Wraps the gateway's `flowdown.lint` RPC. Lint is a static check on
-  // the FLOW.md file, not a runtime concern; the run context fields
-  // added by callRuntime are ignored by the handler.
+async function cmdLint(args) {
+  // `flowdown lint <path> [--flows-dir PATH]`
+  //
+  // Pure local static check on a FLOW.md file. Imports the bundled lint
+  // subset of the flowdown TS lib (`./lib/lint.mjs`, produced by
+  // plugin/scripts/build.mjs) and runs parser + pass1 + format
+  // in-process. No transport, no gateway, no env vars — works from the
+  // agent's exec tool or a plain dev shell, even when the gateway is
+  // down. The gateway RPC handler at plugin/src/tools/flowdown-lint.ts
+  // still exists for the UI path; it imports the same TS sources.
   const parsed = parseOptions(args, {
-    values: ["workspace-id", "flows-dir"],
+    values: ["flows-dir", "workspace-id"], // workspace-id accepted for back-compat; ignored
     positionals: ["path"],
   });
-  const path = requiredString(parsed.positionals[0], "path");
-  return callRuntime(transport, "flowdown.lint", {
-    path,
-    workspaceId: parsed.values["workspace-id"] ?? process.env.EASY_WORKSPACE_ID,
-    flowsDir: parsed.values["flows-dir"] ?? undefined,
+  const rawPath = requiredString(parsed.positionals[0], "path");
+  const target = path.isAbsolute(rawPath) ? rawPath : path.resolve(process.cwd(), rawPath);
+
+  const lint = await loadLocalLintLib();
+  const files = findFlowFiles(target);
+  if (files.length === 0) {
+    throw new CliError(`No FLOW.md files found at "${rawPath}"`, EXIT_INVALID_INPUT);
+  }
+
+  // Pre-parse every flow so cross-flow rules (RUN FLOW targets) can resolve.
+  const allParsed = files.length > 1
+    ? files.map((f) => lint.parseFlow(fs.readFileSync(f, "utf-8"), path.basename(f)))
+    : null;
+
+  const flowsDirOverride = parsed.values["flows-dir"]
+    ? (path.isAbsolute(parsed.values["flows-dir"])
+        ? parsed.values["flows-dir"]
+        : path.resolve(process.cwd(), parsed.values["flows-dir"]))
+    : undefined;
+
+  const results = files.map((file) => {
+    const content = fs.readFileSync(file, "utf-8");
+    const flow = lint.parseFlow(content, path.basename(file));
+    // V2 layout puts every flow at flows/<name>/FLOW.md, so the
+    // grandparent dir is the canonical root for RUN FLOW resolution.
+    const flowsDir = flowsDirOverride ?? path.dirname(path.dirname(file));
+    const pass1Results = lint.runPass1(flow, {
+      flowsDir,
+      allFlows: allParsed ?? undefined,
+      filePath: file,
+      rawContent: content,
+    });
+    return lint.formatJSON(path.basename(file), flow, pass1Results, null);
   });
+
+  return results.length === 1 ? results[0] : results;
+}
+
+// Resolve and dynamic-import the bundled lint module. Two candidate
+// locations are checked because the plugin build emits to both
+// `flowdown/runtime/lib/lint.mjs` (alongside the source CLI; shipped by
+// deploy-mai.sh) and `plugin/dist/flowdown/lib/lint.mjs` (Docker /
+// bundled install). The CLI file may run from either.
+async function loadLocalLintLib() {
+  // Use fileURLToPath, not URL.pathname — on Windows the pathname starts
+  // with a stray "/" before the drive letter, which then double-prefixes
+  // when path.resolve runs.
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.resolve(here, "..", "lib", "lint.mjs"),       // flowdown/runtime/lib/lint.mjs
+    path.resolve(here, "..", "..", "lib", "lint.mjs"), // plugin/dist/flowdown/lib/lint.mjs
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return import(new URL(`file://${candidate.replace(/\\/g, "/")}`).href);
+    }
+  }
+  throw new CliError(
+    `flowdown lint library bundle not found. Tried: ${candidates.join(", ")}. ` +
+    `Rebuild via plugin/scripts/build.mjs and redeploy.`,
+    EXIT_RUNTIME_FAILURE,
+  );
+}
+
+// Walk a path argument into one or more FLOW.md files.
+//   - Absolute path to a *.flow.md / FLOW.md file → that file
+//   - Directory → every FLOW.md found underneath (recursive)
+// Matches the gateway handler's behaviour.
+function findFlowFiles(target) {
+  const stat = fs.statSync(target, { throwIfNoEntry: false });
+  if (!stat) return [];
+  if (stat.isFile()) return /(?:flow\.md|FLOW\.md)$/i.test(target) ? [target] : [];
+  if (!stat.isDirectory()) return [];
+  const out = [];
+  function visit(dir) {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
+    catch { return; }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isFile() && /(?:flow\.md|FLOW\.md)$/i.test(entry.name)) out.push(full);
+      else if (entry.isDirectory() && !entry.name.startsWith(".")) visit(full);
+    }
+  }
+  visit(target);
+  return out;
 }
 
 async function cmdOperatorNotify(args, transport) {

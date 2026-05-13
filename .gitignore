@@ -5,6 +5,7 @@ node_modules/
 dist/
 build/
 build-info.json
+flowdown/runtime/lib/lint.mjs
 
 # IDE
 .vscode/
