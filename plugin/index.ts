@@ -198,11 +198,12 @@ import { createToolsSearchTool } from "./src/tools/tools-search.js";
 import { createToolsLoadTool } from "./src/tools/tools-load.js";
 import { createToolsListTool } from "./src/tools/tools-list.js";
 import { createToolsManageTool } from "./src/tools/tools-manage.js";
-import { resolveToolVisibility } from "./src/tools-visibility.js";
+import { resolveToolVisibility, selfHealFromHistory } from "./src/tools-visibility.js";
 import { buildHintedToolsSection, buildToolsetsSection } from "./src/tools-prompt-builder.js";
 import { createSaveMemoryTool } from "./src/tools/save-memory.js";
 import { recordPluginTool } from "./src/tool-registry.js";
 import { recordToolFailure, detectToolFailure, TOOL_FAILURE_INLINE_HINT, TOOL_SUCCESS_AFTER_FAILURE_HINT, consumeSuccessHint } from "./src/turn-failures.js";
+import { recordToolCallOutcome, consumeNotFoundWarning } from "./src/tool-not-found-tracker.js";
 import { createSkillsRefreshTool } from "./src/tools/skills-refresh.js";
 import { createSkillsLoadTool } from "./src/tools/skills-load.js";
 import { createFlowdownLintTool, handleFlowdownLint } from "./src/tools/flowdown-lint.js";
@@ -1282,12 +1283,26 @@ const teamOrchestration = {
       try {
         const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "";
         if (sessionKey && tn) {
+          const rawResult = event?.result ?? event?.output ?? event?.toolResult;
           const failureMessage = detectToolFailure({
             isError: event?.isError,
             error: event?.error,
-            result: event?.result ?? event?.output ?? event?.toolResult,
+            result: rawResult,
           });
           if (failureMessage) recordToolFailure(sessionKey, tn, failureMessage);
+          // Track consecutive "Tool X not found" failures so the next prompt
+          // build can break the agent out of a retry loop with a strong
+          // warning. Catches the long-tail case where the in-memory promotion
+          // store died (gateway restart) AND disk persistence + history
+          // self-healing both missed.
+          recordToolCallOutcome({
+            sessionKey,
+            toolName: typeof tn === "string" ? tn : undefined,
+            isError: !!event?.isError,
+            resultText: typeof rawResult === "string"
+              ? rawResult
+              : (typeof event?.error === "string" ? event.error : ""),
+          });
         }
       } catch { /* never break the hook chain on failure tracking */ }
 
@@ -2012,6 +2027,19 @@ const teamOrchestration = {
           const workspaceDir = agentEntry?.workspace
             ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
           const promptConfig = await getPromptConfigCached(workspaceDir, resolveRoleHint(agentId));
+
+          // Self-heal: scan recent message history for prior `tools_load`
+          // results and re-promote any names missing from the (in-memory +
+          // on-disk) promotion store. Catches sessions that crossed a
+          // gateway restart before disk persistence shipped, and any case
+          // where the disk write was missed. Idempotent.
+          if (sessionKey && Array.isArray(event.messages)) {
+            const healed = selfHealFromHistory(sessionKey, event.messages);
+            if (healed.restored.length > 0) {
+              console.log(`[tools-visibility] self-healed ${healed.restored.length} promoted tool(s) for ${sessionKey}: ${healed.restored.join(", ")}`);
+            }
+          }
+
           const visibility = resolveToolVisibility(promptConfig, agentId, sessionKey);
           const allow = visibility.forceLoaded.map((t) => t.name);
           if (allow.length === 0) return {};
@@ -2252,13 +2280,20 @@ const teamOrchestration = {
       // -- those are part of message history, not the cached system prefix,
       // so they cost nothing in cache churn.
 
+      // Loop-guard warning: if the agent has hit "Tool X not found" twice in
+      // a row on the same tool, inject a strong note telling it to stop and
+      // re-load via tools_load. Cleared once any other call succeeds (or
+      // changes target). See plugin/src/tool-not-found-tracker.ts.
+      const notFoundWarning = sessionKey ? consumeNotFoundWarning(sessionKey) : null;
+
       const buildSystemPrompt = (jobContextText?: string): string => {
         // Stable ordering. The nano-* skills (force-loaded) define the
         // operating model before personality, user profile, or memory --
         // `nano-main-identity` (main only) + `nano-loop` (all active agents)
         // anchor the block.
         const sections = [
-          updateGateDirective, // main-only; empty unless platform is stale -- top so main sees it first
+          notFoundWarning,     // urgent loop-break, top so the agent sees it first
+          updateGateDirective, // main-only; empty unless platform is stale
           customPrepend,
           forgeSessionDirective,
           flowEditorDirective,
