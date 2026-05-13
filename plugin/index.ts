@@ -7,6 +7,7 @@ import * as os from "os";
 import * as path from "path";
 
 import { VoiceTunnelClient } from "./src/voice-tunnel.js";
+import { streamRewriteTranscript } from "./src/transcript-stream.js";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { emptyPluginConfigSchema } from "openclaw/plugin-sdk";
 import { createOrchestrationService } from "./src/orchestrator.js";
@@ -6579,55 +6580,47 @@ const teamOrchestration = {
           return;
         }
 
-        // 2. Read source transcript lines, keeping entries up to the cutoff
-        const raw = await fs.readFile(sourceFile, "utf-8");
-        const lines = raw.split("\n");
-        const keptLines: string[] = [];
-        let seq = 0;
-        let msgCount = 0;
-
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed) continue;
-          let parsed: any;
-          try { parsed = JSON.parse(trimmed); } catch { continue; }
-
-          const hasMessage = !!parsed.message;
-          const isCompaction = parsed.type === "compaction";
-
-          if (hasMessage || isCompaction) {
-            seq++;
-            // Seq-based cutoff
-            if (useSeq && seq > cutoffSeq) break;
-            // Legacy count-based cutoff (counts user/assistant only)
-            const role = hasMessage ? parsed.message?.role : null;
-            const isConversationMsg = role === "user" || role === "assistant";
-            if (!useSeq && isConversationMsg) {
-              if (msgCount >= legacyCutoff) break;
-            }
-            if (isConversationMsg) msgCount++;
-          }
-
-          keptLines.push(trimmed);
-        }
-
-        if (keptLines.length === 0) {
-          respond(false, { error: "empty_transcript", message: "Source transcript has no messages to fork." });
-          return;
-        }
-
-        // 3. Generate new session identity
+        // 2. Generate new session identity (do this before streaming so we can
+        //    write directly to the destination file instead of buffering kept
+        //    lines in memory -- the source file may be many MB).
         const sourceAgentId = parseAgentIdFromKey(sourceSessionKey) || "main";
         const newSessionId = randomUUID();
         const newSessionKey = `agent:${sourceAgentId}:aa:${randomUUID()}`;
-
-        // 4. Write new transcript JSONL
         const sessionsDir = nodePath.join(
           os.homedir(), ".openclaw", "agents", sourceAgentId, "sessions",
         );
         await fs.mkdir(sessionsDir, { recursive: true });
         const newFile = nodePath.join(sessionsDir, `${newSessionId}.jsonl`);
-        await fs.writeFile(newFile, keptLines.join("\n") + "\n", "utf-8");
+
+        // 3. Stream-copy source -> destination, applying the cutoff. Peak
+        //    memory stays bounded regardless of source file size.
+        let msgCount = 0;
+        const result = await streamRewriteTranscript({
+          source: sourceFile,
+          destination: newFile,
+          decide: (parsed, _raw, seq) => {
+            if (!parsed) return "skip"; // Legacy fork drops unparseable lines
+            const hasMessage = !!parsed.message;
+            const isCompaction = parsed.type === "compaction";
+            const isMessageEntry = hasMessage || isCompaction;
+
+            if (isMessageEntry) {
+              if (useSeq && seq > cutoffSeq) return "stop";
+              const role = hasMessage ? parsed.message?.role : null;
+              const isConversationMsg = role === "user" || role === "assistant";
+              if (!useSeq && isConversationMsg && msgCount >= legacyCutoff) return "stop";
+              if (isConversationMsg) msgCount++;
+            }
+            return "keep";
+          },
+        });
+
+        if (result.linesKept === 0) {
+          // Clean up the empty file we just created.
+          try { await fs.unlink(newFile); } catch { /* ignore */ }
+          respond(false, { error: "empty_transcript", message: "Source transcript has no messages to fork." });
+          return;
+        }
 
         // 5. Register in the per-agent sessions.json
         const sessionsJsonPath = nodePath.join(sessionsDir, "sessions.json");
@@ -6703,44 +6696,38 @@ const teamOrchestration = {
           return;
         }
 
-        // 2. Read all lines, count seq the same way readSessionMessages does
-        //    (increment for entries with .message or type=compaction)
-        const raw = await fs.readFile(filePath, "utf-8");
-        const lines = raw.split("\n");
-        const kept: string[] = [];
-        let seq = 0;
+        // 2. Stream-rewrite the transcript, dropping entries whose seq matches.
+        //    The helper writes to a sibling temp file and atomically renames on
+        //    success, so peak memory stays bounded and a crash mid-rewrite
+        //    leaves the original intact.
         let removedCount = 0;
         let totalMsgCount = 0;
 
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed) continue;
+        await streamRewriteTranscript({
+          source: filePath,
+          destination: filePath,
+          decide: (parsed, _raw, seq) => {
+            // Legacy behaviour: unparseable lines pass through.
+            if (!parsed) return "keep";
 
-          let parsed: any;
-          try { parsed = JSON.parse(trimmed); } catch { kept.push(trimmed); continue; }
+            const hasMessage = !!parsed.message;
+            const isCompaction = parsed.type === "compaction";
 
-          const hasMessage = !!parsed.message;
-          const isCompaction = parsed.type === "compaction";
-
-          if (hasMessage || isCompaction) {
-            seq++;
-            if (hasMessage) totalMsgCount++;
-            if (seqsToRemove.has(seq)) {
-              if (hasMessage) removedCount++;
-              continue; // skip this entry
+            if (hasMessage || isCompaction) {
+              if (hasMessage) totalMsgCount++;
+              if (seqsToRemove.has(seq)) {
+                if (hasMessage) removedCount++;
+                return "skip";
+              }
             }
-          }
-
-          kept.push(trimmed);
-        }
+            return "keep";
+          },
+        });
 
         if (removedCount === 0) {
           respond(false, { error: "message_not_found", message: "No matching transcript entries found." });
           return;
         }
-
-        // 3. Rewrite the transcript
-        await fs.writeFile(filePath, kept.join("\n") + "\n", "utf-8");
 
         // 4. Update session index so search/sidebar reflect the change
         const remaining = totalMsgCount - removedCount;
@@ -6785,41 +6772,37 @@ const teamOrchestration = {
           return;
         }
 
-        const raw = await fs.readFile(filePath, "utf-8");
-        const lines = raw.split("\n");
-        const kept: string[] = [];
-        let seq = 0;
+        // Stream-rewrite, dropping everything after cutoffSeq. In-place
+        //    rewrite uses the helper's temp-file + atomic rename so a crash
+        //    mid-rewrite leaves the original intact.
         let totalMsgCount = 0;
         let removedCount = 0;
 
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed) continue;
+        await streamRewriteTranscript({
+          source: filePath,
+          destination: filePath,
+          decide: (parsed, _raw, seq) => {
+            // Legacy behaviour: unparseable lines pass through.
+            if (!parsed) return "keep";
 
-          let parsed: any;
-          try { parsed = JSON.parse(trimmed); } catch { kept.push(trimmed); continue; }
+            const hasMessage = !!parsed.message;
+            const isCompaction = parsed.type === "compaction";
 
-          const hasMessage = !!parsed.message;
-          const isCompaction = parsed.type === "compaction";
-
-          if (hasMessage || isCompaction) {
-            seq++;
-            if (hasMessage) totalMsgCount++;
-            if (seq > cutoffSeq) {
-              if (hasMessage) removedCount++;
-              continue; // skip everything after the cutoff
+            if (hasMessage || isCompaction) {
+              if (hasMessage) totalMsgCount++;
+              if (seq > cutoffSeq) {
+                if (hasMessage) removedCount++;
+                return "skip";
+              }
             }
-          }
-
-          kept.push(trimmed);
-        }
+            return "keep";
+          },
+        });
 
         if (removedCount === 0) {
           respond(true, { ok: true, messagesRemoved: 0, messagesRemaining: totalMsgCount });
           return;
         }
-
-        await fs.writeFile(filePath, kept.join("\n") + "\n", "utf-8");
 
         // Update session index so search/sidebar reflect the change
         const remaining = totalMsgCount - removedCount;
