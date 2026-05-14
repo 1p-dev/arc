@@ -135,7 +135,10 @@ import { setupOperatorChannel } from "./src/setup-operator-channel.js";
 import { registerFlowRuntimeGateway } from "./src/flowRuntimeGateway.js";
 import { registerFlowTriggerGateway } from "./src/flowTriggerRuntime.js";
 import { bindEventBus as bindEventBusV4 } from "./src/runtime-v4/eventBus.js";
-import { startDispatcher as startDispatcherV4 } from "./src/runtime-v4/dispatcher.js";
+import {
+  startDispatcher as startDispatcherV4,
+  autoTouchForSession as autoTouchForSessionV4,
+} from "./src/runtime-v4/dispatcher.js";
 import { registerCoreVerbs as registerCoreVerbsV4 } from "./src/runtime-v4/verbs.js";
 import { registerAskVerbs as registerAskVerbsV4 } from "./src/runtime-v4/asks.js";
 import { registerAskHumanVerbs as registerAskHumanVerbsV4 } from "./src/runtime-v4/askHuman.js";
@@ -1742,6 +1745,22 @@ const teamOrchestration = {
         emitSessionIndexUpdated(sessionKey, { action: "message", agentId: ctx.agentId });
       } catch (err) {
         api.logger.warn(`session-index: before_message_write failed: ${err}`);
+      }
+
+      // Flow Runtime v4 — outbound auto-touch (SURFACE.md § 7). When
+      // the assistant produces a non-empty outbound on a session that
+      // owns open pending asks, reset their idle deadlines. This is
+      // the outbound counterpart to the inbound auto-touch already in
+      // the dispatcher's message_received handler. Without this, an
+      // ask whose host is doing all the talking would idle-time-out
+      // mid-conversation. Best-effort only; failures are logged but
+      // never block the message write.
+      if (role === "assistant") {
+        try {
+          autoTouchForSessionV4(sessionKey);
+        } catch (err) {
+          api.logger.warn(`[runtime-v4 auto-touch] outbound: ${(err as Error).message}`);
+        }
       }
     });
 

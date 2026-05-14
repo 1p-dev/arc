@@ -235,6 +235,23 @@ function enrichInboundWithContact(event: FlowEvent): void {
 }
 
 /**
+ * Reset the idle timer on every open ask bound to the given session.
+ * Used by the `before_message_write` hook when the assistant writes
+ * an outbound on the host conversation — SURFACE.md § 7 includes
+ * "mediator's outbound through channel_send on the bound channel" in
+ * the auto-touch list, and the host LLM IS the mediator under Pattern
+ * A. This is the outbound counterpart to autoTouchForInbound.
+ */
+export function autoTouchForSession(sessionKey: string): number {
+  if (!sessionKey) return 0;
+  const asks = listOpenAsksForMediator(sessionKey);
+  for (const ask of asks) {
+    touchIdleDeadline(ask.correlationId);
+  }
+  return asks.length;
+}
+
+/**
  * Reset the idle timer on every open ask whose mediatorSessionKey
  * matches the session that owns this inbound channel message.
  *

@@ -176,18 +176,27 @@ export class FlowdownRuntime {
   // fire+await) live below the raw bindings — they call the same
   // primitives.
 
-  /** Per-run K/V state. `__rt.*` keys are runtime-reserved. */
+  /** Per-run K/V state. `__rt.*` keys are runtime-reserved.
+   *  Accepts either positional args (`state.get("key")`) or an
+   *  options object (`state.get({key: "..."})`) — the templates and
+   *  SURFACE.md examples use the object form. */
   state = {
-    get: async (key) => this.call("flow.runtime.state.get", {
-      key: requiredString(key, "key"),
-    }),
-    set: async (key, value) => this.call("flow.runtime.state.set", {
-      key: requiredString(key, "key"),
-      value,
-    }),
-    delete: async (key) => this.call("flow.runtime.state.delete", {
-      key: requiredString(key, "key"),
-    }),
+    get: async (keyOrOpts) => {
+      const key = typeof keyOrOpts === "string" ? keyOrOpts : keyOrOpts?.key;
+      return this.call("flow.runtime.state.get", { key: requiredString(key, "key") });
+    },
+    set: async (keyOrOpts, value) => {
+      const key = typeof keyOrOpts === "string" ? keyOrOpts : keyOrOpts?.key;
+      const v   = typeof keyOrOpts === "string" ? value     : keyOrOpts?.value;
+      return this.call("flow.runtime.state.set", {
+        key: requiredString(key, "key"),
+        value: v,
+      });
+    },
+    delete: async (keyOrOpts) => {
+      const key = typeof keyOrOpts === "string" ? keyOrOpts : keyOrOpts?.key;
+      return this.call("flow.runtime.state.delete", { key: requiredString(key, "key") });
+    },
   };
 
   /** ASK_AGENT — fire a passthrough/named-agent LLM call; resolves via ask.completed. */
@@ -268,6 +277,17 @@ export class FlowdownRuntime {
       timeoutMs: options.timeoutMs ?? undefined,
     });
   }
+
+  // SURFACE.md verb names (snake_case) as aliases. The JS SDK's
+  // canonical method names are camelCase; the verb names mirror the
+  // gateway-side RPC labels so templates/examples can stay readable
+  // and language-agnostic-looking. Both forms are supported.
+  ask_agent(options)    { return this.askAgent(options); }
+  ask_human(options)    { return this.askHuman(options); }
+  ask_flow(options)     { return this.askFlow(options); }
+  notify_human(options) { return this.notifyHuman(options); }
+  asks_list(options)    { return this.asksList(options); }
+  await(options)        { return this.awaitMatch(options); }
 
   /** Mediator-side timer verbs (only the bound mediator session may call). */
   async touch(correlationId) {
