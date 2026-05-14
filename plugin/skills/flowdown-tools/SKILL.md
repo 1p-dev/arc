@@ -1,6 +1,6 @@
 ---
 name: flowdown-tools
-description: The Flowdown tool surface — runtime CLI for artifacts, gateway management methods for the build chat and coordinator, provider lifecycle, build/run management, diagnostics. Reflects the v3 narrow-CLI model.
+description: The Flowdown tool surface — runtime verbs for artifacts (SDK / CLI / gateway RPC), mediator plugin tools, gateway management methods for the build chat and coordinator, provider lifecycle, build/run management, diagnostics. Reflects the Flow Runtime v4 contract.
 color: slate
 emoji: "🛠️"
 vibe: The control surface for Flowdown builds, runs, providers, and runtime diagnostics.
@@ -8,27 +8,40 @@ metadata:
   openclaw:
     emoji: "\U0001F6E0"
     always: false
-tags: [flowdown, cli, sdk, runtime, providers, gateway-methods]
+tags: [flowdown, sdk, cli, runtime, providers, gateway-methods, runtime-v4]
 disable-model-invocation: true
 ---
 
 # Flowdown Tools — surface reference
 
-Two surfaces, deliberately separate:
+Three surfaces, deliberately separate:
 
-- **Runtime CLI** — what compiled artifacts (flow + provider) call to
-  report into Easy. Narrow.
+- **Runtime verbs** — what compiled artifacts use to talk to the
+  runtime. The same 12 verb groups are exposed three ways:
+  - `rt.*` methods on the `FlowdownRuntime` SDK (the in-process
+    JS class artifacts default to)
+  - `flowdown <verb>` CLI (for language-agnostic artifacts or
+    hand-shelled debugging)
+  - `flow.runtime.<verb>` gateway RPC (the canonical wire protocol;
+    SDK + CLI both speak this)
+- **Mediator plugin tools** — `complete_ask` / `fail_ask` / `touch` /
+  `extend`. The host LLM session that owns an `ask_human` calls
+  these via the OpenClaw plugin tool surface. NOT runtime verbs;
+  NOT for artifacts.
 - **Gateway management methods** — RPCs the build chat, coordinator,
-  UI, and tests use to drive the lifecycle. Not for use from inside an
-  artifact.
+  UI, and tests use to drive the lifecycle. NOT for use from inside
+  an artifact.
 
 For everything that isn't a platform-mediated call, artifacts use
 normal language libraries (npm) and read credentials from
 `<workspace>/config/credentials/<service>.json`.
 
-## Runtime CLI
+Full surface spec: [SURFACE.md](../../planning/runtime-v4/SURFACE.md).
 
-Local command is `flowdown`. Resolve via `FLOWDOWN_CLI_PATH`, otherwise
+## Runtime verbs (the 12)
+
+The complete runtime surface. Same shape via SDK / CLI / RPC. The CLI
+binary is `flowdown`; resolve via `FLOWDOWN_CLI_PATH`, otherwise
 `PATH`. Default-host paths:
 
 - `~/.openclaw/extensions/team-orchestration/flowdown/runtime/cli/flowdown.mjs`
@@ -37,54 +50,188 @@ Local command is `flowdown`. Resolve via `FLOWDOWN_CLI_PATH`, otherwise
 The CLI writes JSON to stdout on success; diagnostics + errors to
 stderr.
 
-| Command | Purpose |
+### ASK — fire, get correlationId, resume via subsequent `await`
+
+| SDK | CLI | Gateway RPC | Purpose |
+|---|---|---|---|
+| `rt.ask_human({target, goal, schema, ...})` | `flowdown ask-human --json '{...}'` | `flow.runtime.askHuman` | Fire a human-mediated question. Returns `{correlationId}`. |
+| `rt.ask_agent({prompt, schema, agent?, ...})` | `flowdown ask-agent --json '{...}'` | `flow.runtime.askAgent` | Fire an LLM call. Returns `{correlationId}`. |
+| `rt.ask_flow({flowName, input, schema, ...})` | `flowdown ask-flow --json '{...}'` | `flow.runtime.askFlow` | Fire a sub-flow run; resolves when child terminates. Returns `{correlationId}`. |
+
+`AskHumanTarget` shapes (see [SURFACE.md § 3](../../planning/runtime-v4/SURFACE.md) +
+[CONTACTS.md § 3](../../planning/runtime-v4/CONTACTS.md)):
+
+- `{kind:"operator"}` — primary operator from the contacts directory
+- `{kind:"contact", id}` — named contact
+- `{kind:"channel", channel, to, account?}` — explicit recipient, bypasses directory
+- `{kind:"session", sessionKey}` — inject into an existing session (smoke / Pattern A pin)
+
+### NOTIFY — one-way push, fire and forget
+
+| SDK | CLI | Gateway RPC |
+|---|---|---|
+| `rt.notify_human({target, message, urgency?})` | `flowdown notify-human --json '{...}'` | `flow.runtime.notifyHuman` |
+
+No correlationId. Returns `{delivered: [{channel, ok}]}` synchronously.
+
+### EMIT — ambient observability + per-run state
+
+| SDK | CLI | Gateway RPC |
+|---|---|---|
+| `rt.log({level, message, data?})` | `flowdown log <message> [--level X] [--data-json J]` | `flow.runtime.log` |
+| `rt.status({message, data?})` | `flowdown status <message> [--data-json J]` | `flow.runtime.status` |
+| `rt.progress({completed, total?, label?})` | `flowdown progress --completed N [--total N] [--label T]` | `flow.runtime.progress` |
+| `rt.event({type, payload?})` | `flowdown event <type> [--payload-json J]` | `flow.runtime.event` |
+| `rt.state.get({key})` | `flowdown state-get --key K` | `flow.runtime.state.get` |
+| `rt.state.set({key, value})` | `flowdown state-set --key K --value-json J` | `flow.runtime.state.set` |
+| `rt.state.delete({key})` | `flowdown state-delete --key K` | `flow.runtime.state.delete` |
+| `rt.result({data})` | `flowdown result --json J` | `flow.runtime.result` (terminal — call once) |
+| `rt.heartbeat()` | `flowdown heartbeat` | `flow.runtime.heartbeat` (within-invocation only) |
+
+State keys starting with `__rt.*` are reserved for compiler-emitted
+state-machine cursors — compilers may use that namespace freely; the
+runtime no longer blocks artifact writes there. User state lives
+under any other key.
+
+### SUSPEND — the only way to wait
+
+| SDK | CLI | Gateway RPC |
+|---|---|---|
+| `rt.await({match, timeoutMs?})` | `flowdown await --match-json '{...}' [--timeout-ms N]` | `flow.runtime.awaitRegister` |
+
+After `rt.await` the artifact MUST exit 0. The runtime treats
+exit-0-with-open-waits as **suspended**; exit-0-with-no-waits-and-no-result
+as **completed**; non-zero as **failed**. The dispatcher re-spawns the
+artifact with `EASY_INVOCATION_REASON=resume` and
+`EASY_RESUME_EVENT_JSON` set when a matching event lands.
+
+`EventMatcher` kinds: `correlation`, `channel_message`, `webhook`,
+`timer`, `flow.event`, `any_of: [...]`. See [SURFACE.md § 5](../../planning/runtime-v4/SURFACE.md).
+
+### WEBHOOK — register external callback URL
+
+> **Status:** Design-locked in [SURFACE.md § 3](../../planning/runtime-v4/SURFACE.md), not yet implemented in the gateway (no `webhook.ts` in `plugin/src/runtime-v4/`). Compilers should NOT emit `rt.webhook.register` calls in production templates until this lands. The `webhook-then-approve` v4 template is parked in `planning/runtime-v4/templates/` for the same reason.
+
+| SDK | CLI | Gateway RPC |
+|---|---|---|
+| `rt.webhook.register({expiry?})` | `flowdown rpc flow.runtime.webhook.register --json '{...}'` | `flow.runtime.webhook.register` |
+
+Returns `{correlationId, url}`. The artifact passes the URL to the
+external system; on POST, the runtime publishes
+`webhook.fired {correlationId, payload:{method, headers, body}}` onto
+the bus. The artifact's `await({kind:"webhook", correlationId})`
+matches.
+
+### LIST — visibility / management
+
+| SDK | CLI | Gateway RPC |
+|---|---|---|
+| `rt.asks.list({ownerRunId?, status?, limit?})` | `flowdown asks-list [--owner-run-id ID] [--status S]` | `flow.runtime.asks.list` |
+
+Read-only. Used by UI surfaces, diagnostics, operator-side inspection.
+Not normally called from artifacts.
+
+### MEDIA — read attachments from inbound channel events
+
+> **Status:** Design-locked in [SURFACE.md § 3](../../planning/runtime-v4/SURFACE.md), not yet implemented in the gateway (no `media.ts` in `plugin/src/runtime-v4/`). Compilers should NOT emit `rt.media.read` calls until this lands. Flows that need attachments today should fall back to the channel plugin's existing media surface (channel-specific) and accept that the v4 unified `MediaRef` resolution is pending.
+
+| SDK | CLI | Gateway RPC |
+|---|---|---|
+| `rt.media.read({ref})` | `flowdown rpc flow.runtime.media.read --json '{"ref":"..."}'` | `flow.runtime.media.read` |
+
+Returns `{contentType, bytes, filename?, sizeBytes}`. Refs are scoped
+to the originating run + the channel plugin that produced them; they
+expire on the channel's media-cache schedule (typically 24h ephemeral,
+longer for email/file-backed). Persist bytes yourself if you need them
+beyond the run.
+
+### CONTACTS — read the directory
+
+| SDK | CLI | Gateway RPC |
+|---|---|---|
+| `rt.contacts.find({channel, address})` | `flowdown contacts-find-by-address --channel C --address A` | `flow.runtime.contacts.findByAddress` |
+| `rt.contacts.get({id})` | `flowdown contacts-get --id I` | `flow.runtime.contacts.get` |
+| (SDK helper) | `flowdown contacts-find` | `flow.runtime.contacts.find` (list contacts) |
+| (SDK helper) | `flowdown contacts-primary [--kind operator]` | `flow.runtime.contacts.primary` |
+
+Read-only for artifacts. Contact lifecycle (add/edit/remove) is owned
+by the operator UI and the agent's `contacts.*` agent tools. A flow
+that wants a new contact added should `notify_human` and let the
+operator decide. See [CONTACTS.md](../../planning/runtime-v4/CONTACTS.md).
+
+### TIMER — mediator-only
+
+| SDK | CLI | Gateway RPC |
+|---|---|---|
+| `rt.touch({correlationId})` | `flowdown touch --correlation-id ID` | `flow.runtime.touch` |
+| `rt.extend({correlationId, addMs})` | `flowdown extend --correlation-id ID --add-ms N` | `flow.runtime.extend` |
+
+Only the mediator session that owns the ask may call these. Gateway
+verifies the calling session matches the ask's `mediatorSessionKey`;
+calls from other contexts return `unauthorized`. The runtime
+auto-touches `idleDeadline` on inbound/outbound activity on the bound
+channel — the mediator only needs `touch` manually before silent
+thinking, and `extend` when the conversation genuinely needs more time.
+
+## Mediator plugin tools
+
+These are NOT runtime verbs. They live on the OpenClaw plugin tool
+surface and are scoped to the session that holds an open ask. Call
+sites:
+
+- **Pattern A** — the operator's existing main session. The auto-loaded
+  `flow-ask-mediator` skill + a `before_prompt_build` hook injects
+  `PENDING_FLOW_ASKS` into the system prompt; the host LLM uses these
+  tools to complete or fail the ask.
+- **Pattern B/C** — a fresh mediator subagent spawned via
+  `subagent.run` for ephemeral channels (web one-shot, email one-shot,
+  etc.). Same tool surface, different session key.
+
+| Tool | Purpose |
 |---|---|
-| `flowdown log [--level info\|warn\|error\|debug] <message> [--data-json JSON]` | Runtime log event |
-| `flowdown status <message> [--data-json JSON]` | Operator-facing status |
-| `flowdown progress --completed N [--total N] [--label TEXT]` | Batch / loop progress |
-| `flowdown event <type> [--payload-json JSON]` | Typed runtime event |
-| `flowdown result --json JSON` (or `--file FILE`) | Final run result (call once) |
-| `flowdown heartbeat` | Returns `{ stopRequested }`; honour it in long loops |
-| `flowdown call-agent --prompt-file FILE [--agent ID] [--schema-file FILE] [--timeout-ms N]` | Reasoning via an Easy agent |
-| `flowdown operator-notify --message TEXT [--urgency low\|fyi\|normal\|urgent]` | Operator notification |
-| `flowdown operator-ask --message TEXT [--correlation-id ID] [--timeout-ms N]` | Operator question with tracked reply |
-| `flowdown rpc <method> --json JSON` | Escape hatch for documented runtime methods |
-| `flowdown doctor [--runtime]` | Local CLI / runtime health check |
-| `flowdown commands` | Print local command catalogue |
-| `flowdown lint <FLOW.md> [--flows-dir PATH]` | Static lint a FLOW.md (or a directory of flows) before compiling. **Runs entirely locally** — no gateway, no env vars needed; safe to call from the agent's `exec` tool or any dev shell. Returns JSON; non-zero exit on parse/structural errors. Pass a directory to lint every `FLOW.md` underneath. |
-| `flowdown tool <name> --json '{...}'` | Call any exposed Flowdown runtime tool (`channel_send`, `operator_notify`, `operator_ask`, `bindings.check`, ...) |
-| `flowdown bindings check --requirements-file F.json --bindings-file F.json` | Validate a bindings JSON against a requirements file |
+| `complete_ask({correlationId, payload})` | Submit the schema-validated typed payload; runtime publishes `ask.completed`. |
+| `fail_ask({correlationId, reason})` | Give up; runtime publishes `ask.failed` with the reason. |
+| `touch({correlationId})` | Reset the idle deadline (same as the mediator runtime verb above). |
+| `extend({correlationId, addMs})` | Push the hard deadline. |
 
-`operator-notify` and `operator-ask` are aliases of `tool operator_notify` / `tool operator_ask` — same RPC underneath, friendlier surface.
+The runtime force-attaches `complete_ask` / `fail_ask` / `touch` /
+`extend` to a session's API tools field for any turn where
+`listOpenAsksForMediator(sessionKey).length > 0`. Compilers and
+artifacts NEVER call these directly; only the mediator session does.
 
-That's the whole runtime CLI.
+## Smoke env vars
 
-Spec: [FLOWDOWN-TOOLS-SPEC.md](../../planning/flowdown/FLOWDOWN-TOOLS-SPEC.md).
+When the platform runs an artifact under acceptance smoke:
 
-### Exit codes
+- `FLOWDOWN_TEST_MODE=1`
+- `FLOWDOWN_ACCEPTANCE_SMOKE=1`
+- `FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1`
+
+Smoke runs **in one process** — `rt.await` does NOT terminate the
+process; the runtime returns the next scripted event from
+`manifest.smokeTape` synchronously. `rt.notify_*` logs but doesn't
+deliver. `rt.webhook.register` returns a fake URL. `rt.touch` /
+`rt.extend` are no-ops.
+
+External libs the artifact uses directly (Stripe SDK, IMAP, raw `fetch`,
+file writes outside `FLOWDOWN_APP_DATA_DIR`) are NOT covered by the
+smoke env vars. Templates burn in the
+`if (!SMOKE) { /* external call */ }` guard at every external-call site.
+
+Full smoke contract: [SURFACE.md § 9](../../planning/runtime-v4/SURFACE.md#9-smoke-contract).
+
+## Exit codes
 
 | Code | Meaning |
 |---|---|
-| 0 | Success |
+| 0 + open waits | **Suspended** — dispatcher will re-spawn on match |
+| 0 + no waits + no result | **Completed** (no work to do) |
+| 0 + `rt.result(...)` called | **Completed** with result |
+| non-zero | **Failed** — healing analysis may trigger |
 | 2 | Invalid CLI input (artifact bug) |
-| 3 | Runtime failure |
-| 4 | Agent timeout |
-| 5 | Agent schema validation failed |
-| 6 | Stop requested |
 
-### Smoke env vars
-
-When the platform runs an artifact in acceptance smoke or operator
-test:
-
-- `FLOWDOWN_TEST_MODE=1`
-- `FLOWDOWN_ACCEPTANCE_SMOKE=1` (acceptance only)
-- `FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1`
-
-`operator-notify` and `operator-ask` already dry-run inside the
-runtime under these flags. The artifact must also stub its own
-external library calls (Telegraf, Slack, fetch, etc.) when
-`FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1`.
+The artifact does not signal "suspended" with a special code. The
+runtime infers it from open waits at exit-0.
 
 ## Gateway management methods
 
@@ -92,25 +239,30 @@ external library calls (Telegraf, Slack, fetch, etc.) when
 
 - `flow.compile.start` — start a managed compile job
 - `flow.build` — register a compiled artifact (static check + smoke
-  run + trigger registration). Returns `{ build, acceptance, triggers }`.
+  tape replay + trigger registration). Returns `{build, acceptance, triggers}`.
 - `flow.builds.get` / `.list` / `.cleanup`
 
-`flow.build` request shape:
+`flow.build` request shape (v4):
 
-```json
+```jsonc
 {
   "workspaceId": "...",
-  "flowName": "...",
-  "flowPath": "flows/<name>/FLOW.md",
-  "sourceText": "...",
-  "artifact": { "command": "node", "args": ["artifact.mjs"], "cwd": "..." },
+  "flowName":    "...",
+  "flowPath":    "flows/<name>/FLOW.md",
+  "sourceText":  "...",
+  "artifact":    { "command": "node", "args": ["artifact.mjs"], "cwd": "..." },
   "triggerSubscriptions": [...],
-  "smokeInput": { "trigger": {...}, "payload": {...} },
-  "bindings": { "credentials": [...] }
+  "smokeTape":   [{ "for": "ask_human:step=decide", "payload": { ... } }, ...],
+  // OR for multi-branch coverage:
+  // "smokeRuns": [{ "tape": [...] }, { "tape": [...] }],
+  "bindings":    { "credentials": [...] }
 }
 ```
 
-Spec: [FLOW-RUNTIME-SPEC.md](../../planning/flowdown/FLOW-RUNTIME-SPEC.md).
+Note: `smokeInput` (v3) is gone; `smokeTape` (or `smokeRuns`) is the
+v4 acceptance contract. Each tape entry has a `for` key matching the
+artifact's `metadata.__rt.smokeKey` on the corresponding `ask_*` /
+`await` call.
 
 ### Runs
 
@@ -133,15 +285,29 @@ Spec: [FLOW-RUNTIME-SPEC.md](../../planning/flowdown/FLOW-RUNTIME-SPEC.md).
 - `flow.events.list` / `.replay`
 - `flow.providerState.get` / `.set` / `.delete` — provider-scoped state
 
-## Who calls what
+### Contacts (agent-side, not artifact-side)
 
-| Surface | Calls |
+Contacts directory writes go through ONE agent-callable tool —
+`contacts_manage` — not through individual gateway methods. The tool
+factory captures the agent's workspaceId at registration; the LLM
+just supplies an action and the action's params.
+
+| Action | Purpose |
 |---|---|
-| Build chat (main agent) | `flow.providers.list/register/setState`, `flow.compile.start`, `flow.runs.start/list`, `*.list` / `*.get` for status |
-| Compile coordinator session | `flow.providers.list` (preflight), platform job APIs to dispatch the worker. Does NOT call `flow.build`. |
-| Compile worker | `flow.build` (with retry budget for smoke failures). Nothing else. |
-| Flow artifact | Runtime CLI only |
-| Provider artifact | Runtime CLI + `flowdown rpc flow.events.emit` + `flow.providerState.{get,set,delete}` |
+| `contact.create` | Add a person |
+| `contact.update` | Change displayName / kind / isPrimary / metadata |
+| `contact.delete` | Remove a person (cascades channel rows) |
+| `channel.add` | Add a way to reach a person (channel + address) |
+| `channel.update` | Change a channel row |
+| `channel.delete` | Remove a channel row |
+| `list` | Read-side convenience (works without arguments) |
+
+Artifacts do NOT call `contacts_manage` — they use the read-only
+`rt.contacts.*` verbs in the runtime surface above. The agent's
+`contacts_manage` tool is for the operator's main session
+(conversational curation) and the operator UI underneath. See
+`runtime-v4/contactsAgentTools.ts` and
+[CONTACTS.md § 4](../../planning/runtime-v4/CONTACTS.md).
 
 ## Subscriptions
 
@@ -155,23 +321,63 @@ A flow's subscription lives in `manifest.triggerSubscriptions`:
 }
 ```
 
-Registered when the build is accepted (smoke passes inside
+Registered when the build is accepted (smoke tape replay passes inside
 `flow.build`). Removed when the flow is deleted or the build is
 replaced. `filter` is a simple key-path equality check at dispatch
 time — detailed business filtering belongs in the artifact.
 
+## Who calls what
+
+| Surface | Calls |
+|---|---|
+| Build chat (main agent) | `flow.providers.list/register/setState`, `flow.compile.start`, `flow.runs.start/list`, `*.list` / `*.get` for status. Contacts CRUD via the `contacts.*` agent tools when the operator names a new contact. |
+| Compile coordinator session | `flow.providers.list` (preflight). Platform job APIs to dispatch the worker. Does NOT call `flow.build`. |
+| Compile worker | `flow.build` (with retry budget for smoke failures). Nothing else. |
+| Flow artifact | Runtime verbs only — `rt.*` via SDK (default) or `flowdown <verb>` CLI (language-agnostic). NEVER `complete_ask` / `fail_ask` / `touch` / `extend`. |
+| Pattern A mediator (host LLM in the operator's main session) | Mediator plugin tools: `complete_ask`, `fail_ask`, `touch`, `extend`. Force-attached to the API tools field for any turn with open asks. |
+| Pattern B/C mediator (spawn-fresh subagent) | Same mediator plugin tools as Pattern A, scoped to its own sessionKey. |
+| Provider artifact | Runtime verbs (subset) + `flowdown rpc flow.events.emit` + `flow.providerState.{get,set,delete}`. |
+
+## Local-only CLI commands
+
+These run entirely locally — no gateway, no runtime bridge. Safe to
+call from any dev shell or from the agent's `exec` tool.
+
+| Command | Purpose |
+|---|---|
+| `flowdown lint <FLOW.md> [--flows-dir PATH]` | Static lint a `FLOW.md` (or directory of flows) before compiling. Returns JSON; non-zero exit on parse/structural errors. |
+| `flowdown bindings check --requirements-file F.json --bindings-file F.json` | Validate a bindings JSON against a requirements file. |
+| `flowdown commands` | Print the local command catalogue. |
+| `flowdown doctor [--runtime]` | Local CLI / runtime health check. `--runtime` also probes the runtime bridge. |
+
 ## Diagnostics
 
 ```bash
-flowdown doctor              # local checks
-flowdown doctor --runtime    # also probe the runtime bridge
+flowdown doctor --runtime    # probe local CLI + runtime bridge
+flowdown asks-list           # open asks for the current run
 ```
 
 ```text
-flow.events.list { providerId: "..." }       # what events arrived
+flow.events.list      { providerId: "..." }    # what events arrived
 flow.providers.events { providerId: "..." }
-flow.runs.events { runId }                    # smoke run audit (use runId from flow.build response)
+flow.runs.events      { runId }                 # run audit (runId from flow.build response)
+flow.runtime.asks.list { ownerRunId, status }  # cross-run pending asks
 ```
 
-Full v3 architecture:
-[COMPILER-RUNTIME-PLAN.md](../../planning/flowdown/COMPILER-RUNTIME-PLAN.md).
+## Deprecated v3 surfaces
+
+These are still callable for compatibility with old artifacts but
+should NOT appear in v4 compiles:
+
+| v3 surface | v4 replacement |
+|---|---|
+| `flowdown operator-ask --message X --timeout-ms Y` (blocking) | `rt.ask_human({target:{kind:"operator"}, goal, schema, ...})` + `rt.await({kind:"correlation", id})` |
+| `flowdown operator-notify --message X` | `rt.notify_human({target:{kind:"operator"}, message, urgency})` |
+| `flowdown call-agent --prompt X --schema Y` (blocking) | `rt.ask_agent({prompt, schema})` + `rt.await({kind:"correlation", id})` |
+| `tool channel_send {awaitReply: true}` (4h conversation lock) | `rt.ask_human(...)` — the mediator binding does the same job. No muzzling, no TTL. |
+| `tool operator_notify` / `tool operator_ask` aliases | `notify_human` / `ask_human` runtime verbs |
+| `manifest.smokeInput` | `manifest.smokeTape` (or `smokeRuns` for multi-branch) |
+
+The v4 compiler should not emit any of the deprecated calls. The CLI
+will continue to accept them through a deprecation window for
+already-built v3 artifacts.
