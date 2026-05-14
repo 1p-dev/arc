@@ -1,0 +1,44 @@
+// Type declarations for helpers.mjs.
+
+import type { FlowdownRuntime } from "./flowdown-runtime.js";
+
+export type AskTarget =
+  | { kind: "operator" }
+  | { kind: "contact"; id: string }
+  | { kind: "channel"; channel: string; to: string; account?: string }
+  | { kind: "session"; sessionKey: string };
+
+/**
+ * Read the per-flow config the runtime points at via
+ * `FLOWDOWN_FLOW_CONFIG_PATH` and merge it over `defaults`.
+ *
+ * Tolerant of missing/malformed files: defaults remain valid; the error
+ * is logged for diagnostics but never crashes the artifact.
+ */
+export function loadFlowConfig<T extends Record<string, unknown>>(defaults?: T): T;
+
+/**
+ * Compose the target for an `ask_human` call so smoke tapes can pin the
+ * ask to a synthetic session via `input.mediatorSessionKey`. Production
+ * callers (no override) get `productionTarget` unchanged.
+ */
+export function smokeOverrideTarget(rt: FlowdownRuntime, productionTarget: AskTarget): AskTarget;
+
+/** Read the compiler-emitted state-machine cursor at `__rt.step`. */
+export function currentStep(rt: FlowdownRuntime): Promise<string | null>;
+
+/** Write the compiler-emitted state-machine cursor at `__rt.step`. */
+export function setStep(rt: FlowdownRuntime, step: string): Promise<unknown>;
+
+/**
+ * Bottom-of-file shutdown handler. Invokes `main`, logs unhandled errors
+ * via `rt.log`, then `process.exit(1)`. Replaces the boilerplate
+ * `main().catch(...)` block at the bottom of every artifact.
+ */
+export function runArtifact(main: () => Promise<unknown> | unknown): void;
+
+/**
+ * Substitute `{placeholders}` in a template string with values from a
+ * record. Missing keys leave the placeholder in place.
+ */
+export function interpolate(template: string, values?: Record<string, unknown>): string;
