@@ -1,0 +1,244 @@
+// v4 dispatcher.
+//
+// Subscribes to events from internal providers (via bindEventBus +
+// `runtime_v4.event`) and from external channel plugins (via api.on
+// "message_received"), matches them against open flow_run_waits, and
+// resumes the awaiting run.
+//
+// Runs alongside the existing v3 flowTriggerRuntime — does not replace
+// it. The v3 runtime continues to dispatch channel.message events to
+// flow trigger SUBSCRIPTIONS (spawning new runs); v4 dispatches the
+// same events (plus internal ones) to AWAITS (resuming runs).
+
+import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import { resumeArtifactRun } from "./resumeRunner.js";
+import { listOpenWaits, markMatched, markTimedOut, findDueWakes } from "./runWaits.js";
+import {
+  findDueTimeouts as findDueAskTimeouts,
+  markTimedOut as markAskTimedOut,
+  getAskByCorrelationId,
+} from "./pendingAsks.js";
+import { publishEvent } from "./eventBus.js";
+import { matchEvent, findWinningChildMatcher } from "./matcher.js";
+import type { EventMatcher, FlowEvent, FlowRunWait } from "./types.js";
+
+let _api: OpenClawPluginApi | null = null;
+let _sweepTimer: NodeJS.Timeout | null = null;
+
+const SWEEP_INTERVAL_MS = 10_000;
+
+export function startDispatcher(api: OpenClawPluginApi): void {
+  _api = api;
+
+  // Listen for INTERNAL events (mediator/agent/sub-flow/webhook/timer).
+  // Internal providers publish onto the OpenClaw event bus as
+  // "runtime_v4.event". We resolve waits for them here.
+  (api as any).on?.("runtime_v4.event", (payload: unknown) => {
+    const event = (payload as { event?: FlowEvent } | undefined)?.event;
+    if (event) void dispatch(event);
+  });
+
+  // Listen for EXTERNAL events. Today only channel.message is in scope;
+  // additional event types (channel.reaction, etc.) become matchable here
+  // as their plugins surface them.
+  (api as any).on?.("message_received", (event: unknown, context: unknown) => {
+    const e = normaliseChannelMessage(event, context);
+    if (e) void dispatch(e);
+  });
+
+  // Start the sweep tick for timer-based wakes and ask deadline timeouts.
+  if (_sweepTimer) clearInterval(_sweepTimer);
+  _sweepTimer = setInterval(() => {
+    void sweep().catch((err) => api.logger?.warn?.(`[runtime-v4 sweep] ${(err as Error).message}`));
+  }, SWEEP_INTERVAL_MS);
+}
+
+export function stopDispatcher(): void {
+  if (_sweepTimer) {
+    clearInterval(_sweepTimer);
+    _sweepTimer = null;
+  }
+  _api = null;
+}
+
+// ---------------------------------------------------------------------------
+// Event dispatch — match against open waits and resume the winning one.
+// ---------------------------------------------------------------------------
+
+async function dispatch(event: FlowEvent): Promise<void> {
+  const open = listOpenWaits({ limit: 5000 });
+  for (const wait of open) {
+    if (!matchEvent(wait.matcher, event)) continue;
+
+    const claimed = markMatched(wait.waitId, event.id);
+    if (!claimed || claimed.status !== "matched") continue; // someone beat us; skip
+
+    const winning = findWinningChildMatcher(wait.matcher, event);
+    const matchedAwait = winning
+      ? winning.kind === "correlation"
+        ? { kind: winning.kind as EventMatcher["kind"], id: winning.id }
+        : { kind: winning.kind as EventMatcher["kind"] }
+      : { kind: wait.matcher.kind as EventMatcher["kind"] };
+
+    await safeResume(wait, event, matchedAwait);
+
+    // Most matchers consume the event entirely (single-shot, single-winner).
+    // For correlation/webhook matches, an event has exactly one matching wait
+    // because correlationIds are unique. For channel_message a single inbound
+    // can in principle wake multiple waits (different runs listening for the
+    // same conversation); the loop continues to give later waits their shot.
+    if (winning?.kind === "correlation" || winning?.kind === "webhook") {
+      return;
+    }
+  }
+}
+
+async function safeResume(
+  wait: FlowRunWait,
+  event: FlowEvent,
+  matchedAwait: { kind: EventMatcher["kind"]; id?: string },
+): Promise<void> {
+  try {
+    await resumeArtifactRun({ runId: wait.runId, matchedAwait, event });
+  } catch (err) {
+    _api?.logger?.warn?.(
+      `[runtime-v4 dispatch] resume failed run=${wait.runId} wait=${wait.waitId}: ${(err as Error).message}`,
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Sweep — find timed-out asks and waits, publish synthetic events.
+// ---------------------------------------------------------------------------
+
+async function sweep(): Promise<void> {
+  // 1. Asks whose idle or hard deadline has elapsed.
+  for (const { ask, reason } of findDueAskTimeouts()) {
+    markAskTimedOut(ask.correlationId, reason);
+    publishEvent({
+      type: "ask.timeout",
+      source: sourceForAskKind(ask.kind),
+      correlationId: ask.correlationId,
+      payload: { reason },
+    });
+  }
+
+  // 2. Waits whose own timeoutMs OR timer.at has fired.
+  for (const wait of findDueWakes()) {
+    // Distinguish: timer matcher (or any_of-with-timer) vs an own-timeoutMs
+    // on a non-timer matcher. Either way the dispatcher publishes a synthetic
+    // event for THIS wait id.
+    const isTimerMatch = isTimerMatcher(wait.matcher);
+    if (isTimerMatch) {
+      const at = timerAt(wait.matcher);
+      publishEvent({
+        type: "timer.fired",
+        source: "internal:timer",
+        correlationId: wait.waitId,
+        payload: { at },
+      });
+      // We don't markMatched here directly — dispatcher will pick up the
+      // event we just published on the next tick. (But for safety, also
+      // mark the row matched so we don't refire.)
+      markMatched(wait.waitId, `synthetic_${wait.waitId}`);
+    } else {
+      // Own timeoutMs elapsed on a non-timer matcher: synthesise an
+      // await.timeout event and resume the run directly.
+      markTimedOut(wait.waitId);
+      const event: FlowEvent = {
+        id: `evt_${wait.waitId}_timeout`,
+        type: "await.timeout",
+        source: "internal:dispatcher",
+        correlationId: wait.waitId,
+        payload: { reason: "await_timeout" },
+        when: new Date().toISOString(),
+      };
+      await safeResume(wait, event, { kind: wait.matcher.kind });
+    }
+  }
+}
+
+function isTimerMatcher(m: EventMatcher): boolean {
+  if (m.kind === "timer") return true;
+  if (m.kind === "any_of") return m.matchers.some((child) => isTimerMatcher(child));
+  return false;
+}
+
+function timerAt(m: EventMatcher): string | null {
+  if (m.kind === "timer") return m.at;
+  if (m.kind === "any_of") {
+    for (const child of m.matchers) {
+      const at = timerAt(child);
+      if (at) return at;
+    }
+  }
+  return null;
+}
+
+function sourceForAskKind(kind: string): string {
+  if (kind === "agent") return "internal:agent-runner";
+  if (kind === "human") return "internal:mediator";
+  if (kind === "flow") return "internal:sub-flow-runner";
+  return "internal:unknown";
+}
+
+// ---------------------------------------------------------------------------
+// Normalisation — convert OpenClaw's message_received signal into a
+// canonical channel.message FlowEvent so the matcher's channel_message
+// case can apply uniformly.
+// ---------------------------------------------------------------------------
+
+function normaliseChannelMessage(rawEvent: unknown, rawContext: unknown): FlowEvent | null {
+  const e = isPlainObject(rawEvent) ? rawEvent : {};
+  const c = isPlainObject(rawContext) ? rawContext : {};
+  const m = isPlainObject(e.metadata) ? e.metadata : {};
+
+  const channel = firstString(
+    e.channel,
+    c.channelId,
+    m.originatingChannel,
+    m.provider,
+    m.surface,
+    m.channel,
+  );
+  if (!channel) return null;
+
+  const accountId = firstString(e.accountId, c.accountId, m.accountId);
+  const conversationId = firstString(e.conversationId, c.conversationId, m.conversationId, m.chatId);
+  const senderId = firstString(e.senderId, m.senderId, e.from);
+  const messageId = firstString(e.messageId, m.messageId);
+  const text = firstString(e.content, e.text, e.body, e.transcript);
+
+  return {
+    id: `evt_${randomEvtId()}`,
+    type: "channel.message",
+    source: `channel:${channel}`,
+    payload: {
+      channel,
+      accountId,
+      conversationId,
+      chatId: conversationId,
+      senderId,
+      messageId,
+      messageType: text ? "text" : "unknown",
+      text,
+    },
+    when: new Date().toISOString(),
+  };
+}
+
+function isPlainObject(x: unknown): x is Record<string, unknown> {
+  return !!x && typeof x === "object" && !Array.isArray(x);
+}
+
+function firstString(...values: unknown[]): string | undefined {
+  for (const v of values) {
+    if (typeof v === "string" && v.length > 0) return v;
+  }
+  return undefined;
+}
+
+function randomEvtId(): string {
+  // Lightweight; events.id is for correlation, not security.
+  return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
