@@ -62,6 +62,10 @@ Check, in order, before asking anything:
   for channel adapters)
 - provider config under `trigger-providers/<name>/PROVIDER.md`
 - saved credential files at `<workspace>/config/credentials/<service>.json`
+- contacts directory via `flow.runtime.contacts.primary` /
+  `flow.runtime.contacts.find` — has the workspace got a primary
+  operator? Are the named contacts the FLOW.md mentions actually in
+  the directory?
 - nearby `bindings.json`, current workspace files
 
 If found, resolved silently — don't surface for confirmation unless
@@ -72,6 +76,7 @@ genuinely ambiguous (two candidate Gmail accounts, no obvious match).
 | Bucket | Action |
 |---|---|
 | **Missing connection** — external account / service / credential isn't set up yet (no provider, no credential, no API key) | Switch to `provider-setup` for that service *in this chat, right now*. Walk the operator through opening the source admin, the clicks, where to paste the JSON. Do not stop and report. The setup ritual *is* the action. |
+| **Missing contact** — FLOW.md uses generic operator references (`**ASK OPERATOR:** ...`) but the contacts directory has no primary operator, OR a named contact in FLOW.md is missing. | Use the `contacts_manage` agent tool to add it in this chat. For the primary operator, ask the operator how they prefer to be reached (Telegram bot, email, in-app) and add the channel. One short question, then move on. |
 | **Operator choice** — business decision only the operator can make (which of two Gmail accounts, which addresses count as support, what schedule, what threshold, what recipients, automation on/off) | Ask in plain English. One question per gap. |
 
 False positives — these are *not* missing connections:

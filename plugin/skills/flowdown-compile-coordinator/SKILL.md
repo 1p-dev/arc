@@ -69,12 +69,26 @@ Run these checks in the coordinator session before dispatching:
    - Anything else (Zendesk, Stripe, GitHub, Notion, ...) → `<service>.json`
 
    Read FLOW.md for outbound shape. If the flow drafts replies in the
-   operator's Drafts folder (template: `email-draft-reply.mjs`), the
-   artifact does its own IMAP APPEND and needs `imap.json` — even if
-   the inbound is already covered by the email channel-message provider.
+   operator's Drafts folder (template: `agent-classify.mjs` with the
+   IMAP APPEND in the per-flow adapt block), the artifact does its
+   own IMAP APPEND and needs `imap.json` — even if the inbound is
+   already covered by the email channel-message provider.
+   Operator-bound outbound that goes through `rt.notify_human` /
+   `rt.ask_human` does NOT need a credential file in the artifact —
+   the runtime resolves the channel via the contacts directory.
    If a clearly-needed file is missing, return the service name to the
    build chat. Don't try to author or fill credentials from here.
-5. **Plan.** Write a short `plan.md` with exactly one downstream task:
+5. **Contacts directory primary operator.** If the FLOW.md uses
+   generic operator references (an `**ASK OPERATOR:**` clause without
+   naming a specific contact), confirm the contacts directory has a
+   `primary` contact for kind `operator`. Call
+   `flow.runtime.contacts.primary` (or have the worker call
+   `rt.contacts.find` against the directory at compile time — but
+   simpler to check upfront here). If absent, return to the build
+   chat — the chat can use the `contacts_manage` agent tool to add
+   the operator. Without a primary, `target:{kind:"operator"}`
+   resolution fails at run time.
+6. **Plan.** Write a short `plan.md` with exactly one downstream task:
    "compile and accept the build". No setup/validate/accept split.
 
 If preflight finds nothing missing, dispatch the single compile
@@ -84,13 +98,13 @@ worker.
 
 The compile task assigns the `flowdown-compiler` skill to a worker.
 The worker reads the source, the notes, the sample events, writes
-`artifact.mjs` + `manifest.json`, updates the notes, and calls
-`flow.build`. Worker handles its own smoke-failure retry budget (2
-retries by default).
+`artifact.mjs` + `manifest.json` (with `smokeTape`), updates the
+notes, and calls `flow.build`. Worker handles its own smoke-failure
+retry budget (2 retries by default).
 
 You do not call `flow.build`. You do not review the manifest. You do
-not validate the artifact files. The smoke run inside `flow.build`
-*is* the validation.
+not validate the artifact files. The smoke tape replay inside
+`flow.build` *is* the validation.
 
 ## Result handling
 

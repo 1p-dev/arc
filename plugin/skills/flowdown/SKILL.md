@@ -39,6 +39,12 @@ literals, no provider ids, no credentials, no `snake_case_names`, no
 API endpoints. The compiler turns business phrases into bindings
 behind the scenes.
 
+The compiled artifact runs as a sequence of process invocations
+(trigger + one resume per matched event), so steps that **WAIT** for
+an operator or external callback yield naturally — no special syntax
+in FLOW.md, no "long-running process" caveat. Author the process; the
+compiler handles the suspend/resume mechanics.
+
 If a future implementer needs a technical hint, hide it in a `> Hint:`
 line. The visible flow should still read cleanly with hints
 suppressed.
