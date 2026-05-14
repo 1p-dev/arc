@@ -14,8 +14,8 @@
 // localPath directly.
 //
 // After install, the operator opens /manage/flows → Library, sees the
-// four _test-* rows, and asks main to compile each one ("compile
-// _test-operator-approval"). The compiler skill picks up the
+// four test-* rows, and asks main to compile each one ("compile
+// test-operator-approval"). The compiler skill picks up the
 // FLOW.md + bindings.json + bindings.smoke.json and produces the
 // artifact. Then the operator can hit "Run" any time to verify the
 // system end-to-end.
@@ -50,7 +50,7 @@ function printUsageAndExit(code) {
       "  node tests/test-flows-bootstrap/install.mjs --workspace <id>",
       "  node tests/test-flows-bootstrap/install.mjs --workspace-path <abs-path>",
       "",
-      "After install, ask main to compile each _test-* flow from chat. Then",
+      "After install, ask main to compile each test-* flow from chat. Then",
       "fire them from /manage/flows → Library to verify end-to-end behaviour.",
       "",
     ].join("\n"),
@@ -131,9 +131,9 @@ async function main() {
   const flowsRoot = join(workspacePath, "flows");
   mkdirSync(flowsRoot, { recursive: true });
 
-  const flowDirs = readdirSync(TEST_FLOWS_DIR).filter((name) => name.startsWith("_test-"));
+  const flowDirs = readdirSync(TEST_FLOWS_DIR).filter((name) => name.startsWith("test-"));
   if (flowDirs.length === 0) {
-    throw new Error(`no _test-* directories under ${TEST_FLOWS_DIR}`);
+    throw new Error(`no test-* directories under ${TEST_FLOWS_DIR}`);
   }
 
   let totalFiles = 0;
@@ -149,7 +149,7 @@ async function main() {
     `\nInstalled ${flowDirs.length} test flows (${totalFiles} files) into ${flowsRoot}\n` +
       `\nNext steps:\n` +
       `  1. Open /manage/flows → Library tab.\n` +
-      `  2. Ask main to compile each: "compile _test-operator-approval", etc.\n` +
+      `  2. Ask main to compile each: "compile test-operator-approval", etc.\n` +
       `  3. After compile, hit "Run" on any test flow to fire it.\n`,
   );
 }

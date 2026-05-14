@@ -15,21 +15,21 @@ node tests/test-flows-bootstrap/install.mjs --workspace-path /path/to/workspace
 
 ## What gets installed
 
-Four test flows under `flows/_test-*/`:
+Four test flows under `flows/test-*/`:
 
-- `_test-operator-approval` — ask_human round-trip (Pattern A inject)
-- `_test-agent-classify` — ask_agent with structured payload + branch
-- `_test-batch-pipeline` — self-rearming timer await + cross-invocation state
-- `_test-race-asks` — any_of matcher race
+- `test-operator-approval` — ask_human round-trip (Pattern A inject)
+- `test-agent-classify` — ask_agent with structured payload + branch
+- `test-batch-pipeline` — self-rearming timer await + cross-invocation state
+- `test-race-asks` — any_of matcher race
 
 Each flow ships with a `bindings.json` (production defaults) and
 `bindings.smoke.json` (smoke-friendly overrides).
 
 ## After install
 
-1. Open `/manage/flows` → **Library** tab. The `_test-*` rows appear.
+1. Open `/manage/flows` → **Library** tab. The `test-*` rows appear.
 2. Ask main to compile each one from chat:
-   *"compile _test-operator-approval"*, etc.
+   *"compile test-operator-approval"*, etc.
 3. After compile, hit **Run** on any test flow to fire it.
 
 If any of the four flows fails to run end-to-end, the failure mode is
