@@ -137,6 +137,7 @@ import { registerFlowTriggerGateway } from "./src/flowTriggerRuntime.js";
 import { bindEventBus as bindEventBusV4 } from "./src/runtime-v4/eventBus.js";
 import { startDispatcher as startDispatcherV4 } from "./src/runtime-v4/dispatcher.js";
 import { registerCoreVerbs as registerCoreVerbsV4 } from "./src/runtime-v4/verbs.js";
+import { registerAskVerbs as registerAskVerbsV4 } from "./src/runtime-v4/asks.js";
 import { registerFlowProviderGateway } from "./src/flowProviderRuntime.js";
 import { startFlowCronScheduler } from "./src/flowCronScheduler.js";
 import { buildZipFromDir } from "./src/zip-builder.js";
@@ -1413,6 +1414,7 @@ const teamOrchestration = {
     // providers can publish during boot if they need to.
     bindEventBusV4(api);
     registerCoreVerbsV4(api);
+    registerAskVerbsV4(api);
     startDispatcherV4(api);
 
     // Flow conversation lock — note: the actual muzzle happens in the
