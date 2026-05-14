@@ -38,38 +38,34 @@ import { appendRuntimeEvent, applyTransition, getRun, newId } from "../flowRegis
 import { createWait } from "./runWaits.js";
 import { getState, setState, deleteState } from "./runState.js";
 import { publishEvent } from "./eventBus.js";
+import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
 import type { EventMatcher } from "./types.js";
-
-type GatewayHandler = (args: {
-  params?: Record<string, unknown>;
-  respond: (ok: boolean, payload?: unknown) => void;
-}) => Promise<void> | void;
 
 export function registerCoreVerbs(api: OpenClawPluginApi): void {
   // -------------------------------------------------------------------
   // rt.state.get / set / delete
   // -------------------------------------------------------------------
 
-  api.registerGatewayMethod("flow.runtime.state.get", wrap(async (params) => {
+  registerRuntimeMethod(api, "flow.runtime.state.get", async (params) => {
     const runId = requiredString(params.runId, "runId");
     const key = requiredString(params.key, "key");
     return getState(runId, key);
-  }));
+  });
 
-  api.registerGatewayMethod("flow.runtime.state.set", wrap(async (params) => {
+  registerRuntimeMethod(api, "flow.runtime.state.set", async (params) => {
     const runId = requiredString(params.runId, "runId");
     const key = requiredString(params.key, "key");
     if (!("value" in params)) throw new Error("value is required");
     setState(runId, key, params.value);
     return { ok: true };
-  }));
+  });
 
-  api.registerGatewayMethod("flow.runtime.state.delete", wrap(async (params) => {
+  registerRuntimeMethod(api, "flow.runtime.state.delete", async (params) => {
     const runId = requiredString(params.runId, "runId");
     const key = requiredString(params.key, "key");
     const deleted = deleteState(runId, key);
     return { deleted };
-  }));
+  });
 
   // -------------------------------------------------------------------
   // rt.log / status / progress / event — observability emit verbs.
@@ -77,7 +73,7 @@ export function registerCoreVerbs(api: OpenClawPluginApi): void {
   // can display them under the run's history).
   // -------------------------------------------------------------------
 
-  api.registerGatewayMethod("flow.runtime.log", wrap(async (params) => {
+  registerRuntimeMethod(api, "flow.runtime.log", async (params) => {
     const runId = requiredString(params.runId, "runId");
     const level = (params.level as string) ?? "info";
     if (!["debug", "info", "warn", "error"].includes(level)) {
@@ -90,9 +86,9 @@ export function registerCoreVerbs(api: OpenClawPluginApi): void {
       ...(params.data != null ? { data: params.data } : {}),
     });
     return { ok: true };
-  }));
+  });
 
-  api.registerGatewayMethod("flow.runtime.updateStatus", wrap(async (params) => {
+  registerRuntimeMethod(api, "flow.runtime.updateStatus", async (params) => {
     const runId = requiredString(params.runId, "runId");
     const statusText = requiredString(params.message ?? params.statusText, "message");
     appendRuntimeEvent(runId, "status_updated", {
@@ -100,9 +96,9 @@ export function registerCoreVerbs(api: OpenClawPluginApi): void {
       ...(params.data != null ? { data: params.data } : {}),
     });
     return { ok: true };
-  }));
+  });
 
-  api.registerGatewayMethod("flow.runtime.setProgress", wrap(async (params) => {
+  registerRuntimeMethod(api, "flow.runtime.setProgress", async (params) => {
     const runId = requiredString(params.runId, "runId");
     const completed = requiredNumber(params.completed, "completed");
     const total = params.total == null ? null : requiredNumber(params.total, "total");
@@ -113,9 +109,9 @@ export function registerCoreVerbs(api: OpenClawPluginApi): void {
       ...(label ? { label } : {}),
     });
     return { ok: true };
-  }));
+  });
 
-  api.registerGatewayMethod("flow.runtime.emitEvent", wrap(async (params) => {
+  registerRuntimeMethod(api, "flow.runtime.emitEvent", async (params) => {
     const runId = requiredString(params.runId, "runId");
     const type = requiredString(params.type, "type");
     const payload = isPlainObject(params.payload) ? params.payload : {};
@@ -135,13 +131,13 @@ export function registerCoreVerbs(api: OpenClawPluginApi): void {
     });
 
     return { ok: true };
-  }));
+  });
 
   // -------------------------------------------------------------------
   // rt.result — terminal. Run marks completed with the payload.
   // -------------------------------------------------------------------
 
-  api.registerGatewayMethod("flow.runtime.saveResult", wrap(async (params) => {
+  registerRuntimeMethod(api, "flow.runtime.saveResult", async (params) => {
     const runId = requiredString(params.runId, "runId");
     const data = "result" in params ? params.result : "data" in params ? params.data : null;
     appendRuntimeEvent(runId, "result_saved", { result: data });
@@ -162,13 +158,13 @@ export function registerCoreVerbs(api: OpenClawPluginApi): void {
       };
     });
     return { ok: true };
-  }));
+  });
 
   // -------------------------------------------------------------------
   // rt.heartbeat — within-invocation stop-check.
   // -------------------------------------------------------------------
 
-  api.registerGatewayMethod("flow.runtime.heartbeat", wrap(async (params) => {
+  registerRuntimeMethod(api, "flow.runtime.heartbeat", async (params) => {
     const runId = requiredString(params.runId, "runId");
     const run = getRun(runId);
     if (!run) throw new Error(`run not found: ${runId}`);
@@ -179,7 +175,7 @@ export function registerCoreVerbs(api: OpenClawPluginApi): void {
       stopRequested,
       reason: stopRequested ? (run.terminalReason ?? null) : null,
     };
-  }));
+  });
 
   // -------------------------------------------------------------------
   // rt.await — register a wait and signal the artifact to exit.
@@ -190,7 +186,7 @@ export function registerCoreVerbs(api: OpenClawPluginApi): void {
   // artifact's own process loop is responsible for terminating after.
   // -------------------------------------------------------------------
 
-  api.registerGatewayMethod("flow.runtime.awaitRegister", wrap(async (params) => {
+  registerRuntimeMethod(api, "flow.runtime.awaitRegister", async (params) => {
     const runId = requiredString(params.runId, "runId");
     const match = validateMatcher(params.match);
     const timeoutMs = params.timeoutMs == null ? null : Number(params.timeoutMs);
@@ -209,15 +205,15 @@ export function registerCoreVerbs(api: OpenClawPluginApi): void {
     });
 
     return { waitId: wait.waitId, ok: true };
-  }));
+  });
 }
 
 // ---------------------------------------------------------------------------
 // helpers
 // ---------------------------------------------------------------------------
 
-function wrap(handler: (params: Record<string, unknown>) => Promise<unknown>): GatewayHandler {
-  return async ({ params, respond }) => {
+function _unused_wrap(handler: (params: Record<string, unknown>) => Promise<unknown>): any {
+  return async ({ params, respond }: any) => {
     try {
       const payload = await handler((params ?? {}) as Record<string, unknown>);
       respond(true, payload);

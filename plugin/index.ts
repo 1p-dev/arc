@@ -145,6 +145,10 @@ import { registerAskHumanVerbs as registerAskHumanVerbsV4 } from "./src/runtime-
 import { registerContactsVerbs as registerContactsVerbsV4 } from "./src/runtime-v4/contactsVerbs.js";
 import { createContactsManageTool as createContactsManageToolV4 } from "./src/runtime-v4/contactsAgentTools.js";
 import {
+  createFlowRunsStartTool as createFlowRunsStartToolV4,
+  createFlowRunsGetTool as createFlowRunsGetToolV4,
+} from "./src/runtime-v4/flowRunsTool.js";
+import {
   ensureMediatorAgent,
   shouldAutoLoadMediatorSkill,
   FLOW_ASK_MEDIATOR_SKILL,
@@ -1452,6 +1456,14 @@ const teamOrchestration = {
     // real per-tenant id later is a search-and-replace, not a rewrite.
     api.registerTool((_ctx: any) => createContactsManageToolV4("default"));
 
+    // Flow run management — exposes flow.runs.start / get as agent
+    // tools so an operator can fire a v4 flow from chat and watch it.
+    // Without these, an LLM trying to "run my flow" falls back to ad-hoc
+    // shell or misuses OpenClaw's `gateway` built-in (which is for
+    // process management, not RPC calls).
+    api.registerTool((_ctx: any) => createFlowRunsStartToolV4());
+    api.registerTool((_ctx: any) => createFlowRunsGetToolV4());
+
     // Pattern A mediator tools — complete_ask / fail_ask / touch / extend.
     // The host LLM (the agent that owns the session targeted by ask_human)
     // calls these to wrap up a pending ask. Each tool scope-checks the
@@ -2121,6 +2133,27 @@ const teamOrchestration = {
 
           const visibility = resolveToolVisibility(promptConfig, agentId, sessionKey);
           const allow = visibility.forceLoaded.map((t) => t.name);
+
+          // Flow Runtime v4 — when this session has open pending asks
+          // (Pattern A injection), the LLM needs the mediator tools
+          // attached IMMEDIATELY this turn. The previous attempt to use
+          // tools_load + auto-bump failed because the LLM would yield,
+          // the bump message would arrive, the LLM would yield again,
+          // forever. Force-attaching the schemas the moment an ask is
+          // pending bypasses that whole dance. The tools' execute()
+          // already scope-checks against pending_asks.mediatorSessionKey
+          // so granting them universally when an ask is open is safe.
+          if (sessionKey) {
+            try {
+              const { listOpenAsksForMediator } = await import("./src/runtime-v4/pendingAsks.js");
+              if (listOpenAsksForMediator(sessionKey).length > 0) {
+                for (const t of ["complete_ask", "fail_ask", "touch", "extend"]) {
+                  if (!allow.includes(t)) allow.push(t);
+                }
+              }
+            } catch { /* runtime-v4 not loaded; skip */ }
+          }
+
           if (allow.length === 0) return {};
           return { tools: { allow } };
         } catch (err) {

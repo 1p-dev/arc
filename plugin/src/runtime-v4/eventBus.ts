@@ -5,15 +5,45 @@
 // onto the bus. The dispatcher (dispatcher.ts) listens, matches against
 // open flow_run_waits + flow_trigger_state subscriptions, and routes.
 //
-// External providers (channel plugins, webhook receivers, pollers) emit
-// via the existing flow.events.emit / OpenClaw hooks; the dispatcher
-// listens to both surfaces uniformly via api.on(...).
+// We use an in-process Node.js EventEmitter for v4 internal events.
+// Earlier versions tried `api.emit("runtime_v4.event", ...)` but the
+// OpenClaw plugin SDK does NOT expose an `emit` primitive — only
+// `api.on(...)` for hook subscriptions. So publishes silently failed,
+// and the dispatcher never woke on ask.completed / timer.fired /
+// ask.timeout events. The shared EventEmitter (`getInternalBus()`)
+// is process-local and safe because every v4 module runs in the
+// same plugin process.
+//
+// External providers (channel plugins, webhook receivers, pollers)
+// still emit via OpenClaw hooks (api.on("message_received", ...)
+// etc.); the dispatcher listens to both surfaces uniformly.
 
 import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import type { FlowEvent } from "./types.js";
 
 let _api: OpenClawPluginApi | null = null;
+
+/**
+ * Shared in-process bus for v4 internal events. Stashed on globalThis
+ * so plugin double-evaluation (OpenClaw evaluates the plugin entry
+ * multiple times during boot — see engram/concepts/problems/openclaw-
+ * plugin-double-evaluation.md) doesn't end up with two competing
+ * EventEmitter instances where the dispatcher subscribes to one and
+ * publishEvent emits on the other.
+ */
+const BUS_KEY = "__runtimeV4InternalBus";
+export function getInternalBus(): EventEmitter {
+  const g = globalThis as { [k: string]: unknown };
+  let bus = g[BUS_KEY] as EventEmitter | undefined;
+  if (!bus) {
+    bus = new EventEmitter();
+    bus.setMaxListeners(50);
+    g[BUS_KEY] = bus;
+  }
+  return bus;
+}
 
 export function bindEventBus(api: OpenClawPluginApi): void {
   _api = api;
@@ -42,17 +72,10 @@ export function publishEvent(input: {
     payload: input.payload,
     when: new Date().toISOString(),
   };
-  // Emit on the OpenClaw event bus. The v4 dispatcher subscribes via
-  // api.on("runtime_v4.event", ...).
-  if (_api) {
-    try {
-      // Use the api.emit primitive if available, otherwise hook-runner.
-      // OpenClaw exposes emit via api.emitEvent / api.events.emit depending
-      // on the SDK surface; we use the hook bus for portability.
-      (_api as any).emit?.("runtime_v4.event", { event });
-    } catch {
-      // Best-effort; if the bus isn't wired the dispatcher won't see it.
-    }
+  try {
+    getInternalBus().emit("runtime_v4.event", { event });
+  } catch (err) {
+    _api?.logger?.warn?.(`[runtime-v4 eventBus] publish failed: ${(err as Error).message}`);
   }
   return event;
 }

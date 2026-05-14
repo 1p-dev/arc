@@ -41,6 +41,26 @@ const DEFAULT_ALLOWED_METHODS = [
   "flow.runtime.tools.describe",
   "flow.runtime.tools.probe",
   "flow.runtime.tools.call",
+  // Flow Runtime v4 — every artifact may use the full v4 surface
+  // unless a caller overrides allowedMethods explicitly. Locking
+  // these down per-call would force every caller to pass an
+  // allowedMethods array; keeping them on by default matches the
+  // v3 behaviour for callAgent/log/etc.
+  "flow.runtime.state.get",
+  "flow.runtime.state.set",
+  "flow.runtime.state.delete",
+  "flow.runtime.askAgent",
+  "flow.runtime.askHuman",
+  "flow.runtime.askFlow",
+  "flow.runtime.notifyHuman",
+  "flow.runtime.asks.list",
+  "flow.runtime.awaitRegister",
+  "flow.runtime.touch",
+  "flow.runtime.extend",
+  "flow.runtime.contacts.find",
+  "flow.runtime.contacts.get",
+  "flow.runtime.contacts.primary",
+  "flow.runtime.contacts.findByAddress",
 ];
 
 const DEFAULT_LIMITS: Required<FlowRuntimeGrantLimits> = {

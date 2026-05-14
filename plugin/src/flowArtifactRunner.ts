@@ -153,6 +153,28 @@ export async function startArtifactRun(params: StartArtifactRunParams): Promise<
       return;
     }
     if (code === 0) {
+      // v4 exit-and-resume: an artifact that called rt.await exits 0
+      // to suspend; the run should NOT be marked completed. Only mark
+      // completed if rt.result already set the row to a terminal
+      // state (saveResult does this) — finishRun is then a no-op
+      // because the row is already terminal. If there are open waits,
+      // we're suspended; transition to "suspended" but stay open.
+      try {
+        const openWaits = listOpenWaitsForRun(run.id);
+        if (openWaits.length > 0) {
+          // Mark suspended so observers can tell the artifact has
+          // yielded. The dispatcher will resume the run when an
+          // event matches the open wait.
+          void applyTransition(run.id, (current) => {
+            if (TERMINAL_STATUSES.has(current.status)) return { runAfter: current, events: [] };
+            return {
+              runAfter: { ...current, status: "suspended" },
+              events: [{ kind: "artifact_yielded", payload: { code, signal, waits: openWaits.length }, triggeredBy: "runtime" }],
+            };
+          });
+          return;
+        }
+      } catch { /* fall through to legacy completion path */ }
       void finishRun(run.id, "completed", "artifact_completed", {
         code,
         signal,
@@ -170,6 +192,19 @@ export async function startArtifactRun(params: StartArtifactRunParams): Promise<
   });
 
   return run;
+}
+
+// Lazy import to avoid a runtime-v4 → flowArtifactRunner cycle.
+function listOpenWaitsForRun(runId: string): unknown[] {
+  // Synchronous SQLite via the shared db pool; safe inside the close
+  // handler. We only need the count, so return the array length.
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require("./runtime-v4/runWaits.js") as { listOpenWaits: (f: { runId?: string }) => unknown[] };
+    return mod.listOpenWaits({ runId });
+  } catch {
+    return [];
+  }
 }
 
 // ---------------------------------------------------------------------------

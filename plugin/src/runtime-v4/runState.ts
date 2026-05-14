@@ -5,10 +5,13 @@
 // correlation handles, and per-flow user state across exit-and-resume
 // cycles. Stored in a single table keyed by (runId, key).
 //
-// Reserved namespace: keys starting with "__rt." are runtime-controlled.
-// Writes to that namespace from artifact code are rejected unless the
-// caller is internal (the runtime itself may write __rt.* during its
-// own bookkeeping; artifacts may NOT).
+// `__rt.*` namespace policy: SURFACE.md § 8 says compilers may use
+// `__rt.*` freely under any naming convention they choose
+// (state-machine cursors, last-step markers, retry counters, etc.).
+// At runtime the artifact IS the compiler's emitted code, so writes
+// from there are legitimate. We don't enforce a write-side block —
+// the namespace convention is purely a contract between the compiler
+// and the artifact, not a security boundary.
 
 import type { SQLInputValue } from "node:sqlite";
 import { getDb, sqlParams } from "../db.js";
@@ -46,24 +49,8 @@ export function getState(runId: string, key: string): StateGetResult {
   }
 }
 
-export interface SetStateOptions {
-  /**
-   * If true, allow writes to the __rt.* reserved namespace (runtime-internal
-   * callers). Artifact-side RPC must always set this to false.
-   */
-  allowReservedNamespace?: boolean;
-}
-
-export function setState(
-  runId: string,
-  key: string,
-  value: unknown,
-  options: SetStateOptions = {},
-): void {
+export function setState(runId: string, key: string, value: unknown): void {
   ensureSchema();
-  if (!options.allowReservedNamespace && key.startsWith("__rt.")) {
-    throw new Error(`reserved_namespace: state key "${key}" is reserved for the runtime`);
-  }
   const now = new Date().toISOString();
   getDb()
     .prepare(
@@ -75,15 +62,8 @@ export function setState(
     .run(...sqlParams(runId, key, JSON.stringify(value), now));
 }
 
-export function deleteState(
-  runId: string,
-  key: string,
-  options: SetStateOptions = {},
-): boolean {
+export function deleteState(runId: string, key: string): boolean {
   ensureSchema();
-  if (!options.allowReservedNamespace && key.startsWith("__rt.")) {
-    throw new Error(`reserved_namespace: state key "${key}" is reserved for the runtime`);
-  }
   const result = getDb()
     .prepare("DELETE FROM flow_run_state WHERE runId = ? AND key = ?")
     .run(...sqlParams(runId, key));

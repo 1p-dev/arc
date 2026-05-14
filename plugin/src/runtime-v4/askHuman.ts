@@ -29,6 +29,7 @@ import { spawnFreshMediator } from "./spawnFreshMediator.js";
 import { sendRuntimeChannelMessage } from "../flowRuntimeGateway.js";
 import { getRun } from "../flowRegistry.js";
 import { DEFAULT_CONTACTS_WORKSPACE_ID } from "./contacts.js";
+import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
 import type { AskHumanTarget } from "./types.js";
 
 type GatewayHandler = (args: {
@@ -40,13 +41,13 @@ const DEFAULT_IDLE_MS = 5 * 60_000;
 const DEFAULT_HARD_MS = 24 * 3600_000;
 
 export function registerAskHumanVerbs(api: OpenClawPluginApi): void {
-  api.registerGatewayMethod("flow.runtime.askHuman", wrap(async (params) => {
+  registerRuntimeMethod(api, "flow.runtime.askHuman", async (params) => {
     return askHuman(api, params);
-  }));
+  });
 
-  api.registerGatewayMethod("flow.runtime.notifyHuman", wrap(async (params) => {
+  registerRuntimeMethod(api, "flow.runtime.notifyHuman", async (params) => {
     return notifyHuman(api, params);
-  }));
+  });
 }
 
 // ---------------------------------------------------------------------------

@@ -18,6 +18,7 @@ import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { createAsk, listAsks as listPendingAsks, markCompleted, markFailed, markTimedOut } from "./pendingAsks.js";
 import { publishEvent } from "./eventBus.js";
+import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
 import type { PendingAskStatus } from "./types.js";
 
 // We deliberately reuse v3's callAgent path via the existing flow.runtime.callAgent
@@ -39,21 +40,21 @@ const DEFAULT_FLOW_HARD_MS = 24 * 3600_000;
 const ASK_LISTING_LIMIT = 100;
 
 export function registerAskVerbs(api: OpenClawPluginApi): void {
-  api.registerGatewayMethod("flow.runtime.askAgent", wrap(async (params) => {
+  registerRuntimeMethod(api, "flow.runtime.askAgent", async (params) => {
     return askAgent(api, params);
-  }));
+  });
 
-  api.registerGatewayMethod("flow.runtime.askFlow", wrap(async (params) => {
+  registerRuntimeMethod(api, "flow.runtime.askFlow", async (params) => {
     return askFlow(api, params);
-  }));
+  });
 
-  api.registerGatewayMethod("flow.runtime.asks.list", wrap(async (params) => {
+  registerRuntimeMethod(api, "flow.runtime.asks.list", async (params) => {
     const filter: { ownerRunId?: string; status?: PendingAskStatus; limit?: number } = {};
     if (typeof params.ownerRunId === "string") filter.ownerRunId = params.ownerRunId;
     if (typeof params.status === "string") filter.status = params.status as PendingAskStatus;
     filter.limit = typeof params.limit === "number" ? params.limit : ASK_LISTING_LIMIT;
     return { asks: listPendingAsks(filter) };
-  }));
+  });
 }
 
 // ---------------------------------------------------------------------------

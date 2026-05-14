@@ -18,11 +18,10 @@ import {
   listOpenAsksForMediator,
   markTimedOut as markAskTimedOut,
   touchIdleDeadline,
-  getAskByCorrelationId,
 } from "./pendingAsks.js";
 import { resolveConversationBindingRecord } from "openclaw/plugin-sdk/conversation-runtime";
 import { findChannelByAddress } from "./contacts.js";
-import { publishEvent } from "./eventBus.js";
+import { publishEvent, getInternalBus } from "./eventBus.js";
 import { matchEvent, findWinningChildMatcher } from "./matcher.js";
 import type { EventMatcher, FlowEvent, FlowRunWait } from "./types.js";
 
@@ -35,9 +34,14 @@ export function startDispatcher(api: OpenClawPluginApi): void {
   _api = api;
 
   // Listen for INTERNAL events (mediator/agent/sub-flow/webhook/timer).
-  // Internal providers publish onto the OpenClaw event bus as
-  // "runtime_v4.event". We resolve waits for them here.
-  (api as any).on?.("runtime_v4.event", (payload: unknown) => {
+  // Internal providers publish via the in-process EventEmitter
+  // exported by eventBus.ts (getInternalBus()). The OpenClaw plugin
+  // SDK does NOT expose an `api.emit` primitive, so an earlier
+  // attempt to publish via api.emit("runtime_v4.event", ...) silently
+  // failed and the dispatcher never woke. The shared EventEmitter is
+  // process-local and stashed on globalThis so plugin double-eval
+  // doesn't end up with two competing instances.
+  getInternalBus().on("runtime_v4.event", (payload: unknown) => {
     const event = (payload as { event?: FlowEvent } | undefined)?.event;
     if (event) void dispatch(event);
   });

@@ -16,15 +16,11 @@ import {
   listContacts,
   listContactRefs,
 } from "./contacts.js";
+import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
 import type { ContactKind } from "./types.js";
 
-type GatewayHandler = (args: {
-  params?: Record<string, unknown>;
-  respond: (ok: boolean, payload?: unknown) => void;
-}) => Promise<void> | void;
-
 export function registerContactsVerbs(api: OpenClawPluginApi): void {
-  api.registerGatewayMethod("flow.runtime.contacts.find", wrap(async (params) => {
+  registerRuntimeMethod(api, "flow.runtime.contacts.find", async (params) => {
     const workspaceId = requiredString(params.workspaceId, "workspaceId");
     const kind = params.kind == null ? undefined : (params.kind as ContactKind);
     const query = typeof params.query === "string" ? params.query : undefined;
@@ -34,18 +30,18 @@ export function registerContactsVerbs(api: OpenClawPluginApi): void {
     return compact
       ? { contacts: listContactRefs(filter) }
       : { contacts: listContacts(filter) };
-  }));
+  });
 
-  api.registerGatewayMethod("flow.runtime.contacts.get", wrap(async (params) => {
+  registerRuntimeMethod(api, "flow.runtime.contacts.get", async (params) => {
     const id = requiredString(params.id, "id");
     const contact = getContact(id);
     if (!contact) {
       return { error: "not_found", message: `Contact ${id} not found` };
     }
     return { contact };
-  }));
+  });
 
-  api.registerGatewayMethod("flow.runtime.contacts.primary", wrap(async (params) => {
+  registerRuntimeMethod(api, "flow.runtime.contacts.primary", async (params) => {
     const workspaceId = requiredString(params.workspaceId, "workspaceId");
     const kind = (params.kind as ContactKind) ?? "operator";
     const contact = getPrimaryContact(workspaceId, kind);
@@ -53,11 +49,11 @@ export function registerContactsVerbs(api: OpenClawPluginApi): void {
       return { error: "not_found", message: `No primary ${kind} contact for workspace ${workspaceId}` };
     }
     return { contact };
-  }));
+  });
 
   // Reverse lookup — used by both flows (e.g. "is this inbound from a
   // known customer?") and by the dispatcher's inbound enrichment.
-  api.registerGatewayMethod("flow.runtime.contacts.findByAddress", wrap(async (params) => {
+  registerRuntimeMethod(api, "flow.runtime.contacts.findByAddress", async (params) => {
     const channel = requiredString(params.channel, "channel");
     const address = requiredString(params.address, "address");
     const account = typeof params.account === "string" ? params.account : undefined;
@@ -65,24 +61,12 @@ export function registerContactsVerbs(api: OpenClawPluginApi): void {
     return hit
       ? { contact: hit.contact, channel: hit.channel }
       : { contact: null, channel: null };
-  }));
+  });
 }
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function wrap(handler: (params: Record<string, unknown>) => Promise<unknown>): GatewayHandler {
-  return async ({ params, respond }) => {
-    try {
-      const payload = await handler((params ?? {}) as Record<string, unknown>);
-      respond(true, payload);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      respond(false, { error: "flow_runtime_error", message });
-    }
-  };
-}
 
 function requiredString(value: unknown, name: string): string {
   if (typeof value !== "string" || !value.trim()) {
