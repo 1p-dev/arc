@@ -111,6 +111,52 @@ async function main(argv = process.argv.slice(2)) {
     case "operator-ask":
       payload = await cmdOperatorAsk(args, createTransport());
       break;
+    // ─── Flow Runtime v4 verbs ───
+    case "ask-agent":
+      payload = await cmdAskAgent(args, createTransport());
+      break;
+    case "ask-human":
+      payload = await cmdAskHuman(args, createTransport());
+      break;
+    case "ask-flow":
+      payload = await cmdAskFlow(args, createTransport());
+      break;
+    case "notify-human":
+      payload = await cmdNotifyHuman(args, createTransport());
+      break;
+    case "asks-list":
+      payload = await cmdAsksList(args, createTransport());
+      break;
+    case "await":
+      payload = await cmdAwait(args, createTransport());
+      break;
+    case "touch":
+      payload = await cmdTouch(args, createTransport());
+      break;
+    case "extend":
+      payload = await cmdExtend(args, createTransport());
+      break;
+    case "state-get":
+      payload = await cmdStateGet(args, createTransport());
+      break;
+    case "state-set":
+      payload = await cmdStateSet(args, createTransport());
+      break;
+    case "state-delete":
+      payload = await cmdStateDelete(args, createTransport());
+      break;
+    case "contacts-find":
+      payload = await cmdContactsFind(args, createTransport());
+      break;
+    case "contacts-get":
+      payload = await cmdContactsGet(args, createTransport());
+      break;
+    case "contacts-primary":
+      payload = await cmdContactsPrimary(args, createTransport());
+      break;
+    case "contacts-find-by-address":
+      payload = await cmdContactsFindByAddress(args, createTransport());
+      break;
     default:
       throw new CliError(`unknown command: ${command}`, EXIT_INVALID_INPUT);
   }
@@ -184,6 +230,22 @@ function commandCatalogue() {
       { name: "lint", purpose: "Static lint a FLOW.md (or PROVIDER.md) before compiling." },
       { name: "operator-notify", purpose: "Send an operator-facing notification (alias of `tool operator_notify`)." },
       { name: "operator-ask", purpose: "Ask the operator a question and wait for a tracked reply (alias of `tool operator_ask`)." },
+      // Flow Runtime v4 — SURFACE.md § 3.
+      { name: "ask-agent", purpose: "Fire an LLM call and resolve via ask.completed correlationId. v4." },
+      { name: "ask-human", purpose: "Fire a human-mediated question. v4." },
+      { name: "ask-flow", purpose: "Fire a sub-flow run; resolves via ask.completed when the child terminates. v4." },
+      { name: "notify-human", purpose: "One-way push to a resolved target. v4." },
+      { name: "asks-list", purpose: "List pending_asks rows for diagnostics. v4." },
+      { name: "await", purpose: "Register an await on an EventMatcher; artifact should exit 0 after this call returns. v4." },
+      { name: "touch", purpose: "Reset the idle deadline on a pending ask (mediator only). v4." },
+      { name: "extend", purpose: "Push the hard deadline on a pending ask (mediator only). v4." },
+      { name: "state-get", purpose: "Read per-run K/V state. v4." },
+      { name: "state-set", purpose: "Write per-run K/V state (__rt.* is reserved). v4." },
+      { name: "state-delete", purpose: "Delete a per-run state key. v4." },
+      { name: "contacts-find", purpose: "List contacts in the directory. v4." },
+      { name: "contacts-get", purpose: "Get a single contact by id. v4." },
+      { name: "contacts-primary", purpose: "Get the primary contact for a kind (default operator). v4." },
+      { name: "contacts-find-by-address", purpose: "Reverse lookup: channel+address → contact. v4." },
     ],
   };
 }
@@ -320,6 +382,247 @@ async function cmdResult(args, transport) {
     result = fs.existsSync(value) ? readJsonFile(value, "result") : parseJson(value, "result");
   }
   return callRuntime(transport, "flow.runtime.saveResult", { result });
+}
+
+// ---------------------------------------------------------------------------
+// Flow Runtime v4 verbs — see planning/runtime-v4/SURFACE.md § 3.
+//
+// Each command is a thin args-parser → callRuntime adapter. The
+// equivalent SDK methods live on FlowdownRuntime (in
+// flowdown-runtime.mjs); the CLI surface is the language-agnostic
+// path artifacts can take without an SDK.
+// ---------------------------------------------------------------------------
+
+async function cmdAskAgent(args, transport) {
+  const parsed = parseOptions(args, {
+    values: [
+      "agent", "prompt", "prompt-file", "schema-json", "schema-file",
+      "hard-timeout-ms", "metadata-json", "metadata-file", "idempotency-key",
+    ],
+  });
+  const prompt = parsed.values.prompt ?? readTextFileValue(parsed.values["prompt-file"], "prompt-file");
+  const schema = readSchema(parsed);
+  const metadata = readOptionalJson(parsed, "metadata");
+  return callRuntime(transport, "flow.runtime.askAgent", {
+    agent: parsed.values.agent ?? undefined,
+    prompt: requiredString(prompt, "prompt"),
+    schema: schema ?? undefined,
+    hardTimeoutMs: parsed.values["hard-timeout-ms"] == null
+      ? undefined
+      : requiredNumber(parsed.values["hard-timeout-ms"], "hard-timeout-ms"),
+    metadata: metadata ?? null,
+    idempotencyKey: parsed.values["idempotency-key"] ?? undefined,
+  });
+}
+
+async function cmdAskHuman(args, transport) {
+  const parsed = parseOptions(args, {
+    values: [
+      "target-json", "target-file",
+      "goal", "goal-file",
+      "schema-json", "schema-file",
+      "mediator-json",
+      "idle-timeout-ms", "hard-timeout-ms",
+      "urgency",
+      "metadata-json", "metadata-file",
+      "greeting", "greeting-file",
+      "idempotency-key",
+    ],
+  });
+  const target = readRequiredJson(parsed, "target");
+  const goal = parsed.values.goal ?? readTextFileValue(parsed.values["goal-file"], "goal-file");
+  const schema = readSchema(parsed);
+  const mediator = parsed.values["mediator-json"]
+    ? parseJson(parsed.values["mediator-json"], "mediator-json")
+    : undefined;
+  const greeting = parsed.values.greeting
+    ?? (parsed.values["greeting-file"]
+      ? readTextFileValue(parsed.values["greeting-file"], "greeting-file")
+      : undefined);
+  const metadata = readOptionalJson(parsed, "metadata");
+  return callRuntime(transport, "flow.runtime.askHuman", {
+    target,
+    goal: requiredString(goal, "goal"),
+    schema: schema ?? undefined,
+    mediator,
+    idleTimeoutMs: parsed.values["idle-timeout-ms"] == null
+      ? undefined
+      : requiredNumber(parsed.values["idle-timeout-ms"], "idle-timeout-ms"),
+    hardTimeoutMs: parsed.values["hard-timeout-ms"] == null
+      ? undefined
+      : requiredNumber(parsed.values["hard-timeout-ms"], "hard-timeout-ms"),
+    urgency: parsed.values.urgency ?? undefined,
+    metadata: metadata ?? null,
+    greeting: greeting ?? undefined,
+    idempotencyKey: parsed.values["idempotency-key"] ?? undefined,
+  });
+}
+
+async function cmdAskFlow(args, transport) {
+  const parsed = parseOptions(args, {
+    values: [
+      "flow-name", "input-json", "input-file",
+      "schema-json", "schema-file",
+      "hard-timeout-ms", "metadata-json", "metadata-file",
+      "caller-step", "idempotency-key",
+    ],
+  });
+  const input = readOptionalJson(parsed, "input") ?? {};
+  const schema = readSchema(parsed);
+  const metadata = readOptionalJson(parsed, "metadata");
+  return callRuntime(transport, "flow.runtime.askFlow", {
+    flowName: requiredString(parsed.values["flow-name"], "flow-name"),
+    input,
+    schema: schema ?? undefined,
+    hardTimeoutMs: parsed.values["hard-timeout-ms"] == null
+      ? undefined
+      : requiredNumber(parsed.values["hard-timeout-ms"], "hard-timeout-ms"),
+    metadata: metadata ?? null,
+    callerStep: parsed.values["caller-step"] ?? undefined,
+    idempotencyKey: parsed.values["idempotency-key"] ?? undefined,
+  });
+}
+
+async function cmdNotifyHuman(args, transport) {
+  const parsed = parseOptions(args, {
+    values: [
+      "target-json", "target-file",
+      "message", "message-file",
+      "urgency", "idempotency-key",
+    ],
+  });
+  const target = readRequiredJson(parsed, "target");
+  const message = parsed.values.message
+    ?? readTextFileValue(parsed.values["message-file"], "message-file");
+  return callRuntime(transport, "flow.runtime.notifyHuman", {
+    target,
+    message: requiredString(message, "message"),
+    urgency: parsed.values.urgency ?? undefined,
+    idempotencyKey: parsed.values["idempotency-key"] ?? undefined,
+  });
+}
+
+async function cmdAsksList(args, transport) {
+  const parsed = parseOptions(args, {
+    values: ["owner-run-id", "status", "limit"],
+  });
+  return callRuntime(transport, "flow.runtime.asks.list", {
+    ownerRunId: parsed.values["owner-run-id"] ?? undefined,
+    status: parsed.values.status ?? undefined,
+    limit: parsed.values.limit == null ? undefined : requiredNumber(parsed.values.limit, "limit"),
+  });
+}
+
+async function cmdAwait(args, transport) {
+  // `flowdown await --match-json '...'` or `--match-file path`
+  // Registers the wait server-side. The artifact is expected to exit 0
+  // immediately after this call returns successfully — the gateway
+  // re-spawns the artifact when a matching event fires.
+  const parsed = parseOptions(args, {
+    values: ["match-json", "match-file", "timeout-ms"],
+  });
+  const match = readRequiredJson(parsed, "match");
+  return callRuntime(transport, "flow.runtime.awaitRegister", {
+    match,
+    timeoutMs: parsed.values["timeout-ms"] == null
+      ? undefined
+      : requiredNumber(parsed.values["timeout-ms"], "timeout-ms"),
+  });
+}
+
+async function cmdTouch(args, transport) {
+  const parsed = parseOptions(args, { positionals: ["correlationId"] });
+  return callRuntime(transport, "flow.runtime.touch", {
+    correlationId: requiredString(parsed.positionals[0], "correlationId"),
+  });
+}
+
+async function cmdExtend(args, transport) {
+  const parsed = parseOptions(args, {
+    values: ["add-ms"],
+    positionals: ["correlationId"],
+  });
+  return callRuntime(transport, "flow.runtime.extend", {
+    correlationId: requiredString(parsed.positionals[0], "correlationId"),
+    addMs: requiredNumber(parsed.values["add-ms"], "add-ms"),
+  });
+}
+
+async function cmdStateGet(args, transport) {
+  const parsed = parseOptions(args, { positionals: ["key"] });
+  return callRuntime(transport, "flow.runtime.state.get", {
+    key: requiredString(parsed.positionals[0], "key"),
+  });
+}
+
+async function cmdStateSet(args, transport) {
+  const parsed = parseOptions(args, {
+    values: ["value-json", "value-file"],
+    positionals: ["key"],
+  });
+  const value = readOptionalJson(parsed, "value");
+  return callRuntime(transport, "flow.runtime.state.set", {
+    key: requiredString(parsed.positionals[0], "key"),
+    value: value === undefined ? null : value,
+  });
+}
+
+async function cmdStateDelete(args, transport) {
+  const parsed = parseOptions(args, { positionals: ["key"] });
+  return callRuntime(transport, "flow.runtime.state.delete", {
+    key: requiredString(parsed.positionals[0], "key"),
+  });
+}
+
+async function cmdContactsFind(args, transport) {
+  const parsed = parseOptions(args, {
+    flags: ["compact"],
+    values: ["workspace-id", "kind", "query", "limit"],
+  });
+  return callRuntime(transport, "flow.runtime.contacts.find", {
+    workspaceId: parsed.values["workspace-id"] ?? process.env.EASY_WORKSPACE_ID ?? "default",
+    kind: parsed.values.kind ?? undefined,
+    query: parsed.values.query ?? undefined,
+    compact: parsed.flags.compact ? true : undefined,
+    limit: parsed.values.limit == null ? undefined : requiredNumber(parsed.values.limit, "limit"),
+  });
+}
+
+async function cmdContactsGet(args, transport) {
+  const parsed = parseOptions(args, { positionals: ["id"] });
+  return callRuntime(transport, "flow.runtime.contacts.get", {
+    id: requiredString(parsed.positionals[0], "id"),
+  });
+}
+
+async function cmdContactsPrimary(args, transport) {
+  const parsed = parseOptions(args, { values: ["workspace-id", "kind"] });
+  return callRuntime(transport, "flow.runtime.contacts.primary", {
+    workspaceId: parsed.values["workspace-id"] ?? process.env.EASY_WORKSPACE_ID ?? "default",
+    kind: parsed.values.kind ?? undefined,
+  });
+}
+
+async function cmdContactsFindByAddress(args, transport) {
+  const parsed = parseOptions(args, {
+    values: ["channel", "address", "account"],
+  });
+  return callRuntime(transport, "flow.runtime.contacts.findByAddress", {
+    channel: requiredString(parsed.values.channel, "channel"),
+    address: requiredString(parsed.values.address, "address"),
+    account: parsed.values.account ?? undefined,
+  });
+}
+
+// readRequiredJson — same shape as readOptionalJson but throws when
+// neither --foo-json nor --foo-file is supplied. Used by commands
+// where the payload is mandatory (ask-human target, await match).
+function readRequiredJson(parsed, prefix) {
+  const value = readOptionalJson(parsed, prefix);
+  if (value === undefined || value === null) {
+    throw new CliError(`--${prefix}-json or --${prefix}-file is required`, EXIT_INVALID_INPUT);
+  }
+  return value;
 }
 
 async function cmdLint(args) {
@@ -841,6 +1144,26 @@ Usage:
   flowdown tool <tool-name> --json JSON
   flowdown result <result.json>
   flowdown heartbeat
+
+Flow Runtime v4 — SURFACE.md § 3:
+  flowdown ask-agent --prompt-file FILE [--agent ID] [--schema-file FILE]
+                     [--hard-timeout-ms MS] [--metadata-json JSON]
+  flowdown ask-human --target-json '...' --goal TEXT [--schema-file FILE]
+                     [--urgency normal|fyi|critical] [--idle-timeout-ms MS]
+                     [--hard-timeout-ms MS] [--greeting TEXT]
+  flowdown ask-flow  --flow-name NAME [--input-json '...'] [--schema-file FILE]
+  flowdown notify-human --target-json '...' --message TEXT [--urgency ...]
+  flowdown asks-list [--owner-run-id ID] [--status STATE]
+  flowdown await --match-json '{"kind":"correlation","id":"cor_..."}' [--timeout-ms MS]
+  flowdown touch  <correlationId>
+  flowdown extend <correlationId> --add-ms MS
+  flowdown state-get <key>
+  flowdown state-set <key> --value-json '...'
+  flowdown state-delete <key>
+  flowdown contacts-find [--workspace-id ID] [--kind ...] [--query TEXT] [--compact]
+  flowdown contacts-get <id>
+  flowdown contacts-primary [--workspace-id ID] [--kind operator]
+  flowdown contacts-find-by-address --channel CH --address ADDR [--account ACC]
 
 Environment:
   FLOWDOWN_RUNTIME_ENDPOINT   Local bridge or runtime HTTP endpoint

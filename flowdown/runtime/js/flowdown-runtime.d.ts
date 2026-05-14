@@ -37,6 +37,76 @@ export interface AgentCallOptions {
   metadata?: unknown;
 }
 
+// Flow Runtime v4 — types (mirror plugin/src/runtime-v4/types.ts).
+export type AskHumanTarget =
+  | { kind: "operator" }
+  | { kind: "contact"; id: string }
+  | { kind: "channel"; channel: string; to: string; account?: string }
+  | { kind: "session"; sessionKey: string };
+
+export type EventMatcher =
+  | { kind: "correlation"; id: string }
+  | { kind: "channel_message"; channel?: string; accountId?: string; conversationId?: string; from?: string; text?: string; textRegex?: string }
+  | { kind: "webhook"; correlationId: string }
+  | { kind: "timer"; at: string }
+  | { kind: "any_of"; matchers: EventMatcher[] };
+
+export interface AskAgentOptions {
+  agent?: string;
+  prompt: string;
+  schema?: Record<string, unknown>;
+  hardTimeoutMs?: number;
+  metadata?: unknown;
+  idempotencyKey?: string;
+}
+
+export interface AskHumanOptions {
+  target: AskHumanTarget;
+  goal: string;
+  schema?: Record<string, unknown>;
+  mediator?: "mediator" | { agent: string };
+  idleTimeoutMs?: number;
+  hardTimeoutMs?: number;
+  urgency?: "fyi" | "normal" | "critical";
+  metadata?: unknown;
+  greeting?: string;
+  idempotencyKey?: string;
+}
+
+export interface AskFlowOptions {
+  flowName: string;
+  input?: Record<string, unknown>;
+  schema?: Record<string, unknown>;
+  hardTimeoutMs?: number;
+  metadata?: unknown;
+  callerStep?: string;
+  idempotencyKey?: string;
+}
+
+export interface NotifyHumanOptions {
+  target: AskHumanTarget;
+  message: string;
+  urgency?: "fyi" | "normal" | "critical";
+  idempotencyKey?: string;
+}
+
+export interface AwaitOptions {
+  match: EventMatcher;
+  timeoutMs?: number;
+}
+
+export interface FlowResumeEvent {
+  matchedAwait: { kind: EventMatcher["kind"]; id?: string };
+  event: {
+    id: string;
+    type: string;
+    source: string;
+    correlationId?: string;
+    payload: Record<string, unknown>;
+    when: string;
+  };
+}
+
 export declare class FlowdownRuntime {
   readonly runId: string;
   readonly runToken: string | null;
@@ -76,6 +146,29 @@ export declare class FlowdownRuntime {
   describeTool(name: string): Promise<any>;
   probeTool(name: string, options?: { live?: boolean; input?: Record<string, unknown> }): Promise<any>;
   callTool(name: string, input?: Record<string, unknown>): Promise<any>;
+
+  // Flow Runtime v4 surface.
+  readonly state: {
+    get(key: string): Promise<{ exists: boolean; value: unknown }>;
+    set(key: string, value: unknown): Promise<{ ok: true }>;
+    delete(key: string): Promise<{ deleted: boolean }>;
+  };
+  askAgent(options: AskAgentOptions): Promise<{ correlationId: string }>;
+  askHuman(options: AskHumanOptions): Promise<{ correlationId: string }>;
+  askFlow(options: AskFlowOptions): Promise<{ correlationId: string }>;
+  notifyHuman(options: NotifyHumanOptions): Promise<{ delivered: { channel: string; ok: boolean; error?: string }[] }>;
+  asksList(options?: { ownerRunId?: string; status?: string; limit?: number }): Promise<{ asks: unknown[] }>;
+  awaitMatch(options: AwaitOptions): Promise<{ waitId: string; ok: true }>;
+  touch(correlationId: string): Promise<{ correlationId: string; idleDeadline: string | null; hardDeadline: string | null }>;
+  extend(correlationId: string, addMs: number): Promise<{ correlationId: string; hardDeadline: string; extendedByMs: number }>;
+  readonly contacts: {
+    find(options?: { workspaceId?: string; kind?: string; query?: string; compact?: boolean; limit?: number }): Promise<{ contacts: unknown[] }>;
+    get(id: string): Promise<{ contact: unknown } | { error: string; message: string }>;
+    primary(options?: { workspaceId?: string; kind?: string }): Promise<{ contact: unknown } | { error: string; message: string }>;
+    findByAddress(options: { channel: string; address: string; account?: string }): Promise<{ contact: unknown | null; channel: unknown | null }>;
+  };
+  readonly reason: "trigger" | "resume";
+  readonly resumeEvent: FlowResumeEvent | null;
 }
 
 export declare class FlowStopRequestedError extends Error {

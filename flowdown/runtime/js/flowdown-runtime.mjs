@@ -166,6 +166,159 @@ export class FlowdownRuntime {
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // Flow Runtime v4 verbs
+  // ---------------------------------------------------------------------------
+  // The fifteen v4 verbs (SURFACE.md § 3) layered on top of the v3
+  // transport. Each returns the gateway's payload as-is so the artifact
+  // can branch on `correlationId`, `error`, etc. without further
+  // unwrapping. SDK-side ergonomic helpers (sync wrappers that combine
+  // fire+await) live below the raw bindings — they call the same
+  // primitives.
+
+  /** Per-run K/V state. `__rt.*` keys are runtime-reserved. */
+  state = {
+    get: async (key) => this.call("flow.runtime.state.get", {
+      key: requiredString(key, "key"),
+    }),
+    set: async (key, value) => this.call("flow.runtime.state.set", {
+      key: requiredString(key, "key"),
+      value,
+    }),
+    delete: async (key) => this.call("flow.runtime.state.delete", {
+      key: requiredString(key, "key"),
+    }),
+  };
+
+  /** ASK_AGENT — fire a passthrough/named-agent LLM call; resolves via ask.completed. */
+  async askAgent(options) {
+    if (!isPlainObject(options)) throw new Error("askAgent options are required");
+    return this.call("flow.runtime.askAgent", {
+      agent: optionalString(options.agent) ?? undefined,
+      prompt: requiredString(options.prompt, "prompt"),
+      schema: options.schema ?? undefined,
+      hardTimeoutMs: options.hardTimeoutMs ?? undefined,
+      metadata: options.metadata ?? null,
+      idempotencyKey: optionalString(options.idempotencyKey) ?? undefined,
+    });
+  }
+
+  /** ASK_HUMAN — fire a human-mediated question; resolves via ask.completed / ask.timeout / ask.failed. */
+  async askHuman(options) {
+    if (!isPlainObject(options)) throw new Error("askHuman options are required");
+    if (!options.target) throw new Error("askHuman target is required");
+    return this.call("flow.runtime.askHuman", {
+      target: options.target,
+      goal: requiredString(options.goal, "goal"),
+      schema: options.schema ?? undefined,
+      mediator: options.mediator ?? undefined,
+      idleTimeoutMs: options.idleTimeoutMs ?? undefined,
+      hardTimeoutMs: options.hardTimeoutMs ?? undefined,
+      urgency: options.urgency ?? undefined,
+      metadata: options.metadata ?? null,
+      greeting: optionalString(options.greeting) ?? undefined,
+      idempotencyKey: optionalString(options.idempotencyKey) ?? undefined,
+    });
+  }
+
+  /** ASK_FLOW — fire a sub-flow run; resolves via ask.completed on the child's terminal. */
+  async askFlow(options) {
+    if (!isPlainObject(options)) throw new Error("askFlow options are required");
+    return this.call("flow.runtime.askFlow", {
+      flowName: requiredString(options.flowName, "flowName"),
+      input: options.input ?? {},
+      schema: options.schema ?? undefined,
+      hardTimeoutMs: options.hardTimeoutMs ?? undefined,
+      metadata: options.metadata ?? null,
+      callerStep: optionalString(options.callerStep) ?? undefined,
+      idempotencyKey: optionalString(options.idempotencyKey) ?? undefined,
+    });
+  }
+
+  /** NOTIFY_HUMAN — fire-and-forget delivery on the resolved channel. */
+  async notifyHuman(options) {
+    if (!isPlainObject(options)) throw new Error("notifyHuman options are required");
+    if (!options.target) throw new Error("notifyHuman target is required");
+    return this.call("flow.runtime.notifyHuman", {
+      target: options.target,
+      message: requiredString(options.message, "message"),
+      urgency: options.urgency ?? undefined,
+      idempotencyKey: optionalString(options.idempotencyKey) ?? undefined,
+    });
+  }
+
+  /** ASKS.LIST — read pending_asks rows for visibility / diagnostics. */
+  async asksList(options = {}) {
+    return this.call("flow.runtime.asks.list", {
+      ownerRunId: optionalString(options.ownerRunId) ?? undefined,
+      status: optionalString(options.status) ?? undefined,
+      limit: options.limit ?? undefined,
+    });
+  }
+
+  /** Suspend the run until the matcher fires (or own timeout elapses).
+   *  Note: this call returns shortly after the wait is registered;
+   *  the artifact process is expected to exit 0 right after. The
+   *  resume event arrives in a fresh invocation via EASY_RESUME_EVENT_JSON. */
+  async awaitMatch(options) {
+    if (!isPlainObject(options)) throw new Error("await options are required");
+    if (!options.match) throw new Error("await match is required");
+    return this.call("flow.runtime.awaitRegister", {
+      match: options.match,
+      timeoutMs: options.timeoutMs ?? undefined,
+    });
+  }
+
+  /** Mediator-side timer verbs (only the bound mediator session may call). */
+  async touch(correlationId) {
+    return this.call("flow.runtime.touch", {
+      correlationId: requiredString(correlationId, "correlationId"),
+    });
+  }
+  async extend(correlationId, addMs) {
+    return this.call("flow.runtime.extend", {
+      correlationId: requiredString(correlationId, "correlationId"),
+      addMs: typeof addMs === "number" ? addMs : Number(addMs),
+    });
+  }
+
+  /** Contacts — read-side only from flows; mutations are agent-tool-only. */
+  contacts = {
+    find: async (options = {}) => this.call("flow.runtime.contacts.find", {
+      workspaceId: requiredString(options.workspaceId ?? this.workspaceId ?? "default", "workspaceId"),
+      kind: optionalString(options.kind) ?? undefined,
+      query: optionalString(options.query) ?? undefined,
+      compact: options.compact === true ? true : undefined,
+      limit: options.limit ?? undefined,
+    }),
+    get: async (id) => this.call("flow.runtime.contacts.get", {
+      id: requiredString(id, "id"),
+    }),
+    primary: async (options = {}) => this.call("flow.runtime.contacts.primary", {
+      workspaceId: requiredString(options.workspaceId ?? this.workspaceId ?? "default", "workspaceId"),
+      kind: optionalString(options.kind) ?? undefined,
+    }),
+    findByAddress: async (options) => {
+      if (!isPlainObject(options)) throw new Error("contacts.findByAddress options are required");
+      return this.call("flow.runtime.contacts.findByAddress", {
+        channel: requiredString(options.channel, "channel"),
+        address: requiredString(options.address, "address"),
+        account: optionalString(options.account) ?? undefined,
+      });
+    },
+  };
+
+  /**
+   * Convenience helpers parsed from the invocation environment. Not
+   * separate RPCs — see SURFACE.md § 3 "SDK ergonomics note".
+   */
+  get reason() {
+    return env("EASY_INVOCATION_REASON") ?? "trigger";
+  }
+  get resumeEvent() {
+    return parseJsonEnv("EASY_RESUME_EVENT_JSON", null);
+  }
+
   withRun(params) {
     return {
       ...params,
