@@ -134,6 +134,9 @@ import { createOperatorChannelConfigTool } from "./src/tools/operator-channel-co
 import { setupOperatorChannel } from "./src/setup-operator-channel.js";
 import { registerFlowRuntimeGateway } from "./src/flowRuntimeGateway.js";
 import { registerFlowTriggerGateway } from "./src/flowTriggerRuntime.js";
+import { bindEventBus as bindEventBusV4 } from "./src/runtime-v4/eventBus.js";
+import { startDispatcher as startDispatcherV4 } from "./src/runtime-v4/dispatcher.js";
+import { registerCoreVerbs as registerCoreVerbsV4 } from "./src/runtime-v4/verbs.js";
 import { registerFlowProviderGateway } from "./src/flowProviderRuntime.js";
 import { startFlowCronScheduler } from "./src/flowCronScheduler.js";
 import { buildZipFromDir } from "./src/zip-builder.js";
@@ -1401,6 +1404,16 @@ const teamOrchestration = {
     registerFlowTriggerGateway(api);
     registerFlowProviderGateway(api);
     startFlowCronScheduler(api);
+
+    // --- Flow Runtime v4 (sidecar; runs alongside v3) ---
+    // The v4 stack registers its own flow.runtime.* RPCs, listens for
+    // events, and runs the await/ask dispatcher + sweep. v3 is
+    // unaffected; v4 is inert unless an artifact calls the new verbs.
+    // Order matters: bindEventBus before startDispatcher so internal
+    // providers can publish during boot if they need to.
+    bindEventBusV4(api);
+    registerCoreVerbsV4(api);
+    startDispatcherV4(api);
 
     // Flow conversation lock — note: the actual muzzle happens in the
     // existing inbound_claim handler in setup-operator-channel.ts.

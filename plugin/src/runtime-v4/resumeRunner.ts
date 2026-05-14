@@ -1,13 +1,11 @@
-// Stub for the resume runner.
+// v4 resume entry — re-spawn an artifact with a matched event.
 //
-// The real implementation re-spawns the artifact process with
-// EASY_INVOCATION_REASON=resume and EASY_RESUME_EVENT_JSON set. That
-// requires modifying flowArtifactRunner.ts. Until that's in place this
-// is a no-op that logs the resume attempt; the dispatcher exercises
-// awaits-and-matches but the artifact doesn't actually wake.
-//
-// Replaced in the next layer.
+// Delegates to flowArtifactRunner.resumeArtifactRun, which carries the
+// EASY_INVOCATION_REASON=resume + EASY_RESUME_EVENT_JSON env vars and
+// re-spawns the child process for the run. The dispatcher (dispatcher.ts)
+// calls this when a flow_run_waits row matches an event.
 
+import { resumeArtifactRun as runnerResume } from "../flowArtifactRunner.js";
 import type { EventMatcher, FlowEvent } from "./types.js";
 
 export interface ResumeArtifactRunParams {
@@ -17,8 +15,11 @@ export interface ResumeArtifactRunParams {
 }
 
 export async function resumeArtifactRun(params: ResumeArtifactRunParams): Promise<void> {
-  // eslint-disable-next-line no-console
-  console.log(
-    `[runtime-v4 resume] run=${params.runId} matched=${params.matchedAwait.kind} event=${params.event.type}`,
-  );
+  await runnerResume({
+    runId: params.runId,
+    resumeEvent: {
+      matchedAwait: { kind: params.matchedAwait.kind, ...(params.matchedAwait.id ? { id: params.matchedAwait.id } : {}) },
+      event: params.event as unknown as Record<string, unknown>,
+    },
+  });
 }

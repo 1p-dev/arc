@@ -103,6 +103,7 @@ export async function startArtifactRun(params: StartArtifactRunParams): Promise<
       EASY_WORKSPACE_ID: run.workspaceId,
       EASY_FLOW_NAME: run.flowName,
       EASY_AGENT_ID: run.agentId,
+      EASY_INVOCATION_REASON: "trigger",
       ...(params.gatewayUrl ? { EASY_GATEWAY_URL: params.gatewayUrl } : {}),
       EASY_FLOW_INPUT_JSON: JSON.stringify(run.inputs ?? {}),
       FLOWDOWN_RUNTIME_ENDPOINT: runtimeEndpoint,
@@ -166,6 +167,130 @@ export async function startArtifactRun(params: StartArtifactRunParams): Promise<
     void finishRun(run.id, "failed", "artifact_failed", payload, reason)
       .then(() => notifyRuntimeError(params, run.id, "artifact_failed", undefined, payload))
       .catch(() => undefined);
+  });
+
+  return run;
+}
+
+// ---------------------------------------------------------------------------
+// Resume — re-spawn the artifact for an existing run with a matched event.
+// This is the v4 exit-and-resume entry point. Same lifecycle as
+// startArtifactRun (separate process per invocation, same active-artifacts
+// tracking, same finish-on-exit semantics), but env carries
+// EASY_INVOCATION_REASON=resume and EASY_RESUME_EVENT_JSON so the artifact
+// branches into its resume handler.
+//
+// The caller (the v4 dispatcher) is responsible for ensuring this run is in
+// a re-entrable state (the flow_run_waits row that matched is now consumed;
+// the run itself stays in 'running' until the artifact returns rt.result
+// or terminally fails).
+// ---------------------------------------------------------------------------
+
+export interface ResumeArtifactRunParams {
+  runId: string;
+  /** The matched event payload that woke this resume. */
+  resumeEvent: {
+    matchedAwait: { kind: string; id?: string };
+    event: Record<string, unknown>;
+  };
+  gatewayUrl?: string;
+}
+
+export async function resumeArtifactRun(params: ResumeArtifactRunParams): Promise<FlowRun> {
+  const run = getRun(params.runId);
+  if (!run) throw new Error(`flow run not found: ${params.runId}`);
+  if (TERMINAL_STATUSES.has(run.status)) {
+    throw new Error(`flow run ${params.runId} is terminal (${run.status}); cannot resume`);
+  }
+  if (!run.artifactSnapshot) {
+    throw new Error(`flow run ${params.runId} has no artifact snapshot; cannot resume`);
+  }
+  // If a process for this run is already alive (rare; usually exited on
+  // await), don't spawn a second one.
+  if (activeArtifacts.has(params.runId)) {
+    appendRuntimeEvent(params.runId, "artifact_resume_skipped", {
+      reason: "already_active",
+    });
+    return run;
+  }
+
+  const artifact = normaliseArtifact(run.artifactSnapshot as FlowArtifactSpec);
+  const runToken = `frt_${newId()}`;
+  const grant = createFlowRuntimeGrant(run, {
+    agents: Array.from(new Set([run.agentId || "main", DEFAULT_RAW_LLM_AGENT_ID])),
+  });
+  const runtimeEndpoint = await getFlowRuntimeLocalBridgeEndpoint();
+  const flowdownCliPath = resolveFlowdownCliPath();
+  const appDataDir = resolveFlowdownAppDataDir(run.workspaceId, run.flowName);
+  nodeFs.mkdirSync(appDataDir, { recursive: true });
+  ensureExecutableIfPossible(flowdownCliPath);
+
+  const child = spawn(artifact.command, artifact.args ?? [], {
+    cwd: artifact.cwd,
+    env: {
+      ...process.env,
+      ...artifact.env,
+      EASY_RUN_ID: run.id,
+      EASY_RUN_TOKEN: runToken,
+      EASY_WORKSPACE_ID: run.workspaceId,
+      EASY_FLOW_NAME: run.flowName,
+      EASY_AGENT_ID: run.agentId,
+      EASY_INVOCATION_REASON: "resume",
+      EASY_RESUME_EVENT_JSON: JSON.stringify(params.resumeEvent),
+      ...(params.gatewayUrl ? { EASY_GATEWAY_URL: params.gatewayUrl } : {}),
+      EASY_FLOW_INPUT_JSON: JSON.stringify(run.inputs ?? {}),
+      FLOWDOWN_RUNTIME_ENDPOINT: runtimeEndpoint,
+      FLOWDOWN_CAPABILITY_GRANT: grant.id,
+      FLOWDOWN_RUNTIME_TRANSPORT: "cli",
+      FLOWDOWN_CLI_PATH: flowdownCliPath,
+      FLOWDOWN_APP_DATA_DIR: appDataDir,
+    },
+    windowsHide: true,
+  });
+
+  const active: ActiveArtifact = { child, stopping: false };
+  activeArtifacts.set(run.id, active);
+
+  appendRuntimeEvent(run.id, "artifact_resumed", {
+    command: artifact.command,
+    args: artifact.args ?? [],
+    cwd: artifact.cwd ?? process.cwd(),
+    pid: child.pid ?? null,
+    matchedAwait: params.resumeEvent.matchedAwait,
+    eventType: (params.resumeEvent.event as { type?: string }).type ?? null,
+  });
+
+  child.stdout.on("data", (chunk) => appendOutput(run.id, "artifact_stdout", chunk));
+  child.stderr.on("data", (chunk) => appendOutput(run.id, "artifact_stderr", chunk));
+
+  child.on("error", (err) => {
+    activeArtifacts.delete(run.id);
+    revokeFlowRuntimeGrant(grant.id);
+    const payload = {
+      error: err.message,
+      code: (err as NodeJS.ErrnoException).code ?? null,
+    };
+    void finishRun(run.id, "failed", "artifact_failed", payload, "artifact_error").catch(() => undefined);
+  });
+
+  child.on("close", (code, signal) => {
+    activeArtifacts.delete(run.id);
+    revokeFlowRuntimeGrant(grant.id);
+    if (active.stopping) return;
+    if (code === 0) {
+      // Exit 0 from a resume invocation is the normal case — it means the
+      // artifact either called rt.result (run will be finished by the
+      // result handler) OR called rt.await (registered a new wait and
+      // exited). Either way the close handler shouldn't mark the run
+      // terminal unless the artifact failed to do either. We record the
+      // close as `artifact_yielded` and let the result/await handlers
+      // mark terminal state when they fire.
+      appendRuntimeEvent(run.id, "artifact_yielded", { code, signal });
+      return;
+    }
+    const payload = { code, signal };
+    const reason = signal ? `signal_${signal}` : `exit_${code ?? "unknown"}`;
+    void finishRun(run.id, "failed", "artifact_failed", payload, reason).catch(() => undefined);
   });
 
   return run;
