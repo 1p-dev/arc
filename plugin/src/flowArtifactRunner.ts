@@ -12,6 +12,7 @@ import {
   getRun,
   newId,
 } from "./flowRegistry.js";
+import { getDb } from "./db.js";
 
 export interface FlowArtifactSpec {
   command: string;
@@ -93,6 +94,9 @@ export async function startArtifactRun(params: StartArtifactRunParams): Promise<
   const appDataDir = resolveFlowdownAppDataDir(run.workspaceId, run.flowName);
   nodeFs.mkdirSync(appDataDir, { recursive: true });
   ensureExecutableIfPossible(flowdownCliPath);
+  const triggerSmoke = (artifact.env?.FLOWDOWN_ACCEPTANCE_SMOKE === "1")
+    || (artifact.env?.FLOWDOWN_TEST_MODE === "1");
+  const triggerConfigPath = resolveFlowConfigPath(run.workspaceId, run.flowPath, triggerSmoke);
   const child = spawn(artifact.command, artifact.args ?? [], {
     cwd: artifact.cwd,
     env: {
@@ -111,6 +115,7 @@ export async function startArtifactRun(params: StartArtifactRunParams): Promise<
       FLOWDOWN_RUNTIME_TRANSPORT: "cli",
       FLOWDOWN_CLI_PATH: flowdownCliPath,
       FLOWDOWN_APP_DATA_DIR: appDataDir,
+      ...(triggerConfigPath ? { FLOWDOWN_FLOW_CONFIG_PATH: triggerConfigPath } : {}),
     },
     windowsHide: true,
   });
@@ -259,6 +264,9 @@ export async function resumeArtifactRun(params: ResumeArtifactRunParams): Promis
   const appDataDir = resolveFlowdownAppDataDir(run.workspaceId, run.flowName);
   nodeFs.mkdirSync(appDataDir, { recursive: true });
   ensureExecutableIfPossible(flowdownCliPath);
+  const resumeSmoke = (artifact.env?.FLOWDOWN_ACCEPTANCE_SMOKE === "1")
+    || (artifact.env?.FLOWDOWN_TEST_MODE === "1");
+  const resumeConfigPath = resolveFlowConfigPath(run.workspaceId, run.flowPath, resumeSmoke);
 
   const child = spawn(artifact.command, artifact.args ?? [], {
     cwd: artifact.cwd,
@@ -279,6 +287,7 @@ export async function resumeArtifactRun(params: ResumeArtifactRunParams): Promis
       FLOWDOWN_RUNTIME_TRANSPORT: "cli",
       FLOWDOWN_CLI_PATH: flowdownCliPath,
       FLOWDOWN_APP_DATA_DIR: appDataDir,
+      ...(resumeConfigPath ? { FLOWDOWN_FLOW_CONFIG_PATH: resumeConfigPath } : {}),
     },
     windowsHide: true,
   });
@@ -378,6 +387,55 @@ function resolveFlowdownCliPath(): string {
   if (found) return found;
 
   return nodePath.resolve(process.cwd(), "flowdown", "runtime", "cli", "flowdown.mjs");
+}
+
+// Resolve the per-flow config file path the artifact's loadConfig() will
+// read. The runtime owns this resolution (single source of truth) so
+// templates don't have to figure out the workspace layout.
+//
+// Convention:
+//   <workspace.localPath>/<flow-source-dir>/bindings.json        (production)
+//   <workspace.localPath>/<flow-source-dir>/bindings.smoke.json  (smoke / test)
+//
+// The smoke variant is preferred when FLOWDOWN_ACCEPTANCE_SMOKE=1 or
+// FLOWDOWN_TEST_MODE=1 (the same flags that gate side-effect dry-runs).
+// Returns null if neither file exists OR the workspace can't be located —
+// the artifact's defaultConfig is then the only source.
+function resolveFlowConfigPath(
+  workspaceId: string,
+  flowPath: string,
+  smokeMode: boolean,
+): string | null {
+  let workspaceLocalPath: string | null;
+  try {
+    const row = getDb()
+      .prepare("SELECT localPath FROM workspaces WHERE id = ?")
+      .get(workspaceId) as { localPath?: string } | undefined;
+    workspaceLocalPath = row?.localPath?.trim() || null;
+  } catch {
+    return null;
+  }
+  if (!workspaceLocalPath) return null;
+
+  // flowPath in v4 runs is workspace-relative ("flows/<name>/FLOW.md");
+  // tolerate both "/" and "\" separators on Windows hosts.
+  const normalisedFlowPath = flowPath.replace(/\\/g, "/");
+  const flowDir = normalisedFlowPath.includes("/")
+    ? normalisedFlowPath.slice(0, normalisedFlowPath.lastIndexOf("/"))
+    : "";
+
+  const candidates = smokeMode
+    ? ["bindings.smoke.json", "bindings.json"]
+    : ["bindings.json"];
+  for (const filename of candidates) {
+    const absolute = nodePath.resolve(workspaceLocalPath, flowDir, filename);
+    try {
+      if (nodeFs.existsSync(absolute)) return absolute;
+    } catch {
+      // fall through to next candidate
+    }
+  }
+  return null;
 }
 
 function resolveFlowdownAppDataDir(workspaceId: string, flowName: string): string {
