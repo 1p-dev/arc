@@ -145,10 +145,19 @@ function scheduleAutoBump(
     const payload = buildContinuationPayload(sessionKey, flush.loads);
     const message = `${CONTINUATION_MARKER} ${JSON.stringify(payload)}`;
     const channel = extractChannelFromSessionKey(sessionKey);
+    // Decision: if we can extract a real channel from the sessionKey (4-part
+    // `agent:<id>:<channel>:<rest>` shape used by webchat / telegram / email
+    // operators), use deliver:true + channel hint so OpenClaw routes the
+    // response back to the operator's surface. Otherwise -- 3-part shapes
+    // (`agent:<id>:<custom>` script-created sessions) and synthetic shapes
+    // (`flow-healing:...` etc.) -- there is no channel destination, so use
+    // deliver:false to bypass channel resolution. Without this, multi-channel
+    // installs (mai with telegram + email) reject with "Channel is required
+    // when multiple channels are configured".
     deliver({
       sessionKey,
       message,
-      deliver: true,
+      deliver: !!channel,
       idempotencyKey: randomUUID(),
       ...(channel ? { channel } : {}),
     }).catch((error) => {
