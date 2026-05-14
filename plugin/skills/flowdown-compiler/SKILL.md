@@ -147,6 +147,33 @@ Compiler responsibilities:
 - **Source-level `> **Smoke:**` hints in FLOW.md can pin a specific
   outcome.** Otherwise pick the happy-path branch.
 
+## Use the shared helpers — don't copy-paste
+
+Common artifact patterns live in `flowdown-runtime/helpers`. Use them.
+Don't reimplement `loadFlowConfig`, smoke-override targets, `__rt.step`
+reads/writes, or the `main().catch(...)` shutdown block — the helpers
+ARE the canonical implementations. A bug fixed in a helper fixes
+every flow at once; a bug copy-pasted across 7 templates has to be
+patched 7 times.
+
+```js
+import { FlowdownRuntime } from "flowdown-runtime";
+import {
+  currentStep,        // read __rt.step
+  interpolate,        // {placeholder} substitution in goal/greeting templates
+  loadFlowConfig,     // read FLOWDOWN_FLOW_CONFIG_PATH + merge over defaults
+  runArtifact,        // bottom-of-file shutdown handler — call with main
+  setStep,            // write __rt.step
+  smokeOverrideTarget,// production target unless input.mediatorSessionKey is set
+} from "flowdown-runtime/helpers";
+```
+
+See `flowdown/runtime/js/helpers.mjs` for the source +
+`tests/unit/helpers.test.ts` for the contract. Six helpers cover all
+the boilerplate the v4 templates used to duplicate. If you find yourself
+writing one of those patterns from scratch in a new template or compiled
+flow, reach for the helper instead.
+
 ## Configurability — anything that can be a config, IS a config
 
 Operators must be able to change runtime behaviour without going back

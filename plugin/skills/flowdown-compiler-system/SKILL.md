@@ -127,6 +127,12 @@ site.
   artifacts reach the runtime through the in-process
   `FlowdownRuntime` SDK (the `flowdown` CLI and gateway RPC live
   underneath); see `flowdown-tools`.
+- Common artifact patterns (config loading, smoke-override targets,
+  `__rt.step` cursor reads/writes, the shutdown handler, template
+  string interpolation) live in `flowdown-runtime/helpers` — a sibling
+  export of the SDK package. Use the helpers; don't copy-paste. A
+  bug fixed in a helper fixes every flow at once; a bug copy-pasted
+  across templates has to be patched everywhere.
 - Everything else is normal code. Generated artifacts `import` real npm
   packages and call APIs directly.
 
