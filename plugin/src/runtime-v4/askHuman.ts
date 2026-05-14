@@ -22,6 +22,7 @@ import { randomUUID } from "node:crypto";
 import { createAsk } from "./pendingAsks.js";
 import { resolveAskTarget } from "./targetResolver.js";
 import { sendRuntimeChannelMessage } from "../flowRuntimeGateway.js";
+import { getRun } from "../flowRegistry.js";
 import type { AskHumanTarget } from "./types.js";
 
 type GatewayHandler = (args: {
@@ -66,7 +67,18 @@ async function askHuman(
     : undefined;
   const urgency = parseUrgency(params.urgency ?? (metadata as { urgency?: unknown } | null)?.urgency);
 
-  const resolution = await resolveAskTarget(api, target);
+  // Resolve the workspace from the owning run so the contacts
+  // directory lookup is scoped correctly. ask_human is always called
+  // from inside a run, so the run lookup must succeed.
+  const run = getRun(ownerRunId);
+  if (!run) {
+    return { error: "run_not_found", message: `Owner run ${ownerRunId} not found` };
+  }
+
+  const resolution = await resolveAskTarget(api, target, {
+    workspaceId: run.workspaceId,
+    urgency,
+  });
   if (!resolution.ok) {
     return { error: resolution.code, message: resolution.message };
   }
@@ -140,8 +152,18 @@ async function notifyHuman(
 } | { error: string; message: string }> {
   const message = requiredString(params.message, "message");
   const target = requireTarget(params.target);
+  const urgency = parseUrgency(params.urgency);
 
-  const resolution = await resolveAskTarget(api, target);
+  // notify_human may be fired without an owning run (e.g. by a
+  // standalone integration), so workspaceId is optional. Operator /
+  // contact lookups only succeed if it's supplied.
+  const workspaceId = typeof params.workspaceId === "string" && params.workspaceId.trim()
+    ? params.workspaceId.trim()
+    : typeof params.runId === "string" && params.runId.trim()
+      ? getRun(params.runId.trim())?.workspaceId
+      : undefined;
+
+  const resolution = await resolveAskTarget(api, target, { workspaceId, urgency });
   if (!resolution.ok) {
     return { error: resolution.code, message: resolution.message };
   }

@@ -21,6 +21,7 @@ import {
   getAskByCorrelationId,
 } from "./pendingAsks.js";
 import { resolveConversationBindingRecord } from "openclaw/plugin-sdk/conversation-runtime";
+import { findChannelByAddress } from "./contacts.js";
 import { publishEvent } from "./eventBus.js";
 import { matchEvent, findWinningChildMatcher } from "./matcher.js";
 import type { EventMatcher, FlowEvent, FlowRunWait } from "./types.js";
@@ -47,6 +48,10 @@ export function startDispatcher(api: OpenClawPluginApi): void {
   (api as any).on?.("message_received", (event: unknown, context: unknown) => {
     const e = normaliseChannelMessage(event, context);
     if (!e) return;
+    // Inbound enrichment: attach contact info (if the sender's address
+    // is in the contacts directory) so flows/agents see "from Alice
+    // (customer)" rather than just an opaque channel address.
+    enrichInboundWithContact(e);
     // Auto-touch any open asks bound to the session that owns this
     // inbound conversation. The host LLM hasn't acted on the ask yet
     // (it'll see the inbound on its next turn), but the operator IS
@@ -194,6 +199,39 @@ function sourceForAskKind(kind: string): string {
   if (kind === "human") return "internal:mediator";
   if (kind === "flow") return "internal:sub-flow-runner";
   return "internal:unknown";
+}
+
+/**
+ * Mutate the channel.message event's payload in-place to add a
+ * `contact` field if the sender's (channel, address) tuple is in the
+ * directory. Used by flows and agents to skip address→identity
+ * derivation logic. Quiet no-op when no match.
+ */
+function enrichInboundWithContact(event: FlowEvent): void {
+  if (event.type !== "channel.message") return;
+  const payload = event.payload as Record<string, unknown>;
+  const channel = typeof payload.channel === "string" ? payload.channel : "";
+  // The "from" of a channel.message is the sender's address on the
+  // remote side. For email this is the sender email, for telegram a
+  // user id, etc. Different channels surface it under different keys;
+  // `senderId` is the canonical one set by normaliseChannelMessage.
+  const senderId = typeof payload.senderId === "string" ? payload.senderId : "";
+  const account = typeof payload.accountId === "string" ? payload.accountId : undefined;
+  if (!channel || !senderId) return;
+
+  let hit;
+  try {
+    hit = findChannelByAddress({ channel, address: senderId, account: account ?? null });
+  } catch {
+    hit = null;
+  }
+  if (!hit) return;
+
+  payload.contact = {
+    id: hit.contact.id,
+    displayName: hit.contact.displayName,
+    kind: hit.contact.kind,
+  };
 }
 
 /**

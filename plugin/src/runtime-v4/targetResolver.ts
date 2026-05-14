@@ -27,7 +27,13 @@ import type {
   SessionBindingRecord,
 } from "openclaw/plugin-sdk/conversation-runtime";
 import { resolveConversationBindingRecord } from "openclaw/plugin-sdk/conversation-runtime";
-import type { AskHumanTarget, ResolvedTarget } from "./types.js";
+import { getContact, getPrimaryContact } from "./contacts.js";
+import type {
+  AskHumanTarget,
+  Contact,
+  ContactChannel,
+  ResolvedTarget,
+} from "./types.js";
 
 // ---------------------------------------------------------------------------
 // Public result type
@@ -63,9 +69,17 @@ export type TargetResolutionResult = TargetResolutionOk | TargetResolutionError;
 // Resolver
 // ---------------------------------------------------------------------------
 
+export interface ResolveAskTargetOptions {
+  /** Workspace whose contacts directory is consulted for operator/contact lookups. */
+  workspaceId?: string;
+  /** Urgency string (defaults to "normal") used to pick among channel rows. */
+  urgency?: string;
+}
+
 export async function resolveAskTarget(
   _api: OpenClawPluginApi,
   target: AskHumanTarget,
+  options: ResolveAskTargetOptions = {},
 ): Promise<TargetResolutionResult> {
   switch (target.kind) {
     case "session":
@@ -73,16 +87,9 @@ export async function resolveAskTarget(
     case "channel":
       return resolveChannel(target);
     case "operator":
-      return notYetImplemented(
-        "Target kind 'operator' requires the contacts directory (CONTACTS.md). "
-          + "Until that lands, pass {kind:'session'} (with the operator's sessionKey) or "
-          + "{kind:'channel', channel, to} for a destination you know already has an active session.",
-      );
+      return resolveOperator(options);
     case "contact":
-      return notYetImplemented(
-        "Target kind 'contact' requires the contacts directory (CONTACTS.md), not yet wired. "
-          + "Pass {kind:'channel'} or {kind:'session'} as a workaround.",
-      );
+      return resolveContact(target, options);
     default:
       return {
         ok: false,
@@ -167,13 +174,141 @@ function resolveChannel(target: AskHumanTarget & { kind: "channel" }): TargetRes
 }
 
 // ---------------------------------------------------------------------------
+// kind: "operator" / "contact"
+//
+// Both flow through the contacts directory. We pick the highest-priority
+// channel row that accepts the ask's urgency (empty urgencies array =
+// accepts any), then try to resolve to an existing session via the
+// OpenClaw conversation binding. Hit → Pattern A. Miss → flag as
+// `no_session_for_channel`; auto-mint lands once notifyVia delivery is
+// wired up.
+// ---------------------------------------------------------------------------
+
+function resolveOperator(options: ResolveAskTargetOptions): TargetResolutionResult {
+  if (!options.workspaceId) {
+    return missing("target.kind='operator' requires workspaceId on the call (auto-supplied for artifacts; missing here)");
+  }
+  const operator = getPrimaryContact(options.workspaceId, "operator");
+  if (!operator) {
+    return {
+      ok: false,
+      code: "not_yet_implemented",
+      message:
+        `No primary operator contact exists for workspace ${options.workspaceId}. ` +
+        "Add one via the contacts UI / tools before flows can target the operator generically.",
+    };
+  }
+  return resolveContactToTarget(operator, options);
+}
+
+function resolveContact(
+  target: AskHumanTarget & { kind: "contact" },
+  options: ResolveAskTargetOptions,
+): TargetResolutionResult {
+  const id = target.id?.trim();
+  if (!id) return missing("target.id is required when kind='contact'");
+  const contact = getContact(id);
+  if (!contact) {
+    return {
+      ok: false,
+      code: "invalid_target",
+      message: `Contact ${id} not found in the directory.`,
+    };
+  }
+  return resolveContactToTarget(contact, options);
+}
+
+function resolveContactToTarget(
+  contact: Contact,
+  options: ResolveAskTargetOptions,
+): TargetResolutionResult {
+  const urgency = (options.urgency ?? "normal").toLowerCase();
+  const eligible = contact.channels
+    .filter((row) => row.urgencies.length === 0 || row.urgencies.includes(urgency))
+    .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+
+  if (eligible.length === 0) {
+    return {
+      ok: false,
+      code: "no_session_for_channel",
+      message:
+        `Contact ${contact.id} (${contact.displayName}) has no channel row accepting urgency='${urgency}'. ` +
+        "Add a channel row whose `urgencies` is empty or includes this urgency, then retry.",
+    };
+  }
+
+  // Walk the eligible rows in priority order, preferring the first
+  // one with an active session. This means a low-priority "always
+  // available" row (e.g. email) is a Pattern A win even if Telegram
+  // is configured but silent.
+  let lastReason: string | null = null;
+  for (const row of eligible) {
+    const probe = tryResolveChannelRow(row, contact);
+    if (probe.ok) return probe;
+    lastReason = probe.message;
+  }
+
+  return {
+    ok: false,
+    code: "no_session_for_channel",
+    message: lastReason
+      ?? `None of the eligible channel rows for ${contact.displayName} have an active session.`,
+  };
+}
+
+function tryResolveChannelRow(row: ContactChannel, contact: Contact): TargetResolutionResult {
+  // Auto-mint rows (address="new") can't resolve to Pattern A —
+  // they're definitionally a spawn-fresh path. Returning a clear
+  // "not yet implemented" makes flows fail loudly until Pattern B/C
+  // ships.
+  if (row.address === "new") {
+    return {
+      ok: false,
+      code: "not_yet_implemented",
+      message:
+        `Contact ${contact.id} routes via auto-mint channel ${row.channel}. ` +
+        "Pattern B/C (spawn-fresh-mediator) is not yet wired — pin the contact to a persistent channel for now.",
+    };
+  }
+
+  const ref: ConversationRef = {
+    channel: row.channel,
+    accountId: row.account ?? "",
+    conversationId: row.address,
+  };
+  let binding: SessionBindingRecord | null = null;
+  try {
+    binding = resolveConversationBindingRecord(ref);
+  } catch {
+    binding = null;
+  }
+  if (!binding || binding.status !== "active") {
+    return {
+      ok: false,
+      code: "no_session_for_channel",
+      message:
+        `Contact ${contact.id} prefers ${row.channel}:${row.address}, but no active session is bound. ` +
+        "Open a conversation with the contact (or wire auto-mint) and try again.",
+    };
+  }
+  return {
+    ok: true,
+    pattern: "A",
+    mediatorSessionKey: binding.targetSessionKey,
+    resolved: {
+      channel: row.channel,
+      accountId: row.account ?? undefined,
+      address: row.address,
+      displayName: contact.displayName,
+      contactKind: contact.kind,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
 function missing(message: string): TargetResolutionResult {
   return { ok: false, code: "missing_field", message };
-}
-
-function notYetImplemented(message: string): TargetResolutionResult {
-  return { ok: false, code: "not_yet_implemented", message };
 }
