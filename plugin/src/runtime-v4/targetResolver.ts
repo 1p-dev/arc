@@ -1,25 +1,27 @@
 // Target resolution for ask_human / notify_human.
 //
-// Translates the flow-author-facing AskHumanTarget shape into a concrete
-// (channel, address, mediator session) tuple that the runtime can act
-// on. SURFACE.md § 7 + CONTACTS.md § 3 define the rules.
+// Pure decision function: takes the flow-author-facing AskHumanTarget
+// + options and returns the dispatch decision askHuman should act on.
+// No side effects (no DB writes, no subagent spawns) — those happen
+// in askHuman after this resolves.
 //
-// **v1 scope.** Only Pattern A is wired (inject into an existing
-// session). The two persistent-conversation paths are:
+// Two outcomes:
 //
-//   1. `kind:"session"` — the caller knows the sessionKey directly.
-//      Most useful for flows that fire ask_human from within an active
-//      operator conversation (the session that produced the trigger).
+//   - **pattern: "A"** — there's an active session bound to the
+//     destination. mediatorSessionKey is set; askHuman just creates
+//     the pending_asks row and (for kind:"channel") optionally sends
+//     the greeting.
 //
-//   2. `kind:"channel"` — the caller knows the channel + recipient
-//      address. We look up the OpenClaw conversation binding to find
-//      the bound session. Hit → Pattern A. Miss → return an error so
-//      the artifact branches; auto-mint (Pattern B/C) lands once
-//      Contacts is online.
+//   - **pattern: "spawn_fresh"** — there's no live session to inject
+//     into, but spawning a fresh mediator subagent will satisfy the
+//     ask. askHuman calls spawnFreshMediator() to mint the session,
+//     then creates pending_asks with the returned mediatorSessionKey.
 //
-// `kind:"operator"` and `kind:"contact"` both depend on the contacts
-// directory (CONTACTS.md). Until that ships they return a clear
-// "not_yet_implemented" error so the artifact can branch deterministically.
+// Errors only when the target itself is malformed (missing fields,
+// unknown contact id, etc.) — "no live session" is no longer an
+// error because spawn-fresh always works.
+//
+// SURFACE.md § 7 + CONTACTS.md § 3.
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import type {
@@ -39,25 +41,32 @@ import type {
 // Public result type
 // ---------------------------------------------------------------------------
 
-export type ResolvedAskTarget = {
-  /** The resolved physical destination (channel, address, etc.). */
-  resolved: ResolvedTarget;
-  /** Session that will act as the mediator for this ask. */
-  mediatorSessionKey: string;
-  /**
-   * Which mediator pattern was selected. v1 only emits "A".
-   * Patterns B/C land with auto-mint + spawn-fresh in a later layer.
-   */
+export type PatternAResolved = {
   pattern: "A";
+  /** Pre-existing session that will act as the mediator. */
+  mediatorSessionKey: string;
+  /** The resolved physical destination — channel, address, accountId etc. */
+  resolved: ResolvedTarget;
 };
+
+export type SpawnFreshResolved = {
+  pattern: "spawn_fresh";
+  /**
+   * The destination metadata, if known (e.g. for a contact whose
+   * preferred channel row has no active session). Used by askHuman as
+   * context the spawned subagent might want; absent for kind:"session"
+   * targets that didn't supply channel info.
+   */
+  resolved?: ResolvedTarget;
+  /** Diagnostic note explaining why spawn-fresh was chosen. */
+  reason: string;
+};
+
+export type ResolvedAskTarget = PatternAResolved | SpawnFreshResolved;
 
 export type TargetResolutionError = {
   ok: false;
-  code:
-    | "not_yet_implemented"
-    | "no_session_for_channel"
-    | "missing_field"
-    | "invalid_target";
+  code: "missing_field" | "invalid_target";
   message: string;
 };
 
@@ -134,6 +143,12 @@ function resolveChannel(target: AskHumanTarget & { kind: "channel" }): TargetRes
   if (!channel) return missing("target.channel is required when kind='channel'");
   if (!to) return missing("target.to is required when kind='channel'");
 
+  const resolvedDestination: ResolvedTarget = {
+    channel,
+    accountId: account || undefined,
+    address: to,
+  };
+
   // Build a ConversationRef the OpenClaw resolver understands. accountId
   // is required on the type but the resolver accepts empty string when
   // the channel doesn't multiplex multiple accounts.
@@ -149,27 +164,24 @@ function resolveChannel(target: AskHumanTarget & { kind: "channel" }): TargetRes
     binding = null;
   }
 
-  if (!binding || binding.status !== "active") {
+  if (binding && binding.status === "active") {
     return {
-      ok: false,
-      code: "no_session_for_channel",
-      message:
-        `No active session bound to ${channel}:${to}${account ? ` (account=${account})` : ""}. ` +
-        "Pattern A requires an existing host session for the destination. "
-        + "Auto-mint (Pattern B/C) is gated on the contacts directory + upstream channel work — "
-        + "for now, target a destination that already has a live session.",
+      ok: true,
+      pattern: "A",
+      mediatorSessionKey: binding.targetSessionKey,
+      resolved: resolvedDestination,
     };
   }
 
+  // No live session → spawn a fresh mediator. The spawned subagent
+  // can use channel_send to reach this destination if it decides to
+  // involve a human; if not, it'll just call complete_ask from the
+  // schema + brief context.
   return {
     ok: true,
-    pattern: "A",
-    mediatorSessionKey: binding.targetSessionKey,
-    resolved: {
-      channel,
-      accountId: account || undefined,
-      address: to,
-    },
+    pattern: "spawn_fresh",
+    resolved: resolvedDestination,
+    reason: `No active session bound to ${channel}:${to}${account ? ` (account=${account})` : ""}; spawning fresh mediator.`,
   };
 }
 
@@ -190,12 +202,16 @@ function resolveOperator(options: ResolveAskTargetOptions): TargetResolutionResu
   }
   const operator = getPrimaryContact(options.workspaceId, "operator");
   if (!operator) {
+    // No primary operator contact configured at all → fall back to
+    // spawn-fresh so the runtime can still satisfy the ask. The
+    // mediator subagent will work from context only (no human to
+    // reach), which is the right behaviour for unconfigured tenants.
     return {
-      ok: false,
-      code: "not_yet_implemented",
-      message:
-        `No primary operator contact exists for workspace ${options.workspaceId}. ` +
-        "Add one via the contacts UI / tools before flows can target the operator generically.",
+      ok: true,
+      pattern: "spawn_fresh",
+      reason:
+        `No primary operator contact for workspace ${options.workspaceId}; ` +
+        "spawning fresh mediator with no destination context.",
     };
   }
   return resolveContactToTarget(operator, options);
@@ -227,49 +243,47 @@ function resolveContactToTarget(
     .filter((row) => row.urgencies.length === 0 || row.urgencies.includes(urgency))
     .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
 
-  if (eligible.length === 0) {
-    return {
-      ok: false,
-      code: "no_session_for_channel",
-      message:
-        `Contact ${contact.id} (${contact.displayName}) has no channel row accepting urgency='${urgency}'. ` +
-        "Add a channel row whose `urgencies` is empty or includes this urgency, then retry.",
-    };
-  }
-
   // Walk the eligible rows in priority order, preferring the first
   // one with an active session. This means a low-priority "always
   // available" row (e.g. email) is a Pattern A win even if Telegram
-  // is configured but silent.
-  let lastReason: string | null = null;
+  // is configured but silent. If we exhaust the list without a hit,
+  // fall through to spawn-fresh — preferring the highest-priority
+  // row's destination as context the spawned subagent can work with.
   for (const row of eligible) {
     const probe = tryResolveChannelRow(row, contact);
-    if (probe.ok) return probe;
-    lastReason = probe.message;
+    if (probe) return { ok: true, ...probe };
   }
 
+  // No live session for any eligible row → spawn-fresh, with the
+  // highest-priority eligible row's destination as context (so the
+  // spawned subagent knows where it could reach this person if it
+  // decides to). If no row is eligible at all, spawn-fresh with no
+  // resolved destination — the subagent works from goal+schema alone.
+  const fallback = eligible[0];
   return {
-    ok: false,
-    code: "no_session_for_channel",
-    message: lastReason
-      ?? `None of the eligible channel rows for ${contact.displayName} have an active session.`,
+    ok: true,
+    pattern: "spawn_fresh",
+    resolved: fallback
+      ? {
+          channel: fallback.channel,
+          accountId: fallback.account ?? undefined,
+          address: fallback.address,
+          displayName: contact.displayName,
+          contactKind: contact.kind,
+        }
+      : undefined,
+    reason: fallback
+      ? `Contact ${contact.id} (${contact.displayName}) has no active session on any eligible channel; spawning fresh mediator with ${fallback.channel}:${fallback.address} as preferred destination.`
+      : `Contact ${contact.id} (${contact.displayName}) has no channel row accepting urgency='${urgency}'; spawning fresh mediator with no destination.`,
   };
 }
 
-function tryResolveChannelRow(row: ContactChannel, contact: Contact): TargetResolutionResult {
-  // Auto-mint rows (address="new") can't resolve to Pattern A —
-  // they're definitionally a spawn-fresh path. Returning a clear
-  // "not yet implemented" makes flows fail loudly until Pattern B/C
-  // ships.
-  if (row.address === "new") {
-    return {
-      ok: false,
-      code: "not_yet_implemented",
-      message:
-        `Contact ${contact.id} routes via auto-mint channel ${row.channel}. ` +
-        "Pattern B/C (spawn-fresh-mediator) is not yet wired — pin the contact to a persistent channel for now.",
-    };
-  }
+function tryResolveChannelRow(row: ContactChannel, contact: Contact): PatternAResolved | null {
+  // Auto-mint rows (address="new") never resolve to Pattern A — they
+  // exist precisely to indicate "this contact wants a fresh session
+  // per ask". Skip them in the Pattern A walk; the fallthrough at
+  // the end of resolveContactToTarget will spawn-fresh.
+  if (row.address === "new") return null;
 
   const ref: ConversationRef = {
     channel: row.channel,
@@ -282,17 +296,8 @@ function tryResolveChannelRow(row: ContactChannel, contact: Contact): TargetReso
   } catch {
     binding = null;
   }
-  if (!binding || binding.status !== "active") {
-    return {
-      ok: false,
-      code: "no_session_for_channel",
-      message:
-        `Contact ${contact.id} prefers ${row.channel}:${row.address}, but no active session is bound. ` +
-        "Open a conversation with the contact (or wire auto-mint) and try again.",
-    };
-  }
+  if (!binding || binding.status !== "active") return null;
   return {
-    ok: true,
     pattern: "A",
     mediatorSessionKey: binding.targetSessionKey,
     resolved: {

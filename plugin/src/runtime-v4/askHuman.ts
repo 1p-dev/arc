@@ -3,15 +3,19 @@
 // `rt.ask_human` is the "stop the flow until a human gives me a typed
 // answer" primitive. SURFACE.md § 3. The runtime:
 //
-//   1. Resolves the target via targetResolver (Pattern A only for now —
-//      either an existing session, or a channel binding that points at
-//      one).
-//   2. Creates the pending_asks row with mediatorSessionKey bound; the
-//      before_prompt_build hook will render it as PENDING_FLOW_ASKS for
-//      the bound session.
-//   3. Optionally sends a greeting on the resolved destination so the
-//      operator knows there's a new ask waiting.
-//   4. Returns { correlationId } immediately. The owning artifact
+//   1. Resolves the target via targetResolver — either Pattern A
+//      (sessionKey already exists, inject) or spawn_fresh (no live
+//      session, mediator subagent must be spawned).
+//   2. For spawn_fresh: calls spawnFreshMediator to mint a sessionKey
+//      and spawn the mediator subagent (system `mediator` agent for
+//      Pattern B, named agent for Pattern C).
+//   3. Creates the pending_asks row with mediatorSessionKey bound; the
+//      before_prompt_build hook renders it as PENDING_FLOW_ASKS for
+//      that session (whether pre-existing or freshly spawned).
+//   4. Optionally sends a greeting on the resolved destination (for
+//      Pattern A on a real channel — spawn-fresh sends its own brief
+//      via subagent.run, no extra greeting needed).
+//   5. Returns { correlationId } immediately. The owning artifact
 //      consumes ask.completed / ask.timeout / ask.failed via rt.await.
 //
 // `rt.notify_human` is one-way: it sends a message and returns. No
@@ -21,6 +25,7 @@ import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { createAsk } from "./pendingAsks.js";
 import { resolveAskTarget } from "./targetResolver.js";
+import { spawnFreshMediator } from "./spawnFreshMediator.js";
 import { sendRuntimeChannelMessage } from "../flowRuntimeGateway.js";
 import { getRun } from "../flowRegistry.js";
 import { DEFAULT_CONTACTS_WORKSPACE_ID } from "./contacts.js";
@@ -86,6 +91,13 @@ async function askHuman(
     return { error: resolution.code, message: resolution.message };
   }
 
+  // The mediator override controls Pattern B vs C when we have to
+  // spawn fresh. Default (`undefined` or "mediator") spawns the system
+  // mediator agent (B); `{agent: "<id>"}` spawns the named agent (C).
+  // Ignored when pattern==="A" — the bound session's owning agent is
+  // the mediator regardless.
+  const mediatorOverride = parseMediatorOverride(params.mediator);
+
   // Carry urgency into metadata so the prompt renderer can sort/style.
   const askMetadata = {
     ...(metadata ?? {}),
@@ -94,16 +106,50 @@ async function askHuman(
 
   const correlationId = idempotencyKey ?? `cor_${randomUUID().replace(/-/g, "")}`;
 
+  // Decide the mediator sessionKey BEFORE creating the pending_asks
+  // row — for Pattern A it's already known; for spawn_fresh we mint
+  // it here so the row goes in with the right binding.
+  let mediatorSessionKey: string;
+  let resolvedPattern: "A" | "B" | "C";
+  let spawnedRunId: string | null = null;
+
+  if (resolution.pattern === "A") {
+    mediatorSessionKey = resolution.mediatorSessionKey;
+    resolvedPattern = "A";
+  } else {
+    // spawn_fresh — Pattern B (default mediator) or C (named agent).
+    try {
+      const spawn = await spawnFreshMediator(api, {
+        correlationId,
+        ownerRunId,
+        goal,
+        schema,
+        metadata: askMetadata,
+        mediator: mediatorOverride,
+      });
+      mediatorSessionKey = spawn.mediatorSessionKey;
+      resolvedPattern = spawn.pattern;
+      spawnedRunId = spawn.runId;
+      api.logger?.info?.(
+        `[runtime-v4 ask_human] spawned Pattern ${spawn.pattern} mediator (agent=${spawn.agentId}, session=${spawn.mediatorSessionKey}, reason="${resolution.reason}")`,
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return { error: "spawn_failed", message: `Failed to spawn fresh mediator: ${message}` };
+    }
+  }
+
   const ask = createAsk({
     correlationId,
     kind: "human",
     ownerRunId,
     ownerStep,
-    mediatorSessionKey: resolution.mediatorSessionKey,
+    mediatorSessionKey,
     target: {
       original: target,
-      resolved: resolution.resolved,
-      pattern: resolution.pattern,
+      resolved: resolution.pattern === "A" ? resolution.resolved : resolution.resolved ?? null,
+      pattern: resolvedPattern,
+      ...(spawnedRunId ? { spawnedMediatorRunId: spawnedRunId } : {}),
     },
     goal,
     schema,
@@ -115,11 +161,15 @@ async function askHuman(
   // Optional greeting — pings the destination channel so the operator
   // is alerted there's a new ask waiting, rather than relying on them
   // to spontaneously send something to trigger their next turn. Only
-  // fires when we have a real channel + address (kind="channel"). For
-  // kind="session" we deliberately stay silent: the session is already
-  // owned by an agent, and the PENDING_FLOW_ASKS block will appear on
-  // its next turn naturally.
-  if (greeting && resolution.resolved.channel !== "session") {
+  // applies for Pattern A on a real channel (kind="channel"). For
+  // kind="session" the bound agent will see PENDING_FLOW_ASKS on its
+  // next turn naturally; for spawn_fresh the brief delivered through
+  // subagent.run already wakes the spawned subagent, no extra ping.
+  if (
+    greeting
+    && resolution.pattern === "A"
+    && resolution.resolved.channel !== "session"
+  ) {
     try {
       const send = await sendRuntimeChannelMessage(api, {
         channel: resolution.resolved.channel,
@@ -141,6 +191,16 @@ async function askHuman(
   }
 
   return { correlationId: ask.correlationId };
+}
+
+function parseMediatorOverride(value: unknown): "mediator" | { agent: string } | undefined {
+  if (value == null) return undefined;
+  if (value === "mediator") return "mediator";
+  if (isPlainObject(value)) {
+    const agent = (value as { agent?: unknown }).agent;
+    if (typeof agent === "string" && agent.trim()) return { agent: agent.trim() };
+  }
+  return undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -169,40 +229,41 @@ async function notifyHuman(
     return { error: resolution.code, message: resolution.message };
   }
 
-  // notify_human is one-shot, no pending ask row. We only support
-  // channel-side delivery for now (the kind="session" case still goes
-  // through channel_send — sessions are bound to channels, so we
-  // require a concrete channel/address to deliver to). If the target
-  // resolved to channel="session" (i.e. the caller passed a sessionKey
-  // we can't translate into an outbound), surface that clearly.
-  if (resolution.resolved.channel === "session") {
+  // notify_human is one-shot, no pending ask row, no mediator spawn.
+  // It needs a concrete (channel, address) to push to. The
+  // pseudo-channel "session" marker (from kind="session" targets) is
+  // not pushable; spawn_fresh resolutions without a destination are
+  // also not pushable.
+  const dest = resolution.pattern === "A" ? resolution.resolved : resolution.resolved;
+  if (!dest || dest.channel === "session") {
     return {
-      error: "notify_session_target",
+      error: "notify_no_destination",
       message:
-        "notify_human cannot push to a target.kind='session' target — sessionKey is opaque, " +
-        "we need a (channel, address) tuple to send. Pass target.kind='channel' instead.",
+        "notify_human requires a concrete (channel, address) destination — kind='session' targets and " +
+        "contacts with no eligible channel row cannot be notified. Pass target.kind='channel' or wire a " +
+        "channel row on the contact.",
     };
   }
 
   try {
     const send = await sendRuntimeChannelMessage(api, {
-      channel: resolution.resolved.channel,
-      to: resolution.resolved.address,
+      channel: dest.channel,
+      to: dest.address,
       text: message,
-      accountId: resolution.resolved.accountId,
+      accountId: dest.accountId,
       idempotencyKey: typeof params.idempotencyKey === "string" && params.idempotencyKey
         ? params.idempotencyKey
         : `notify_${randomUUID().replace(/-/g, "")}`,
     });
     if (!send.ok) {
-      return { delivered: [{ channel: resolution.resolved.channel, ok: false, error: send.error }] };
+      return { delivered: [{ channel: dest.channel, ok: false, error: send.error }] };
     }
-    return { delivered: [{ channel: resolution.resolved.channel, ok: true }] };
+    return { delivered: [{ channel: dest.channel, ok: true }] };
   } catch (err) {
     return {
       delivered: [
         {
-          channel: resolution.resolved.channel,
+          channel: dest.channel,
           ok: false,
           error: (err as Error).message,
         },

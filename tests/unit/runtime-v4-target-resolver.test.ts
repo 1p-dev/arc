@@ -112,17 +112,21 @@ describe("targetResolver — kind: 'channel'", () => {
     });
   });
 
-  it("returns no_session_for_channel when there's no active binding", async () => {
+  it("falls through to spawn_fresh when there's no active binding", async () => {
     bindingMock.resolveConversationBindingRecord.mockReturnValue(null);
     const res = await resolveAskTarget(stubApi, {
       kind: "channel",
       channel: "telegram",
       to: "1234",
     });
-    expect(res).toMatchObject({ ok: false, code: "no_session_for_channel" });
+    expect(res).toMatchObject({
+      ok: true,
+      pattern: "spawn_fresh",
+      resolved: { channel: "telegram", address: "1234" },
+    });
   });
 
-  it("rejects bindings whose status isn't 'active'", async () => {
+  it("treats non-active bindings (status='ended') as spawn_fresh", async () => {
     bindingMock.resolveConversationBindingRecord.mockReturnValue({
       ...(activeBinding() as Record<string, unknown>),
       status: "ended",
@@ -132,7 +136,7 @@ describe("targetResolver — kind: 'channel'", () => {
       channel: "telegram",
       to: "1234",
     });
-    expect(res).toMatchObject({ ok: false, code: "no_session_for_channel" });
+    expect(res).toMatchObject({ ok: true, pattern: "spawn_fresh" });
   });
 
   it("missing channel or to is a missing_field error", async () => {
@@ -149,11 +153,16 @@ describe("targetResolver — kind: 'operator'", () => {
     expect(res).toMatchObject({ ok: false, code: "missing_field" });
   });
 
-  it("reports not_yet_implemented when no primary operator contact exists", async () => {
+  it("falls through to spawn_fresh when no primary operator contact exists", async () => {
     const res = await resolveAskTarget(stubApi, { kind: "operator" }, {
       workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
     });
-    expect(res).toMatchObject({ ok: false, code: "not_yet_implemented" });
+    // No primary operator → spawn-fresh with no resolved destination;
+    // the spawned subagent works from goal+schema alone.
+    expect(res).toMatchObject({ ok: true, pattern: "spawn_fresh" });
+    if (res.ok && res.pattern === "spawn_fresh") {
+      expect(res.resolved).toBeUndefined();
+    }
   });
 
   it("resolves to Pattern A via the primary operator's channel row", async () => {
@@ -231,24 +240,33 @@ describe("targetResolver — kind: 'operator'", () => {
     });
   });
 
-  it("returns no_session_for_channel when no eligible row has a live session", async () => {
+  it("falls through to spawn_fresh when no eligible row has a live session, carrying the highest-priority row as context", async () => {
     const operator = createContact({
       workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
       displayName: "Frank",
       kind: "operator",
       isPrimary: true,
     });
-    addChannel({ contactId: operator.id, channel: "telegram", address: "1234" });
+    addChannel({ contactId: operator.id, channel: "telegram", address: "1234", priority: 5 });
     bindingMock.resolveConversationBindingRecord.mockReturnValue(null);
 
     const res = await resolveAskTarget(stubApi, { kind: "operator" }, {
       workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
       urgency: "normal",
     });
-    expect(res).toMatchObject({ ok: false, code: "no_session_for_channel" });
+    expect(res).toMatchObject({
+      ok: true,
+      pattern: "spawn_fresh",
+      resolved: {
+        channel: "telegram",
+        address: "1234",
+        displayName: "Frank",
+        contactKind: "operator",
+      },
+    });
   });
 
-  it("flags auto-mint (address='new') rows as not_yet_implemented", async () => {
+  it("auto-mint (address='new') rows skip the Pattern A walk and resolve to spawn_fresh", async () => {
     const operator = createContact({
       workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
       displayName: "Frank",
@@ -264,18 +282,44 @@ describe("targetResolver — kind: 'operator'", () => {
       notifyVia: dummy.id,
       priority: 99,
     });
-    // Telegram row has no binding either — but the web row is checked first
-    // because priority 99 > 0 and address='new' short-circuits to
-    // not_yet_implemented.
+    // Neither row has a live session; auto-mint is preferred because
+    // it sits at priority 99 → it's the carried fallback destination.
     bindingMock.resolveConversationBindingRecord.mockReturnValue(null);
 
     const res = await resolveAskTarget(stubApi, { kind: "operator" }, {
       workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
       urgency: "normal",
     });
-    expect(res).toMatchObject({ ok: false });
-    if (!res.ok) {
-      expect(["not_yet_implemented", "no_session_for_channel"]).toContain(res.code);
+    expect(res).toMatchObject({
+      ok: true,
+      pattern: "spawn_fresh",
+      resolved: { channel: "web", address: "new" },
+    });
+  });
+
+  it("falls through to spawn_fresh with no destination when no row matches the urgency", async () => {
+    const operator = createContact({
+      workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
+      displayName: "Frank",
+      kind: "operator",
+      isPrimary: true,
+    });
+    // Only row accepts critical; urgency=normal filters it out → no
+    // eligible rows → spawn-fresh with no resolved destination.
+    addChannel({
+      contactId: operator.id,
+      channel: "telegram",
+      address: "1234",
+      urgencies: ["critical"],
+    });
+
+    const res = await resolveAskTarget(stubApi, { kind: "operator" }, {
+      workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
+      urgency: "normal",
+    });
+    expect(res).toMatchObject({ ok: true, pattern: "spawn_fresh" });
+    if (res.ok && res.pattern === "spawn_fresh") {
+      expect(res.resolved).toBeUndefined();
     }
   });
 });
