@@ -1,0 +1,195 @@
+// Flow Runtime v4 — internal type definitions.
+//
+// Companion to planning/runtime-v4/SURFACE.md. Keep this file the
+// canonical TypeScript shape for v4 events, matchers, asks, and
+// pending-state rows. Other v4 modules import from here.
+
+// ---------------------------------------------------------------------------
+// Events on the bus
+// ---------------------------------------------------------------------------
+
+export type FlowEvent = {
+  /** ULID assigned by the dispatcher. */
+  id: string;
+  /** Dotted event type, e.g. "ask.completed", "channel.message", "timer.fired". */
+  type: string;
+  /** Origin label, e.g. "channel:telegram", "internal:mediator", "webhook:wh_abc". */
+  source: string;
+  /** Present for ask completions/timeouts/failures, webhook callbacks, ask-timer fires. Absent for raw inbounds. */
+  correlationId?: string;
+  /** Event-specific payload. Shape depends on `type`. */
+  payload: Record<string, unknown>;
+  /** ISO8601 timestamp the event was published. */
+  when: string;
+};
+
+// ---------------------------------------------------------------------------
+// Matcher union — what `rt.await({match})` accepts.
+// ---------------------------------------------------------------------------
+
+export type EventMatcher =
+  | { kind: "correlation"; id: string }
+  | {
+      kind: "channel_message";
+      channel?: string;
+      accountId?: string;
+      conversationId?: string;
+      from?: string;
+      text?: string;
+      textRegex?: string;
+    }
+  | { kind: "webhook"; correlationId: string }
+  | { kind: "timer"; at: string /* ISO8601 */ }
+  | { kind: "any_of"; matchers: EventMatcher[] };
+
+// ---------------------------------------------------------------------------
+// Ask kinds + target shape (for ask_human)
+// ---------------------------------------------------------------------------
+
+export type AskKind = "agent" | "human" | "flow";
+
+export type AskHumanTarget =
+  | { kind: "operator" }
+  | { kind: "contact"; id: string }
+  | { kind: "channel"; channel: string; to: string; account?: string }
+  | { kind: "session"; sessionKey: string };
+
+/** Resolved target after directory lookup; what the mediator binds against. */
+export type ResolvedTarget = {
+  channel: string;
+  accountId?: string;
+  /** The destination address: chat_id, email, `session:<id>`, or the minted session id after auto-mint. */
+  address: string;
+  /** Display name if resolved via contact, for mediator personalisation. */
+  displayName?: string;
+  /** Contact kind if resolved via contact, so mediator can branch on customer vs operator vs team. */
+  contactKind?: string;
+  /** True if this destination was minted on demand (web:new); the artifact may not have known the session id at ask time. */
+  ephemeral?: boolean;
+};
+
+// ---------------------------------------------------------------------------
+// Pending asks — backing storage for in-flight ask_human / ask_agent / ask_flow.
+// ---------------------------------------------------------------------------
+
+export type PendingAskStatus =
+  | "open"
+  | "in_conversation"
+  | "thinking"
+  | "completed"
+  | "timed_out"
+  | "cancelled"
+  | "failed";
+
+export type PendingAsk = {
+  correlationId: string;
+  kind: AskKind;
+  ownerRunId: string;
+  /** Optional source-side step name for diagnostics. */
+  ownerStep: string | null;
+  /** Set for kind="human"; identifies the mediator session that may touch/extend/complete. */
+  mediatorSessionKey: string | null;
+  /** Target JSON (ResolvedTarget for human, opaque for agent/flow). */
+  target: Record<string, unknown>;
+  goal: string | null;
+  /** JSON Schema the result payload must validate against. */
+  schema: Record<string, unknown>;
+  status: PendingAskStatus;
+  idleTimeoutMs: number;
+  hardTimeoutMs: number;
+  idleDeadline: string; // ISO8601
+  hardDeadline: string;
+  extendedByMs: number;
+  lastActivityAt: string;
+  /** Set when status is terminal; the typed result for completed, null otherwise. */
+  resultPayload: Record<string, unknown> | null;
+  /** Set when status is failed/timed_out/cancelled; null on completed. */
+  failureReason: string | null;
+  /** Opaque metadata echoed back on the ask.completed event. */
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+  completedAt: string | null;
+};
+
+// ---------------------------------------------------------------------------
+// Run waits — backing storage for rt.await registrations.
+// ---------------------------------------------------------------------------
+
+export type FlowRunWaitStatus = "open" | "matched" | "timed_out" | "orphaned";
+
+export type FlowRunWait = {
+  waitId: string;
+  runId: string;
+  /** Invocation that registered this wait (informational). */
+  invocationId: string;
+  /** JSON-serialised EventMatcher. */
+  matcher: EventMatcher;
+  /** Optional own-timeout in ms; null = bound only by inner ask deadlines or never. */
+  timeoutMs: number | null;
+  /** Pre-computed wall-clock wake time for timer/any_of-containing-timer matchers; null otherwise. */
+  awakeAt: string | null;
+  status: FlowRunWaitStatus;
+  matchedEventId: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+};
+
+// ---------------------------------------------------------------------------
+// Invocation-side: what an artifact sees on resume.
+// ---------------------------------------------------------------------------
+
+export type ResumeEvent = {
+  matchedAwait: { kind: EventMatcher["kind"]; id?: string };
+  event: FlowEvent;
+};
+
+// ---------------------------------------------------------------------------
+// Contacts.
+// ---------------------------------------------------------------------------
+
+export type ContactKind = "operator" | "team" | "customer" | "external";
+
+export type Contact = {
+  id: string;
+  workspaceId: string;
+  displayName: string;
+  kind: ContactKind;
+  isPrimary: boolean;
+  metadata: Record<string, unknown> | null;
+  channels: ContactChannel[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ContactRef = Pick<Contact, "id" | "displayName" | "kind">;
+
+export type ContactChannel = {
+  id: string;
+  contactId: string;
+  channel: string;
+  account: string | null;
+  address: string;
+  /** Empty array means "any urgency". */
+  urgencies: string[];
+  priority: number;
+  verified: boolean;
+  /** Required when address === "new"; points at another contact_channels.id. */
+  notifyVia: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+// ---------------------------------------------------------------------------
+// Mediator-only RPCs (separate from artifact-facing rt.* verbs).
+// ---------------------------------------------------------------------------
+
+export type MediatorCompleteAskInput = {
+  correlationId: string;
+  payload: unknown;
+};
+
+export type MediatorFailAskInput = {
+  correlationId: string;
+  reason: string;
+  detail?: Record<string, unknown>;
+};

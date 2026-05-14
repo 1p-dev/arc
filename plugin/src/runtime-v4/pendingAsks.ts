@@ -1,0 +1,357 @@
+// CRUD + sweep for the pending_asks table.
+//
+// See planning/runtime-v4/SURFACE.md § 6 for the data model and timer
+// semantics. This module is the only place that writes the row;
+// touch/extend/complete/fail go through here so the deadlines stay
+// consistent.
+
+import { randomUUID } from "node:crypto";
+import type { SQLInputValue } from "node:sqlite";
+import { getDb, sqlParams } from "../db.js";
+import type {
+  AskKind,
+  PendingAsk,
+  PendingAskStatus,
+} from "./types.js";
+
+// ---------------------------------------------------------------------------
+// Row <-> object marshalling
+// ---------------------------------------------------------------------------
+
+type Row = Record<string, unknown>;
+
+function rowToAsk(row: Row): PendingAsk {
+  return {
+    correlationId:      String(row.correlationId),
+    kind:               String(row.kind) as AskKind,
+    ownerRunId:         String(row.ownerRunId),
+    ownerStep:          (row.ownerStep as string | null) ?? null,
+    mediatorSessionKey: (row.mediatorSessionKey as string | null) ?? null,
+    target:             JSON.parse(String(row.target)),
+    goal:               (row.goal as string | null) ?? null,
+    schema:             JSON.parse(String(row.schema)),
+    status:             String(row.status) as PendingAskStatus,
+    idleTimeoutMs:      Number(row.idleTimeoutMs),
+    hardTimeoutMs:      Number(row.hardTimeoutMs),
+    idleDeadline:       String(row.idleDeadline),
+    hardDeadline:       String(row.hardDeadline),
+    extendedByMs:       Number(row.extendedByMs),
+    lastActivityAt:     String(row.lastActivityAt),
+    resultPayload:      row.resultPayload == null ? null : JSON.parse(String(row.resultPayload)),
+    failureReason:      (row.failureReason as string | null) ?? null,
+    metadata:           row.metadata == null ? null : JSON.parse(String(row.metadata)),
+    createdAt:          String(row.createdAt),
+    completedAt:        (row.completedAt as string | null) ?? null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Create
+// ---------------------------------------------------------------------------
+
+export interface CreateAskParams {
+  /** Caller-supplied stable id; if absent, a fresh one is minted. */
+  correlationId?: string;
+  kind: AskKind;
+  ownerRunId: string;
+  ownerStep?: string | null;
+  mediatorSessionKey?: string | null;
+  target: Record<string, unknown>;
+  goal?: string | null;
+  schema: Record<string, unknown>;
+  idleTimeoutMs: number;
+  hardTimeoutMs: number;
+  metadata?: Record<string, unknown> | null;
+}
+
+export function createAsk(params: CreateAskParams): PendingAsk {
+  const correlationId = params.correlationId ?? `cor_${ulid()}`;
+  const now = nowIso();
+  const idleDeadline = isoFromOffset(params.idleTimeoutMs);
+  const hardDeadline = isoFromOffset(params.hardTimeoutMs);
+
+  // Idempotent: if a row already exists for this correlationId and is still
+  // open, return it as-is rather than creating a duplicate.
+  const existing = getAskByCorrelationId(correlationId);
+  if (existing) return existing;
+
+  getDb()
+    .prepare(
+      `INSERT INTO pending_asks (
+        correlationId, kind, ownerRunId, ownerStep, mediatorSessionKey,
+        target, goal, schema, status,
+        idleTimeoutMs, hardTimeoutMs, idleDeadline, hardDeadline,
+        extendedByMs, lastActivityAt,
+        resultPayload, failureReason, metadata,
+        createdAt, completedAt
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, 0, ?, NULL, NULL, ?, ?, NULL)`,
+    )
+    .run(
+      ...sqlParams(
+        correlationId,
+        params.kind,
+        params.ownerRunId,
+        params.ownerStep ?? null,
+        params.mediatorSessionKey ?? null,
+        JSON.stringify(params.target),
+        params.goal ?? null,
+        JSON.stringify(params.schema),
+        params.idleTimeoutMs,
+        params.hardTimeoutMs,
+        idleDeadline,
+        hardDeadline,
+        now,
+        params.metadata == null ? null : JSON.stringify(params.metadata),
+        now,
+      ),
+    );
+
+  return getAskByCorrelationId(correlationId)!;
+}
+
+// ---------------------------------------------------------------------------
+// Read
+// ---------------------------------------------------------------------------
+
+export function getAskByCorrelationId(correlationId: string): PendingAsk | null {
+  const row = getDb()
+    .prepare("SELECT * FROM pending_asks WHERE correlationId = ?")
+    .get(correlationId) as Row | undefined;
+  return row ? rowToAsk(row) : null;
+}
+
+export function listAsks(filter: {
+  ownerRunId?: string;
+  status?: PendingAskStatus;
+  limit?: number;
+}): PendingAsk[] {
+  const clauses: string[] = [];
+  const args: SQLInputValue[] = [];
+  if (filter.ownerRunId) {
+    clauses.push("ownerRunId = ?");
+    args.push(filter.ownerRunId);
+  }
+  if (filter.status) {
+    clauses.push("status = ?");
+    args.push(filter.status);
+  }
+  const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+  const limit = Math.min(Math.max(filter.limit ?? 100, 1), 500);
+  const rows = getDb()
+    .prepare(`SELECT * FROM pending_asks ${where} ORDER BY createdAt DESC LIMIT ${limit}`)
+    .all(...args) as Row[];
+  return rows.map(rowToAsk);
+}
+
+// ---------------------------------------------------------------------------
+// Touch / extend
+// ---------------------------------------------------------------------------
+
+export function touchIdleDeadline(correlationId: string): PendingAsk | null {
+  const ask = getAskByCorrelationId(correlationId);
+  if (!ask || isTerminal(ask.status)) return ask;
+  const idleDeadline = isoFromOffset(ask.idleTimeoutMs);
+  const cappedDeadline = idleDeadline < ask.hardDeadline ? idleDeadline : ask.hardDeadline;
+  const now = nowIso();
+  getDb()
+    .prepare(
+      "UPDATE pending_asks SET idleDeadline = ?, lastActivityAt = ? WHERE correlationId = ?",
+    )
+    .run(...sqlParams(cappedDeadline, now, correlationId));
+  return getAskByCorrelationId(correlationId);
+}
+
+const MAX_EXTEND_PER_CALL_MS = 24 * 3600_000;
+const MAX_EXTEND_TOTAL_MS = 7 * 24 * 3600_000;
+
+export function extendHardDeadline(
+  correlationId: string,
+  addMs: number,
+): { ok: true; ask: PendingAsk } | { ok: false; reason: string } {
+  if (addMs <= 0) return { ok: false, reason: "addMs_must_be_positive" };
+  if (addMs > MAX_EXTEND_PER_CALL_MS) return { ok: false, reason: "addMs_over_per_call_cap" };
+
+  const ask = getAskByCorrelationId(correlationId);
+  if (!ask) return { ok: false, reason: "ask_not_found" };
+  if (isTerminal(ask.status)) return { ok: false, reason: "ask_already_terminal" };
+  if (ask.extendedByMs + addMs > MAX_EXTEND_TOTAL_MS) {
+    return { ok: false, reason: "addMs_over_total_cap" };
+  }
+
+  const newHardDeadline = isoFromIso(ask.hardDeadline, addMs);
+  const now = nowIso();
+  getDb()
+    .prepare(
+      `UPDATE pending_asks
+         SET hardDeadline = ?, extendedByMs = extendedByMs + ?, lastActivityAt = ?
+         WHERE correlationId = ?`,
+    )
+    .run(...sqlParams(newHardDeadline, addMs, now, correlationId));
+  const updated = getAskByCorrelationId(correlationId)!;
+  return { ok: true, ask: updated };
+}
+
+// ---------------------------------------------------------------------------
+// Status updates (for display)
+// ---------------------------------------------------------------------------
+
+export function setStatus(correlationId: string, status: PendingAskStatus): void {
+  const ask = getAskByCorrelationId(correlationId);
+  if (!ask || isTerminal(ask.status)) return;
+  getDb()
+    .prepare("UPDATE pending_asks SET status = ?, lastActivityAt = ? WHERE correlationId = ?")
+    .run(...sqlParams(status, nowIso(), correlationId));
+}
+
+// ---------------------------------------------------------------------------
+// Completion paths
+// ---------------------------------------------------------------------------
+
+export function markCompleted(
+  correlationId: string,
+  resultPayload: Record<string, unknown>,
+): PendingAsk | null {
+  const ask = getAskByCorrelationId(correlationId);
+  if (!ask) return null;
+  if (isTerminal(ask.status)) return ask;
+  const now = nowIso();
+  getDb()
+    .prepare(
+      `UPDATE pending_asks
+         SET status = 'completed',
+             resultPayload = ?,
+             lastActivityAt = ?,
+             completedAt = ?
+         WHERE correlationId = ?`,
+    )
+    .run(...sqlParams(JSON.stringify(resultPayload), now, now, correlationId));
+  return getAskByCorrelationId(correlationId);
+}
+
+export function markTimedOut(
+  correlationId: string,
+  reason: "idle" | "hard_deadline",
+): PendingAsk | null {
+  const ask = getAskByCorrelationId(correlationId);
+  if (!ask) return null;
+  if (isTerminal(ask.status)) return ask;
+  const now = nowIso();
+  getDb()
+    .prepare(
+      `UPDATE pending_asks
+         SET status = 'timed_out',
+             failureReason = ?,
+             lastActivityAt = ?,
+             completedAt = ?
+         WHERE correlationId = ?`,
+    )
+    .run(...sqlParams(reason, now, now, correlationId));
+  return getAskByCorrelationId(correlationId);
+}
+
+export function markFailed(
+  correlationId: string,
+  reason: string,
+  detail?: Record<string, unknown>,
+): PendingAsk | null {
+  const ask = getAskByCorrelationId(correlationId);
+  if (!ask) return null;
+  if (isTerminal(ask.status)) return ask;
+  const now = nowIso();
+  getDb()
+    .prepare(
+      `UPDATE pending_asks
+         SET status = 'failed',
+             failureReason = ?,
+             resultPayload = ?,
+             lastActivityAt = ?,
+             completedAt = ?
+         WHERE correlationId = ?`,
+    )
+    .run(
+      ...sqlParams(
+        reason,
+        detail == null ? null : JSON.stringify({ reason, detail }),
+        now,
+        now,
+        correlationId,
+      ),
+    );
+  return getAskByCorrelationId(correlationId);
+}
+
+export function markCancelled(correlationId: string, reason: string): PendingAsk | null {
+  const ask = getAskByCorrelationId(correlationId);
+  if (!ask) return null;
+  if (isTerminal(ask.status)) return ask;
+  const now = nowIso();
+  getDb()
+    .prepare(
+      `UPDATE pending_asks
+         SET status = 'cancelled',
+             failureReason = ?,
+             lastActivityAt = ?,
+             completedAt = ?
+         WHERE correlationId = ?`,
+    )
+    .run(...sqlParams(reason, now, now, correlationId));
+  return getAskByCorrelationId(correlationId);
+}
+
+// ---------------------------------------------------------------------------
+// Sweep — find asks past their deadlines
+// ---------------------------------------------------------------------------
+
+/**
+ * Return all non-terminal asks where either deadline has elapsed.
+ * Sweep callers fire the timeout event + mark the row, in a transaction
+ * with the dispatcher's wake-the-run logic.
+ */
+export function findDueTimeouts(): Array<{
+  ask: PendingAsk;
+  reason: "idle" | "hard_deadline";
+}> {
+  const now = nowIso();
+  const rows = getDb()
+    .prepare(
+      `SELECT *,
+              CASE
+                WHEN hardDeadline <= ? THEN 'hard'
+                WHEN idleDeadline <= ? THEN 'idle'
+                ELSE NULL
+              END AS dueKind
+         FROM pending_asks
+         WHERE status NOT IN ('completed','timed_out','cancelled','failed')
+           AND (hardDeadline <= ? OR idleDeadline <= ?)`,
+    )
+    .all(...sqlParams(now, now, now, now)) as Row[];
+  return rows.map((row) => ({
+    ask: rowToAsk(row),
+    reason: row.dueKind === "hard" ? "hard_deadline" : "idle",
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function isTerminal(status: PendingAskStatus): boolean {
+  return status === "completed" || status === "timed_out" || status === "cancelled" || status === "failed";
+}
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+function isoFromOffset(addMs: number): string {
+  return new Date(Date.now() + addMs).toISOString();
+}
+
+function isoFromIso(iso: string, addMs: number): string {
+  return new Date(new Date(iso).getTime() + addMs).toISOString();
+}
+
+function ulid(): string {
+  // 26-char-ish stable id; randomUUID without dashes is fine for our scale.
+  return randomUUID().replace(/-/g, "");
+}
