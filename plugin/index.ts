@@ -140,6 +140,7 @@ import { registerCoreVerbs as registerCoreVerbsV4 } from "./src/runtime-v4/verbs
 import { registerAskVerbs as registerAskVerbsV4 } from "./src/runtime-v4/asks.js";
 import { registerAskHumanVerbs as registerAskHumanVerbsV4 } from "./src/runtime-v4/askHuman.js";
 import { registerContactsVerbs as registerContactsVerbsV4 } from "./src/runtime-v4/contactsVerbs.js";
+import { createContactsManageTool as createContactsManageToolV4 } from "./src/runtime-v4/contactsAgentTools.js";
 import {
   ensureMediatorAgent,
   shouldAutoLoadMediatorSkill,
@@ -1438,6 +1439,15 @@ const teamOrchestration = {
     void ensureMediatorAgent(api).catch((err) =>
       api.logger?.warn?.(`[runtime-v4] mediator agent provisioning failed: ${(err as Error).message}`),
     );
+
+    // Contacts directory mutation tool. The agent runs all CRUD over
+    // contacts + their channel rows through this single tool; reads
+    // go through rt.contacts.* gateway methods (callable from flows
+    // too). Workspace scoping: until multi-workspace tenancy lands,
+    // we anchor everything under a stable "default" workspaceId. The
+    // schema and CRUD already index on workspaceId, so swapping to a
+    // real per-tenant id later is a search-and-replace, not a rewrite.
+    api.registerTool((_ctx: any) => createContactsManageToolV4("default"));
 
     // Pattern A mediator tools — complete_ask / fail_ask / touch / extend.
     // The host LLM (the agent that owns the session targeted by ask_human)

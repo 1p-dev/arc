@@ -23,6 +23,7 @@ import { createAsk } from "./pendingAsks.js";
 import { resolveAskTarget } from "./targetResolver.js";
 import { sendRuntimeChannelMessage } from "../flowRuntimeGateway.js";
 import { getRun } from "../flowRegistry.js";
+import { DEFAULT_CONTACTS_WORKSPACE_ID } from "./contacts.js";
 import type { AskHumanTarget } from "./types.js";
 
 type GatewayHandler = (args: {
@@ -67,16 +68,18 @@ async function askHuman(
     : undefined;
   const urgency = parseUrgency(params.urgency ?? (metadata as { urgency?: unknown } | null)?.urgency);
 
-  // Resolve the workspace from the owning run so the contacts
-  // directory lookup is scoped correctly. ask_human is always called
-  // from inside a run, so the run lookup must succeed.
+  // Sanity check: ask_human is always called from inside a run.
   const run = getRun(ownerRunId);
   if (!run) {
     return { error: "run_not_found", message: `Owner run ${ownerRunId} not found` };
   }
 
+  // Contacts directory is single-tenant in v1 (see
+  // DEFAULT_CONTACTS_WORKSPACE_ID). The run's workspaceId carries the
+  // flow's own scoping, not the contacts partition — until multi-
+  // tenancy ships, we look up against the constant.
   const resolution = await resolveAskTarget(api, target, {
-    workspaceId: run.workspaceId,
+    workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
     urgency,
   });
   if (!resolution.ok) {
@@ -154,16 +157,14 @@ async function notifyHuman(
   const target = requireTarget(params.target);
   const urgency = parseUrgency(params.urgency);
 
-  // notify_human may be fired without an owning run (e.g. by a
-  // standalone integration), so workspaceId is optional. Operator /
-  // contact lookups only succeed if it's supplied.
-  const workspaceId = typeof params.workspaceId === "string" && params.workspaceId.trim()
-    ? params.workspaceId.trim()
-    : typeof params.runId === "string" && params.runId.trim()
-      ? getRun(params.runId.trim())?.workspaceId
-      : undefined;
-
-  const resolution = await resolveAskTarget(api, target, { workspaceId, urgency });
+  // Single-tenant v1: use the shared contacts partition.
+  // (params.workspaceId / params.runId are accepted by callers for
+  // API forward-compatibility but are currently ignored — multi-tenant
+  // routing lands later.)
+  const resolution = await resolveAskTarget(api, target, {
+    workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
+    urgency,
+  });
   if (!resolution.ok) {
     return { error: resolution.code, message: resolution.message };
   }

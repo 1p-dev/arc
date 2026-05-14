@@ -25,6 +25,21 @@ import { randomUUID } from "node:crypto";
 import { getDb, sqlParams } from "../db.js";
 import type { Contact, ContactChannel, ContactKind, ContactRef } from "./types.js";
 
+/**
+ * v1 single-tenant workspace identifier.
+ *
+ * The schema partitions by workspaceId because multi-workspace
+ * tenancy is on the long-term roadmap, but the current OpenClaw
+ * install is one workspace per process. Until tenancy lands, every
+ * v4 read/write that touches contacts uses this constant — keeping
+ * a single partition makes target.kind='operator' resolution work
+ * without the caller needing to know the workspace.
+ *
+ * When multi-tenant lands, callers thread a real workspaceId
+ * through and this constant is removed.
+ */
+export const DEFAULT_CONTACTS_WORKSPACE_ID = "default";
+
 // ---------------------------------------------------------------------------
 // Row marshalling
 // ---------------------------------------------------------------------------
