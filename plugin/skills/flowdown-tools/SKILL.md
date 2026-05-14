@@ -110,7 +110,7 @@ artifact with `EASY_INVOCATION_REASON=resume` and
 
 ### WEBHOOK — register external callback URL
 
-> **Status:** Design-locked in [SURFACE.md § 3](../../planning/runtime-v4/SURFACE.md), not yet implemented in the gateway (no `webhook.ts` in `plugin/src/runtime-v4/`). Compilers should NOT emit `rt.webhook.register` calls in production templates until this lands. The `webhook-then-approve` v4 template is parked in `planning/runtime-v4/templates/` for the same reason.
+> **Status:** Design-locked in [SURFACE.md § 3](../../planning/runtime-v4/SURFACE.md), not yet implemented in the gateway (no `webhook.ts` in `plugin/src/runtime-v4/`). Compilers should NOT emit `rt.webhook.register` calls in production templates until this lands. The `webhook-then-approve` template ships in `references/templates/` but its README carries a matching caveat — use a non-webhook trigger + an operator-approval step until the verb lands.
 
 | SDK | CLI | Gateway RPC |
 |---|---|---|

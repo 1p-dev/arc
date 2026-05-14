@@ -38,14 +38,6 @@ Every artifact starts as a copy of the closest template under
 encode the gotchas. Edit the constants and the marked adapt-these
 blocks; leave the boilerplate.
 
-> **Migration note (remove after Phase 8 of `MIGRATION-V3-TO-V4.md`):**
-> The v4 templates currently live at
-> `planning/runtime-v4/templates/`. Phase 8 moves them into
-> `references/templates/` and overwrites the v3 originals. Until that
-> ships, copy from the planning directory. Don't fall back to a v3
-> template if its v4 replacement exists in the planning directory —
-> the v3 versions encode the v3 patterns this skill is replacing.
-
 | Template | When |
 |---|---|
 | `operator-approval.mjs` | Trigger → ask the operator yes/no on a specific action → branch on outcome → done. Two invocations. |
