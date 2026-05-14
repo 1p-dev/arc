@@ -138,6 +138,7 @@ import { bindEventBus as bindEventBusV4 } from "./src/runtime-v4/eventBus.js";
 import { startDispatcher as startDispatcherV4 } from "./src/runtime-v4/dispatcher.js";
 import { registerCoreVerbs as registerCoreVerbsV4 } from "./src/runtime-v4/verbs.js";
 import { registerAskVerbs as registerAskVerbsV4 } from "./src/runtime-v4/asks.js";
+import { ensureMediatorAgent } from "./src/runtime-v4/mediatorAgent.js";
 import { registerFlowProviderGateway } from "./src/flowProviderRuntime.js";
 import { startFlowCronScheduler } from "./src/flowCronScheduler.js";
 import { buildZipFromDir } from "./src/zip-builder.js";
@@ -1416,6 +1417,12 @@ const teamOrchestration = {
     registerCoreVerbsV4(api);
     registerAskVerbsV4(api);
     startDispatcherV4(api);
+    // Auto-provision the `mediator` system agent. Idempotent — no-ops
+    // if the agent already exists in this workspace's config. Fires
+    // asynchronously so a slow config write doesn't block plugin boot.
+    void ensureMediatorAgent(api).catch((err) =>
+      api.logger?.warn?.(`[runtime-v4] mediator agent provisioning failed: ${(err as Error).message}`),
+    );
 
     // Flow conversation lock — note: the actual muzzle happens in the
     // existing inbound_claim handler in setup-operator-channel.ts.
