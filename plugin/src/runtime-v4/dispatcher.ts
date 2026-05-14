@@ -15,9 +15,12 @@ import { resumeArtifactRun } from "./resumeRunner.js";
 import { listOpenWaits, markMatched, markTimedOut, findDueWakes } from "./runWaits.js";
 import {
   findDueTimeouts as findDueAskTimeouts,
+  listOpenAsksForMediator,
   markTimedOut as markAskTimedOut,
+  touchIdleDeadline,
   getAskByCorrelationId,
 } from "./pendingAsks.js";
+import { resolveConversationBindingRecord } from "openclaw/plugin-sdk/conversation-runtime";
 import { publishEvent } from "./eventBus.js";
 import { matchEvent, findWinningChildMatcher } from "./matcher.js";
 import type { EventMatcher, FlowEvent, FlowRunWait } from "./types.js";
@@ -43,7 +46,18 @@ export function startDispatcher(api: OpenClawPluginApi): void {
   // as their plugins surface them.
   (api as any).on?.("message_received", (event: unknown, context: unknown) => {
     const e = normaliseChannelMessage(event, context);
-    if (e) void dispatch(e);
+    if (!e) return;
+    // Auto-touch any open asks bound to the session that owns this
+    // inbound conversation. The host LLM hasn't acted on the ask yet
+    // (it'll see the inbound on its next turn), but the operator IS
+    // engaging with the conversation — so idleDeadline should reset.
+    // SURFACE.md § 7.
+    try {
+      autoTouchForInbound(e);
+    } catch (err) {
+      api.logger?.warn?.(`[runtime-v4 auto-touch] ${(err as Error).message}`);
+    }
+    void dispatch(e);
   });
 
   // Start the sweep tick for timer-based wakes and ask deadline timeouts.
@@ -180,6 +194,43 @@ function sourceForAskKind(kind: string): string {
   if (kind === "human") return "internal:mediator";
   if (kind === "flow") return "internal:sub-flow-runner";
   return "internal:unknown";
+}
+
+/**
+ * Reset the idle timer on every open ask whose mediatorSessionKey
+ * matches the session that owns this inbound channel message.
+ *
+ * Why: idleDeadline reflects "how long has the conversation been
+ * silent?" — an inbound from the operator/customer IS conversation
+ * activity even before the host LLM has had a turn to read the new
+ * PENDING_FLOW_ASKS block. Without auto-touch, asks that fire near
+ * the idle window would time out mid-conversation while the operator
+ * is mid-sentence. SURFACE.md § 7.
+ */
+function autoTouchForInbound(event: FlowEvent): void {
+  if (event.type !== "channel.message") return;
+  const payload = event.payload ?? {};
+  const channel = typeof payload.channel === "string" ? payload.channel : "";
+  const accountId = typeof payload.accountId === "string" ? payload.accountId : "";
+  const conversationId = typeof payload.conversationId === "string" ? payload.conversationId : "";
+  if (!channel || !conversationId) return;
+
+  let binding;
+  try {
+    binding = resolveConversationBindingRecord({
+      channel,
+      accountId,
+      conversationId,
+    });
+  } catch {
+    binding = null;
+  }
+  if (!binding || binding.status !== "active") return;
+
+  const asks = listOpenAsksForMediator(binding.targetSessionKey);
+  for (const ask of asks) {
+    touchIdleDeadline(ask.correlationId);
+  }
 }
 
 // ---------------------------------------------------------------------------

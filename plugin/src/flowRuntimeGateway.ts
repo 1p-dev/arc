@@ -925,7 +925,7 @@ const CHANNEL_SEND_FN: Record<string, string> = {
   line: "sendMessageLine",
 };
 
-async function sendRuntimeChannelMessage(
+export async function sendRuntimeChannelMessage(
   api: OpenClawPluginApi,
   params: {
     channel: string;
