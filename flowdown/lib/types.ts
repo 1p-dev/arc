@@ -335,7 +335,18 @@ export type FlowEventKind =
   | "artifact_stop_requested"
   | "healing_requested"
   | "healing_request_failed"
-  | "dispatch_failed";
+  | "dispatch_failed"
+  // Flow Runtime v4 event kinds. The v4 surface logs richer per-run
+  // history (status text, progress, domain events, await registrations,
+  // resume signals); these enum entries let appendRuntimeEvent record
+  // them via the existing event log path. SURFACE.md § 5.
+  | "status_updated"
+  | "progress_updated"
+  | "domain_event"
+  | "artifact_awaiting"
+  | "artifact_resumed"
+  | "artifact_resume_skipped"
+  | "artifact_yielded";
 
 export interface FlowEvent {
   id: string;

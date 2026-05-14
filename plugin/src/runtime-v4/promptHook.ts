@@ -1,0 +1,92 @@
+// PENDING_FLOW_ASKS prompt section renderer (Pattern A).
+//
+// The mediator design says: when a flow fires ask_human against a host
+// session (Pattern A — a Telegram chat the operator is already in, an
+// email thread already open, etc.), the runtime renders a list of the
+// session's open asks at the top of every system prompt. The host
+// agent reads them, weaves them into the conversation, and calls
+// complete_ask / fail_ask when ready.
+//
+// This module is the pure "render the section" half. The wiring half
+// lives in plugin/index.ts inside the before_prompt_build hook — it
+// calls renderPendingAsksSection(sessionKey) and prepends the result
+// into the assembled system prompt.
+//
+// SURFACE.md § 7 defines the section shape. See also
+// plugin/skills/flow-ask-mediator/SKILL.md for the example block the
+// mediator-side skill matches against.
+
+import { listOpenAsksForMediator } from "./pendingAsks.js";
+import type { PendingAsk } from "./types.js";
+
+/**
+ * Render a "PENDING_FLOW_ASKS" block for the given session, or return
+ * an empty string if no asks are open against it. The empty-string
+ * case is normal — most sessions have no pending flow asks at any
+ * given moment, and we don't want to bulk up their prompts.
+ */
+export function renderPendingAsksSection(sessionKey: string | null | undefined): string {
+  if (!sessionKey) return "";
+  const asks = listOpenAsksForMediator(sessionKey);
+  if (asks.length === 0) return "";
+
+  // Sort: critical first, then normal, then fyi; within each bucket the
+  // oldest (most-deadline-pressured) first.
+  const urgencyRank: Record<string, number> = { critical: 0, normal: 1, fyi: 2 };
+  const sorted = [...asks].sort((a, b) => {
+    const ua = urgencyOf(a);
+    const ub = urgencyOf(b);
+    const rankDelta = (urgencyRank[ua] ?? 1) - (urgencyRank[ub] ?? 1);
+    if (rankDelta !== 0) return rankDelta;
+    return a.createdAt.localeCompare(b.createdAt);
+  });
+
+  const lines: string[] = [];
+  lines.push("# PENDING_FLOW_ASKS");
+  lines.push("");
+  lines.push("The flow runtime has these open asks targeting this session. Handle");
+  lines.push("them alongside your normal conversation (see the `flow-ask-mediator`");
+  lines.push("skill for guidance). When you have a clean structured answer, call");
+  lines.push("`complete_ask({correlationId, payload})`. To give up cleanly, call");
+  lines.push("`fail_ask({correlationId, reason})`.");
+  lines.push("");
+
+  for (const ask of sorted) {
+    lines.push(renderAskBlock(ask));
+  }
+
+  return lines.join("\n").trimEnd();
+}
+
+function renderAskBlock(ask: PendingAsk): string {
+  const urgency = urgencyOf(ask);
+  const lines: string[] = [];
+  lines.push(`  [${ask.correlationId}] urgency=${urgency}`);
+  if (ask.goal) {
+    lines.push(`    Goal: ${ask.goal}`);
+  }
+  // The schema is whatever the caller passed; show a compact JSON form.
+  // Keep it on one line so the LLM doesn't get distracted by formatting.
+  try {
+    const schemaText = JSON.stringify(ask.schema);
+    lines.push(`    Schema (return shape via complete_ask): ${schemaText}`);
+  } catch {
+    lines.push(`    Schema: (unrenderable)`);
+  }
+  if (ask.idleDeadline) {
+    lines.push(`    Idle deadline: ${ask.idleDeadline}`);
+  }
+  if (ask.hardDeadline) {
+    lines.push(`    Hard deadline: ${ask.hardDeadline}`);
+  }
+  lines.push(`    Tools: complete_ask({correlationId, payload}), fail_ask({correlationId, reason}), touch({correlationId}), extend({correlationId, addMs})`);
+  lines.push("");
+  return lines.join("\n");
+}
+
+function urgencyOf(ask: PendingAsk): string {
+  const meta = ask.metadata ?? {};
+  const u = (meta as { urgency?: unknown }).urgency;
+  if (u === "critical" || u === "normal" || u === "fyi") return u;
+  return "normal";
+}

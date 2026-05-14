@@ -260,7 +260,7 @@ async function askFlow(api: OpenClawPluginApi, params: Record<string, unknown>):
     workspaceId,
     flowName,
     flowPath: build.flowPath,
-    artifact: build.artifact,
+    artifact: build.artifact as unknown as Record<string, unknown>,
     buildId: build.id,
     sourceHash: build.sourceHash,
     input,

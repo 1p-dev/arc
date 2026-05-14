@@ -138,7 +138,18 @@ import { bindEventBus as bindEventBusV4 } from "./src/runtime-v4/eventBus.js";
 import { startDispatcher as startDispatcherV4 } from "./src/runtime-v4/dispatcher.js";
 import { registerCoreVerbs as registerCoreVerbsV4 } from "./src/runtime-v4/verbs.js";
 import { registerAskVerbs as registerAskVerbsV4 } from "./src/runtime-v4/asks.js";
-import { ensureMediatorAgent } from "./src/runtime-v4/mediatorAgent.js";
+import {
+  ensureMediatorAgent,
+  shouldAutoLoadMediatorSkill,
+  FLOW_ASK_MEDIATOR_SKILL,
+} from "./src/runtime-v4/mediatorAgent.js";
+import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "./src/runtime-v4/promptHook.js";
+import {
+  createCompleteAskTool as createCompleteAskToolV4,
+  createFailAskTool as createFailAskToolV4,
+  createTouchAskTool as createTouchAskToolV4,
+  createExtendAskTool as createExtendAskToolV4,
+} from "./src/runtime-v4/mediatorTools.js";
 import { registerFlowProviderGateway } from "./src/flowProviderRuntime.js";
 import { startFlowCronScheduler } from "./src/flowCronScheduler.js";
 import { buildZipFromDir } from "./src/zip-builder.js";
@@ -1424,6 +1435,19 @@ const teamOrchestration = {
       api.logger?.warn?.(`[runtime-v4] mediator agent provisioning failed: ${(err as Error).message}`),
     );
 
+    // Pattern A mediator tools — complete_ask / fail_ask / touch / extend.
+    // The host LLM (the agent that owns the session targeted by ask_human)
+    // calls these to wrap up a pending ask. Each tool scope-checks the
+    // calling session's sessionKey against the ask's mediatorSessionKey
+    // before mutating, so the tools are safe to expose universally.
+    // sessionKey is captured at factory time because per-call ctx does
+    // not reliably carry session context for plugin tools (same caveat
+    // as tools_load above).
+    api.registerTool((ctx: any) => createCompleteAskToolV4(ctx?.sessionKey));
+    api.registerTool((ctx: any) => createFailAskToolV4(ctx?.sessionKey));
+    api.registerTool((ctx: any) => createTouchAskToolV4(ctx?.sessionKey));
+    api.registerTool((ctx: any) => createExtendAskToolV4(ctx?.sessionKey));
+
     // Flow conversation lock — note: the actual muzzle happens in the
     // existing inbound_claim handler in setup-operator-channel.ts.
     // When a flow's artifact calls channel_send, flowRuntimeGateway
@@ -2186,6 +2210,36 @@ const teamOrchestration = {
           }
         }
 
+        // Flow Runtime v4 — auto-load the `flow-ask-mediator` skill for any
+        // non-sandboxed, non-passthrough agent. The skill is purely additive
+        // and tells the agent how to handle PENDING_FLOW_ASKS injected at
+        // the top of the system prompt. Sandboxed agents are excluded by
+        // design (customer-facing surface), as is passthrough (bare LLM).
+        // SURFACE.md § 7. We resolve role from the agent's tools profile
+        // (matches the heuristic in agent-provision.ts).
+        try {
+          const { isAgentSandboxed } = await import("./src/agent-sandbox.js");
+          const inferredRole = agentEntry?.tools?.profile === "passthrough" ? "passthrough"
+            : agentEntry?.tools?.profile === "messaging" ? "coordinator"
+            : "worker";
+          if (shouldAutoLoadMediatorSkill({
+            agentId,
+            role: inferredRole,
+            isSandboxed: isAgentSandboxed(agentId),
+          })) {
+            const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map(s => s.name));
+            if (!alreadyLoaded.has(FLOW_ASK_MEDIATOR_SKILL)) {
+              const content = await readSkillContent(FLOW_ASK_MEDIATOR_SKILL);
+              if (content) {
+                const skillPath = nodePath.join(os.homedir(), ".openclaw", "skills", FLOW_ASK_MEDIATOR_SKILL, "SKILL.md");
+                skillsVisibility.forceLoaded.push({ name: FLOW_ASK_MEDIATOR_SKILL, content, path: skillPath });
+              }
+            }
+          }
+        } catch (err) {
+          console.warn(`[runtime-v4] flow-ask-mediator skill auto-load failed: ${(err as Error).message}`);
+        }
+
         console.log(`[skills-visibility] agent=${agentId} force=${skillsVisibility.forceLoaded.map(s => s.name).join(",")} hinted=${skillsVisibility.hinted.map(s => s.name).join(",")} discoverable=${skillsVisibility.discoverable.length}`);
         skillsPrompt = [
           buildForceLoadedSection(skillsVisibility.forceLoaded),
@@ -2308,6 +2362,13 @@ const teamOrchestration = {
       // changes target). See plugin/src/tool-not-found-tracker.ts.
       const notFoundWarning = sessionKey ? consumeNotFoundWarning(sessionKey) : null;
 
+      // Flow Runtime v4 — Pattern A pending asks injection. If any flow has
+      // fired ask_human() against this session, render the open-asks block
+      // here so the LLM sees it alongside its normal context. Empty string
+      // when no asks are open (the common case), so this is zero-cost.
+      // See planning/runtime-v4/SURFACE.md § 7.
+      const pendingFlowAsksSection = sessionKey ? renderPendingAsksSectionV4(sessionKey) : "";
+
       const buildSystemPrompt = (jobContextText?: string): string => {
         // Stable ordering. The nano-* skills (force-loaded) define the
         // operating model before personality, user profile, or memory --
@@ -2315,6 +2376,7 @@ const teamOrchestration = {
         // anchor the block.
         const sections = [
           notFoundWarning,     // urgent loop-break, top so the agent sees it first
+          pendingFlowAsksSection, // PENDING_FLOW_ASKS — high-priority interrupt-style block
           updateGateDirective, // main-only; empty unless platform is stale
           customPrepend,
           forgeSessionDirective,
@@ -2341,6 +2403,7 @@ const teamOrchestration = {
           return { systemPrompt: buildSystemPrompt() };
         }
         const combined = [
+          pendingFlowAsksSection, // v4 PENDING_FLOW_ASKS for non-orchestration agents under legacy mode too
           updateGateDirective,
           customPrepend,
           sourceInstructions,

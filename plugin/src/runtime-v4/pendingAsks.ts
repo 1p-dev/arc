@@ -122,6 +122,7 @@ export function getAskByCorrelationId(correlationId: string): PendingAsk | null 
 
 export function listAsks(filter: {
   ownerRunId?: string;
+  mediatorSessionKey?: string;
   status?: PendingAskStatus;
   limit?: number;
 }): PendingAsk[] {
@@ -130,6 +131,10 @@ export function listAsks(filter: {
   if (filter.ownerRunId) {
     clauses.push("ownerRunId = ?");
     args.push(filter.ownerRunId);
+  }
+  if (filter.mediatorSessionKey) {
+    clauses.push("mediatorSessionKey = ?");
+    args.push(filter.mediatorSessionKey);
   }
   if (filter.status) {
     clauses.push("status = ?");
@@ -140,6 +145,28 @@ export function listAsks(filter: {
   const rows = getDb()
     .prepare(`SELECT * FROM pending_asks ${where} ORDER BY createdAt DESC LIMIT ${limit}`)
     .all(...args) as Row[];
+  return rows.map(rowToAsk);
+}
+
+/**
+ * Return all non-terminal `human` asks that name the given session as
+ * their mediator. Used by Pattern A:
+ *   - the before_prompt_build hook to render PENDING_FLOW_ASKS, and
+ *   - the complete_ask/fail_ask/touch/extend tools to scope-check the
+ *     calling session against the ask's owner before mutating state.
+ */
+export function listOpenAsksForMediator(mediatorSessionKey: string): PendingAsk[] {
+  if (!mediatorSessionKey) return [];
+  const rows = getDb()
+    .prepare(
+      `SELECT * FROM pending_asks
+         WHERE mediatorSessionKey = ?
+           AND kind = 'human'
+           AND status NOT IN ('completed','timed_out','cancelled','failed')
+         ORDER BY createdAt ASC
+         LIMIT 50`,
+    )
+    .all(mediatorSessionKey) as Row[];
   return rows.map(rowToAsk);
 }
 
