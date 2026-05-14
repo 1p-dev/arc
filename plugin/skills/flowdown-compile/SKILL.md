@@ -148,9 +148,15 @@ the brief.
 After `job_create` returns, call `sessions_spawn` exactly as the tool
 result instructs. Don't stop after creating the job.
 
-Use a 180s spawn timeout (or omit it where push-based completion is
-available). Coordinator startup loads skills and writes a plan; tiny
-timeouts strand the job.
+Use a 1500000ms (25 min) spawn timeout (or omit it where push-based
+completion is available). Coordinator startup loads skills, writes
+the comprehensive compile plan, dispatches the worker, and waits for
+the worker's smoke pass — the LLM-driven steps inside that chain
+each have their own model-call budgets and the outer wait must
+comfortably outlast the slowest leg. The previous 180s default
+stranded the job whenever the worker LLM took longer than 3 min on
+a single turn (which happens regularly with the new comprehensive
+skill set loaded). Tiny timeouts strand the job.
 
 ### Job brief
 

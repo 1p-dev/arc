@@ -139,13 +139,15 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
 
     if (status === "built") {
       const smokeInput = resolveSmokeInput(params);
-      validateBuildAcceptanceInputs({ artifact, smokeInput });
+      const smokeTape = resolveSmokeTape(params);
+      validateBuildAcceptanceInputs({ artifact, smokeInput, smokeTape });
       acceptanceSmoke = await runAcceptanceSmoke({
         workspaceId,
         flowName,
         flowPath,
         artifact,
-        smokeInput: smokeInput as Record<string, unknown>,
+        smokeInput: (smokeInput ?? {}) as Record<string, unknown>,
+        smokeTape,
         smokeTimeoutMs: resolveSmokeTimeoutMs(params),
         credentialEnv: resolveCredentialEnv(params),
       });
@@ -727,11 +729,21 @@ interface AcceptanceSmokeResult {
 function validateBuildAcceptanceInputs(params: {
   artifact: FlowArtifactSpec;
   smokeInput: unknown;
+  smokeTape: unknown;
 }): void {
   const errors: string[] = [];
 
-  if (!isPlainObject(params.smokeInput)) {
-    errors.push("smokeInput must be a JSON object the platform can pass to the artifact during acceptance smoke.");
+  // v4: smokeTape (array) is the canonical contract per SURFACE.md § 9.
+  // v3: smokeInput (object) is the legacy contract — still accepted for
+  // backwards compatibility with any in-flight v3 builds. At least one
+  // must be present.
+  const hasV4Tape = Array.isArray(params.smokeTape);
+  const hasV3Input = isPlainObject(params.smokeInput);
+  if (!hasV4Tape && !hasV3Input) {
+    errors.push(
+      "either smokeTape (v4 array of {for, payload} entries) or smokeInput " +
+        "(v3 JSON object passed to the artifact) is required for build acceptance.",
+    );
   }
 
   if (!params.artifact || typeof params.artifact.command !== "string" || !params.artifact.command.trim()) {
@@ -752,10 +764,18 @@ async function runAcceptanceSmoke(params: {
   flowPath: string;
   artifact: FlowArtifactSpec;
   smokeInput: Record<string, unknown>;
+  smokeTape?: unknown[] | null;
   smokeTimeoutMs?: number;
   credentialEnv?: Record<string, string>;
 }): Promise<AcceptanceSmokeResult> {
   const timeoutMs = clampSmokeTimeoutMs(params.smokeTimeoutMs);
+  // v4 mode: smokeTape was provided. The artifact is expected to fire
+  // ask_*/await on its trigger invocation and exit-0-with-open-waits
+  // ("suspended"). Full in-process tape replay is the longer-term goal
+  // (SURFACE.md § 9); this bridge accepts "suspended" as proof that the
+  // artifact's state machine started cleanly. Trigger-only flows that
+  // call rt.result without suspending end up "completed" — also accepted.
+  const v4Mode = Array.isArray(params.smokeTape);
   const run = await startArtifactRun({
     workspaceId: params.workspaceId,
     flowName: params.flowName,
@@ -774,8 +794,9 @@ async function runAcceptanceSmoke(params: {
     agentId: "passthrough",
     triggeredBy: { kind: "validation", ref: "flow.build.acceptance_smoke" },
   });
-  const final = await waitForTerminalRun(run.id, timeoutMs);
-  if (final.status !== "completed") {
+  const final = await waitForTerminalRun(run.id, timeoutMs, { acceptSuspended: v4Mode });
+  const okStatuses = v4Mode ? ["completed", "suspended"] : ["completed"];
+  if (!okStatuses.includes(final.status)) {
     const events = listEvents({ runId: run.id, limit: 10 });
     const lastError = events
       .slice()
@@ -792,12 +813,19 @@ async function runAcceptanceSmoke(params: {
   };
 }
 
-async function waitForTerminalRun(runId: string, timeoutMs: number): Promise<FlowRun> {
+async function waitForTerminalRun(
+  runId: string,
+  timeoutMs: number,
+  opts: { acceptSuspended?: boolean } = {},
+): Promise<FlowRun> {
+  const acceptStatuses: Set<string> = opts.acceptSuspended
+    ? new Set([...TERMINAL_STATUSES, "suspended"])
+    : TERMINAL_STATUSES;
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     const run = getRun(runId);
     if (!run) throw new Error(`flow run not found: ${runId}`);
-    if (TERMINAL_STATUSES.has(run.status)) return run;
+    if (acceptStatuses.has(run.status)) return run;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   throw new Error(`Flowdown acceptance smoke timed out after ${timeoutMs}ms for run ${runId}.`);
@@ -819,6 +847,25 @@ function resolveSmokeInput(params: Record<string, unknown>): Record<string, unkn
   const testMode = isPlainObject(report.testMode) ? report.testMode : null;
   const candidate = testMode?.acceptanceSmokeInput ?? testMode?.smokeInput;
   return isPlainObject(candidate) ? candidate : null;
+}
+
+// v4 smoke contract per SURFACE.md § 9. The compiler emits smokeTape (or
+// smokeRuns: [{tape:[...]}, ...] for multi-branch) on the manifest, which
+// flow.build forwards as a top-level param. This resolver flattens the
+// shapes into a single array so runAcceptanceSmoke can decide whether
+// it's running in v4 mode.
+function resolveSmokeTape(params: Record<string, unknown>): unknown[] | null {
+  if (Array.isArray(params.smokeTape)) return params.smokeTape;
+  if (Array.isArray(params.smokeRuns)) {
+    const merged: unknown[] = [];
+    for (const entry of params.smokeRuns) {
+      if (isPlainObject(entry) && Array.isArray(entry.tape)) {
+        merged.push(...entry.tape);
+      }
+    }
+    if (merged.length > 0) return merged;
+  }
+  return null;
 }
 
 function resolveSmokeTimeoutMs(params: Record<string, unknown>): number | undefined {
