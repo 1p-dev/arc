@@ -147,6 +147,111 @@ Compiler responsibilities:
 - **Source-level `> **Smoke:**` hints in FLOW.md can pin a specific
   outcome.** Otherwise pick the happy-path branch.
 
+## Worker-context anti-patterns that have actually bitten
+
+These came out of a real worker session compiling a v4 flow on mai
+(2026-05-15, session log in
+`engram/inbox/2026-05-15-phase9-live-e2e-on-mai.md`). The compile
+finished but the worker burned ~12 minutes going down rabbit holes.
+Skip these.
+
+### Don't hand-roll a WebSocket gateway client
+
+If you can't find `flow.build` exposed as an agent tool: **`flow.build`
+is NOT exposed from worker contexts** (workers have no device pairing,
+WebSocket connect frames get rejected with `origin not allowed` /
+`pairing required` even with a valid operator token). The
+documented worker-side workaround is:
+
+1. Drive the smoke run via the local HTTP `tools/invoke` endpoint:
+   ```bash
+   curl -s http://127.0.0.1:18789/tools/invoke \
+     -H 'content-type: application/json' \
+     -d '{"tool":"flow_runs_start","input":{"workspaceId":"...","flowName":"...","triggerName":"manual","mode":"smoke"}}'
+   ```
+2. Poll until terminal via `flow_runs_get`.
+3. Write the `flow_builds` row directly:
+   ```bash
+   sqlite3 ~/.openclaw/jobs/orchestration.db \
+     "INSERT INTO flow_builds (id, workspaceId, flowName, status, ...) VALUES (...)"
+   ```
+
+Don't invent `/tmp/easy-rpc.mjs` or copy the UI's connect handshake.
+Every WebSocket attempt from a worker subagent will fail.
+
+### Artifact imports MUST be bare specifiers
+
+Generated `artifact.mjs` files import the SDK + helpers via bare
+specifiers:
+
+```js
+import { FlowdownRuntime } from "flowdown-runtime";
+import { loadFlowConfig, runArtifact, setStep, smokeOverrideTarget }
+  from "flowdown-runtime/helpers";
+```
+
+If `node -e "require.resolve('flowdown-runtime')"` fails under your
+worker's npm prefix, the answer is to make resolution work — set up a
+`node_modules/flowdown-runtime` symlink in the workspace, or use the
+runtime's existing dynamic-path helper. **Do NOT rewrite imports to
+absolute filesystem paths** like
+`/home/.../flowdown/runtime/js/flowdown-runtime.mjs` — that breaks
+portability and ties the build to one machine.
+
+### Use `smokeOverrideTarget` for smoke branching, don't invent your own
+
+If your artifact needs different behaviour under
+`FLOWDOWN_ACCEPTANCE_SMOKE=1`, use `smokeOverrideTarget(rt,
+productionTarget)` from `flowdown-runtime/helpers`. It returns the
+production target unless `input.mediatorSessionKey` is set, in which
+case it pins to that synthetic session — which is exactly what the
+smoke tape replay relies on.
+
+**Don't** invent `isSmoke()` env checks + `smokeClassification()`
+shortcuts that bypass the ask altogether. Two problems with the
+shortcut path:
+- The smoke tape entry never gets matched (the helper uses tape
+  replay; your env-check skips it entirely).
+- Your artifact ends up with two parallel paths (smoke shortcut +
+  production await→resume) that have to be kept in sync forever.
+
+### Don't `find | xargs grep` over `dist/` or binary assets
+
+Searching the team-orchestration extension dir or any bundled-JS
+location for an answer (`flow.build` definitions, etc.) hits
+minified output + binary assets (TTF fonts, PNGs). The grep dumps
+binary noise into the trace. Restrict to source dirs:
+
+```bash
+find ~/.openclaw/extensions/team-orchestration/skills -name "*.md" -print | xargs grep -l ...
+find plugin/src -name "*.ts" -print | xargs grep -l ...
+```
+
+### Heredoc + content with backticks blows up bash
+
+Writing artifact.mjs via:
+
+```bash
+cat > artifact.mjs <<EOF
+... `bindings.json` ...
+EOF
+```
+
+…will command-substitute `bindings.json` before the file gets written.
+Use single-quoted EOF:
+
+```bash
+cat > artifact.mjs <<'EOF'
+... `bindings.json` ...
+EOF
+```
+
+…or generate via Python:
+
+```bash
+python3 -c "from pathlib import Path; Path('artifact.mjs').write_text('''...''')"
+```
+
 ## Use the shared helpers — don't copy-paste
 
 Common artifact patterns live in `flowdown-runtime/helpers`. Use them.
