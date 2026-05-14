@@ -91,8 +91,138 @@ Run these checks in the coordinator session before dispatching:
 6. **Plan.** Write a short `plan.md` with exactly one downstream task:
    "compile and accept the build". No setup/validate/accept split.
 
-If preflight finds nothing missing, dispatch the single compile
-worker.
+If preflight finds nothing missing, write a comprehensive compile
+plan (next section) and dispatch the single compile worker with the
+plan as the brief.
+
+## The compile plan — comprehensive, so the worker just executes
+
+The worker session should not have to re-derive design decisions from
+the FLOW.md. Your job as coordinator is to do that derivation once,
+in this session, with full context (the operator's chat history, the
+contacts directory, the providers list, the credential files), and
+hand the worker a complete plan it can execute on.
+
+Write the plan to `plan.md` in the job. Sections:
+
+### 1. Template choice + rationale
+
+Which v4 template best matches the FLOW.md, and a one-paragraph
+"here's how it maps". One of:
+
+- `operator-approval` — Trigger → ask operator yes/no → branch
+- `customer-conversation` — Multi-turn customer chat via mediator
+- `agent-classify` — LLM categorisation + branch (low-confidence
+  → operator escalation)
+- `webhook-then-approve` — External callback then operator confirm
+- `batch-pipeline` — Queue + self-rearming timer await
+- `sub-flow-compose` — Parent calls a child via `ask_flow`
+- `race-asks` — Operator vs agent any_of race
+
+### 2. Config inventory — every operator-tunable knob
+
+For every value the operator might want to change post-compile,
+write a row:
+
+| Key | Type | Default | UI label | Description (for bindings.schema.json) |
+|---|---|---|---|---|
+| `idleTimeoutMs` | number | `1800000` | "Operator idle timeout (ms)" | "How long the operator has to start engaging before the soft timer fires." |
+| `urgency` | "fyi" \| "normal" \| "critical" | `"normal"` | "Operator notification urgency" | "Drives operator routing — which configured channel handles this." |
+| `goal` | string | `"Approve refund: {summary}"` | "Mediator goal" | "What the mediator says to the operator. {summary} is interpolated from the trigger payload." |
+
+Source for each row: read the FLOW.md prose. "Every 30 minutes" →
+`pollIntervalMs: 1800000`. "Ask Frank" → `operatorContactId: "frank"`
++ a comment explaining the contact-directory lookup. "Decline if
+fraud" → `fraudDeclineReasons: ["fraud", "stolen_card"]`. "Send via
+Telegram" → `channel: "telegram"`, `account: "support"`.
+
+The rule of thumb: anything in the FLOW.md that's a number, an
+identifier, a piece of prose, a category list, or a flag becomes a
+config row. Hard-coded business values in the artifact body are a
+smell.
+
+### 3. Smoke config overrides (`bindings.smoke.json` contents)
+
+Smoke-friendly versions of the same keys: short timeouts, a pinned
+`mediatorSessionKey`, fake recipient addresses, SMOKE-safe URLs,
+fixture inputs. Worker writes these as a sibling JSON file.
+
+### 4. Schema definitions per `ask_*`
+
+For each `rt.ask_*` the artifact will fire, the discriminated-union
+schema derived from FLOW.md outcome clauses:
+
+```json
+{
+  "oneOf": [
+    {
+      "type": "object",
+      "required": ["outcome"],
+      "properties": { "outcome": { "const": "approved" } },
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "required": ["outcome", "reason"],
+      "properties": {
+        "outcome": { "const": "declined" },
+        "reason": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    }
+  ]
+}
+```
+
+Every variant the FLOW.md mentions MUST appear in the schema; the
+mediator only completes with one of these.
+
+### 5. Smoke tape entries
+
+One entry per `ask_*` / `await` the artifact will fire, with the
+`for` smokeKey and the happy-path payload that validates against the
+ask's schema:
+
+```jsonc
+[
+  {
+    "for":     "ask_human:step=decide_refund",
+    "payload": { "outcome": "approved" }
+  }
+]
+```
+
+For multi-branch coverage (testing both approve and decline paths),
+provide `smokeRuns: [{tape:[...]}, {tape:[...]}]`.
+
+### 6. Gotchas relevant to THIS flow
+
+Read through the v4 compiler's gotchas list (see `flowdown-compiler`
+§ "Gotchas this system has actually hit") and call out any that apply
+to this specific flow:
+
+- Pattern A vs B/C decision (persistent channel vs ephemeral)
+- Webhook-not-yet-shipped (if FLOW.md references webhook callbacks)
+- Contacts directory dependency (if FLOW.md uses generic operator
+  references)
+- Idempotency hazards (if action paths are not naturally idempotent)
+- Anything else surface-relevant.
+
+### 7. Files to write
+
+The worker writes:
+
+- `artifact.mjs`
+- `manifest.json` (with `smokeTape` / `smokeRuns`)
+- `bindings.json` (the production config defaults from the inventory)
+- `bindings.smoke.json` (the smoke overrides)
+- `bindings.schema.json` (JSON Schema describing the config keys)
+- `compilation-notes.md` (via the `flow_compilation_notes` tool)
+
+The worker reads the plan, fills in the code, calls `flow.build`. No
+re-deriving the spec inside the worker session. If the worker hits
+something the plan didn't anticipate, it returns to the coordinator
+(this session) for a plan amendment rather than guessing.
 
 ## Dispatching
 
