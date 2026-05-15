@@ -149,23 +149,49 @@ export type ResumeEvent = {
 
 export type ContactKind = "operator" | "team" | "customer" | "external";
 
+/**
+ * Top-level contact directory partition. Each list has an id, name,
+ * description and owns its own contacts. Address uniqueness is
+ * enforced PER LIST so the same email/telegram-id can appear in
+ * separate lists (e.g. same person in 'main' and a guest list)
+ * without collision. The 'list_main' list is auto-seeded.
+ */
+export type ContactList = {
+  id: string;
+  name: string;
+  description: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type Contact = {
   id: string;
+  /** Owning list. Defaults to 'list_main' when not specified. */
+  listId: string;
+  /**
+   * Legacy workspaceId kept for backwards compat with consumers that
+   * still read it; new code should use `listId` instead. Always set
+   * to "default" today (single-tenant) on writes via this surface.
+   */
   workspaceId: string;
   displayName: string;
   kind: ContactKind;
   isPrimary: boolean;
   metadata: Record<string, unknown> | null;
+  /** Free-form labels for ad-hoc filtering within a list. */
+  tags: string[];
   channels: ContactChannel[];
   createdAt: string;
   updatedAt: string;
 };
 
-export type ContactRef = Pick<Contact, "id" | "displayName" | "kind">;
+export type ContactRef = Pick<Contact, "id" | "displayName" | "kind" | "listId">;
 
 export type ContactChannel = {
   id: string;
   contactId: string;
+  /** Owning list (denormalised from the parent contact). */
+  listId: string;
   channel: string;
   account: string | null;
   address: string;

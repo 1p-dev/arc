@@ -143,7 +143,10 @@ import { registerCoreVerbs as registerCoreVerbsV4 } from "./src/runtime-v4/verbs
 import { registerAskVerbs as registerAskVerbsV4 } from "./src/runtime-v4/asks.js";
 import { registerAskHumanVerbs as registerAskHumanVerbsV4 } from "./src/runtime-v4/askHuman.js";
 import { registerContactsVerbs as registerContactsVerbsV4 } from "./src/runtime-v4/contactsVerbs.js";
-import { createContactsManageTool as createContactsManageToolV4 } from "./src/runtime-v4/contactsAgentTools.js";
+import {
+  createContactsManageTool as createContactsManageToolV4,
+  createContactListsManageTool as createContactListsManageToolV4,
+} from "./src/runtime-v4/contactsAgentTools.js";
 import {
   createFlowRunsStartTool as createFlowRunsStartToolV4,
   createFlowRunsGetTool as createFlowRunsGetToolV4,
@@ -1470,6 +1473,11 @@ const teamOrchestration = {
     // schema and CRUD already index on workspaceId, so swapping to a
     // real per-tenant id later is a search-and-replace, not a rewrite.
     api.registerTool((_ctx: any) => createContactsManageToolV4("default"));
+    // contact_lists_manage: top-level CRUD for the named directories
+    // (main, guest lists, team rosters, etc.) that own contacts. Lives
+    // alongside contacts_manage so the LLM can create a list and then
+    // populate it in two tool calls.
+    api.registerTool((_ctx: any) => createContactListsManageToolV4("default"));
 
     // Flow run management — exposes flow.runs.start / get as agent
     // tools so an operator can fire a v4 flow from chat and watch it.

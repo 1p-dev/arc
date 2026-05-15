@@ -21,12 +21,16 @@ import type { ContactKind } from "./types.js";
 
 export function registerContactsVerbs(api: OpenClawPluginApi): void {
   registerRuntimeMethod(api, "flow.runtime.contacts.find", async (params) => {
-    const workspaceId = requiredString(params.workspaceId, "workspaceId");
+    // Accept legacy workspaceId param OR the new listId param. listId
+    // wins if both are passed; absence of both falls back to the main
+    // list so existing callers keep working.
+    const workspaceId = typeof params.workspaceId === "string" ? params.workspaceId : undefined;
+    const listId = typeof params.listId === "string" ? params.listId : undefined;
     const kind = params.kind == null ? undefined : (params.kind as ContactKind);
     const query = typeof params.query === "string" ? params.query : undefined;
     const compact = params.compact === true;
     const limit = typeof params.limit === "number" ? params.limit : undefined;
-    const filter = { workspaceId, kind, query, limit };
+    const filter = { listId, workspaceId, kind, query, limit };
     return compact
       ? { contacts: listContactRefs(filter) }
       : { contacts: listContacts(filter) };
@@ -42,11 +46,13 @@ export function registerContactsVerbs(api: OpenClawPluginApi): void {
   });
 
   registerRuntimeMethod(api, "flow.runtime.contacts.primary", async (params) => {
-    const workspaceId = requiredString(params.workspaceId, "workspaceId");
+    const workspaceId = typeof params.workspaceId === "string" ? params.workspaceId : undefined;
+    const listId = typeof params.listId === "string" ? params.listId : undefined;
     const kind = (params.kind as ContactKind) ?? "operator";
-    const contact = getPrimaryContact(workspaceId, kind);
+    const contact = getPrimaryContact({ listId, workspaceId }, kind);
     if (!contact) {
-      return { error: "not_found", message: `No primary ${kind} contact for workspace ${workspaceId}` };
+      const scope = listId ? `list ${listId}` : (workspaceId ? `workspace ${workspaceId}` : "the main list");
+      return { error: "not_found", message: `No primary ${kind} contact for ${scope}` };
     }
     return { contact };
   });
@@ -57,7 +63,8 @@ export function registerContactsVerbs(api: OpenClawPluginApi): void {
     const channel = requiredString(params.channel, "channel");
     const address = requiredString(params.address, "address");
     const account = typeof params.account === "string" ? params.account : undefined;
-    const hit = findChannelByAddress({ channel, address, account: account ?? null });
+    const listId = typeof params.listId === "string" ? params.listId : undefined;
+    const hit = findChannelByAddress({ channel, address, account: account ?? null, listId });
     return hit
       ? { contact: hit.contact, channel: hit.channel }
       : { contact: null, channel: null };

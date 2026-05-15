@@ -23,22 +23,27 @@
 
 import { randomUUID } from "node:crypto";
 import { getDb, sqlParams } from "../db.js";
-import type { Contact, ContactChannel, ContactKind, ContactRef } from "./types.js";
+import type { Contact, ContactChannel, ContactKind, ContactList, ContactRef } from "./types.js";
 
 /**
  * v1 single-tenant workspace identifier.
  *
- * The schema partitions by workspaceId because multi-workspace
- * tenancy is on the long-term roadmap, but the current OpenClaw
- * install is one workspace per process. Until tenancy lands, every
- * v4 read/write that touches contacts uses this constant — keeping
- * a single partition makes target.kind='operator' resolution work
- * without the caller needing to know the workspace.
+ * Kept for backwards compatibility with callers + stored rows. The
+ * directory's primary partition is now `listId` (see contact_lists
+ * table); workspaceId remains as a denormalised tag on contact rows
+ * but new code should use listId for scoping.
  *
- * When multi-tenant lands, callers thread a real workspaceId
- * through and this constant is removed.
+ * When multi-tenant tenancy lands, callers thread a real workspaceId
+ * through. Today everything writes "default" here.
  */
 export const DEFAULT_CONTACTS_WORKSPACE_ID = "default";
+
+/**
+ * The seeded "main" contact list. Auto-created by the schema migration
+ * in db.ts. Every contact created without an explicit listId lands
+ * here.
+ */
+export const MAIN_LIST_ID = "list_main";
 
 // ---------------------------------------------------------------------------
 // Row marshalling
@@ -48,13 +53,19 @@ type Row = Record<string, unknown>;
 
 function rowToContact(row: Row, channels: ContactChannel[]): Contact {
   const parsedMeta = row.metadata == null ? null : safeJson(row.metadata);
+  const tagsParsed = safeJson(row.tags);
+  const tags = Array.isArray(tagsParsed)
+    ? tagsParsed.filter((v): v is string => typeof v === "string")
+    : [];
   return {
     id: String(row.id),
-    workspaceId: String(row.workspaceId),
+    listId: (row.listId as string | null) ?? MAIN_LIST_ID,
+    workspaceId: String(row.workspaceId ?? DEFAULT_CONTACTS_WORKSPACE_ID),
     displayName: String(row.displayName),
     kind: String(row.kind) as ContactKind,
     isPrimary: Number(row.isPrimary) === 1,
     metadata: parsedMeta && !Array.isArray(parsedMeta) ? parsedMeta : null,
+    tags,
     channels,
     createdAt: String(row.createdAt),
     updatedAt: String(row.updatedAt),
@@ -69,6 +80,7 @@ function rowToChannel(row: Row): ContactChannel {
   return {
     id: String(row.id),
     contactId: String(row.contactId),
+    listId: (row.listId as string | null) ?? MAIN_LIST_ID,
     channel: String(row.channel),
     account: (row.account as string | null) ?? null,
     address: String(row.address),
@@ -76,6 +88,16 @@ function rowToChannel(row: Row): ContactChannel {
     priority: Number(row.priority ?? 0),
     verified: Number(row.verified) === 1,
     notifyVia: (row.notifyVia as string | null) ?? null,
+    createdAt: String(row.createdAt),
+    updatedAt: String(row.updatedAt),
+  };
+}
+
+function rowToList(row: Row): ContactList {
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    description: (row.description as string | null) ?? null,
     createdAt: String(row.createdAt),
     updatedAt: String(row.updatedAt),
   };
@@ -96,29 +118,36 @@ function safeJson(value: unknown): Record<string, unknown> | unknown[] | null {
 
 export interface CreateContactInput {
   id?: string;
-  workspaceId: string;
+  /** Defaults to MAIN_LIST_ID when omitted. */
+  listId?: string;
+  workspaceId?: string;
   displayName: string;
   kind: ContactKind;
   isPrimary?: boolean;
   metadata?: Record<string, unknown> | null;
+  tags?: string[];
 }
 
 export function createContact(input: CreateContactInput): Contact {
   const id = input.id?.trim() || `contact_${ulid()}`;
+  const listId = input.listId?.trim() || MAIN_LIST_ID;
+  const workspaceId = input.workspaceId?.trim() || DEFAULT_CONTACTS_WORKSPACE_ID;
   const now = nowIso();
   getDb()
     .prepare(
-      `INSERT INTO contacts (id, workspaceId, displayName, kind, isPrimary, metadata, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO contacts (id, listId, workspaceId, displayName, kind, isPrimary, metadata, tags, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       ...sqlParams(
         id,
-        input.workspaceId,
+        listId,
+        workspaceId,
         input.displayName,
         input.kind,
         input.isPrimary ? 1 : 0,
         input.metadata == null ? null : JSON.stringify(input.metadata),
+        JSON.stringify(input.tags ?? []),
         now,
         now,
       ),
@@ -133,36 +162,51 @@ export interface UpdateContactInput {
   kind?: ContactKind;
   isPrimary?: boolean;
   metadata?: Record<string, unknown> | null;
+  tags?: string[];
+  /** Move the contact (and its channels) to a different list. */
+  listId?: string;
 }
 
 export function updateContact(id: string, patch: UpdateContactInput): Contact | null {
   const current = getContact(id);
   if (!current) return null;
-  const next: Required<Pick<Contact, "displayName" | "kind" | "isPrimary">> & {
+  const next: Required<Pick<Contact, "displayName" | "kind" | "isPrimary" | "listId" | "tags">> & {
     metadata: Record<string, unknown> | unknown[] | null;
   } = {
     displayName: patch.displayName ?? current.displayName,
     kind: patch.kind ?? current.kind,
     isPrimary: patch.isPrimary ?? current.isPrimary,
+    listId: patch.listId ?? current.listId,
+    tags: patch.tags ?? current.tags,
     metadata: patch.metadata === undefined ? current.metadata : patch.metadata,
   };
   const now = nowIso();
   getDb()
     .prepare(
       `UPDATE contacts
-         SET displayName = ?, kind = ?, isPrimary = ?, metadata = ?, updatedAt = ?
+         SET listId = ?, displayName = ?, kind = ?, isPrimary = ?, metadata = ?, tags = ?, updatedAt = ?
          WHERE id = ?`,
     )
     .run(
       ...sqlParams(
+        next.listId,
         next.displayName,
         next.kind,
         next.isPrimary ? 1 : 0,
         next.metadata == null ? null : JSON.stringify(next.metadata),
+        JSON.stringify(next.tags),
         now,
         id,
       ),
     );
+  // If the contact's list changed, sync child channel rows so the
+  // UNIQUE(listId, channel, address) constraint applies in the new
+  // partition.
+  if (next.listId !== current.listId) {
+    getDb()
+      .prepare(`UPDATE contact_channels SET listId = ?, updatedAt = ? WHERE contactId = ?`)
+      .run(...sqlParams(next.listId, now, id));
+  }
   return getContact(id);
 }
 
@@ -184,16 +228,32 @@ export function getContact(id: string): Contact | null {
 }
 
 export interface ListContactsFilter {
-  workspaceId: string;
+  /** Filter to a specific list. Defaults to MAIN_LIST_ID. */
+  listId?: string;
+  /** Legacy filter — kept for back-compat callers; ignored when listId is set. */
+  workspaceId?: string;
   kind?: ContactKind;
   /** Substring match on displayName (case-insensitive). */
   query?: string;
+  /** Match contacts that carry ALL of the named tags. */
+  tags?: string[];
   limit?: number;
+  offset?: number;
 }
 
 export function listContacts(filter: ListContactsFilter): Contact[] {
-  const clauses = ["workspaceId = ?"];
-  const args: unknown[] = [filter.workspaceId];
+  const clauses: string[] = [];
+  const args: unknown[] = [];
+  if (filter.listId) {
+    clauses.push("listId = ?");
+    args.push(filter.listId);
+  } else if (filter.workspaceId) {
+    clauses.push("workspaceId = ?");
+    args.push(filter.workspaceId);
+  } else {
+    clauses.push("listId = ?");
+    args.push(MAIN_LIST_ID);
+  }
   if (filter.kind) {
     clauses.push("kind = ?");
     args.push(filter.kind);
@@ -203,33 +263,47 @@ export function listContacts(filter: ListContactsFilter): Contact[] {
     args.push(`%${filter.query.toLowerCase().trim()}%`);
   }
   const limit = Math.min(Math.max(filter.limit ?? 100, 1), 500);
+  const offset = Math.max(filter.offset ?? 0, 0);
   const rows = getDb()
     .prepare(
-      `SELECT * FROM contacts WHERE ${clauses.join(" AND ")} ORDER BY isPrimary DESC, displayName ASC LIMIT ${limit}`,
+      `SELECT * FROM contacts WHERE ${clauses.join(" AND ")} ORDER BY isPrimary DESC, displayName ASC LIMIT ${limit} OFFSET ${offset}`,
     )
     .all(...sqlParams(...args)) as Row[];
   // Hydrate channels in one extra query each — N+1 is fine at "thousands"
   // scale and we always want them inline. If profiling shows this hurts
   // we'll switch to a single JOIN.
-  return rows.map((r) => rowToContact(r, listChannelsForContact(String(r.id))));
+  let contacts = rows.map((r) => rowToContact(r, listChannelsForContact(String(r.id))));
+  if (filter.tags && filter.tags.length > 0) {
+    const required = new Set(filter.tags);
+    contacts = contacts.filter((c) => {
+      const have = new Set(c.tags);
+      for (const t of required) if (!have.has(t)) return false;
+      return true;
+    });
+  }
+  return contacts;
 }
 
-/** Get the primary operator (or other-kind primary) for a workspace. */
-export function getPrimaryContact(workspaceId: string, kind: ContactKind): Contact | null {
+/**
+ * Get the primary operator (or other-kind primary) for a list.
+ * Looks up the seeded MAIN_LIST_ID by default.
+ */
+export function getPrimaryContact(scope: { listId?: string; workspaceId?: string }, kind: ContactKind): Contact | null {
+  const listId = scope.listId ?? MAIN_LIST_ID;
   const row = getDb()
     .prepare(
       `SELECT * FROM contacts
-         WHERE workspaceId = ? AND kind = ? AND isPrimary = 1
+         WHERE listId = ? AND kind = ? AND isPrimary = 1
          LIMIT 1`,
     )
-    .get(...sqlParams(workspaceId, kind)) as Row | undefined;
+    .get(...sqlParams(listId, kind)) as Row | undefined;
   if (!row) return null;
   return rowToContact(row, listChannelsForContact(String(row.id)));
 }
 
 /** Compact form for UI / agent tools where channels aren't needed. */
 export function listContactRefs(filter: ListContactsFilter): ContactRef[] {
-  return listContacts(filter).map((c) => ({ id: c.id, displayName: c.displayName, kind: c.kind }));
+  return listContacts(filter).map((c) => ({ id: c.id, displayName: c.displayName, kind: c.kind, listId: c.listId }));
 }
 
 // ---------------------------------------------------------------------------
@@ -248,31 +322,82 @@ export interface AddChannelInput {
   notifyVia?: string | null;
 }
 
+/**
+ * Error type thrown when the per-list address-uniqueness constraint
+ * trips. Carries the colliding contactId so callers can format a
+ * helpful "this address already belongs to <name>" error.
+ */
+export class ContactChannelAddressInUseError extends Error {
+  readonly listId: string;
+  readonly channel: string;
+  readonly address: string;
+  readonly existingContactId: string | null;
+  constructor(listId: string, channel: string, address: string, existingContactId: string | null) {
+    super(`Address '${address}' on channel '${channel}' is already used by another contact in list '${listId}'.`);
+    this.name = "ContactChannelAddressInUseError";
+    this.listId = listId;
+    this.channel = channel;
+    this.address = address;
+    this.existingContactId = existingContactId;
+  }
+}
+
 export function addChannel(input: AddChannelInput): ContactChannel {
   const id = input.id?.trim() || `cch_${ulid()}`;
   const now = nowIso();
   const urgenciesJson = JSON.stringify(input.urgencies ?? []);
-  getDb()
-    .prepare(
-      `INSERT INTO contact_channels
-         (id, contactId, channel, account, address, urgencies, priority, verified, notifyVia, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(
-      ...sqlParams(
-        id,
-        input.contactId,
+  // Look up the parent contact's listId so we can denormalise it onto
+  // the channel row (UNIQUE(listId, channel, address) lives on the
+  // channels table).
+  const parentRow = getDb()
+    .prepare("SELECT listId FROM contacts WHERE id = ?")
+    .get(input.contactId) as { listId?: string } | undefined;
+  if (!parentRow) {
+    throw new Error(`addChannel: parent contact '${input.contactId}' not found`);
+  }
+  const listId = parentRow.listId ?? MAIN_LIST_ID;
+  try {
+    getDb()
+      .prepare(
+        `INSERT INTO contact_channels
+           (id, contactId, listId, channel, account, address, urgencies, priority, verified, notifyVia, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        ...sqlParams(
+          id,
+          input.contactId,
+          listId,
+          input.channel,
+          input.account ?? null,
+          input.address,
+          urgenciesJson,
+          input.priority ?? 0,
+          input.verified ? 1 : 0,
+          input.notifyVia ?? null,
+          now,
+          now,
+        ),
+      );
+  } catch (err) {
+    // Detect the per-list uniqueness violation and surface a friendlier
+    // error with the existing contact id attached.
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/UNIQUE constraint failed.*contact_channels/i.test(msg)) {
+      const existing = getDb()
+        .prepare(
+          "SELECT contactId FROM contact_channels WHERE listId = ? AND channel = ? AND address = ? LIMIT 1",
+        )
+        .get(...sqlParams(listId, input.channel, input.address)) as { contactId?: string } | undefined;
+      throw new ContactChannelAddressInUseError(
+        listId,
         input.channel,
-        input.account ?? null,
         input.address,
-        urgenciesJson,
-        input.priority ?? 0,
-        input.verified ? 1 : 0,
-        input.notifyVia ?? null,
-        now,
-        now,
-      ),
-    );
+        existing?.contactId ?? null,
+      );
+    }
+    throw err;
+  }
   const created = getChannel(id);
   if (!created) throw new Error(`addChannel: row ${id} not visible after insert`);
   return created;
@@ -299,24 +424,42 @@ export function updateChannel(id: string, patch: UpdateChannelInput): ContactCha
     notifyVia: patch.notifyVia === undefined ? current.notifyVia : patch.notifyVia,
   };
   const now = nowIso();
-  getDb()
-    .prepare(
-      `UPDATE contact_channels
-         SET account = ?, address = ?, urgencies = ?, priority = ?, verified = ?, notifyVia = ?, updatedAt = ?
-         WHERE id = ?`,
-    )
-    .run(
-      ...sqlParams(
-        next.account,
+  try {
+    getDb()
+      .prepare(
+        `UPDATE contact_channels
+           SET account = ?, address = ?, urgencies = ?, priority = ?, verified = ?, notifyVia = ?, updatedAt = ?
+           WHERE id = ?`,
+      )
+      .run(
+        ...sqlParams(
+          next.account,
+          next.address,
+          JSON.stringify(next.urgencies),
+          next.priority,
+          next.verified ? 1 : 0,
+          next.notifyVia,
+          now,
+          id,
+        ),
+      );
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/UNIQUE constraint failed.*contact_channels/i.test(msg)) {
+      const existing = getDb()
+        .prepare(
+          "SELECT contactId FROM contact_channels WHERE listId = ? AND channel = ? AND address = ? AND id != ? LIMIT 1",
+        )
+        .get(...sqlParams(current.listId, current.channel, next.address, id)) as { contactId?: string } | undefined;
+      throw new ContactChannelAddressInUseError(
+        current.listId,
+        current.channel,
         next.address,
-        JSON.stringify(next.urgencies),
-        next.priority,
-        next.verified ? 1 : 0,
-        next.notifyVia,
-        now,
-        id,
-      ),
-    );
+        existing?.contactId ?? null,
+      );
+    }
+    throw err;
+  }
   return getChannel(id);
 }
 
@@ -347,6 +490,12 @@ export interface FindByChannelAddressInput {
   channel: string;
   address: string;
   account?: string | null;
+  /**
+   * Restrict the lookup to a specific list. When omitted the search
+   * spans all lists — useful for inbound enrichment ("which contact
+   * does this incoming address match anywhere in the directory?").
+   */
+  listId?: string;
 }
 
 export function findChannelByAddress(input: FindByChannelAddressInput): {
@@ -359,6 +508,10 @@ export function findChannelByAddress(input: FindByChannelAddressInput): {
     clauses.push("(account = ? OR account IS NULL)");
     args.push(input.account);
   }
+  if (input.listId) {
+    clauses.push("listId = ?");
+    args.push(input.listId);
+  }
   const row = getDb()
     .prepare(`SELECT * FROM contact_channels WHERE ${clauses.join(" AND ")} LIMIT 1`)
     .get(...sqlParams(...args)) as Row | undefined;
@@ -367,6 +520,98 @@ export function findChannelByAddress(input: FindByChannelAddressInput): {
   const contact = getContact(ch.contactId);
   if (!contact) return null;
   return { channel: ch, contact };
+}
+
+// ---------------------------------------------------------------------------
+// Contact lists: CRUD
+// ---------------------------------------------------------------------------
+
+export interface CreateContactListInput {
+  /** Stable id like 'list_main' or 'list_<slug>'. Auto-generated when omitted. */
+  id?: string;
+  name: string;
+  description?: string | null;
+}
+
+export function createContactList(input: CreateContactListInput): ContactList {
+  const id = input.id?.trim() || `clist_${ulid()}`;
+  const now = nowIso();
+  try {
+    getDb()
+      .prepare(
+        `INSERT INTO contact_lists (id, name, description, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(...sqlParams(id, input.name, input.description ?? null, now, now));
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/UNIQUE constraint failed.*contact_lists/i.test(msg)) {
+      throw new Error(`A contact list named '${input.name}' already exists.`);
+    }
+    throw err;
+  }
+  const created = getContactList(id);
+  if (!created) throw new Error(`createContactList: row ${id} not visible after insert`);
+  return created;
+}
+
+export interface UpdateContactListInput {
+  name?: string;
+  description?: string | null;
+}
+
+export function updateContactList(id: string, patch: UpdateContactListInput): ContactList | null {
+  const current = getContactList(id);
+  if (!current) return null;
+  const next = {
+    name: patch.name ?? current.name,
+    description: patch.description === undefined ? current.description : patch.description,
+  };
+  const now = nowIso();
+  try {
+    getDb()
+      .prepare(`UPDATE contact_lists SET name = ?, description = ?, updatedAt = ? WHERE id = ?`)
+      .run(...sqlParams(next.name, next.description, now, id));
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/UNIQUE constraint failed.*contact_lists/i.test(msg)) {
+      throw new Error(`A contact list named '${next.name}' already exists.`);
+    }
+    throw err;
+  }
+  return getContactList(id);
+}
+
+export function deleteContactList(id: string): boolean {
+  if (id === MAIN_LIST_ID) {
+    throw new Error("The 'main' contact list cannot be deleted.");
+  }
+  // Refuse to drop a list that still has contacts in it. The caller
+  // should move the contacts to another list first (or delete them).
+  const occupants = getDb()
+    .prepare("SELECT COUNT(*) as n FROM contacts WHERE listId = ?")
+    .get(id) as { n: number } | undefined;
+  if (occupants && occupants.n > 0) {
+    throw new Error(
+      `Cannot delete contact list '${id}': ${occupants.n} contact(s) still belong to it. Move or delete them first.`,
+    );
+  }
+  const result = getDb().prepare("DELETE FROM contact_lists WHERE id = ?").run(id);
+  return Number(result.changes) > 0;
+}
+
+export function getContactList(id: string): ContactList | null {
+  const row = getDb().prepare("SELECT * FROM contact_lists WHERE id = ?").get(id) as Row | undefined;
+  return row ? rowToList(row) : null;
+}
+
+export function getContactListByName(name: string): ContactList | null {
+  const row = getDb().prepare("SELECT * FROM contact_lists WHERE name = ?").get(name) as Row | undefined;
+  return row ? rowToList(row) : null;
+}
+
+export function listContactLists(): ContactList[] {
+  const rows = getDb().prepare("SELECT * FROM contact_lists ORDER BY (id = 'list_main') DESC, name ASC").all() as Row[];
+  return rows.map(rowToList);
 }
 
 // ---------------------------------------------------------------------------

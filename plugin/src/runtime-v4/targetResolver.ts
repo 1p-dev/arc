@@ -79,8 +79,10 @@ export type TargetResolutionResult = TargetResolutionOk | TargetResolutionError;
 // ---------------------------------------------------------------------------
 
 export interface ResolveAskTargetOptions {
-  /** Workspace whose contacts directory is consulted for operator/contact lookups. */
+  /** Workspace whose contacts directory is consulted for operator/contact lookups (legacy; prefer listId). */
   workspaceId?: string;
+  /** Contact list whose directory is consulted. Defaults to MAIN_LIST_ID when both this and workspaceId are absent. */
+  listId?: string;
   /** Urgency string (defaults to "normal") used to pick among channel rows. */
   urgency?: string;
 }
@@ -197,20 +199,23 @@ function resolveChannel(target: AskHumanTarget & { kind: "channel" }): TargetRes
 // ---------------------------------------------------------------------------
 
 function resolveOperator(options: ResolveAskTargetOptions): TargetResolutionResult {
-  if (!options.workspaceId) {
-    return missing("target.kind='operator' requires workspaceId on the call (auto-supplied for artifacts; missing here)");
-  }
-  const operator = getPrimaryContact(options.workspaceId, "operator");
+  // Either listId or (legacy) workspaceId scopes the lookup. When
+  // neither is provided, the contacts module falls back to the seeded
+  // MAIN_LIST_ID — keeps existing callers working as the directory
+  // pivots from workspace-scoped to list-scoped.
+  const operator = getPrimaryContact(
+    { listId: options.listId, workspaceId: options.workspaceId },
+    "operator",
+  );
   if (!operator) {
-    // No primary operator contact configured at all → fall back to
-    // spawn-fresh so the runtime can still satisfy the ask. The
-    // mediator subagent will work from context only (no human to
-    // reach), which is the right behaviour for unconfigured tenants.
+    const scope = options.listId
+      ? `list ${options.listId}`
+      : (options.workspaceId ? `workspace ${options.workspaceId}` : "the main list");
     return {
       ok: true,
       pattern: "spawn_fresh",
       reason:
-        `No primary operator contact for workspace ${options.workspaceId}; ` +
+        `No primary operator contact for ${scope}; ` +
         "spawning fresh mediator with no destination context.",
     };
   }
