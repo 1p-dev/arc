@@ -163,11 +163,87 @@ getInternalBus().on("runtime_v4.event", ({ event }) => {
 
 The verb `flow.runtime.webhook.*` is named for the SDK consumer; the registry under it is generic. If a non-flow caller becomes a regular pattern, a neutral `gateway.webhook.*` namespace + module relocation to `plugin/src/webhooks/` is a small refactor — flagged in `planning/runtime-v4/SURFACE.md` as a possible follow-up.
 
-## Persistent operator-named webhooks
+## Persistent webhook triggers (each POST = a new flow run)
 
-Not yet shipped. The `webhook_registrations` schema already supports `oneShot: 0` + `signingSecret` for HMAC-signed long-lived hooks (`/webhooks/stripe-prod`, `/webhooks/github-deploys`, etc), but the registration verb today rejects operator-supplied `name`. Follow-up commits will add the operator UI at `/manage/webhooks` plus the persistent-mode register path.
+Different shape from one-shot: the URL stays alive for as long as the flow exists, and **each delivery starts a fresh flow run** via `flow.runs.start`. This is the GitHub / Stripe / "every event from external service X" pattern. It's not a separate webhook subsystem — it's just a new TRIGGER TYPE in the existing `flow_trigger_state` plumbing that already drives channel-message and cron triggers.
 
-When that lands, this skill grows a section on operator-managed webhooks; the underlying handler already differentiates by `oneShot`.
+How it works:
+
+```
+Operator authors FLOW.md:
+  ## Trigger
+  Run whenever GitHub pushes to the deploy branch on my-org/my-repo.
+
+Compiler emits triggerSubscriptions:
+  [
+    { type: "event",
+      eventType: "webhook.fired",
+      name: "github-push",
+      filter: { name: "github-push" },
+      signingSecretEnv: "GITHUB_WEBHOOK_SECRET",
+      signingHeader: "x-hub-signature-256",
+      signingAlgorithm: "sha256" }
+  ]
+
+flow.build registers the subscription into flow_trigger_state.
+
+Operator copies https://${OPENCLAW_PUBLIC_URL}/webhooks/github-push
+into GitHub's webhook config + sets the secret as
+GITHUB_WEBHOOK_SECRET on the gateway.
+
+Each push:
+  GitHub POSTs → /webhooks/github-push
+  Ingress: lookup one-shot rows? none → fall through to trigger lookup.
+  Find subscription(s) where eventType="webhook.fired" + filter.name matches.
+  HMAC-verify against signingSecretEnv if configured.
+  fireCompiledTrigger(api, subscription, {payload:{webhook:{...}}})
+  → flow.runs.start with the webhook envelope as input.
+```
+
+### Authoring side (in FLOW.md)
+
+Use the `webhook-triggered.mjs` template. Any FLOW.md `## Trigger` of the shape "run when an HTTP request arrives at this URL" or "run when {external service} sends a {push|event|update}" picks this template. The compiler-skill's `## Manifest` → `## Trigger subscription shapes` section documents the exact `triggerSubscriptions` row shape.
+
+### What the artifact sees
+
+```js
+rt.input.payload.webhook = {
+  name,                    // path segment after /webhooks/
+  headers,                 // all inbound HTTP headers (lowercased keys)
+  bodyRaw,                 // string; raw body (use this for provider sig verify)
+  bodyParsed,              // parsed JSON if Content-Type was application/json, else null
+  sourceIp,                // client IP, X-Forwarded-For aware
+  receivedAt,              // ISO timestamp
+};
+rt.input.trigger = { kind: "webhook", name };
+```
+
+The artifact's job: verify provider signatures (Stripe's `Stripe-Signature`, GitHub's `X-Hub-Signature-256` etc — the gateway only does basic HMAC; provider-specific schemes need the provider's library), pull the bits the business cares about, run the action.
+
+### Cleanup
+
+Persistent webhook triggers go away the same way other trigger subscriptions do: when the flow is removed from the workspace, or when a new `flow.build` of the same flow registers a different set of subscriptions. No separate "revoke webhook" step. There's no per-row revoke for triggers — they're owned by the flow's lifecycle.
+
+### Distinguishing from one-shot
+
+| | One-shot per-run | Persistent trigger |
+|---|---|---|
+| Author from | Inside an artifact: `await rt.webhook.register({expiryMs})` | FLOW.md `## Trigger` section |
+| Lives until | First POST OR expiresAt OR run terminates | Flow is removed / next build |
+| Each POST does | Wakes the artifact's open `await({kind:"webhook"})` | `flow.runs.start` for a NEW run |
+| Stored in | `webhook_registrations` table | `flow_trigger_state` table |
+| Fires when matched by | Dispatcher matching on correlationId | `fireCompiledTrigger` call |
+| HMAC verify | At provider level in artifact | At gateway via `signingSecretEnv` (optional), then artifact for provider-specific |
+| Path is the secret? | Yes (16 bytes entropy) | Yes by default; HMAC if configured |
+| Use case | "Stripe will tell me when this charge clears" | "Every GitHub push, run the deploy flow" |
+
+Both share `/webhooks/{name}`, the HTTP route, the capability gate, and the smoke-safety convention.
+
+## Known limits
+
+- **Body size in practice ~64KB.** The configured `maxBytes` defaults to 1MB and the gateway accepts that, but the artifact is spawned with the input passed as an env var (`EASY_FLOW_INPUT_JSON`), which hits the OS argv/env limit (`spawn E2BIG`) around 128KB total — once you account for env overhead, the practical body limit is ~64KB. Larger bodies cause `fire failed for <flow>: spawn E2BIG` in the gateway log and a `500 all_fires_failed` to the caller. Affected: GitHub push events with many commits, Stripe Connect events with rich metadata, S3 events with long key paths. Fix is a follow-up: pass input via a temp file path env var (`EASY_FLOW_INPUT_PATH`) instead of inline.
+
+- **Traefik may reject before us.** Bodies >2MB sometimes get rejected by the reverse proxy with `502 Bad Gateway` before reaching the gateway. The configured `maxBytes` is the gateway's view; infrastructure between the caller and us may impose its own.
 
 ## Security model
 

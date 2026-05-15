@@ -140,7 +140,8 @@ boilerplate.
 | `operator-approval.mjs` | Trigger → ask the operator yes/no on a specific action → branch on outcome → done. Two invocations. |
 | `customer-conversation.mjs` | Trigger → ask a customer via WhatsApp / email / etc. → mediator handles multi-turn → branch on typed result. |
 | `agent-classify.mjs` | Trigger → ask an agent with a discriminated schema → branch on category. Low-confidence paths fall through to operator for tiebreaker. Covers the v3 `email-triage` and `email-draft-reply` patterns. |
-| `webhook-then-approve.mjs` | Trigger → register webhook → fire external API → suspend on webhook → ask operator → suspend → act. Three invocations, two suspend points. **Requires `OPENCLAW_PUBLIC_URL` set on the gateway** — query `flow.runtime.capabilities` BEFORE picking this template. If `webhooks.available` is `false`, refuse the compile and tell the operator to set the env var (see `OPERATIONS.md` → Public URL configuration). |
+| `webhook-then-approve.mjs` | Trigger → register webhook → fire external API → suspend on webhook → ask operator → suspend → act. Three invocations, two suspend points. **One-shot, per-run** — the URL dies after one POST. **Requires `OPENCLAW_PUBLIC_URL` set on the gateway** — query `flow.runtime.capabilities` BEFORE picking this template. If `webhooks.available` is `false`, refuse the compile and tell the operator to set the env var (see `OPERATIONS.md` → Public URL configuration). |
+| `webhook-triggered.mjs` | **Persistent webhook trigger.** Each inbound POST to a stable URL the operator gives an external service (GitHub, Stripe, internal microservice) starts a NEW flow run. The compiler emits a `triggerSubscription` of `eventType:"webhook.fired"` carrying the path-segment `name` and optional HMAC settings. Use when FLOW.md's `## Trigger` reads as "run when an HTTP request arrives at this URL." Same `OPENCLAW_PUBLIC_URL` capability gate as the one-shot template. |
 | `batch-pipeline.mjs` | Trigger → stage items into SQLite → process N at a time, suspend on a 1-second timer, resume, repeat. Covers v3 `cron-report` + `multi-step-pipeline`. |
 | `sub-flow-compose.mjs` | Trigger → call a sub-flow with input via `ask_flow`, await its typed result → branch. |
 | `race-asks.mjs` | Trigger → fire two asks (operator + agent) → `await({any_of})` → branch on whichever wins. |
@@ -218,6 +219,42 @@ decline path separately):
 ```
 
 The platform plays each tape in turn for acceptance.
+
+### Trigger subscription shapes
+
+The `triggerSubscriptions` array carries one row per inbound source the flow listens to. The shape that ends up in the manifest depends on what kind of trigger the FLOW.md `## Trigger` section described.
+
+**Channel message** (covered by the email/telegram/etc. channel reference docs):
+
+```json
+{
+  "type": "event",
+  "eventType": "channel.message",
+  "channel": "email",
+  "filter": { "accountId": "support" }
+}
+```
+
+**Webhook trigger** (persistent URL that starts a new flow run on every POST). Use this when FLOW.md says "Run when GitHub pushes to my deploy branch" / "Whenever Stripe Connect sends an account.updated event" / etc. The path is `${OPENCLAW_PUBLIC_URL}/webhooks/<name>`. Pair with the `webhook-triggered.mjs` template:
+
+```json
+{
+  "type": "event",
+  "eventType": "webhook.fired",
+  "name": "github-push",
+  "filter": { "name": "github-push" },
+  "signingSecretEnv": "GITHUB_WEBHOOK_SECRET",
+  "signingHeader": "x-hub-signature-256",
+  "signingAlgorithm": "sha256",
+  "maxBytes": 1000000
+}
+```
+
+The `name` is the path segment after `/webhooks/`. Two flows registering the same name both fire on each delivery; that's intentional (parallel handlers). HMAC verification at the gateway is optional — when `signingSecretEnv` is set, a request must carry a matching signature in `signingHeader` (default `x-webhook-signature`, common alternatives `x-hub-signature-256` for GitHub) computed as `${signingAlgorithm}(secret, body)`. Provider-specific signing schemes (Stripe's prefix-and-timestamp form, etc.) still need verification IN the artifact — the gateway only does plain HMAC. Without `signingSecretEnv`, the URL is path-as-secret only; safe for fully internal services, NOT for anything you'd hand to a public service.
+
+**Capability gate**: BEFORE emitting any `eventType:"webhook.fired"` subscription, query `flow.runtime.capabilities`. If `webhooks.available === false`, refuse the compile and tell the operator to set `OPENCLAW_PUBLIC_URL` (see `OPERATIONS.md` → Public URL configuration). Without it, the trigger row gets created but the URL is unreachable so it's a silent broken state.
+
+**Cron** + provider triggers: see the per-channel reference docs.
 
 ## Smoke tape — the compiler's responsibilities
 

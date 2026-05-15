@@ -18,6 +18,7 @@
 // payload we publish.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { publishEvent } from "./eventBus.js";
 import {
@@ -26,6 +27,8 @@ import {
   revokeWebhook,
   type WebhookRow,
 } from "./webhook.js";
+import { fireCompiledTrigger, getAllFlowTriggerSubscriptions } from "../flowTriggerRuntime.js";
+import type { FlowTriggerSubscription } from "../flowTriggerRegistry.js";
 
 const ROUTE_PREFIX = "/webhooks/";
 const MAX_BODY_TIMEOUT_MS = 30_000;
@@ -91,6 +94,13 @@ async function handleIngress(
 
   const row = lookupActiveWebhook(name);
   if (!row) {
+    // No one-shot row; second branch — is there a persistent flow trigger
+    // subscription configured for this name? Persistent triggers are
+    // operator-managed via FLOW.md `## Trigger`; the compiler emits them
+    // into flow_trigger_state and the v3 trigger lifecycle owns the row.
+    // The ingress just looks them up and fires.
+    const triggerHandled = await tryFireTriggerSubscription(api, name, req, res);
+    if (triggerHandled) return true;
     sendJson(res, 404, { ok: false, error: "unknown_or_expired", name });
     return true;
   }
@@ -189,6 +199,188 @@ async function deliverFiredEvent(
       `[runtime-v4 webhook] publishEvent failed for ${row.name}: ${(err as Error).message}`,
     );
   }
+}
+
+// ---------------------------------------------------------------------------
+// Persistent webhook triggers — the second branch.
+//
+// The operator's FLOW.md says "Run when a GitHub push arrives at this
+// URL". The compiler emits a triggerSubscription with shape:
+//   {
+//     type: "event",
+//     eventType: "webhook.fired",
+//     name: "github-push",                   // path segment after /webhooks/
+//     filter: { name: "github-push" },       // matches by name
+//     signingSecretEnv: "GITHUB_WEBHOOK_SECRET",   // optional; if set,
+//     signingHeader: "x-hub-signature-256",        // verify HMAC against header
+//     signingAlgorithm: "sha256",                  // sha256 default
+//   }
+// The v3 trigger lifecycle owns the row (registered on flow.build,
+// removed on next build / flow delete). Fires via fireCompiledTrigger.
+
+async function tryFireTriggerSubscription(
+  api: OpenClawPluginApi,
+  name: string,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<boolean> {
+  let subscriptions: FlowTriggerSubscription[];
+  try {
+    subscriptions = (await getAllFlowTriggerSubscriptions()).filter(
+      (s) =>
+        s.state === "active" &&
+        s.type === "event" &&
+        s.declaration.eventType === "webhook.fired" &&
+        webhookSubscriptionName(s) === name,
+    );
+  } catch (err) {
+    api.logger?.warn?.(
+      `[runtime-v4 webhook] trigger subscription lookup failed: ${(err as Error).message}`,
+    );
+    return false;
+  }
+  if (subscriptions.length === 0) return false;
+
+  // Read the body now (each subscription may set a different maxBytes
+  // but for trigger-mode we honour the smallest configured cap; default
+  // is 1MB if none specified). Read once, then verify per subscription.
+  const maxBytes = subscriptions
+    .map((s) => positiveInt(s.declaration.maxBytes, 1_000_000))
+    .reduce((a, b) => Math.min(a, b), 1_000_000);
+  let body: Buffer;
+  try {
+    body = await readBodyWithLimit(req, maxBytes, MAX_BODY_TIMEOUT_MS);
+  } catch (err) {
+    const e = err as { code?: string };
+    if (e.code === "BODY_TOO_LARGE") sendJson(res, 413, { ok: false, error: "body_too_large", maxBytes });
+    else if (e.code === "BODY_TIMEOUT") sendJson(res, 408, { ok: false, error: "body_read_timeout" });
+    else sendJson(res, 400, { ok: false, error: "body_read_failed" });
+    return true;
+  }
+
+  const headers = collectHeaders(req);
+  const sourceIp = clientIp(req);
+
+  // For each matching subscription: HMAC-verify if configured, then fire.
+  // Multiple subscriptions on the same name are unusual but possible
+  // (two flows want to react to the same push). They each get the
+  // payload independently.
+  let firedCount = 0;
+  let firstAuthFailure: { reason: string; subscriptionId: string } | null = null;
+  for (const sub of subscriptions) {
+    const verify = verifyHmacIfConfigured(sub, body, headers);
+    if (!verify.ok) {
+      if (!firstAuthFailure) firstAuthFailure = { reason: verify.reason, subscriptionId: sub.id };
+      continue;
+    }
+    const outcome = await fireCompiledTrigger(api, sub, {
+      reason: "webhook_received",
+      payload: {
+        webhook: {
+          name,
+          headers,
+          bodyRaw: body.toString("utf8"),
+          bodyParsed: tryParseJson(headers["content-type"], body),
+          sourceIp,
+          receivedAt: new Date().toISOString(),
+        },
+      },
+      trigger: { kind: "webhook", name },
+    });
+    if (outcome.ok) firedCount += 1;
+    else api.logger?.warn?.(
+      `[runtime-v4 webhook] fire failed for ${sub.flowName}: ${outcome.error}`,
+    );
+  }
+
+  if (firedCount === 0 && firstAuthFailure) {
+    sendJson(res, 401, { ok: false, error: "signature_invalid", reason: firstAuthFailure.reason });
+    return true;
+  }
+  if (firedCount === 0) {
+    sendJson(res, 500, { ok: false, error: "all_fires_failed", name });
+    return true;
+  }
+  sendJson(res, 200, { ok: true, name, fired: firedCount });
+  return true;
+}
+
+function webhookSubscriptionName(sub: FlowTriggerSubscription): string | null {
+  const decl = sub.declaration ?? {};
+  const filter = isPlainObject(decl.filter) ? decl.filter : null;
+  const fromFilter = typeof filter?.name === "string" ? filter.name : null;
+  const fromDecl = typeof decl.name === "string" ? decl.name : null;
+  return fromFilter ?? fromDecl;
+}
+
+function verifyHmacIfConfigured(
+  sub: FlowTriggerSubscription,
+  body: Buffer,
+  headers: Record<string, string>,
+): { ok: true } | { ok: false; reason: string } {
+  const decl = sub.declaration ?? {};
+  const secretEnv = typeof decl.signingSecretEnv === "string" ? decl.signingSecretEnv : null;
+  if (!secretEnv) return { ok: true }; // no signing configured; trust path-by-name
+  const secret = process.env[secretEnv];
+  if (!secret) {
+    return {
+      ok: false,
+      reason: `signing secret env var ${secretEnv} is unset on the gateway`,
+    };
+  }
+  const headerName = (typeof decl.signingHeader === "string" ? decl.signingHeader : "x-webhook-signature").toLowerCase();
+  const algorithm = typeof decl.signingAlgorithm === "string" ? decl.signingAlgorithm : "sha256";
+  const provided = headers[headerName];
+  if (!provided) {
+    return { ok: false, reason: `missing signature header ${headerName}` };
+  }
+  // Provider conventions vary on prefix ("sha256=...", "v1=,t=...", etc).
+  // For the common "sha256=<hex>" GitHub form, strip the prefix; for any
+  // other shape, the artifact must do its own verification (compiler
+  // skill should set signingSecretEnv only for simple HMAC providers).
+  const providedHex = provided.startsWith(`${algorithm}=`)
+    ? provided.slice(algorithm.length + 1)
+    : provided;
+  let expectedHex: string;
+  try {
+    expectedHex = createHmac(algorithm, secret).update(body).digest("hex");
+  } catch (err) {
+    return { ok: false, reason: `hmac_compute_failed_${algorithm}: ${(err as Error).message}` };
+  }
+  // timingSafeEqual requires equal-length buffers
+  const a = Buffer.from(providedHex, "hex");
+  const b = Buffer.from(expectedHex, "hex");
+  if (a.length !== b.length || !timingSafeEqual(a, b)) {
+    return { ok: false, reason: "hmac_mismatch" };
+  }
+  return { ok: true };
+}
+
+function collectHeaders(req: IncomingMessage): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(req.headers)) {
+    if (typeof v === "string") out[k] = v;
+    else if (Array.isArray(v)) out[k] = v.join(", ");
+  }
+  return out;
+}
+
+function tryParseJson(contentTypeHeader: string | undefined, body: Buffer): unknown {
+  const ct = (contentTypeHeader ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+  if (ct !== "application/json") return null;
+  try {
+    return JSON.parse(body.toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function positiveInt(v: unknown, fallback: number): number {
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : fallback;
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
 // ---------------------------------------------------------------------------
