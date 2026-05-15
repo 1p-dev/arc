@@ -135,33 +135,76 @@ Plus the explicit `rt.webhook.revoke({name})` if the artifact wants to cancel a 
 
 ## For non-flow consumers
 
-The underlying `webhook_registrations` table + `registerWebhook()` + `webhook.fired` event publication aren't flow-specific — only the SDK verb namespace is. A non-flow consumer (channel adapter, custom agent tool, cron job, internal subsystem) can use the same plumbing:
+The webhook system has THREE consumer kinds. Flows use the first; other plugins / agent tools / subsystems pick whichever of the other two fits.
 
-```js
-// From plugin code, not from a flow artifact:
-import { registerWebhook } from "./webhooks/webhook.js";
-import { getInternalBus } from "./runtime-v4/eventBus.js";
+### Consumer kind 1: flow
 
-const reg = registerWebhook({
-  runId: "channel-adapter:my-subsystem",  // any opaque consumer-identifier
-  correlationId: "my-callback-12345",     // dispatch key for the bus listener
-  expiryMs: 24 * 60 * 60 * 1000,
-});
-if (!reg.ok) throw new Error(reg.reason);
+Flow runs are the default consumer. Two sub-modes — one-shot (artifact registers from inside via `rt.webhook.register({expiryMs})`) and persistent triggers (FLOW.md `## Trigger` compiles to a `triggerSubscription` of `eventType:"webhook.fired"`). Documented above.
 
-// Listen for the publication. The v4 dispatcher already wakes flow waits
-// on webhook.fired; non-flow consumers add their own listener.
-getInternalBus().on("runtime_v4.event", ({ event }) => {
-  if (event.type !== "webhook.fired") return;
-  if (event.correlationId !== "my-callback-12345") return;
-  // event.payload = { name, runId, headers, bodyRaw, bodyParsed, ... }
-  doSomethingWithPayload(event.payload);
+### Consumer kind 2: callback (in-process function)
+
+Other plugins register an in-process function by id, then create a subscription pointing at that id. When a POST arrives, the registry dispatches to the function. Useful for plugins that want sync handling without the bus indirection (e.g., an OAuth-callback receiver that needs to return a redirect URL based on the body).
+
+```ts
+// In plugin boot:
+import { registerSubscriptionCallback } from "./webhooks/subscriptionConsumers.js";
+import { registerSubscription } from "./webhooks/subscriptions.js";
+
+const off = registerSubscriptionCallback("oauth-callback-handler", async ({ payload }) => {
+  const { webhook } = payload;
+  // Your handler. Sync or async; throws are caught and logged.
 });
 
-// Hand reg.url to whoever needs to call it.
+registerSubscription({
+  eventType: "webhook.fired",
+  filter: { name: "oauth-callback-prod" },
+  consumer: { kind: "callback", id: "oauth-callback-handler" },
+  ownerTag: "oauth-plugin",   // optional; used for bulk cleanup
+});
+
+// Hand https://${OPENCLAW_PUBLIC_URL}/webhooks/oauth-callback-prod
+// to the OAuth provider as the redirect URI.
 ```
 
-The gateway verb is namespaced as `webhook.*` (not `flow.runtime.webhook.*`) and the domain lives in `plugin/src/webhooks/` — peer to `runtime-v4/`, not under it. The flow-runtime SDK exposes the same primitives via `rt.webhook.*` for the artifact-author's convenience, but the underlying registry, table, and HTTP route are generic. Non-flow consumers (other plugins, agent tools) call the gateway RPC or the in-process `registerWebhook()` API directly.
+On plugin teardown / hot reload: `unregisterSubscriptionsByOwnerTag("oauth-plugin")` (DB rows) + the `off()` returned by `registerSubscriptionCallback` (in-process registry).
+
+### Consumer kind 3: event topic (loose-coupled)
+
+Publishes a typed event onto the v4 internal bus. Many subscribers can listen via `getInternalBus().on("runtime_v4.event", ...)` and filter by event type. Useful for fan-out scenarios (one webhook → multiple independent handlers).
+
+```ts
+import { registerSubscription } from "./webhooks/subscriptions.js";
+import { getInternalBus } from "./runtime-v4/eventBus.js";
+
+registerSubscription({
+  eventType: "webhook.fired",
+  filter: { name: "github-events" },
+  consumer: { kind: "event", topic: "github.push" },
+  ownerTag: "github-fanout",
+});
+
+// Anywhere — could be in another plugin entirely:
+getInternalBus().on("runtime_v4.event", ({ event }) => {
+  if (event.type !== "topic.github.push") return;
+  // event.payload = { trigger:{kind:"webhook",name}, webhook:{...} }
+});
+```
+
+### Where the dispatch happens
+
+The HTTP route at `/webhooks/{name}` looks up matching rows in three tables, in order:
+
+1. `webhook_registrations` (one-shot per-run; flow-bound via correlationId)
+2. `flow_trigger_state` filtered by `eventType:"webhook.fired"` (persistent flow triggers)
+3. `subscription_registrations` filtered by `eventType:"webhook.fired"` (non-flow consumers; this section)
+
+A given `name` should appear in only one table at a time, but if it doesn't, all matching consumers fire independently. The gateway returns 200 if at least one fired ok; 500 if all fired and all failed; 404 if no row matched in any table.
+
+Files involved:
+- [plugin/src/webhooks/webhook.ts](../../../plugin/src/webhooks/webhook.ts) — one-shot registry
+- [plugin/src/webhooks/subscriptions.ts](../../../plugin/src/webhooks/subscriptions.ts) — generic consumer CRUD
+- [plugin/src/webhooks/subscriptionConsumers.ts](../../../plugin/src/webhooks/subscriptionConsumers.ts) — Consumer types + callback registry + fireConsumer dispatcher
+- [plugin/src/webhooks/webhookIngress.ts](../../../plugin/src/webhooks/webhookIngress.ts) — single HTTP route, three lookup branches
 
 ## Persistent webhook triggers (each POST = a new flow run)
 

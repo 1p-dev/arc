@@ -29,6 +29,8 @@ import {
 } from "./webhook.js";
 import { fireCompiledTrigger, getAllFlowTriggerSubscriptions } from "../flowTriggerRuntime.js";
 import type { FlowTriggerSubscription } from "../flowTriggerRegistry.js";
+import { fireConsumer } from "./subscriptionConsumers.js";
+import { listSubscriptions, recordSubscriptionFire, type SubscriptionRow } from "./subscriptions.js";
 
 const ROUTE_PREFIX = "/webhooks/";
 const MAX_BODY_TIMEOUT_MS = 30_000;
@@ -101,6 +103,12 @@ async function handleIngress(
     // The ingress just looks them up and fires.
     const triggerHandled = await tryFireTriggerSubscription(api, name, req, res);
     if (triggerHandled) return true;
+    // Third branch — generic (non-flow) consumer subscriptions in
+    // subscription_registrations. Lets other plugins/agent tools/
+    // subsystems register their own webhook handlers without the flow
+    // build lifecycle. Same lookup mechanics; different fire path.
+    const consumerHandled = await tryFireConsumerSubscriptions(api, name, req, res);
+    if (consumerHandled) return true;
     sendJson(res, 404, { ok: false, error: "unknown_or_expired", name });
     return true;
   }
@@ -381,6 +389,92 @@ function positiveInt(v: unknown, fallback: number): number {
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === "object" && !Array.isArray(v);
+}
+
+// ---------------------------------------------------------------------------
+// Generic non-flow consumer subscriptions — the third branch.
+//
+// Looked up in subscription_registrations. Same matching shape as flow
+// triggers (filter.name === path segment), but firing routes through
+// fireConsumer() in subscriptionConsumers.ts to a callback or event
+// topic. HMAC verification is artifact-side for these consumers — the
+// gateway doesn't currently honour signingSecretEnv on subscription_
+// registrations rows; the in-process callback owns its own auth.
+
+async function tryFireConsumerSubscriptions(
+  api: OpenClawPluginApi,
+  name: string,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<boolean> {
+  let rows: SubscriptionRow[];
+  try {
+    rows = listSubscriptions({ eventType: "webhook.fired", enabledOnly: true })
+      .filter((row) => consumerSubscriptionName(row) === name);
+  } catch (err) {
+    api.logger?.warn?.(
+      `[runtime-v4 webhook] subscription lookup failed: ${(err as Error).message}`,
+    );
+    return false;
+  }
+  if (rows.length === 0) return false;
+
+  const maxBytes = rows
+    .map((r) => positiveInt((r.filter as { maxBytes?: unknown }).maxBytes, 1_000_000))
+    .reduce((a, b) => Math.min(a, b), 1_000_000);
+
+  let body: Buffer;
+  try {
+    body = await readBodyWithLimit(req, maxBytes, MAX_BODY_TIMEOUT_MS);
+  } catch (err) {
+    const e = err as { code?: string };
+    if (e.code === "BODY_TOO_LARGE") sendJson(res, 413, { ok: false, error: "body_too_large", maxBytes });
+    else if (e.code === "BODY_TIMEOUT") sendJson(res, 408, { ok: false, error: "body_read_timeout" });
+    else sendJson(res, 400, { ok: false, error: "body_read_failed" });
+    return true;
+  }
+
+  const headers = collectHeaders(req);
+  const sourceIp = clientIp(req);
+  const args = {
+    reason: "webhook_received",
+    trigger: { kind: "webhook", name },
+    payload: {
+      webhook: {
+        name,
+        headers,
+        bodyRaw: body.toString("utf8"),
+        bodyParsed: tryParseJson(headers["content-type"], body),
+        sourceIp,
+        receivedAt: new Date().toISOString(),
+      },
+    },
+  };
+
+  let firedCount = 0;
+  for (const row of rows) {
+    const result = await fireConsumer(api, row.consumer, args);
+    if (result.ok) {
+      firedCount += 1;
+      recordSubscriptionFire(row.id);
+    } else {
+      api.logger?.warn?.(
+        `[runtime-v4 webhook] consumer fire failed (${row.id}): ${result.reason}`,
+      );
+    }
+  }
+
+  if (firedCount === 0) {
+    sendJson(res, 500, { ok: false, error: "all_fires_failed", name });
+    return true;
+  }
+  sendJson(res, 200, { ok: true, name, fired: firedCount, kind: "consumer" });
+  return true;
+}
+
+function consumerSubscriptionName(row: SubscriptionRow): string | null {
+  const f = row.filter as { name?: unknown };
+  return typeof f.name === "string" ? f.name : null;
 }
 
 // ---------------------------------------------------------------------------
