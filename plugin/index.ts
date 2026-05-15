@@ -87,6 +87,7 @@ import {
   getDefaultForceLoadedSkills,
 } from "./src/prompt-config.js";
 import { resolveSkillVisibility, promoteSkill, readSkillContent } from "./src/skills-visibility.js";
+import { extractGatewayChannelFromSessionKey } from "./src/session-key-channel.js";
 import { buildForceLoadedSection, buildHintedSection } from "./src/skills-prompt-builder.js";
 import { loadSourceInstructions } from "./src/prompt-source.js";
 import {
@@ -798,26 +799,13 @@ const teamOrchestration = {
     // --- Handoff (linked session transfer between agents, web UI only) ---
     api.registerTool((ctx: any) => {
       const spawnSession = async (sessionKey: string, message: string, _agentId: string) => {
-        // Decision tree for delivery routing:
-        //   - 4-part `agent:<id>:<real-channel>:<rest>` (telegram, email,
-        //     slack, ...): pass channel + deliver:true so the response
-        //     routes back to the operator's surface.
-        //   - 4-part `agent:<id>:aa:<uuid>` (assistant-ui webchat): the
-        //     `aa` segment is a URL route prefix, NOT a gateway channel
-        //     name -- OpenClaw's validator rejects it. Webchat delivery
-        //     happens via the open WS connection regardless of the
-        //     deliver flag, so we drop the channel + deliver:false.
-        //   - 3-part / synthetic / non-agent shapes: no channel
-        //     destination -- deliver:false.
-        //
-        // Without these branches, multi-channel installs (mai with
-        // telegram + email) reject with "Channel is required when
-        // multiple channels are configured" or "unknown channel: aa".
-        const parts = sessionKey.split(":");
-        const raw = parts.length >= 4 && parts[0] === "agent"
-          ? parts[2]?.trim().toLowerCase()
-          : undefined;
-        const channel = raw && raw !== "aa" ? raw : undefined;
+        // Channel routing: only emit channel + deliver:true when the
+        // sessionKey carries a real gateway channel name (telegram,
+        // email, slack, ...). Webchat (`aa`), cron (`cron`), runtime
+        // mediators (`fresh`), 3-part script sessions, and synthetic
+        // sessionKeys all fall through to deliver:false. See
+        // session-key-channel.ts for the allowlist + rationale.
+        const channel = extractGatewayChannelFromSessionKey(sessionKey);
         const { runId } = await api.runtime.subagent.run({
           sessionKey,
           message,
