@@ -20,21 +20,33 @@ export class FlowdownRuntime {
     return unwrapGatewayResponse(response, method);
   }
 
-  async log(levelOrMessage, messageOrData, data) {
+  // Accept BOTH positional and object form so artifacts written by the
+  // compiler (or copied from earlier templates) work without re-spelling:
+  //   rt.log("info", "msg", data)
+  //   rt.log({ level: "info", message: "msg", data })
+  async log(levelOrOptions, messageOrData, data) {
     let level = "info";
-    let message = levelOrMessage;
-    let logData = messageOrData;
+    let message;
+    let logData = null;
 
-    if (typeof messageOrData === "string") {
-      level = levelOrMessage;
+    if (isPlainObject(levelOrOptions)) {
+      level = levelOrOptions.level ?? "info";
+      message = levelOrOptions.message;
+      logData = levelOrOptions.data ?? null;
+    } else if (typeof messageOrData === "string") {
+      level = levelOrOptions;
       message = messageOrData;
-      logData = data;
+      logData = data ?? null;
+    } else {
+      // rt.log("just a message", { ...data })
+      message = levelOrOptions;
+      logData = messageOrData ?? null;
     }
 
     return this.call("flow.runtime.log", {
       level,
       message: requiredString(message, "message"),
-      data: logData ?? null,
+      data: logData,
     });
   }
 
@@ -43,41 +55,71 @@ export class FlowdownRuntime {
   warn(message, data) { return this.log("warn", message, data); }
   error(message, data) { return this.log("error", message, data); }
 
-  async updateStatus(statusText, data) {
+  // Accept rt.status("text", data) AND rt.status({ message: "text", data }).
+  // The legacy object key was `message`; map it to `statusText` for the RPC.
+  async updateStatus(statusTextOrOptions, data) {
+    let statusText;
+    let statusData = data ?? null;
+    if (isPlainObject(statusTextOrOptions)) {
+      statusText = statusTextOrOptions.statusText
+        ?? statusTextOrOptions.message
+        ?? statusTextOrOptions.text;
+      if (statusTextOrOptions.data !== undefined) statusData = statusTextOrOptions.data;
+    } else {
+      statusText = statusTextOrOptions;
+    }
     return this.call("flow.runtime.updateStatus", {
       statusText: requiredString(statusText, "statusText"),
-      data: data ?? null,
+      data: statusData,
     });
   }
 
-  status(statusText, data) {
-    return this.updateStatus(statusText, data);
+  status(statusTextOrOptions, data) {
+    return this.updateStatus(statusTextOrOptions, data);
   }
 
-  async setProgress(completed, totalOrOptions, label) {
-    const options = isPlainObject(totalOrOptions)
-      ? totalOrOptions
-      : { total: totalOrOptions, label };
+  // Accept rt.progress(N, total, label) AND rt.progress({ completed, total, label }).
+  async setProgress(completedOrOptions, totalOrOptions, label) {
+    let completed;
+    let opts;
+    if (isPlainObject(completedOrOptions)) {
+      completed = completedOrOptions.completed;
+      opts = completedOrOptions;
+    } else {
+      completed = completedOrOptions;
+      opts = isPlainObject(totalOrOptions)
+        ? totalOrOptions
+        : { total: totalOrOptions, label };
+    }
     return this.call("flow.runtime.setProgress", {
       completed,
-      total: options.total ?? null,
-      label: options.label ?? null,
+      total: opts.total ?? null,
+      label: opts.label ?? null,
     });
   }
 
-  progress(completed, totalOrOptions, label) {
-    return this.setProgress(completed, totalOrOptions, label);
+  progress(completedOrOptions, totalOrOptions, label) {
+    return this.setProgress(completedOrOptions, totalOrOptions, label);
   }
 
-  async emitEvent(type, payload) {
+  // Accept rt.event("type", payload) AND rt.event({ type, payload }).
+  async emitEvent(typeOrOptions, payload) {
+    let type;
+    let eventPayload = payload ?? null;
+    if (isPlainObject(typeOrOptions)) {
+      type = typeOrOptions.type;
+      if (typeOrOptions.payload !== undefined) eventPayload = typeOrOptions.payload;
+    } else {
+      type = typeOrOptions;
+    }
     return this.call("flow.runtime.emitEvent", {
       type: requiredString(type, "type"),
-      payload: payload ?? null,
+      payload: eventPayload,
     });
   }
 
-  event(type, payload) {
-    return this.emitEvent(type, payload);
+  event(typeOrOptions, payload) {
+    return this.emitEvent(typeOrOptions, payload);
   }
 
   async saveResult(result) {

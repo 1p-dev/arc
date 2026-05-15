@@ -1,0 +1,19 @@
+{
+  "name": "flowdown-runtime",
+  "version": "0.0.0",
+  "description": "Flowdown v4 runtime SDK for compiled artifacts. Imported as a bare specifier from artifact.mjs after the compile worker symlinks this directory into the flow's node_modules.",
+  "type": "module",
+  "main": "./flowdown-runtime.mjs",
+  "types": "./flowdown-runtime.d.ts",
+  "exports": {
+    ".": {
+      "types": "./flowdown-runtime.d.ts",
+      "default": "./flowdown-runtime.mjs"
+    },
+    "./helpers": {
+      "types": "./helpers.d.ts",
+      "default": "./helpers.mjs"
+    }
+  },
+  "private": true
+}
