@@ -174,6 +174,73 @@ runtime handles it:
   production and supports an `input.mediatorSessionKey` smoke
   override for testing.
 
+## Contacts — how the system knows who to talk to
+
+Any flow that messages a person — `**ASK OPERATOR:**`, `**WAIT** for
+reply`, "send the recap to Frank", "notify the on-call team",
+"draft a reply for the customer" — resolves the destination through
+the **contacts directory** at runtime. The directory is partitioned
+into named lists (default `list_main`); each contact owns priority-
+ordered channel rows (telegram, email, etc.) with optional urgency
+allowlists. The runtime picks the highest-priority channel that
+accepts the ask's urgency.
+
+### When to consult contacts
+
+Recognise these patterns in `FLOW.md` and treat them as "this flow
+will need contacts":
+
+- `**ASK OPERATOR:**` — needs the primary operator of the relevant
+  list (default `list_main`). Pre-flight verifies the primary
+  exists; if missing, return the gap to the build chat.
+- "ask Frank", "send to Alice", "notify the team" — named contact
+  lookups. Pre-flight verifies the named contact exists in the
+  relevant list; if missing, surface the gap so the operator can
+  add via `contacts_manage` (load `contacts-manage` for the tool
+  shapes).
+- Tag-based selection ("write to all admins") — the artifact calls
+  `contacts_manage({action:"list", filterTags:["admin"]})` and
+  iterates the result with `notify_human`.
+- Inbound enrichment ("if it's a known customer, do X") — the
+  artifact reads `event.payload.senderContact` (auto-decorated by the
+  dispatcher's reverse lookup) without calling contacts directly.
+
+### What goes in the artifact
+
+For routing by directory (operator / named contact / tag-based):
+
+```js
+// Primary operator of the default list (most common):
+rt.ask_human({ target: { kind: "operator" }, ... });
+
+// A named contact:
+rt.notify_human({ target: { kind: "contact", id: "frank" }, ... });
+
+// A specific list's primary operator (e.g. for a guest-list flow):
+rt.ask_human({ target: { kind: "operator", listId: "list_qcon-2026" }, ... });
+```
+
+For ad-hoc destinations the flow already knows (no directory
+lookup):
+
+```js
+rt.notify_human({ target: { kind: "channel", channel: "email", to: "customer@example.com", account: "support" }, ... });
+```
+
+### Setup expectations
+
+The build chat can use `contacts_manage` (and `contact_lists_manage`
+for new lists) to populate the directory. The compile worker should
+NOT auto-create contacts — that's an operator decision. If a flow
+references a named contact who isn't in the directory, the worker
+returns the gap to the build chat with a plain-English ask
+("looks like the flow expects to message someone called Frank — is
+he in the directory yet, or shall we add him?").
+
+Reference: `contacts-system` for the mental model + `contacts-manage`
+for CRUD recipes. Both are in the compiler agent's hint list and
+loadable via `skills_load`.
+
 ## Tell, don't ask
 
 When the operator is missing a connection, credential, or account,

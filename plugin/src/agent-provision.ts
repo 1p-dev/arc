@@ -50,6 +50,12 @@ const FLOWDOWN_SKILL_HINTS = [
   "flow-router",
   "flowdown-tools",
   "provider-setup",
+  // Contacts directory — flows that ask/notify people resolve through it.
+  // System primer + CRUD how-to are both hinted so the compiler agent
+  // can load them via skills_load when the source mentions named contacts
+  // or operator-routed asks. See contactsSystem / contacts-manage.
+  "contacts-system",
+  "contacts-manage",
   "trigger-debugging",
   "engineering-backend-architect",
   "engineering-database-optimizer",
