@@ -42,8 +42,6 @@ type Contact = {
   channels: ContactChannel[];
 };
 
-type GatewayResponse<T> = ({ ok: true } & T) | { ok: false; error: string; message: string; existingContactId?: string };
-
 const KIND_OPTIONS: ContactKind[] = ["operator", "team", "customer", "external"];
 const KIND_BADGE: Record<ContactKind, string> = {
   operator: "bg-blue-100 text-blue-700 border-blue-200",
@@ -53,6 +51,33 @@ const KIND_BADGE: Record<ContactKind, string> = {
 };
 
 const COMMON_CHANNELS = ["email", "telegram", "whatsapp", "slack", "sms", "web"];
+
+// ---------------------------------------------------------------------------
+// Gateway-call helper
+//
+// gw.request returns the full ResponseFrame { ok, payload, error? }.
+// Handlers respond(true, {...data}) on success and respond(false,
+// {error, message, ...}) on known-bad input. This helper unwraps that
+// to either the data object (success) or throws a friendly Error
+// (failure) so call sites can use try/catch + the value directly.
+// ---------------------------------------------------------------------------
+
+type GwClient = ReturnType<typeof useGateway>;
+
+async function gwCall<T = Record<string, unknown>>(gw: GwClient, method: string, params: Record<string, unknown> = {}): Promise<T> {
+  const res = await gw.request(method, params);
+  if (res.ok) return (res.payload ?? {}) as T;
+  const payload = (res.payload ?? {}) as { error?: string; message?: string };
+  const errMsg = payload.message ?? payload.error ?? res.error?.message ?? `${method} failed`;
+  const e = new Error(errMsg);
+  (e as Error & { code?: string; payload?: unknown }).code = payload.error ?? res.error?.code;
+  (e as Error & { code?: string; payload?: unknown }).payload = payload;
+  throw e;
+}
+
+// ---------------------------------------------------------------------------
+// Page
+// ---------------------------------------------------------------------------
 
 export default function Contacts() {
   const gw = useGateway();
@@ -71,14 +96,11 @@ export default function Contacts() {
 
   const refreshLists = useCallback(async () => {
     try {
-      const res = (await gw.request("contacts.lists.list", {})) as GatewayResponse<{ lists: ContactList[] }>;
-      if (!res.ok) {
-        setError(res.message);
-        return;
-      }
-      setLists(res.lists);
+      const data = await gwCall<{ lists: ContactList[] }>(gw, "contacts.lists.list");
+      setLists(Array.isArray(data.lists) ? data.lists : []);
     } catch (e) {
       setError((e as Error).message);
+      setLists([]);
     }
   }, [gw]);
 
@@ -86,21 +108,17 @@ export default function Contacts() {
     setLoading(true);
     try {
       const tags = filterTags.split(",").map((t) => t.trim()).filter(Boolean);
-      const res = (await gw.request("contacts.list", {
+      const data = await gwCall<{ contacts: Contact[] }>(gw, "contacts.list", {
         listId: activeListId,
         query: search || undefined,
         tags: tags.length ? tags : undefined,
         limit: 500,
-      })) as GatewayResponse<{ contacts: Contact[] }>;
-      if (!res.ok) {
-        setError(res.message);
-        setContacts([]);
-        return;
-      }
-      setContacts(res.contacts);
+      });
+      setContacts(Array.isArray(data.contacts) ? data.contacts : []);
       setError(null);
     } catch (e) {
       setError((e as Error).message);
+      setContacts([]);
     } finally {
       setLoading(false);
     }
@@ -109,7 +127,10 @@ export default function Contacts() {
   useEffect(() => { refreshLists(); }, [refreshLists]);
   useEffect(() => { refreshContacts(); }, [refreshContacts]);
 
-  const activeList = useMemo(() => lists.find((l) => l.id === activeListId) ?? null, [lists, activeListId]);
+  const activeList = useMemo(
+    () => (Array.isArray(lists) ? lists.find((l) => l.id === activeListId) : undefined) ?? null,
+    [lists, activeListId],
+  );
 
   return (
     <PageShell>
@@ -167,9 +188,13 @@ export default function Contacts() {
                 <button
                   onClick={async () => {
                     if (!confirm(`Delete list '${activeList.name}'? Only works if empty.`)) return;
-                    const res = (await gw.request("contacts.lists.delete", { id: activeList.id })) as GatewayResponse<{}>;
-                    if (!res.ok) setError(res.message);
-                    else { setActiveListId("list_main"); refreshLists(); }
+                    try {
+                      await gwCall(gw, "contacts.lists.delete", { id: activeList.id });
+                      setActiveListId("list_main");
+                      refreshLists();
+                    } catch (e) {
+                      setError((e as Error).message);
+                    }
                   }}
                   className="px-3 py-1.5 rounded-md text-sm border border-red-200 text-red-700 hover:bg-red-50"
                 >
@@ -235,7 +260,7 @@ export default function Contacts() {
 // Sub-components
 // ---------------------------------------------------------------------------
 
-function NewListForm({ onClose, onCreated, gw }: { onClose: () => void; onCreated: (id: string) => void; gw: ReturnType<typeof useGateway> }) {
+function NewListForm({ onClose, onCreated, gw }: { onClose: () => void; onCreated: (id: string) => void; gw: GwClient }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
@@ -265,10 +290,14 @@ function NewListForm({ onClose, onCreated, gw }: { onClose: () => void; onCreate
             disabled={busy || !name.trim()}
             onClick={async () => {
               setBusy(true); setErr(null);
-              const res = (await gw.request("contacts.lists.create", { name: name.trim(), description: description.trim() || null })) as GatewayResponse<{ list: ContactList }>;
-              setBusy(false);
-              if (!res.ok) { setErr(res.message); return; }
-              onCreated(res.list.id);
+              try {
+                const data = await gwCall<{ list: ContactList }>(gw, "contacts.lists.create", { name: name.trim(), description: description.trim() || null });
+                onCreated(data.list.id);
+              } catch (e) {
+                setErr((e as Error).message);
+              } finally {
+                setBusy(false);
+              }
             }}
             className="px-3 py-1.5 text-sm rounded-md bg-primary text-primary-foreground disabled:opacity-50"
           >
@@ -280,7 +309,7 @@ function NewListForm({ onClose, onCreated, gw }: { onClose: () => void; onCreate
   );
 }
 
-function NewContactForm({ listId, onClose, onCreated, gw }: { listId: string; onClose: () => void; onCreated: () => void; gw: ReturnType<typeof useGateway> }) {
+function NewContactForm({ listId, onClose, onCreated, gw }: { listId: string; onClose: () => void; onCreated: () => void; gw: GwClient }) {
   const [displayName, setDisplayName] = useState("");
   const [kind, setKind] = useState<ContactKind>("external");
   const [tagsInput, setTagsInput] = useState("");
@@ -309,11 +338,15 @@ function NewContactForm({ listId, onClose, onCreated, gw }: { listId: string; on
           disabled={busy || !displayName.trim()}
           onClick={async () => {
             setBusy(true); setErr(null);
-            const tags = tagsInput.split(",").map((t) => t.trim()).filter(Boolean);
-            const res = (await gw.request("contacts.create", { listId, displayName: displayName.trim(), kind, isPrimary, tags })) as GatewayResponse<{ contact: Contact }>;
-            setBusy(false);
-            if (!res.ok) { setErr(res.message); return; }
-            onCreated();
+            try {
+              const tags = tagsInput.split(",").map((t) => t.trim()).filter(Boolean);
+              await gwCall(gw, "contacts.create", { listId, displayName: displayName.trim(), kind, isPrimary, tags });
+              onCreated();
+            } catch (e) {
+              setErr((e as Error).message);
+            } finally {
+              setBusy(false);
+            }
           }}
           className="px-3 py-1.5 text-sm rounded-md bg-primary text-primary-foreground disabled:opacity-50"
         >
@@ -329,7 +362,7 @@ function ContactRow({ contact, isEditingChannels, onToggleChannelEdit, onChanged
   isEditingChannels: boolean;
   onToggleChannelEdit: () => void;
   onChanged: () => void;
-  gw: ReturnType<typeof useGateway>;
+  gw: GwClient;
 }) {
   const [editing, setEditing] = useState(false);
 
@@ -341,13 +374,13 @@ function ContactRow({ contact, isEditingChannels, onToggleChannelEdit, onChanged
           <span className="font-medium text-sm">{contact.displayName}</span>
           {contact.isPrimary && <Star className="w-3.5 h-3.5 text-amber-500" aria-label="Primary" />}
           <div className="flex gap-1 flex-wrap">
-            {contact.tags.map((t) => (
+            {(contact.tags ?? []).map((t) => (
               <span key={t} className="text-xs px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded">{t}</span>
             ))}
           </div>
         </div>
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span>{contact.channels.length} channel{contact.channels.length === 1 ? "" : "s"}</span>
+          <span>{(contact.channels ?? []).length} channel{(contact.channels ?? []).length === 1 ? "" : "s"}</span>
           <button onClick={onToggleChannelEdit} className="px-2 py-1 rounded border hover:bg-muted">
             {isEditingChannels ? "Hide" : "Channels"}
           </button>
@@ -357,9 +390,12 @@ function ContactRow({ contact, isEditingChannels, onToggleChannelEdit, onChanged
           <button
             onClick={async () => {
               if (!confirm(`Delete contact '${contact.displayName}' and all their channels?`)) return;
-              const res = (await gw.request("contacts.delete", { id: contact.id })) as GatewayResponse<{}>;
-              if (!res.ok) alert(res.message);
-              else onChanged();
+              try {
+                await gwCall(gw, "contacts.delete", { id: contact.id });
+                onChanged();
+              } catch (e) {
+                alert((e as Error).message);
+              }
             }}
             className="px-2 py-1 rounded border border-red-200 text-red-700 hover:bg-red-50"
           >
@@ -372,8 +408,8 @@ function ContactRow({ contact, isEditingChannels, onToggleChannelEdit, onChanged
 
       {isEditingChannels && (
         <div className="bg-muted/20 border-t border-border p-3 space-y-2">
-          {contact.channels.length === 0 && <div className="text-xs text-muted-foreground">No channels yet. Add one below.</div>}
-          {contact.channels.map((ch) => (
+          {(contact.channels ?? []).length === 0 && <div className="text-xs text-muted-foreground">No channels yet. Add one below.</div>}
+          {(contact.channels ?? []).map((ch) => (
             <ChannelRow key={ch.id} channel={ch} onChanged={onChanged} gw={gw} />
           ))}
           <NewChannelForm contactId={contact.id} onSaved={onChanged} gw={gw} />
@@ -383,10 +419,10 @@ function ContactRow({ contact, isEditingChannels, onToggleChannelEdit, onChanged
   );
 }
 
-function ContactEditor({ contact, onClose, onSaved, gw }: { contact: Contact; onClose: () => void; onSaved: () => void; gw: ReturnType<typeof useGateway> }) {
+function ContactEditor({ contact, onClose, onSaved, gw }: { contact: Contact; onClose: () => void; onSaved: () => void; gw: GwClient }) {
   const [displayName, setDisplayName] = useState(contact.displayName);
   const [kind, setKind] = useState<ContactKind>(contact.kind);
-  const [tagsInput, setTagsInput] = useState(contact.tags.join(", "));
+  const [tagsInput, setTagsInput] = useState((contact.tags ?? []).join(", "));
   const [isPrimary, setIsPrimary] = useState(contact.isPrimary);
   const [err, setErr] = useState<string | null>(null);
 
@@ -406,9 +442,13 @@ function ContactEditor({ contact, onClose, onSaved, gw }: { contact: Contact; on
         <button onClick={onClose} className="px-3 py-1.5 text-sm rounded-md border">Cancel</button>
         <button
           onClick={async () => {
-            const tags = tagsInput.split(",").map((t) => t.trim()).filter(Boolean);
-            const res = (await gw.request("contacts.update", { id: contact.id, displayName, kind, isPrimary, tags })) as GatewayResponse<{}>;
-            if (!res.ok) setErr(res.message); else onSaved();
+            try {
+              const tags = tagsInput.split(",").map((t) => t.trim()).filter(Boolean);
+              await gwCall(gw, "contacts.update", { id: contact.id, displayName, kind, isPrimary, tags });
+              onSaved();
+            } catch (e) {
+              setErr((e as Error).message);
+            }
           }}
           className="px-3 py-1.5 text-sm rounded-md bg-primary text-primary-foreground"
         >Save</button>
@@ -417,24 +457,28 @@ function ContactEditor({ contact, onClose, onSaved, gw }: { contact: Contact; on
   );
 }
 
-function ChannelRow({ channel, onChanged, gw }: { channel: ContactChannel; onChanged: () => void; gw: ReturnType<typeof useGateway> }) {
+function ChannelRow({ channel, onChanged, gw }: { channel: ContactChannel; onChanged: () => void; gw: GwClient }) {
   const [editing, setEditing] = useState(false);
   const [address, setAddress] = useState(channel.address);
   const [priority, setPriority] = useState(channel.priority);
-  const [urgencies, setUrgencies] = useState(channel.urgencies.join(", "));
+  const [urgencies, setUrgencies] = useState((channel.urgencies ?? []).join(", "));
   const [account, setAccount] = useState(channel.account ?? "");
 
   const save = async () => {
-    const u = urgencies.split(",").map((s) => s.trim()).filter(Boolean);
-    const res = (await gw.request("contacts.channels.update", {
-      id: channel.id,
-      address,
-      priority: Number(priority),
-      urgencies: u,
-      account: account || null,
-    })) as GatewayResponse<{}>;
-    if (!res.ok) alert(res.message);
-    else { setEditing(false); onChanged(); }
+    try {
+      const u = urgencies.split(",").map((s) => s.trim()).filter(Boolean);
+      await gwCall(gw, "contacts.channels.update", {
+        id: channel.id,
+        address,
+        priority: Number(priority),
+        urgencies: u,
+        account: account || null,
+      });
+      setEditing(false);
+      onChanged();
+    } catch (e) {
+      alert((e as Error).message);
+    }
   };
 
   if (!editing) {
@@ -445,7 +489,7 @@ function ChannelRow({ channel, onChanged, gw }: { channel: ContactChannel; onCha
           <span className="ml-2">{channel.address}</span>
           {channel.account && <span className="text-xs text-muted-foreground ml-2">via {channel.account}</span>}
           <span className="text-xs text-muted-foreground ml-2">priority {channel.priority}</span>
-          {channel.urgencies.length > 0 && <span className="text-xs text-muted-foreground ml-2">[{channel.urgencies.join(", ")}]</span>}
+          {(channel.urgencies ?? []).length > 0 && <span className="text-xs text-muted-foreground ml-2">[{(channel.urgencies ?? []).join(", ")}]</span>}
           {channel.verified && <Check className="inline w-3.5 h-3.5 text-emerald-600 ml-1" />}
         </div>
         <div className="flex gap-1">
@@ -453,8 +497,12 @@ function ChannelRow({ channel, onChanged, gw }: { channel: ContactChannel; onCha
           <button
             onClick={async () => {
               if (!confirm(`Remove ${channel.channel} ${channel.address}?`)) return;
-              const res = (await gw.request("contacts.channels.delete", { id: channel.id })) as GatewayResponse<{}>;
-              if (!res.ok) alert(res.message); else onChanged();
+              try {
+                await gwCall(gw, "contacts.channels.delete", { id: channel.id });
+                onChanged();
+              } catch (e) {
+                alert((e as Error).message);
+              }
             }}
             className="px-2 py-0.5 text-xs rounded border border-red-200 text-red-700 hover:bg-red-50"
           ><Trash2 className="w-3 h-3" /></button>
@@ -478,7 +526,7 @@ function ChannelRow({ channel, onChanged, gw }: { channel: ContactChannel; onCha
   );
 }
 
-function NewChannelForm({ contactId, onSaved, gw }: { contactId: string; onSaved: () => void; gw: ReturnType<typeof useGateway> }) {
+function NewChannelForm({ contactId, onSaved, gw }: { contactId: string; onSaved: () => void; gw: GwClient }) {
   const [channel, setChannel] = useState("email");
   const [address, setAddress] = useState("");
   const [account, setAccount] = useState("");
@@ -500,19 +548,23 @@ function NewChannelForm({ contactId, onSaved, gw }: { contactId: string; onSaved
         disabled={busy || !address.trim()}
         onClick={async () => {
           setBusy(true); setErr(null);
-          const u = urgencies.split(",").map((s) => s.trim()).filter(Boolean);
-          const res = (await gw.request("contacts.channels.add", {
-            contactId,
-            channel,
-            address: address.trim(),
-            account: account.trim() || null,
-            priority: Number(priority),
-            urgencies: u,
-          })) as GatewayResponse<{}>;
-          setBusy(false);
-          if (!res.ok) { setErr(res.message); return; }
-          setAddress(""); setAccount(""); setUrgencies(""); setPriority(5);
-          onSaved();
+          try {
+            const u = urgencies.split(",").map((s) => s.trim()).filter(Boolean);
+            await gwCall(gw, "contacts.channels.add", {
+              contactId,
+              channel,
+              address: address.trim(),
+              account: account.trim() || null,
+              priority: Number(priority),
+              urgencies: u,
+            });
+            setAddress(""); setAccount(""); setUrgencies(""); setPriority(5);
+            onSaved();
+          } catch (e) {
+            setErr((e as Error).message);
+          } finally {
+            setBusy(false);
+          }
         }}
         className="px-3 py-1 rounded bg-primary text-primary-foreground text-sm disabled:opacity-50 md:col-span-2"
       >

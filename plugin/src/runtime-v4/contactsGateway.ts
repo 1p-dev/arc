@@ -37,81 +37,80 @@ import {
 } from "./contacts.js";
 import type { ContactKind } from "./types.js";
 
-type GatewayMethodHandler = (ctx: { params: any; respond: (v: any) => void; connection?: any }) => Promise<void> | void;
+// OpenClaw's gateway-method `respond` is (success: boolean, data: object).
+// All other registered methods (operator.getConfig, backup.*, etc.) follow
+// that pattern; the UI's gw.request unwraps the data object directly.
+type Respond = (ok: boolean, data: Record<string, unknown>) => void;
+type GatewayMethodHandler = (ctx: { params: any; respond: Respond; connection?: any }) => Promise<void> | void;
 
-/**
- * Register the contact-management gateway methods.
- *
- * Call once from plugin index.ts (alongside the other v4
- * `register*Verbs` calls). Each handler responds with `{ok: true,
- * <data>}` on success or `{ok: false, error: <code>, message: <str>}`
- * on a known-bad input; throws on internal/unexpected errors so the
- * gateway dispatch layer can return a 500.
- */
+const ok = (respond: Respond, data: Record<string, unknown> = {}) => respond(true, data);
+const fail = (respond: Respond, error: string, message: string, extra: Record<string, unknown> = {}) =>
+  respond(false, { error, message, ...extra });
+
 export function registerContactsGateway(api: OpenClawPluginApi): void {
   const register = (api as unknown as { registerGatewayMethod: (m: string, h: GatewayMethodHandler) => void }).registerGatewayMethod.bind(api);
 
   // --------------------------- LISTS ---------------------------------
 
   register("contacts.lists.list", async ({ respond }) => {
-    respond({ ok: true, lists: listContactLists() });
+    ok(respond, { lists: listContactLists() });
   });
 
   register("contacts.lists.get", async ({ params, respond }) => {
     const id = stringField(params, "id");
-    if (!id) return respond({ ok: false, error: "missing_field", message: "id is required" });
+    if (!id) return fail(respond, "missing_field", "id is required");
     const list = getContactList(id);
-    if (!list) return respond({ ok: false, error: "not_found", message: `Contact list '${id}' not found` });
-    respond({ ok: true, list });
+    if (!list) return fail(respond, "not_found", `Contact list '${id}' not found`);
+    ok(respond, { list });
   });
 
   register("contacts.lists.getByName", async ({ params, respond }) => {
     const name = stringField(params, "name");
-    if (!name) return respond({ ok: false, error: "missing_field", message: "name is required" });
+    if (!name) return fail(respond, "missing_field", "name is required");
     const list = getContactListByName(name);
-    if (!list) return respond({ ok: false, error: "not_found", message: `No list named '${name}'` });
-    respond({ ok: true, list });
+    if (!list) return fail(respond, "not_found", `No list named '${name}'`);
+    ok(respond, { list });
   });
 
   register("contacts.lists.create", async ({ params, respond }) => {
     const name = stringField(params, "name");
-    if (!name) return respond({ ok: false, error: "missing_field", message: "name is required" });
+    if (!name) return fail(respond, "missing_field", "name is required");
     try {
       const list = createContactList({
         id: stringField(params, "id") || undefined,
         name,
         description: stringField(params, "description") || null,
       });
-      respond({ ok: true, list });
+      ok(respond, { list });
     } catch (e) {
-      respond({ ok: false, error: "create_failed", message: (e as Error).message });
+      fail(respond, "create_failed", (e as Error).message);
     }
   });
 
   register("contacts.lists.update", async ({ params, respond }) => {
     const id = stringField(params, "id");
-    if (!id) return respond({ ok: false, error: "missing_field", message: "id is required" });
+    if (!id) return fail(respond, "missing_field", "id is required");
     try {
       const patch: Parameters<typeof updateContactList>[1] = {};
       if (typeof params?.name === "string") patch.name = params.name;
       if (params?.description !== undefined) patch.description = typeof params.description === "string" ? params.description : null;
       const list = updateContactList(id, patch);
-      if (!list) return respond({ ok: false, error: "not_found", message: `Contact list '${id}' not found` });
-      respond({ ok: true, list });
+      if (!list) return fail(respond, "not_found", `Contact list '${id}' not found`);
+      ok(respond, { list });
     } catch (e) {
-      respond({ ok: false, error: "update_failed", message: (e as Error).message });
+      fail(respond, "update_failed", (e as Error).message);
     }
   });
 
   register("contacts.lists.delete", async ({ params, respond }) => {
     const id = stringField(params, "id");
-    if (!id) return respond({ ok: false, error: "missing_field", message: "id is required" });
+    if (!id) return fail(respond, "missing_field", "id is required");
     try {
-      const ok = deleteContactList(id);
-      if (!ok) return respond({ ok: false, error: "not_found", message: `Contact list '${id}' not found` });
-      respond({ ok: true, deletedId: id });
+      const removed = deleteContactList(id);
+      if (!removed) return fail(respond, "not_found", `Contact list '${id}' not found`);
+      ok(respond, { deletedId: id });
     } catch (e) {
-      respond({ ok: false, error: "delete_failed", message: (e as Error).message });
+      fail(respond, "delete_failed", (e as Error).message);
     }
   });
 
@@ -129,27 +128,27 @@ export function registerContactsGateway(api: OpenClawPluginApi): void {
     const tags = Array.isArray(params?.tags)
       ? (params.tags as unknown[]).filter((t): t is string => typeof t === "string")
       : undefined;
-    respond({ ok: true, contacts: listContacts({ listId, kind, query, tags, limit, offset }) });
+    ok(respond, { contacts: listContacts({ listId, kind, query, tags, limit, offset }) });
   });
 
   register("contacts.get", async ({ params, respond }) => {
     const id = stringField(params, "id");
-    if (!id) return respond({ ok: false, error: "missing_field", message: "id is required" });
+    if (!id) return fail(respond, "missing_field", "id is required");
     const contact = getContact(id);
-    if (!contact) return respond({ ok: false, error: "not_found", message: `Contact '${id}' not found` });
-    respond({ ok: true, contact });
+    if (!contact) return fail(respond, "not_found", `Contact '${id}' not found`);
+    ok(respond, { contact });
   });
 
   register("contacts.create", async ({ params, respond }) => {
     const displayName = stringField(params, "displayName");
     const kind = stringField(params, "kind") as ContactKind;
     const listId = stringField(params, "listId") || MAIN_LIST_ID;
-    if (!displayName) return respond({ ok: false, error: "missing_field", message: "displayName is required" });
+    if (!displayName) return fail(respond, "missing_field", "displayName is required");
     if (!kind || !["operator", "team", "customer", "external"].includes(kind)) {
-      return respond({ ok: false, error: "invalid_kind", message: "kind must be operator|team|customer|external" });
+      return fail(respond, "invalid_kind", "kind must be operator|team|customer|external");
     }
     if (!getContactList(listId)) {
-      return respond({ ok: false, error: "not_found", message: `Contact list '${listId}' not found` });
+      return fail(respond, "not_found", `Contact list '${listId}' not found`);
     }
     try {
       const tags = Array.isArray(params?.tags)
@@ -164,15 +163,15 @@ export function registerContactsGateway(api: OpenClawPluginApi): void {
         metadata: isPlainObject(params?.metadata) ? params.metadata : null,
         tags,
       });
-      respond({ ok: true, contact });
+      ok(respond, { contact });
     } catch (e) {
-      respond({ ok: false, error: "create_failed", message: (e as Error).message });
+      fail(respond, "create_failed", (e as Error).message);
     }
   });
 
   register("contacts.update", async ({ params, respond }) => {
     const id = stringField(params, "id");
-    if (!id) return respond({ ok: false, error: "missing_field", message: "id is required" });
+    if (!id) return fail(respond, "missing_field", "id is required");
     try {
       const patch: Parameters<typeof updateContact>[1] = {};
       if (typeof params?.displayName === "string") patch.displayName = params.displayName;
@@ -186,29 +185,29 @@ export function registerContactsGateway(api: OpenClawPluginApi): void {
         patch.metadata = isPlainObject(params.metadata) ? params.metadata : null;
       }
       const contact = updateContact(id, patch);
-      if (!contact) return respond({ ok: false, error: "not_found", message: `Contact '${id}' not found` });
-      respond({ ok: true, contact });
+      if (!contact) return fail(respond, "not_found", `Contact '${id}' not found`);
+      ok(respond, { contact });
     } catch (e) {
-      respond({ ok: false, error: "update_failed", message: (e as Error).message });
+      fail(respond, "update_failed", (e as Error).message);
     }
   });
 
   register("contacts.delete", async ({ params, respond }) => {
     const id = stringField(params, "id");
-    if (!id) return respond({ ok: false, error: "missing_field", message: "id is required" });
-    const ok = deleteContact(id);
-    if (!ok) return respond({ ok: false, error: "not_found", message: `Contact '${id}' not found` });
-    respond({ ok: true, deletedId: id });
+    if (!id) return fail(respond, "missing_field", "id is required");
+    const removed = deleteContact(id);
+    if (!removed) return fail(respond, "not_found", `Contact '${id}' not found`);
+    ok(respond, { deletedId: id });
   });
 
   register("contacts.findByAddress", async ({ params, respond }) => {
     const channel = stringField(params, "channel");
     const address = stringField(params, "address");
-    if (!channel || !address) return respond({ ok: false, error: "missing_field", message: "channel + address are required" });
+    if (!channel || !address) return fail(respond, "missing_field", "channel + address are required");
     const listId = stringField(params, "listId") || undefined;
     const account = stringField(params, "account") || null;
     const hit = findChannelByAddress({ channel, address, account, listId });
-    respond({ ok: true, contact: hit?.contact ?? null, channel: hit?.channel ?? null });
+    ok(respond, { contact: hit?.contact ?? null, channel: hit?.channel ?? null });
   });
 
   // --------------------------- CHANNELS ------------------------------
@@ -218,10 +217,10 @@ export function registerContactsGateway(api: OpenClawPluginApi): void {
     const channel = stringField(params, "channel");
     const address = stringField(params, "address");
     if (!contactId || !channel || !address) {
-      return respond({ ok: false, error: "missing_field", message: "contactId + channel + address are required" });
+      return fail(respond, "missing_field", "contactId + channel + address are required");
     }
     if (!getContact(contactId)) {
-      return respond({ ok: false, error: "not_found", message: `Contact '${contactId}' not found` });
+      return fail(respond, "not_found", `Contact '${contactId}' not found`);
     }
     try {
       const ch = addChannel({
@@ -236,25 +235,20 @@ export function registerContactsGateway(api: OpenClawPluginApi): void {
         verified: params?.verified === true,
         notifyVia: stringField(params, "notifyVia") || null,
       });
-      respond({ ok: true, channel: ch });
+      ok(respond, { channel: ch });
     } catch (e) {
       if (e instanceof ContactChannelAddressInUseError) {
-        return respond({
-          ok: false,
-          error: "address_in_use",
-          message: e.message,
-          existingContactId: e.existingContactId,
-        });
+        return fail(respond, "address_in_use", e.message, { existingContactId: e.existingContactId });
       }
-      respond({ ok: false, error: "add_failed", message: (e as Error).message });
+      fail(respond, "add_failed", (e as Error).message);
     }
   });
 
   register("contacts.channels.update", async ({ params, respond }) => {
     const id = stringField(params, "id");
-    if (!id) return respond({ ok: false, error: "missing_field", message: "id is required" });
+    if (!id) return fail(respond, "missing_field", "id is required");
     const current = getChannel(id);
-    if (!current) return respond({ ok: false, error: "not_found", message: `Channel row '${id}' not found` });
+    if (!current) return fail(respond, "not_found", `Channel row '${id}' not found`);
     const patch: Parameters<typeof updateChannel>[1] = {};
     if (typeof params?.account === "string") patch.account = params.account;
     if (params?.account === null) patch.account = null;
@@ -268,27 +262,22 @@ export function registerContactsGateway(api: OpenClawPluginApi): void {
     if (typeof params?.notifyVia === "string") patch.notifyVia = params.notifyVia;
     try {
       const ch = updateChannel(id, patch);
-      if (!ch) return respond({ ok: false, error: "not_found", message: `Channel row '${id}' not found` });
-      respond({ ok: true, channel: ch });
+      if (!ch) return fail(respond, "not_found", `Channel row '${id}' not found`);
+      ok(respond, { channel: ch });
     } catch (e) {
       if (e instanceof ContactChannelAddressInUseError) {
-        return respond({
-          ok: false,
-          error: "address_in_use",
-          message: e.message,
-          existingContactId: e.existingContactId,
-        });
+        return fail(respond, "address_in_use", e.message, { existingContactId: e.existingContactId });
       }
-      respond({ ok: false, error: "update_failed", message: (e as Error).message });
+      fail(respond, "update_failed", (e as Error).message);
     }
   });
 
   register("contacts.channels.delete", async ({ params, respond }) => {
     const id = stringField(params, "id");
-    if (!id) return respond({ ok: false, error: "missing_field", message: "id is required" });
-    const ok = deleteChannel(id);
-    if (!ok) return respond({ ok: false, error: "not_found", message: `Channel row '${id}' not found` });
-    respond({ ok: true, deletedId: id });
+    if (!id) return fail(respond, "missing_field", "id is required");
+    const removed = deleteChannel(id);
+    if (!removed) return fail(respond, "not_found", `Channel row '${id}' not found`);
+    ok(respond, { deletedId: id });
   });
 }
 
