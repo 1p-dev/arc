@@ -143,6 +143,7 @@ import { registerCoreVerbs as registerCoreVerbsV4 } from "./src/runtime-v4/verbs
 import { registerAskVerbs as registerAskVerbsV4 } from "./src/runtime-v4/asks.js";
 import { registerAskHumanVerbs as registerAskHumanVerbsV4 } from "./src/runtime-v4/askHuman.js";
 import { registerContactsVerbs as registerContactsVerbsV4 } from "./src/runtime-v4/contactsVerbs.js";
+import { registerContactsGateway as registerContactsGatewayV4 } from "./src/runtime-v4/contactsGateway.js";
 import {
   createContactsManageTool as createContactsManageToolV4,
   createContactListsManageTool as createContactListsManageToolV4,
@@ -1457,6 +1458,10 @@ const teamOrchestration = {
     registerAskVerbsV4(api);
     registerAskHumanVerbsV4(api);
     registerContactsVerbsV4(api);
+    // UI-facing CRUD methods for the /manage/contacts page (gateway
+    // namespace `contacts.*` and `contacts.lists.*`). Mirrors the
+    // agent-tool surface so the UI and the LLM stay in lockstep.
+    registerContactsGatewayV4(api);
     startDispatcherV4(api);
     // Auto-provision the `mediator` system agent. Idempotent — no-ops
     // if the agent already exists in this workspace's config. Fires

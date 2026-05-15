@@ -44,6 +44,7 @@ import CronJobs from "./pages/CronJobs";
 import FlowRuns from "./pages/FlowRuns";
 import FlowRunDetail from "./pages/FlowRunDetail";
 import Alerts from "./pages/Alerts";
+import Contacts from "./pages/Contacts";
 import Messaging from "./pages/Messaging";
 import LogViewer from "./pages/LogViewer";
 import Backups from "./pages/Backups";
@@ -96,6 +97,7 @@ const App = () => (
                     <Route path="/manage/flows/providers" element={<FlowRuns />} />
                     <Route path="/manage/flows/configs" element={<FlowRuns />} />
                     <Route path="/manage/flows/:runId" element={<FlowRunDetail />} />
+                    <Route path="/manage/contacts" element={<Contacts />} />
                     <Route path="/manage/alerts" element={<Alerts />} />
                     <Route path="/manage/messaging" element={<Messaging />} />
                     <Route path="/debug/sessions" element={<DebugSessions />} />
