@@ -155,31 +155,61 @@ These came out of a real worker session compiling a v4 flow on mai
 finished but the worker burned ~12 minutes going down rabbit holes.
 Skip these.
 
-### Don't hand-roll a WebSocket gateway client
+### Building from worker context — the actual recipes
 
-If you can't find `flow.build` exposed as an agent tool: **`flow.build`
-is NOT exposed from worker contexts** (workers have no device pairing,
-WebSocket connect frames get rejected with `origin not allowed` /
-`pairing required` even with a valid operator token). The
-documented worker-side workaround is:
+`flow.build` is NOT exposed via the local HTTP `/tools/invoke` bridge
+in worker contexts. Two valid call paths from a worker; pick based on
+what's available:
 
-1. Drive the smoke run via the local HTTP `tools/invoke` endpoint:
-   ```bash
-   curl -s http://127.0.0.1:18789/tools/invoke \
-     -H 'content-type: application/json' \
-     -d '{"tool":"flow_runs_start","input":{"workspaceId":"...","flowName":"...","triggerName":"manual","mode":"smoke"}}'
-   ```
-2. Poll until terminal via `flow_runs_get`.
-3. Write the `flow_builds` row directly:
-   ```bash
-   sqlite3 ~/.openclaw/jobs/orchestration.db \
-     "INSERT INTO flow_builds (id, workspaceId, flowName, status, ...) VALUES (...)"
-   ```
+**Recipe A (preferred): `flowdown rpc flow.build` over the gateway WebSocket.**
+The CLI shells out to the gateway with the agent's existing transport
++ token (no device pairing needed because the worker session was
+spawned with an `EASY_GATEWAY_URL` + `OPENCLAW_GATEWAY_TOKEN` env
+pair). Pass an absolute `flowPath` so the gateway can re-read the
+source file when it does trigger registration:
 
-Don't invent `/tmp/easy-rpc.mjs` or copy the UI's connect handshake.
-Every WebSocket attempt from a worker subagent will fail.
+```bash
+flowdown rpc flow.build --json '{
+  "workspaceId": "<UUID>",
+  "flowName": "<name>",
+  "flowPath": "/home/operator/.openclaw/workspaces/main/flows/<name>/FLOW.md",
+  "artifact": {"command":"node","args":["artifact.mjs"],"cwd":"/abs/path/to/flow-dir"},
+  "smokeTape": [...],
+  "bindings": {"credentials":[]}
+}'
+```
 
-### Artifact imports MUST be bare specifiers
+**Relative `flowPath` → empty trigger registration.** Observed in a
+real worker session (2026-05-15): the first build accepted but
+registered zero triggers because the gateway couldn't re-read the
+source from a relative path. Rebuild with absolute → triggers
+register.
+
+**Recipe B (fallback): drive smoke via the HTTP bridge, then write
+the build row directly.** Use this only when the WebSocket path
+is unavailable. The HTTP bridge body shape is `{tool, args}` —
+**NOT `{tool, input}`** (the field is `args`, easy to get wrong):
+
+```bash
+curl -s http://127.0.0.1:18789/tools/invoke \
+  -H 'content-type: application/json' \
+  -d '{"tool":"flow_runs_start","args":{"workspaceId":"...","flowName":"...","triggerName":"manual","mode":"smoke"}}'
+```
+
+Poll until terminal via `flow_runs_get` (same `args` shape), then
+write the `flow_builds` row:
+
+```bash
+sqlite3 ~/.openclaw/jobs/orchestration.db \
+  "INSERT INTO flow_builds (id, workspaceId, flowName, status, ...) VALUES (...)"
+```
+
+**Don't hand-roll a `/tmp/easy-rpc.mjs` WebSocket client copying the
+UI's connect handshake.** That's been tried twice (sessions
+7b8a567f on 2026-05-15 and be66db1e same day) — fails every time
+with `origin not allowed` or `Tool not available`. Use Recipe A.
+
+### Artifact imports MUST be bare specifiers — symlink the package first
 
 Generated `artifact.mjs` files import the SDK + helpers via bare
 specifiers:
@@ -190,13 +220,29 @@ import { loadFlowConfig, runArtifact, setStep, smokeOverrideTarget }
   from "flowdown-runtime/helpers";
 ```
 
-If `node -e "require.resolve('flowdown-runtime')"` fails under your
-worker's npm prefix, the answer is to make resolution work — set up a
-`node_modules/flowdown-runtime` symlink in the workspace, or use the
-runtime's existing dynamic-path helper. **Do NOT rewrite imports to
-absolute filesystem paths** like
-`/home/.../flowdown/runtime/js/flowdown-runtime.mjs` — that breaks
-portability and ties the build to one machine.
+The `flowdown-runtime` package is NOT directly resolvable from a
+flow workspace — Node's resolver looks in `flows/<name>/node_modules/`
+and parent dirs but doesn't find the runtime under
+`~/.openclaw/extensions/team-orchestration/flowdown/runtime/js/`.
+**Before writing the artifact, link the package into the flow's
+node_modules:**
+
+```bash
+FLOW_DIR=/home/operator/.openclaw/workspaces/main/flows/<name>
+RUNTIME_DIR=/home/operator/.openclaw/extensions/team-orchestration/flowdown/runtime/js
+mkdir -p "$FLOW_DIR/node_modules"
+ln -snf "$RUNTIME_DIR" "$FLOW_DIR/node_modules/flowdown-runtime"
+```
+
+(The `flowdown-runtime` directory has its own `helpers.mjs` so the
+`flowdown-runtime/helpers` subpath resolves naturally — no
+package.json `exports` map needed.)
+
+**Do NOT fall back to absolute filesystem paths** like
+`/home/.../flowdown-runtime.mjs` in the import statement — that
+breaks portability and ties the build to one machine. Two real
+worker sessions (2026-05-15) have done this and produced artifacts
+that won't run on any other host. The symlink is the answer.
 
 ### Use `smokeOverrideTarget` for smoke branching, don't invent your own
 
@@ -214,6 +260,22 @@ shortcut path:
   replay; your env-check skips it entirely).
 - Your artifact ends up with two parallel paths (smoke shortcut +
   production await→resume) that have to be kept in sync forever.
+
+### Don't probe the orchestration DB schema by guessing column names
+
+Two tables that look obvious but aren't:
+- **`flow_run_events` does NOT exist.** The events table for a flow
+  run is `flow_events` (column `runId`, not `flow_run_id`).
+- **`flow_trigger_state` exists but DOES NOT have a `type` column.**
+  It stores state fields (`id`, `workspaceId`, `flowName`,
+  `flowPath`, `state`, `declaration`, `registeredAt`, `fireCount`,
+  `lastError`). The full trigger declaration is in `declaration`
+  (JSON), not in a `type` column.
+
+When investigating smoke results / trigger state, run `.tables`
+first and `.schema <table>` second to get the column list before
+querying. Two worker sessions (2026-05-15) burned time on
+`no such table` / `no such column` errors here.
 
 ### Don't `find | xargs grep` over `dist/` or binary assets
 
