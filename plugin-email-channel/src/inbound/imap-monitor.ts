@@ -39,6 +39,15 @@ export interface ImapClient {
   on(event: "exists", listener: (payload: { count: number; prevCount: number }) => void): void;
   off(event: "exists", listener: (payload: { count: number; prevCount: number }) => void): void;
   noop?(): Promise<void>;
+  // Mark messages \\Seen so the next unseen-fetch skips them. Without this,
+  // every gateway restart replays the entire backlog of unprocessed unseen
+  // mail. The first arg is a uid string when options.uid=true, which avoids
+  // races against concurrent sequence renumbers on the server.
+  messageFlagsAdd?(
+    range: string | { uid: string },
+    flags: string[],
+    options?: { uid?: boolean },
+  ): Promise<unknown>;
 }
 
 export type ImapClientFactory = (opts: ImapFlowOptions) => ImapClient;
@@ -52,6 +61,7 @@ export class ImapMonitor {
   private reconnectMs = 2_000;
   private readonly reconnectCapMs = 60_000;
   private running = false;
+  private _draining = false;
 
   constructor(
     private readonly account: ResolvedEmailAccount,
@@ -130,21 +140,40 @@ export class ImapMonitor {
     if (this.account.inbound.mode !== "imap") throw new Error("not imap");
     const cfg = this.account.inbound.imap;
 
-    if (!cfg.processExisting) {
-      // Fast-forward past whatever is already in the box; step 5 revisits this
-      // when we add persistent cursor state for "last seen UID".
-    } else {
-      await this.drainUnseen();
-    }
-
-    const onExists = async () => {
+    // Register the EXISTS listener BEFORE the initial drain so any new
+    // arrivals during the drain are queued for follow-up. Without this,
+    // EXISTS events that fire while drainUnseen is iterating get dropped
+    // and those messages stall until the next reconnect. drainUnseen is
+    // serialised by the _draining flag so concurrent EXISTS triggers fold
+    // into a single follow-up pass.
+    let pendingDrain = false;
+    const triggerDrain = async () => {
+      if (this._draining) {
+        pendingDrain = true;
+        return;
+      }
+      pendingDrain = false;
+      this._draining = true;
       try {
         await this.drainUnseen();
       } catch (err) {
         this.hooks.onError?.(err as Error, this.account);
+      } finally {
+        this._draining = false;
+      }
+      if (pendingDrain && this.running) {
+        await triggerDrain();
       }
     };
+
+    const onExists = () => { void triggerDrain(); };
     this.client.on("exists", onExists);
+
+    if (cfg.processExisting) {
+      // Initial drain — also flushes any EXISTS that fired during it via the
+      // pendingDrain flag above.
+      await triggerDrain();
+    }
 
     try {
       if (cfg.useIdle) {
@@ -170,6 +199,14 @@ export class ImapMonitor {
     if (!this.client) return;
     const range = { seen: false };
     const query = { uid: true, envelope: true, source: true, internalDate: true };
+
+    // Buffer the entire fetch BEFORE invoking handlers / mark-seen. ImapFlow
+    // runs one command at a time per connection: issuing a STORE (mark seen)
+    // while a FETCH is mid-iteration silently aborts the fetch on real Gmail,
+    // so on a backlog of N unseen we'd only ever process the first one before
+    // the iterator ends. Collect raw bytes first, release the FETCH, THEN
+    // invoke the handler and mark-seen for each.
+    const buffered: Array<{ uid: number; raw: Buffer; receivedAt: Date; seq?: number }> = [];
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     for await (const msg of this.client.fetch(range as any, query)) {
       if (!this.running) return;
@@ -183,13 +220,39 @@ export class ImapMonitor {
           : typeof rawInternalDate === "string"
             ? new Date(rawInternalDate)
             : new Date();
-      await this.handler(
-        {
-          uid: msg.uid ?? 0,
-          raw,
-          receivedAt,
-          seq: msg.seq,
-        },
+      buffered.push({ uid: msg.uid ?? 0, raw, receivedAt, seq: msg.seq });
+    }
+
+    for (const item of buffered) {
+      if (!this.running) return;
+      let handled = false;
+      try {
+        await this.handler(
+          { uid: item.uid, raw: item.raw, receivedAt: item.receivedAt, seq: item.seq },
+          this.account,
+        );
+        handled = true;
+      } catch (err) {
+        // Surface the error but DO NOT mark seen — leave the message unseen
+        // so the next drain retries it.
+        this.hooks.onError?.(err as Error, this.account);
+      }
+      if (handled && item.uid > 0) {
+        await this.markSeen(item.uid);
+      }
+    }
+  }
+
+  // Mark a uid as \\Seen on the IMAP server. Best-effort: log but do not
+  // throw on failure. Worst case is the message is reprocessed on the next
+  // drain, which the in-memory dedupe cache catches anyway.
+  private async markSeen(uid: number): Promise<void> {
+    if (!this.client?.messageFlagsAdd) return;
+    try {
+      await this.client.messageFlagsAdd(String(uid), ["\\Seen"], { uid: true });
+    } catch (err) {
+      this.hooks.onError?.(
+        new Error(`mark-seen failed for uid=${uid}: ${(err as Error).message}`),
         this.account,
       );
     }

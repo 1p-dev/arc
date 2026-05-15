@@ -33,7 +33,7 @@ export type AcceptedInbound = {
 export type RejectedInbound = {
   outcome: "reject";
   message: NormalisedInboundEmail;
-  stage: "dedupe" | "filter" | "security";
+  stage: "dedupe" | "filter" | "security" | "self-loop";
   reason: string;
 };
 
@@ -103,6 +103,26 @@ export async function processMessage(
       message,
       originalOutboundMessageId: bounce.originalMessageId,
       diagnosticCode: bounce.diagnosticCode,
+    };
+  }
+
+  // 1b. Self-loop drop. If the canonicalised From matches the account's own
+  // address, we're seeing our own outbound (Gmail "All Mail" leak, mail-loop
+  // forwarder, alias bounce-back, etc.) being re-ingested. Drop here BEFORE
+  // dedupe so the dedupe cache doesn't get poisoned with our own messageIds.
+  // Bounces are already handled above; legitimate self-mail (operator emailing
+  // themselves to test) is unusual enough that we choose silent loop-prevention
+  // over the rare case.
+  const accountAddress = ctx.account.address?.toLowerCase() ?? "";
+  if (accountAddress && senders.primary && senders.primary === accountAddress) {
+    console.log(
+      `[email-channel] pipeline outcome=reject stage=self-loop reason=from matches account address account=${ctx.account.accountId} from=${senders.primary}`,
+    );
+    return {
+      outcome: "reject",
+      message,
+      stage: "self-loop",
+      reason: `inbound From (${senders.primary}) equals account address (${accountAddress})`,
     };
   }
 

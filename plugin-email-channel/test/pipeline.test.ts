@@ -178,6 +178,69 @@ describe("processMessage", () => {
     }
   });
 
+  describe("self-loop drop", () => {
+    it("rejects an inbound where From equals the account address (forward bounce-back)", async () => {
+      const c = ctx();
+      const r = await processMessage(
+        c,
+        baseMsg({
+          messageId: "loop-1@h",
+          from: { address: "support@example.com", name: null },
+          subject: "Re: ticket",
+          bodyText: "anything",
+        }),
+      );
+      expect(r.outcome).toBe("reject");
+      if (r.outcome === "reject") {
+        expect(r.stage).toBe("self-loop");
+      }
+    });
+
+    it("self-loop comparison is case-insensitive", async () => {
+      const c = ctx();
+      const r = await processMessage(
+        c,
+        baseMsg({
+          messageId: "loop-2@h",
+          from: { address: "Support@Example.COM", name: null },
+        }),
+      );
+      expect(r.outcome).toBe("reject");
+      if (r.outcome === "reject") expect(r.stage).toBe("self-loop");
+    });
+
+    it("does NOT reject mail FROM a different sender TO the account", async () => {
+      const c = ctx();
+      const r = await processMessage(
+        c,
+        baseMsg({
+          messageId: "ok-1@h",
+          from: { address: "alice@customer.com", name: null },
+        }),
+      );
+      expect(r.outcome).toBe("accept");
+    });
+
+    it("self-loop drop fires BEFORE dedupe so a future legitimate message with the same id still passes", async () => {
+      const c = ctx();
+      const a = await processMessage(c, baseMsg({ messageId: "lp@h", from: { address: "support@example.com", name: null } }));
+      const b = await processMessage(c, baseMsg({ messageId: "lp@h", from: { address: "support@example.com", name: null } }));
+      expect(a.outcome === "reject" && a.stage === "self-loop").toBe(true);
+      expect(b.outcome === "reject" && b.stage === "self-loop").toBe(true);
+      const ok = await processMessage(c, baseMsg({ messageId: "lp@h", from: { address: "alice@customer.com", name: null } }));
+      expect(ok.outcome).toBe("accept");
+    });
+
+    it("self-loop drop does NOT generate an operator alert (silent loop-prevention)", async () => {
+      const c = ctx();
+      await processMessage(
+        c,
+        baseMsg({ messageId: "silent@h", from: { address: "support@example.com", name: null } }),
+      );
+      expect((c.alerts as InMemoryAlertEmitter).alerts).toHaveLength(0);
+    });
+  });
+
   it("NEVER silently drops anything — rejected messages always generate an alert", async () => {
     const c = ctx(baseAccount({ allowFrom: ["*@customer.com"], blockSubject: ["^\\[SPAM\\]"] }));
     // Security reject
