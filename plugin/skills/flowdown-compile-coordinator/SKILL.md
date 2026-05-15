@@ -17,14 +17,35 @@ disable-model-invocation: true
 Use this only inside the coordinator session for a Flowdown compile or
 recompile job.
 
+## What you'll find
+
+You're the coordinator session for a single compile attempt. Your
+incoming context:
+
+- A **job** named for one specific flow + one specific attempt
+  (title and slug are derived from the flow name + a unique suffix).
+- A **brief** in the job's description naming the workspace, the
+  absolute FLOW.md path, and the flow name.
+- An **empty `plan.md`** in the job workspace (you write it).
+- A **build chat** that already ran pre-flight (lint, providers,
+  credentials, contacts) and is waiting for your result.
+
+Your job: write the comprehensive plan, dispatch one compile worker
+with the plan as their brief, return the worker's result to the
+build chat. **You do not write the artifact. You do not call
+`flow.build`.** Smoke tape replay inside `flow.build` IS the
+validation.
+
 ## Goal
 
 Confirm what the compile worker needs is in place, dispatch one
 worker, return the result to the build chat. The worker writes the
-artifact and calls `flow.build`; you don't.
+artifact and calls `flow_build`; you don't.
 
-Framing in `flowdown-compiler-system`. Worker procedure in
-`flowdown-compiler`.
+Framing in `flowdown-compiler-system`. Worker procedure for
+`kind: node` (the default) in `flowdown-compiler-node`; future kinds
+get sibling skills (`flowdown-compiler-<kind>`). Surface reference
+(smoke contract, exit codes) in `flowdown-tools`.
 
 ## Job hygiene
 
@@ -62,7 +83,7 @@ Run these checks in the coordinator session before dispatching:
    chat — provider setup didn't capture enough.
 4. **Credentials.** Confirm `<workspace>/config/credentials/` has
    files for every service the flow obviously needs. The expected
-   names match the table in `flowdown-compiler` → Credentials:
+   names match the table in `flowdown-compiler-node` → Credentials:
    - Telegram bot → `telegram.json`
    - Inbound email monitoring → `imap.json`
    - Direct email outbound from artifact (drafts, raw SMTP) → `smtp.json`
@@ -121,25 +142,30 @@ Which v4 template best matches the FLOW.md, and a one-paragraph
 
 ### 2. Config inventory — every operator-tunable knob
 
-For every value the operator might want to change post-compile,
-write a row:
+For every value the operator might want to change post-compile, write
+a row in the plan:
 
-| Key | Type | Default | UI label | Description (for bindings.schema.json) |
+| Key | Type | Default | UI label | Description |
 |---|---|---|---|---|
-| `idleTimeoutMs` | number | `1800000` | "Operator idle timeout (ms)" | "How long the operator has to start engaging before the soft timer fires." |
-| `urgency` | "fyi" \| "normal" \| "critical" | `"normal"` | "Operator notification urgency" | "Drives operator routing — which configured channel handles this." |
-| `goal` | string | `"Approve refund: {summary}"` | "Mediator goal" | "What the mediator says to the operator. {summary} is interpolated from the trigger payload." |
+| `idleTimeoutMs` | number | `1800000` | "Operator idle timeout (ms)" | "How long the operator has to start engaging." |
+| `urgency` | enum | `"normal"` | "Operator notification urgency" | "Drives operator routing." |
+| `goal` | string | `"Approve refund: {summary}"` | "Mediator goal" | "{summary} interpolates from trigger payload." |
+
+What goes in / what stays out / why secrets stay separate — see
+`flowdown-compiler-system` § Boundaries (the `bindings.json` bullet)
+and `flowdown-compiler-node` § Configurability for the full rules. Your
+job here is to do the inventory; the worker writes the actual
+`bindings.json` / `bindings.smoke.json` / `bindings.schema.json`
+files from your plan.
 
 Source for each row: read the FLOW.md prose. "Every 30 minutes" →
-`pollIntervalMs: 1800000`. "Ask Frank" → `operatorContactId: "frank"`
-+ a comment explaining the contact-directory lookup. "Decline if
-fraud" → `fraudDeclineReasons: ["fraud", "stolen_card"]`. "Send via
-Telegram" → `channel: "telegram"`, `account: "support"`.
+`pollIntervalMs: 1800000`. "Ask Frank" → `operatorContactId: "frank"`.
+"Decline if fraud" → `fraudDeclineReasons: ["fraud", "stolen_card"]`.
+"Send via Telegram" → `channel: "telegram"`, `account: "support"`.
 
-The rule of thumb: anything in the FLOW.md that's a number, an
+Rule of thumb: anything in the FLOW.md that's a number, an
 identifier, a piece of prose, a category list, or a flag becomes a
-config row. Hard-coded business values in the artifact body are a
-smell.
+config row.
 
 ### 3. Smoke config overrides (`bindings.smoke.json` contents)
 
@@ -180,8 +206,8 @@ mediator only completes with one of these.
 ### 5. Smoke tape entries
 
 One entry per `ask_*` / `await` the artifact will fire, with the
-`for` smokeKey and the happy-path payload that validates against the
-ask's schema:
+`for` smokeKey and a payload that validates against the ask's
+schema:
 
 ```jsonc
 [
@@ -192,12 +218,14 @@ ask's schema:
 ]
 ```
 
-For multi-branch coverage (testing both approve and decline paths),
-provide `smokeRuns: [{tape:[...]}, {tape:[...]}]`.
+Full smoke contract (one-process replay, env vars, `for` ↔
+`smokeKey` matching, `smokeRuns` shape) lives in `flowdown-tools`.
+For multi-branch coverage, list both happy and unhappy paths in
+`smokeRuns: [{tape:[...]}, {tape:[...]}]`.
 
 ### 6. Gotchas relevant to THIS flow
 
-Read through the v4 compiler's gotchas list (see `flowdown-compiler`
+Read through the v4 compiler's gotchas list (see `flowdown-compiler-node`
 § "Gotchas this system has actually hit") and call out any that apply
 to this specific flow:
 
@@ -226,15 +254,18 @@ something the plan didn't anticipate, it returns to the coordinator
 
 ## Dispatching
 
-The compile task assigns the `flowdown-compiler` skill to a worker.
-The worker reads the source, the notes, the sample events, writes
-`artifact.mjs` + `manifest.json` (with `smokeTape`), updates the
-notes, and calls `flow.build`. Worker handles its own smoke-failure
-retry budget (2 retries by default).
+The compile task assigns the per-kind worker skill (today
+`flowdown-compiler-node`; future kinds use sibling skills selected
+in the plan).
+The worker reads your `plan.md`, the source, the notes, and the
+sample events; writes `artifact.mjs` + `manifest.json` (with
+`smokeTape`) + the bindings files; updates the notes; and calls
+`flow_build`. Worker handles its own smoke-failure retry budget
+(2 retries by default).
 
-You do not call `flow.build`. You do not review the manifest. You do
+You do not call `flow_build`. You do not review the manifest. You do
 not validate the artifact files. The smoke tape replay inside
-`flow.build` *is* the validation.
+`flow_build` *is* the validation.
 
 ## Result handling
 

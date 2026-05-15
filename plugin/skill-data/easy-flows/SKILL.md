@@ -70,7 +70,7 @@ Use this lifecycle:
 
 1. Lint the `FLOW.md`.
 2. Create a compile job with `flowdown-compile`.
-3. Let the coordinator delegate to `flowdown-compiler`, extract/validate bindings, validate the output, and accept the build.
+3. Let the coordinator delegate to the `flowdown-compiler` agent (loading the per-kind worker skill, e.g. `flowdown-compiler-node`), extract/validate bindings, validate the output, and accept the build.
 4. Start the accepted artifact with `flow.runs.start`.
 
 If no accepted build exists, create a compile job first. If required bindings
@@ -166,7 +166,7 @@ Use this map whenever a user mentions flows, Flowdown, `FLOW.md`, compiling, acc
 | Manage tool surface | "what CLI should I use?", "which method lists providers?", "where is the SDK?", "check provider approval" | `flowdown-tools` | Use documented CLI/runtime paths and gateway methods. Do not invent commands or flags. |
 | Set up automatic starts | "run every weekday", "when an email arrives", "watch this API", "connect this webhook" | `provider-setup`, plus `flowdown-tools` | Tell the operator the steps; capture a real sample event; register; activate after explicit approval. |
 | Approve or activate provider | "approve this provider", "turn on this trigger", "is this provider ready?" | `provider-setup`, `flowdown-tools` | Inspect `flow.providers.approval`, explain evidence, activate only after explicit approval and no blockers. |
-| Debug trigger/provider/run | "did not fire", "fired too often", "provider approval failed", "artifact crashed" | `trigger-debugging`, `flowdown-tools`, then `flowdown` or `flowdown-compiler` as needed | Debug source trigger, accepted build, provider state, event audit, trigger match, source hash, artifact run, logs, result, and healing. |
+| Debug trigger/provider/run | "did not fire", "fired too often", "provider approval failed", "artifact crashed" | `trigger-debugging`, `flowdown-tools`, then `flowdown` or the relevant per-kind worker skill (e.g. `flowdown-compiler-node`) as needed | Debug source trigger, accepted build, provider state, event audit, trigger match, source hash, artifact run, logs, result, and healing. |
 | Credentials or secrets | "connect account", "API key", "password", "OAuth" | `agent-security`, `user-prompt` | Collect secrets through secure prompts/vault references. Never put them in `FLOW.md`, provider notes, or chat. |
 
 ## Creative compositions
@@ -193,7 +193,7 @@ Use this map whenever a user mentions flows, Flowdown, `FLOW.md`, compiling, acc
 - `flow-router` — chooses the correct Flowdown sub-workflow before acting
 - `flowdown-compile` — operator entry point: creates a managed compile job
 - `flowdown-compile-coordinator` — coordinator-session method (single worker per compile)
-- `flowdown-compiler` — the dedicated compiler agent's per-task procedure (writes artifact + manifest + notes, calls `flow.build`)
+- `flowdown-compiler-node` — the per-kind worker procedure for `kind: node` flows (writes artifact + manifest + notes, calls `flow_build`). Future kinds (Python, node-red, etc.) get sibling skills `flowdown-compiler-<kind>`.
 - `flowdown-compiler-system` — the compiler agent's persistent identity / mental model
 - `flowdown-tools` — concrete CLI and gateway method surface for Flowdown lifecycle operations
 - `provider-setup` — operator-chat-led trigger source setup (any kind: webhook, poller, IMAP, channel-message, cron, listener)

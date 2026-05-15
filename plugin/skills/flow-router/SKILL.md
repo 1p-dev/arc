@@ -91,5 +91,5 @@ If the route is ambiguous, read `easy-flows` first and make a recommendation ins
 - Do not put provider code, JSON trigger declarations, credentials, payload shapes, or cursors into `FLOW.md`.
 - Do not activate providers from inference, silence, or dry-run success alone.
 - Do not skip the compiler LLM for runnable artifacts.
-- Do not load `flowdown-compiler` in the operator session just to compile a flow. The operator session loads `flowdown-compile`, creates a background job, and the coordinator delegates to `flowdown-compiler`.
+- Do not load any per-kind worker skill (e.g. `flowdown-compiler-node`) in the operator session just to compile a flow. The operator session loads `flowdown-compile`, creates a background job, and the coordinator delegates to the `flowdown-compiler` agent.
 - Do not use shell gateway calls, long blocking compile waits, cron jobs, or background process polling in chat. Compile/recompile belongs in a job.

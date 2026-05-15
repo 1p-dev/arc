@@ -445,6 +445,14 @@ export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
   // fail tasks. Earlier split dropped these tools from general and broke
   // job execution -- see engram inbox 2026-05-11.
   general: WORKER_TOOL_KERNEL,
+  // `flowdown-compiler` agent: worker kernel plus `flow_build` (the build
+  // acceptance gate is the climax of every compile). Without an explicit
+  // entry the inferred role falls to "worker", and `flow_build` would only
+  // be hinted -- the compile worker would either reach for `exec` + curl
+  // /tools/invoke (slow, breaks parallel tool use) or have to `tools_load`
+  // it on every turn. Mirrors the same agent's skill kernel at line ~308.
+  // See engram/inbox/2026-05-15-phase9-live-e2e-on-mai.md.
+  "flowdown-compiler": [...WORKER_TOOL_KERNEL, "flow_build"],
   sandbox: [
     "read",
     "user_prompt",

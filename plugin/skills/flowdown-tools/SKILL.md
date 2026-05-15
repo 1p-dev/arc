@@ -14,6 +14,11 @@ disable-model-invocation: true
 
 # Flowdown Tools — surface reference
 
+This is the single source of truth for the Flowdown runtime + gateway
+control surface. Other skills link here rather than duplicate the
+contract. If you find a smoke / invocation / exit-code rule
+elsewhere, this file overrides it.
+
 Three surfaces, deliberately separate:
 
 - **Runtime verbs** — what compiled artifacts use to talk to the
@@ -37,6 +42,24 @@ normal language libraries (npm) and read credentials from
 `<workspace>/config/credentials/<service>.json`.
 
 Full surface spec: [SURFACE.md](../../planning/runtime-v4/SURFACE.md).
+
+## How a v4 artifact actually runs
+
+A compiled artifact is **not a long-lived process**. The runtime
+spawns it once on trigger, then once per matched event after that.
+Each invocation is a single OS process that does one of three jobs:
+
+| `EASY_INVOCATION_REASON` | What runs | How it ends |
+|---|---|---|
+| `trigger` | Read `EASY_FLOW_INPUT_JSON.payload`, fire one or more `rt.ask_*` calls, register a `rt.await({match})`, exit 0. | exit 0 with open waits → **suspended** |
+| `resume` | Read `EASY_RESUME_EVENT_JSON.event` (a `{type, payload}` produced by mediator reply / webhook callback / timer fire / channel inbound / any-of race), advance the state machine on `__rt.step`, fire more asks OR call `rt.result(...)`. | exit 0 with new open waits → suspended again; OR `rt.result(...)` then exit 0 → **completed** |
+| (final) | Just `rt.result({data})` and exit 0. After `rt.result` the runtime treats further `rt.*` calls as no-ops. | exit 0 with no waits + result → **completed** |
+
+The artifact holds nothing in memory between invocations. Per-run
+state lives in `rt.state.*` (gone after `rt.result`); cross-run
+state lives under `FLOWDOWN_APP_DATA_DIR`. At-least-once delivery
+means a resume event may be observed more than once — the artifact
+must be idempotent across replays.
 
 ## Runtime verbs (the 12)
 
@@ -199,39 +222,90 @@ The runtime force-attaches `complete_ask` / `fail_ask` / `touch` /
 `listOpenAsksForMediator(sessionKey).length > 0`. Compilers and
 artifacts NEVER call these directly; only the mediator session does.
 
-## Smoke env vars
+## Smoke is the contract
 
-When the platform runs an artifact under acceptance smoke:
+`flow.build`'s only acceptance checks are:
+
+1. Required manifest fields are present.
+2. Referenced files exist.
+3. The artifact's compiled state machine plays through the
+   manifest's `smokeTape` end-to-end without crashing.
+
+There is no shape-validator, no contracts file, no evidence
+directory. If the artifact's state machine plays through the tape
+cleanly, it ships.
+
+### Smoke runs in one process
+
+When the platform runs an artifact under acceptance smoke, three env
+vars are set:
 
 - `FLOWDOWN_TEST_MODE=1`
 - `FLOWDOWN_ACCEPTANCE_SMOKE=1`
 - `FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1`
 
-Smoke runs **in one process** — `rt.await` does NOT terminate the
-process; the runtime returns the next scripted event from
-`manifest.smokeTape` synchronously. `rt.notify_*` logs but doesn't
-deliver. `rt.webhook.register` returns a fake URL. `rt.touch` /
-`rt.extend` are no-ops.
+In smoke mode the runtime cheats so the whole flow can play out
+without spawning child processes:
 
-External libs the artifact uses directly (Stripe SDK, IMAP, raw `fetch`,
-file writes outside `FLOWDOWN_APP_DATA_DIR`) are NOT covered by the
-smoke env vars. Templates burn in the
-`if (!SMOKE) { /* external call */ }` guard at every external-call site.
+- `rt.await` does **not** terminate the process. The runtime
+  synthesises a `correlationId` for each ask, then returns the next
+  scripted event from `manifest.smokeTape` synchronously when the
+  artifact awaits.
+- `rt.notify_*` logs but doesn't deliver.
+- `rt.webhook.register` returns a fake URL.
+- `rt.touch` / `rt.extend` are no-ops.
+- The run completes when the artifact calls `rt.result(...)`.
 
-Full smoke contract: [SURFACE.md § 9](../../planning/runtime-v4/SURFACE.md#9-smoke-contract).
+External libs the artifact uses directly (Stripe SDK, IMAP, raw
+`fetch`, file writes outside `FLOWDOWN_APP_DATA_DIR`) are NOT
+covered by the smoke env vars. Templates burn in the
+`if (!SMOKE) { /* external call */ }` guard at every external-call
+site.
+
+### Tape entries match calls by `smokeKey`
+
+Each tape entry's `for` field matches the calling step's
+`metadata.__rt.smokeKey`:
+
+```jsonc
+// in artifact:
+rt.ask_human({ ..., metadata: { __rt: { smokeKey: "ask_human:step=decide_refund" } } })
+
+// in manifest.smokeTape:
+{ "for": "ask_human:step=decide_refund", "payload": { "outcome": "approved" } }
+```
+
+The compiler chooses the smokeKey scheme — step name, source
+position, hash — as long as the same key appears on the manifest
+entry AND on the matching call. Tape payloads must validate against
+the ask's schema.
+
+For multi-branch coverage (e.g. testing approve AND decline paths
+separately), use `smokeRuns: [{tape:[...]}, {tape:[...]}]`. The
+platform plays each tape in turn for acceptance.
+
+A missing tape entry causes `smoke_tape_exhausted` and the build is
+rejected.
+
+Full smoke contract:
+[SURFACE.md § 9](../../planning/runtime-v4/SURFACE.md#9-smoke-contract).
 
 ## Exit codes
 
-| Code | Meaning |
-|---|---|
-| 0 + open waits | **Suspended** — dispatcher will re-spawn on match |
-| 0 + no waits + no result | **Completed** (no work to do) |
-| 0 + `rt.result(...)` called | **Completed** with result |
-| non-zero | **Failed** — healing analysis may trigger |
-| 2 | Invalid CLI input (artifact bug) |
-
 The artifact does not signal "suspended" with a special code. The
-runtime infers it from open waits at exit-0.
+runtime infers it from open waits at exit-0:
+
+| Code | Open waits | `rt.result` called | Outcome |
+|---|---|---|---|
+| 0 | yes | — | **Suspended** — dispatcher re-spawns on match |
+| 0 | no | yes | **Completed** with result |
+| 0 | no | no | **Completed** (no work to do) |
+| non-zero | — | — | **Failed** — healing analysis may trigger |
+| 2 | — | — | Invalid CLI input (artifact bug) |
+
+After `rt.await` the artifact MUST exit 0. Don't try to keep
+running. After `rt.result(...)` the artifact MUST exit 0 — further
+`rt.*` calls are no-ops.
 
 ## Gateway management methods
 

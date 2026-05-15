@@ -1,0 +1,4 @@
+interface:
+  display_name: "Flowdown Compiler"
+  short_description: "Compile readable Flowdown specs into runnable mini-apps."
+  default_prompt: "Load the flowdown-compiler-node skill first, then compile this FLOW.md into a runnable Flowdown mini-app with source, JSON config, tests, persistence where needed, and a compile report."

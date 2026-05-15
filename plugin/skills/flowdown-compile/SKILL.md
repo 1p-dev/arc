@@ -1,9 +1,9 @@
 ---
 name: flowdown-compile
-description: Start Flowdown compile/recompile work correctly from the operator chat by creating a fresh managed compile job for each attempt. The coordinator runs as a single worker that compiles and calls flow.build itself.
+description: Start Flowdown compile/recompile work correctly from the operator chat by creating a fresh managed compile job for each attempt. The job runs a coordinator that delegates to a compile worker; this skill owns the operator-facing pre-flight and result delivery only.
 color: indigo
 emoji: "🏗️"
-vibe: One job, one plan, one worker — compile and accept in a single pass.
+vibe: One job per attempt — pre-flight in chat, dispatch to a coordinator, report back in plain English.
 metadata:
   openclaw:
     emoji: "🏗️"
@@ -17,7 +17,23 @@ disable-model-invocation: true
 Use this when the operator wants to compile, recompile, build,
 regenerate, or make a `FLOW.md` runnable. This skill is the build
 chat's procedure; the coordinator and worker behaviour live in
-`flowdown-compile-coordinator` and `flowdown-compiler`.
+`flowdown-compile-coordinator` and the per-kind worker skill
+(today `flowdown-compiler-node` for `kind: node` flows).
+
+## What you'll find
+
+Operator just asked you to compile / build / set up / make-it-run a
+flow. You're in main / build chat. Your job is the operator-facing
+half:
+
+- Read the `FLOW.md` they're pointing at.
+- Resolve the compile's external needs silently (existing providers,
+  credentials, contacts) and only ask about real gaps.
+- Create a fresh compile job and spawn the coordinator. The
+  coordinator writes the plan and dispatches the actual compile
+  worker — you don't write the artifact, you don't call `flow.build`.
+- When the job returns, tell the operator what changed in their
+  world. Plain English, no `flow_build_…` ids.
 
 ## Goal
 
@@ -200,19 +216,18 @@ Coordinator instructions:
 
 ## Telling the operator what's happening
 
-The full operator-language rules live in `flowdown-compiler-system`:
-no internal narration, no implementation jargon, plain English what's
-now true in their world. Examples specific to the compile lifecycle:
+Operator-language rules (jargon to drop, what to say instead, etc.)
+live in `flowdown-compiler-system` § "Speak like a person, not a
+system". Three compile-lifecycle specifics on top of that:
 
-After spawning the job, one short line:
-
+**After spawning the job — one short line:**
 > Setting it up now — I'll let you know once it's running.
 
-That's it. Don't live-narrate "doing the checks / starting the job /
+Don't live-narrate "doing the checks / starting the job /
 smoke-testing / registering triggers" — none of that means anything
 to the operator.
 
-When the result comes back, tell them what changed in their world.
+**When the result comes back — say what's now true in their world.**
 
 Right (success):
 > Done — the daily check-in will run every weekday at 09:00, and
@@ -221,7 +236,7 @@ Right (success):
 Wrong:
 > Build accepted. Build ID: `flow_build_00m…`. Smoke run:
 > `00moudc…`. Registered triggers: `weekday-start`, `timeout-sweep`,
-> `frank-telegram-reply`. No provider follow-up needed.
+> `frank-telegram-reply`.
 
 Right (failure):
 > Hit a snag while testing it — it tried to send a real Telegram

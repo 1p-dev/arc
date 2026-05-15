@@ -52,7 +52,7 @@ const NOOP_DISPATCHER = {
  *
  * The blank line separates the header from the original body. Flows that
  * care about subject parse the first lines (see
- * references/channels/email.md in the flowdown-compiler skill). Flows
+ * references/channels/email.md in the flowdown-compiler-node skill). Flows
  * that don't care just see slightly longer text.
  *
  * `RawBody` (a separate MsgContext field) keeps the unprefixed original

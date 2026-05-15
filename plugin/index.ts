@@ -1472,7 +1472,7 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createFlowRunsGetToolV4());
     // flow_build is the v4 build acceptance gate — workers used to hand-roll
     // a WebSocket gateway client to reach flow.build (an anti-pattern lifted
-    // into flowdown-compiler/SKILL.md the hard way after several worker
+    // into flowdown-compiler-node/SKILL.md the hard way after several worker
     // sessions reinvented it). Exposing it as a plugin tool here means the
     // worker just calls it like flow_runs_start. See flowBuildTool.ts.
     api.registerTool((_ctx: any) => createFlowBuildToolV4());

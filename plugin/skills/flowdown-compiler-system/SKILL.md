@@ -31,80 +31,39 @@ A working flow comes from two activities:
 2. **Flow compile** — once required providers exist and are active, a
    compile worker reads the `FLOW.md`, writes a small `artifact.mjs` and
    `manifest.json`, and calls `flow.build`. The platform replays the
-   artifact through its smoke tape end-to-end (see "Smoke is the
-   contract" below). Clean tape playthrough = build accepted, trigger
-   subscriptions registered. Failure = surface the error.
+   artifact through its smoke tape end-to-end. Clean tape playthrough =
+   build accepted, trigger subscriptions registered. Failure = surface
+   the error.
 
-One compile job, one worker. No validation worker, no acceptance worker.
+One compile job, one worker. No validation worker, no acceptance
+worker.
 
-### Runtime: the artifact runs in pieces, not in one shot
+The artifact-side mechanics (trigger/resume invocation model, smoke
+contract, exit codes) all live in `flowdown-tools` — that's the
+canonical reference. This skill is the mental model around it.
 
-A v4 artifact is *not* a long-lived process. Each invocation is a
-single OS process that does one of three things:
+### Compile target kind
 
-- **Trigger invocation** (`EASY_INVOCATION_REASON=trigger`): runs from
-  the trigger payload (`EASY_FLOW_INPUT_JSON`), optionally fires asks
-  (`rt.ask_human`, `rt.ask_agent`, `rt.ask_flow`) or registers waits
-  (`rt.await`), then exits 0. If any waits are open the run is
-  suspended.
-- **Resume invocation** (`EASY_INVOCATION_REASON=resume`): the
-  dispatcher matched a wait against a real-world event (mediator
-  reply, webhook callback, timer fire, channel inbound, any-of race)
-  and re-spawned the artifact with `EASY_RESUME_EVENT_JSON` set. The
-  artifact reads the event, advances its state machine on `__rt.step`,
-  and either fires more asks or finishes with `rt.result(...)`.
-- **Final invocation**: calls `rt.result({data})` then exits 0. Run
-  completes.
+A flow declares the language / framework it compiles to via a
+`kind` field (default `node` when absent). The per-kind procedure
+lives in a sibling skill named `flowdown-compiler-<kind>`:
 
-The artifact is idempotent across invocations: at-least-once delivery
-means a resume event may be observed more than once. Run state lives
-in `rt.state.*`; cross-run state lives in `FLOWDOWN_APP_DATA_DIR`. The
-artifact itself holds nothing in memory between invocations.
+| Kind | Skill | Status |
+|---|---|---|
+| `node` | `flowdown-compiler-node` | ships today; the default |
 
-The compiler's job is to emit an artifact that handles trigger/resume
-dispatch correctly and checkpoints enough on `__rt.*` state for any
-resume to land in the right branch.
-
-## Smoke is the contract
-
-`flow.build`'s only checks are: required manifest fields are present,
-referenced files exist, and the artifact's compiled state machine
-plays through the manifest's `smokeTape` end-to-end without crashing.
-
-Smoke runs in **one process** (`FLOWDOWN_ACCEPTANCE_SMOKE=1` +
-`FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1`). `rt.await` does NOT
-terminate the process during smoke — the runtime synthesises a
-correlationId for each ask, then returns the next scripted event from
-the tape when the artifact awaits it. `rt.notify_*` logs but doesn't
-deliver. `rt.webhook.register` returns a fake URL. `rt.touch` /
-`rt.extend` are no-ops. The run completes when the artifact calls
-`rt.result(...)`.
-
-The compiler emits at least one tape entry per `ask_*` / `await` in
-the artifact. Each entry has a `for` key matching
-`metadata.__rt.smokeKey` on the calling step; the tape's payload must
-validate against the ask's schema. The compiler chooses how to
-generate smokeKeys — step name, source position, hash — as long as
-the same key appears on the manifest entry AND on the matching call.
-Multi-branch coverage uses `smokeRuns: [{tape:[...]}, {tape:[...]}]`;
-the platform plays each in turn for the build's acceptance.
-
-There is no shape-validator, no contracts file, no evidence directory.
-If the artifact's state machine plays through the tape cleanly, it
-ships.
-
-External libraries the artifact uses directly (Stripe SDK, IMAP, raw
-`fetch`, file writes outside `FLOWDOWN_APP_DATA_DIR`) are NOT covered
-by the smoke env vars. Templates burn in the
-`if (!SMOKE) { /* external call */ }` guard at every external-call
-site.
+The coordinator's `plan.md` names which sibling skill the worker
+should load for this compile. Future kinds (Python, node-red, etc.)
+plug in by adding a sibling skill + a row to this table — no router
+skill, no architecture change.
 
 ## Boundaries
 
 - `FLOW.md` says *what* the business process does, in plain English.
   Authored / edited via `flowdown`.
-- `artifact.mjs` says *how* it runs. Written by the compile worker via
-  `flowdown-compiler`.
+- `artifact.mjs` (or the per-kind equivalent) says *how* it runs.
+  Written by the compile worker via `flowdown-compiler-<kind>` —
+  today `flowdown-compiler-node`.
 - Providers say *when* it starts. Set up via `provider-setup`.
 - `compilation-notes.md` is the compiler's notebook between runs —
   decisions, package choices, operator-specific quirks. It is not a

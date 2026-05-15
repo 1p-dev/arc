@@ -133,7 +133,7 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
         skill: {
           type: "string",
           description:
-            "Optional. Exact name of the skill this lesson belongs to (e.g. 'flowdown-compiler', 'frontend-design'). When set, the lesson is appended to that skill's NOTES.md and travels with the skill. Resolution matches skills_load (workspace > role > global > child).",
+            "Optional. Exact name of the skill this lesson belongs to (e.g. 'flowdown-compiler-node', 'frontend-design'). When set, the lesson is appended to that skill's NOTES.md and travels with the skill. Resolution matches skills_load (workspace > role > global > child).",
         },
         kind: {
           type: "string",

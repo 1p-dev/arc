@@ -43,7 +43,9 @@ const FLOWDOWN_SKILL_HINTS = [
   "flowdown",
   "flowdown-compile",
   "flowdown-compile-coordinator",
-  "flowdown-compiler",
+  // Per-kind worker procedure skills. Today only the Node flavour exists;
+  // future kinds (Python, node-red, etc.) add sibling entries here.
+  "flowdown-compiler-node",
   "flowdown-compiler-system",
   "flow-router",
   "flowdown-tools",
@@ -188,6 +190,12 @@ async function ensureFlowdownCompilerPromptConfig(
   const requiredHints = getDefaultHintedSkills(FLOWDOWN_COMPILER_AGENT_ID);
   const currentForce = Array.isArray(base.skills?.forceLoaded) ? base.skills.forceLoaded : [];
   const currentHints = Array.isArray(base.skills?.hinted) ? base.skills.hinted : [];
+  // Tools force-loading for this agent is handled by ROLE_TOOL_FORCE_DEFAULTS
+  // in prompt-config.ts (worker kernel + flow_build). Do NOT set a per-agent
+  // tools.forceLoaded override here — the override REPLACES the role kernel
+  // (see getEffectiveToolsConfig), which would silently strip read/write/exec/
+  // task_claim/etc. and leave the worker with only the listed tools.
+  // Strip any previously-set per-agent tools override so the role kernel wins.
   const next: PromptConfig = {
     ...base,
     plugin: {
@@ -199,15 +207,19 @@ async function ensureFlowdownCompilerPromptConfig(
       hinted: [...new Set([...requiredHints, ...currentHints, ...FLOWDOWN_SKILL_HINTS])],
     },
   };
+  // Drop any tools field that was written by a prior version of this function;
+  // the role kernel now carries flow_build via ROLE_TOOL_FORCE_DEFAULTS.
+  if (next.tools) delete next.tools;
 
   const changed =
     !existing ||
     JSON.stringify(base.plugin) !== JSON.stringify(next.plugin) ||
-    JSON.stringify(base.skills ?? { forceLoaded: [], hinted: [] }) !== JSON.stringify(next.skills);
+    JSON.stringify(base.skills ?? { forceLoaded: [], hinted: [] }) !== JSON.stringify(next.skills) ||
+    base.tools !== undefined;
   if (!changed) return;
 
   await writePromptConfig(workspace, next);
-  log.info("agent-provision: enforced Flowdown compiler force-loaded and hinted skills");
+  log.info("agent-provision: enforced Flowdown compiler force-loaded skills (tools handled by role kernel)");
 }
 
 /** Resolve the avatars asset directory relative to this module. */

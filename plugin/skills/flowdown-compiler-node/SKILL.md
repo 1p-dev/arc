@@ -1,15 +1,44 @@
 ---
-name: flowdown-compiler
-description: Take a Flowdown FLOW.md (or PROVIDER.md), write a small mini-application that runs the process under Flow Runtime v4 (trigger + resume invocations, ask_human/ask_agent/ask_flow, in-process smoke tape), then call flow.build. Use when the operator asks to compile, build, regenerate, or rebuild a Flowdown flow or provider.
+name: flowdown-compiler-node
+description: Compile a Flowdown FLOW.md (or PROVIDER.md) into a Node.js artifact (artifact.mjs) that runs under Flow Runtime v4 — trigger + resume invocations, ask_human/ask_agent/ask_flow, in-process smoke tape, then call flow_build. Loaded by the flowdown-compiler agent when the target kind is `node` (the default). Other languages / frameworks (Python, node-red, etc.) will live in sibling skills selected by the coordinator's plan.
 color: indigo
 emoji: "🏗️"
 vibe: Writes plain Node mini-apps from readable Flowdown specs — exit-and-resume on rt.await, schema-validated mediator replies, smoke-tested via tape replay.
 ---
 
-# Flowdown Compiler — worker procedure
+# Flowdown Compiler — Node worker procedure
 
-Framing in `flowdown-compiler-system`. Surface reference in
-`flowdown-tools`. This skill is the procedure for the compile worker.
+This is the Node.js flavour of the worker procedure. The
+flowdown-compiler agent loads it when the flow's compile target is
+`node` (today's default and only kind). Future per-kind siblings
+(e.g. `flowdown-compiler-python`, `flowdown-compiler-noderedish`)
+will own the same role for other languages / frameworks.
+
+Framing in `flowdown-compiler-system`. Surface reference (runtime
+verbs, smoke contract, exit codes) in `flowdown-tools`. This skill is
+the procedure for the compile worker when emitting Node artifacts.
+
+## What you'll find when you start
+
+You're spawned as a worker by the compile coordinator. Your incoming
+context:
+
+- A **task brief** in the worker's job context naming the flow + the
+  absolute path to its `FLOW.md`.
+- A **`plan.md`** in the job workspace written by the coordinator
+  with: which template to start from, the config inventory the
+  artifact needs to expose, the schema per `ask_*`, the smoke tape
+  payloads, and any flow-specific gotchas. Read it first; it
+  contains the design decisions you'd otherwise re-derive.
+- A **flow source dir** at `<workspace>/flows/<name>/` containing the
+  `FLOW.md` and (often) prior `compilation-notes.md`,
+  `bindings.json`, `bindings.smoke.json` from earlier compiles.
+
+Your one big tool is `flow_build` — force-loaded for this agent so
+you can call it as a normal tool. If the tool isn't visible in your
+catalog, run `tools_load({names: ["flow_build"]})` first. Don't
+shell out to `curl /tools/invoke` — that's the slow path the tool
+exists to replace.
 
 ## Goal
 
@@ -24,19 +53,31 @@ In the candidate build directory:
 
 - `artifact.mjs` (or `provider.mjs` for provider compiles) — the program
 - `manifest.json` — the build manifest (with `smokeTape`)
+- `bindings.json` + `bindings.smoke.json` + `bindings.schema.json`
+  — operator-tunable config (production / smoke / schema)
 - `compilation-notes.md` (or `provider-notes.md`) — what you decided
   this time so the next compile reuses it
 
-Then call `flow.build`. Smoke tape replay clean = build saved + trigger
-subscriptions registered. Smoke fail = read the actual error, fix the
-artifact, retry. Default budget: 2 retries.
+Then call `flow_build`. Smoke tape replay clean = build saved +
+trigger subscriptions registered. Smoke fail = read the actual error,
+fix the artifact, retry. Default budget: 2 retries.
 
 ## Start from a template
 
 Every artifact starts as a copy of the closest template under
-`references/templates/`. Do not write from scratch — the templates
-encode the gotchas. Edit the constants and the marked adapt-these
-blocks; leave the boilerplate.
+`references/templates/` *inside this skill's directory*. The full path
+on a deployed host is:
+
+```
+~/.openclaw/extensions/team-orchestration/skills/flowdown-compiler-node/references/templates/<name>.mjs
+```
+
+(NOT `.../flowdown/references/templates/` — that path doesn't exist;
+templates live with the skill, not with the runtime.)
+
+Do not write from scratch — the templates encode the gotchas. Edit
+the constants and the marked adapt-these blocks; leave the
+boilerplate.
 
 | Template | When |
 |---|---|
@@ -122,29 +163,24 @@ decline path separately):
 
 The platform plays each tape in turn for acceptance.
 
-## Smoke tape
+## Smoke tape — the compiler's responsibilities
 
-The v4 smoke contract is **in-process tape replay**. `rt.await` does
-NOT terminate the process during smoke; it returns the next scripted
-event from `manifest.smokeTape` synchronously (full rules in
-`flowdown-tools` § Smoke env vars and `SURFACE.md § 9`).
-
-Compiler responsibilities:
+Full smoke contract (one-process replay, env vars, `for` ↔ `smokeKey`
+matching, `smokeRuns` shape) lives in `flowdown-tools`. Your
+side of the contract:
 
 - **Emit at least one tape entry per `rt.ask_*` / `rt.await` call.** A
   missing entry causes `smoke_tape_exhausted` and the build is
   rejected.
 - **Attach a stable `metadata.__rt.smokeKey` to each ask / await call**
   in the artifact, and set the tape entry's `for` field to the same
-  value. The runtime matches `for` ↔ `__rt.smokeKey` literally.
-- **Pick a deterministic smokeKey scheme.** Step name (`"ask_human:step=decide_refund"`),
-  source position, hash of source range — anything works, as long as
-  the same key appears on the manifest entry AND on the matching call
-  at runtime.
-- **Tape payloads must validate against the ask's schema.** Use a
-  happy-path payload for the default tape; multi-branch coverage via
-  `smokeRuns`.
-- **Source-level `> **Smoke:**` hints in FLOW.md can pin a specific
+  value. Pick a deterministic scheme — step name
+  (`"ask_human:step=decide_refund"`), source position, hash — as long
+  as the keys match on both sides.
+- **Tape payloads must validate against the ask's schema.** Happy-path
+  payload for the default tape; multi-branch coverage via
+  `smokeRuns: [{tape:[...]}, {tape:[...]}]`.
+- **Source-level `> **Smoke:**` hints in FLOW.md pin a specific
   outcome.** Otherwise pick the happy-path branch.
 
 ## Worker-context anti-patterns that have actually bitten
@@ -160,7 +196,13 @@ Skip these.
 The worker calls `flow_build` directly. It's a plugin tool wired into
 the v4 runtime allowlist, so it's there by default with no env-var
 setup, no WebSocket dance, no sqlite3 hackery. Body shape matches the
-underlying `flow.build` RPC; the tool just wraps it:
+underlying `flow.build` RPC; the tool just wraps it.
+
+**`flow_build` is force-loaded for the flowdown-compiler agent — but
+if it isn't in your tool catalog yet, run
+`tools_load({names: ["flow_build"]})` first to attach the schema.
+Don't fall back to `exec curl /tools/invoke`; that's the slow path
+the tool exists to replace.**
 
 ```jsonc
 flow_build({
@@ -208,7 +250,7 @@ tool exists precisely to avoid them):
   registration. The build row appears but it's not actually a
   smoke-validated build.
 
-### Artifact imports MUST be bare specifiers — symlink the package first
+### Artifact imports MUST be bare specifiers — symlink the runtime dir
 
 Generated `artifact.mjs` files import the SDK + helpers via bare
 specifiers:
@@ -219,12 +261,12 @@ import { loadFlowConfig, runArtifact, setStep, smokeOverrideTarget }
   from "flowdown-runtime/helpers";
 ```
 
-The `flowdown-runtime` package is NOT directly resolvable from a
-flow workspace — Node's resolver looks in `flows/<name>/node_modules/`
-and parent dirs but doesn't find the runtime under
-`~/.openclaw/extensions/team-orchestration/flowdown/runtime/js/`.
-**Before writing the artifact, link the package into the flow's
-node_modules:**
+The `flowdown-runtime` package isn't installed via npm — the runtime
+ships with the platform under `~/.openclaw/extensions/team-orchestration/flowdown/runtime/js/`.
+That directory carries its own `package.json` with an `exports` map
+(`.` → `flowdown-runtime.mjs`, `./helpers` → `helpers.mjs`), so a
+plain symlink into the flow's `node_modules` is enough to make the
+bare imports resolve:
 
 ```bash
 FLOW_DIR=/home/operator/.openclaw/workspaces/main/flows/<name>
@@ -233,15 +275,23 @@ mkdir -p "$FLOW_DIR/node_modules"
 ln -snf "$RUNTIME_DIR" "$FLOW_DIR/node_modules/flowdown-runtime"
 ```
 
-(The `flowdown-runtime` directory has its own `helpers.mjs` so the
-`flowdown-runtime/helpers` subpath resolves naturally — no
-package.json `exports` map needed.)
+Verify by running `node --input-type=module -e "import('flowdown-runtime')"`
+from `$FLOW_DIR` — should resolve without error.
 
 **Do NOT fall back to absolute filesystem paths** like
 `/home/.../flowdown-runtime.mjs` in the import statement — that
-breaks portability and ties the build to one machine. Two real
-worker sessions (2026-05-15) have done this and produced artifacts
-that won't run on any other host. The symlink is the answer.
+breaks portability and ties the build to one machine.
+
+**Do NOT hand-craft a wrapper `node_modules/flowdown-runtime/`
+directory with its own package.json + symlinked .mjs files.** The
+runtime's own package.json + a single dir-symlink is all you need.
+If a previous worker created such a wrapper, delete it before
+re-symlinking:
+
+```bash
+rm -rf "$FLOW_DIR/node_modules/flowdown-runtime"
+ln -snf "$RUNTIME_DIR" "$FLOW_DIR/node_modules/flowdown-runtime"
+```
 
 ### Use `smokeOverrideTarget` for smoke branching, don't invent your own
 
@@ -271,10 +321,22 @@ Two tables that look obvious but aren't:
   `lastError`). The full trigger declaration is in `declaration`
   (JSON), not in a `type` column.
 
-When investigating smoke results / trigger state, run `.tables`
-first and `.schema <table>` second to get the column list before
-querying. Two worker sessions (2026-05-15) burned time on
-`no such table` / `no such column` errors here.
+Each `flow_*` table uses a different key column for "this run":
+
+| Table | Key column for the run |
+|---|---|
+| `flow_runs` | `id` |
+| `flow_events` | `runId` |
+| `flow_run_state` | `runId` |
+| `flow_run_waits` | `runId` |
+| `pending_asks` | `ownerRunId` |
+| `flow_builds` | `id` (build id, NOT a run id) |
+
+A generic "WHERE runId OR id OR ownerRunId" query across multiple
+tables fails on whichever table doesn't have the column. Run
+`.schema <table>` for each table you intend to query before writing
+the SQL. Two worker sessions (2026-05-15) burned time on
+`no such column` errors from this pattern.
 
 ### Don't `find | xargs grep` over `dist/` or binary assets
 
@@ -479,23 +541,21 @@ closely matches and the per-channel notes in
 
 ## What the artifact must honour
 
-The v4 artifact is a sequence of process invocations. The runtime
-spawns it once on trigger; once per matched event after that.
-
-### Use the SDK
+`flowdown-tools` § "How a v4 artifact actually runs" describes the
+trigger/resume/final invocation model and exit-code semantics —
+read it once. The shape of `main()` you'll write:
 
 ```js
 import { FlowdownRuntime } from "flowdown-runtime";
+import { runArtifact, currentStep, setStep } from "flowdown-runtime/helpers";
 
 async function main() {
   const rt = FlowdownRuntime.fromEnv();
 
-  if (rt.reason === "trigger") {
-    return handleTrigger(rt);
-  }
+  if (rt.reason === "trigger") return handleTrigger(rt);
 
   // reason === "resume"
-  const step = await rt.state.get({ key: "__rt.step" }).then(s => s.value);
+  const step = await currentStep(rt);
   switch (step) {
     case STEP.AWAITING_DECISION:
       return handleDecision(rt, rt.resumeEvent.event);
@@ -503,54 +563,25 @@ async function main() {
       return rt.result({ data: { ok: false, error: "unknown_resume_step", step } });
   }
 }
+
+runArtifact(main);
 ```
 
 `rt.reason` reads `EASY_INVOCATION_REASON`; `rt.input` parses
-`EASY_FLOW_INPUT_JSON`; `rt.resumeEvent` parses `EASY_RESUME_EVENT_JSON`
-(null on trigger).
+`EASY_FLOW_INPUT_JSON`; `rt.resumeEvent` parses
+`EASY_RESUME_EVENT_JSON` (null on trigger).
 
-### Trigger invocation
+### Smoke guards on YOUR direct calls
 
-- Read the trigger payload from `rt.input.payload`.
-- Optionally checkpoint via `rt.state.set` before firing asks.
-- Fire `rt.ask_human` / `rt.ask_agent` / `rt.ask_flow` to get
-  correlationIds.
-- Register a wait via `rt.await({match: {kind:"correlation", id:...}})`.
-- Process exits 0 inside `rt.await`. The runtime treats
-  exit-0-with-open-waits as **suspended**.
-
-### Resume invocation
-
-- Read `rt.resumeEvent.event` for the matched event (`{type, payload}`).
-- Switch on `event.type` for **three branches** — one of these always
-  fires for every ask:
-  - `ask.completed` → typed payload validates against the ask's schema
-  - `ask.timeout` → `payload.reason: "idle" | "hard_deadline"`
-  - `ask.failed` → `payload.reason: "validation_exhausted" | "mediator_aborted" | ...`
-- Either fire more asks + `rt.await` again, or finish with
-  `rt.result({data:...})` and exit 0.
-
-### Final invocation
-
-- `rt.result({data})` is terminal. After this, `rt.*` calls are no-ops.
-- Always exit 0 right after.
-
-### Smoke guards
+`rt.notify_*` and mediator-bound `rt.ask_*` paths already dry-run
+under `FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1`. Your direct npm
+calls (Stripe, IMAP, raw `fetch`, file writes outside
+`FLOWDOWN_APP_DATA_DIR`) are NOT covered — guard them yourself:
 
 ```javascript
 const SMOKE = process.env.FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS === "1";
-```
-
-Then guard every external call:
-
-```javascript
 if (!SMOKE) await stripe.charges.create({ ... });
 ```
-
-`rt.notify_*` and the mediator-bound `ask_*` paths already dry-run
-inside the runtime under this flag. Your direct npm calls (Stripe,
-IMAP, raw `fetch`, file writes outside `FLOWDOWN_APP_DATA_DIR`) are
-NOT covered — guard them yourself.
 
 ### Long loops INSIDE one invocation
 
@@ -575,21 +606,23 @@ reference.
 
 These are the failures that burn retry budget if you forget them. The
 templates implement them all; check yours has them after editing. The
-1-11 list comes from the first real-world deploy on mai
-(`engram/inbox/2026-05-14-runtime-v4-real-world-mai.md`) plus the six
-must-bake patterns documented in the templates README.
+list comes from the first real-world deploy on mai
+(`engram/inbox/2026-05-14-runtime-v4-real-world-mai.md`) + the
+2026-05-15 phase 9 sessions.
 
-1. **Three-branch resume dispatch is mandatory.** Every `ask_*`
-   produces exactly one of `ask.completed | ask.timeout | ask.failed`.
-   The artifact MUST handle all three. Emitting only the happy path
-   means timeouts and validation failures crash the run instead of
-   degrading cleanly.
+### Things every artifact must do
 
-2. **Use `target: {kind: "operator"}` in production artifacts.** The
-   runtime resolves it via the contacts directory + urgency to pick
-   the right channel. Avoid hard-coded sessionKeys in production —
-   those are smoke-test affordances only. If a compiled flow ever uses
-   `kind: "session"`, that's a smell.
+1. **Three-branch resume dispatch.** Every `ask_*` produces exactly
+   one of `ask.completed | ask.timeout | ask.failed`. The artifact
+   MUST handle all three. Emitting only the happy path means timeouts
+   and validation failures crash the run instead of degrading
+   cleanly.
+
+2. **`target: {kind: "operator"}` in production.** The runtime
+   resolves it via the contacts directory + urgency to pick the right
+   channel. Hard-coded sessionKeys in production are smoke-test
+   affordances only. If a compiled flow ever uses `kind: "session"`
+   without the smoke-override pattern below, that's a smell.
 
 3. **Pass `greeting:` on every `ask_human`.** The runtime sends the
    greeting on the resolved channel BEFORE suspending so the operator
@@ -601,38 +634,78 @@ must-bake patterns documented in the templates README.
    greeting: `Quick approval needed — ${summary}.`
    ```
 
-4. **Support the `input.mediatorSessionKey` smoke override.** Production
-   targets `{kind:"operator"}`; smoke tapes pass
-   `input.mediatorSessionKey` to pin the ask to a synthetic session
-   they can complete from outside via the plugin tool. One-liner:
+4. **`ask_human({target:{kind:"operator"}})` REQUIRES the smoke
+   override AND a smoke input mediatorSessionKey.** Without both,
+   smoke can't resolve the operator destination — the ask returns
+   without a `correlationId`, and the next `rt.await({match:{kind:
+   "correlation", id: undefined}})` fails with `match.id is required`.
+   This is the most-bitten smoke failure (3 of 4 r12 smoke runs).
+
+   Two changes the artifact MUST make together:
+
+   **(a)** Wrap the target with `smokeOverrideTarget` from helpers:
    ```js
-   const target = typeof rt.input?.mediatorSessionKey === "string"
-       && rt.input.mediatorSessionKey.trim()
-     ? { kind: "session", sessionKey: rt.input.mediatorSessionKey.trim() }
-     : { kind: "operator" };
+   import { smokeOverrideTarget } from "flowdown-runtime/helpers";
+   const target = smokeOverrideTarget(rt, { kind: "operator" });
+   const ask = await rt.ask_human({ target, goal, schema, greeting });
    ```
+
+   **(b)** The smoke tape's run input MUST include
+   `mediatorSessionKey`. In `manifest.smokeTape` (or each
+   `smokeRuns[].tape`), set the run-level `input` (NOT the per-tape
+   payload):
+   ```jsonc
+   {
+     "smokeRuns": [{
+       "input": { "mediatorSessionKey": "smoke:<flow-name>" },
+       "tape": [
+         { "for": "ask_human:step=decide", "payload": { "outcome": "approved" } }
+       ]
+     }]
+   }
+   ```
+
+   Without **(b)**, `smokeOverrideTarget` falls through to
+   `{kind:"operator"}` and smoke tries to resolve a real channel —
+   which fails with no contacts directory entry.
 
 5. **Schemas are mandatory on `ask_*`.** The mediator validates
    payloads against the schema before publishing `ask.completed`.
-   Free-text answers use `{type: "string"}`; multi-outcome answers use
-   `oneOf` discriminated by a `const` outcome field. Derive the schema
-   from the FLOW.md outcome clauses — every variant the source
+   Free-text answers use `{type: "string"}`; multi-outcome answers
+   use `oneOf` discriminated by a `const` outcome field. Derive the
+   schema from the FLOW.md outcome clauses — every variant the source
    mentions MUST appear in the schema.
 
-6. **`__rt.*` is the compiler's private state-machine namespace.** Use
-   it freely (`__rt.step`, `__rt.attempt`, etc.). The runtime no
-   longer blocks artifact-side writes there. Always checkpoint enough
-   on `__rt.*` for the resume handler to reconstruct what step it's
-   in.
+6. **Checkpoint `__rt.step` before suspending.** `__rt.*` is the
+   compiler's private state-machine namespace; the runtime no longer
+   blocks artifact-side writes there. The resume handler reads
+   `__rt.step` to dispatch to the right branch — if you don't write
+   it before `rt.await`, the resume lands in the default case and
+   the run looks broken.
 
-7. **`rt.await` is the ONLY way to suspend.** After `rt.await({match})`
-   the artifact MUST exit 0. The runtime treats
-   exit-0-with-open-waits as **suspended**. Don't try to keep running
-   after rt.await.
+7. **Keep action paths idempotent.** At-least-once delivery means the
+   artifact can be re-spawned for the same resume event. Action paths
+   (issue the refund, send the email, mark fulfilled) must be safe
+   to replay — guard with state checks or external dedup keys.
 
-8. **`rt.result` is terminal.** Calling `rt.result(data)` marks the
-   run completed. After that, `rt.*` calls are no-ops. Always exit 0
-   right after.
+### Things you'll be tempted to do but shouldn't
+
+8. **Guard `rt.notify_human` against smoke even though the docs say
+   it auto-dryruns.** Auto-dryrun works when the runtime can
+   resolve the target. For `target.kind:"operator"` in a smoke
+   workspace with no contacts directory entry, `notify_human`
+   still returns an error and your trigger handler crashes before
+   reaching `ask_human`. Always guard:
+   ```js
+   const SMOKE = process.env.FLOWDOWN_ACCEPTANCE_SMOKE === "1"
+              || process.env.FLOWDOWN_TEST_MODE === "1"
+              || process.env.FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS === "1";
+   if (!SMOKE) {
+     await rt.notify_human({ target: { kind: "operator" }, message, urgency });
+   } else {
+     await rt.log("info", "skipped notify_human in smoke", { target: "operator" });
+   }
+   ```
 
 9. **Don't `tools_load` from artifacts.** That's an LLM-only
    affordance and risks the auto-bump deadlock (real bug from the
@@ -640,20 +713,15 @@ must-bake patterns documented in the templates README.
    execution use `flow.runtime.tools.call` directly via the CLI / RPC
    surface.
 
-10. **Don't pass `value: undefined` to `rt.state.set`.** The gateway
-    validator throws "value is required" because `JSON.stringify`
-    drops the field. Pass `null` for explicitly-empty state, or skip
-    the call.
+9. **Don't pass `value: undefined` to `rt.state.set`.** The gateway
+   validator throws "value is required" because `JSON.stringify`
+   drops the field. Pass `null` for explicitly-empty state, or skip
+   the call.
 
-11. **Don't poll. Use `rt.await` with a timer matcher.** "Wait 5
+10. **Don't poll. Use `rt.await` with a timer matcher.** "Wait 5
     minutes then check" is
     `rt.await({match: {kind:"timer", at: nowPlusMs(5*60_000)}, timeoutMs: ...})`,
     not a `setTimeout` loop. The dispatcher's sweep handles it.
-
-12. **Keep idempotent action paths.** At-least-once delivery means the
-    artifact can be re-spawned for the same resume event. Action paths
-    (issue the refund, send the email, mark fulfilled) must be safe to
-    replay — guard with state checks or external dedup keys.
 
 ## Configuration & durable state
 
