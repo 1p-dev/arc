@@ -133,11 +133,12 @@ artifact with `EASY_INVOCATION_REASON=resume` and
 
 ### WEBHOOK — register external callback URL
 
-> **Status:** Design-locked in [SURFACE.md § 3](../../planning/runtime-v4/SURFACE.md), not yet implemented in the gateway (no `webhook.ts` in `plugin/src/runtime-v4/`). Compilers should NOT emit `rt.webhook.register` calls in production templates until this lands. The `webhook-then-approve` template ships in `references/templates/` but its README carries a matching caveat — use a non-webhook trigger + an operator-approval step until the verb lands.
+> **Status:** Shipped. Domain in `plugin/src/webhooks/` (peer to runtime-v4 — the registry isn't flow-specific). Verb is feature-namespaced (`webhook.*`, not `flow.runtime.webhook.*`) so non-flow consumers can use the same surface. Both modes (one-shot per-run + persistent triggers) live, see [`flow-webhooks` skill](../flow-webhooks/SKILL.md).
 
 | SDK | CLI | Gateway RPC |
 |---|---|---|
-| `rt.webhook.register({expiry?})` | `flowdown rpc flow.runtime.webhook.register --json '{...}'` | `flow.runtime.webhook.register` |
+| `rt.webhook.register({expiryMs})` | `flowdown rpc webhook.register --json '{...}'` | `webhook.register` |
+| `rt.webhook.revoke({name})` | `flowdown rpc webhook.revoke --json '{...}'` | `webhook.revoke` |
 
 Returns `{correlationId, url}`. The artifact passes the URL to the
 external system; on POST, the runtime publishes

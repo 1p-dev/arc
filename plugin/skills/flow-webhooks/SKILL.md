@@ -139,7 +139,7 @@ The underlying `webhook_registrations` table + `registerWebhook()` + `webhook.fi
 
 ```js
 // From plugin code, not from a flow artifact:
-import { registerWebhook } from "./runtime-v4/webhook.js";
+import { registerWebhook } from "./webhooks/webhook.js";
 import { getInternalBus } from "./runtime-v4/eventBus.js";
 
 const reg = registerWebhook({
@@ -161,7 +161,7 @@ getInternalBus().on("runtime_v4.event", ({ event }) => {
 // Hand reg.url to whoever needs to call it.
 ```
 
-The verb `flow.runtime.webhook.*` is named for the SDK consumer; the registry under it is generic. If a non-flow caller becomes a regular pattern, a neutral `gateway.webhook.*` namespace + module relocation to `plugin/src/webhooks/` is a small refactor — flagged in `planning/runtime-v4/SURFACE.md` as a possible follow-up.
+The gateway verb is namespaced as `webhook.*` (not `flow.runtime.webhook.*`) and the domain lives in `plugin/src/webhooks/` — peer to `runtime-v4/`, not under it. The flow-runtime SDK exposes the same primitives via `rt.webhook.*` for the artifact-author's convenience, but the underlying registry, table, and HTTP route are generic. Non-flow consumers (other plugins, agent tools) call the gateway RPC or the in-process `registerWebhook()` API directly.
 
 ## Persistent webhook triggers (each POST = a new flow run)
 

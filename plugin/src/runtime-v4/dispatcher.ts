@@ -23,7 +23,7 @@ import { resolveConversationBindingRecord } from "openclaw/plugin-sdk/conversati
 import { findChannelByAddress } from "./contacts.js";
 import { publishEvent, getInternalBus } from "./eventBus.js";
 import { matchEvent, findWinningChildMatcher } from "./matcher.js";
-import { findExpiredWebhooks, revokeWebhook } from "./webhook.js";
+import { findExpiredWebhooks, revokeWebhook } from "../webhooks/webhook.js";
 import type { EventMatcher, FlowEvent, FlowRunWait } from "./types.js";
 
 let _api: OpenClawPluginApi | null = null;

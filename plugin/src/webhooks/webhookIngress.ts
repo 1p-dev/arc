@@ -20,7 +20,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { publishEvent } from "./eventBus.js";
+import { publishEvent } from "../runtime-v4/eventBus.js";
 import {
   lookupActiveWebhook,
   recordWebhookDelivery,

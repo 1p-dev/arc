@@ -140,8 +140,8 @@ import {
   getRuntimeCapabilities as getRuntimeCapabilitiesV4,
   listFeatureStatuses as listFeatureStatusesV4,
 } from "./src/runtime-v4/capabilities.js";
-import { registerWebhookVerbs as registerWebhookVerbsV4 } from "./src/runtime-v4/webhookVerbs.js";
-import { registerWebhookIngressRoute as registerWebhookIngressRouteV4 } from "./src/runtime-v4/webhookIngress.js";
+import { registerWebhookVerbs } from "./src/webhooks/webhookVerbs.js";
+import { registerWebhookIngressRoute } from "./src/webhooks/webhookIngress.js";
 import {
   startDispatcher as startDispatcherV4,
   autoTouchForSession as autoTouchForSessionV4,
@@ -1475,8 +1475,8 @@ const teamOrchestration = {
     // namespace `contacts.*` and `contacts.lists.*`). Mirrors the
     // agent-tool surface so the UI and the LLM stay in lockstep.
     registerContactsGatewayV4(api);
-    registerWebhookVerbsV4(api);
-    registerWebhookIngressRouteV4(api);
+    registerWebhookVerbs(api);
+    registerWebhookIngressRoute(api);
     startDispatcherV4(api);
     // Auto-provision the `mediator` system agent. Idempotent — no-ops
     // if the agent already exists in this workspace's config. Fires

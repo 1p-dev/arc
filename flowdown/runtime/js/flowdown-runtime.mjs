@@ -311,7 +311,7 @@ export class FlowdownRuntime {
     register: async (options) => {
       if (!isPlainObject(options)) throw new Error("webhook.register options are required");
       const correlationId = optionalString(options.correlationId) ?? `wh_${randomId().replace(/-/g, "")}`;
-      return this.call("flow.runtime.webhook.register", {
+      return this.call("webhook.register", {
         correlationId,
         expiryMs: options.expiryMs ?? options.expiry ?? undefined,
         contentTypes: Array.isArray(options.contentTypes) ? options.contentTypes : undefined,
@@ -321,7 +321,7 @@ export class FlowdownRuntime {
     },
     revoke: async (options) => {
       const name = typeof options === "string" ? options : options?.name;
-      return this.call("flow.runtime.webhook.revoke", {
+      return this.call("webhook.revoke", {
         name: requiredString(name, "name"),
         reason: typeof options === "object" ? options?.reason : undefined,
       });
