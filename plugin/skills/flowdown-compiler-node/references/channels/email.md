@@ -109,7 +109,15 @@ Gmail Drafts folder lookup is fiddly — try `[Gmail]/Drafts`, `[Google Mail]/Dr
 
 ## Smoke input shape
 
-`smokeInput.payload.message` should look like a real production inbound — the runtime hands this to the artifact unchanged during `flow.build` acceptance:
+`smokeInput.payload.message` should look like a real production inbound — the runtime hands this to the artifact unchanged during `flow.build` acceptance.
+
+**Critical: real production inbounds do NOT carry `subject` as a separate
+field on `message`.** The channel adapter prepends the header block
+(`Subject:`, `From:`, `Auth:`) into `message.text` and that's the only
+place subject lives. Smoke MUST mirror that, otherwise the artifact
+"works" in smoke and silently ignores real emails (real failure
+observed 2026-05-15: artifact looked at `message.subject`, found
+undefined, dropped every inbound):
 
 ```json
 {
@@ -123,15 +131,16 @@ Gmail Drafts folder lookup is fiddly — try `[Gmail]/Drafts`, `[Google Mail]/Dr
       "senderId": "smoke@example.com",
       "messageId": "<smoke@example.com>",
       "messageType": "text",
-      "text": "smoke body",
-      "subject": "smoke subject",
-      "from": { "address": "smoke@example.com", "isBot": false }
+      "text": "Subject: smoke subject\nFrom: smoke@example.com\nAuth: dmarc=none spf=none dkim=none\n\nsmoke body"
     }
   }
 }
 ```
 
-`subject` is in the smoke payload because real inbound emails carry it; the artifact reads `msg.subject` when present.
+The artifact MUST run `parseEmailHeader(msg.text)` first and read
+`subject` from there. Do NOT read `msg.subject` directly — that field
+is undefined on real production inbounds even when the email had a
+subject.
 
 ## Manifest example for an email flow
 

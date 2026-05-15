@@ -64,16 +64,31 @@ fix the artifact, retry. Default budget: 2 retries.
 
 ## Start from a template
 
-Every artifact starts as a copy of the closest template under
-`references/templates/` *inside this skill's directory*. The full path
-on a deployed host is:
+Every artifact starts as a copy of the closest template. Templates
+live under `references/templates/` **inside this skill's directory**
+— wherever this skill is installed. NOT under `flowdown/references/`
+(that's the runtime, not the skill); NOT a hard-coded absolute path.
 
-```
-~/.openclaw/extensions/team-orchestration/skills/flowdown-compiler-node/references/templates/<name>.mjs
+To discover the install-local path, search by filename — works on
+any install (different user, different OS, different OpenClaw layout):
+
+```bash
+# Find any template by name (e.g. operator-approval.mjs):
+find / -path '*/flowdown-compiler-node/references/templates/operator-approval.mjs' 2>/dev/null | head -1
+# Or list all templates:
+find / -path '*/flowdown-compiler-node/references/templates/*.mjs' 2>/dev/null
 ```
 
-(NOT `.../flowdown/references/templates/` — that path doesn't exist;
-templates live with the skill, not with the runtime.)
+**Once you've resolved the path on this install, save it to your
+`NOTES.md`** so the next worker doesn't re-discover it:
+
+```bash
+TEMPLATES_DIR=$(find / -path '*/flowdown-compiler-node/references/templates' -type d 2>/dev/null | head -1)
+# then save it via the skill-memory tool, e.g.:
+#   save_memory({skill: "flowdown-compiler-node", kind: "fact",
+#     content: "Templates dir on this install: $TEMPLATES_DIR"})
+# (the skill-NOTES file lives next to SKILL.md and is read on every load)
+```
 
 Do not write from scratch — the templates encode the gotchas. Edit
 the constants and the marked adapt-these blocks; leave the
@@ -706,6 +721,31 @@ list comes from the first real-world deploy on mai
      await rt.log("info", "skipped notify_human in smoke", { target: "operator" });
    }
    ```
+
+9. **`rt.ask_agent` is currently broken and will hang the run.** The
+   plugin's runtime-side bridge calls `flow.runtime.callAgent` via
+   `api.invokeGatewayMethod` / `api.callGatewayMethod`, but those
+   helpers are not exposed on the OpenClaw plugin api in the current
+   build. Result: every `rt.ask_agent` call returns a `correlationId`,
+   then the actual agent dispatch fails with `system_error` ("gateway
+   internal dispatch not available; cannot reach
+   flow.runtime.callAgent"); the publish-ask.failed event isn't
+   matched against the wait, so the run suspends forever. Real failure
+   on 2026-05-15 (qa-test-email-reply, run `00mp6t2kju7…`).
+
+   Until the gateway gap is closed, **do not use `rt.ask_agent`** for
+   LLM work inside an artifact. Workarounds:
+   - For deterministic/templated replies: write the reply directly in
+     the artifact, no ask needed.
+   - For genuine open-ended LLM judgement: route the ask through a
+     `kind: "session"` `ask_human` to a session that already has an
+     LLM bound (operator main session via Pattern A; a fresh mediator
+     subagent via Pattern B/C). The mediator binding will produce the
+     reply.
+
+   Re-evaluate this gotcha when the gateway exposes
+   `api.invokeGatewayMethod` (track in
+   `plugin/src/runtime-v4/asks.ts:208` — the throw site).
 
 9. **Don't `tools_load` from artifacts.** That's an LLM-only
    affordance and risks the auto-bump deadlock (real bug from the

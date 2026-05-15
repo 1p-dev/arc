@@ -26,7 +26,11 @@ incoming context:
   (title and slug are derived from the flow name + a unique suffix).
 - A **brief** in the job's description naming the workspace, the
   absolute FLOW.md path, and the flow name.
-- An **empty `plan.md`** in the job workspace (you write it).
+- An **empty `plan.md`** in the **job's** workspace path (you write
+  it). The job-scoped path is `jobs/<YYYY>/<Month>/<job-slug>/plan.md`
+  (the brief gives you the exact `basePath`). **Never read or write a
+  bare `plan.md` from the workspace root** — that's a leftover from
+  a different job and acting on it will short-circuit your work.
 - A **build chat** that already ran pre-flight (lint, providers,
   credentials, contacts) and is waiting for your result.
 
@@ -53,6 +57,17 @@ One flow (or one provider), one compile attempt, per job. If the job
 title, slug, plan, or task history mentions another flow, treat the
 job as contaminated — stop and report that the build chat must start
 a fresh compile job via `flowdown-compile`.
+
+**You MUST spawn the compile worker.** A coordinator that calls
+`task_complete` / `run_complete` without first spawning the
+flowdown-compiler worker is a bug — it lies to the build chat about
+having compiled the flow. The "reconcile from a living plan"
+shortcut applies ONLY to genuine resumption (your previous
+coordinator session crashed or timed out and you're picking up where
+it stopped) — and even then you must verify the named build id
+exists in `flow_builds` and matches THIS job's flow before reporting
+it. Never trust a `plan.md` you didn't write yourself in this
+session.
 
 Generic titles like "Compile Flowdown Flow" are invalid because
 `job_create` derives duplicate slugs from generic titles. Title and
