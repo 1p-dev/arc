@@ -3,8 +3,8 @@
 // Both follow the same pattern:
 //   1. Create a pending_asks row with kind/schema/deadlines/metadata.
 //   2. Return { correlationId } to the caller immediately.
-//   3. Spawn the underlying work asynchronously (v3 callAgent for
-//      ask_agent, v3 startArtifactRun for ask_flow).
+//   3. Spawn the underlying work asynchronously (callAgent for
+//      ask_agent, startArtifactRun for ask_flow).
 //   4. When the work completes, validate the result against the schema
 //      and publish ask.completed (or ask.failed) onto the bus with
 //      the correlationId. The dispatcher then wakes the awaiting run.
@@ -21,14 +21,20 @@ import { publishEvent } from "./eventBus.js";
 import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
 import type { PendingAskStatus } from "./types.js";
 
-// We deliberately reuse v3's callAgent path via the existing flow.runtime.callAgent
-// gateway method rather than importing the function directly — the gateway is
-// the cleanest seam and survives future refactors of flowRuntimeGateway.
+// rt.ask_agent invokes the same `callAgent` helper that backs the
+// `flow.runtime.callAgent` gateway method. We import the function
+// directly rather than going through gateway-internal dispatch — the
+// OpenClaw plugin api does not expose a `callGatewayMethod` helper, so
+// the prior bridge attempt always failed at runtime with
+// "gateway internal dispatch not available". In-process import is also
+// strictly faster (no JSON round-trip) and gives us the same JSON-
+// schema validation + retry semantics.
 //
 // For ask_flow we delegate to startArtifactRun directly because the parent run
 // needs to set parentRunId on the child for correlation.
 import { startArtifactRun } from "../flowArtifactRunner.js";
 import { getLatestSuccessfulFlowBuild } from "../flowBuildRegistry.js";
+import { callAgent } from "../flowRuntimeGateway.js";
 
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;
@@ -122,14 +128,12 @@ async function runAgentCall(
     metadata: Record<string, unknown> | null;
   },
 ): Promise<void> {
-  // Invoke the existing v3 callAgent gateway method through the api. We
-  // use a synthetic call rather than calling the function directly to
-  // keep the seam clean.
-  //
-  // The v3 method signature accepts: { runId, agentId, prompt,
-  // responseFormat, maxValidationAttempts, timeoutMs }. It returns
-  // { status, text, data, timedOut, validation? }.
-  const result = await invokeV3CallAgent(api, {
+  // callAgent runs the prompt against the requested agent via the
+  // shared subagent backend (the same one spawnFreshMediator uses).
+  // Signature: { runId, agentId, prompt, responseFormat,
+  // maxValidationAttempts, timeoutMs }. Returns { status, text, data,
+  // timedOut, validation? }.
+  const result = await invokeCallAgent(api, {
     runId: call.ownerRunId,
     agentId: call.agent,
     prompt: call.prompt,
@@ -181,11 +185,11 @@ async function runAgentCall(
 }
 
 /**
- * Call the existing v3 flow.runtime.callAgent gateway method via the
- * api's internal dispatch. This keeps us decoupled from
- * flowRuntimeGateway's internals.
+ * In-process invocation of `callAgent` (the same function the
+ * `flow.runtime.callAgent` gateway method registers). Same JSON-schema
+ * validation + retry semantics; no gateway round-trip.
  */
-async function invokeV3CallAgent(
+async function invokeCallAgent(
   api: OpenClawPluginApi,
   args: Record<string, unknown>,
 ): Promise<{
@@ -195,24 +199,17 @@ async function invokeV3CallAgent(
   timedOut?: boolean;
   validation?: unknown;
 }> {
-  return new Promise((resolve, reject) => {
-    // OpenClaw gateway api allows internal dispatch via api.callGatewayMethod
-    // if exposed; otherwise we hit the registered handler directly. Use a
-    // duck-typed lookup so we degrade cleanly if the helper isn't available.
-    const dispatch = (api as unknown as {
-      invokeGatewayMethod?: (method: string, params: unknown) => Promise<unknown>;
-      callGatewayMethod?: (method: string, params: unknown) => Promise<unknown>;
-    });
-    const fn = dispatch.invokeGatewayMethod ?? dispatch.callGatewayMethod;
-    if (typeof fn !== "function") {
-      reject(new Error("gateway internal dispatch not available; cannot reach flow.runtime.callAgent"));
-      return;
-    }
-    fn.call(dispatch, "flow.runtime.callAgent", args).then(
-      (result) => resolve(result as { status: string }),
-      (err) => reject(err),
-    );
-  });
+  // Direct in-process call. callAgent is exported from flowRuntimeGateway
+  // and runs the prompt against the requested agent via the existing
+  // subagent backend (plugin-runtime or loopback-gateway), with JSON-
+  // schema validation + retry for structured responses.
+  return (await callAgent(api, args)) as {
+    status: string;
+    text?: string | null;
+    data?: unknown;
+    timedOut?: boolean;
+    validation?: unknown;
+  };
 }
 
 // ---------------------------------------------------------------------------

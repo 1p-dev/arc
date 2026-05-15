@@ -1095,7 +1095,7 @@ function validateRuntimeGrantIfPresent(method: string, params: Record<string, un
   if (!result.ok) throw new Error(result.message);
 }
 
-async function callAgent(api: OpenClawPluginApi, params: Record<string, unknown>) {
+export async function callAgent(api: OpenClawPluginApi, params: Record<string, unknown>) {
   const run = requireRun(params);
   const callId = `call_${newId()}`;
   const agentId = typeof params.agentId === "string" && params.agentId.trim()
