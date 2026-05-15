@@ -137,6 +137,12 @@ import { registerFlowRuntimeGateway } from "./src/flowRuntimeGateway.js";
 import { registerFlowTriggerGateway } from "./src/flowTriggerRuntime.js";
 import { bindEventBus as bindEventBusV4 } from "./src/runtime-v4/eventBus.js";
 import {
+  getRuntimeCapabilities as getRuntimeCapabilitiesV4,
+  listFeatureStatuses as listFeatureStatusesV4,
+} from "./src/runtime-v4/capabilities.js";
+import { registerWebhookVerbs as registerWebhookVerbsV4 } from "./src/runtime-v4/webhookVerbs.js";
+import { registerWebhookIngressRoute as registerWebhookIngressRouteV4 } from "./src/runtime-v4/webhookIngress.js";
+import {
   startDispatcher as startDispatcherV4,
   autoTouchForSession as autoTouchForSessionV4,
 } from "./src/runtime-v4/dispatcher.js";
@@ -1443,6 +1449,25 @@ const teamOrchestration = {
     // providers can publish during boot if they need to.
     bindEventBusV4(api);
     registerCoreVerbsV4(api);
+
+    // Capability snapshot: log a single warning per feature that's gated
+    // behind missing deployment-time configuration so the operator sees
+    // the misconfig once at boot rather than discovering it from a flow
+    // failure later. Same data is exposed via `flow.runtime.capabilities`
+    // so UI and the LLM compiler can degrade gracefully.
+    for (const { name, status } of listFeatureStatusesV4()) {
+      if (!status.available) {
+        api.logger?.warn?.(
+          `[runtime-v4] feature "${name}" is unavailable: ${status.reason ?? "(no reason)"}`,
+        );
+      }
+    }
+    api.registerGatewayMethod(
+      "flow.runtime.capabilities",
+      ({ respond }: { respond: (ok: boolean, payload?: unknown) => void }) => {
+        respond(true, { capabilities: getRuntimeCapabilitiesV4() });
+      },
+    );
     registerAskVerbsV4(api);
     registerAskHumanVerbsV4(api);
     registerContactsVerbsV4(api);
@@ -1450,6 +1475,8 @@ const teamOrchestration = {
     // namespace `contacts.*` and `contacts.lists.*`). Mirrors the
     // agent-tool surface so the UI and the LLM stay in lockstep.
     registerContactsGatewayV4(api);
+    registerWebhookVerbsV4(api);
+    registerWebhookIngressRouteV4(api);
     startDispatcherV4(api);
     // Auto-provision the `mediator` system agent. Idempotent — no-ops
     // if the agent already exists in this workspace's config. Fires

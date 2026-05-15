@@ -1,0 +1,76 @@
+// Centralised feature-flag computation for runtime-v4.
+//
+// Some features need deployment-time configuration that the image can't
+// supply (a public URL the operator's reverse proxy maps to this gateway,
+// for example). Rather than scatter env-var checks across modules and
+// throw at use-time, every consumer reads through this module:
+//
+//   - Plugin boot logs one warning per unavailable feature with reason.
+//   - `flow.runtime.capabilities` gateway method returns the same shape
+//     so UI + LLM compiler + agent tool definitions can query.
+//   - Domain modules (webhook.ts etc) call `getRuntimeCapabilities()` to
+//     decide whether to hand back a structured "feature_unavailable"
+//     result.
+//
+// Adding a new gated feature: extend the FeatureCapabilities type, add
+// the computation in `getRuntimeCapabilities`, and the rest of the
+// pipeline (boot warning, gateway method, UI consumer) picks it up
+// without further code changes.
+
+export type FeatureStatus = {
+  available: boolean;
+  reason?: string;
+};
+
+export type FeatureCapabilities = {
+  webhooks: FeatureStatus;
+};
+
+/**
+ * Compute the current feature-availability snapshot.
+ *
+ * Pure of the env at call time — no caching. Cheap (a few string reads).
+ * Callers that want a "did this change?" signal can compare snapshots.
+ */
+export function getRuntimeCapabilities(): FeatureCapabilities {
+  return {
+    webhooks: computeWebhooksCapability(),
+  };
+}
+
+/**
+ * Public base URL (no trailing slash) for inbound HTTP. Returns null if
+ * unset or only-whitespace. Domain modules that mint URLs read this and
+ * fail gracefully if absent.
+ */
+export function getPublicBaseUrl(): string | null {
+  const raw = process.env.OPENCLAW_PUBLIC_URL?.trim();
+  if (!raw) return null;
+  return raw.replace(/\/+$/, "");
+}
+
+function computeWebhooksCapability(): FeatureStatus {
+  const publicUrl = getPublicBaseUrl();
+  if (publicUrl) return { available: true };
+  return {
+    available: false,
+    reason:
+      "OPENCLAW_PUBLIC_URL is not configured on this gateway. " +
+      "Set it to the gateway's externally-reachable base URL " +
+      "(e.g. https://your.host) so webhook URLs can be minted. " +
+      "See OPERATIONS.md → Public URL configuration.",
+  };
+}
+
+/**
+ * Iterate every feature so callers (boot warning, capability listings)
+ * don't need to know the keys statically.
+ */
+export function listFeatureStatuses(
+  caps: FeatureCapabilities = getRuntimeCapabilities(),
+): Array<{ name: keyof FeatureCapabilities; status: FeatureStatus }> {
+  return (Object.keys(caps) as Array<keyof FeatureCapabilities>).map((name) => ({
+    name,
+    status: caps[name],
+  }));
+}

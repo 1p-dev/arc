@@ -97,6 +97,13 @@ services:
       # Gateway auth
       OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN:?Gateway token required}
 
+      # Public-facing base URL (no trailing slash). Required for any feature
+      # that mints a publicly-reachable URL — webhooks today, OAuth callback
+      # receivers later. Optional; if unset the gateway logs a warning at
+      # boot and `flow.runtime.capabilities` reports those features as
+      # unavailable so callers degrade gracefully. See OPERATIONS.md.
+      OPENCLAW_PUBLIC_URL: ${OPENCLAW_PUBLIC_URL:-}
+
       # Sidecar config
       Sidecar__JwtSecret: ${SIDECAR_JWT_SECRET:?JWT secret required}
       Sidecar__InternalSecret: ${SIDECAR_INTERNAL_SECRET:?Internal secret required}

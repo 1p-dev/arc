@@ -182,6 +182,12 @@ RUN mkdir -p /data/state /data/tools/bin /data/tools/pip /data/tools/npm \
 
 ENV OPENCLAW_STATE_DIR=/data/state
 ENV HOME=/home/node
+# OPENCLAW_PUBLIC_URL is intentionally NOT set image-side. It must be
+# supplied at runtime (compose env, systemd drop-in, or `docker run -e`)
+# pointing at this gateway's public base URL (no trailing slash). Required
+# for webhooks and any future feature that mints publicly-reachable URLs.
+# If unset, the gateway boots fine but logs a warning and reports those
+# features as unavailable via `flow.runtime.capabilities`.
 # Persistent toolbox paths (survive container rebuilds via /data volume)
 ENV TOOLBOX_DIR=/data/tools
 ENV PIP_TARGET=/data/tools/pip
