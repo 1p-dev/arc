@@ -157,6 +157,19 @@ export declare class FlowdownRuntime {
   askHuman(options: AskHumanOptions): Promise<{ correlationId: string }>;
   askFlow(options: AskFlowOptions): Promise<{ correlationId: string }>;
   notifyHuman(options: NotifyHumanOptions): Promise<{ delivered: { channel: string; ok: boolean; error?: string }[] }>;
+  readonly webhook: {
+    register(options: {
+      correlationId?: string;
+      expiryMs?: number;
+      contentTypes?: string[];
+      maxBytes?: number;
+      ipAllowlist?: string[];
+    }): Promise<
+      | { ok: true; name: string; url: string; correlationId: string; expiresAt: number }
+      | { ok: false; error: "feature_unavailable" | "invalid_input" | "name_in_use"; reason: string; feature?: string }
+    >;
+    revoke(options: string | { name: string; reason?: string }): Promise<{ ok: true; revoked: boolean }>;
+  };
   asksList(options?: { ownerRunId?: string; status?: string; limit?: number }): Promise<{ asks: unknown[] }>;
   awaitMatch(options: AwaitOptions): Promise<{ waitId: string; ok: true }>;
   touch(correlationId: string): Promise<{ correlationId: string; idleDeadline: string | null; hardDeadline: string | null }>;

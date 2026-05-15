@@ -23,6 +23,7 @@ import { resolveConversationBindingRecord } from "openclaw/plugin-sdk/conversati
 import { findChannelByAddress } from "./contacts.js";
 import { publishEvent, getInternalBus } from "./eventBus.js";
 import { matchEvent, findWinningChildMatcher } from "./matcher.js";
+import { findExpiredWebhooks, revokeWebhook } from "./webhook.js";
 import type { EventMatcher, FlowEvent, FlowRunWait } from "./types.js";
 
 let _api: OpenClawPluginApi | null = null;
@@ -146,7 +147,15 @@ async function sweep(): Promise<void> {
     });
   }
 
-  // 2. Waits whose own timeoutMs OR timer.at has fired.
+  // 2. Webhook registrations whose expiresAt has passed. Revoking now
+  // means the next inbound POST gets a clean 404 rather than firing a
+  // stale wait. The corresponding flow_run_waits row, if still open,
+  // will time out separately via its own timeoutMs (handled below).
+  for (const expired of findExpiredWebhooks()) {
+    revokeWebhook(expired.name, "expired");
+  }
+
+  // 3. Waits whose own timeoutMs OR timer.at has fired.
   for (const wait of findDueWakes()) {
     // Distinguish: timer matcher (or any_of-with-timer) vs an own-timeoutMs
     // on a non-timer matcher. Either way the dispatcher publishes a synthetic

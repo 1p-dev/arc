@@ -140,7 +140,7 @@ boilerplate.
 | `operator-approval.mjs` | Trigger → ask the operator yes/no on a specific action → branch on outcome → done. Two invocations. |
 | `customer-conversation.mjs` | Trigger → ask a customer via WhatsApp / email / etc. → mediator handles multi-turn → branch on typed result. |
 | `agent-classify.mjs` | Trigger → ask an agent with a discriminated schema → branch on category. Low-confidence paths fall through to operator for tiebreaker. Covers the v3 `email-triage` and `email-draft-reply` patterns. |
-| `webhook-then-approve.mjs` | Trigger → register webhook → fire external API → suspend on webhook → ask operator → suspend → act. Three invocations, two suspend points. **Note: webhook verbs are design-locked but not yet shipped — see `flowdown-tools` § WEBHOOK status.** |
+| `webhook-then-approve.mjs` | Trigger → register webhook → fire external API → suspend on webhook → ask operator → suspend → act. Three invocations, two suspend points. **Requires `OPENCLAW_PUBLIC_URL` set on the gateway** — query `flow.runtime.capabilities` BEFORE picking this template. If `webhooks.available` is `false`, refuse the compile and tell the operator to set the env var (see `OPERATIONS.md` → Public URL configuration). |
 | `batch-pipeline.mjs` | Trigger → stage items into SQLite → process N at a time, suspend on a 1-second timer, resume, repeat. Covers v3 `cron-report` + `multi-step-pipeline`. |
 | `sub-flow-compose.mjs` | Trigger → call a sub-flow with input via `ask_flow`, await its typed result → branch. |
 | `race-asks.mjs` | Trigger → fire two asks (operator + agent) → `await({any_of})` → branch on whichever wins. |

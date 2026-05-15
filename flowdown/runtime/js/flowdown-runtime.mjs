@@ -298,6 +298,36 @@ export class FlowdownRuntime {
     });
   }
 
+  /** WEBHOOK — register a one-shot URL the artifact can hand to an external
+   *  service. Resolves with `{ok:true, name, url, correlationId, expiresAt}`
+   *  on success, or `{ok:false, error, reason, feature?}` on failure (e.g.
+   *  OPENCLAW_PUBLIC_URL not configured on this gateway).
+   *
+   *  Caller-supplied `correlationId` is what the matching `await({kind:"webhook",
+   *  correlationId})` registers against. The runtime publishes a
+   *  `webhook.fired` event with that correlationId when the external service
+   *  POSTs to the URL, which wakes the wait. */
+  webhook = {
+    register: async (options) => {
+      if (!isPlainObject(options)) throw new Error("webhook.register options are required");
+      const correlationId = optionalString(options.correlationId) ?? `wh_${randomId().replace(/-/g, "")}`;
+      return this.call("flow.runtime.webhook.register", {
+        correlationId,
+        expiryMs: options.expiryMs ?? options.expiry ?? undefined,
+        contentTypes: Array.isArray(options.contentTypes) ? options.contentTypes : undefined,
+        maxBytes: options.maxBytes ?? undefined,
+        ipAllowlist: Array.isArray(options.ipAllowlist) ? options.ipAllowlist : undefined,
+      });
+    },
+    revoke: async (options) => {
+      const name = typeof options === "string" ? options : options?.name;
+      return this.call("flow.runtime.webhook.revoke", {
+        name: requiredString(name, "name"),
+        reason: typeof options === "object" ? options?.reason : undefined,
+      });
+    },
+  };
+
   /** ASKS.LIST — read pending_asks rows for visibility / diagnostics. */
   async asksList(options = {}) {
     return this.call("flow.runtime.asks.list", {
