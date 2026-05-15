@@ -73,19 +73,35 @@ export type SessionDeliverFn = (params: {
 }) => Promise<{ runId?: string }>;
 
 /**
- * Extract the channel segment from a sessionKey of the form
- * `agent:<agentId>:<channel>:<conversationId>`. OpenClaw's subagent.run
- * requires an explicit `channel` when more than one channel plugin is
- * configured (e.g. mai with telegram + email both connected). The session
- * already lives on a specific channel; we just need to surface it.
+ * Extract the gateway channel name from a sessionKey of the form
+ * `agent:<agentId>:<channel>:<conversationId>`.
+ *
+ * OpenClaw's subagent.run requires an explicit `channel` when more than one
+ * channel plugin is configured (e.g. mai with telegram + email). For real
+ * external channels (`telegram`, `email`, `slack`, etc.) we pass the
+ * extracted name and `deliver: true` so the response routes back to the
+ * operator's surface.
+ *
+ * Webchat is special: the URL segment is `aa` (a route prefix, not a
+ * channel name) and OpenClaw's channel validator rejects unknown names.
+ * Webchat responses also reach the user's UI via the open WebSocket
+ * connection regardless of the `deliver` flag, so we deliberately return
+ * undefined for `aa` sessions -- callers send `deliver: false` and the
+ * response arrives via the existing WS broadcast.
+ *
+ * Returning undefined means "no channel destination" and the caller
+ * uses `deliver: false`. Same for synthetic / 3-part session keys.
  */
 function extractChannelFromSessionKey(sessionKey: string): string | undefined {
   const parts = sessionKey.split(":");
-  // agent:<id>:<channel>:<rest>
-  if (parts.length >= 4 && parts[0] === "agent") {
-    return parts[2];
-  }
-  return undefined;
+  if (parts.length < 4 || parts[0] !== "agent") return undefined;
+  const raw = parts[2]?.trim().toLowerCase();
+  if (!raw) return undefined;
+  // `aa` is the assistant-ui webchat URL prefix, not a gateway channel
+  // name. Returning undefined makes the caller use deliver:false; the
+  // response reaches the user via the existing WS connection anyway.
+  if (raw === "aa") return undefined;
+  return raw;
 }
 
 /**

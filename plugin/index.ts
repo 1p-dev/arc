@@ -794,18 +794,26 @@ const teamOrchestration = {
     // --- Handoff (linked session transfer between agents, web UI only) ---
     api.registerTool((ctx: any) => {
       const spawnSession = async (sessionKey: string, message: string, _agentId: string) => {
-        // Decision: if we can extract a real channel from the sessionKey
-        // (4-part `agent:<id>:<channel>:<rest>` shape used by webchat /
-        // telegram / email operators), use deliver:true + channel hint so
-        // OpenClaw routes the response back to the operator's surface.
-        // Otherwise -- 3-part shapes (`agent:<id>:<custom>` script-created
-        // sessions) and synthetic shapes (`flow-healing:...` etc.) -- there
-        // is no channel destination, so use deliver:false to bypass channel
-        // resolution. Without this, multi-channel installs (mai with
-        // telegram + email) reject with "Channel is required when multiple
-        // channels are configured".
+        // Decision tree for delivery routing:
+        //   - 4-part `agent:<id>:<real-channel>:<rest>` (telegram, email,
+        //     slack, ...): pass channel + deliver:true so the response
+        //     routes back to the operator's surface.
+        //   - 4-part `agent:<id>:aa:<uuid>` (assistant-ui webchat): the
+        //     `aa` segment is a URL route prefix, NOT a gateway channel
+        //     name -- OpenClaw's validator rejects it. Webchat delivery
+        //     happens via the open WS connection regardless of the
+        //     deliver flag, so we drop the channel + deliver:false.
+        //   - 3-part / synthetic / non-agent shapes: no channel
+        //     destination -- deliver:false.
+        //
+        // Without these branches, multi-channel installs (mai with
+        // telegram + email) reject with "Channel is required when
+        // multiple channels are configured" or "unknown channel: aa".
         const parts = sessionKey.split(":");
-        const channel = parts.length >= 4 && parts[0] === "agent" ? parts[2] : undefined;
+        const raw = parts.length >= 4 && parts[0] === "agent"
+          ? parts[2]?.trim().toLowerCase()
+          : undefined;
+        const channel = raw && raw !== "aa" ? raw : undefined;
         const { runId } = await api.runtime.subagent.run({
           sessionKey,
           message,
