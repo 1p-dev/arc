@@ -374,6 +374,12 @@ const TOOLS_DISCOVERY_KERNEL = [
   "skills_load",
   "tools_search",
   "tools_load",
+  // save_memory is in the kernel for every active agent. The save step of
+  // the search/work/save loop is universal -- without the schema attached
+  // every turn, agents fall back to writing memory via raw `edit`/`write`
+  // (which loses the routing logic in save-memory.ts), or worse, just skip
+  // saving the lesson entirely.
+  "save_memory",
 ];
 
 /**
