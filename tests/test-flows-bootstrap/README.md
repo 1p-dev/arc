@@ -11,6 +11,18 @@ node tests/test-flows-bootstrap/install.mjs --workspace <id>
 
 # By absolute path (for non-default DB locations):
 node tests/test-flows-bootstrap/install.mjs --workspace-path /path/to/workspace
+
+# Remote install over SSH (workspace path is interpreted on the remote host):
+node tests/test-flows-bootstrap/install.mjs \
+  --ssh-host <operator-email> \
+  --workspace-path /home/operator/.openclaw/workspaces/main
+
+# On Git Bash for Windows, MSYS converts /home/... to C:/Program Files/Git/...
+# in argv before Node sees it. Use one of these to bypass:
+#   --workspace-path //home/operator/.openclaw/workspaces/main   (double slash)
+#   MSYS_NO_PATHCONV=1 node tests/test-flows-bootstrap/install.mjs ...
+# install.mjs detects + refuses obviously-mangled paths to avoid silent
+# scp into ~/C:/Program Files/Git/... on the remote.
 ```
 
 ## What gets installed

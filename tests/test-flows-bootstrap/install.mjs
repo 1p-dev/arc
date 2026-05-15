@@ -29,11 +29,12 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const TEST_FLOWS_DIR = resolve(HERE, "..", "..", "planning", "runtime-v4", "test-flows");
 
 function parseArgs(argv) {
-  const out = { workspace: null, workspacePath: null };
+  const out = { workspace: null, workspacePath: null, sshHost: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--workspace") out.workspace = argv[++i];
     else if (a === "--workspace-path") out.workspacePath = argv[++i];
+    else if (a === "--ssh-host") out.sshHost = argv[++i];
     else if (a === "--help" || a === "-h") {
       printUsageAndExit(0);
     }
@@ -47,8 +48,18 @@ function printUsageAndExit(code) {
       "Install v4 test flows into a workspace.",
       "",
       "Usage:",
-      "  node tests/test-flows-bootstrap/install.mjs --workspace <id>",
-      "  node tests/test-flows-bootstrap/install.mjs --workspace-path <abs-path>",
+      "  Local:",
+      "    node tests/test-flows-bootstrap/install.mjs --workspace <id>",
+      "    node tests/test-flows-bootstrap/install.mjs --workspace-path <abs-path>",
+      "",
+      "  Remote (over SSH, no local DB lookup):",
+      "    node tests/test-flows-bootstrap/install.mjs \\",
+      "      --ssh-host <operator-email> \\",
+      "      --workspace-path /home/operator/.openclaw/workspaces/main",
+      "",
+      "    The workspace path is interpreted on the remote host. Files are",
+      "    copied via scp -r. Requires ssh agent / key auth set up for the",
+      "    target host.",
       "",
       "After install, ask main to compile each test-* flow from chat. Then",
       "fire them from /manage/flows → Library to verify end-to-end behaviour.",
@@ -122,19 +133,24 @@ function copyFlowDir(srcDir, destDir) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  const workspacePath = await resolveWorkspacePath(args);
 
   if (!existsSync(TEST_FLOWS_DIR)) {
     throw new Error(`test-flows source not found: ${TEST_FLOWS_DIR}`);
   }
 
-  const flowsRoot = join(workspacePath, "flows");
-  mkdirSync(flowsRoot, { recursive: true });
-
   const flowDirs = readdirSync(TEST_FLOWS_DIR).filter((name) => name.startsWith("test-"));
   if (flowDirs.length === 0) {
     throw new Error(`no test-* directories under ${TEST_FLOWS_DIR}`);
   }
+
+  if (args.sshHost) {
+    return installRemote(args, flowDirs);
+  }
+
+  // Local install path.
+  const workspacePath = await resolveWorkspacePath(args);
+  const flowsRoot = join(workspacePath, "flows");
+  mkdirSync(flowsRoot, { recursive: true });
 
   let totalFiles = 0;
   for (const flowDir of flowDirs) {
@@ -152,6 +168,76 @@ async function main() {
       `  2. Ask main to compile each: "compile test-operator-approval", etc.\n` +
       `  3. After compile, hit "Run" on any test flow to fire it.\n`,
   );
+}
+
+async function installRemote(args, flowDirs) {
+  // SSH/scp path: the workspace path is interpreted on the remote host;
+  // we don't try to validate it locally. scp creates intermediate dirs
+  // when given the -r flag.
+  if (!args.workspacePath) {
+    throw new Error("--ssh-host requires --workspace-path (the absolute workspace path on the remote host)");
+  }
+
+  // Detect Git-Bash / MSYS POSIX-path mangling: a `/home/...` arg gets
+  // converted to `C:/Program Files/Git/home/...` before Node sees it,
+  // which scp then writes to a literal `~/C:/Program Files/Git/home/...`
+  // dir on the remote. Caught this exact bug end-to-end on Windows
+  // 2026-05-15 — files landed in the wrong place silently.
+  if (/^[A-Z]:[/\\]Program Files[/\\]Git[/\\]/i.test(args.workspacePath)) {
+    throw new Error(
+      "workspace-path looks MSYS-mangled (Git Bash converted a POSIX `/home/...` arg into a Windows path). " +
+        "Detected: " + args.workspacePath + "\n" +
+        "Workarounds:\n" +
+        "  1. Use a double-leading-slash to bypass MSYS conversion:\n" +
+        "       --workspace-path //home/operator/.openclaw/workspaces/main\n" +
+        "  2. Set MSYS_NO_PATHCONV=1 in the shell before running:\n" +
+        "       MSYS_NO_PATHCONV=1 node tests/test-flows-bootstrap/install.mjs ...\n" +
+        "  3. Run from a non-Git-Bash shell (PowerShell, cmd) — those don't mangle args.",
+    );
+  }
+
+  const { spawnSync } = await import("node:child_process");
+  const remoteFlowsRoot = `${args.workspacePath.replace(/\/+$/, "")}/flows`;
+
+  // Ensure the remote flows/ dir exists.
+  const mk = spawnSync("ssh", [args.sshHost, `mkdir -p ${shellQuote(remoteFlowsRoot)}`], {
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  if (mk.status !== 0) {
+    throw new Error(`failed to mkdir remote flows dir: ssh exited ${mk.status}`);
+  }
+
+  // scp -r each test-flow dir up. Could batch into one scp call (faster),
+  // but per-flow gives clean per-flow status lines.
+  let totalFiles = 0;
+  for (const flowDir of flowDirs) {
+    const src = join(TEST_FLOWS_DIR, flowDir);
+    const dest = `${args.sshHost}:${remoteFlowsRoot}/`;
+    const result = spawnSync("scp", ["-r", src, dest], {
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    if (result.status !== 0) {
+      throw new Error(`scp failed for ${flowDir}: exit ${result.status}`);
+    }
+    const filesCopied = readdirSync(src).filter((f) => statSync(join(src, f)).isFile()).length;
+    totalFiles += filesCopied;
+    process.stdout.write(`installed ${flowDir} → ${args.sshHost}:${remoteFlowsRoot}/${flowDir} (${filesCopied} files)\n`);
+  }
+
+  process.stdout.write(
+    `\nInstalled ${flowDirs.length} test flows (${totalFiles} files) into ${args.sshHost}:${remoteFlowsRoot}\n` +
+      `\nNext steps:\n` +
+      `  1. Open /manage/flows → Library tab on the remote gateway.\n` +
+      `  2. Ask main to compile each: "compile test-operator-approval", etc.\n` +
+      `  3. After compile, hit "Run" on any test flow to fire it.\n`,
+  );
+}
+
+// Minimal POSIX-shell quoting for paths with spaces / metacharacters.
+// Used only on the path argument we hand to ssh/scp commands.
+function shellQuote(s) {
+  if (/^[A-Za-z0-9_./@:-]+$/.test(s)) return s;
+  return `'${s.replace(/'/g, "'\\''")}'`;
 }
 
 main().catch((err) => {
