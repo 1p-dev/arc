@@ -139,26 +139,16 @@ boilerplate.
 |---|---|
 | `operator-approval.mjs` | Trigger → ask the operator yes/no on a specific action → branch on outcome → done. Two invocations. |
 | `customer-conversation.mjs` | Trigger → ask a customer via WhatsApp / email / etc. → mediator handles multi-turn → branch on typed result. |
-| `agent-classify.mjs` | Trigger → ask an agent with a discriminated schema → branch on category. Low-confidence paths fall through to operator for tiebreaker. Covers the v3 `email-triage` and `email-draft-reply` patterns. |
+| `agent-classify.mjs` | Trigger → ask an agent with a discriminated schema → branch on category. Low-confidence paths fall through to operator for tiebreaker. Covers the email-triage / email-draft-reply pattern. |
 | `webhook-then-approve.mjs` | Trigger → register webhook → fire external API → suspend on webhook → ask operator → suspend → act. Three invocations, two suspend points. **One-shot, per-run** — the URL dies after one POST. **Requires `OPENCLAW_PUBLIC_URL` set on the gateway** — query `flow.runtime.capabilities` BEFORE picking this template. If `webhooks.available` is `false`, refuse the compile and tell the operator to set the env var (see `OPERATIONS.md` → Public URL configuration). |
 | `webhook-triggered.mjs` | **Persistent webhook trigger.** Each inbound POST to a stable URL the operator gives an external service (GitHub, Stripe, internal microservice) starts a NEW flow run. The compiler emits a `triggerSubscription` of `eventType:"webhook.fired"` carrying the path-segment `name` and optional HMAC settings. Use when FLOW.md's `## Trigger` reads as "run when an HTTP request arrives at this URL." Same `OPENCLAW_PUBLIC_URL` capability gate as the one-shot template. |
-| `batch-pipeline.mjs` | Trigger → stage items into SQLite → process N at a time, suspend on a 1-second timer, resume, repeat. Covers v3 `cron-report` + `multi-step-pipeline`. |
+| `batch-pipeline.mjs` | Trigger → stage items into SQLite → process N at a time, suspend on a 1-second timer, resume, repeat. Covers cron reports and multi-step pipelines. |
 | `sub-flow-compose.mjs` | Trigger → call a sub-flow with input via `ask_flow`, await its typed result → branch. |
 | `race-asks.mjs` | Trigger → fire two asks (operator + agent) → `await({any_of})` → branch on whichever wins. |
 
 Read the template you pick in full before editing. The README beside
 the templates lists the verbs each one exercises and the use case it
 maps to.
-
-### v3 → v4 template mapping (for reference)
-
-| v3 template | v4 replacement |
-|---|---|
-| `human-approval-gate.mjs` | `operator-approval.mjs` |
-| `channel-reply.mjs` | `customer-conversation.mjs` |
-| `email-triage.mjs` / `email-draft-reply.mjs` | `agent-classify.mjs` (the IMAP APPEND for drafts stays as direct npm in the per-flow adapt block) |
-| `cron-report.mjs` / `multi-step-pipeline.mjs` | `batch-pipeline.mjs` |
-| `webhook-action.mjs` | `webhook-then-approve.mjs` |
 
 ## Templates are a shortcut, not the boundary
 
@@ -321,6 +311,20 @@ clean, `triggers.registered` is the count of subscriptions wired up.
 trigger registration because the gateway can't re-read the source
 during trigger setup. Observed regression: relative path → zero
 triggers, manual rebuild with absolute path → triggers register.
+
+**Always pass `workspaceId` set to the workspace where the FLOW.md
+actually lives** — the UUID, not a slug, and not omitted. Without it,
+`resolveWorkspaceId` falls through to the system-default workspace
+("Default", a different UUID from "main"); the build registers
+under that workspace; the flow listing finds the FLOW.md under the
+correct workspace, sees no build with the matching `workspaceId`,
+and falls back to the prose-inferred trigger declaration (typed as
+`"webhook"` instead of `"event"`, missing the manifest-side filter).
+Net result: the trigger row exists in `flow_trigger_state` but the
+ingress lookup misses it and inbound POSTs return 404. Caught
+2026-05-15 during the test-webhook-analyse compile. The compile
+session always knows the operator's workspace UUID via the chat
+context — pass it explicitly.
 
 **Anti-patterns that have actually bitten** (don't do these — the
 tool exists precisely to avoid them):
