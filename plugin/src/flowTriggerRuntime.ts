@@ -12,6 +12,7 @@ import {
 } from "./flowTriggerRegistry.js";
 import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
 import { releaseConversationLock } from "./flowConversationLocks.js";
+import { publishEvent } from "./runtime-v4/eventBus.js";
 
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;
@@ -77,8 +78,38 @@ export function registerFlowTriggerGateway(api: OpenClawPluginApi): void {
 
   api.registerGatewayMethod("flowdown.dispatch_channel_event", withResponse(async (params) => {
     const message = isPlainObject(params.message) ? params.message : {};
-    return dispatchChannelEvent(api, message, "channel_event");
+    // Real inbound paths fire BOTH dispatchers via the message_received hook
+    // (v3 trigger subscriptions + v4 open waits). The plugin SDK has no emit
+    // primitive, so we fan out manually here so synthetic dispatch reaches v4.
+    const v3Result = await dispatchChannelEvent(api, message, "channel_event");
+    const v4Event = publishChannelMessageToV4(message);
+    return { ...v3Result, v4Event: v4Event ? { id: v4Event.id, type: v4Event.type } : null };
   }));
+}
+
+function publishChannelMessageToV4(message: Record<string, unknown>) {
+  const channel = typeof message.channel === "string" ? message.channel : undefined;
+  if (!channel) return null;
+  const chatId = typeof message.chatId === "string" ? message.chatId
+    : typeof message.conversationId === "string" ? message.conversationId
+    : undefined;
+  return publishEvent({
+    type: "channel.message",
+    source: `channel:${channel}`,
+    payload: {
+      channel,
+      accountId: typeof message.accountId === "string" ? message.accountId : undefined,
+      conversationId: chatId,
+      chatId,
+      senderId: typeof message.senderId === "string" ? message.senderId
+        : typeof message.from === "string" ? message.from : undefined,
+      messageId: typeof message.messageId === "string" ? message.messageId : undefined,
+      messageType: typeof message.messageType === "string" ? message.messageType : (message.text ? "text" : "unknown"),
+      text: typeof message.text === "string" ? message.text
+        : typeof message.body === "string" ? message.body
+        : typeof message.content === "string" ? message.content : undefined,
+    },
+  });
 }
 
 function registerFlowChannelMessageHook(api: OpenClawPluginApi): void {

@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import { getDb } from "./db.js";
 import type { FlowRun } from "../../flowdown/lib/types.js";
 import { validateFlowRuntimeGrant } from "./flowRuntimeGrants.js";
 import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
@@ -673,6 +674,21 @@ interface AcceptanceSmokeResult {
   events: number;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function resolveWorkspaceId(input: string): string {
+  if (UUID_RE.test(input)) return input;
+  try {
+    const row = getDb()
+      .prepare("SELECT id FROM workspaces WHERE slug = ? LIMIT 1")
+      .get(input) as { id?: string } | undefined;
+    if (row?.id) return row.id;
+  } catch {
+    // fall through to original input
+  }
+  return input;
+}
+
 // Shared implementation of `flow.build`. Both the gateway RPC handler
 // (above) and the worker-callable `flow_build` plugin tool (in
 // runtime-v4/flowBuildTool.ts) call through this. Keeping it exported as
@@ -685,7 +701,14 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
   acceptance: Awaited<ReturnType<typeof runAcceptanceSmoke>> | null;
   triggers: { registered: number; subscriptions: unknown[] };
 }> {
-  const workspaceId = requiredString(params.workspaceId, "workspaceId");
+  // Accept either the canonical workspace UUID or a slug like "main".
+  // The channel-message dispatcher (and inbound enrichment) keys on the
+  // UUID, so a build registered under a slug is invisible to it — the
+  // trigger fires but bounces with `No accepted compiled build exists
+  // for this flow.` Resolve aggressively here so callers using either
+  // form get a usable build. Caught 2026-05-15 during direct flow.build
+  // testing — see engram inbox 2026-05-15-flow-system-direct-build-e2e.
+  const workspaceId = resolveWorkspaceId(requiredString(params.workspaceId, "workspaceId"));
   const flowName = requiredString(params.flowName, "flowName");
   const flowPath = requiredString(params.flowPath ?? params.sourcePath, "flowPath");
   const status = params.status === "failed" ? "failed" : "built";
