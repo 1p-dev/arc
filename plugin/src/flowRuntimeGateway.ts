@@ -128,60 +128,7 @@ export function registerFlowRuntimeGateway(api: OpenClawPluginApi): void {
 export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, FlowRuntimeMethodHandler> {
   const handlers = new Map<string, FlowRuntimeMethodHandler>();
 
-  handlers.set("flow.build", async (params) => {
-    const workspaceId = requiredString(params.workspaceId, "workspaceId");
-    const flowName = requiredString(params.flowName, "flowName");
-    const flowPath = requiredString(params.flowPath ?? params.sourcePath, "flowPath");
-    const status = params.status === "failed" ? "failed" : "built";
-    const artifact = params.artifact as FlowArtifactSpec;
-    const effectiveCompileReport = mergeCompileReportFromManifest(params);
-    let acceptanceSmoke: Awaited<ReturnType<typeof runAcceptanceSmoke>> | null = null;
-
-    if (status === "built") {
-      const smokeInput = resolveSmokeInput(params);
-      const smokeTape = resolveSmokeTape(params);
-      validateBuildAcceptanceInputs({ artifact, smokeInput, smokeTape });
-      acceptanceSmoke = await runAcceptanceSmoke({
-        workspaceId,
-        flowName,
-        flowPath,
-        artifact,
-        smokeInput: (smokeInput ?? {}) as Record<string, unknown>,
-        smokeTape,
-        smokeTimeoutMs: resolveSmokeTimeoutMs(params),
-        credentialEnv: resolveCredentialEnv(params),
-      });
-    }
-
-    const build = createFlowBuild({
-      workspaceId,
-      flowName,
-      flowPath,
-      sourceText: typeof params.sourceText === "string" ? params.sourceText : undefined,
-      artifact,
-      compileReport: effectiveCompileReport,
-      specHashes: isPlainObject(params.specHashes) ? params.specHashes as Record<string, string> : undefined,
-      status,
-    });
-
-    const triggers = status === "built"
-      ? registerFlowTriggerStatesForFlow({
-        workspaceId,
-        flowName,
-        flowPath,
-        state: parseTriggerState(params.triggerState) ?? triggerStateFromCompileReport(effectiveCompileReport) ?? "active",
-      })
-      : [];
-
-    return {
-      build,
-      acceptance: acceptanceSmoke,
-      triggers: {
-        registered: triggers.length,
-        subscriptions: triggers,
-      },
-    };
-  });
+  handlers.set("flow.build", async (params) => runFlowBuild(params));
 
   handlers.set("flow.builds.get", async (params) => {
     const build = getFlowBuild(requiredString(params.buildId, "buildId"));
@@ -724,6 +671,72 @@ interface AcceptanceSmokeResult {
   status: "passed";
   runId: string;
   events: number;
+}
+
+// Shared implementation of `flow.build`. Both the gateway RPC handler
+// (above) and the worker-callable `flow_build` plugin tool (in
+// runtime-v4/flowBuildTool.ts) call through this. Keeping it exported as
+// one function ensures the same validation, smoke gate, build creation,
+// and trigger registration regardless of how it's invoked — workers no
+// longer have to hand-roll a WebSocket gateway client to reach this code
+// path.
+export async function runFlowBuild(params: Record<string, unknown>): Promise<{
+  build: ReturnType<typeof createFlowBuild>;
+  acceptance: Awaited<ReturnType<typeof runAcceptanceSmoke>> | null;
+  triggers: { registered: number; subscriptions: unknown[] };
+}> {
+  const workspaceId = requiredString(params.workspaceId, "workspaceId");
+  const flowName = requiredString(params.flowName, "flowName");
+  const flowPath = requiredString(params.flowPath ?? params.sourcePath, "flowPath");
+  const status = params.status === "failed" ? "failed" : "built";
+  const artifact = params.artifact as FlowArtifactSpec;
+  const effectiveCompileReport = mergeCompileReportFromManifest(params);
+  let acceptanceSmoke: Awaited<ReturnType<typeof runAcceptanceSmoke>> | null = null;
+
+  if (status === "built") {
+    const smokeInput = resolveSmokeInput(params);
+    const smokeTape = resolveSmokeTape(params);
+    validateBuildAcceptanceInputs({ artifact, smokeInput, smokeTape });
+    acceptanceSmoke = await runAcceptanceSmoke({
+      workspaceId,
+      flowName,
+      flowPath,
+      artifact,
+      smokeInput: (smokeInput ?? {}) as Record<string, unknown>,
+      smokeTape,
+      smokeTimeoutMs: resolveSmokeTimeoutMs(params),
+      credentialEnv: resolveCredentialEnv(params),
+    });
+  }
+
+  const build = createFlowBuild({
+    workspaceId,
+    flowName,
+    flowPath,
+    sourceText: typeof params.sourceText === "string" ? params.sourceText : undefined,
+    artifact,
+    compileReport: effectiveCompileReport,
+    specHashes: isPlainObject(params.specHashes) ? params.specHashes as Record<string, string> : undefined,
+    status,
+  });
+
+  const triggers = status === "built"
+    ? registerFlowTriggerStatesForFlow({
+      workspaceId,
+      flowName,
+      flowPath,
+      state: parseTriggerState(params.triggerState) ?? triggerStateFromCompileReport(effectiveCompileReport) ?? "active",
+    })
+    : [];
+
+  return {
+    build,
+    acceptance: acceptanceSmoke,
+    triggers: {
+      registered: triggers.length,
+      subscriptions: triggers,
+    },
+  };
 }
 
 function validateBuildAcceptanceInputs(params: {

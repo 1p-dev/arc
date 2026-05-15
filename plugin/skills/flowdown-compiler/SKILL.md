@@ -155,59 +155,58 @@ These came out of a real worker session compiling a v4 flow on mai
 finished but the worker burned ~12 minutes going down rabbit holes.
 Skip these.
 
-### Building from worker context — the actual recipes
+### Building a compiled flow — call the `flow_build` tool
 
-`flow.build` is NOT exposed via the local HTTP `/tools/invoke` bridge
-in worker contexts. Two valid call paths from a worker; pick based on
-what's available:
+The worker calls `flow_build` directly. It's a plugin tool wired into
+the v4 runtime allowlist, so it's there by default with no env-var
+setup, no WebSocket dance, no sqlite3 hackery. Body shape matches the
+underlying `flow.build` RPC; the tool just wraps it:
 
-**Recipe A (preferred): `flowdown rpc flow.build` over the gateway WebSocket.**
-The CLI shells out to the gateway with the agent's existing transport
-+ token (no device pairing needed because the worker session was
-spawned with an `EASY_GATEWAY_URL` + `OPENCLAW_GATEWAY_TOKEN` env
-pair). Pass an absolute `flowPath` so the gateway can re-read the
-source file when it does trigger registration:
-
-```bash
-flowdown rpc flow.build --json '{
-  "workspaceId": "<UUID>",
-  "flowName": "<name>",
-  "flowPath": "/home/operator/.openclaw/workspaces/main/flows/<name>/FLOW.md",
-  "artifact": {"command":"node","args":["artifact.mjs"],"cwd":"/abs/path/to/flow-dir"},
-  "smokeTape": [...],
-  "bindings": {"credentials":[]}
-}'
+```jsonc
+flow_build({
+  workspaceId: "<workspace-uuid>",
+  flowName: "<flow-name>",
+  flowPath: "/abs/path/to/flows/<flow-name>/FLOW.md",   // ABSOLUTE — see below
+  artifact: { command: "node", args: ["artifact.mjs"], cwd: "/abs/path/to/flow-dir" },
+  smokeTape: [
+    { for: "ask_human:step=<step-name>", payload: { /* matches the ask's schema */ } },
+    // ... one entry per ask_*/await call in the artifact
+  ],
+  bindings: { credentials: [] },          // optional
+  sourceText: "<FLOW.md content>",        // optional, audit-only
+  triggerSubscriptions: [ /* ... */ ],    // optional, registered atomically on accept
+})
 ```
 
-**Relative `flowPath` → empty trigger registration.** Observed in a
-real worker session (2026-05-15): the first build accepted but
-registered zero triggers because the gateway couldn't re-read the
-source from a relative path. Rebuild with absolute → triggers
-register.
+Returns `{ build, acceptance, triggers }` — `build.id` is the
+accepted build id, `acceptance.status === "passed"` means smoke ran
+clean, `triggers.registered` is the count of subscriptions wired up.
 
-**Recipe B (fallback): drive smoke via the HTTP bridge, then write
-the build row directly.** Use this only when the WebSocket path
-is unavailable. The HTTP bridge body shape is `{tool, args}` —
-**NOT `{tool, input}`** (the field is `args`, easy to get wrong):
+**Always pass an absolute `flowPath`.** Relative paths cause empty
+trigger registration because the gateway can't re-read the source
+during trigger setup. Observed regression: relative path → zero
+triggers, manual rebuild with absolute path → triggers register.
 
-```bash
-curl -s http://127.0.0.1:18789/tools/invoke \
-  -H 'content-type: application/json' \
-  -d '{"tool":"flow_runs_start","args":{"workspaceId":"...","flowName":"...","triggerName":"manual","mode":"smoke"}}'
-```
+**Anti-patterns that have actually bitten** (don't do these — the
+tool exists precisely to avoid them):
 
-Poll until terminal via `flow_runs_get` (same `args` shape), then
-write the `flow_builds` row:
+- **Hand-rolling a WebSocket gateway client** at `/tmp/easy-rpc.mjs`
+  or `/tmp/gateway-rpc.mjs` to call `flow.build` directly. Worker
+  subagents don't have device pairing; every attempt fails with
+  `origin not allowed` / `Tool not available` / `pairing required`.
+  Three sessions on 2026-05-15 (7b8a567f, be66db1e, c34e96d7)
+  reinvented this and burned 5–12 min each before falling back to
+  something that worked.
 
-```bash
-sqlite3 ~/.openclaw/jobs/orchestration.db \
-  "INSERT INTO flow_builds (id, workspaceId, flowName, status, ...) VALUES (...)"
-```
+- **`flowdown rpc flow.build`** — the CLI's auto-discovery of
+  `EASY_GATEWAY_URL` + `OPENCLAW_GATEWAY_TOKEN` doesn't fire from
+  worker context. Even after manually setting both, the call fails
+  for unrelated handshake reasons. Use `flow_build` directly.
 
-**Don't hand-roll a `/tmp/easy-rpc.mjs` WebSocket client copying the
-UI's connect handshake.** That's been tried twice (sessions
-7b8a567f on 2026-05-15 and be66db1e same day) — fails every time
-with `origin not allowed` or `Tool not available`. Use Recipe A.
+- **`tools/invoke` HTTP for `flow_runs_start` + `sqlite3` write into
+  `flow_builds`** — bypasses validation, smoke gate, and trigger
+  registration. The build row appears but it's not actually a
+  smoke-validated build.
 
 ### Artifact imports MUST be bare specifiers — symlink the package first
 
