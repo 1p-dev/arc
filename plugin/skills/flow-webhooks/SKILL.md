@@ -1,0 +1,192 @@
+---
+name: flow-webhooks
+description: "Inbound webhooks for flow runs — register a one-shot URL from inside an artifact, hand it to an external service (Stripe, GitHub, Twilio, an internal microservice), wait for the callback, resume the flow. Use when: a flow needs to call an outside service that promises to call back, when authoring a `webhook-then-approve`-shaped flow, when checking whether webhooks are available on this gateway, or when debugging why a registered webhook never fired."
+metadata:
+  openclaw:
+    emoji: "🪝"
+disable-model-invocation: true
+---
+
+# Flow Webhooks
+
+How flow runs receive inbound HTTP from external services.
+
+This is a different concept from the `webhooks` skill (which covers OpenClaw's persistent agent-action hooks at `/hooks/<name>`). Flow webhooks live at `/webhooks/{name}`, are **per-run and one-shot**, and are minted from inside an artifact rather than configured by the operator. Use this skill when a flow needs an external system to call back into it.
+
+## Mental model
+
+```
+Flow artifact                                       External service (Stripe, etc.)
+       │
+       ├─ rt.webhook.register({expiryMs}) ────────► returns {url, name, correlationId}
+       │
+       ├─ POST that url to the external service ──► Stripe stores the callback target
+       │
+       ├─ rt.await({kind:"webhook", correlationId})
+       │   (artifact suspends, exits 0)
+       │
+       │                                  ┌─────── External service POSTs to the url
+       │                                  ▼
+       │                         /webhooks/<name> arrives at the gateway
+       │                         Plugin handler:
+       │                           - looks up the registration row
+       │                           - publishes webhook.fired event
+       │                           - revokes (one-shot) + returns 200 OK
+       │
+       ├─ Dispatcher matches the event to the wait
+       │
+       ├─ Artifact resumes; rt.input.event.payload contains
+       │   {bodyRaw, bodyParsed, headers, sourceIp, ...}
+       │
+       └─ Per-provider verification (Stripe-Signature, X-Hub-Signature, etc.)
+           happens IN the artifact — every provider signs differently.
+```
+
+The URL is `${OPENCLAW_PUBLIC_URL}/webhooks/{name}`. `name` is a 22-char URL-safe random token; the URL itself is unguessable, so the path acts as the secret. Anyone who has the URL can deliver one callback. Default expiry is whatever the artifact passes; hard-capped to 24h.
+
+## Is the feature available?
+
+Webhooks need the gateway to know its own externally-reachable URL. If the operator has not set `OPENCLAW_PUBLIC_URL`, registration returns a structured failure rather than throwing, and the gateway logs one warning at boot (look for `[runtime-v4] feature "webhooks" is unavailable`).
+
+To check from any context:
+
+```js
+const { capabilities } = await gateway.request("flow.runtime.capabilities");
+if (!capabilities.webhooks.available) {
+  // capabilities.webhooks.reason explains what the operator needs to do
+}
+```
+
+The compiler-worker skill (`flowdown-compiler-node`) checks this BEFORE picking the `webhook-then-approve.mjs` template; if unavailable it refuses to compile and tells the operator what env var to set.
+
+## Using webhooks from inside an artifact
+
+```js
+// Trigger handler:
+const reg = await rt.webhook.register({ expiryMs: 600_000 });
+if (!reg.ok) {
+  // reg.error: "feature_unavailable" | "invalid_input" | "name_in_use"
+  // reg.reason: human-readable
+  return rt.result({ data: { ok: false, outcome: "webhook_unavailable", reason: reg.reason } });
+}
+const { url, correlationId } = reg;
+
+await callExternalService(url);          // hand the URL to whoever will POST back
+await setStep(rt, STEP.AWAITING_WEBHOOK);
+return rt.await({
+  match: { kind: "webhook", correlationId },
+  timeoutMs: 60_000,
+});
+```
+
+```js
+// Resume handler — three branches:
+async function handleWebhookCallback(rt, event) {
+  if (event.type === "await.timeout") {
+    // The wait's own timeoutMs elapsed before the external service called back.
+    return rt.result({ data: { ok: false, outcome: "webhook_timeout" } });
+  }
+  // event.type === "webhook.fired"
+  // event.payload = { name, runId, method, path, queryString, headers,
+  //                   bodyRaw, bodyParsed, sourceIp, receivedAt }
+  const { bodyParsed, headers } = event.payload;
+  // Per-provider verification goes here. The runtime does NOT verify
+  // provider-specific signatures — it just delivers raw body + headers.
+  const verified = verifyStripeSignature(headers["stripe-signature"], event.payload.bodyRaw);
+  if (!verified.ok) return rt.result({ data: { ok: false, outcome: "verification_failed" } });
+  // Act on bodyParsed.
+}
+```
+
+### Optional registration knobs
+
+| Field | Default | Meaning |
+|---|---|---|
+| `expiryMs` | required | When the registration is auto-revoked. Capped at 24h. After expiry, POSTs return 404. |
+| `correlationId` | auto-minted | If you supply one, you can pass the same value to `rt.await` directly. SDK auto-mints a `wh_<uuid>` if omitted. |
+| `contentTypes` | `[]` (any) | Whitelist of acceptable `Content-Type` values. `["application/json"]` rejects form-urlencoded. |
+| `maxBytes` | `1_000_000` | Body size cap. Larger bodies → `413`. |
+| `ipAllowlist` | none | Exact IP matches (CIDR not yet supported). Useful for Stripe's published IP ranges. |
+
+## When the registered URL is hit
+
+The handler runs the upstream `withResolvedWebhookRequestPipeline` middleware (rate limit, in-flight cap), then:
+
+1. **Method check.** `GET` returns a 200 hint; non-`POST` returns 405. `POST` proceeds.
+2. **Lookup.** Active registration matching `name`? Else 404.
+3. **Content-type guard.** If the registration set `contentTypes`, header must match. Else 415.
+4. **IP allowlist.** If set, `X-Forwarded-For` (or socket IP) must be listed. Else 403.
+5. **Body read.** Streamed up to `maxBytes` with a 30s timeout. Over → 413; timeout → 408.
+6. **Publish.** `webhook.fired` event onto the v4 internal bus with the full payload (raw body, parsed body if JSON, all headers, source IP, correlationId).
+7. **Revoke if one-shot.** `revokedReason: "one_shot_fired"`. Bumps `fireCount` + `lastFiredAt`.
+8. **Reply.** `200 {"ok":true,"name":"..."}`.
+
+A duplicate POST after one-shot revocation gets a clean 404 — providers that retry (Stripe, etc) will re-deliver and see "this endpoint is gone", which is correct. They should treat it as success.
+
+## Cleanup
+
+Three ways a registration goes away:
+
+- **One-shot fired** — handler revokes immediately on first delivery.
+- **Expired** — dispatcher sweep (every 10s) marks rows whose `expiresAt` has passed.
+- **Run terminated** — when a flow run reaches a terminal state, `revokeWebhooksForRun(runId)` revokes any still-active rows so a late callback doesn't try to wake a finished run.
+
+Plus the explicit `rt.webhook.revoke({name})` if the artifact wants to cancel a registration before it fires (rare).
+
+## For non-flow consumers
+
+The underlying `webhook_registrations` table + `registerWebhook()` + `webhook.fired` event publication aren't flow-specific — only the SDK verb namespace is. A non-flow consumer (channel adapter, custom agent tool, cron job, internal subsystem) can use the same plumbing:
+
+```js
+// From plugin code, not from a flow artifact:
+import { registerWebhook } from "./runtime-v4/webhook.js";
+import { getInternalBus } from "./runtime-v4/eventBus.js";
+
+const reg = registerWebhook({
+  runId: "channel-adapter:my-subsystem",  // any opaque consumer-identifier
+  correlationId: "my-callback-12345",     // dispatch key for the bus listener
+  expiryMs: 24 * 60 * 60 * 1000,
+});
+if (!reg.ok) throw new Error(reg.reason);
+
+// Listen for the publication. The v4 dispatcher already wakes flow waits
+// on webhook.fired; non-flow consumers add their own listener.
+getInternalBus().on("runtime_v4.event", ({ event }) => {
+  if (event.type !== "webhook.fired") return;
+  if (event.correlationId !== "my-callback-12345") return;
+  // event.payload = { name, runId, headers, bodyRaw, bodyParsed, ... }
+  doSomethingWithPayload(event.payload);
+});
+
+// Hand reg.url to whoever needs to call it.
+```
+
+The verb `flow.runtime.webhook.*` is named for the SDK consumer; the registry under it is generic. If a non-flow caller becomes a regular pattern, a neutral `gateway.webhook.*` namespace + module relocation to `plugin/src/webhooks/` is a small refactor — flagged in `planning/runtime-v4/SURFACE.md` as a possible follow-up.
+
+## Persistent operator-named webhooks
+
+Not yet shipped. The `webhook_registrations` schema already supports `oneShot: 0` + `signingSecret` for HMAC-signed long-lived hooks (`/webhooks/stripe-prod`, `/webhooks/github-deploys`, etc), but the registration verb today rejects operator-supplied `name`. Follow-up commits will add the operator UI at `/manage/webhooks` plus the persistent-mode register path.
+
+When that lands, this skill grows a section on operator-managed webhooks; the underlying handler already differentiates by `oneShot`.
+
+## Security model
+
+- **Path-is-secret** for one-shot. 16 bytes of entropy → 22 base64url chars. Anyone with the URL can deliver one callback. Don't leak the URL to logs / tickets / chat.
+- **Per-provider verification in the artifact**. The runtime doesn't validate provider signatures (Stripe's `Stripe-Signature` is HMAC over a specific concat; GitHub's `X-Hub-Signature-256` is HMAC over the raw body; each is different). The artifact reads `event.payload.headers` + `event.payload.bodyRaw` and runs the provider's library function. **Always verify in production paths.**
+- **No GETs handled.** A browser pasting the URL gets a `200 {"ok":true,"hint":"webhook endpoint; POST only"}` and nothing more. No directory listing, no exposure of the registration table.
+- **Smoke-safe.** Smoke runs (`FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1`) skip the external POST that would normally hand the URL out, so no real callbacks land during build acceptance.
+- **Revoked-then-replayed** safe. After `one_shot_fired`, the row's `revokedAt` is set; lookup returns null; handler replies 404. A retried delivery cannot wake a different wait.
+
+## Diagnostics
+
+Three places to look when a webhook didn't fire:
+
+| Symptom | Where to look |
+|---|---|
+| Artifact never resumed | `sqlite3 ~/.openclaw/jobs/orchestration.db "SELECT name, runId, expiresAt, revokedAt, revokedReason, fireCount, lastFiredAt FROM webhook_registrations WHERE runId='<runId>';"` — was the row created? Is it revoked already? |
+| External service POSTed but row didn't see it | `journalctl --user -u openclaw-gateway` — grep for `[runtime-v4 webhook]` and the `name`. The handler logs every call. Also check Traefik / reverse-proxy logs to confirm the request actually reached the gateway. |
+| `register()` returned `{ok:false}` | Read `result.error` and `result.reason`. `feature_unavailable` means `OPENCLAW_PUBLIC_URL` isn't set; `invalid_input` means `expiryMs` was missing/invalid; `name_in_use` is essentially impossible (collision on 16 bytes of entropy) but indicates retry. |
+
+## Operator-facing reference
+
+For the operator: webhooks let flows say "call this URL when you're done" and have the flow resume on its own. They cost nothing to use. The only deployment requirement is that the gateway knows its own public URL — the operator sets `OPENCLAW_PUBLIC_URL` once per deployment (see `OPERATIONS.md` → Public URL configuration). After that, any flow that needs a callback works.
