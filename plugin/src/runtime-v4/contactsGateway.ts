@@ -35,6 +35,7 @@ import {
   updateContact,
   updateContactList,
 } from "./contacts.js";
+import { listFlowProvidersByManagedBy } from "../flowProviderRegistry.js";
 import type { ContactKind } from "./types.js";
 
 // OpenClaw's gateway-method `respond` is (success: boolean, data: object).
@@ -208,6 +209,44 @@ export function registerContactsGateway(api: OpenClawPluginApi): void {
     const account = stringField(params, "account") || null;
     const hit = findChannelByAddress({ channel, address, account, listId });
     ok(respond, { contact: hit?.contact ?? null, channel: hit?.channel ?? null });
+  });
+
+  // Reciprocal of the provider's contactChannelIdHint: given an
+  // address the operator is about to add as a contact_channel, return
+  // any matching channel-message provider (so the UI can suggest
+  // setting `account` to the provider's accountId without making the
+  // operator type it). Hint only — never auto-writes; the form
+  // surfaces a suggestion the operator can accept or skip.
+  register("contacts.findProviderForAddress", async ({ params, respond }) => {
+    const channel = stringField(params, "channel");
+    const address = stringField(params, "address");
+    if (!channel || !address) return fail(respond, "missing_field", "channel + address are required");
+    const lower = address.toLowerCase();
+    const matches = listFlowProvidersByManagedBy("channel-adapter")
+      .filter((p) => {
+        const m = p.manifest as Record<string, unknown> | undefined;
+        if (!m || m.channel !== channel) return false;
+        const md = isPlainObject(m.metadata) ? m.metadata : null;
+        if (!md) return false;
+        // Top-level address (preferred) or inbound.imap.user fallback —
+        // mirrors extractPrimaryAddress in channelProviderReconciler.ts.
+        const top = typeof md.address === "string" ? md.address.toLowerCase() : null;
+        if (top === lower) return true;
+        const inbound = isPlainObject(md.inbound) ? md.inbound : null;
+        const imap = inbound && isPlainObject(inbound.imap) ? inbound.imap : null;
+        const user = imap && typeof imap.user === "string" ? imap.user.toLowerCase() : null;
+        return user === lower;
+      })
+      .map((p) => {
+        const m = p.manifest as Record<string, unknown>;
+        return {
+          providerId: p.id,
+          providerName: p.name,
+          accountId: typeof m.accountId === "string" ? m.accountId : null,
+          state: p.state,
+        };
+      });
+    ok(respond, { providers: matches });
   });
 
   // --------------------------- CHANNELS ------------------------------

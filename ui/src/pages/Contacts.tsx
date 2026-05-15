@@ -534,6 +534,30 @@ function NewChannelForm({ contactId, onSaved, gw }: { contactId: string; onSaved
   const [urgencies, setUrgencies] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [suggestion, setSuggestion] = useState<{ providerName: string; accountId: string | null } | null>(null);
+
+  // When the address+channel combo matches an existing provider,
+  // suggest setting `account` to the provider's accountId. Hint
+  // only — never auto-writes.
+  useEffect(() => {
+    const addr = address.trim();
+    if (!addr || !channel) { setSuggestion(null); return; }
+    const cancelToken = { cancelled: false };
+    const t = setTimeout(async () => {
+      try {
+        const data = await gwCall<{ providers: Array<{ providerName: string; accountId: string | null }> }>(
+          gw, "contacts.findProviderForAddress", { channel, address: addr },
+        );
+        if (cancelToken.cancelled) return;
+        if (data.providers && data.providers.length > 0) {
+          setSuggestion({ providerName: data.providers[0].providerName, accountId: data.providers[0].accountId });
+        } else {
+          setSuggestion(null);
+        }
+      } catch { /* ignore */ }
+    }, 300);
+    return () => { cancelToken.cancelled = true; clearTimeout(t); };
+  }, [gw, channel, address]);
 
   return (
     <div className="border border-dashed border-border rounded p-2 grid gap-1 md:grid-cols-6 items-center">
@@ -558,7 +582,7 @@ function NewChannelForm({ contactId, onSaved, gw }: { contactId: string; onSaved
               priority: Number(priority),
               urgencies: u,
             });
-            setAddress(""); setAccount(""); setUrgencies(""); setPriority(5);
+            setAddress(""); setAccount(""); setUrgencies(""); setPriority(5); setSuggestion(null);
             onSaved();
           } catch (e) {
             setErr((e as Error).message);
@@ -571,6 +595,18 @@ function NewChannelForm({ contactId, onSaved, gw }: { contactId: string; onSaved
         <Plus className="inline w-3.5 h-3.5 mr-1" />
         {busy ? "Adding…" : "Add channel"}
       </button>
+      {suggestion && suggestion.accountId && account.trim() !== suggestion.accountId && (
+        <div className="text-xs text-blue-700 bg-blue-50 border border-blue-200 rounded px-2 py-1 md:col-span-6 flex items-center justify-between gap-2">
+          <span>
+            Provider <strong>{suggestion.providerName}</strong> already serves this address. Set <code>account</code> to <code>{suggestion.accountId}</code>?
+          </span>
+          <button
+            type="button"
+            onClick={() => suggestion.accountId && setAccount(suggestion.accountId)}
+            className="px-2 py-0.5 rounded bg-blue-600 text-white text-xs"
+          >Use it</button>
+        </div>
+      )}
       {err && <div className="text-xs text-red-600 md:col-span-6">{err}</div>}
     </div>
   );

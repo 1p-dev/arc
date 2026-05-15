@@ -35,6 +35,7 @@ import {
   type FlowProvider,
 } from "./flowProviderRegistry.js";
 import { listOperatorChannelAdapters } from "./operatorChannel.js";
+import { findChannelByAddress } from "./runtime-v4/contacts.js";
 
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
@@ -173,6 +174,15 @@ function buildProviderRow(spec: ChannelAccountSpec, adapterEnabled: boolean): Fl
   // is operator-visible and we don't want bot tokens leaking into the
   // provider list response.
   const safeMetadata = stripSensitive(spec.metadata);
+  // Compute the contactChannelIdHint — a soft pointer at the matching
+  // contact_channels row for this provider's address, when the channel
+  // has a single primary address (email mailbox, etc.). Hint only —
+  // never used for routing; UIs/agents resolve it to display "this
+  // provider serves Frank's email" without anyone wiring a hard FK.
+  const hint = computeContactChannelIdHint(spec, safeMetadata);
+  const finalMetadata = hint
+    ? { ...(isPlainObject(safeMetadata) ? safeMetadata : {}), contactChannelIdHint: hint }
+    : safeMetadata;
   return {
     id,
     workspaceId: CHANNEL_PROVIDER_WORKSPACE_ID,
@@ -188,7 +198,7 @@ function buildProviderRow(spec: ChannelAccountSpec, adapterEnabled: boolean): Fl
       channel: spec.channelId,
       accountId: spec.accountId,
       eventTypes: ["channel.message"],
-      metadata: safeMetadata,
+      metadata: finalMetadata,
     },
     artifact: undefined,
     createdAt: now,
@@ -198,6 +208,42 @@ function buildProviderRow(spec: ChannelAccountSpec, adapterEnabled: boolean): Fl
     lastError: null,
     managedBy: "channel-adapter",
   };
+}
+
+/**
+ * Compute the soft `contactChannelIdHint` for a provider, when its
+ * channel kind has a single 1:1 address. Hint resolution is a single
+ * indexed lookup; if no matching row exists the hint stays undefined.
+ *
+ * Channel-kind cases:
+ *   - email: top-level metadata.address, falling back to inbound.imap.user
+ *   - 1:N channels (telegram, slack, whatsapp, sms): no single primary
+ *     address — skip; per-message reverse-lookup handles enrichment
+ *
+ * Add new 1:1 channel cases here as they appear.
+ */
+function computeContactChannelIdHint(spec: ChannelAccountSpec, safeMetadata: unknown): string | undefined {
+  const address = extractPrimaryAddress(spec, safeMetadata);
+  if (!address) return undefined;
+  try {
+    const hit = findChannelByAddress({ channel: spec.channelId, address });
+    return hit?.channel.id;
+  } catch {
+    // Defensive — if the contacts module is mid-migration or the DB
+    // is unavailable, just return no hint. Routing is unaffected.
+    return undefined;
+  }
+}
+
+function extractPrimaryAddress(spec: ChannelAccountSpec, safeMetadata: unknown): string | undefined {
+  if (spec.channelId !== "email") return undefined;
+  if (!isPlainObject(safeMetadata)) return undefined;
+  const top = safeMetadata.address;
+  if (typeof top === "string" && top.trim()) return top.trim();
+  const inbound = isPlainObject(safeMetadata.inbound) ? safeMetadata.inbound : null;
+  const imap = inbound && isPlainObject(inbound.imap) ? inbound.imap : null;
+  if (imap && typeof imap.user === "string" && imap.user.trim()) return imap.user.trim();
+  return undefined;
 }
 
 const SECRET_KEY_HINT = /(token|secret|password|passwd|key|apikey|api_key|bearer)/i;
