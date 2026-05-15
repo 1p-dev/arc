@@ -171,6 +171,46 @@ subject.
 
 `triggerSubscriptions` is optional. If you omit it, the platform infers the filter from the FLOW.md `## Trigger` prose — `\bemail\b` → `{ source: "channel", channel: "email" }` with no `accountId` restriction (every account fires). Only set `triggerSubscriptions` when the flow must be scoped to a specific account, sender, or text pattern.
 
+## Reading the inbound: the multi-candidate scan pattern
+
+`rt.input` is one envelope deep on a clean trigger fire, but smoke-tape replay, in-process subagent dispatch, and certain test fixtures wrap it differently. Every channel.message artifact in this codebase has independently re-discovered that you CANNOT rely on a single fixed path like `rt.input.payload.message.subject` — sometimes the same field is at `rt.input.event.payload.message.subject`, sometimes `rt.input.message.subject`, sometimes the bare `rt.input.subject`.
+
+The artifact that ships an email flow MUST scan a small ordered list of candidate paths and pick the first one that looks like an inbound message. The pattern, baked into every working flow (qa-test-email-reply, test-email-prefix, email-weather-bot):
+
+```js
+function normaliseIncoming(input) {
+  // Channel adapter shape variants seen in the wild:
+  //   input.event.payload.message.{subject,text,from,...}  ← real production trigger
+  //   input.payload.message.{...}                          ← v4 internal-bus dispatch
+  //   input.message.{...}                                  ← in-process subagent
+  //   input.event.message.{...}                            ← legacy v3 fixture
+  //   input.event.payload                                  ← unwrapped fallback
+  //   input.payload                                        ← unwrapped fallback
+  //   input                                                ← bare object
+  // Pick the first candidate that has any of subject/from/sender/text/body.
+  const candidates = [
+    input?.event?.payload?.message,
+    input?.payload?.message,
+    input?.message,
+    input?.event?.message,
+    input?.event?.payload,
+    input?.payload,
+    input,
+  ];
+  for (const c of candidates) {
+    if (!c || typeof c !== "object" || Array.isArray(c)) continue;
+    if (c.subject || c.from || c.sender || c.text || c.body) return c;
+  }
+  return null;
+}
+```
+
+Why so many candidates: the `EASY_FLOW_INPUT_JSON` env var path through `flowArtifactRunner` writes the full event envelope (`{trigger, payload}`); v4's internal bus + `dispatch_channel_event` synthetic path writes `{payload}` only; smoke replay sometimes hands the bare message.
+
+After normalising, also check `senderId` as a fallback for `from` (the `channel.message` envelope uses `senderId` as the canonical address, while `from` may be a structured `{address, name}` object on email or absent altogether).
+
+Combined with the email-specific subject-in-body recovery (next section), the artifact handles every wrapper shape without runtime "missing_incoming_message" failures.
+
 ## Pre-existing pitfalls
 
 - **`from` arrives as a structured object on the inbound envelope** (`{ address, name }`), not a bare string. Use `msg.senderId` for the canonical address, or `msg.from?.address` if reading the structured field.
