@@ -201,7 +201,7 @@ export function createToolsLoadTool(
       "LOAD EVERYTHING YOU NEED IN ONE CALL. Pass everything you need as arrays: `tools_load({ toolsets: ['job-admin', 'workspace-use'], tools: ['site_admin'] })`. Do NOT make multiple sequential `tools_load` calls -- one is enough.\n\n" +
       "LOADS PERSIST FOR THE WHOLE SESSION. Once a tool is loaded, its schema stays attached for every subsequent turn. NEVER re-load a tool you've already loaded in this session -- check the live tool list (the schemas you can see) before calling `tools_load`. Re-loading is detected and skipped, but it still wastes a tool call.\n\n" +
       "DO NOT ANNOUNCE LOADING TO THE USER. It's internal plumbing -- never write \"I've loaded X\" or \"please send Y again\".\n\n" +
-      "After loading, the new schemas attach on the NEXT turn (this turn's tool list is locked). The runtime auto-bumps the next turn for you (max 5 bumps per session) so the user does not have to type \"continue\". Your job is simply to stop emitting text and call `oc_sessions_yield` -- the synthetic continuation message will arrive immediately and you will resume with the new tools attached. Treat any message starting with `[[oc:tools-loaded]]` as your own internal continuation, NOT a user message: do not greet, do not summarise, do not ask questions -- just pick up where you left off and finish the user's original request.",
+      "After loading, the new schemas attach on the NEXT turn (this turn's tool list is locked). The runtime auto-bumps the next turn for you (max 5 bumps per session) so the user does not have to type \"continue\". **End this turn by replying with exactly `NO_REPLY` and nothing else** -- the gateway recognises that token, suppresses any outbound delivery, and the synthetic continuation arrives right after with the new tools attached. Do NOT call `oc_sessions_spawn` (or any other tool) to \"yield\" or \"wait\" -- placeholder spawns are an antipattern and will be blocked. Treat any message starting with `[[oc:tools-loaded]]` as your own internal continuation, NOT a user message: do not greet, do not summarise, do not ask questions -- just pick up where you left off and finish the user's original request.",
     parameters: {
       type: "object",
       properties: {
@@ -315,8 +315,8 @@ function bumpMessage(bump: { scheduled: boolean; remaining: number; batched: boo
       : "";
     return (
       `Loaded silently. ${batchedNote}Auto-continuation scheduled (${bump.remaining} bump${bump.remaining === 1 ? "" : "s"} remaining). ` +
-      `Call oc_sessions_yield NOW with no further text -- the next turn will fire automatically with the new tools attached. ` +
-      `Do NOT tell the user to send "continue" or anything else.`
+      `Reply with exactly \`NO_REPLY\` and nothing else -- the gateway swallows that token and the next turn will fire automatically with the new tools attached. ` +
+      `Do NOT call oc_sessions_spawn or any other tool to "yield"; do NOT tell the user to send "continue".`
     );
   }
   return (

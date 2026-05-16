@@ -220,17 +220,24 @@ result instructs. Don't stop after creating the job.
 
 ### Don't noop-spawn after `tools_load`
 
-When `tools_load` schedules an auto-continuation, the only correct next
-call is `oc_sessions_yield`. **Do not** call `oc_sessions_spawn` with a
-placeholder/noop task ("noop", "just checking", etc.) — that creates a
-real child completion that distracts from the compile result later in
-the run, wastes an LLM call, and shows up as confusing extra spawns
-in the trace. Yield through the auto-continuation, then make your real
-spawn (the actual compile-coordinator job) as the next concrete step.
+When `tools_load` schedules an auto-continuation, end the turn by
+replying with exactly `NO_REPLY` and nothing else. The gateway
+suppresses that token and the synthetic continuation (`[[oc:tools-loaded]]`)
+arrives right after with the new tools attached.
+
+**Do not** call `oc_sessions_spawn` with a placeholder/noop task
+("noop", "yield continuation", "continue after tools_load", "just
+checking", "do nothing", etc.) — that creates a real child completion
+that distracts from the compile result later in the run, wastes an LLM
+call, and shows up as confusing extra spawns in the trace. There is
+no spawn-based "yield" pattern that is correct here.
+
+After the auto-continuation fires, make your real spawn (the actual
+compile-coordinator job) as the next concrete step.
 
 This is a recurring mistake — it's the kind of pattern an agent reaches
 for when uncertain about what `tools_load` does next. The answer is
-always: yield, then proceed.
+always: `NO_REPLY`, then proceed.
 
 Use a 1500000ms (25 min) spawn timeout (or omit it where push-based
 completion is available). Coordinator startup loads skills, writes
