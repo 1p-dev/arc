@@ -230,7 +230,13 @@ export function getContact(id: string): Contact | null {
 export interface ListContactsFilter {
   /** Filter to a specific list. Defaults to MAIN_LIST_ID. */
   listId?: string;
-  /** Legacy filter — kept for back-compat callers; ignored when listId is set. */
+  /**
+   * @deprecated Accepted for back-compat with older callers; ignored.
+   * Workspace scoping was removed from contacts 2026-05-17 -- a contact
+   * is identified by its `id` and grouped by `listId` only. The same
+   * human can be the primary operator regardless of which workspace a
+   * flow runs in. See engram/inbox/2026-05-17-contacts-drop-workspace-scoping.md.
+   */
   workspaceId?: string;
   kind?: ContactKind;
   /** Substring match on displayName (case-insensitive). */
@@ -244,16 +250,11 @@ export interface ListContactsFilter {
 export function listContacts(filter: ListContactsFilter): Contact[] {
   const clauses: string[] = [];
   const args: unknown[] = [];
-  if (filter.listId) {
-    clauses.push("listId = ?");
-    args.push(filter.listId);
-  } else if (filter.workspaceId) {
-    clauses.push("workspaceId = ?");
-    args.push(filter.workspaceId);
-  } else {
-    clauses.push("listId = ?");
-    args.push(MAIN_LIST_ID);
-  }
+  // listId is now the only scoping filter; workspaceId param is
+  // accepted-and-ignored for back-compat with callers that still
+  // pass it (e.g. flowdown CLI, older skill recipes).
+  clauses.push("listId = ?");
+  args.push(filter.listId || MAIN_LIST_ID);
   if (filter.kind) {
     clauses.push("kind = ?");
     args.push(filter.kind);
@@ -287,6 +288,10 @@ export function listContacts(filter: ListContactsFilter): Contact[] {
 /**
  * Get the primary operator (or other-kind primary) for a list.
  * Looks up the seeded MAIN_LIST_ID by default.
+ *
+ * @param scope.workspaceId - deprecated; accepted-and-ignored for
+ *   back-compat with older callers. Contacts are list-scoped only
+ *   since 2026-05-17.
  */
 export function getPrimaryContact(scope: { listId?: string; workspaceId?: string }, kind: ContactKind): Contact | null {
   const listId = scope.listId ?? MAIN_LIST_ID;

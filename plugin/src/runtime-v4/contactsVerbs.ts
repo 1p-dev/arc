@@ -46,12 +46,13 @@ export function registerContactsVerbs(api: OpenClawPluginApi): void {
   });
 
   registerRuntimeMethod(api, "flow.runtime.contacts.primary", async (params) => {
-    const workspaceId = typeof params.workspaceId === "string" ? params.workspaceId : undefined;
+    // workspaceId accepted-and-ignored for back-compat; contacts are
+    // identified by listId + kind only since 2026-05-17.
     const listId = typeof params.listId === "string" ? params.listId : undefined;
     const kind = (params.kind as ContactKind) ?? "operator";
-    const contact = getPrimaryContact({ listId, workspaceId }, kind);
+    const contact = getPrimaryContact({ listId }, kind);
     if (!contact) {
-      const scope = listId ? `list ${listId}` : (workspaceId ? `workspace ${workspaceId}` : "the main list");
+      const scope = listId ? `list ${listId}` : "the main list";
       return { error: "not_found", message: `No primary ${kind} contact for ${scope}` };
     }
     return { contact };

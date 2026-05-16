@@ -148,9 +148,14 @@ describe("targetResolver — kind: 'channel'", () => {
 });
 
 describe("targetResolver — kind: 'operator'", () => {
-  it("requires workspaceId in options", async () => {
+  // 2026-05-17: workspace scoping removed from contacts. The
+  // "requires workspaceId" check no longer applies -- omitting
+  // workspaceId now falls through to spawn_fresh (same as having a
+  // workspaceId but no primary operator). workspaceId is accepted-
+  // and-ignored for back-compat.
+  it("falls through to spawn_fresh when workspaceId is omitted and no primary operator exists", async () => {
     const res = await resolveAskTarget(stubApi, { kind: "operator" });
-    expect(res).toMatchObject({ ok: false, code: "missing_field" });
+    expect(res).toMatchObject({ ok: true, pattern: "spawn_fresh" });
   });
 
   it("falls through to spawn_fresh when no primary operator contact exists", async () => {

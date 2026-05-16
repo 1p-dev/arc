@@ -79,21 +79,13 @@ Check, in order, before asking anything:
 - provider config under `trigger-providers/<name>/PROVIDER.md`
 - saved credential files at `<workspace>/config/credentials/<service>.json`
 - contacts directory via `flow.runtime.contacts.primary` /
-  `flow.runtime.contacts.find` — has the workspace got a primary
-  operator? Are the named contacts the FLOW.md mentions actually in
-  the directory?
-  - **Scope this lookup to the FLOW'S target workspace, not the
-    chat's current workspace.** Contacts are workspace-scoped in the
-    runtime: `contacts.primary({workspaceId: <flowWorkspaceId>})` and
-    `contacts.find({listId: "list_main", workspaceId: <flowWorkspaceId>})`.
-    Chat agents commonly run in workspace `default`; flows often
-    live in workspace `main`. A contact in the chat's own workspace
-    is invisible to a flow that runs elsewhere — the worker's
-    pre-flight will then correctly refuse the build with "no
-    primary operator". Caught 2026-05-17 on mai: Frank was filed
-    under workspace `default`, flow ran in workspace `main`
-    (`e8151e04-...`), chat said "all checks pass" → worker rejected.
-    Pass the flow's `workspaceId` explicitly when verifying.
+  `flow.runtime.contacts.find` — is there a primary operator in
+  `list_main`? Are the named contacts the FLOW.md mentions actually
+  in the directory? Contacts are identified by `id` (e.g. `"frank"`)
+  and grouped by `listId` (defaults to `"list_main"`); no workspace
+  scoping (changed 2026-05-17 — the old workspace partitioning
+  caused silent "no primary operator" failures when the chat and
+  flow lived in different workspaces).
 - nearby `bindings.json`, current workspace files
 
 If found, resolved silently — don't surface for confirmation unless

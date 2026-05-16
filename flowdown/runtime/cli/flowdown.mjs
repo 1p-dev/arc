@@ -575,12 +575,15 @@ async function cmdStateDelete(args, transport) {
 }
 
 async function cmdContactsFind(args, transport) {
+  // --workspace-id retained in the values list so existing scripts
+  // that pass it don't error -- runtime ignores workspaceId since
+  // 2026-05-17 (contacts are list-scoped, not workspace-scoped).
   const parsed = parseOptions(args, {
     flags: ["compact"],
-    values: ["workspace-id", "kind", "query", "limit"],
+    values: ["workspace-id", "list-id", "kind", "query", "limit"],
   });
   return callRuntime(transport, "flow.runtime.contacts.find", {
-    workspaceId: parsed.values["workspace-id"] ?? process.env.EASY_WORKSPACE_ID ?? "default",
+    listId: parsed.values["list-id"] ?? undefined,
     kind: parsed.values.kind ?? undefined,
     query: parsed.values.query ?? undefined,
     compact: parsed.flags.compact ? true : undefined,
@@ -596,9 +599,11 @@ async function cmdContactsGet(args, transport) {
 }
 
 async function cmdContactsPrimary(args, transport) {
-  const parsed = parseOptions(args, { values: ["workspace-id", "kind"] });
+  // --workspace-id accepted but ignored (back-compat); contacts are
+  // list-scoped since 2026-05-17.
+  const parsed = parseOptions(args, { values: ["workspace-id", "list-id", "kind"] });
   return callRuntime(transport, "flow.runtime.contacts.primary", {
-    workspaceId: parsed.values["workspace-id"] ?? process.env.EASY_WORKSPACE_ID ?? "default",
+    listId: parsed.values["list-id"] ?? undefined,
     kind: parsed.values.kind ?? undefined,
   });
 }
@@ -1160,9 +1165,9 @@ Flow Runtime v4 — SURFACE.md § 3:
   flowdown state-get <key>
   flowdown state-set <key> --value-json '...'
   flowdown state-delete <key>
-  flowdown contacts-find [--workspace-id ID] [--kind ...] [--query TEXT] [--compact]
+  flowdown contacts-find [--list-id ID] [--kind ...] [--query TEXT] [--compact]
   flowdown contacts-get <id>
-  flowdown contacts-primary [--workspace-id ID] [--kind operator]
+  flowdown contacts-primary [--list-id ID] [--kind operator]
   flowdown contacts-find-by-address --channel CH --address ADDR [--account ACC]
 
 Environment:

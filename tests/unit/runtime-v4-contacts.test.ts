@@ -2,10 +2,16 @@
  * Unit tests — runtime-v4 contacts directory.
  *
  * Exercises the data layer the v4 ask_human / notify_human paths
- * sit on top of. Verifies workspace partitioning, primary-per-kind
+ * sit on top of. Verifies list-based partitioning, primary-per-(list,kind)
  * uniqueness, channel cascade-delete, and the reverse-lookup path
  * (findChannelByAddress) used by inbound enrichment + the gateway-
  * exposed flow.runtime.contacts.findByAddress verb.
+ *
+ * Note: workspace scoping was removed from contacts 2026-05-17.
+ * Contacts are identified by id and grouped by listId only. The
+ * `workspaceId` column / parameter still exists for back-compat
+ * but is ignored by all reads. See
+ * engram/inbox/2026-05-17-contacts-drop-workspace-scoping.md.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
@@ -114,62 +120,87 @@ describe("runtime-v4 contacts: directory CRUD", () => {
 });
 
 describe("runtime-v4 contacts: listing + primary lookup", () => {
-  it("listContacts filters by workspace + kind + query (case-insensitive)", () => {
-    createContact({ workspaceId: WS, displayName: "Frank Smith", kind: "operator" });
-    createContact({ workspaceId: WS, displayName: "Alice Roe", kind: "customer" });
-    createContact({ workspaceId: WS, displayName: "Bob Roe", kind: "customer" });
-    createContact({ workspaceId: "other", displayName: "Frank Other", kind: "operator" });
+  it("listContacts filters by listId + kind + query (case-insensitive)", () => {
+    createContact({ displayName: "Frank Smith", kind: "operator" });
+    createContact({ displayName: "Alice Roe", kind: "customer" });
+    createContact({ displayName: "Bob Roe", kind: "customer" });
+    // Different list -- proves listId is now the partitioning axis.
+    createContact({ listId: "list_other", displayName: "Frank Other", kind: "operator" });
 
-    const ws = listContacts({ workspaceId: WS });
-    expect(ws.map((c) => c.displayName).sort()).toEqual(["Alice Roe", "Bob Roe", "Frank Smith"]);
+    const mainList = listContacts({});
+    expect(mainList.map((c) => c.displayName).sort()).toEqual(["Alice Roe", "Bob Roe", "Frank Smith"]);
 
-    const customers = listContacts({ workspaceId: WS, kind: "customer" });
+    const customers = listContacts({ kind: "customer" });
     expect(customers).toHaveLength(2);
 
-    const roes = listContacts({ workspaceId: WS, query: "roe" });
+    const roes = listContacts({ query: "roe" });
     expect(roes.map((c) => c.displayName).sort()).toEqual(["Alice Roe", "Bob Roe"]);
+
+    const otherList = listContacts({ listId: "list_other" });
+    expect(otherList.map((c) => c.displayName)).toEqual(["Frank Other"]);
+  });
+
+  it("listContacts ignores workspaceId (deprecated; back-compat only)", () => {
+    // 2026-05-17: workspace scoping removed. Passing workspaceId
+    // should not partition results -- the param is silently dropped.
+    createContact({ workspaceId: "alpha", displayName: "AlphaPerson", kind: "operator" });
+    createContact({ workspaceId: "beta", displayName: "BetaPerson", kind: "operator" });
+
+    const everyone = listContacts({ workspaceId: "alpha" });
+    expect(everyone.map((c) => c.displayName).sort()).toEqual(["AlphaPerson", "BetaPerson"]);
   });
 
   it("listContacts orders primary first then by name", () => {
-    createContact({ workspaceId: WS, displayName: "Zoe", kind: "operator" });
-    createContact({ workspaceId: WS, displayName: "Alice", kind: "operator" });
-    createContact({ workspaceId: WS, displayName: "Frank", kind: "operator", isPrimary: true });
-    const rows = listContacts({ workspaceId: WS });
+    createContact({ displayName: "Zoe", kind: "operator" });
+    createContact({ displayName: "Alice", kind: "operator" });
+    createContact({ displayName: "Frank", kind: "operator", isPrimary: true });
+    const rows = listContacts({});
     expect(rows[0].displayName).toBe("Frank"); // primary
     expect(rows.slice(1).map((c) => c.displayName)).toEqual(["Alice", "Zoe"]);
   });
 
   it("listContactRefs returns the compact projection", () => {
-    const c = createContact({ workspaceId: WS, displayName: "Frank", kind: "operator" });
-    const refs = listContactRefs({ workspaceId: WS });
-    expect(refs).toEqual([{ id: c.id, displayName: "Frank", kind: "operator" }]);
+    const c = createContact({ displayName: "Frank", kind: "operator" });
+    const refs = listContactRefs({});
+    expect(refs).toEqual([{ id: c.id, displayName: "Frank", kind: "operator", listId: "list_main" }]);
   });
 
   it("getPrimaryContact returns the primary for a kind", () => {
-    createContact({ workspaceId: WS, displayName: "Alice", kind: "operator" });
-    createContact({ workspaceId: WS, displayName: "Frank", kind: "operator", isPrimary: true });
-    const primary = getPrimaryContact(WS, "operator")!;
+    createContact({ displayName: "Alice", kind: "operator" });
+    createContact({ displayName: "Frank", kind: "operator", isPrimary: true });
+    const primary = getPrimaryContact({}, "operator")!;
     expect(primary.displayName).toBe("Frank");
   });
 
   it("getPrimaryContact returns null when no primary exists", () => {
-    createContact({ workspaceId: WS, displayName: "Alice", kind: "operator" });
-    expect(getPrimaryContact(WS, "operator")).toBeNull();
+    createContact({ displayName: "Alice", kind: "operator" });
+    expect(getPrimaryContact({}, "operator")).toBeNull();
   });
 
-  it("enforces at-most-one primary per (workspaceId, kind) via the partial unique index", () => {
-    createContact({ workspaceId: WS, displayName: "Frank", kind: "operator", isPrimary: true });
+  it("enforces at-most-one primary per (listId, kind) via the partial unique index", () => {
+    createContact({ displayName: "Frank", kind: "operator", isPrimary: true });
     expect(() => createContact({
-      workspaceId: WS,
       displayName: "Alice",
       kind: "operator",
       isPrimary: true,
-    })).toThrow(); // partial unique idx_contacts_primary_per_kind
+    })).toThrow(); // partial unique idx_contacts_primary_per_list_kind
   });
 
-  it("allows multiple primaries across different kinds", () => {
-    expect(() => createContact({ workspaceId: WS, displayName: "Op", kind: "operator", isPrimary: true })).not.toThrow();
-    expect(() => createContact({ workspaceId: WS, displayName: "Team", kind: "team", isPrimary: true })).not.toThrow();
+  it("allows the same kind to have a primary in DIFFERENT lists", () => {
+    // Frank is primary operator in list_main; Alice is primary operator
+    // in a separate guest list. Both legal because the unique index is
+    // (listId, kind), not just (kind).
+    expect(() =>
+      createContact({ displayName: "Frank", kind: "operator", isPrimary: true }),
+    ).not.toThrow();
+    expect(() =>
+      createContact({ listId: "list_guest", displayName: "Alice", kind: "operator", isPrimary: true }),
+    ).not.toThrow();
+  });
+
+  it("allows multiple primaries across different kinds in the same list", () => {
+    expect(() => createContact({ displayName: "Op", kind: "operator", isPrimary: true })).not.toThrow();
+    expect(() => createContact({ displayName: "Team", kind: "team", isPrimary: true })).not.toThrow();
   });
 });
 

@@ -199,18 +199,12 @@ function resolveChannel(target: AskHumanTarget & { kind: "channel" }): TargetRes
 // ---------------------------------------------------------------------------
 
 function resolveOperator(options: ResolveAskTargetOptions): TargetResolutionResult {
-  // Either listId or (legacy) workspaceId scopes the lookup. When
-  // neither is provided, the contacts module falls back to the seeded
-  // MAIN_LIST_ID — keeps existing callers working as the directory
-  // pivots from workspace-scoped to list-scoped.
-  const operator = getPrimaryContact(
-    { listId: options.listId, workspaceId: options.workspaceId },
-    "operator",
-  );
+  // listId scopes the lookup; falls back to the seeded MAIN_LIST_ID
+  // when omitted. workspaceId on options is accepted-and-ignored for
+  // back-compat (workspace scoping removed from contacts 2026-05-17).
+  const operator = getPrimaryContact({ listId: options.listId }, "operator");
   if (!operator) {
-    const scope = options.listId
-      ? `list ${options.listId}`
-      : (options.workspaceId ? `workspace ${options.workspaceId}` : "the main list");
+    const scope = options.listId ? `list ${options.listId}` : "the main list";
     return {
       ok: true,
       pattern: "spawn_fresh",
