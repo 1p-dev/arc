@@ -580,13 +580,20 @@ function collectBareList(
 /**
  * True when a line starts with a bolded Flowdown keyword that should
  * break it out of a prose card. Keeps narrative paragraphs glued
- * together while still splitting RUN HELPER / RUN FLOW / RETURN / STOP
- * / GOTO / WAIT / ASK OPERATOR / RETRY into their own cards.
+ * together while still splitting RUN FLOW / RUN JOB / RUN SCRIPT /
+ * RETURN / STOP / GOTO / WAIT / ASK OPERATOR / RETRY into their own
+ * cards.
+ *
+ * RUN SKILL is intentionally NOT a break: a skill is just the
+ * agent-side mechanism for executing the surrounding step, not a
+ * navigable target, so it reads better as an inline chip on the parent
+ * card. The highlighter renders the chip; the parser keeps the line
+ * inside the surrounding prose.
  *
  * IF / ELSE / ELSE IF have a separate explicit branch in the caller,
  * but we include them here so this helper is self-sufficient if reused.
  */
-const FLOWDOWN_KEYWORD_RE = /^\*\*(IF|ELSE\s+IF|ELSE|GOTO|STOP|RETURN|RUN\s+(FLOW|SKILL|JOB|SCRIPT)|WAIT|ASK\s+OPERATOR|RETRY|ON\s+(ERROR|TIMEOUT))\b/i;
+const FLOWDOWN_KEYWORD_RE = /^\*\*(IF|ELSE\s+IF|ELSE|GOTO|STOP|RETURN|RUN\s+(FLOW|JOB|SCRIPT)|WAIT|ASK\s+OPERATOR|RETRY|ON\s+(ERROR|TIMEOUT))\b/i;
 function isFlowdownKeywordLine(trimmed: string): boolean {
   return FLOWDOWN_KEYWORD_RE.test(trimmed);
 }
