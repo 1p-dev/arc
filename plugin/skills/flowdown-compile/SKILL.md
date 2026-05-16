@@ -251,6 +251,17 @@ skill set loaded). Tiny timeouts strand the job.
 
 ### Job brief
 
+The chat's pre-flight resolves **operator-facing** gaps (missing
+credentials, missing contacts, operator-choice business questions).
+It does NOT resolve the **structural** gates that
+`flowdown-compile-coordinator` § "Decision gates" owns (webhook vs
+polling, stale-trigger cleanup, RUN SKILL → config.skills wiring,
+pre-flight ladder for the worker, acceptance review). Those are the
+coordinator's job and they must be done — DO NOT tell the
+coordinator "pre-flight is done" or "skip Section 0". Pass through
+what YOU verified so the coordinator can populate Section 0 with
+the chat's findings + run the gates the chat didn't.
+
 ```text
 Compile the Flowdown source at <FLOW.md path> into an accepted runnable build.
 
@@ -258,19 +269,36 @@ Workspace id: <workspace id>
 Flow path: <FLOW.md path>
 Flow name: <flow name>
 
+Chat pre-flight findings (INPUTS to the coordinator's Section 0 — NOT a free pass to skip it):
+- Credentials verified by chat: <list each <SERVICE>.json file that exists, OR "none referenced">
+- Contacts verified by chat: <list each contact id confirmed via contacts directory, OR "none referenced">
+- Operator-choice answers from chat: <list operator decisions captured in this session, OR "none">
+- Pending operator-choice gaps: <list anything still ambiguous, OR "none">
+
 Coordinator instructions:
-- Follow flowdown-compile-coordinator. Do source/preflight in the
-  coordinator session; do not delegate it.
+- Follow `flowdown-compile-coordinator`. Run § "Decision gates"
+  (Section 0) IN FULL — it is your job, not the chat's. The chat
+  findings above are inputs; they DO NOT replace the Q&A. In
+  particular:
+    * The webhook vs polling decision is yours to make and write
+      verbatim. The chat did not make this decision.
+    * The existing-trigger-rows check is yours to run via
+      `flow_triggers_list` + `flow_triggers_unregister_flow` for any
+      stale rows.
+    * The RUN SKILL refs → `config.skills` + `skillPreamble` wiring
+      decision is yours to specify in the plan.
 - Plan has exactly one downstream task: compile and accept the build,
   delegated to agentId "flowdown-compiler".
-- The build chat already completed Pre-flight. Treat any remaining
-  operator-choice gap as a preflight miss: stop, report it back as a
-  plain-English question, pause. Do not invent multiple-choice
-  technical pickers.
+- If a remaining operator-choice gap surfaces, stop and report it
+  back to the chat as a plain-English question. Don't invent
+  multiple-choice technical pickers.
 - Resume gracefully when a worker looks stuck or silent: read
   job_status and session_digest, check the workspace for partial
   artifacts. Only retry fresh when you can name why the previous
   worker stopped (gateway restart, real task_fail reason, etc.).
+- Run § "Acceptance review" checklist AFTER the worker returns
+  {status: "accepted"}, BEFORE notifying the chat. A green build is
+  necessary but not sufficient.
 - Notify the originating chat with the accepted build id, smoke run
   id, registered trigger subscriptions, and any provider follow-up.
 ```
