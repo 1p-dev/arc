@@ -61,6 +61,42 @@ Then call `flow_build`. Smoke tape replay clean = build saved +
 trigger subscriptions registered. Smoke fail = read the actual error,
 fix the artifact, retry. Default budget: 2 retries.
 
+## Before you compile: clean stale trigger rows
+
+Every accepted `flow_build` registers fresh trigger rows in
+`flow_trigger_state`. The OLD rows from previous builds don't
+auto-clean — they linger with `lastError: "The flow source has
+changed since the accepted build. Recompile and accept the latest
+source before running this trigger."` and keep showing up in
+`/manage/flows` indefinitely.
+
+**Before producing the new manifest, list and clean stale rows:**
+
+```jsonc
+// Load the read-side + cleanup tools:
+tools_load({toolsets: ["flow-triggers"]})
+
+// 1. See what's there for this flow:
+flow_triggers_list({flowName: "<flow-name>", workspaceId: "<ws-uuid>"})
+
+// 2. If any rows have lastError mentioning "recompile and accept" OR
+// their flowPath / declaration don't match the current source,
+// remove them. flow_build will register fresh rows for the new
+// manifest:
+flow_triggers_unregister_flow({flowName: "<flow-name>", workspaceId: "<ws-uuid>"})
+```
+
+If `flow_triggers_list` returns only rows that match the current
+build (same `flowPath`, no `recompile and accept` error), skip the
+unregister — they're fine and `flow_build` will update them in
+place.
+
+Real example: mai's `flow_trigger_14eb18e998308d72e956aa5e26e92b82`
+from 2026-04-24 sat untouched through 12+ subsequent zendesk-draft-
+replies builds because no agent step cleaned it. The trigger row
+was visible in `/manage/flows`, claimed fireCount: 1, and confused
+operators. Run the cleanup above first.
+
 ## Sub-skills — load the ones the flow actually needs
 
 Load all relevant in ONE call:

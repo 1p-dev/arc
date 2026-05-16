@@ -18,6 +18,30 @@ template like `batch-pipeline.mjs`**. Webhooks are cheaper, lower-
 latency, and don't drift behind real-time state the way a cron-poll
 does.
 
+## Decision gate — write it down
+
+Reading this skill is not enough. Before you start writing the
+artifact for any flow that touches an external service, **say it
+out loud in your thinking** in exactly this shape:
+
+> "This flow uses **webhooks** because `<service>` supports them and
+> `<credential>` can register them" — OR —
+> "This flow uses **polling** because `<specific reason>` (no webhook
+> support in the API / operator-chosen for rate-limit reasons / etc.)"
+
+If you can't articulate the second form's specific reason, **you are
+on the polling path by default and that's wrong** — go back to step
+1 of the decision flow below and check whether webhooks are
+actually unavailable, not just less-familiar.
+
+The 2026-05-16 zendesk-draft-replies recompile (worker session
+`6058f57f-...`) loaded this skill but never thought about the
+webhook decision — the artifact shipped as hourly polling even
+though Zendesk's REST API can register webhooks programmatically
+using the same token already in workspace credentials. The skill
+was read as reference rather than as a gate. The "say it out loud"
+rule above is the fix.
+
 ## Decision flow
 
 1. **Look up whether the service supports webhooks.** Most operators
