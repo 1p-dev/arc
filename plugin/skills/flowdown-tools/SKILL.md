@@ -360,6 +360,22 @@ artifact's `metadata.__rt.smokeKey` on the corresponding `ask_*` /
 - `flow.events.list` / `.replay`
 - `flow.providerState.get` / `.set` / `.delete` — provider-scoped state
 
+### Trigger management
+
+Gateway methods (UI calls these directly):
+
+- `flowdown.triggers.list` — enumerate all subscriptions
+- `flowdown.triggers.setState` — pause (`disabled`) / resume (`active`)
+- `flowdown.triggers.killAll` — disable everything (sledgehammer; UI-only)
+- `flowdown.triggers.testFire` — fire one immediately
+- `flowdown.triggers.reregisterFlow` — re-register triggers from current source
+- `flowdown.triggers.unregisterFlow` — DELETE all triggers for a named flow
+
+Agents access the same operations via the **`flow-triggers` toolset**
+(see "Trigger management — agent tools" below). `killAll` is
+deliberately UI-only; the agent toolset omits it to avoid accidental
+nukes.
+
 ### Contacts (agent-side, not artifact-side)
 
 Contacts directory writes go through ONE agent-callable tool —
@@ -383,6 +399,46 @@ Artifacts do NOT call `contacts_manage` — they use the read-only
 (conversational curation) and the operator UI underneath. See
 `runtime-v4/contactsAgentTools.ts` and
 [CONTACTS.md § 4](../../planning/runtime-v4/CONTACTS.md).
+
+## Trigger management — agent tools (the `flow-triggers` toolset)
+
+Five agent-callable tools for managing flow trigger subscriptions
+(rows in `flow_trigger_state`). Load via
+`tools_load({toolsets: ["flow-triggers"]})`.
+
+| Tool | Purpose |
+|---|---|
+| `flow_triggers_list` | Enumerate all triggers, optionally filtered by `workspaceId` / `flowName`. Use first to find the id you want to act on. |
+| `flow_triggers_unregister_flow` | DELETE every trigger row for the named flow. Use when a flow is renamed / retired and the old rows linger with "recompile and accept" errors. Optional `workspaceId` scope. |
+| `flow_triggers_set_state` | Pause (`disabled`) or resume (`active`) a trigger by id, without deleting it. |
+| `flow_triggers_test_fire` | Fire a trigger immediately, bypassing its natural condition. Optional `payload` passed to the artifact as the trigger event body. |
+| `flow_triggers_reregister_flow` | Re-register all triggers for a flow against the current source. Use after editing the `## Trigger` block or fixing a stale trigger row. |
+
+`killAll` is deliberately NOT in this toolset — it's a UI-only
+sledgehammer. If you genuinely need to disable everything, go through
+the operator UI.
+
+Typical patterns:
+
+```jsonc
+// "I renamed zendesk-draft-replies to zendesk-replies; clean the
+// old trigger rows so they don't keep firing":
+flow_triggers_unregister_flow({ flowName: "zendesk-draft-replies", workspaceId: "<ws>" })
+
+// "I just compiled; smoke the cron trigger immediately instead of
+// waiting an hour":
+flow_triggers_list({ flowName: "zendesk-replies", workspaceId: "<ws>" })
+// → pick the cron trigger id
+flow_triggers_test_fire({ id: "flow_trigger_<...>" })
+
+// "Pause this trigger while I investigate":
+flow_triggers_set_state({ id: "flow_trigger_<...>", state: "disabled" })
+```
+
+Note: `flow_triggers_test_fire` calls `fireCompiledTrigger` which needs
+the plugin api. The api is bound once at plugin load (see
+`bindFireApi` in `plugin/src/tools/flow-triggers.ts`); if the tool
+ever returns `fire_api_unbound`, the plugin isn't in a callable state.
 
 ## Subscriptions
 

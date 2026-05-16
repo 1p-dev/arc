@@ -248,6 +248,14 @@ import { createFlowdownLintTool, handleFlowdownLint } from "./src/tools/flowdown
 import { createFlowCompilationNotesTool } from "./src/tools/flow-compilation-notes.js";
 import { createFlowdownCheckCapabilitiesTool, handleFlowdownCheckCapabilities } from "./src/tools/flowdown-check-capabilities.js";
 import { createFlowdownScanScriptsTool } from "./src/tools/flowdown-scan-scripts.js";
+import {
+  createFlowTriggersListTool,
+  createFlowTriggersUnregisterFlowTool,
+  createFlowTriggersSetStateTool,
+  createFlowTriggersTestFireTool,
+  createFlowTriggersReregisterFlowTool,
+  bindFireApi as bindFlowTriggersFireApi,
+} from "./src/tools/flow-triggers.js";
 import { createListFlowsTool } from "./src/tools/flow-admin.js";
 import { listFlows as flowListFlows } from "./src/flowList.js";
 import {
@@ -926,6 +934,17 @@ const teamOrchestration = {
     api.registerTool((ctx: any) => createFlowdownLintTool(ctx.workspaceDir));
     api.registerTool((ctx: any) => createFlowdownCheckCapabilitiesTool(ctx.workspaceDir));
     api.registerTool((ctx: any) => createFlowdownScanScriptsTool(ctx.workspaceDir));
+
+    // --- Flowdown trigger management (the `flow-triggers` toolset) ---
+    // Bind the plugin api once so flow_triggers_test_fire can call
+    // fireCompiledTrigger(api, ...). This is module-level state, but the
+    // plugin instance is a singleton so it's fine.
+    bindFlowTriggersFireApi(api);
+    api.registerTool((ctx: any) => createFlowTriggersListTool(ctx.workspaceDir));
+    api.registerTool((ctx: any) => createFlowTriggersUnregisterFlowTool(ctx.workspaceDir));
+    api.registerTool((ctx: any) => createFlowTriggersSetStateTool(ctx.workspaceDir));
+    api.registerTool((ctx: any) => createFlowTriggersTestFireTool(ctx.workspaceDir));
+    api.registerTool((ctx: any) => createFlowTriggersReregisterFlowTool(ctx.workspaceDir));
 
     // --- Flowdown compilation notes (structured writer) ---
     api.registerTool((ctx: any) => createFlowCompilationNotesTool(ctx.workspaceDir));

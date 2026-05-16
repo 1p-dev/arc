@@ -80,6 +80,7 @@ For full explanations of these routes, read `easy-flows`.
 | Set up a trigger source the workspace doesn't have yet (Zendesk webhook, custom poller, IMAP mailbox, etc.) | `provider-setup` |
 | Provider approval / activation | `provider-setup`, `flowdown-tools` |
 | Trigger/provider failure | `trigger-debugging`, `flowdown-tools` |
+| Delete / pause / resume / test-fire / re-register a flow trigger (operator-driven trigger admin) | `flowdown-tools` (see "Trigger management — agent tools" section), then `tools_load({toolsets: ["flow-triggers"]})`. The five tools are `flow_triggers_list`, `flow_triggers_unregister_flow` (the DELETE), `flow_triggers_set_state`, `flow_triggers_test_fire`, `flow_triggers_reregister_flow`. |
 | Runtime/artifact failure | `flowdown`, `flowdown-compile`, `flowdown-tools`, then runtime healing evidence |
 | Credentials/secrets | `agent-security`, usually with `user-prompt` |
 
