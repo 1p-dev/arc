@@ -203,10 +203,10 @@ export default function JobTaskBoard({
                         <MoreVertical className="w-3.5 h-3.5" />
                       </button>
                     </PopoverTrigger>
-                    <PopoverContent align="end" className="w-80 p-3 text-sm space-y-2">
+                    <PopoverContent align="end" className="w-80 p-3 text-sm space-y-2 max-h-[80vh] overflow-y-auto">
                       <div>
                         <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">Instruction</div>
-                        <p className="text-xs text-foreground mt-0.5 break-words">{group.run?.instruction ?? group.displayTitle}</p>
+                        <p className="text-xs text-foreground mt-0.5 break-words max-h-[60vh] overflow-y-auto pr-1">{group.run?.instruction ?? group.displayTitle}</p>
                       </div>
                       {group.run?.summary && (
                         <div>

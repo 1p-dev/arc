@@ -220,7 +220,7 @@ const CodeBlock = ({ children, className, ...rest }: HTMLAttributes<HTMLPreEleme
 // ---------------------------------------------------------------------------
 
 const CLIPBOARD_PASTE_CHAR_THRESHOLD = 1500;
-const CLIPBOARD_PASTE_LINE_THRESHOLD = 10;
+const CLIPBOARD_PASTE_LINE_THRESHOLD = 20;
 const CLIPBOARD_PASTE_FILENAME_PREFIX = "pasted-";
 
 function makeClipboardPasteFileName(now: Date = new Date()): string {
@@ -1775,27 +1775,39 @@ function useFileText(file?: File): string | undefined {
 
 /** Thumbnail for a single pending attachment in the composer. */
 const ComposerAttachmentItem = () => {
+  const aui = useAui();
   const file: File | undefined = useAuiState((s: { attachment: { file?: File } }) => s.attachment?.file);
   const attachment = useAuiState((s: { attachment?: { type?: string; name?: string } }) => s.attachment);
   const preview = useFilePreview(file);
   const fileLabel = attachment?.name ?? file?.name ?? "Attachment";
   const isPaste = isClipboardPasteAttachment(fileLabel, file?.type);
   const pastedText = useFileText(isPaste ? file : undefined);
-  const [previewOpen, setPreviewOpen] = useState(false);
 
   if (isPaste) {
     const summary = pastedText ? summariseClipboardText(pastedText) : undefined;
+    const handleInlinePaste = async () => {
+      if (!pastedText) return;
+      const current = aui.composer().getState().text ?? "";
+      const separator = current.length > 0 && !current.endsWith("\n") ? "\n" : "";
+      aui.composer().setText(current + separator + pastedText);
+      try {
+        await aui.attachment().remove();
+      } catch {
+        // attachment may already be gone — non-fatal
+      }
+    };
     return (
       <AttachmentPrimitive.Root className="relative group shrink-0">
         <button
           type="button"
-          onClick={() => setPreviewOpen(true)}
-          className="h-16 w-56 max-w-full rounded-lg border border-border bg-muted/60 px-3 py-2 flex items-center gap-2 text-left transition-colors hover:bg-muted"
-          title="Click to view pasted text"
+          onClick={handleInlinePaste}
+          disabled={!pastedText}
+          className="h-16 w-56 max-w-full rounded-lg border border-border bg-muted/60 px-3 py-2 flex items-center gap-2 text-left transition-colors hover:bg-muted disabled:opacity-50"
+          title="Click to edit inline in the composer"
         >
           <ClipboardList className="w-5 h-5 shrink-0 text-muted-foreground" />
           <span className="min-w-0 flex-1">
-            <span className="block text-xs font-medium text-foreground">Pasted text</span>
+            <span className="block text-xs font-medium text-foreground">Pasted text — click to edit</span>
             <span className="block truncate text-[10px] text-muted-foreground">
               {summary ? `${summary.lines} line${summary.lines === 1 ? "" : "s"} · ${summary.chars.toLocaleString()} chars` : "loading…"}
             </span>
@@ -1807,12 +1819,6 @@ const ComposerAttachmentItem = () => {
         <AttachmentPrimitive.Remove className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-foreground text-background flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer">
           <X className="w-3 h-3" />
         </AttachmentPrimitive.Remove>
-        <ClipboardPreviewDialog
-          open={previewOpen}
-          onOpenChange={setPreviewOpen}
-          text={pastedText}
-          fileName={fileLabel}
-        />
       </AttachmentPrimitive.Root>
     );
   }
