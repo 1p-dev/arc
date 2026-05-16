@@ -139,7 +139,117 @@ in this session, with full context (the operator's chat history, the
 contacts directory, the providers list, the credential files), and
 hand the worker a complete plan it can execute on.
 
-Write the plan to `plan.md` in the job. Sections:
+**The plan is real — the compiler will follow it line by line.** This
+is not a status doc and not a checkpoint summary. Whatever you put
+in the plan, the worker will treat as authoritative design
+decisions. Whatever you leave out, the worker has to guess or
+re-derive in a shallower context than yours. Sparse plans → shallow
+artifacts.
+
+**Think creatively about the problem before writing.** The
+coordinator's job isn't to mechanically fill in Section 0 → Section
+10 from the FLOW.md surface text. It's to design the artifact
+intelligently. That means:
+
+- **Investigate the involved services.** If the flow touches an API
+  (Zendesk, Stripe, GitHub, Slack, Calendly, an internal endpoint,
+  anything), USE `WebSearch` or the `context7` docs MCP to read the
+  CURRENT API surface — not your training-baked knowledge of how it
+  worked two years ago. Confirm: does it expose webhooks today? what
+  scopes does the credential need? what's the rate limit? what
+  events does the operator's account see?
+- **Check the credentials' actual capabilities.** Don't assume the
+  token in `<workspace>/config/credentials/<service>.json` has the
+  scope you need. If the plan calls for webhook registration,
+  describe how the worker should verify the token can hit the
+  registration endpoint (a `GET /webhooks` probe is usually free and
+  tells you immediately).
+- **Look at the FLOW.md as a brief, not a spec.** The operator wrote
+  prose. Your job is to translate that into the lowest-friction
+  shape that satisfies the intent. If the operator wrote "every
+  hour, check for new tickets" but the service supports webhooks,
+  the plan says webhooks — and explains the translation in the
+  template-choice rationale (Section 1).
+- **Read prior `compilation-notes.md` for this flow.** Every prior
+  decision is in there. Reuse what's still valid; supersede what's
+  stale; never silently contradict.
+- **Surface the gnarly bits.** If the plan needs the operator to do
+  something out-of-band (set a webhook secret in their Zendesk
+  admin, install a skill, add a contact), say so explicitly in the
+  plan's "Operator Decisions" section so the build chat asks before
+  dispatching the worker.
+
+A plan that says "TBD" or "the worker will figure out X" is a
+coordinator failure. A plan that's just `flowdown-compiler-system §
+template-mapping` reproduced verbatim is also a failure — that's
+boilerplate, not design. The worker session lost focus the moment
+it had to make a structural decision without a plan to execute
+against. If you don't have enough context to answer a section, ASK
+the build chat for the missing context before writing the plan.
+
+**Every section below is mandatory** and must contain a concrete
+answer for THIS flow.
+
+Write the plan to `plan.md` in the job. Sections in order:
+
+### 0. Decision gates — mandatory Q&A before anything else
+
+Don't start the plan body until every question below has a written
+answer. Each answer goes into the plan as a verbatim line under the
+question. If you can't answer one, ASK the build chat — don't guess.
+
+**External service?** Does the FLOW.md mention Zendesk, Stripe,
+GitHub, Slack, Calendly, IMAP/SMTP, a webhook endpoint, OR any HTTP
+API call? If yes → answer the next two:
+  - **Webhooks available?** Check via WebSearch / context7 / known
+    list in `flowdown-compiler-triggers`. Yes / no.
+  - **Programmatic registration?** Can the credentials we already
+    have register a webhook on that service? Yes / no.
+  - **Decision (verbatim)**: write one of:
+    - "Use webhooks because `<service>` supports them and
+      `<credential>` can register them."
+    - "Use polling because `<specific reason>` (no webhook support
+      in the API / operator-chose for rate-limit reasons / one-off
+      cron with no real-time need)."
+  - No "we'll see" — pick one. If neither fits, ASK the build chat.
+
+**Existing trigger rows?** Load the `flow-triggers` toolset and call
+`flow_triggers_list({flowName, workspaceId})`.
+  - If empty or all rows match the current source → write "N/A, clean".
+  - If any rows have `lastError` containing "recompile and accept"
+    OR their `flowPath` / `declaration` doesn't match the current
+    source → list each id and propose
+    `flow_triggers_unregister_flow` as a step in the plan. The worker
+    will run it before producing the new manifest.
+
+**Credentials?** Grep the FLOW.md + sibling `scripts/` for
+`<NAME>_TOKEN`, `<NAME>_API_KEY`, `<NAME>_PASSWORD`,
+`<NAME>_CREDENTIALS_PATH`. For each:
+  - Verify `<workspace>/config/credentials/<service>.json` exists.
+  - If missing, the plan MUST request the build chat collect it via
+    `user_prompt secret` before dispatching the worker. Do NOT
+    dispatch with a missing credential — the worker will hit
+    pre-flight Check 2 and fail.
+
+**Skills (RUN SKILL refs)?** Grep the FLOW.md for `**RUN SKILL:**`.
+  - For each, verify the skill is installed in the workspace + global
+    catalog (the linter's R2 check fires at lint time; this is the
+    runtime catalog verify).
+  - List the names; they ALL go into `config.skills` of the artifact
+    and into the skillPreamble of the LLM-bound `ask_*` calls (per
+    `flowdown-compiler-credentials`).
+
+**People (ASK OPERATOR / named contacts / `channel:operator`)?** Grep
+the FLOW.md for `**ASK OPERATOR**`, named-person mentions, and
+`channel:operator`.
+  - For each named contact id, verify via the contacts directory
+    (per `flowdown-compiler-contacts`).
+  - If `kind:"operator"` is used, verify `list_main` has a primary
+    operator. If not, plan MUST request the build chat add one.
+
+**Logging level expectation?** State what `defaultConfig.logLevel`
+will be (default `"info"`), and whether `logEvery` makes sense for a
+batch-pipeline flow.
 
 ### 1. Template choice + rationale
 
@@ -251,7 +361,31 @@ to this specific flow:
 - Idempotency hazards (if action paths are not naturally idempotent)
 - Anything else surface-relevant.
 
-### 7. Files to write
+### 7. Pre-flight ladder — what the worker will verify before flow_build
+
+The worker runs the 4 mandatory gates from
+`flowdown-compiler-preflight` before calling `flow_build`. Pre-
+populate the plan with what each will check for THIS flow so the
+worker doesn't have to discover them:
+
+- **Check 1 — static helper-script scan** (via `flowdown_scan_scripts`
+  tool): list every `scripts/<name>.{sh,py,mjs,...}` file the artifact
+  will spawn. Worker calls the tool with the flow path; expects
+  `passed: true`. Note any helper that's been edited since the last
+  build (heightened scrutiny).
+- **Check 2 — credential file existence**: list every credential
+  file the artifact reads, with absolute path. Already verified in
+  Section 0; this is a re-verify gate (the file might have moved
+  between plan and dispatch).
+- **Check 3 — env-var ↔ credential-file wiring**: for each `<NAME>_*`
+  env var a helper reads, name the credential file the artifact must
+  inject from. The worker verifies the artifact's `spawn()` call sets
+  the env vars before calling out.
+- **Check 4 — real-helper dry-run** (`FLOWDOWN_DRY_RUN=1`): list
+  helpers that already honour `FLOWDOWN_DRY_RUN`; the worker
+  must add the branch to any that don't before accepting the build.
+
+### 8. Files to write
 
 The worker writes:
 
@@ -289,9 +423,68 @@ Worker returns:
 - success: `{ status: "accepted", buildId, smokeRunId, registeredSubscriptions }`
 - failure: `{ status: "rejected", error, partialFiles? }`
 
-Record on the job and hand back to the build chat. Don't call
-`operator_notify` from the coordinator — the build chat owns
-operator-facing delivery.
+On success, **run the acceptance review (below) BEFORE handing back
+to the build chat**. A green build is necessary but not sufficient —
+smoke passes don't catch every shape of acceptance failure (Section 0
+decisions being ignored, config knobs missing, log points sparse,
+stale triggers still hanging around). The review is a checklist the
+coordinator walks; any "no" goes back to the worker as an amendment
+request, not back to the build chat.
+
+On failure, record on the job and hand back to the build chat with
+the worker's error string. Don't call `operator_notify` from the
+coordinator — the build chat owns operator-facing delivery.
+
+## Acceptance review — checklist before declaring success
+
+Walk this checklist after every `{status: "accepted"}` worker return.
+Each item references the plan section that created the expectation;
+the review is checking that the build matches the plan, not that the
+build merely exists.
+
+- [ ] **Build state**: `acceptance.status === "passed"`, NOT
+      "passed_with_warnings". Warnings are not green.
+- [ ] **Trigger registration**: `triggers.registered` count matches
+      what Section 1 (template) + Section 0 (decision gates) implied.
+      A cron-only flow expects exactly one; a webhook flow expects
+      one per `webhook.fired` row; a multi-trigger flow expects all
+      to land.
+- [ ] **Decision-gate fidelity**: `compilation-notes.md` must contain
+      a verbatim line stating the Section 0 webhook/polling decision.
+      `flow_compilation_notes` puts it under `decisions:`. If
+      missing, the worker silently demoted the gate — amendment.
+- [ ] **Stale-trigger cleanup confirmed**: if Section 0 listed any
+      rows to unregister, re-run `flow_triggers_list({flowName,
+      workspaceId})` and verify only current-source rows remain.
+- [ ] **Skills wired through**: if Section 0 listed `RUN SKILL`
+      references, verify `bindings.json` contains them in
+      `config.skills` AND the artifact's `ask_*` call site builds a
+      `skillPreamble` from `config.skills` (grep the artifact for
+      `skillPreamble`).
+- [ ] **Credentials wired**: if Section 0 listed credentials,
+      `manifest.bindings.credentials` includes them and the artifact's
+      child-process `spawn` calls inject the env vars.
+- [ ] **Logging contract**: the artifact emits at least one
+      `rt.info` / `rt.error` per step on the trigger / resume code
+      paths (per `flowdown-compiler-logging` required-points matrix).
+      Sparse logging is a known gap — the worker added at least
+      trigger-entry, before-ask, and final-result log points.
+- [ ] **Config discipline**: hard-coded business values (timeouts,
+      thresholds, urls, recipient names, prompts) appear in
+      `bindings.json` / `bindings.schema.json`, NOT inline in the
+      artifact body. Grep the artifact for literal-looking values
+      that should be `config.<x>` instead.
+
+If every box is ticked, record success on the job, write the build
+id + smoke run id to the plan's "Decisions" section, and hand back
+to the build chat with `{status: "accepted", buildId, smokeRunId,
+registeredSubscriptions}` + the review checklist as evidence.
+
+If any box is unticked, send the specific gap back to the worker
+with a one-line amendment instruction ("add `rt.info` at trigger
+entry per logging contract", "move `pollIntervalMs` from the artifact
+constant to `bindings.json`", etc.) — don't accept the build until
+it's green.
 
 ### Common rejection categories
 
@@ -322,11 +515,17 @@ when you can name why the previous worker stopped.
 
 ## Constraints
 
-- Don't split into validate/accept/deliver tasks. One task: compile +
-  accept.
+- Don't split into separately-spawned validate/accept/deliver tasks.
+  One job, one compile task, one worker session. The Acceptance
+  Review checklist runs in THIS coordinator session after the worker
+  returns — it's not a new spawn.
 - Don't write the artifact yourself.
 - Don't call `flow.build` directly.
 - Don't author or activate providers (build chat's job).
 - Don't `operator_notify` to announce acceptance.
 - Don't read prior compile output from sibling flows. Per-flow
   isolation.
+- Don't hand back to the build chat until the Acceptance Review
+  checklist is fully green. A worker reporting `status: "accepted"`
+  is necessary but not sufficient — the review is what makes the
+  build trustworthy.
