@@ -1225,6 +1225,31 @@ function formatResults(opts: {
     lines.push("");
   }
 
+  // Skill-loading nudge: any skill hit (from the skills provider or an FTS5
+  // skill doc) must be loaded with `skills_load`, never with the file-reading
+  // tool. The path shown in the result is a debug breadcrumb only -- reading
+  // it directly misses hidden skill-data entries and silently drops NOTES.md.
+  const skillHits = allResults.filter(
+    (r) => r.provider === "skills" || (r.provider === "fts5" && r.type === "skill") || r.provider.startsWith("skills+") || r.provider.includes("+skills"),
+  );
+  if (skillHits.length > 0) {
+    const names = skillHits
+      .map((r) => {
+        // skills provider: "name -> path" | fts5:skill: "skill:key"
+        if (r.provider === "fts5" && r.type === "skill") return r.path.replace(/^skill:/, "");
+        return r.path.split(" -> ")[0];
+      })
+      .filter((n, i, a) => n && a.indexOf(n) === i);
+    const loadCall =
+      names.length === 1
+        ? `skills_load({ skill: "${names[0]}" })`
+        : `skills_load({ skills: [${names.slice(0, 5).map((n) => `"${n}"`).join(", ")}${names.length > 5 ? ", ..." : ""}] })`;
+    lines.push(
+      `⚠️ SKILL LOAD: ${skillHits.length} skill hit(s) -- load with \`skills_load\` (NEVER read the path with the file tool). The path shown is a debug breadcrumb; reading it misses hidden skill-data entries and silently drops NOTES.md. Batch many in one call: ${loadCall}. See \`nano-skill-loading\`.`,
+    );
+    lines.push("");
+  }
+
   for (let i = 0; i < opts.buckets.length; i++) {
     const b = opts.buckets[i];
 

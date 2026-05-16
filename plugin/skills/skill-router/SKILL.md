@@ -62,6 +62,7 @@ These are facts about *all* skills, not any one operation. Carry them whenever y
 7. **Workspace-shared vs workspace-local scope.** Default to workspace-shared (`plugin/skills/`). Use workspace-local (`<workspace>/skills/`) only when the skill is genuinely tied to one workspace's data or contracts.
 8. **`skills_refresh` after install.** Any new or moved SKILL.md needs a `skills_refresh` to land in the search index. Otherwise nothing can find it.
 9. **Never bypass `universal-skills-manager` for installs.** It runs the security scan (`scan_skill.py`) and atomic-write logic. Don't `cp` or `Write` skill files into the skills directory directly.
+10. **Never load a skill with the file-reading tool.** Use `skills_load({ skill: "name" })` or `skills_load({ skills: ["a", "b"] })` (batches many in one call). This applies even when `context_search` or `skills_search` returned a concrete path -- the path is a debug breadcrumb, not an instruction to Read it. `skills_load` resolves hidden `skill-data/` entries that the file tool cannot find and auto-attaches the skill's sibling `NOTES.md` (accumulated lessons). Reading the path with Read/cat returns a stale, partial skill. The only file-tool exception is editing a skill's source. Full rule lives in `nano-skill-loading`.
 
 ## Where this fits with other routers
 

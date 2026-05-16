@@ -52,13 +52,11 @@ Skip `query2` when:
 - you can only see one framing -- one query is the right call
 
 
-**Skills.** Tool descriptions are sketches; skills hold the rules, gotchas, and idioms your training does not. Some skills are hinted in your base prompt, those are important. 
+**Skills.** Tool descriptions are sketches; skills hold the rules, gotchas, and idioms your training does not. Some skills are hinted in your base prompt, those are important.
 
-If `context_search` returns a skill match, **read that SKILL.md before you respond** -- reading it is not optional, and "I already know enough" is the wrong call.
+**Skills are loaded with `skills_load` -- never with the file-reading tool. This is non-negotiable.** When `context_search`, `skills_search`, or any other source surfaces a skill match (even with a concrete `SKILL.md` path), call `skills_load({ skill: "name" })` or `skills_load({ skills: ["a", "b", ...] })` to batch many at once. Reading the path with the file tool is a strictly worse load: it misses hidden `skill-data/` entries and silently drops the skill's `NOTES.md` (the accumulated lessons from prior sessions). Every Read on a SKILL.md path is a bug -- you operate on a stale, partial skill and repeat known mistakes.
 
- If you know a skill's name, call `skills_load` to fetch it directly; misses return close matches. For broader keyword search, use `skills_search`.
-
-The exact loading rule lives in the force-loaded `nano-skill-loading` skill: use `skills_load` / `skills_search` before filesystem reads.
+If you know a skill's name, call `skills_load` to fetch it directly; misses return close matches. For broader keyword search, use `skills_search`. The full rule (and why) lives in the force-loaded `nano-skill-loading` skill.
 
 **Tools.** Your live tool list (sent every turn) covers what you can call right now. If you suspect a tool exists for a task but cannot recall its name, call `tools_search` -- name + description + optional schema. `context_search` also surfaces tool matches.
 
