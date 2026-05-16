@@ -210,6 +210,25 @@ export function recordWebhookDelivery(name: string, nowMs: number = Date.now()):
     .run(nowMs, name);
 }
 
+/** List active one-shot registrations for UI / diagnostics. */
+export function listActiveWebhooks(opts: { includeExpired?: boolean; limit?: number } = {}): WebhookRow[] {
+  const limit = Math.max(1, Math.min(opts.limit ?? 500, 1000));
+  const where = opts.includeExpired ? "WHERE revokedAt IS NULL" : "WHERE revokedAt IS NULL AND expiresAt > ?";
+  const params: unknown[] = opts.includeExpired ? [] : [Date.now()];
+  const rows = getDb()
+    .prepare(
+      `SELECT name, runId, correlationId, oneShot, signingSecret, contentTypes,
+              maxBytes, ipAllowlist, expiresAt, createdAt, revokedAt, revokedReason,
+              lastFiredAt, fireCount
+       FROM webhook_registrations
+       ${where}
+       ORDER BY createdAt DESC
+       LIMIT ?`,
+    )
+    .all(...params, limit) as RawWebhookRow[];
+  return rows.map(hydrate);
+}
+
 /** Find expired-but-not-yet-revoked rows so the dispatcher sweep can revoke them. */
 export function findExpiredWebhooks(nowMs: number = Date.now(), limit: number = 100): WebhookRow[] {
   const rows = getDb()

@@ -1,0 +1,355 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import PageShell from "@/components/PageShell";
+import { useGateway } from "@/gateway/hooks";
+import { Copy, Trash2, RefreshCw, ExternalLink, ShieldCheck, ShieldOff } from "lucide-react";
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+type WebhookKind = "one_shot" | "flow_trigger" | "consumer";
+
+type WebhookEntry = {
+  kind: WebhookKind;
+  name: string;
+  url: string;
+  createdAt: number;
+  lastFiredAt: number | null;
+  fireCount: number;
+  signed: boolean;
+  revocable: boolean;
+  // one-shot only:
+  runId?: string;
+  correlationId?: string;
+  expiresAt?: number;
+  contentTypes?: string[];
+  maxBytes?: number;
+  ipAllowlist?: string[] | null;
+  // flow trigger only:
+  flowName?: string;
+  flowPath?: string;
+  workspaceId?: string;
+  subscriptionId?: string;
+  signingSecretEnv?: string | null;
+  signingHeader?: string | null;
+  signingAlgorithm?: string | null;
+  // consumer only:
+  consumer?: { kind: "callback"; id: string } | { kind: "event"; topic: string };
+  ownerTag?: string | null;
+};
+
+type WebhookListPayload = {
+  publicUrl: string | null;
+  counts: { oneShot: number; flowTrigger: number; consumer: number };
+  oneShots: WebhookEntry[];
+  flowTriggers: WebhookEntry[];
+  consumers: WebhookEntry[];
+};
+
+type Capabilities = { webhooks: { available: boolean; reason?: string } };
+
+// ---------------------------------------------------------------------------
+// Gateway helper (same shape as Contacts.tsx)
+// ---------------------------------------------------------------------------
+
+type GwClient = ReturnType<typeof useGateway>;
+
+async function gwCall<T = Record<string, unknown>>(gw: GwClient, method: string, params: Record<string, unknown> = {}): Promise<T> {
+  const res = await gw.request(method, params);
+  if (res.ok) return (res.payload ?? {}) as T;
+  const payload = (res.payload ?? {}) as { error?: string; message?: string };
+  const msg = payload.message ?? payload.error ?? res.error?.message ?? `${method} failed`;
+  throw new Error(msg);
+}
+
+// ---------------------------------------------------------------------------
+// Page
+// ---------------------------------------------------------------------------
+
+export default function Webhooks() {
+  const gw = useGateway();
+
+  const [data, setData] = useState<WebhookListPayload | null>(null);
+  const [caps, setCaps] = useState<Capabilities | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [filter, setFilter] = useState<"all" | WebhookKind>("all");
+  const [search, setSearch] = useState("");
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [list, cap] = await Promise.all([
+        gwCall<WebhookListPayload>(gw, "webhook.list"),
+        gwCall<{ capabilities: Capabilities }>(gw, "flow.runtime.capabilities").then((r) => r.capabilities).catch(() => null),
+      ]);
+      setData(list);
+      setCaps(cap);
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, [gw]);
+
+  useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => {
+    const id = window.setInterval(refresh, 15_000);
+    return () => window.clearInterval(id);
+  }, [refresh]);
+
+  const rows = useMemo(() => {
+    if (!data) return [] as WebhookEntry[];
+    const all = [...data.oneShots, ...data.flowTriggers, ...data.consumers];
+    const byKind = filter === "all" ? all : all.filter((r) => r.kind === filter);
+    if (!search) return byKind;
+    const q = search.toLowerCase();
+    return byKind.filter((r) =>
+      r.name.toLowerCase().includes(q) ||
+      r.url.toLowerCase().includes(q) ||
+      (r.flowName?.toLowerCase().includes(q) ?? false) ||
+      (r.ownerTag?.toLowerCase().includes(q) ?? false),
+    );
+  }, [data, filter, search]);
+
+  const revoke = useCallback(async (entry: WebhookEntry) => {
+    if (!entry.revocable) return;
+    const ok = window.confirm(
+      entry.kind === "one_shot"
+        ? `Revoke one-shot webhook "${entry.name}"? Future POSTs to this URL will return 404.`
+        : `Disable consumer subscription "${entry.name}"? You'll need to re-register it from plugin code to bring it back.`,
+    );
+    if (!ok) return;
+    try {
+      if (entry.kind === "one_shot") {
+        await gwCall(gw, "webhook.revoke", { name: entry.name, reason: "explicit" });
+      } else {
+        // No public RPC for consumer-subscription revoke yet — degrade
+        // gracefully and ask the operator to do it from plugin code or
+        // the database. Surfaced as a clear message rather than a
+        // silent no-op.
+        throw new Error("consumer subscriptions revoke via plugin code (registerSubscription owners) — UI revoke is not wired");
+      }
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [gw, refresh]);
+
+  const copy = useCallback((text: string) => {
+    void navigator.clipboard.writeText(text).catch(() => {
+      // older browsers / insecure context — fall back to a prompt the
+      // user can manually copy from
+      window.prompt("Copy this URL:", text);
+    });
+  }, []);
+
+  return (
+    <PageShell>
+      <div className="flex flex-col gap-4 p-4 md:p-6">
+        {error && (
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            {error}
+            <button className="ml-2 underline" onClick={() => setError(null)}>dismiss</button>
+          </div>
+        )}
+
+        {caps && !caps.webhooks.available && (
+          <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-amber-900">
+            <div className="font-medium mb-1">Webhooks are not available on this gateway.</div>
+            <div className="text-xs">{caps.webhooks.reason}</div>
+          </div>
+        )}
+
+        {caps?.webhooks.available && data?.publicUrl && (
+          <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+            Webhook ingress is live at <code className="font-mono">{data.publicUrl}/webhooks/&lt;name&gt;</code>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex rounded-md border border-slate-200 overflow-hidden text-sm">
+            {(["all", "one_shot", "flow_trigger", "consumer"] as const).map((k) => (
+              <button
+                key={k}
+                onClick={() => setFilter(k)}
+                className={`px-3 py-1.5 ${filter === k ? "bg-slate-900 text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}
+              >
+                {labelForKind(k)}
+                {data && k !== "all" && (
+                  <span className={`ml-1.5 text-xs ${filter === k ? "text-slate-300" : "text-slate-400"}`}>
+                    {k === "one_shot" ? data.counts.oneShot : k === "flow_trigger" ? data.counts.flowTrigger : data.counts.consumer}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search name, URL, flow, owner..."
+            className="rounded-md border border-slate-200 px-3 py-1.5 text-sm flex-1 min-w-[240px]"
+          />
+          <button
+            onClick={refresh}
+            disabled={loading}
+            className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm hover:bg-slate-50 disabled:opacity-50 flex items-center gap-1.5"
+          >
+            <RefreshCw size={14} className={loading ? "animate-spin" : ""} /> Refresh
+          </button>
+        </div>
+
+        {rows.length === 0 && !loading && (
+          <div className="rounded-md border border-slate-200 bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">
+            No active webhooks. Flows with webhook triggers and per-run one-shot registrations appear here once they exist.
+          </div>
+        )}
+
+        <div className="overflow-hidden rounded-md border border-slate-200 bg-white">
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-3 py-2 font-medium">Kind</th>
+                <th className="px-3 py-2 font-medium">Name</th>
+                <th className="px-3 py-2 font-medium">URL</th>
+                <th className="px-3 py-2 font-medium">Owner</th>
+                <th className="px-3 py-2 font-medium">Auth</th>
+                <th className="px-3 py-2 font-medium text-right">Fires</th>
+                <th className="px-3 py-2 font-medium">Last fired</th>
+                <th className="px-3 py-2 font-medium">Created / expires</th>
+                <th className="px-3 py-2 font-medium" />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={`${r.kind}:${r.name}:${r.subscriptionId ?? r.correlationId ?? r.runId ?? r.url}`} className="border-t border-slate-100">
+                  <td className="px-3 py-2">
+                    <span className={`inline-block rounded px-2 py-0.5 text-xs font-medium border ${KIND_BADGE[r.kind]}`}>
+                      {labelForKind(r.kind)}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2 font-mono text-xs">{r.name}</td>
+                  <td className="px-3 py-2">
+                    <div className="flex items-center gap-1.5">
+                      <code className="font-mono text-xs text-slate-600 truncate max-w-[280px]" title={r.url}>{r.url}</code>
+                      <button
+                        onClick={() => copy(r.url)}
+                        className="text-slate-400 hover:text-slate-700"
+                        title="Copy URL"
+                      >
+                        <Copy size={14} />
+                      </button>
+                      <a
+                        href={r.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-slate-400 hover:text-slate-700"
+                        title="Open in new tab (GET returns 200 hint)"
+                      >
+                        <ExternalLink size={14} />
+                      </a>
+                    </div>
+                  </td>
+                  <td className="px-3 py-2 text-xs text-slate-600">
+                    {r.kind === "flow_trigger" && r.flowName}
+                    {r.kind === "one_shot" && (r.runId ? <span className="font-mono">run:{shortId(r.runId)}</span> : null)}
+                    {r.kind === "consumer" && (r.ownerTag || (r.consumer ? renderConsumer(r.consumer) : null))}
+                  </td>
+                  <td className="px-3 py-2 text-xs">
+                    {r.signed ? (
+                      <span className="inline-flex items-center gap-1 text-emerald-700">
+                        <ShieldCheck size={14} /> HMAC
+                        {r.signingHeader && <span className="text-slate-400 font-mono">{r.signingHeader}</span>}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-slate-400">
+                        <ShieldOff size={14} /> path-as-secret
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums">{r.fireCount}</td>
+                  <td className="px-3 py-2 text-xs text-slate-500">{r.lastFiredAt ? relativeTime(r.lastFiredAt) : "never"}</td>
+                  <td className="px-3 py-2 text-xs text-slate-500">
+                    <div>created {relativeTime(r.createdAt)}</div>
+                    {r.expiresAt && (
+                      <div className={r.expiresAt - Date.now() < 60_000 ? "text-amber-600" : ""}>
+                        expires {relativeTime(r.expiresAt)}
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 text-right">
+                    {r.revocable && (
+                      <button
+                        onClick={() => revoke(r)}
+                        className="text-red-500 hover:text-red-700"
+                        title="Revoke"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                    {!r.revocable && r.kind === "flow_trigger" && (
+                      <span className="text-xs text-slate-400" title="Owned by flow.build lifecycle — remove the flow to revoke">
+                        flow-owned
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="text-xs text-slate-500 leading-relaxed">
+          <p className="font-medium text-slate-700 mb-1">About the three kinds</p>
+          <ul className="list-disc list-inside space-y-1 pl-1">
+            <li><span className="font-medium text-slate-700">one-shot</span>: per-run URL minted by <code className="font-mono">rt.webhook.register()</code> from inside a flow. Dies after one POST or expiry, whichever comes first.</li>
+            <li><span className="font-medium text-slate-700">flow trigger</span>: persistent URL declared in a flow's <code className="font-mono">## Trigger</code>. Every POST starts a new flow run. Owned by <code className="font-mono">flow.build</code> — remove the flow to revoke.</li>
+            <li><span className="font-medium text-slate-700">consumer</span>: non-flow callback or event-topic registered by another plugin / subsystem. Lifecycle owned by whatever subsystem registered it.</li>
+          </ul>
+        </div>
+      </div>
+    </PageShell>
+  );
+}
+
+const KIND_BADGE: Record<WebhookKind, string> = {
+  one_shot:     "bg-blue-100 text-blue-700 border-blue-200",
+  flow_trigger: "bg-emerald-100 text-emerald-700 border-emerald-200",
+  consumer:     "bg-violet-100 text-violet-700 border-violet-200",
+};
+
+function labelForKind(k: "all" | WebhookKind): string {
+  switch (k) {
+    case "all":          return "All";
+    case "one_shot":     return "One-shot";
+    case "flow_trigger": return "Flow trigger";
+    case "consumer":     return "Consumer";
+  }
+}
+
+function shortId(s: string): string {
+  return s.length > 12 ? s.slice(0, 10) + "…" : s;
+}
+
+function renderConsumer(c: WebhookEntry["consumer"]): string {
+  if (!c) return "";
+  if (c.kind === "callback") return `callback:${c.id}`;
+  return `topic:${c.topic}`;
+}
+
+function relativeTime(ts: number): string {
+  const diff = ts - Date.now();
+  const past = diff < 0;
+  const abs = Math.abs(diff);
+  const minutes = Math.floor(abs / 60_000);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  let v: string;
+  if (abs < 60_000)      v = `${Math.floor(abs / 1000)}s`;
+  else if (minutes < 60) v = `${minutes}m`;
+  else if (hours < 48)   v = `${hours}h`;
+  else                   v = `${days}d`;
+  return past ? `${v} ago` : `in ${v}`;
+}

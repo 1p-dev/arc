@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, Archive, BarChart3, Bot, Bug, CheckSquare, ChevronDown, ChevronLeft, Clock, Contact, FileText, GitFork, HardDrive, List, Loader2, LogOut, Menu, MessageSquare, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Settings, Sparkles, Trash2, Workflow, Wrench, X, Phone } from "lucide-react";
+import { Activity, Archive, BarChart3, Bot, Bug, CheckSquare, ChevronDown, ChevronLeft, Clock, Contact, FileText, GitFork, HardDrive, List, Loader2, LogOut, Menu, MessageSquare, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Settings, Sparkles, Trash2, Webhook, Workflow, Wrench, X, Phone } from "lucide-react";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
@@ -540,6 +540,7 @@ const manageNavItems: NavItem[] = [
   { to: "/workspaces", label: "Workspaces", icon: HardDrive },
   { to: "/cron", label: "Scheduled Jobs", icon: Clock },
   { to: "/manage/contacts", label: "Contacts", icon: Contact },
+  { to: "/manage/webhooks", label: "Webhooks", icon: Webhook },
   { to: "/manage/alerts", label: "Alerts", icon: MessageSquare },
   { to: "/manage/messaging", label: "Messaging", icon: PlugZap },
   { to: "/usage", label: "Usage", icon: BarChart3 },

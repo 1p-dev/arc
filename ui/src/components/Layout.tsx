@@ -29,6 +29,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/manage/flows/runs": { title: "Flows", subtitle: "Flow management" },
   "/manage/flows/providers": { title: "Flows", subtitle: "Flow management" },
   "/manage/contacts": { title: "Contacts", subtitle: "Lists, contacts, and how to reach them" },
+  "/manage/webhooks": { title: "Webhooks", subtitle: "Inbound HTTP endpoints across one-shot, flow triggers, and consumers" },
   "/manage/alerts": { title: "Alerts", subtitle: "Reply channels and routing" },
   "/manage/messaging": { title: "Messaging", subtitle: "Connected platforms and accounts" },
   "/backups": { title: "Backups", subtitle: "Export and restore platform state" },
