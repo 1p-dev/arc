@@ -585,6 +585,48 @@ preserve operator-edited values that are still meaningful in the new
 defaultConfig schema; drop keys that no longer exist (warn the
 build chat); add new keys with their new defaults.
 
+## Skills referenced from the flow — pass them through to the bound LLM
+
+If the source FLOW.md uses `**RUN SKILL:** \`<name>\`` inside a step
+(typically a step that also issues `ask_agent` or `ask_human` with a
+session-bound mediator), do this in the artifact:
+
+1. **Populate `defaultConfig.skills`** with the array of skill names
+   referenced from that step. Two reasons it's config not a code
+   constant: the operator can add/remove skills from
+   `/manage/flows → Configs` without a recompile, and skill renames
+   don't require touching artifact code.
+
+2. **Prepend a `skillPreamble` to the prompt / goal** passed to
+   `ask_agent` / `ask_human`. The pattern (verbatim from the
+   `agent-classify.mjs` and `customer-conversation.mjs` templates):
+
+   ```js
+   const skillPreamble = (config.skills?.length ?? 0) > 0
+     ? "Before answering, load these skills BY NAME via `skills_load` " +
+       "and follow their guidance — do not improvise from the skill " +
+       "name alone:\n" +
+       config.skills.map((s) => `  - ${s}`).join("\n") +
+       "\n\n"
+     : "";
+   ```
+
+3. **Do NOT inline the skill body into the prompt.** The whole point
+   is that the skill lives in `<workspace>/skills/<name>/SKILL.md` (or
+   the plugin skill catalogue) and the LLM loads the current version on
+   every run. Templating the body in at compile time defeats the "edit
+   skill, no recompile" property and bloats every prompt.
+
+4. **Trust the linter.** R2 (when implemented) and C2 verify that every
+   `RUN SKILL` target is declared and present in the catalogue before
+   the compile is allowed. If you're here at compile time, the skill
+   exists; don't second-guess it from the worker.
+
+5. **No new runtime verb.** The "load this skill" instruction lives in
+   the LLM-visible prompt, not in the runtime SDK. The bound LLM owns
+   `skills_load` from its own tool catalogue — see `nano-skill-loading`
+   and `universal-skills-manager`.
+
 ## Credentials
 
 Live at `<workspace>/config/credentials/<service>.json` as plain JSON.

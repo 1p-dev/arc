@@ -77,8 +77,16 @@ export const RULES: Rule[] = [
   // Markdown sanity
   { code: 'M1', severity: 'error', pass: 1, description: 'Code fences balanced' },
 
+  // Linter self-diagnostic -- the linter is misconfigured (e.g. the
+  // flowdown-lint skill providing pass-2's system prompt isn't on disk).
+  // Emitted by pass 2 when its config check fails; surfaces in lint
+  // output as an error so the operator sees "the linter itself is
+  // broken" instead of a quiet skip.
+  { code: 'Z1', severity: 'error', pass: 2, description: 'Linter configuration' },
+
   // Knowledge extraction -- flow steps should contain flow logic, not voice/tone/style/domain reference
   { code: 'K1', severity: 'warning', pass: 1, description: 'Large guidance bullets -- extract to skill' },
+  { code: 'K2', severity: 'warning', pass: 2, description: 'Instructional content in step body -- extract to skill' },
 ];
 
 export const RULE_MAP: Record<string, Rule> = Object.fromEntries(

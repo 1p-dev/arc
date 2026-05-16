@@ -195,7 +195,14 @@ output is enough.
 4. Draft `flows/<kebab-name>/FLOW.md`.
 5. Read it back as if you were the operator. If it feels like code,
    rewrite.
-6. Run `flowdown_lint`. Fix and re-lint until clean.
+6. Run `flowdown_lint`. Fix and re-lint until clean. If lint fires
+   **K1** (large guidance bullets) or **K2** (instructional content
+   detected by the LLM check), do NOT just rewrite to silence the
+   warning — that defeats the point. Route through `skill-learning`
+   to create the proposed skill, then come back and replace the
+   guidance with `**RUN SKILL:** \`<new-skill>\`` plus a matching
+   `skill:<new-skill>` entry in `## Requires`. See "Extracting
+   instructional content to a skill" below.
 7. Open with `workspace_preview` (mode `wide`); use `panel_command`
    to focus important steps.
 8. **Offer the next step.** Source on its own doesn't run anything —
@@ -223,6 +230,48 @@ On no, stop.
 For tiny cosmetic edits (typo fixes, healing-note wording tweaks that
 don't change runtime behaviour), don't offer the rebuild — just say
 the change is saved.
+
+## Extracting instructional content to a skill
+
+A flow step should describe WHAT to do (flow logic — classify, branch,
+wait, escalate). Anything that describes HOW (voice, tone, decision
+rubric, brand rules, reply templates, classification criteria,
+escalation thresholds, domain reference) belongs in a skill the agent
+loads at the relevant step.
+
+Two lint rules flag this:
+
+- **K1** — heuristic: a step body has too many top-level guidance
+  bullets (>8 bullets, >500 chars). Caught at pass 1 before the LLM
+  even runs.
+- **K2** — semantic: the LLM linter reads the step and judges that
+  some part of it is instructional rather than orchestrational. Fires
+  on shorter blocks K1 misses (a 5-bullet brand-voice list, a paragraph
+  of decision rubric, etc.).
+
+When either fires, do this:
+
+1. **Surface the warning to the operator** with the proposed skill
+   name from the lint message. Don't pick the name silently — confirm
+   it.
+2. **Hand off to `skill-learning`** to author the skill with the
+   operator. Pass it the extracted content + the proposed name as
+   the starting draft. `skill-learning` runs the Socratic loop
+   (purpose → description → triggers → body → install) and ends
+   with the skill installed in the workspace.
+3. **Return to the flow.** Replace the extracted bullets/prose with:
+   ```markdown
+   **RUN SKILL:** `<new-skill>`
+   ```
+   plus the matching `skill:<new-skill>` entry in `## Requires`.
+4. **Re-lint.** K1/K2 should clear; C2 will verify the requires
+   declaration matches.
+
+The compiled artifact will, at the step that references the skill,
+prompt its bound LLM with "Please load and follow the `<new-skill>`
+skill by name via `skills_load` — do not improvise from the skill name
+alone." Edits to the skill take effect on the next run with no
+recompile. See `flowdown-compiler-node` for the artifact-side pattern.
 
 ## Lint failures to know
 

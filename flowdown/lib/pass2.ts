@@ -1,92 +1,132 @@
 import type { ParsedFlow, LintResult, LintOptions } from './types.js';
 import { RULES, RULE_MAP } from './rules.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import url from 'node:url';
 
-const SYSTEM_PROMPT = `You are a Flowdown linter. You are checking a Flowdown (.flow.md) file for semantic correctness.
+// The system prompt for pass 2 lives in the `flowdown-lint` skill at
+// plugin/skills/flowdown-lint/SKILL.md. The body of that file (with
+// frontmatter stripped) IS the prompt. Loading from disk means:
+//   - the prompt is editable without recompiling the linter
+//   - authoring agents can `skills_load({names:["flowdown-lint"]})` to
+//     read the same rules the LLM check applies
+//   - one canonical source of truth instead of code + docs drifting apart
+//
+// Resolution order:
+//   1. process.env.FLOWDOWN_LINT_PROMPT_PATH (explicit override)
+//   2. Same-tree sibling: <thisFile>/../../plugin/skills/flowdown-lint/SKILL.md (dev / repo layout)
+//   3. Deployed sibling:  <thisFile>/../../skills/flowdown-lint/SKILL.md     (team-orchestration deploy)
+//
+// No inline fallback: a hardcoded copy here would silently drift from
+// the skill file. If the skill is missing, the linter sends the LLM a
+// self-diagnostic prompt explaining what's broken and where the file
+// is supposed to live — the LLM emits a Z1 (linter configuration)
+// failure line, which surfaces in operator-facing lint output and may
+// trigger an LLM-driven repair when running in an agent context with
+// file-write tools available.
 
-You have already been given the results of a structural check. The following
-rules have already been verified mechanically - do NOT re-check them:
-{PASS1_PASSED}
+const FRONTMATTER_RE = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/;
 
-Your job is to check ONLY these rules:
+function stripFrontmatter(content: string): string {
+  return content.replace(FRONTMATTER_RE, '').trim();
+}
 
-E5: No step can silently fail. Every failure path must lead to an error
-    handler, STOP, or ASK OPERATOR. Check each step - if something goes
-    wrong and there's no ON ERROR, does the flow-level On Flow Error
-    actually cover this case?
+function buildMisconfigPrompt(triedPaths: string[]): string {
+  return [
+    `You are the Flowdown linter, but your own configuration is broken.`,
+    ``,
+    `You were supposed to load the pass-2 lint rules from the body of a`,
+    `'flowdown-lint' SKILL.md (with frontmatter stripped). The loader tried`,
+    `these paths and none exist:`,
+    ...triedPaths.map((p) => `  - ${p}`),
+    ``,
+    `(The loader also honours \`FLOWDOWN_LINT_PROMPT_PATH\` as an explicit override.`,
+    `If that env var is set but points at a missing file, that's also wrong.)`,
+    ``,
+    `Without that file you have no rules to evaluate. Do NOT pretend to`,
+    `evaluate rules. Do NOT make up warnings about the FLOW.md below to`,
+    `fill the response — the operator's correct experience right now is`,
+    `"the linter itself is misconfigured, here's why".`,
+    ``,
+    `## Self-repair: try to find and place the missing file`,
+    ``,
+    `The canonical file DOES exist somewhere — it ships with the`,
+    `agency-agent codebase at \`plugin/skills/flowdown-lint/SKILL.md\`.`,
+    `If you have shell / file-read / file-write tools available, try this`,
+    `order BEFORE giving up:`,
+    ``,
+    `1. **Search for it on disk.** Look for any file named \`SKILL.md\``,
+    `   inside a directory called \`flowdown-lint\`. Common roots to try:`,
+    `   the current working directory and parents, \`~/.openclaw\`,`,
+    `   \`/app\`, \`/opt\`, and \`/home/*/.openclaw/extensions\`. Glob:`,
+    `   \`**/flowdown-lint/SKILL.md\`. If multiple matches, pick the one`,
+    `   whose body contains rules E5, L2, L5, L6, L7, L9, C4, C5, K2, Q1.`,
+    ``,
+    `2. **Copy it into one of the expected locations** (the candidates`,
+    `   listed above). \`cp\` or \`ln -s\` — both work. The first existing`,
+    `   parent dir wins, so creating the leaf \`flowdown-lint/\` dir under`,
+    `   an existing skills/ tree is usually enough.`,
+    ``,
+    `3. **Confirm** by re-reading the file from one of the candidate`,
+    `   paths and checking it parses (frontmatter + body separated by`,
+    `   \`---\` lines).`,
+    ``,
+    `4. **Only if step 1 finds nothing**, AND you are confident from`,
+    `   training knowledge what the pass-2 rule set should contain`,
+    `   (E5, L2, L5, L6, L7, L9, C4, C5, K2, Q1, Y2), MAY you recreate`,
+    `   the file from scratch at one of the candidate paths. Flag this`,
+    `   loudly — the operator MUST review and replace it with the`,
+    `   canonical version from the repo afterwards.`,
+    ``,
+    `## Response format`,
+    ``,
+    `If you took NO action, respond with EXACTLY one line:`,
+    ``,
+    `  FAIL Z1: flowdown-lint skill SKILL.md not found at any candidate path. The pass-2 linter cannot run until it is deployed. Canonical source: plugin/skills/flowdown-lint/SKILL.md in the agency-agent repo.`,
+    ``,
+    `If you successfully located and copied/linked the file:`,
+    ``,
+    `  WARN Z1: linter misconfigured — found canonical SKILL.md at <found-path> and copied to <placed-path>. Next lint should succeed. Operator should fix the underlying deployment so future installs don't hit this.`,
+    ``,
+    `If you recreated the file from training knowledge (step 4):`,
+    ``,
+    `  WARN Z1: linter misconfigured — recreated SKILL.md at <path> from training-knowledge of pass-2 rules. Operator MUST review and replace with the canonical version from plugin/skills/flowdown-lint/SKILL.md in the agency-agent repo before trusting future lint results.`,
+    ``,
+    `Pick exactly one of the three lines. No preamble, no extra commentary.`,
+  ].join('\n');
+}
 
-L2: Every decision block (IF/ELSE IF) should have an ELSE clause.
-    If one is missing, is it actually a problem? Some IFs are followed
-    by continuation that serves as the implicit else. Flag only genuine
-    gaps where an unhandled condition could leave the flow in limbo.
+interface LoadedPrompt {
+  prompt: string;
+  misconfigured: boolean;
+}
 
-L5: No infinite loops. For any GOTO that jumps backward, verify there
-    is a real exit condition that will eventually be met. RETRY with a
-    max count is fine. But "GOTO step 2" inside an IF that could always
-    be true is a problem.
-
-L6: Every branch terminates. Follow each IF/ELSE IF/ELSE path through
-    to its end. Does every one reach STOP, RETURN, GOTO to a valid step,
-    or fall through to the next sequential step?
-
-L7: Flow terminates. Considering all possible paths through the flow,
-    does every path eventually reach STOP or RETURN?
-
-L9: Suspension keywords sit at step boundaries. The engine can only
-    suspend a run between steps in the legacy step engine, but the current
-    compiler/runtime model lets the generated artifact implement loops,
-    current-item state, waits, and resumability in code. For source review,
-    do NOT ask the author to add sentinel-loop, previousResults, queue-pop,
-    or stepScratchpad language. Instead, warn only when the business outcome
-    around the suspension is unclear: what should be escalated, what happens
-    on timeout, what is safe to send, what is left for the final summary.
-    Pass 1 rule L8 catches obvious iteration+suspension cases as a compiler
-    care warning; you catch rephrased prose where the business rule itself is
-    unclear.
-
-C4: Implicit capability needs. Scan each step for actions that require
-    tools, skills, or external systems NOT declared in the ## Requires
-    section. For example, "check the CRM for an existing record" implies
-    a CRM tool. "send an email" implies an email skill. Flag capabilities
-    the prose clearly needs but the author forgot to declare. Do NOT
-    flag things that are genuinely obvious from the Trigger or Inputs.
-
-C5: Executability. Given the declared ## Requires section (if any), is
-    each step actually doable? Would an agent with exactly those tools
-    and skills be able to complete every action in the step? Flag steps
-    where the declared capabilities are insufficient for what the prose
-    asks. If ## Requires is empty, skip this check.
-
-Q1: Ambiguous references. Scan each step for vague or under-specified
-    references that would force an agent to ask questions before acting.
-    A reference is ambiguous if:
-    - It's a noun that could mean several things ("the calendar", "the
-      document", "the team")
-    - It's an action with an unstated subject ("schedule a meeting" —
-      with whom? when?)
-    - It's a relative term without a baseline ("soon", "high priority")
-    A reference is NOT ambiguous if:
-    - It's already declared in ## Inputs, ## Requires, or ## Assumptions
-    - The answer is obvious from context (e.g. "the client" when
-      \`client\` is an input)
-    - It would be obvious to any competent operator in the business
-    Report only genuine gaps. Over-flagging is worse than under-flagging.
-    Format each: WARN Q1 <step>: <question that needs answering>
-
-Y2: Natural language uses normal sentence case (not a rule about
-    keywords - those are already checked).
-
-For each rule, respond with EXACTLY one line per rule in this format:
-  PASS <code>
-  FAIL <code> <step if applicable>: <explanation>
-  WARN <code> <step if applicable>: <explanation>
-
-You may produce multiple lines for C4, C5, and Q1 if there are multiple
-distinct findings. For the other rules, produce exactly one line.
-
-Be strict. The purpose of flows is to eliminate ambiguity. If something
-is borderline, flag it as a warning.
-
-Respond ONLY with the rule results, one per line. No preamble.`;
+function loadSystemPromptFromSkill(): LoadedPrompt {
+  const explicit = process.env.FLOWDOWN_LINT_PROMPT_PATH;
+  if (explicit) {
+    if (fs.existsSync(explicit)) {
+      return { prompt: stripFrontmatter(fs.readFileSync(explicit, 'utf8')), misconfigured: false };
+    }
+    return { prompt: buildMisconfigPrompt([explicit + '  (from FLOWDOWN_LINT_PROMPT_PATH)']), misconfigured: true };
+  }
+  let baseDir: string;
+  try {
+    baseDir = path.dirname(url.fileURLToPath(import.meta.url));
+  } catch {
+    baseDir = process.cwd();
+  }
+  const candidates = [
+    path.resolve(baseDir, '../../plugin/skills/flowdown-lint/SKILL.md'),
+    path.resolve(baseDir, '../../skills/flowdown-lint/SKILL.md'),
+    path.resolve(baseDir, '../../../skills/flowdown-lint/SKILL.md'),
+  ];
+  for (const c of candidates) {
+    if (fs.existsSync(c)) {
+      return { prompt: stripFrontmatter(fs.readFileSync(c, 'utf8')), misconfigured: false };
+    }
+  }
+  return { prompt: buildMisconfigPrompt(candidates), misconfigured: true };
+}
 
 export async function runPass2(
   flowContent: string,
@@ -103,7 +143,15 @@ export async function runPass2(
     .filter(r => r.status === 'pass')
     .map(r => `${r.rule}: ${r.message}`)
     .join('\n');
-  const systemPrompt = SYSTEM_PROMPT.replace('{PASS1_PASSED}', passedRules);
+  // Resolved at call time (not module load) so a redeployed skill file
+  // takes effect on the next lint without restarting the linter host.
+  // When misconfigured, the prompt is a self-diagnostic that asks the
+  // LLM to emit a Z1 failure line; the {PASS1_PASSED} substitution
+  // doesn't apply in that case.
+  const loaded = loadSystemPromptFromSkill();
+  const systemPrompt = loaded.misconfigured
+    ? loaded.prompt
+    : loaded.prompt.replace('{PASS1_PASSED}', passedRules);
 
   const pass1Summary = pass1Results
     .filter(r => r.status !== 'pass')

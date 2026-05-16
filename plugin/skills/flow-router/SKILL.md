@@ -70,7 +70,8 @@ For full explanations of these routes, read `easy-flows`.
 | Explain Flowdown or compare with jobs | `easy-flows`, maybe `easy-orchestration` |
 | Decide if work should become a flow | `easy-flows`, then `flowdown` if yes |
 | New or edited `FLOW.md` | `flowdown` |
-| Lint/review/preview source | `flowdown` |
+| Lint/review/preview source | `flowdown` (run `flowdown_lint`; load `flowdown-lint` if you want to see the exact LLM-check rules the linter applies, including K2's "extract instructional content to a skill" check) |
+| Understand what the semantic linter checks before drafting (or to debug a K2 / C4 / Q1 warning) | `flowdown-lint` (the linter's own system prompt — same rules the LLM pass enforces) |
 | **Inbound channel-message flow** ("when I get a Telegram/Slack/email/etc. message, do X") | `flowdown` then `flowdown-compile`. The channel adapter **already exists** at the OpenClaw plugin layer; messages flow into the EventDispatcher as `channel.message:<channel>` events. Author the FLOW.md, compile it, done. **Do NOT run `provider-setup` for already-configured channels. Do NOT load `communication` (that's for outbound to the operator). Do NOT grep OpenClaw internals for routing tables.** |
 | Compile into executable artifact | `flowdown-compile` |
 | Accept or run a build | `flowdown-compile` (creates a managed compile job that smokes and accepts), then `flowdown-tools` for inspection |
