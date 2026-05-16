@@ -7,6 +7,34 @@ import type { ParsedFlow, LintResult } from "../../../flowdown/lib/types.js";
 import { formatJSON } from "../../../flowdown/lib/format.js";
 import { workspaceGet } from "./workspace-manager.js";
 import { getAllAgentProfiles } from "../agent-registry.js";
+import { listTools as listRegisteredTools } from "../tool-registry.js";
+
+/**
+ * Known channel kinds the runtime resolves at the channel-plugin layer.
+ * Used by R7 to validate `channel:<name>` kind-prefixed tokens. This is
+ * a hand-maintained list because channels aren't centrally registered --
+ * they're referenced loosely as string ids across the codebase. Extend
+ * when a new channel plugin ships.
+ */
+const KNOWN_CHANNEL_KINDS = [
+  "operator",   // resolves through the contacts directory + urgency
+  "email",      // IMAP/SMTP, channel-plugin layer
+  "telegram",   // Telegram bot
+  "whatsapp",   // WhatsApp Business
+  "slack",      // Slack
+  "web",        // in-app web channel (generic browser delivery)
+  "webhook",    // HTTP push
+  "session",    // bound LLM session (mediator pattern)
+  "contact",    // resolved via contacts directory
+];
+
+/**
+ * Known service kinds (runtime infrastructure). Hand-maintained for the
+ * same reason as channels. Most flows never reference these directly.
+ */
+const KNOWN_SERVICE_KINDS = [
+  "job-runner",  // implicit when a flow uses RUN JOB
+];
 
 /**
  * Enumerate all installed skill names visible to the runtime, for R2
@@ -194,11 +222,24 @@ function lintFile(
   allFlows: ParsedFlow[] | null,
   availableSkillIds: string[] | undefined,
   availableAgentIds: string[] | undefined,
+  availableToolIds: string[] | undefined,
+  availableChannelIds: string[] | undefined,
+  availableServiceIds: string[] | undefined,
 ): { filename: string; flow: ParsedFlow; pass1Results: LintResult[]; errors: number; warnings: number } {
   const content = nodeFs.readFileSync(filePath, "utf-8");
   const filename = nodePath.basename(filePath);
   const flow = parseFlow(content, filename);
-  const pass1Results = runPass1(flow, { flowsDir, allFlows: allFlows ?? undefined, filePath, rawContent: content, availableSkillIds, availableAgentIds });
+  const pass1Results = runPass1(flow, {
+    flowsDir,
+    allFlows: allFlows ?? undefined,
+    filePath,
+    rawContent: content,
+    availableSkillIds,
+    availableAgentIds,
+    availableToolIds,
+    availableChannelIds,
+    availableServiceIds,
+  });
   const all = pass1Results;
   return {
     filename,
@@ -241,13 +282,17 @@ export function createFlowdownLintTool(workspaceDir: string) {
         allFlows = files.map((f) => parseFlow(nodeFs.readFileSync(f, "utf-8"), nodePath.basename(f)));
       }
 
-      // R2 + R6: catalogs of skills + agents the runtime knows about.
-      // Computed once per tool invocation; cheap.
+      // R2 + R6 + R7: catalogs of skills / agents / tools / channels /
+      // services the runtime knows about. Computed once per tool
+      // invocation; cheap.
       const availableSkillIds = listInstalledSkillNames(workspaceDir);
       const availableAgentIds = getAllAgentProfiles().map((p) => p.agentId);
+      const availableToolIds = listRegisteredTools().map((t) => t.name);
+      const availableChannelIds = KNOWN_CHANNEL_KINDS;
+      const availableServiceIds = KNOWN_SERVICE_KINDS;
 
       const results = files.map((f) =>
-        lintFile(f, flowsDir || defaultFlowsDir(f), allFlows, availableSkillIds, availableAgentIds),
+        lintFile(f, flowsDir || defaultFlowsDir(f), allFlows, availableSkillIds, availableAgentIds, availableToolIds, availableChannelIds, availableServiceIds),
       );
 
       const output = results.length === 1
@@ -294,9 +339,12 @@ export async function handleFlowdownLint({ params, respond }: any) {
   }
   const availableSkillIds = listInstalledSkillNames(skillSearchRoot);
   const availableAgentIds = getAllAgentProfiles().map((p) => p.agentId);
+  const availableToolIds = listRegisteredTools().map((t) => t.name);
+  const availableChannelIds = KNOWN_CHANNEL_KINDS;
+  const availableServiceIds = KNOWN_SERVICE_KINDS;
 
   const results = files.map((f) =>
-    lintFile(f, flowsDir || defaultFlowsDir(f), allFlows, availableSkillIds, availableAgentIds),
+    lintFile(f, flowsDir || defaultFlowsDir(f), allFlows, availableSkillIds, availableAgentIds, availableToolIds, availableChannelIds, availableServiceIds),
   );
 
   const output = results.length === 1

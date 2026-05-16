@@ -1065,9 +1065,16 @@ const R7_KEYWORD_TOKENS = new Set([
 ]);
 
 CHECKERS.R7 = (flow, options) => {
-  // Need at least one catalog to do anything useful. Without all three,
+  // Need at least one catalog to do anything useful. Without any,
   // skip -- the CLI without runtime context shouldn't fire false errors.
-  if (!options.availableSkillIds && !options.availableAgentIds && !options.allFlows) {
+  if (
+    !options.availableSkillIds &&
+    !options.availableAgentIds &&
+    !options.allFlows &&
+    !options.availableToolIds &&
+    !options.availableChannelIds &&
+    !options.availableServiceIds
+  ) {
     return [];
   }
   const skills = new Set((options.availableSkillIds ?? []).map((id) => {
@@ -1076,6 +1083,9 @@ CHECKERS.R7 = (flow, options) => {
   }));
   const agents = new Set((options.availableAgentIds ?? []).map((id) => id.toLowerCase()));
   const flows = new Set((options.allFlows ?? []).map((f) => f.name.toLowerCase()));
+  const tools = options.availableToolIds ? new Set(options.availableToolIds.map((id) => id.toLowerCase())) : null;
+  const channels = options.availableChannelIds ? new Set(options.availableChannelIds.map((id) => id.toLowerCase())) : null;
+  const services = options.availableServiceIds ? new Set(options.availableServiceIds.map((id) => id.toLowerCase())) : null;
 
   const errs: LintResult[] = [];
   const RUN_LINE = /^\s*[->*\s]*\**\s*(?:RUN\s+SKILL|RUN\s+FLOW|RUN\s+SCRIPT|RUN\s+JOB|ASK\s+OPERATOR)\s*:/i;
@@ -1114,8 +1124,12 @@ CHECKERS.R7 = (flow, options) => {
           if (kind === 'skill') catalog = skills;
           else if (kind === 'agent' || kind === 'job') catalog = agents;
           else if (kind === 'flow') catalog = flows;
-          // `tool:`, `channel:`, `service:` -- no catalog plumbed yet,
-          // accept silently rather than false-flag.
+          else if (kind === 'tool') catalog = tools;
+          else if (kind === 'channel') catalog = channels;
+          else if (kind === 'service') catalog = services;
+          // If a kind's catalog isn't plumbed for this lint call (catalog
+          // is null, not undefined), skip rather than false-flag -- the
+          // CLI-only path doesn't have all the runtime registries.
           if (catalog && !catalog.has(name)) {
             errs.push(fail(
               'R7',

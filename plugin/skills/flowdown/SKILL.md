@@ -160,8 +160,12 @@ Two equivalent forms when the kind isn't obvious from context:
   the skill catalog, flow catalog, and agent catalog in order
 - **Kind-prefixed**: `` `skill:zendesk-reply-style` ``,
   `` `flow:daily-support-email-review` ``, `` `agent:mediator` ``,
-  `` `tool:web-search` ``, `` `channel:operator` `` — unambiguous,
-  routes to one catalog only
+  `` `tool:flow_build` ``, `` `channel:operator` ``,
+  `` `service:job-runner` `` — unambiguous, routes to one catalog only.
+  All six kinds are validated by R7: `tool:` against the live plugin
+  tool registry, `channel:` against the known channel-kinds list
+  (operator, email, telegram, whatsapp, slack, web, webhook, session,
+  contact), `service:` against the known services (job-runner)
 
 Prefer the prefixed form when:
 - The same name could plausibly be a skill OR a flow OR an agent

@@ -187,6 +187,26 @@ export interface LintOptions {
    * before the colon. Matched case-insensitively.
    */
   availableAgentIds?: string[];
+  /**
+   * List of registered tool names, e.g. ["flow_build", "skills_load",
+   * "contacts_find"]. Used by R7 to validate `tool:<name>` kind-prefixed
+   * backticked tokens in step prose. When undefined, R7 silently passes
+   * tool-prefixed tokens (CLI mode without a runtime registry).
+   */
+  availableToolIds?: string[];
+  /**
+   * Known channel kinds, e.g. ["operator", "email", "telegram",
+   * "whatsapp", "slack", "web", "webhook", "session", "contact"].
+   * Used by R7 to validate `channel:<name>` kind-prefixed backticked
+   * tokens. Same skip-when-undefined behaviour as the others.
+   */
+  availableChannelIds?: string[];
+  /**
+   * Known service kinds, e.g. ["job-runner"]. Used by R7 to validate
+   * `service:<name>` kind-prefixed backticked tokens. Skip when
+   * undefined.
+   */
+  availableServiceIds?: string[];
 }
 
 /**
