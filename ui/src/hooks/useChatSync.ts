@@ -84,6 +84,8 @@ export interface UseChatSyncOptions {
   pollIntervalMs?: number;
   /** Agent ID for the gateway request. */
   agentId?: string;
+  /** Currently selected/effective model. Snapshotted at send time so error messages can name the model the run was using. */
+  currentModel?: string | null;
   /** Optional streaming text transform (e.g. strip artifact blocks). May have side effects -- only called from event handlers, never during render. */
   transformAssistantText?: TransformAssistantText;
   /** Pure text-only transform for server history messages. Called inside useMemo (render phase) so it MUST NOT trigger state updates. Falls back to transformAssistantText when not provided. */
@@ -687,6 +689,13 @@ function writeStoredQueueState(
   }
 }
 
+// Append a small italic footer naming the model the failing run was using. The
+// caller has already built the main error body (humanised or inline) so this
+// just glues a consistent footer onto every error bubble.
+function withModelFooter(body: string, model: string | null | undefined): string {
+  return model ? `${body}\n\n_Model: \`${model}\`_` : body;
+}
+
 // ---------------------------------------------------------------------------
 // Hook
 // ---------------------------------------------------------------------------
@@ -725,6 +734,15 @@ export function useChatSync(
   const activeRunIdRef = useRef<string | null>(null);
   const cancelledRunIdsRef = useRef<Set<string>>(new Set());
   const streamGenRef = useRef(0);  // bumped on each new run; guards stale cleanup
+  // Track the model selection so error messages can name the model the run was using.
+  // currentModelRef follows the latest option value; runModelRef snapshots it at send time
+  // so a mid-run model switch doesn't misattribute the failure.
+  const currentModelRef = useRef<string | null>(options?.currentModel ?? null);
+  currentModelRef.current = options?.currentModel ?? null;
+  const runModelRef = useRef<string | null>(null);
+  // Injected (client-only) error bubbles. Cleared on the next user send, but only after
+  // they've been visible for at least ERROR_STICKY_MS so a rapid retry still sees the cause.
+  const injectedErrorRef = useRef<Map<string, number>>(new Map());
   const lastWsEventRef = useRef(0);  // timestamp of last WebSocket event for this session
   const lastRunClearedAtRef = useRef(0);  // when we last cleared isRunning (prevents fetch bounce)
   const runAdoptedAtRef = useRef(0);  // when isRunning became true (for stale-run detection)
@@ -1313,15 +1331,18 @@ export function useChatSync(
             const baseBody = isMultiLine
               ? `**${humanised.heading}**\n\n${humanised.body}`
               : `**${humanised.heading}:** ${humanised.body}`;
-            const formatted = humanised.hint
+            const withHint = humanised.hint
               ? `${baseBody}\n\n${humanised.hint}`
               : baseBody;
+            const formatted = withModelFooter(withHint, runModelRef.current);
+            const errorId = `error:${p.runId ?? crypto.randomUUID()}`;
             const errorMsg: RawChatMessage = {
               role: "assistant",
               content: [{ type: "text", text: formatted }],
               createdAt: new Date(),
-              messageId: `error:${p.runId ?? crypto.randomUUID()}`,
+              messageId: errorId,
             };
+            injectedErrorRef.current.set(errorId, Date.now());
             chatDebug.log("state", "error-injected", { sessionKey, runId: p.runId }, errText.slice(0, 100));
             setServerMessages((prev) => [...prev, errorMsg]);
             lastMsgCountRef.current += 1;
@@ -1465,6 +1486,24 @@ export function useChatSync(
     chatDebug.log("ui", "send-message", { sessionKey: key },
       `text=${pending.text.length} attachments=${pending.attachments?.length ?? 0}`);
 
+    // Drop client-injected error bubbles from the previous turn -- but only
+    // those that have been visible long enough to read. Keeps a rapid retry
+    // (e.g. user types again immediately after a failure) from wiping the
+    // error context out from under them.
+    const ERROR_STICKY_MS = 15_000;
+    const now = Date.now();
+    const staleErrorIds: string[] = [];
+    injectedErrorRef.current.forEach((injectedAt, id) => {
+      if (now - injectedAt >= ERROR_STICKY_MS) staleErrorIds.push(id);
+    });
+    if (staleErrorIds.length > 0) {
+      const staleSet = new Set(staleErrorIds);
+      setServerMessages((prev) => prev.filter((m) => !m.messageId || !staleSet.has(m.messageId)));
+      lastMsgCountRef.current = Math.max(0, lastMsgCountRef.current - staleErrorIds.length);
+      for (const id of staleErrorIds) injectedErrorRef.current.delete(id);
+      chatDebug.log("ui", "stale-errors-pruned", { sessionKey: key }, `${staleErrorIds.length}`);
+    }
+
     if (pending.preview) {
       setServerMessages((prev) => [...prev, pending.preview]);
       lastMsgCountRef.current += 1;
@@ -1478,6 +1517,10 @@ export function useChatSync(
 
     setStreamingMessage(null);
     setIsRunning(true);
+
+    // Snapshot the model so a mid-run switch doesn't misattribute the failure,
+    // and so the error footer names the model the gateway is actually using.
+    runModelRef.current = currentModelRef.current;
 
     try {
       const gatewayAttachments = pending.attachments
@@ -1511,11 +1554,14 @@ export function useChatSync(
 
       if (!res.ok) {
         const errMsg = (res.error as { message?: string })?.message ?? "Request failed";
+        const errorId = `error:${pending.id}:req`;
         const errorMsg: RawChatMessage = {
           role: "assistant",
-          content: [{ type: "text", text: `**Error:** \`${errMsg}\`` }],
+          content: [{ type: "text", text: withModelFooter(`**Error:** \`${errMsg}\``, runModelRef.current) }],
           createdAt: new Date(),
+          messageId: errorId,
         };
+        injectedErrorRef.current.set(errorId, Date.now());
         setServerMessages((prev) => [...prev, errorMsg]);
         lastMsgCountRef.current += 1;
         setStreamingMessage(null);
@@ -1531,11 +1577,14 @@ export function useChatSync(
         `runId=${activeRunIdRef.current ?? "none"}`);
 
       if (!activeRunIdRef.current) {
+        const errorId = `error:${pending.id}:no-run`;
         const errorMsg: RawChatMessage = {
           role: "assistant",
-          content: [{ type: "text", text: "**Error:** `No runId received -- the agent may not have started.`" }],
+          content: [{ type: "text", text: withModelFooter("**Error:** `No runId received -- the agent may not have started.`", runModelRef.current) }],
           createdAt: new Date(),
+          messageId: errorId,
         };
+        injectedErrorRef.current.set(errorId, Date.now());
         setServerMessages((prev) => [...prev, errorMsg]);
         lastMsgCountRef.current += 1;
         setStreamingMessage(null);
@@ -1545,11 +1594,14 @@ export function useChatSync(
       }
     } catch (err) {
       const errText = err instanceof Error ? err.message : String(err);
+      const errorId = `error:${pending.id}:catch`;
       const errorMsg: RawChatMessage = {
         role: "assistant",
-        content: [{ type: "text", text: `**Error:** \`${errText}\`` }],
+        content: [{ type: "text", text: withModelFooter(`**Error:** \`${errText}\``, runModelRef.current) }],
         createdAt: new Date(),
+        messageId: errorId,
       };
+      injectedErrorRef.current.set(errorId, Date.now());
       setServerMessages((prev) => [...prev, errorMsg]);
       lastMsgCountRef.current += 1;
       setStreamingMessage(null);

@@ -225,6 +225,11 @@ export function AgentRuntimeProvider({
     }));
   }, [initialMessages]);
 
+  // Pull the resolved model up-front so useChatSync can label error messages
+  // with the model the run was actually using.
+  const chatModelSendRef = useChatModelSendRef();
+  const { restoreModel, activeModel, effectiveModel } = useChatModel();
+
   const {
     messages,
     queuedMessages,
@@ -247,6 +252,7 @@ export function AgentRuntimeProvider({
   } = useChatSync(effectiveKey, {
     initialMessages: seedMessages,
     agentId: agentName || undefined,
+    currentModel: effectiveModel,
     transformAssistantText,
     stripAssistantText,
     onToolComplete,
@@ -276,8 +282,6 @@ export function AgentRuntimeProvider({
   }, [autoSendMessage, sendMessage]);
 
   // Wire model selector send function so it can send /model commands directly
-  const chatModelSendRef = useChatModelSendRef();
-  const { restoreModel, activeModel } = useChatModel();
   useEffect(() => {
     chatModelSendRef.current = (text: string, displayText?: string) => {
       void sendMessage(text, undefined, undefined, displayText);
