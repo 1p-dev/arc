@@ -97,6 +97,7 @@ export async function startArtifactRun(params: StartArtifactRunParams): Promise<
   const triggerSmoke = (artifact.env?.FLOWDOWN_ACCEPTANCE_SMOKE === "1")
     || (artifact.env?.FLOWDOWN_TEST_MODE === "1");
   const triggerConfigPath = resolveFlowConfigPath(run.workspaceId, run.flowPath, triggerSmoke);
+  const inputDelivery = serialiseLargeInput(run.inputs ?? {}, appDataDir, run.id, "input");
   const child = spawn(artifact.command, artifact.args ?? [], {
     cwd: artifact.cwd,
     env: {
@@ -109,7 +110,7 @@ export async function startArtifactRun(params: StartArtifactRunParams): Promise<
       EASY_AGENT_ID: run.agentId,
       EASY_INVOCATION_REASON: "trigger",
       ...(params.gatewayUrl ? { EASY_GATEWAY_URL: params.gatewayUrl } : {}),
-      EASY_FLOW_INPUT_JSON: JSON.stringify(run.inputs ?? {}),
+      ...inputDelivery.env,
       FLOWDOWN_RUNTIME_ENDPOINT: runtimeEndpoint,
       FLOWDOWN_CAPABILITY_GRANT: grant.id,
       FLOWDOWN_RUNTIME_TRANSPORT: "cli",
@@ -268,6 +269,11 @@ export async function resumeArtifactRun(params: ResumeArtifactRunParams): Promis
     || (artifact.env?.FLOWDOWN_TEST_MODE === "1");
   const resumeConfigPath = resolveFlowConfigPath(run.workspaceId, run.flowPath, resumeSmoke);
 
+  const resumeInputDelivery = serialiseLargeInput(run.inputs ?? {}, appDataDir, run.id, "input-resume");
+  const resumeEventDelivery = serialiseLargeInput(params.resumeEvent, appDataDir, run.id, "resume-event", {
+    inlineEnv: "EASY_RESUME_EVENT_JSON",
+    pathEnv: "EASY_RESUME_EVENT_PATH",
+  });
   const child = spawn(artifact.command, artifact.args ?? [], {
     cwd: artifact.cwd,
     env: {
@@ -279,9 +285,9 @@ export async function resumeArtifactRun(params: ResumeArtifactRunParams): Promis
       EASY_FLOW_NAME: run.flowName,
       EASY_AGENT_ID: run.agentId,
       EASY_INVOCATION_REASON: "resume",
-      EASY_RESUME_EVENT_JSON: JSON.stringify(params.resumeEvent),
+      ...resumeEventDelivery.env,
       ...(params.gatewayUrl ? { EASY_GATEWAY_URL: params.gatewayUrl } : {}),
-      EASY_FLOW_INPUT_JSON: JSON.stringify(run.inputs ?? {}),
+      ...resumeInputDelivery.env,
       FLOWDOWN_RUNTIME_ENDPOINT: runtimeEndpoint,
       FLOWDOWN_CAPABILITY_GRANT: grant.id,
       FLOWDOWN_RUNTIME_TRANSPORT: "cli",
@@ -448,6 +454,40 @@ function resolveFlowdownAppDataDir(workspaceId: string, flowName: string): strin
 
 function safePathPart(value: string): string {
   return value.replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^_+|_+$/g, "") || "unknown";
+}
+
+// Spawning an artifact passes the input as an env var. Linux's argv/env
+// limit (~128KB total) means large payloads like GitHub push events or
+// Stripe Connect bodies hit `spawn E2BIG`. When the serialised payload
+// would push us close to that, write it to a file under appDataDir and
+// pass the path instead. The SDK reads either form (path takes
+// precedence). Threshold is deliberately conservative — env-var
+// overhead and other allocations eat into the limit.
+const INPUT_INLINE_THRESHOLD_BYTES = 32 * 1024;
+
+function serialiseLargeInput(
+  value: unknown,
+  appDataDir: string,
+  runId: string,
+  filenameLabel: string,
+  opts: { inlineEnv?: string; pathEnv?: string } = {},
+): { env: Record<string, string> } {
+  const inlineEnv = opts.inlineEnv ?? "EASY_FLOW_INPUT_JSON";
+  const pathEnv = opts.pathEnv ?? "EASY_FLOW_INPUT_PATH";
+  const json = JSON.stringify(value ?? {});
+  if (Buffer.byteLength(json, "utf8") < INPUT_INLINE_THRESHOLD_BYTES) {
+    return { env: { [inlineEnv]: json } };
+  }
+  const inputsDir = nodePath.join(appDataDir, "spawn-inputs");
+  try {
+    nodeFs.mkdirSync(inputsDir, { recursive: true });
+  } catch {
+    // fall through; writeFileSync will surface a clearer error
+  }
+  const filename = `${safePathPart(runId)}.${filenameLabel}.${Date.now()}.json`;
+  const path = nodePath.join(inputsDir, filename);
+  nodeFs.writeFileSync(path, json, { encoding: "utf8", mode: 0o600 });
+  return { env: { [pathEnv]: path } };
 }
 
 function ensureExecutableIfPossible(filePath: string): void {

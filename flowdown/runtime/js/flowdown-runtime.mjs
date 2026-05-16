@@ -1,3 +1,5 @@
+import { readFileSync as nodeReadFileSync } from "node:fs";
+
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 export class FlowdownRuntime {
@@ -7,7 +9,7 @@ export class FlowdownRuntime {
     this.workspaceId = optionalString(options.workspaceId ?? env("EASY_WORKSPACE_ID"));
     this.flowName = optionalString(options.flowName ?? env("EASY_FLOW_NAME") ?? env("EASY_FLOW_ID"));
     this.agentId = optionalString(options.agentId ?? env("EASY_AGENT_ID"));
-    this.input = options.input ?? parseJsonEnv("EASY_FLOW_INPUT_JSON", {});
+    this.input = options.input ?? parseJsonEnvOrPath("EASY_FLOW_INPUT_JSON", {});
     this.transport = options.transport ?? createDefaultTransport(options);
   }
 
@@ -408,7 +410,7 @@ export class FlowdownRuntime {
     return env("EASY_INVOCATION_REASON") ?? "trigger";
   }
   get resumeEvent() {
-    return parseJsonEnv("EASY_RESUME_EVENT_JSON", null);
+    return parseJsonEnvOrPath("EASY_RESUME_EVENT_JSON", null);
   }
 
   withRun(params) {
@@ -694,6 +696,27 @@ function parseJsonEnv(name, fallback) {
   } catch {
     return fallback;
   }
+}
+
+// Some inputs (large webhook payloads, etc) exceed the OS argv/env
+// limit so flowArtifactRunner writes them to a temp file and passes
+// the path instead via `<NAME>_PATH`. Read the file form first; fall
+// back to the inline form for small payloads.
+function parseJsonEnvOrPath(name, fallback) {
+  // flowArtifactRunner writes large payloads to a temp file and passes
+  // the path via `<NAME>_PATH` instead of inlining as `<NAME>_JSON`,
+  // to dodge the OS argv/env size limit (~128KB). Read the file form
+  // first; fall back to the inline form for small payloads.
+  const pathName = `${name.replace(/_JSON$/, "")}_PATH`;
+  const path = env(pathName);
+  if (path) {
+    try {
+      return JSON.parse(nodeReadFileSync(path, "utf8"));
+    } catch {
+      // fall through to inline
+    }
+  }
+  return parseJsonEnv(name, fallback);
 }
 
 function requiredString(value, name) {
