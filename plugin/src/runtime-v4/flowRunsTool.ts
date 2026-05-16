@@ -20,7 +20,8 @@
 
 import { startArtifactRun } from "../flowArtifactRunner.js";
 import { getLatestSuccessfulFlowBuild } from "../flowBuildRegistry.js";
-import { getRun } from "../flowRegistry.js";
+import { getRun, listRuns, listEvents, getRunTree } from "../flowRegistry.js";
+import type { FlowRunStatus, FlowEventKind } from "../../../flowdown/lib/types.js";
 
 type ToolResult =
   | { status: "ok"; [k: string]: unknown }
@@ -145,6 +146,142 @@ export function createFlowRunsGetTool() {
           workspaceId: run.workspaceId,
         },
       });
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// flow_runs_list
+// ---------------------------------------------------------------------------
+
+export function createFlowRunsListTool() {
+  return {
+    name: "flow_runs_list",
+    label: "List Flow Runs",
+    description:
+      "List recent flow runs, most recent first. Filter by workspaceId / flowName / status " +
+      "(single string or array). Default limit 50, max 500. Use to find a run id when " +
+      "debugging ('which runs of zendesk-draft-replies failed in the last hour?'), then " +
+      "follow up with flow_runs_get / flow_runs_events for detail.",
+    parameters: {
+      type: "object",
+      properties: {
+        workspaceId: { type: "string", description: "Filter by workspace id." },
+        flowName: { type: "string", description: "Filter by flow name (kebab-case)." },
+        status: {
+          oneOf: [
+            { type: "string", enum: ["running", "suspended", "awaiting_child", "completed", "failed", "stopped", "cancelled"] },
+            { type: "array", items: { type: "string", enum: ["running", "suspended", "awaiting_child", "completed", "failed", "stopped", "cancelled"] } },
+          ],
+          description: "Single status or array of statuses (OR'd).",
+        },
+        limit: { type: "number", description: "Max rows (default 50, max 500)." },
+        offset: { type: "number", description: "Pagination offset (default 0)." },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
+      try {
+        const workspaceId = optString(params.workspaceId) || undefined;
+        const flowName = optString(params.flowName) || undefined;
+        const status = params.status as FlowRunStatus | FlowRunStatus[] | undefined;
+        const limit = typeof params.limit === "number" ? params.limit : undefined;
+        const offset = typeof params.offset === "number" ? params.offset : undefined;
+        const runs = listRuns({ workspaceId, flowName, status, limit, offset });
+        return ok({
+          count: runs.length,
+          runs: runs.map((r) => ({
+            id: r.id,
+            flowName: r.flowName,
+            workspaceId: r.workspaceId,
+            status: r.status,
+            terminalReason: (r as { terminalReason?: string }).terminalReason ?? null,
+            startedAt: r.startedAt,
+            completedAt: (r as { completedAt?: string }).completedAt ?? null,
+            eventCount: (r as { eventCount?: number }).eventCount ?? 0,
+            errorCount: (r as { errorCount?: number }).errorCount ?? 0,
+          })),
+        });
+      } catch (e) {
+        return err("list_failed", e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// flow_runs_events
+// ---------------------------------------------------------------------------
+
+export function createFlowRunsEventsTool() {
+  return {
+    name: "flow_runs_events",
+    label: "List Flow Run Events",
+    description:
+      "List the event timeline for a single flow run (same data the UI shows under 'Events'). " +
+      "Use after flow_runs_list / flow_runs_get to inspect what actually happened: " +
+      "artifact_started/failed, runtime_log (with level info/warn/error in payload.level), " +
+      "ask_human, healing_requested, etc. Optional filters: `since` (ms timestamp), " +
+      "`kinds` (array of event kinds to include), `limit` (default 1000, max 10000).",
+    parameters: {
+      type: "object",
+      required: ["runId"],
+      properties: {
+        runId: { type: "string", description: "Flow run id." },
+        since: { type: "number", description: "Optional ms-since-epoch lower bound." },
+        kinds: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional event-kind filter (e.g. ['runtime_log','artifact_failed','healing_requested']).",
+        },
+        limit: { type: "number", description: "Max events (default 1000, max 10000)." },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
+      try {
+        const runId = optString(params.runId);
+        if (!runId) return err("missing_field", "runId is required");
+        const events = listEvents({
+          runId,
+          since: typeof params.since === "number" ? params.since : undefined,
+          kinds: Array.isArray(params.kinds) ? (params.kinds as FlowEventKind[]) : undefined,
+          limit: typeof params.limit === "number" ? params.limit : undefined,
+        });
+        return ok({ runId, count: events.length, events });
+      } catch (e) {
+        return err("events_failed", e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// flow_runs_tree
+// ---------------------------------------------------------------------------
+
+export function createFlowRunsTreeTool() {
+  return {
+    name: "flow_runs_tree",
+    label: "Flow Run Tree (parent + children)",
+    description:
+      "Walk the parent/child relationships from a root run id. Returns every related run " +
+      "(parent + descendants via parentRunId) plus their combined event stream. Use when a " +
+      "flow spawns sub-runs via RUN FLOW / ask_flow and you need the whole story.",
+    parameters: {
+      type: "object",
+      required: ["runId"],
+      properties: {
+        runId: { type: "string", description: "Root run id to walk from." },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
+      try {
+        const runId = optString(params.runId);
+        if (!runId) return err("missing_field", "runId is required");
+        const tree = getRunTree(runId);
+        return ok({ runId, runCount: tree.runs.length, eventCount: tree.events.length, ...tree });
+      } catch (e) {
+        return err("tree_failed", e instanceof Error ? e.message : String(e));
+      }
     },
   };
 }

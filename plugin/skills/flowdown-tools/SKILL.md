@@ -400,6 +400,34 @@ Artifacts do NOT call `contacts_manage` — they use the read-only
 `runtime-v4/contactsAgentTools.ts` and
 [CONTACTS.md § 4](../../planning/runtime-v4/CONTACTS.md).
 
+## Run management — agent tools (the `flow-runs` toolset)
+
+Five agent-callable tools for reading + firing flow runs. Load via
+`tools_load({toolsets: ["flow-runs"]})`. Pair with the `flow-triggers`
+toolset when an operator asks "why is this trigger not firing" or
+"why did the last fire fail" — list the triggers first, then dig
+into the runs they spawned.
+
+| Tool | Purpose |
+|---|---|
+| `flow_runs_list` | Recent runs, most recent first. Filter by `workspaceId` / `flowName` / `status` (single or array). Default limit 50, max 500. Use first when debugging — "which runs of zendesk-draft-replies failed in the last hour?" |
+| `flow_runs_get` | One run's full record by id: status, terminalReason, output, waitState, timestamps. Use after `flow_runs_list` to inspect a specific failure. |
+| `flow_runs_events` | The event timeline for a single run (same data the UI's filtered/paginated Events panel shows). Optional `since` (ms timestamp), `kinds` filter array (`['runtime_log','artifact_failed','healing_requested']`), `limit` (default 1000, max 10000). For `runtime_log` events the level lives in `payload.level` (`debug`/`info`/`warn`/`error`). |
+| `flow_runs_tree` | Walk parent + child runs from a root id. Returns every related run (via `parentRunId`) plus their combined event stream. Use when a flow spawns sub-runs via `RUN FLOW` / `ask_flow` and you need the whole story. |
+| `flow_runs_start` | Fire a flow run (compiled artifact, or pass `artifact:{command,args,cwd}` for a hand-written one). |
+
+Typical debug pattern:
+
+```jsonc
+// "the zendesk flow failed an hour ago, what happened?":
+flow_runs_list({ flowName: "zendesk-draft-replies", status: "failed", limit: 5 })
+// → pick the runId of the most recent failure
+flow_runs_get({ runId: "00mp8..." })
+// → see terminalReason="exit_1"
+flow_runs_events({ runId: "00mp8...", kinds: ["runtime_log", "artifact_failed"] })
+// → read the error payloads
+```
+
 ## Trigger management — agent tools (the `flow-triggers` toolset)
 
 Five agent-callable tools for managing flow trigger subscriptions

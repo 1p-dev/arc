@@ -158,6 +158,9 @@ import {
 import {
   createFlowRunsStartTool as createFlowRunsStartToolV4,
   createFlowRunsGetTool as createFlowRunsGetToolV4,
+  createFlowRunsListTool as createFlowRunsListToolV4,
+  createFlowRunsEventsTool as createFlowRunsEventsToolV4,
+  createFlowRunsTreeTool as createFlowRunsTreeToolV4,
 } from "./src/runtime-v4/flowRunsTool.js";
 import { createFlowBuildTool as createFlowBuildToolV4 } from "./src/runtime-v4/flowBuildTool.js";
 import {
@@ -1529,6 +1532,12 @@ const teamOrchestration = {
     // process management, not RPC calls).
     api.registerTool((_ctx: any) => createFlowRunsStartToolV4());
     api.registerTool((_ctx: any) => createFlowRunsGetToolV4());
+    // Read-side: list / events / tree -- agent-debug surface so the LLM
+    // can answer "why did run X fail" without falling back to raw SQLite.
+    // Bundled into the `flow-runs` toolset alongside flow_runs_start/get.
+    api.registerTool((_ctx: any) => createFlowRunsListToolV4());
+    api.registerTool((_ctx: any) => createFlowRunsEventsToolV4());
+    api.registerTool((_ctx: any) => createFlowRunsTreeToolV4());
     // flow_build is the v4 build acceptance gate — workers used to hand-roll
     // a WebSocket gateway client to reach flow.build (an anti-pattern lifted
     // into flowdown-compiler-node/SKILL.md the hard way after several worker
