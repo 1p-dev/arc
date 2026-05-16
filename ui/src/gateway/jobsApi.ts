@@ -2152,7 +2152,7 @@ export function useJobHealthCheck() {
       try {
         const res = await gw.request("job.healthCheck");
         if (!res.ok) return;
-        const { alerts, completions } = res.payload as {
+        const { alerts, completions, taskResumeAlerts } = res.payload as {
           alerts: Array<{
             jobId: string;
             jobTitle: string;
@@ -2170,6 +2170,14 @@ export function useJobHealthCheck() {
             createdBySession: string;
             summary: string;
           }>;
+          taskResumeAlerts?: Array<{
+            jobId: string;
+            jobTitle: string;
+            taskId: string;
+            taskTitle: string;
+            sessionKey: string;
+            reason: string;
+          }>;
         };
 
         // Inject completion notifications into the originating webchat session
@@ -2178,6 +2186,22 @@ export function useJobHealthCheck() {
             sessionKey: c.createdBySession,
             message: `**Job complete: ${c.jobTitle}**\n\n${c.summary}`,
             label: "job-completion",
+          });
+        }
+
+        // Resume task workers in their existing sessions (preserves working
+        // context across gateway restarts). Fire-and-forget: if the session
+        // is genuinely dead, OpenClaw will return an error and the next
+        // orchestrator poll (stuck-claimed detector) will reset the task.
+        for (const t of taskResumeAlerts ?? []) {
+          gw.request("agent", {
+            message:
+              `[Gateway restart] The gateway restarted while you were working on ` +
+              `task "${t.taskTitle}" (${t.taskId}) in job "${t.jobTitle}". ` +
+              `Your prior context is still in this session -- pick up where you left off. ` +
+              `If you had already completed the work, call task_complete now; otherwise resume.`,
+            sessionKey: t.sessionKey,
+            idempotencyKey: crypto.randomUUID(),
           });
         }
 

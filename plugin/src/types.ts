@@ -188,6 +188,26 @@ export type OrchestratorState = {
    * job or invoking a manual resume) to re-arm the loop.
    */
   bailedOutAt?: string;
+  /**
+   * Worker tasks that were in-flight when the gateway died. Each entry
+   * preserves the task's original session key so the UI can ping the
+   * existing worker session ("the gateway restarted, continue") instead
+   * of resetting the task and re-spawning a fresh worker. Entries are
+   * removed once the UI has delivered the nudge.
+   */
+  taskResumeNudges?: TaskResumeNudge[];
+};
+
+export type TaskResumeNudge = {
+  taskId: string;
+  taskTitle: string;
+  sessionKey: string;
+  /** What triggered the nudge -- gateway restart, stuck claimed, etc. */
+  reason: string;
+  /** When the nudge was queued. */
+  queuedAt: string;
+  /** Set once the UI has fired the agent message; kept briefly for dedupe. */
+  deliveredAt?: string;
 };
 
 export type Job = {

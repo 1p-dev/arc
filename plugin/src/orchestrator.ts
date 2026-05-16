@@ -12,7 +12,7 @@ import {
   saveTasks,
 } from "./registry.js";
 import { pollRunningSyncOperations } from "./tools/workspace-sync.js";
-import type { Job, Task } from "./types.js";
+import type { Job, Task, TaskResumeNudge } from "./types.js";
 
 const POLL_INTERVAL_MS = 30_000;
 const CLAIMED_TIMEOUT_MS = 10 * 60 * 1000;
@@ -209,6 +209,29 @@ export async function checkJob(job: Job, logger: Logger): Promise<void> {
     }
   }
 
+  // Detect runs that should have been completed: status=active with no
+  // in-flight tasks. The coordinator finished the work but never called
+  // run_complete (e.g. ended its turn after operator_notify and never
+  // returned). Without this, the job stays stuck active forever and the
+  // completion-notification path never fires.
+  if (!needsResume) {
+    for (const run of runs) {
+      if (run.status !== "active") continue;
+      const runTasks = tasks.filter((task) => task.runId === run.id);
+      if (runTasks.length === 0) continue;
+      const inFlight = runTasks.filter((task) =>
+        ["pending", "approved", "claimed", "planning"].includes(task.status),
+      );
+      if (inFlight.length > 0) continue;
+      needsResume = true;
+      resumeReason =
+        `Run "${run.instruction}" (${run.id}) has all tasks terminal but is still active. ` +
+        `Call run_complete(jobId, runId="${run.id}", summary=...) to finalise it, then job_close if appropriate.`;
+      logger.info(`orchestrator: stale active run -- ${resumeReason} in job "${job.title}"`);
+      break;
+    }
+  }
+
   if (needsResume) {
     if (canSetNeedsResume(job)) {
       setNeedsResume(job, resumeReason);
@@ -246,6 +269,7 @@ export async function checkJob(job: Job, logger: Logger): Promise<void> {
 async function startupRecovery(logger: Logger): Promise<void> {
   logger.info("orchestrator: running startup recovery scan");
   const jobs = await listJobs();
+  const nowIso = new Date().toISOString();
 
   for (const job of jobs) {
     const tasks = await listTasks(job.id);
@@ -254,17 +278,53 @@ async function startupRecovery(logger: Logger): Promise<void> {
 
     logger.info(`orchestrator: job "${job.title}" has ${inFlight.length} in-flight task(s) after restart`);
 
+    // Split: tasks with a worker sessionKey get an in-session resume nudge
+    // (preserve context, just tell the existing worker to continue).
+    // Everything else falls back to the reset+coordinator-resume path.
+    const inSession: Task[] = [];
+    const toReset: Task[] = [];
     for (const task of inFlight) {
+      if (task.status === "claimed" && task.sessionKey) {
+        inSession.push(task);
+      } else {
+        toReset.push(task);
+      }
+    }
+
+    for (const task of toReset) {
       await resetTask(job, task, tasks, `Recovered after gateway restart (was ${task.status})`);
     }
 
+    const nudges: TaskResumeNudge[] = inSession.map((task) => ({
+      taskId: task.id,
+      taskTitle: task.title,
+      sessionKey: task.sessionKey!,
+      reason: "Gateway restart -- worker session still has context",
+      queuedAt: nowIso,
+    }));
+
+    // Only re-arm coordinator resume if there's work the coordinator must
+    // re-pick up (planning tasks, or claimed tasks we couldn't nudge in
+    // place). When every in-flight task has its own session resume,
+    // coordinator does not need to wake up -- the workers will report
+    // back as they finish.
+    const needsCoordinatorResume = toReset.length > 0;
+
     job.orchestrator = {
       ...job.orchestrator,
-      needsResume: true,
-      needsResumeReason: `Gateway restart: ${inFlight.length} in-flight task(s) recovered`,
-      needsResumeSince: new Date().toISOString(),
-      resumeAttempts: 0,
-      operatorAlertedAt: undefined,
+      ...(needsCoordinatorResume
+        ? {
+            needsResume: true,
+            needsResumeReason: `Gateway restart: ${toReset.length} task(s) need re-assignment`,
+            needsResumeSince: nowIso,
+            resumeAttempts: 0,
+            operatorAlertedAt: undefined,
+          }
+        : {}),
+      taskResumeNudges: [
+        ...(job.orchestrator?.taskResumeNudges ?? []),
+        ...nudges,
+      ],
     };
     await saveJob(job);
   }
