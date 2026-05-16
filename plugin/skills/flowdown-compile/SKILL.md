@@ -1,9 +1,9 @@
 ---
 name: flowdown-compile
-description: Start Flowdown compile/recompile work correctly from the operator chat by creating a fresh managed compile job for each attempt. The job runs a coordinator that delegates to a compile worker; this skill owns the operator-facing pre-flight and result delivery only.
+description: Start Flowdown compile/recompile work correctly from the operator chat by dispatching it as a managed compile job. Default is one job per attempt; small in-place edits (trigger-filter tweaks, prompt wording, threshold changes) may reuse an open existing job. The job runs a coordinator that delegates to a compile worker; this skill owns the operator-facing pre-flight and result delivery only.
 color: indigo
 emoji: "🏗️"
-vibe: One job per attempt — pre-flight in chat, dispatch to a coordinator, report back in plain English.
+vibe: Compile job per attempt (reuse for small tweaks) — pre-flight in chat, dispatch to a coordinator, report back in plain English.
 metadata:
   openclaw:
     emoji: "🏗️"
@@ -132,10 +132,64 @@ Pre-flight should converge to zero questions over time. Don't create
 the compile job while operator-choice questions remain unanswered,
 unless the operator explicitly asks for a draft compile.
 
-## Spawning the compile job
+## Spawning the compile job — fresh vs. reuse
 
-Each compile attempt gets a fresh job — never reuse, never share, no
-idempotency keys. The slug must be unique (`job_create` rejects
+Before spawning anything, **first check whether there's already an
+open compile job for this flow**. If there is, decide between reuse
+and fresh by asking: *does this edit change the shape of the
+artifact?* If no → reuse and tell the operator that's what you're
+doing. If yes → fresh job, briefly say why.
+
+A fresh job is NOT free. Each one:
+
+- Spawns a new coordinator + worker pair (~30-60s of startup)
+- Discards the previous worker's warm context — template choice,
+  `compilation-notes.md` decisions, sample-event reasoning, package
+  selection
+- Scatters the audit trail across N independent jobs rather than
+  showing "compile attempt N+1 of the same edit thread"
+
+So **reuse is the right call for any small edit on an open job** —
+proactively suggest it, don't wait to be told. "Small" means: a tweak
+that doesn't change the artifact's shape. Examples:
+
+- Tightening a trigger filter (e.g. add a `TEST:` subject prefix gate)
+- Adjusting a prompt's wording, greeting, or signoff
+- Renaming a healing note
+- Fixing a typo or rephrasing prose
+- Raising or lowering a numeric threshold
+- Adding / removing a single skill name from a step that already had
+  a `**RUN SKILL:**` reference
+
+For these, your message to the operator should look like:
+
+> "Small change — I'll reuse the existing compile job (id `<job-id>`)
+> so we keep the worker's context. Recompiling now."
+
+**Start a fresh job** whenever any of the following are true (these
+genuinely change what the worker has to plan):
+
+- Steps added, removed, or reordered
+- The **first** `**RUN SKILL:**` / `**RUN FLOW:**` / `**RUN JOB:**`
+  reference in a step that previously had none
+- Trigger source kind changes (cron → webhook, channel-message →
+  poller, etc.)
+- New `## Requires` entries of a different `kind` (new `service:`,
+  new `channel:`, etc.), or removal of declared requirements
+- Ask schemas change shape (new oneOf branches, new required fields)
+- Template choice changes (e.g. operator-approval → agent-classify)
+- The previous job is closed, errored, cancelled, or older than ~24h
+
+For these, briefly state which condition triggered the fresh job:
+
+> "This adds a new step + a `RUN SKILL` reference, so I need a fresh
+> compile job — the worker has to re-plan the artifact shape."
+
+When genuinely unsure whether the change is structural, **ask the
+operator** before spawning fresh — "this changes X; reuse or fresh?"
+is cheaper than burning a coordinator spawn on a guess.
+
+The slug for a fresh job must be unique (`job_create` rejects
 duplicates). Include the flow name and a unique suffix (timestamp or
 short random).
 
@@ -252,7 +306,10 @@ Wrong:
 
 - Never call old direct compile gateway methods, `job_run`, or
   `oc_cron` watchers for compile status.
-- Never reuse a previous compile job for a new attempt.
+- Never reuse a previous compile job for a structural change (new
+  steps, new RUN SKILL/FLOW/JOB references, schema shape changes,
+  trigger-source changes, template switch). Small-edit reuse is fine
+  per the "Spawning the compile job" rules above.
 - Never split into validate/accept/deliver tasks. One task: compile
   and accept. Smoke is the contract.
 - Never set the compiler agent to `general` or `main`.
