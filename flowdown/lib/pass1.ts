@@ -400,10 +400,10 @@ CHECKERS.R5 = (flow, options) => {
   const scriptsDir = path.join(flowDir, 'scripts');
   const errs: LintResult[] = [];
   for (const s of flow.steps) {
-    for (const rs of s.keywords.RUN_SCRIPT) {
+    for (const rs of s.keywords.RUN_HELPER) {
       const target = (rs.target as string) || '';
       if (!target) {
-        errs.push(fail('R5', `"${s.name}": RUN SCRIPT is missing a script name`, s.name, rs.line));
+        errs.push(fail('R5', `"${s.name}": RUN HELPER is missing a helper name`, s.name, rs.line));
         continue;
       }
       const found = SCRIPT_EXTS.some(ext => {
@@ -413,7 +413,7 @@ CHECKERS.R5 = (flow, options) => {
       if (!found) {
         errs.push(warn(
           'R5',
-          `"${s.name}": legacy RUN SCRIPT "${target}" -- no matching file in ${path.relative(flowDir, scriptsDir)}/ (looked for ${SCRIPT_EXTS.map(e => target + e).join(', ')})`,
+          `"${s.name}": RUN HELPER "${target}" -- no matching file in ${path.relative(flowDir, scriptsDir)}/ (looked for ${SCRIPT_EXTS.map(e => target + e).join(', ')})`,
           s.name,
           rs.line,
           `Prefer describing the business action in the flow and letting the compiler generate implementation code. If this is intentional legacy source, create ${path.relative(flowDir, scriptsDir)}/${target}.sh (or .py/.ts/.js/.mjs).`,
@@ -741,7 +741,7 @@ CHECKERS.H4 = (flow) => flow.healing.notes.trim() ? [] : [fail(
 CHECKERS.Y1 = (flow) => {
   const errs: LintResult[] = [];
   const KW_TYPES = ['IF', 'ELSE', 'ELSE_IF', 'GOTO', 'RETRY', 'STOP', 'RETURN', 'WAIT',
-    'RUN_FLOW', 'RUN_SKILL', 'RUN_JOB', 'RUN_SCRIPT', 'ASK_OPERATOR', 'ON_ERROR', 'ON_TIMEOUT'] as const;
+    'RUN_FLOW', 'RUN_SKILL', 'RUN_JOB', 'RUN_HELPER', 'ASK_OPERATOR', 'ON_ERROR', 'ON_TIMEOUT'] as const;
   for (const s of flow.steps) {
     for (const type of KW_TYPES) {
       for (const kw of s.keywords[type]) {
@@ -965,6 +965,186 @@ CHECKERS.Y6 = (_flow, options) => {
     }
   }
 
+  return errs;
+};
+
+// ---- Y7: structured-reference backtick convention (v4 mandatory) ----
+//
+// Every structured reference in v4 source MUST be wrapped in backticks.
+// This includes:
+//   - **RUN SKILL:** `<name>`
+//   - **RUN FLOW:**  `<name>`
+//   - **RUN HELPER:** `<name>`
+//   - **RUN JOB:**   `<agent>: <brief>`   (the whole quoted value, OR
+//                                          backtick-wrap the agent id)
+//
+// Why: backticks are the unambiguous signal that a token is a structured
+// reference. Without them, "send the request to stripe" and "use the
+// `stripe-payment` skill" are visually identical, parser tolerance
+// breeds drift, and R7 (prose-reference resolution) can't tell what to
+// validate. v4 makes the convention mandatory from day one -- no
+// migration window, no soft-warn-then-error.
+
+CHECKERS.Y7 = (flow) => {
+  const errs: LintResult[] = [];
+  for (const s of flow.steps) {
+    const checkTargeted = (entries: typeof s.keywords.RUN_SKILL, label: string) => {
+      for (const kw of entries) {
+        const target = (kw.target as string) || '';
+        if (!target) continue;
+        const expected = '`' + target + '`';
+        if (!kw.text.includes(expected)) {
+          errs.push(fail(
+            'Y7',
+            `"${s.name}": ${label} target "${target}" must be wrapped in backticks (\`${target}\`)`,
+            s.name,
+            kw.line,
+            `Change to: **${label}:** \`${target}\``,
+          ));
+        }
+      }
+    };
+    checkTargeted(s.keywords.RUN_SKILL, 'RUN SKILL');
+    checkTargeted(s.keywords.RUN_FLOW, 'RUN FLOW');
+    checkTargeted(s.keywords.RUN_HELPER, 'RUN HELPER');
+
+    // RUN_JOB has no extracted target; parse the agent name from text.
+    for (const kw of s.keywords.RUN_JOB) {
+      const after = (kw.text || '').replace(/^\**\s*RUN\s+JOB:\s*\**\s*/i, '');
+      // Two acceptable forms:
+      //   1. **RUN JOB:** `<agent>: <brief>`           (whole thing backticked)
+      //   2. **RUN JOB:** `<agent>` <brief...>          (agent backticked alone)
+      // If neither, the agent id isn't visually marked as structured.
+      const agentName = (after.replace(/^["'`]|["'`]$/g, '').split(':')[0] || '').trim();
+      if (!agentName || /\s/.test(agentName) || agentName.length > 80) continue;
+      const wrapped = '`' + agentName + '`';
+      if (!kw.text.includes(wrapped)) {
+        errs.push(fail(
+          'Y7',
+          `"${s.name}": RUN JOB agent "${agentName}" must be wrapped in backticks`,
+          s.name,
+          kw.line,
+          `Change to: **RUN JOB:** \`${agentName}\` <brief>  (or wrap the whole "agent: brief" value in backticks)`,
+        ));
+      }
+    }
+  }
+  return errs;
+};
+
+// ---- R7: backticked prose references resolve ----
+//
+// Y7 ensures structured-keyword targets are backticked. R7 is the
+// inverse: every backticked identifier in step body is treated as a
+// structured reference and must resolve in one of the catalogs (skill /
+// flow / agent), OR carry an explicit kind prefix that the linter can
+// route (`skill:foo`, `flow:foo`, `agent:foo`, `tool:foo`,
+// `channel:foo`).
+//
+// Conservative shape filter to avoid false-positives on inline-code:
+//   - kind-prefixed tokens (`skill:foo`) are ALWAYS checked
+//   - bare tokens are only checked when they contain a hyphen
+//     (kebab-case is the strong-signal shape for identifiers); single
+//     lowercase words like `error`, `webhook`, `payload` are skipped
+//     unless they happen to match a known catalog entry
+//
+// Skipped contexts:
+//   - lines inside fenced code blocks (```...```)
+//   - the RUN SKILL/FLOW/JOB/SCRIPT lines themselves (Y7/R2/R6/R1/R5
+//     own those)
+//   - `> Hint:` / `> Skills:` / `> Notes:` advisory blockquotes
+//   - Markdown links (we don't want to flag `[label](url)`)
+//   - Common control-keyword tokens that operators backtick when
+//     explaining flow shape in prose
+
+const R7_KEYWORD_TOKENS = new Set([
+  'if', 'else', 'else if', 'goto', 'return', 'stop', 'wait',
+  'ask operator', 'run flow', 'run skill', 'run job', 'run script',
+  'retry', 'on error', 'on timeout', 'business rules', 'healing',
+  'on flow error', 'trigger', 'requires', 'inputs', 'steps',
+]);
+
+CHECKERS.R7 = (flow, options) => {
+  // Need at least one catalog to do anything useful. Without all three,
+  // skip -- the CLI without runtime context shouldn't fire false errors.
+  if (!options.availableSkillIds && !options.availableAgentIds && !options.allFlows) {
+    return [];
+  }
+  const skills = new Set((options.availableSkillIds ?? []).map((id) => {
+    const colon = id.indexOf(':');
+    return (colon >= 0 ? id.slice(colon + 1) : id).toLowerCase();
+  }));
+  const agents = new Set((options.availableAgentIds ?? []).map((id) => id.toLowerCase()));
+  const flows = new Set((options.allFlows ?? []).map((f) => f.name.toLowerCase()));
+
+  const errs: LintResult[] = [];
+  const RUN_LINE = /^\s*[->*\s]*\**\s*(?:RUN\s+SKILL|RUN\s+FLOW|RUN\s+SCRIPT|RUN\s+JOB|ASK\s+OPERATOR)\s*:/i;
+  const ADVISORY = /^\s*>\s*(?:\*\*)?(?:Hint|Skills|Notes|ON\s+ERROR|ON\s+TIMEOUT|Smoke)/i;
+  // Match every backticked token. Capture the content; we filter shape
+  // and resolution inside the loop.
+  const TOK_RE = /`([^`\n]+)`/g;
+  // Match a Markdown link to skip backticked link text inside [].
+  const LINK_RE = /\[[^\]]*`[^`]+`[^\]]*\]\([^)]*\)/g;
+
+  for (const s of flow.steps) {
+    let inFence = false;
+    for (const bl of s.bodyLines) {
+      const t = bl.text;
+      const trimmed = t.trim();
+      if (trimmed.startsWith('```')) { inFence = !inFence; continue; }
+      if (inFence) continue;
+      if (!trimmed) continue;
+      if (RUN_LINE.test(t)) continue;
+      if (ADVISORY.test(t)) continue;
+      // Strip markdown links so backticked label text inside them doesn't trigger.
+      const cleaned = t.replace(LINK_RE, '');
+
+      TOK_RE.lastIndex = 0;
+      let m;
+      while ((m = TOK_RE.exec(cleaned)) !== null) {
+        const raw = m[1].trim();
+        if (!raw) continue;
+        // Kind-prefixed: `skill:foo`, `flow:foo`, `agent:foo`,
+        // `tool:foo`, `channel:foo`, `service:foo`, `job:foo`
+        const kindM = raw.match(/^(skill|flow|agent|tool|channel|service|job):([a-z0-9_-]+)$/i);
+        if (kindM) {
+          const kind = kindM[1].toLowerCase();
+          const name = kindM[2].toLowerCase();
+          let catalog: Set<string> | null = null;
+          if (kind === 'skill') catalog = skills;
+          else if (kind === 'agent' || kind === 'job') catalog = agents;
+          else if (kind === 'flow') catalog = flows;
+          // `tool:`, `channel:`, `service:` -- no catalog plumbed yet,
+          // accept silently rather than false-flag.
+          if (catalog && !catalog.has(name)) {
+            errs.push(fail(
+              'R7',
+              `"${s.name}": \`${raw}\` -- no ${kind} by name "${name}" registered`,
+              s.name,
+              bl.lineNum,
+              `Check the spelling, install the ${kind}, or remove the reference.`,
+            ));
+          }
+          continue;
+        }
+        // Bare token: only validate if it's clearly an identifier
+        // (kebab-case, lowercase, has at least one hyphen). Skip the
+        // R7 keyword tokens that operators commonly backtick when
+        // explaining flow syntax in prose.
+        const lc = raw.toLowerCase();
+        if (R7_KEYWORD_TOKENS.has(lc)) continue;
+        if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)+$/.test(raw)) continue;  // require kebab
+        if (skills.has(lc) || agents.has(lc) || flows.has(lc)) continue;
+        errs.push(fail(
+          'R7',
+          `"${s.name}": backticked token \`${raw}\` doesn't resolve to a known skill, flow, or agent`,
+          s.name,
+          bl.lineNum,
+          `Add a kind prefix to disambiguate (\`skill:${raw}\`, \`flow:${raw}\`, \`agent:${raw}\`), install the missing dependency, or rephrase if the token isn't actually a structured reference.`,
+        ));
+      }
+    }
+  }
   return errs;
 };
 
@@ -1199,7 +1379,7 @@ CHECKERS.K1 = (flow) => {
         guidanceChars += t.length;
         continue;
       }
-      // Any other non-blank line (prose, RUN SCRIPT, RETURN, etc.) breaks the branch context.
+      // Any other non-blank line (prose, RUN HELPER, RETURN, etc.) breaks the branch context.
       inBranch = false;
     }
 

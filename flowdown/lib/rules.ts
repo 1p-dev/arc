@@ -39,8 +39,9 @@ export const RULES: Rule[] = [
   { code: 'R2', severity: 'warning', pass: 1, description: 'Skill references valid' },
   { code: 'R3', severity: 'warning', pass: 1, description: 'All inputs used' },
   { code: 'R4', severity: 'error', pass: 1, description: 'No circular flow references' },
-  { code: 'R5', severity: 'warning', pass: 1, description: 'Legacy RUN SCRIPT targets exist' },
+  { code: 'R5', severity: 'warning', pass: 1, description: 'RUN HELPER targets exist' },
   { code: 'R6', severity: 'warning', pass: 1, description: 'RUN JOB agent references valid' },
+  { code: 'R7', severity: 'error', pass: 1, description: 'Backticked prose references resolve' },
 
   // Triggers (v2 -- structured ## Trigger blocks)
   { code: 'T1', severity: 'warning', pass: 1, description: 'Structured trigger block parses' },
@@ -74,6 +75,7 @@ export const RULES: Rule[] = [
   { code: 'Y4', severity: 'error', pass: 1, description: 'No runtime implementation mechanics in source' },
   { code: 'Y5', severity: 'error', pass: 1, description: 'No code fences or JSON literals in source' },
   { code: 'Y6', severity: 'error', pass: 1, description: 'No technical placeholders or capability ids in source' },
+  { code: 'Y7', severity: 'error', pass: 1, description: 'Structured references wrapped in backticks' },
 
   // Markdown sanity
   { code: 'M1', severity: 'error', pass: 1, description: 'Code fences balanced' },

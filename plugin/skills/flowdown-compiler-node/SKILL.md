@@ -365,7 +365,7 @@ const creds = JSON.parse(readFileSync(process.env.ZENDESK_CREDENTIALS_PATH, "utf
 // then either set them on the helper's child env, or pass via stdin
 ```
 
-If a `RUN SCRIPT` helper reads bare `process.env.ZENDESK_TOKEN`
+If a `RUN HELPER` helper reads bare `process.env.ZENDESK_TOKEN`
 directly (not via a credentials file the artifact loads first), the
 artifact MUST inject those env vars when it spawns the script:
 
@@ -389,7 +389,7 @@ back to a credential file the artifact loads + injects.
 
 The smoke tape uses `smokeHelper()` fixtures that bypass real script
 execution. That hides Checks 1-3. To close the gap, BEFORE
-`flow_build`, spawn each `**RUN SCRIPT**` helper with
+`flow_build`, spawn each `**RUN HELPER**` helper with
 `FLOWDOWN_DRY_RUN=1` set. Helper scripts honour this by:
 
 1. Validating all required env vars are present (without exiting on
@@ -463,7 +463,7 @@ operator-visible step status, `rt.progress()` for batch progress, and
 
 ### Helper-script logging
 
-`**RUN SCRIPT**` helpers can't call `rt.log` directly (they're
+`**RUN HELPER**` helpers can't call `rt.log` directly (they're
 separate processes). Two routes:
 
 1. **Capture stderr/stdout into `rt.log`.** When the artifact spawns

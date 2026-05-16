@@ -580,7 +580,7 @@ function collectBareList(
 /**
  * True when a line starts with a bolded Flowdown keyword that should
  * break it out of a prose card. Keeps narrative paragraphs glued
- * together while still splitting RUN SCRIPT / RUN FLOW / RETURN / STOP
+ * together while still splitting RUN HELPER / RUN FLOW / RETURN / STOP
  * / GOTO / WAIT / ASK OPERATOR / RETRY into their own cards.
  *
  * IF / ELSE / ELSE IF have a separate explicit branch in the caller,

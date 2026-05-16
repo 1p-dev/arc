@@ -375,7 +375,7 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
   const kw: StepKeywords = {
     IF: [], ELSE: [], ELSE_IF: [], GOTO: [], RETRY: [],
     STOP: [], RETURN: [], WAIT: [],
-    RUN_FLOW: [], RUN_SKILL: [], RUN_JOB: [], RUN_SCRIPT: [],
+    RUN_FLOW: [], RUN_SKILL: [], RUN_JOB: [], RUN_HELPER: [],
     ASK_OPERATOR: [], ON_ERROR: [], ON_TIMEOUT: [],
   };
 
@@ -500,16 +500,16 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
     const rjM = trimmed.match(/RUN\s+JOB:\s*(.*)/i);
     if (rjM) kw.RUN_JOB.push({ ...base, text: rawTrimmed, uppercase: /RUN\s+JOB:/.test(trimmed), bold: isBold('RUN JOB:') });
 
-    // RUN SCRIPT: `name` [ (timeout 5m) ]
-    const rscM = trimmed.match(/RUN\s+SCRIPT:\s*(\S+)(?:\s*\(([^)]+)\))?/i);
+    // RUN HELPER: `name` [ (timeout 5m) ]
+    const rscM = trimmed.match(/RUN\s+HELPER:\s*(\S+)(?:\s*\(([^)]+)\))?/i);
     if (rscM) {
-      kw.RUN_SCRIPT.push({
+      kw.RUN_HELPER.push({
         ...base,
         text: rawTrimmed,
         target: stripBt(rscM[1]),
         timeoutMs: extractScriptTimeout(rscM[2]),
         uppercase: /RUN\s+SCRIPT:/.test(trimmed),
-        bold: isBold('RUN SCRIPT:'),
+        bold: isBold('RUN HELPER:'),
       });
     }
 
@@ -557,7 +557,7 @@ function retryUnitToMs(n: number, unit: string): number {
 }
 
 /**
- * Extract an optional timeout from a RUN SCRIPT modifier block.
+ * Extract an optional timeout from a RUN HELPER modifier block.
  * Recognised forms: `timeout 30s`, `timeout 5m`, `timeout 2h`, `timeout 500ms`.
  * Returns milliseconds or null when no timeout clause is present.
  */

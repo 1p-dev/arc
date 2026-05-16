@@ -69,7 +69,7 @@ export interface KeywordEntry {
   time?: string | null;
   maxCount?: number | null;   // RETRY: "up to N times" -> N
   delayMs?: number | null;    // RETRY: inter-attempt delay in ms (v1.6). null if no delay clause.
-  timeoutMs?: number | null;  // RUN SCRIPT: optional "(timeout Nm|Ns|Nh)" modifier. null if default.
+  timeoutMs?: number | null;  // RUN HELPER: optional "(timeout Nm|Ns|Nh)" modifier. null if default.
   question?: string;
 }
 
@@ -85,7 +85,7 @@ export interface StepKeywords {
   RUN_FLOW: KeywordEntry[];
   RUN_SKILL: KeywordEntry[];
   RUN_JOB: KeywordEntry[];
-  RUN_SCRIPT: KeywordEntry[];
+  RUN_HELPER: KeywordEntry[];
   ASK_OPERATOR: KeywordEntry[];
   ON_ERROR: KeywordEntry[];
   ON_TIMEOUT: KeywordEntry[];

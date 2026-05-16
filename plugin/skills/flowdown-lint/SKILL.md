@@ -16,6 +16,11 @@ You have already been given the results of a structural check. The following
 rules have already been verified mechanically - do NOT re-check them:
 {PASS1_PASSED}
 
+Note: rules Y7 (structured-reference backtick convention) and R7
+(backticked prose references resolve) are pass-1 mechanical checks
+and have already been verified. You may see them in the pre-passed
+list above. Don't re-evaluate them.
+
 Your job is to check ONLY these rules:
 
 E5: No step can silently fail. Every failure path must lead to an error

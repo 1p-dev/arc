@@ -134,7 +134,7 @@ Use only where they remove ambiguity for linting and review:
 - `**RETRY** up to N times` — business-level retries
 - `**WAIT** … **ON TIMEOUT:**` — suspension (every WAIT must have ON TIMEOUT)
 - `**ASK OPERATOR:** … **WAIT**` — human decisions
-- `**RUN FLOW:**` / `**RUN SKILL:**` / `**RUN JOB:**` — delegation
+- `**RUN FLOW:** \`<name>\`` / `**RUN SKILL:** \`<name>\`` / `**RUN JOB:** \`<agent>\` <brief>` / `**RUN HELPER:** \`<name>\`` — delegation (the target identifier is **always** wrapped in backticks — v4 mandatory). `RUN HELPER` invokes a colocated `scripts/<name>.{sh,py,mjs,...}` file; it replaces the v1 `RUN SCRIPT` keyword.
 - `**RETURN**` — successful completion
 - `**STOP**` — abort or end after failure
 - `> **ON ERROR:**` — step-level error handling
@@ -142,6 +142,49 @@ Use only where they remove ambiguity for linting and review:
 Every risky external side effect (sending, deleting, paying,
 refunding, cancelling, posting, updating records, notifying external
 people) needs an explicit approval or safety rule.
+
+## Structured references — backticks are mandatory
+
+Every structured reference in v4 source is wrapped in backticks. No
+exceptions:
+
+- Skill names: `` `zendesk-reply-style` ``, `` `customer-voice` ``
+- Flow names: `` `daily-support-email-review` ``
+- Agent ids: `` `mediator` ``, `` `flowdown-compiler` ``
+- Tool / channel / service ids referenced in prose: `` `email` ``,
+  `` `operator` ``, `` `stripe` ``
+
+Two equivalent forms when the kind isn't obvious from context:
+
+- **Bare kebab-case**: `` `zendesk-reply-style` `` — linter checks
+  the skill catalog, flow catalog, and agent catalog in order
+- **Kind-prefixed**: `` `skill:zendesk-reply-style` ``,
+  `` `flow:daily-support-email-review` ``, `` `agent:mediator` ``,
+  `` `tool:web-search` ``, `` `channel:operator` `` — unambiguous,
+  routes to one catalog only
+
+Prefer the prefixed form when:
+- The same name could plausibly be a skill OR a flow OR an agent
+  (e.g. `` `support-triage` `` exists in two catalogs)
+- The reference is to a tool / channel / service (no bare-name
+  resolution path)
+
+Why this matters:
+- The linter validates every backticked identifier against the
+  catalogs (R7). Typos and references to missing dependencies are
+  caught at lint time instead of at runtime when the flow crashes.
+- The compiler reads structured references to populate
+  `config.skills` and the artifact's prompt preamble (see
+  `flowdown-compiler-node` SKILL.md → "Skills referenced from the
+  flow").
+- Operators reading the source see a clear visual signal that the
+  token is a structured reference, not just a noun.
+
+Common English words inside backticks (`` `error` ``, `` `payload` ``,
+`` `webhook` ``) are not flagged — the linter only validates
+kebab-case identifiers or kind-prefixed forms. But if you find
+yourself backticking a common word to "make it look code-like",
+consider whether prose without backticks would read better.
 
 ## Authoring rules
 
