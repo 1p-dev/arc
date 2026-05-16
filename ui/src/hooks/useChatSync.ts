@@ -184,6 +184,55 @@ const CHARS_PER_FRAME = 3;
 // Helpers
 // ---------------------------------------------------------------------------
 
+interface HumanisedError {
+  heading: string;
+  body: string;
+  hint?: string;
+}
+
+// Translates known provider rejection shapes into actionable chat copy. The
+// raw provider string is kept (in a code block when multi-line, inline
+// otherwise) so the underlying error is still visible for debugging.
+function humaniseProviderError(raw: string): HumanisedError {
+  const detail = extractErrorDetail(raw);
+
+  // OpenAI Codex / ChatGPT OAuth: plan-gated model rejection.
+  // Example: {"detail":"The 'gpt-5.2-codex' model is not supported when using Codex with a ChatGPT account."}
+  const planGate = /the\s+'([^']+)'\s+model\s+is\s+not\s+supported\s+when\s+using\s+codex\s+with\s+a\s+chatgpt\s+account/i.exec(detail);
+  if (planGate) {
+    const modelId = planGate[1];
+    return {
+      heading: "Model not available on your ChatGPT plan",
+      body: `\`${modelId}\` is gated to ChatGPT Pro, Team, or Enterprise.`,
+      hint: "Switch to `gpt-5.4` (works on ChatGPT Plus) via the model picker, or upgrade your ChatGPT plan.",
+    };
+  }
+
+  const isMultiLine = detail.includes("\n");
+  return {
+    heading: "Error",
+    body: isMultiLine ? `\`\`\`\n${detail}\n\`\`\`` : `\`${detail}\``,
+  };
+}
+
+// Unwraps common provider error envelopes: {detail: "..."}, {error: {message: "..."}},
+// {message: "..."}, or a bare JSON string. Returns the original text if no
+// recognisable shape is found.
+function extractErrorDetail(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("{")) return trimmed;
+  try {
+    const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+    if (typeof parsed.detail === "string") return parsed.detail;
+    if (typeof parsed.message === "string") return parsed.message;
+    const nestedError = parsed.error as { message?: unknown } | undefined;
+    if (nestedError && typeof nestedError.message === "string") return nestedError.message;
+  } catch {
+    // Fall through -- not valid JSON, just return the raw text.
+  }
+  return trimmed;
+}
+
 interface FetchHistoryResult {
   messages: RawChatMessage[];
   /** Server-reported session run status (e.g. "running", "done", null). */
@@ -1259,10 +1308,14 @@ export function useChatSync(
                 ?? JSON.stringify(errRaw, null, 2)
                 ?? "Unknown error";
             runErrorText = errText;
-            const isMultiLine = errText.includes("\n");
-            const formatted = isMultiLine
-              ? `**Error**\n\n\`\`\`\n${errText}\n\`\`\``
-              : `**Error:** \`${errText}\``;
+            const humanised = humaniseProviderError(errText);
+            const isMultiLine = humanised.body.includes("\n");
+            const baseBody = isMultiLine
+              ? `**${humanised.heading}**\n\n${humanised.body}`
+              : `**${humanised.heading}:** ${humanised.body}`;
+            const formatted = humanised.hint
+              ? `${baseBody}\n\n${humanised.hint}`
+              : baseBody;
             const errorMsg: RawChatMessage = {
               role: "assistant",
               content: [{ type: "text", text: formatted }],

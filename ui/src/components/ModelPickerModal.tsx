@@ -181,8 +181,14 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
   {
     provider: /^openai-codex$/,
     rules: [
+      // Older Codex variants (5.1, 5.2, 5.2-codex) are plan-gated by OpenAI
+      // and hard-reject on ChatGPT Plus. Keep 5.3-codex, 5.4, and 5.5; hide
+      // the spark side-variant and everything older.
       [/spark/, false],
-      [/gpt-5\.1|gpt-5-1/, false],
+      [/gpt-5[.\-]5/, true],
+      [/gpt-5[.\-]4/, true],
+      [/gpt-5[.\-]3-codex/, true],
+      [/gpt-5/, false],
     ],
   },
   {
