@@ -338,6 +338,7 @@ import { jobsHttpHandler } from "./src/http-handler.js";
 import { handleWorkspaceOAuthCallback, parseSyncError, workspaceRemoteListDir, workspaceRemoteMkdir, workspaceSync } from "./src/tools/workspace-sync.js";
 import { ensureToolsDenied, registerToolDenyHook } from "./src/tool-deny.js";
 import { registerCoordinatorSpawnGuard } from "./src/coordinator-spawn-guard.js";
+import { registerSpawnNoopGuard } from "./src/spawn-noop-guard.js";
 import { getBuildInfo } from "./src/build-info.js";
 import { getGitStatus } from "./src/git-status.js";
 import { createWorkspaceCreateTool } from "./src/tools/workspace-create.js";
@@ -487,6 +488,7 @@ const teamOrchestration = {
     ensureToolsDenied(api.logger).catch(() => {});
     registerToolDenyHook(api);
     registerCoordinatorSpawnGuard(api);
+    registerSpawnNoopGuard(api);
 
     // Ensure orchestration skills are deployed and enabled
     ensureOrchestrationSkills(api.logger).catch(() => {});
