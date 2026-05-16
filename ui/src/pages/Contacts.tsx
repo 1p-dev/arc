@@ -79,6 +79,8 @@ async function gwCall<T = Record<string, unknown>>(gw: GwClient, method: string,
 // Page
 // ---------------------------------------------------------------------------
 
+type WorkspaceSummary = { id: string; name: string; slug?: string };
+
 export default function Contacts() {
   const gw = useGateway();
 
@@ -89,6 +91,14 @@ export default function Contacts() {
   const [search, setSearch] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  // Workspace-scope context. Contacts in the DB carry a `workspaceId`
+  // and the flow runtime only sees contacts in the workspace the flow
+  // runs in. Without this selector, the page silently showed all
+  // contacts across workspaces while a flow in a different workspace
+  // got "no primary operator" -- caught 2026-05-17.
+  const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>("__all__");
 
   const [showNewList, setShowNewList] = useState(false);
   const [showNewContact, setShowNewContact] = useState(false);
@@ -124,13 +134,41 @@ export default function Contacts() {
     }
   }, [gw, activeListId, search, filterTags]);
 
+  const refreshWorkspaces = useCallback(async () => {
+    try {
+      const data = await gwCall<{ workspaces: WorkspaceSummary[] }>(gw, "workspace.list");
+      setWorkspaces(Array.isArray(data.workspaces) ? data.workspaces : []);
+    } catch {
+      // Workspace list is best-effort; falling back to "__all__" view
+      // is fine. The badge column will still show each contact's
+      // workspaceId as raw uuid.
+      setWorkspaces([]);
+    }
+  }, [gw]);
+
   useEffect(() => { refreshLists(); }, [refreshLists]);
   useEffect(() => { refreshContacts(); }, [refreshContacts]);
+  useEffect(() => { refreshWorkspaces(); }, [refreshWorkspaces]);
 
   const activeList = useMemo(
     () => (Array.isArray(lists) ? lists.find((l) => l.id === activeListId) : undefined) ?? null,
     [lists, activeListId],
   );
+
+  // Map workspaceId -> display label for the badge column.
+  const workspaceLabelById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const w of workspaces) m.set(w.id, w.slug || w.name || w.id);
+    return m;
+  }, [workspaces]);
+
+  // Client-side workspace filter. The gateway's contacts.list doesn't
+  // accept workspaceId today, so we fetch everything and filter here.
+  // For mai-scale (< 100 contacts) this is fine; revisit if it grows.
+  const filteredContacts = useMemo(() => {
+    if (selectedWorkspaceId === "__all__") return contacts;
+    return contacts.filter((c) => c.workspaceId === selectedWorkspaceId);
+  }, [contacts, selectedWorkspaceId]);
 
   return (
     <PageShell>
@@ -141,6 +179,30 @@ export default function Contacts() {
             <button className="ml-2 underline" onClick={() => setError(null)}>dismiss</button>
           </div>
         )}
+
+        {/* Workspace context. Contacts are workspace-scoped in the
+            runtime: a flow only sees contacts in the workspace it runs
+            in. Without this selector, you could create Frank in the
+            'default' workspace and wonder why a flow in the 'main'
+            workspace can't find him (real failure, 2026-05-17). */}
+        <div className="rounded-md border border-amber-200/60 bg-amber-50/40 px-3 py-2 text-xs text-amber-900 flex flex-wrap items-center gap-3">
+          <span className="font-medium">Workspace scope:</span>
+          <select
+            value={selectedWorkspaceId}
+            onChange={(e) => setSelectedWorkspaceId(e.target.value)}
+            className="text-xs bg-background border border-border rounded px-2 py-1"
+          >
+            <option value="__all__">All workspaces (show all)</option>
+            {workspaces.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.name}{w.slug ? ` (${w.slug})` : ""}
+              </option>
+            ))}
+          </select>
+          <span className="text-amber-800/80">
+            Contacts are scoped per workspace. A flow only sees contacts in the workspace it runs in — if your flow is in <code>main</code> but the contact is in <code>default</code>, the flow's runtime will report "no primary operator".
+          </span>
+        </div>
 
         {/* Lists row */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
@@ -235,15 +297,29 @@ export default function Contacts() {
         {/* Contacts list */}
         <div className="border border-border rounded-md overflow-hidden">
           {loading && <div className="p-4 text-sm text-muted-foreground">Loading…</div>}
-          {!loading && contacts.length === 0 && (
+          {!loading && filteredContacts.length === 0 && contacts.length === 0 && (
             <div className="p-8 text-center text-sm text-muted-foreground">
               No contacts yet in <em>{activeList?.name ?? "this list"}</em>. Click <strong>Add contact</strong> to get started.
             </div>
           )}
-          {!loading && contacts.map((c) => (
+          {!loading && filteredContacts.length === 0 && contacts.length > 0 && (
+            <div className="p-8 text-center text-sm text-muted-foreground">
+              {contacts.length} contact{contacts.length === 1 ? "" : "s"} in this list, but none in the selected workspace.
+              {" "}
+              <button
+                onClick={() => setSelectedWorkspaceId("__all__")}
+                className="underline text-primary hover:opacity-80"
+              >
+                Show all workspaces
+              </button>
+              {" "}to see them.
+            </div>
+          )}
+          {!loading && filteredContacts.map((c) => (
             <ContactRow
               key={c.id}
               contact={c}
+              workspaceLabel={workspaceLabelById.get(c.workspaceId) ?? c.workspaceId.slice(0, 8)}
               isEditingChannels={editingChannelOnContact === c.id}
               onToggleChannelEdit={() => setEditingChannelOnContact(editingChannelOnContact === c.id ? null : c.id)}
               onChanged={refreshContacts}
@@ -357,8 +433,9 @@ function NewContactForm({ listId, onClose, onCreated, gw }: { listId: string; on
   );
 }
 
-function ContactRow({ contact, isEditingChannels, onToggleChannelEdit, onChanged, gw }: {
+function ContactRow({ contact, workspaceLabel, isEditingChannels, onToggleChannelEdit, onChanged, gw }: {
   contact: Contact;
+  workspaceLabel: string;
   isEditingChannels: boolean;
   onToggleChannelEdit: () => void;
   onChanged: () => void;
@@ -373,6 +450,12 @@ function ContactRow({ contact, isEditingChannels, onToggleChannelEdit, onChanged
           <span className={`text-xs px-2 py-0.5 rounded-full border ${KIND_BADGE[contact.kind]}`}>{contact.kind}</span>
           <span className="font-medium text-sm">{contact.displayName}</span>
           {contact.isPrimary && <Star className="w-3.5 h-3.5 text-amber-500" aria-label="Primary" />}
+          <span
+            className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono"
+            title={`workspace: ${contact.workspaceId}`}
+          >
+            ws: {workspaceLabel}
+          </span>
           <div className="flex gap-1 flex-wrap">
             {(contact.tags ?? []).map((t) => (
               <span key={t} className="text-xs px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded">{t}</span>
