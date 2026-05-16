@@ -200,7 +200,7 @@ question. If you can't answer one, ASK the build chat — don't guess.
 
 **External service?** Does the FLOW.md mention Zendesk, Stripe,
 GitHub, Slack, Calendly, IMAP/SMTP, a webhook endpoint, OR any HTTP
-API call? If yes → answer the next two:
+API call? If yes → answer the next set:
   - **Webhooks available?** Check via WebSearch / context7 / known
     list in `flowdown-compiler-triggers`. Yes / no.
   - **Programmatic registration?** Can the credentials we already
@@ -212,6 +212,20 @@ API call? If yes → answer the next two:
       in the API / operator-chose for rate-limit reasons / one-off
       cron with no real-time need)."
   - No "we'll see" — pick one. If neither fits, ASK the build chat.
+  - **Webhook registration plan** (only if decision is webhooks): the
+    plan MUST name (a) the exact recipe (per-service shell in
+    `flowdown-compiler-triggers` § "Programmatic webhook registration —
+    exact recipes" — cite the section), (b) Path A vs Path B, (c) for
+    Zendesk-class services (webhook + routing-trigger combo) the FULL
+    list of triggers to create, one per declared event-type. Whoever
+    follows the plan (worker, or coordinator at acceptance time) is
+    going to run the recipe and capture the ids into
+    `compilation-notes.md` under `external-webhook-registration:`.
+    A flow that compiles with `webhook.fired` triggers in our DB but
+    no `external-webhook-registration:` block in
+    `compilation-notes.md` is dead on arrival — events arrive at the
+    external service and nobody told it where to POST. That's the
+    failure mode session `47318df3-...` shipped on 2026-05-17.
 
 **Existing trigger rows?** Load the `flow-triggers` toolset and call
 `flow_triggers_list({flowName, workspaceId})`.
@@ -474,6 +488,33 @@ build merely exists.
       `bindings.json` / `bindings.schema.json`, NOT inline in the
       artifact body. Grep the artifact for literal-looking values
       that should be `config.<x>` instead.
+- [ ] **External webhook registration completed** (only when Section 0
+      decision was webhooks): `compilation-notes.md` contains an
+      `external-webhook-registration:` block matching the schema in
+      `flowdown-compiler-triggers` § "What MUST be in
+      compilation-notes.md after a webhook compile". Specifically:
+      - `path: A` → `registered-id` non-empty; for Zendesk-class
+        services, `trigger-ids:` lists one id per declared event.
+      - `path: B` → `operator-confirmed-at:` non-empty.
+      - `path: N` → impossible at this point (Section 0 said webhooks).
+      Re-check before declaring done: call the service's
+      list-webhooks endpoint and confirm the registered id is still
+      `active`. If the worker emitted `webhook.fired` triggers in our
+      DB without registering with the external service, the build is
+      dead on arrival — amendment.
+- [ ] **Real-fire smoke** (only when triggers were emitted): post one
+      sample event from `trigger-providers/<name>/sample-events/`
+      against the real artifact via `flow_runs_start` and watch
+      `flow_runs_events` for a clean run (no `runtime_error`, no
+      uncaught helper exception, no `spawn` failure). Tape-replay
+      smoke inside `flow_build` doesn't catch:
+      - Credential-file path resolution at spawn time.
+      - `callAgentJson` / `ask_*` call-shape mismatches that only
+        surface when an actual provider is hit.
+      - Helper-script env-var injection (vars present in plan,
+        missing in compiled artifact's spawn options).
+      Session `47318df3-...` shipped a build with two of these and the
+      smoke tape was green. One real-fire catches the class.
 
 If every box is ticked, record success on the job, write the build
 id + smoke run id to the plan's "Decisions" section, and hand back
