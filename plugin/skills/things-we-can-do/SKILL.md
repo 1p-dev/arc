@@ -121,6 +121,8 @@ For each capability: example operator phrasings, then a few keywords to drop int
   Keywords: *google docs, google sheets*
 - **Fact-check a draft.**
   Keywords: *fact-checking, claim verification*
+- **Translate live between participants speaking different languages** — bridge a multilingual chat or meeting in real time.
+  Keywords: *live translator, group translation, multilingual chat, interpreter*
 
 ### Research
 
