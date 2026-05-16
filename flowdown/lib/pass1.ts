@@ -298,7 +298,99 @@ CHECKERS.R1 = (flow, options) => {
   return errs;
 };
 
-CHECKERS.R2 = () => [];
+// R2: every RUN SKILL: <name> AND every `skill:<name>` Requires entry
+// must resolve to a real skill in the workspace + global catalog.
+//
+// Skipped when `options.availableSkillIds` is undefined -- that's CLI
+// mode without a runtime catalog. The plugin's gateway lint tool
+// populates it; the bare CLI doesn't.
+//
+// Catches typo'd skill names ("zendsek-reply-style"), references to
+// skills that were renamed but the FLOW.md wasn't updated, and the
+// "hidden dependency on a skill the deploy host doesn't have" class
+// (e.g. yesterday's zendesk-draft-replies referencing a `zendesk`
+// skill that wasn't installed on mai).
+CHECKERS.R2 = (flow, options) => {
+  if (!options.availableSkillIds) return [];
+  const available = new Set(
+    options.availableSkillIds.map(id => {
+      const colon = id.indexOf(':');
+      return (colon >= 0 ? id.slice(colon + 1) : id).toLowerCase();
+    }),
+  );
+  const errs: LintResult[] = [];
+
+  // RUN SKILL keyword references
+  for (const s of flow.steps) {
+    for (const rs of s.keywords.RUN_SKILL) {
+      const target = ((rs.target as string) || '').toLowerCase();
+      if (target && !available.has(target)) {
+        errs.push(warn(
+          'R2',
+          `"${s.name}": RUN SKILL "${rs.target}" -- no skill by that name installed in the workspace or global catalog`,
+          s.name,
+          rs.line,
+          `Check the spelling, install the skill via universal-skills-manager, or remove the reference if the step doesn't need it`,
+        ));
+      }
+    }
+  }
+
+  // ## Requires declarations
+  for (const req of flow.requires) {
+    if (req.kind !== 'skill') continue;
+    if (!available.has(req.name.toLowerCase())) {
+      errs.push(warn(
+        'R2',
+        `Requires entry "skill:${req.name}" -- no skill by that name installed in the workspace or global catalog`,
+        undefined,
+        req.line,
+        `Check the spelling, install the skill, or remove the Requires entry if it's no longer needed`,
+      ));
+    }
+  }
+
+  return errs;
+};
+
+// R6: every RUN JOB: "<agent>: <brief>" reference must name a real
+// agent in the registry. Skipped when `options.availableAgentIds` is
+// undefined (CLI mode). The agent name is the prefix-before-colon in
+// the keyword's text; if the text doesn't follow that shape, skip
+// silently (it's free-form prose, not a structured target).
+//
+// In pure v4 flows, RUN JOB is meant to be rewritten as plain English
+// ("Ask <agent> to <do thing>"), but migrated flows can still carry
+// keyword-form references during the transition -- catching typos and
+// references to retired agents during that window is the point.
+CHECKERS.R6 = (flow, options) => {
+  if (!options.availableAgentIds) return [];
+  const available = new Set(options.availableAgentIds.map(id => id.toLowerCase()));
+  const errs: LintResult[] = [];
+  for (const s of flow.steps) {
+    for (const rj of s.keywords.RUN_JOB) {
+      // text shape: "RUN JOB: <agent>: <brief>" or "RUN JOB: <agent>"
+      // strip the leading RUN JOB: + bold markers, then take prefix
+      // before the first colon (if any).
+      const after = (rj.text || '').replace(/^\**\s*RUN\s+JOB:\s*\**\s*/i, '').replace(/^["']|["']$/g, '');
+      const agentName = (after.split(':')[0] || '').trim().toLowerCase();
+      if (!agentName) continue; // free-form prose, can't validate
+      // Skip anything that looks like a sentence rather than an agent id
+      // (contains spaces or runs to many chars before the colon).
+      if (/\s/.test(agentName) || agentName.length > 80) continue;
+      if (!available.has(agentName)) {
+        errs.push(warn(
+          'R6',
+          `"${s.name}": RUN JOB "${agentName}" -- no agent by that name registered`,
+          s.name,
+          rj.line,
+          `Check the spelling, or rewrite in v4 prose ("Ask <agent> to <do thing>") if RUN JOB is no longer needed`,
+        ));
+      }
+    }
+  }
+  return errs;
+};
 
 const SCRIPT_EXTS = ['.sh', '.py', '.ts', '.js', '.mjs'];
 

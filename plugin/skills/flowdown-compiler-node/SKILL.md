@@ -287,24 +287,46 @@ Run every check below BEFORE calling `flow_build`. Any failure stops
 the build: return the gap to the build chat in plain English with the
 specific missing dependency and which step/script needs it.
 
-### Check 1 — Static helper-script scan
+### Check 1 — Static helper-script scan (use `flowdown_scan_scripts`)
 
-For every `**RUN SCRIPT**` referenced in FLOW.md, AND for every shell
-script the artifact will spawn, read the file and scan for:
+Call the **`flowdown_scan_scripts`** tool with the flow path. It
+walks the sibling `scripts/` directory (and any other dirs you pass
+in `extraScriptDirs`), reads each `.sh`/`.py`/`.js`/`.mjs`/`.ts`
+file, and returns structured findings for these patterns:
 
-| Pattern | Action |
-|---|---|
-| Hardcoded user-home paths: `/home/<user>/`, `/Users/<user>/`, `/root/`, `/var/lib/<service>/` | **Reject.** Scripts must use `$HOME` or resolve at runtime. The path was almost certainly baked in from another host (e.g. `/home/node/` from a container, `/home/operator/` from mai). |
-| External-skill references: `~/.openclaw/skills/<name>/...`, `$HOME/.openclaw/skills/<name>/...` | Verify `<name>` is installed in the target workspace (or globally on the host). If not, the flow has an undeclared `skill:<name>` dependency. Reject until the skill is installed or the script is rewritten not to need it. |
-| Bare binary calls: `zd ...`, `aws ...`, `gh ...`, `psql ...`, etc. | Verify the binary is on the host's `PATH` for the user the artifact runs as. If not, reject and tell the build chat. |
-| Hardcoded absolute paths to other binaries: `/usr/local/bin/<x>`, `/opt/<x>/bin/<y>` | Probe the path on the target host. Reject if missing. |
+| Pattern | Severity | Why |
+|---|---|---|
+| Hardcoded user-home paths: `/home/<user>/`, `/Users/<user>/`, `/root/`, `/var/lib/<service>/` | error | Baked in from another host (e.g. `/home/node/` from a container, `/home/operator/` from mai). Scripts must use `$HOME` or resolve at runtime. |
+| External-skill references: `~/.openclaw/skills/<name>/...`, `$HOME/.openclaw/skills/<name>/...` | error | Hidden dependency on a workspace-installed skill. Either install `<name>` on the deploy host OR rewrite the script to call the underlying API directly. The finding identifies which skill. |
+| Bare binary calls from the blocklist (`zd`, etc.) | error | Binary not on default PATH; ships with a workspace-installed skill. Same fix as above. |
+| Hardcoded absolute paths under `/opt/...` or `/usr/local/...` | warning | May not exist on every deploy host. Probe with `command -v` or rely on PATH. |
+
+Call shape:
+```jsonc
+flowdown_scan_scripts({
+  flowPath: "/abs/path/to/flows/<flow-name>/FLOW.md",   // or the dir
+  extraScriptDirs: []                                    // optional
+})
+```
+
+Returns `{ scriptsScanned, errorCount, warningCount, passed, findings }`.
+If `passed === false` (any error-severity finding), the build is
+blocked. Report each finding's `script:line` + `kind` + `suggestion`
+to the build chat with concrete fix-up options. Warning-only
+findings don't block but should be surfaced.
+
+Why a tool, not LLM regex: deterministic, faster, doesn't burn LLM
+tokens on text scanning, can't be skipped by accident. The worker's
+job is to interpret the findings and decide on rewrites, not to re-
+discover the patterns from scratch. Add new patterns by editing
+`plugin/src/tools/flowdown-scan-scripts.ts` rather than each
+worker's skill.
 
 The real failure that triggered this rule: `fetch-candidates.sh`
-called `/home/node/.openclaw/skills/zendesk/scripts/zd`. That path
-was a v1 artifact from the ai.host.example.com container (user `node`); on
-mai (user `operator`, no `zendesk` skill installed) it didn't
-exist. The build accepted because smoke used a fixture helper that
-short-circuited the script entirely.
+called `/home/node/.openclaw/skills/zendesk/scripts/zd`. The tool
+would have returned two findings (`hardcoded_user_home` AND
+`external_skill_ref`) before the build accepted. Run history is in
+`engram/inbox/2026-05-16-compile-preflight-and-logging-contract.md`.
 
 ### Check 2 — Credential file existence
 

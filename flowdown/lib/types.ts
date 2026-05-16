@@ -170,6 +170,23 @@ export interface LintOptions {
   filePath?: string;
   /** Raw file content. Required for markdown sanity checks (M1). */
   rawContent?: string;
+  /**
+   * List of skill names installed in the workspace + global catalog,
+   * e.g. ["zendesk-reply-style", "contacts-system", "skill-learning"].
+   * Required for R2 (skill references valid) -- if undefined, R2 skips
+   * gracefully (CLI mode without a runtime catalog). Names are matched
+   * case-insensitively against `**RUN SKILL:** \`<name>\`` targets and
+   * `skill:<name>` Requires entries.
+   */
+  availableSkillIds?: string[];
+  /**
+   * List of agent ids known to the runtime, e.g. ["main", "mediator",
+   * "flowdown-compiler", "coordinator"]. Required for R6 (RUN JOB
+   * agent references valid) -- if undefined, R6 skips gracefully.
+   * Extracted from `**RUN JOB:** "<agent>: <brief>"` -- the part
+   * before the colon. Matched case-insensitively.
+   */
+  availableAgentIds?: string[];
 }
 
 /**

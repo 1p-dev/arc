@@ -1,10 +1,57 @@
 import nodePath from "node:path";
 import nodeFs from "node:fs";
+import * as nodeOs from "node:os";
 import { parseFlow } from "../../../flowdown/lib/parser.js";
 import { runPass1 } from "../../../flowdown/lib/pass1.js";
 import type { ParsedFlow, LintResult } from "../../../flowdown/lib/types.js";
 import { formatJSON } from "../../../flowdown/lib/format.js";
 import { workspaceGet } from "./workspace-manager.js";
+import { getAllAgentProfiles } from "../agent-registry.js";
+
+/**
+ * Enumerate all installed skill names visible to the runtime, for R2
+ * (skill references valid). Matches the resolution order documented in
+ * skill-resolution.ts: workspace-local, role-scoped, global, child, and
+ * plugin-bundled skills. Returns lowercase bare names suitable for
+ * comparison against `**RUN SKILL:** \`<name>\`` targets.
+ *
+ * Best-effort: ignores roots that don't exist; never throws.
+ */
+function listInstalledSkillNames(workspaceDir: string): string[] {
+  const seen = new Set<string>();
+  const home = nodeOs.homedir();
+  const pluginRoot = nodePath.resolve(__dirname, "..", "..", "..");
+
+  const roots = [
+    nodePath.join(workspaceDir, "skills"),
+    nodePath.join(home, ".openclaw", "skills"),
+    nodePath.join(home, ".openclaw", "skill-data"),
+    nodePath.join(pluginRoot, "skills"),
+    nodePath.join(pluginRoot, "skills-agent"),
+    nodePath.join(pluginRoot, "skill-data"),
+  ];
+  // Also include role-scoped skills dirs (~/.openclaw/skills-<role>/)
+  try {
+    for (const e of nodeFs.readdirSync(nodePath.join(home, ".openclaw"), { withFileTypes: true })) {
+      if (e.isDirectory() && e.name.startsWith("skills-")) {
+        roots.push(nodePath.join(home, ".openclaw", e.name));
+      }
+    }
+  } catch { /* no .openclaw dir; nothing to add */ }
+
+  for (const root of roots) {
+    let entries: nodeFs.Dirent[];
+    try { entries = nodeFs.readdirSync(root, { withFileTypes: true }); }
+    catch { continue; }
+    for (const e of entries) {
+      if (!e.isDirectory() || e.name.startsWith(".")) continue;
+      const skillFile = nodePath.join(root, e.name, "SKILL.md");
+      try { if (nodeFs.existsSync(skillFile)) seen.add(e.name.toLowerCase()); }
+      catch { /* skip */ }
+    }
+  }
+  return [...seen];
+}
 
 /**
  * Resolve a flow file reference into an absolute filesystem path.
@@ -145,11 +192,13 @@ function lintFile(
   filePath: string,
   flowsDir: string,
   allFlows: ParsedFlow[] | null,
+  availableSkillIds: string[] | undefined,
+  availableAgentIds: string[] | undefined,
 ): { filename: string; flow: ParsedFlow; pass1Results: LintResult[]; errors: number; warnings: number } {
   const content = nodeFs.readFileSync(filePath, "utf-8");
   const filename = nodePath.basename(filePath);
   const flow = parseFlow(content, filename);
-  const pass1Results = runPass1(flow, { flowsDir, allFlows: allFlows ?? undefined, filePath, rawContent: content });
+  const pass1Results = runPass1(flow, { flowsDir, allFlows: allFlows ?? undefined, filePath, rawContent: content, availableSkillIds, availableAgentIds });
   const all = pass1Results;
   return {
     filename,
@@ -192,8 +241,13 @@ export function createFlowdownLintTool(workspaceDir: string) {
         allFlows = files.map((f) => parseFlow(nodeFs.readFileSync(f, "utf-8"), nodePath.basename(f)));
       }
 
+      // R2 + R6: catalogs of skills + agents the runtime knows about.
+      // Computed once per tool invocation; cheap.
+      const availableSkillIds = listInstalledSkillNames(workspaceDir);
+      const availableAgentIds = getAllAgentProfiles().map((p) => p.agentId);
+
       const results = files.map((f) =>
-        lintFile(f, flowsDir || defaultFlowsDir(f), allFlows),
+        lintFile(f, flowsDir || defaultFlowsDir(f), allFlows, availableSkillIds, availableAgentIds),
       );
 
       const output = results.length === 1
@@ -227,8 +281,22 @@ export async function handleFlowdownLint({ params, respond }: any) {
     allFlows = files.map((f) => parseFlow(nodeFs.readFileSync(f, "utf-8"), nodePath.basename(f)));
   }
 
+  // R2 + R6: needs installed skills + registered agents. Workspace dir
+  // for skill enumeration is the workspace localPath if we have one;
+  // otherwise the dirname of the first flow file (two levels up from
+  // FLOW.md).
+  let skillSearchRoot = nodePath.dirname(nodePath.dirname(files[0]));
+  if (workspaceId) {
+    try {
+      const ws = await workspaceGet(workspaceId);
+      if (ws?.localPath) skillSearchRoot = ws.localPath;
+    } catch { /* fall back to derived */ }
+  }
+  const availableSkillIds = listInstalledSkillNames(skillSearchRoot);
+  const availableAgentIds = getAllAgentProfiles().map((p) => p.agentId);
+
   const results = files.map((f) =>
-    lintFile(f, flowsDir || defaultFlowsDir(f), allFlows),
+    lintFile(f, flowsDir || defaultFlowsDir(f), allFlows, availableSkillIds, availableAgentIds),
   );
 
   const output = results.length === 1

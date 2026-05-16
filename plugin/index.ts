@@ -247,6 +247,7 @@ import { createSkillsLoadTool } from "./src/tools/skills-load.js";
 import { createFlowdownLintTool, handleFlowdownLint } from "./src/tools/flowdown-lint.js";
 import { createFlowCompilationNotesTool } from "./src/tools/flow-compilation-notes.js";
 import { createFlowdownCheckCapabilitiesTool, handleFlowdownCheckCapabilities } from "./src/tools/flowdown-check-capabilities.js";
+import { createFlowdownScanScriptsTool } from "./src/tools/flowdown-scan-scripts.js";
 import { createListFlowsTool } from "./src/tools/flow-admin.js";
 import { listFlows as flowListFlows } from "./src/flowList.js";
 import {
@@ -924,6 +925,7 @@ const teamOrchestration = {
     // --- Flowdown linting ---
     api.registerTool((ctx: any) => createFlowdownLintTool(ctx.workspaceDir));
     api.registerTool((ctx: any) => createFlowdownCheckCapabilitiesTool(ctx.workspaceDir));
+    api.registerTool((ctx: any) => createFlowdownScanScriptsTool(ctx.workspaceDir));
 
     // --- Flowdown compilation notes (structured writer) ---
     api.registerTool((ctx: any) => createFlowCompilationNotesTool(ctx.workspaceDir));
@@ -6092,6 +6094,17 @@ const teamOrchestration = {
         summary: string;
       }> = [];
 
+      // Task-level resume nudges: tell an existing worker session to continue
+      // (preserves working context, avoids spawning a fresh worker).
+      const taskResumeAlerts: Array<{
+        jobId: string;
+        jobTitle: string;
+        taskId: string;
+        taskTitle: string;
+        sessionKey: string;
+        reason: string;
+      }> = [];
+
       for (const job of jobs) {
         // Check for completed jobs needing originating-session notification
         if (
@@ -6114,6 +6127,30 @@ const teamOrchestration = {
           job.orchestrator = {
             ...job.orchestrator,
             completionNotifiedAt: new Date().toISOString(),
+          };
+          job.updatedAt = new Date().toISOString();
+          await saveJob(job);
+        }
+
+        // Drain queued task resume nudges. Each fires exactly once -- entries
+        // are removed from the job after we hand them to the UI.
+        const pendingNudges = (job.orchestrator?.taskResumeNudges ?? []).filter((n) => !n.deliveredAt);
+        if (pendingNudges.length > 0) {
+          for (const n of pendingNudges) {
+            taskResumeAlerts.push({
+              jobId: job.id,
+              jobTitle: job.title,
+              taskId: n.taskId,
+              taskTitle: n.taskTitle,
+              sessionKey: n.sessionKey,
+              reason: n.reason,
+            });
+          }
+          job.orchestrator = {
+            ...job.orchestrator,
+            taskResumeNudges: (job.orchestrator?.taskResumeNudges ?? []).filter(
+              (n) => !pendingNudges.some((p) => p.taskId === n.taskId && p.queuedAt === n.queuedAt),
+            ),
           };
           job.updatedAt = new Date().toISOString();
           await saveJob(job);
@@ -6159,7 +6196,7 @@ const teamOrchestration = {
         });
       }
 
-      respond(true, { alerts, completions });
+      respond(true, { alerts, completions, taskResumeAlerts });
     });
 
     // --- Onboarding status (cached -- instant response) ---
