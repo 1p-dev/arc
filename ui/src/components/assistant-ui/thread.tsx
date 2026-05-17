@@ -96,7 +96,7 @@ const mediaSanitizeSchema = {
   attributes: {
     ...defaultSchema.attributes,
     video: ["controls", "src", "width", "height", "style", "preload", "poster", "playsinline", "muted", "loop", "autoplay"],
-    audio: ["controls", "src", "preload", "loop", "muted"],
+    audio: ["controls", "src", "preload", "loop", "muted", "data*"],
     source: ["src", "type"],
     iframe: ["src", "width", "height", "style", "sandbox", "allow", "loading", "title"],
   },
@@ -660,8 +660,11 @@ function parseWorkspaceHref(href: string): WorkspaceOpenTarget {
   };
 }
 
-/** Resolves a workspace:// URL to a signed HTTP URL and renders via FileViewer. */
-function InlineWorkspaceMedia({ src, mediaType }: { src: string; mediaType: "video" | "audio" }) {
+/** Resolves a workspace:// URL to a signed HTTP URL and renders via FileViewer.
+ *  For short audio clips, pass `compact` to render the native HTML5 player
+ *  instead of the WaveSurfer-based FileViewer (which is overkill for ~60s
+ *  pronunciations and voice replies). */
+function InlineWorkspaceMedia({ src, mediaType, compact }: { src: string; mediaType: "video" | "audio"; compact?: boolean }) {
   const gateway = useGateway();
   const [signedUrl, setSignedUrl] = useState<string | undefined>();
 
@@ -697,6 +700,11 @@ function InlineWorkspaceMedia({ src, mediaType }: { src: string; mediaType: "vid
     }
     const inferredMime = mime.getType(resolvedSrc.split("?")[0]) ?? (mediaType === "video" ? "video/mp4" : "audio/mpeg");
     const inferredName = resolvedSrc.split("/").pop()?.split("?")[0] ?? "";
+    if (compact && mediaType === "audio") {
+      return (
+        <audio controls preload="metadata" src={resolvedSrc} className="not-prose my-2 w-full max-w-md h-9" />
+      );
+    }
     return (
       <div className="not-prose my-2 rounded-lg border border-border overflow-hidden">
         <FileViewer content="" mimeType={inferredMime} directUrl={resolvedSrc} fileName={inferredName} />
@@ -710,6 +718,12 @@ function InlineWorkspaceMedia({ src, mediaType }: { src: string; mediaType: "vid
         <span className="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full inline-block" />
         Loading {mediaType}...
       </div>
+    );
+  }
+
+  if (compact && mediaType === "audio") {
+    return (
+      <audio controls preload="metadata" src={signedUrl} className="not-prose my-2 w-full max-w-md h-9" />
     );
   }
 
@@ -820,7 +834,12 @@ const MarkdownText = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTextPro
               }
             }
           }
-          return <InlineWorkspaceMedia src={mediaSrc} mediaType="audio" />;
+          // `data-compact` (set by the audio_say tool for clips <= ~60s) opts
+          // into the small native HTML5 player instead of the full WaveSurfer
+          // viewer. rehype-sanitize forwards data-* attributes onto
+          // node.properties as `dataCompact` (kebab -> camel for HAST).
+          const compact = Boolean(node?.properties?.dataCompact);
+          return <InlineWorkspaceMedia src={mediaSrc} mediaType="audio" compact={compact} />;
         },
         iframe: ({ node: _node, ...props }: ComponentPropsWithoutRef<"iframe"> & { node?: unknown }) => (
           <iframe

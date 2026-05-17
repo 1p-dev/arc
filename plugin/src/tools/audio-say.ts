@@ -288,7 +288,18 @@ export function createAudioSayTool(callerAgentId: string = "") {
 
       const workspaceUrl = `workspace://${workspaceId}/${relPath}`;
       const workspaceLink = `[${path.basename(relPath)}](${workspaceUrl})`;
-      const audioTag = `<audio controls src="${workspaceUrl}"></audio>`;
+
+      // Pick the player widget based on rough duration. ElevenLabs and OpenAI
+      // both default to ~128 kbps MP3, so ~16 KB/s. Clips at or under 60 s
+      // (~960 KB) render with the compact native HTML5 player; longer clips
+      // get the full WaveSurfer viewer with speed controls. The 1 MB cutoff
+      // is forgiving for jitter in bitrate/encoder padding.
+      const COMPACT_THRESHOLD_BYTES = 1024 * 1024;
+      const compact = written.size <= COMPACT_THRESHOLD_BYTES;
+      const approxSeconds = Math.round(written.size / 16000);
+      const audioTag = compact
+        ? `<audio controls data-compact="1" src="${workspaceUrl}"></audio>`
+        : `<audio controls src="${workspaceUrl}"></audio>`;
 
       return ok({
         provider,
@@ -297,10 +308,12 @@ export function createAudioSayTool(callerAgentId: string = "") {
         workspaceId,
         path: written.path,
         sizeBytes: written.size,
+        approxSeconds,
+        compact,
         workspaceUrl,
         workspaceLink,
         audioTag,
-        hint: "Paste the audioTag verbatim into your reply -- the UI renders it as an inline audio player (the same widget used for voice attachments). The workspaceLink is a fallback if you also want a clickable file card.",
+        hint: "Paste the audioTag verbatim into your reply -- the UI picks the widget for you (compact native player for short clips, full WaveSurfer viewer with speed controls for longer ones). The workspaceLink is a fallback if you also want a clickable file card.",
       });
     },
   };
