@@ -660,13 +660,30 @@ function parseWorkspaceHref(href: string): WorkspaceOpenTarget {
   };
 }
 
+/**
+ * Module-scope autoplay safety net for inline audio bubbles:
+ *  - `PAGE_LOAD_TIME` + hydration grace silences autoplay on reload / reopen
+ *    of an existing session (the last assistant audio mounts during hydration
+ *    and we don't want it to shout in your ear).
+ *  - `autoplayedAudioUrls` tracks which clips we've already attempted to
+ *    autoplay this page session, keyed by the stable workspace:// URL so a
+ *    component remount (scroll virtualization, hot reload) doesn't replay.
+ *  - When `audio.play()` is rejected by the browser policy we swallow the
+ *    error and leave the play button as the fallback.
+ */
+const AUTOPLAY_HYDRATION_GRACE_MS = 2500;
+const PAGE_LOAD_TIME = Date.now();
+const autoplayedAudioUrls = new Set<string>();
+
 /** Resolves a workspace:// URL to a signed HTTP URL and renders via FileViewer.
  *  For short audio clips, pass `compact` to render the native HTML5 player
  *  instead of the WaveSurfer-based FileViewer (which is overkill for ~60s
- *  pronunciations and voice replies). */
-function InlineWorkspaceMedia({ src, mediaType, compact }: { src: string; mediaType: "video" | "audio"; compact?: boolean }) {
+ *  pronunciations and voice replies). `autoplay` is honoured only for compact
+ *  clips and only for messages that arrive after the hydration grace window. */
+function InlineWorkspaceMedia({ src, mediaType, compact, autoplay }: { src: string; mediaType: "video" | "audio"; compact?: boolean; autoplay?: boolean }) {
   const gateway = useGateway();
   const [signedUrl, setSignedUrl] = useState<string | undefined>();
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const parsed = useMemo(() => {
     if (!src.startsWith(WORKSPACE_LINK_PREFIX)) return null;
@@ -692,6 +709,20 @@ function InlineWorkspaceMedia({ src, mediaType, compact }: { src: string; mediaT
     return () => { cancelled = true; };
   }, [parsed, gateway]);
 
+  // Autoplay: compact-only, opt-in via the `autoplay` prop, gated on
+  // hydration grace (silences reload/reopen autoplay of the last clip) and
+  // a per-session URL set (silences re-mounts from virtualization or HMR).
+  useEffect(() => {
+    if (!autoplay || !compact || mediaType !== "audio") return;
+    const el = audioRef.current;
+    if (!el) return;
+    const key = src; // stable workspace:// URL, not the rotating signed URL
+    if (autoplayedAudioUrls.has(key)) return;
+    if (Date.now() - PAGE_LOAD_TIME < AUTOPLAY_HYDRATION_GRACE_MS) return;
+    autoplayedAudioUrls.add(key);
+    el.play().catch(() => { /* browser policy blocked autoplay -- the play button is the fallback */ });
+  }, [autoplay, compact, mediaType, src, signedUrl]);
+
   if (!parsed) {
     // Not a workspace URL -- resolve relative gateway paths (/__files__/, /__jobs__/) against the gateway origin
     let resolvedSrc = src;
@@ -702,7 +733,7 @@ function InlineWorkspaceMedia({ src, mediaType, compact }: { src: string; mediaT
     const inferredName = resolvedSrc.split("/").pop()?.split("?")[0] ?? "";
     if (compact && mediaType === "audio") {
       return (
-        <audio controls preload="metadata" src={resolvedSrc} className="not-prose my-2 w-full max-w-md h-9" />
+        <audio ref={audioRef} controls preload="metadata" src={resolvedSrc} className="not-prose my-2 w-full max-w-md h-9" />
       );
     }
     return (
@@ -723,7 +754,7 @@ function InlineWorkspaceMedia({ src, mediaType, compact }: { src: string; mediaT
 
   if (compact && mediaType === "audio") {
     return (
-      <audio controls preload="metadata" src={signedUrl} className="not-prose my-2 w-full max-w-md h-9" />
+      <audio ref={audioRef} controls preload="metadata" src={signedUrl} className="not-prose my-2 w-full max-w-md h-9" />
     );
   }
 
@@ -836,10 +867,13 @@ const MarkdownText = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTextPro
           }
           // `data-compact` (set by the audio_say tool for clips <= ~60s) opts
           // into the small native HTML5 player instead of the full WaveSurfer
-          // viewer. rehype-sanitize forwards data-* attributes onto
-          // node.properties as `dataCompact` (kebab -> camel for HAST).
+          // viewer. `data-autoplay` requests one-shot autoplay (the UI gates
+          // that on a hydration grace window + per-session URL set, so this
+          // flag is permission-to-try, not a mandate). rehype-sanitize maps
+          // data-* attributes to camelCase HAST properties.
           const compact = Boolean(node?.properties?.dataCompact);
-          return <InlineWorkspaceMedia src={mediaSrc} mediaType="audio" compact={compact} />;
+          const autoplay = Boolean(node?.properties?.dataAutoplay);
+          return <InlineWorkspaceMedia src={mediaSrc} mediaType="audio" compact={compact} autoplay={autoplay} />;
         },
         iframe: ({ node: _node, ...props }: ComponentPropsWithoutRef<"iframe"> & { node?: unknown }) => (
           <iframe
@@ -3471,6 +3505,11 @@ const UserMessage = () => {
     );
   }
 
+  // When the message is a voice attachment with a transcript, render the
+  // transcript as a caption on the first audio player instead of as a
+  // separate text block above it. Keeps the voice-note + its transcription
+  // visually framed as one unit. Any extra audio parts render bare.
+  const audioWithCaption = audioUrls.length > 0 && hasText;
   return (
     <MessagePrimitive.Root className="flex flex-col items-end">
       {interruptedAt && (
@@ -3479,14 +3518,22 @@ const UserMessage = () => {
         </span>
       )}
       <div className="bg-muted text-foreground rounded-xl px-4 py-1 text-base max-w-[80%]">
-        {interruptedAt ? (
-          <SmartText text={textContent} />
+        {audioWithCaption ? (
+          audioUrls.map((url, i) => (
+            <AudioMessagePart key={i} url={url} caption={i === 0 ? textContent : undefined} />
+          ))
         ) : (
-          <MessagePrimitive.Content components={smartTextComponents} />
+          <>
+            {interruptedAt ? (
+              <SmartText text={textContent} />
+            ) : (
+              <MessagePrimitive.Content components={smartTextComponents} />
+            )}
+            {audioUrls.map((url, i) => (
+              <AudioMessagePart key={i} url={url} />
+            ))}
+          </>
         )}
-        {audioUrls.map((url, i) => (
-          <AudioMessagePart key={i} url={url} />
-        ))}
       </div>
       <span className="flex items-center gap-2 mt-1 mr-1">
         <span className="text-xs text-muted-foreground">

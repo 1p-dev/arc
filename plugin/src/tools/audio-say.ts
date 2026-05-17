@@ -297,8 +297,11 @@ export function createAudioSayTool(callerAgentId: string = "") {
       const COMPACT_THRESHOLD_BYTES = 1024 * 1024;
       const compact = written.size <= COMPACT_THRESHOLD_BYTES;
       const approxSeconds = Math.round(written.size / 16000);
+      // Autoplay opt-in only for compact (short) clips. The UI still gates
+      // autoplay on a page-hydration grace window + a per-session "already
+      // played" set, so this flag is permission-to-try, not a mandate.
       const audioTag = compact
-        ? `<audio controls data-compact="1" src="${workspaceUrl}"></audio>`
+        ? `<audio controls data-compact="1" data-autoplay="1" src="${workspaceUrl}"></audio>`
         : `<audio controls src="${workspaceUrl}"></audio>`;
 
       return ok({
