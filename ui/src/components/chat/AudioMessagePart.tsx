@@ -8,23 +8,75 @@
  *    -- spoken text renders as the caption, blue/indigo tab so the two
  *    sides are visibly distinct.
  *
- * Layout notes:
- *  - `h-10` matches native audio-control height across Chrome/Safari/Firefox
- *    so the row doesn't reflow when metadata loads.
- *  - `block` kills the inline-block baseline gap that otherwise leaves a
- *    thin seam between the audio and the caption tab.
- *  - `style.borderRadius: 0` flattens the audio element's own rounded ends
- *    so it sits flush against the rounded card frame (rather than showing
- *    a "pill in a box" silhouette).
- *  - `min-w-[260px]` keeps the native controls from getting clipped on
- *    very short captions like "Hello.".
+ * **Persistent audio elements**: the actual `<audio>` DOM node lives in a
+ * module-level cache keyed by src, NOT in React's tree. Assistant-ui's
+ * runtime rebuilds the message list on every state change (verified via
+ * the audio-debug traces -- every audio unmounts + remounts + reloads on
+ * every new message). React reconciliation can't preserve a DOM node
+ * across an unmount, but DOM nodes themselves can live independently.
+ *
+ * On mount we attach the cached audio element (or create it on first
+ * sight). On unmount we detach it from the DOM but keep the element
+ * alive in the cache -- the next mount with the same src re-attaches
+ * the same node, preserving its loaded media, currentTime, and play
+ * state. No browser reload, no loadstart cascade.
  */
 
-import { forwardRef, memo } from "react";
-import { bumpRender } from "@/lib/render-debug";
+import { forwardRef, memo, useEffect, useRef } from "react";
+import { bumpRender, isRenderDebugEnabled } from "@/lib/render-debug";
 
-const PLAYER_BASE = "block w-full h-10";
-const PLAYER_FLAT_STYLE: React.CSSProperties = { borderRadius: 0 };
+/** Per-src cache of <audio> DOM nodes. Lives for the page session.
+ *  Persists across React unmount/remount cycles so the browser only
+ *  loads each audio file once. */
+const audioElementCache = new Map<string, HTMLAudioElement>();
+
+/** Look up (or create) the persistent audio element for this src. */
+export function getOrCreatePersistentAudio(src: string, opts?: { autoplay?: boolean }): HTMLAudioElement {
+  let el = audioElementCache.get(src);
+  if (!el) {
+    el = document.createElement("audio");
+    el.controls = true;
+    el.preload = "metadata";
+    el.src = src;
+    el.className = "block w-full h-10";
+    el.style.borderRadius = "0";
+    if (opts?.autoplay) el.dataset.autoplay = "1";
+    audioElementCache.set(src, el);
+
+    if (isRenderDebugEnabled()) {
+      const label = src.split("/").pop()?.split("?")[0] ?? src;
+      el.addEventListener("loadstart", () => console.log(`[audio-debug] loadstart  ${label}`));
+      el.addEventListener("emptied", () => console.log(`[audio-debug] emptied    ${label}`));
+      el.addEventListener("loadeddata", () => console.log(`[audio-debug] loadeddata ${label}  dur=${el!.duration.toFixed(1)}s`));
+      console.log(`[audio-debug] CREATE    ${label}`);
+    }
+  }
+  return el;
+}
+
+/** Attach the cached audio element to the given container span. Returns
+ *  a cleanup function that detaches but does NOT destroy the element. */
+function useAttachPersistentAudio(containerRef: React.RefObject<HTMLSpanElement>, src: string, autoplay?: boolean): void {
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const el = getOrCreatePersistentAudio(src, { autoplay });
+    container.appendChild(el);
+    if (isRenderDebugEnabled()) {
+      const label = src.split("/").pop()?.split("?")[0] ?? src;
+      console.log(`[audio-debug] ATTACH    ${label}`);
+    }
+    return () => {
+      if (el.parentElement === container) {
+        container.removeChild(el);
+      }
+      if (isRenderDebugEnabled()) {
+        const label = src.split("/").pop()?.split("?")[0] ?? src;
+        console.log(`[audio-debug] DETACH    ${label}  (kept in cache)`);
+      }
+    };
+  }, [containerRef, src, autoplay]);
+}
 
 type CompactAudioVariant = "operator" | "assistant";
 
@@ -47,40 +99,34 @@ interface CompactAudioProps {
 export const CompactAudio = memo(forwardRef<HTMLAudioElement, CompactAudioProps>(
   function CompactAudio({ src, caption, autoplay, variant = "operator" }, ref) {
     bumpRender("CompactAudio");
+
+    const containerRef = useRef<HTMLSpanElement>(null);
+    useAttachPersistentAudio(containerRef, src, autoplay);
+
+    // Forwarded refs (used by the autoplay coordinator in InlineWorkspaceMedia)
+    // get the cached audio element rather than nothing -- the coordinator can
+    // play/pause it like a normal element.
+    useEffect(() => {
+      const el = audioElementCache.get(src) ?? null;
+      if (typeof ref === "function") ref(el);
+      else if (ref) (ref as React.MutableRefObject<HTMLAudioElement | null>).current = el;
+    }, [ref, src]);
+
     if (!caption) {
-      return (
-        <audio
-          ref={ref}
-          controls
-          preload="metadata"
-          src={src}
-          data-autoplay={autoplay ? "1" : undefined}
-          className={`${PLAYER_BASE} min-w-[260px] max-w-[320px] not-prose my-1`}
-        />
-      );
+      return <span ref={containerRef} className="not-prose my-1 block min-w-[260px] max-w-[320px] h-10" />;
     }
+
     return (
       // We use spans (not figure/figcaption) because the assistant's audio
       // markdown can render inside a ReactMarkdown <p>, and <figure>/<div>
       // as a descendant of <p> trips React's validateDOMNesting warning
-      // (which can cause hydration mismatches and silent remounts -- a
-      // likely contributor to earlier flicker). `block` on the wrapping
-      // spans gives the same visual layout as figure without the invalid
-      // HTML nesting.
+      // (which can cause hydration mismatches and silent remounts).
       //
       // bg-zinc-100 matches Chrome's native <audio controls> panel colour
       // so the rounded pill doesn't show a silhouette against a different-
       // coloured frame; dark mode mirrors with zinc-800.
       <span className="not-prose my-1 block w-full min-w-[260px] max-w-[320px] overflow-hidden rounded-xl bg-zinc-100 dark:bg-zinc-800" role="group" aria-label="audio with transcript">
-        <audio
-          ref={ref}
-          controls
-          preload="metadata"
-          src={src}
-          data-autoplay={autoplay ? "1" : undefined}
-          className={PLAYER_BASE}
-          style={PLAYER_FLAT_STYLE}
-        />
+        <span ref={containerRef} className="block w-full h-10" />
         <span className={`block px-3 py-2 text-xs italic leading-snug ${CAPTION_VARIANT_CLASS[variant]}`}>
           {caption}
         </span>

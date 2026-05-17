@@ -55,13 +55,13 @@ import { useVoiceEnabled } from "@/gateway/voiceGatewayApi";
 import FlowingRope from "@/components/FlowingRope";
 import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
 import { AudioRecorder } from "@/components/chat/AudioRecorder";
-import { AudioMessagePart, CompactAudio } from "@/components/chat/AudioMessagePart";
+import { AudioMessagePart, CompactAudio, getOrCreatePersistentAudio } from "@/components/chat/AudioMessagePart";
 import { Progress } from "@/components/ui/progress";
 import { useAudioRecorder } from "@/hooks/useAudioRecorder";
 import { useAudioRecording } from "@/contexts/AudioRecordingContext";
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { cn } from "@/lib/utils";
-import { bumpRender, isRenderDebugEnabled } from "@/lib/render-debug";
+import { bumpRender } from "@/lib/render-debug";
 import { describeChatAttachmentUploadError } from "@/lib/chat-attachment-store";
 import { useChatComposer, useChatUploadProgress, useMessageWindow } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { UserPromptCard } from "@/components/chat/UserPromptCard";
@@ -888,47 +888,16 @@ const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType
     return () => { cancelled = true; };
   }, [cacheKey, gateway, signedUrl]);
 
-  // Autoplay: compact-only. Hand the audio element off to the global
-  // coordinator; it handles freshness, hydration grace, last-wins selection,
-  // and the one-at-a-time pause-others rule. Only request once the audio
-  // actually has a playable source -- otherwise the coordinator would mark
-  // this clip as "handled" before play() could succeed.
+  // Autoplay: compact-only. The audio element lives in the persistent cache,
+  // so we look it up directly by signedUrl rather than via audioRef -- the
+  // forwarded ref is populated asynchronously after attach. The coordinator
+  // handles freshness, hydration grace, last-wins, and pause-others.
   useEffect(() => {
     if (!autoplay || !compact || mediaType !== "audio") return;
-    const el = audioRef.current;
-    if (!el || !el.src) return;
+    if (!signedUrl) return;
+    const el = getOrCreatePersistentAudio(signedUrl, { autoplay: true });
     autoplayCoordinator.request(el, src);
   }, [autoplay, compact, mediaType, src, signedUrl]);
-
-  // Reload diagnostic. With `oc_debug_renders=1`, every audio element
-  // attaches one-time loadstart / emptied / loadeddata listeners. These
-  // are the browser-side signals for "src was changed or load() called"
-  // (loadstart), "media data was thrown away" (emptied), and "media is
-  // ready to play" (loadeddata). When the operator sees a visible
-  // control flash, these logs show exactly which audio reloaded and
-  // when, separating React-render churn from actual media-load churn.
-  // Wrapped in a single useEffect with empty deps so listeners attach
-  // once per mount and don't multiply.
-  useEffect(() => {
-    if (!isRenderDebugEnabled()) return;
-    if (mediaType !== "audio") return;
-    const el = audioRef.current;
-    if (!el) return;
-    const label = src.split("/").pop() ?? src;
-    const onLoadStart = () => console.log(`[audio-debug] loadstart  ${label}  src=${el.src.slice(0, 80)}`);
-    const onEmptied = () => console.log(`[audio-debug] emptied    ${label}`);
-    const onLoadedData = () => console.log(`[audio-debug] loadeddata ${label}  dur=${el.duration.toFixed(1)}s`);
-    el.addEventListener("loadstart", onLoadStart);
-    el.addEventListener("emptied", onEmptied);
-    el.addEventListener("loadeddata", onLoadedData);
-    console.log(`[audio-debug] MOUNT     ${label}`);
-    return () => {
-      console.log(`[audio-debug] UNMOUNT   ${label}`);
-      el.removeEventListener("loadstart", onLoadStart);
-      el.removeEventListener("emptied", onEmptied);
-      el.removeEventListener("loadeddata", onLoadedData);
-    };
-  }, [mediaType, src]);
 
   if (!parsed) {
     // Not a workspace URL -- resolve relative gateway paths (/__files__/, /__jobs__/) against the gateway origin

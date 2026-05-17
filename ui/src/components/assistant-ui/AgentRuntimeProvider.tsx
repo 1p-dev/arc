@@ -33,6 +33,17 @@ import { AudioRecordingProvider } from "@/contexts/AudioRecordingContext";
 
 const attachmentAdapter = new ChatAttachmentAdapter();
 
+/** Stable identity-conversion fn passed to useExternalStoreRuntime. Our
+ *  ThreadMessageLike is the runtime's expected shape, so this is a no-op.
+ *  Pinning at module scope keeps the prop reference stable across renders --
+ *  some assistant-ui internals re-initialise when convertMessage changes. */
+const identityConvertMessage = <T,>(msg: T): T => msg;
+
+/** Stable adapters object. Inline object literals create a new reference per
+ *  render which can trip the runtime's effect dependencies; pinning at module
+ *  scope avoids unnecessary store re-inits. */
+const RUNTIME_ADAPTERS = { attachments: attachmentAdapter };
+
 // ---------------------------------------------------------------------------
 // Message window context -- allows Thread to trigger "load older messages"
 // ---------------------------------------------------------------------------
@@ -373,10 +384,8 @@ export function AgentRuntimeProvider({
   const runtime = useExternalStoreRuntime({
     messages: threadMessages,
     isRunning,
-    convertMessage: (msg) => msg,
-    adapters: {
-      attachments: attachmentAdapter,
-    },
+    convertMessage: identityConvertMessage,
+    adapters: RUNTIME_ADAPTERS,
     onCancel: cancelRun,
     onNew: async (message) => {
       const uploadAbort = new AbortController();
