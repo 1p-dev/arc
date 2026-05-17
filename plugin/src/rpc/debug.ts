@@ -1,0 +1,273 @@
+import * as fs from "fs/promises";
+import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+
+import {
+  analyseTranscriptTokens,
+  estimateTokens,
+  findDeletedTranscriptById,
+  listSessionKeys,
+  loadSessionStore,
+  parseAgentIdFromKey,
+  readSystemPrompt,
+  readTranscript,
+  resolveSessionFile,
+} from "../tools/debug-utils.js";
+
+/**
+ * Register every `debug.*` gateway method used by the operator-facing
+ * /debug surface and by the UI's session-inspector pane:
+ *   - debug.eventloop — measures real event-loop lag with a 0ms timer
+ *   - debug.forge_search — exercises the Forge template search (used to
+ *     verify a fresh install indexed the bundled packs)
+ *   - debug.profile.start / .stop — on-demand CPU profiling via the
+ *     Node inspector protocol; writes a .cpuprofile to /tmp for kubectl cp
+ *   - debug.session.list — list session transcripts for an agent, with
+ *     filter + pagination, returns label / model / token counts
+ *   - debug.session.read — read a transcript by sessionKey, sessionId, or
+ *     direct path; supports offset/limit, role filter, optional full
+ *     system prompt + token breakdown
+ *
+ * The profiler stores its inspector Session on `globalThis.__cpuProfileSession`
+ * so a start/stop pair survives the OpenClaw double-eval of the plugin
+ * module (same pattern as the other guards documented in the
+ * modularisation engram note).
+ */
+export function registerDebugRpcs(api: OpenClawPluginApi): void {
+  // --- Event loop health probe ---
+
+  api.registerGatewayMethod("debug.eventloop", async ({ respond }: any) => {
+    const start = Date.now();
+    // Measure actual event loop delay: schedule a 0ms timer and see how long it takes
+    const lag = await new Promise<number>((resolve) => {
+      const t0 = Date.now();
+      setTimeout(() => resolve(Date.now() - t0), 0);
+    });
+    respond(true, {
+      lagMs: lag,
+      respondMs: Date.now() - start,
+      uptime: process.uptime(),
+      memoryMB: Math.round(process.memoryUsage.rss() / 1024 / 1024),
+    });
+  });
+
+  // --- Forge template search debug (trigger from ws-rpc) ---
+
+  api.registerGatewayMethod("debug.forge_search", async ({ params, respond }: any) => {
+    try {
+      const query = typeof params?.query === "string" ? params.query : "website builder";
+      const limit = typeof params?.limit === "number" ? params.limit : 8;
+      const { searchForgeTemplates } = await import("../forge-templates.js");
+      const results = await searchForgeTemplates(query, limit);
+      respond(true, {
+        query,
+        count: results.length,
+        results: results.map((r: any) => ({
+          id: r.template.id,
+          title: r.template.title,
+          name: r.template.name,
+          score: r.score,
+        })),
+      });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? String(err), stack: err?.stack });
+    }
+  });
+
+  // --- CPU profiler (on-demand via inspector protocol) ---
+
+  api.registerGatewayMethod("debug.profile.start", async ({ respond }: any) => {
+    try {
+      const inspector = await import("node:inspector/promises");
+      const session = new inspector.Session();
+      session.connect();
+      await session.post("Profiler.enable");
+      await session.post("Profiler.start");
+      (globalThis as any).__cpuProfileSession = session;
+      (globalThis as any).__cpuProfileStartedAt = Date.now();
+      respond(true, { status: "profiling started" });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to start profiler" });
+    }
+  });
+
+  api.registerGatewayMethod("debug.profile.stop", async ({ respond }: any) => {
+    try {
+      const session = (globalThis as any).__cpuProfileSession;
+      if (!session) {
+        respond(false, { message: "No active profiling session" });
+        return;
+      }
+      const { profile } = await session.post("Profiler.stop") as { profile: unknown };
+      await session.post("Profiler.disable");
+      session.disconnect();
+      delete (globalThis as any).__cpuProfileSession;
+      const elapsed = Date.now() - ((globalThis as any).__cpuProfileStartedAt ?? 0);
+      delete (globalThis as any).__cpuProfileStartedAt;
+
+      // Write to /tmp so we can kubectl cp it out
+      const outPath = `/tmp/cpu-profile-${Date.now()}.cpuprofile`;
+      const fsSync = await import("node:fs");
+      fsSync.writeFileSync(outPath, JSON.stringify(profile));
+      api.logger.info(`[debug] CPU profile saved: ${outPath} (${elapsed}ms)`);
+      respond(true, { path: outPath, elapsed });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to stop profiler" });
+    }
+  });
+
+  // --- Debug session inspection (UI) ---
+
+  api.registerGatewayMethod("debug.session.list", async ({ params, respond }: any) => {
+    try {
+      const { agentId, label, hoursAgo, limit, offset } = (params ?? {}) as {
+        agentId?: string; label?: string; hoursAgo?: number; limit?: number; offset?: number;
+      };
+      const minUpdatedAt = hoursAgo ? Date.now() - hoursAgo * 60 * 60 * 1000 : undefined;
+      const sessions = await listSessionKeys({ agentId, labelContains: label, minUpdatedAt });
+      const start = offset ?? 0;
+      const sliced = sessions.slice(start, start + (limit ?? 50));
+      respond(true, {
+        total: sessions.length,
+        showing: sliced.length,
+        offset: start,
+        sessions: sliced.map((s: any) => ({
+          sessionKey: s.sessionKey,
+          sessionId: s.sessionId,
+          agentId: s.agentId,
+          label: s.label ?? s.displayName,
+          model: s.model,
+          provider: s.modelProvider,
+          inputTokens: s.inputTokens,
+          outputTokens: s.outputTokens,
+          totalTokens: s.totalTokens,
+          contextTokens: s.contextTokens,
+          spawnedBy: s.spawnedBy,
+          spawnDepth: s.spawnDepth,
+          updatedAt: s.updatedAt ? new Date(s.updatedAt).toISOString() : undefined,
+        })),
+      });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to list sessions" });
+    }
+  });
+
+  api.registerGatewayMethod("debug.session.read", async ({ params, respond }: any) => {
+    try {
+      const {
+        sessionKey, sessionId: paramSessionId, transcriptFile: paramTranscriptFile,
+        offset, limit, roles, fullSystemPrompt, tokenAnalysis,
+      } = (params ?? {}) as {
+        sessionKey?: string; sessionId?: string; transcriptFile?: string;
+        offset?: number; limit?: number; roles?: string[];
+        fullSystemPrompt?: boolean; tokenAnalysis?: boolean;
+      };
+
+      let filePath: string | null = null;
+      let meta: Record<string, unknown> | null = null;
+      let resolvedSessionId = paramSessionId;
+
+      if (paramTranscriptFile) {
+        try { await fs.access(paramTranscriptFile); filePath = paramTranscriptFile; } catch { /* not found */ }
+      }
+
+      if (!filePath && sessionKey) {
+        const store = await loadSessionStore();
+        const storeMeta = store[sessionKey];
+        if (storeMeta) {
+          meta = storeMeta as any;
+          resolvedSessionId = (storeMeta as any).sessionId;
+          filePath = await resolveSessionFile(storeMeta as any, sessionKey);
+        } else {
+          const agentDir = parseAgentIdFromKey(sessionKey);
+          if (agentDir && paramSessionId) {
+            filePath = await findDeletedTranscriptById(agentDir, paramSessionId);
+          }
+        }
+      }
+
+      if (!filePath && resolvedSessionId && sessionKey) {
+        const agentDir = parseAgentIdFromKey(sessionKey);
+        if (agentDir) filePath = await findDeletedTranscriptById(agentDir, resolvedSessionId);
+      }
+
+      if (!filePath) {
+        respond(false, { error: "session_not_found", message: "Could not locate transcript." });
+        return;
+      }
+
+      const { entries, total, fileBytes } = await readTranscript(filePath, {
+        offset, limit: limit ?? 100, roles,
+      });
+
+      const result: Record<string, unknown> = {
+        sessionKey: sessionKey ?? "(direct file)",
+        sessionId: resolvedSessionId,
+        transcriptFile: filePath,
+        transcriptBytes: fileBytes,
+        totalMessages: total,
+        showing: entries.length,
+        offset: offset ?? 0,
+      };
+
+      if (meta) {
+        result.model = (meta as any).model;
+        result.provider = (meta as any).modelProvider;
+      }
+
+      result.messages = entries.map((entry: any, idx: number) => {
+        const msg = entry.message;
+        if (!msg) return { index: (offset ?? 0) + idx, raw: entry };
+        const out: Record<string, unknown> = { index: (offset ?? 0) + idx, role: msg.role };
+        if (typeof msg.content === "string") {
+          out.content = msg.content;
+          out.contentLength = msg.content.length;
+          out.estimatedTokens = estimateTokens(msg.content);
+        } else if (msg.content != null) {
+          out.content = msg.content;
+          out.estimatedTokens = estimateTokens(msg.content);
+        }
+        if (msg.toolCalls?.length > 0) {
+          out.toolCalls = msg.toolCalls.map((tc: any) => ({
+            id: tc.id, name: tc.function?.name ?? tc.name,
+            arguments: tc.function?.arguments ?? tc.arguments,
+          }));
+          out.toolCallCount = msg.toolCalls.length;
+        }
+        if (msg.role === "tool") { out.toolCallId = msg.toolCallId; out.toolName = msg.name; }
+        if (msg.timestamp) out.timestamp = msg.timestamp;
+        return out;
+      });
+
+      if (fullSystemPrompt) {
+        const sysPrompt = await readSystemPrompt(filePath);
+        result.systemPrompt = sysPrompt;
+        if (sysPrompt) {
+          result.systemPromptLength = sysPrompt.length;
+          result.systemPromptEstimatedTokens = estimateTokens(sysPrompt);
+        }
+      }
+
+      if (tokenAnalysis) {
+        result.tokenBreakdown = await analyseTranscriptTokens(filePath);
+      }
+
+      if (meta) {
+        result.meta = {
+          label: (meta as any).label,
+          displayName: (meta as any).displayName,
+          inputTokens: (meta as any).inputTokens,
+          outputTokens: (meta as any).outputTokens,
+          totalTokens: (meta as any).totalTokens,
+          contextTokens: (meta as any).contextTokens,
+          spawnedBy: (meta as any).spawnedBy,
+          spawnDepth: (meta as any).spawnDepth,
+          updatedAt: (meta as any).updatedAt ? new Date((meta as any).updatedAt).toISOString() : undefined,
+        };
+      }
+
+      respond(true, result);
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to read session" });
+    }
+  });
+}

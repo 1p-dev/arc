@@ -1,0 +1,190 @@
+import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+
+import { listFlows as flowListFlows } from "../flowList.js";
+import {
+  getRun as flowGetRun,
+  getRunTree as flowGetRunTree,
+  listEvents as flowListEvents,
+  listRuns as flowListRuns,
+  countRuns as flowCountRuns,
+} from "../flowRegistry.js";
+import { stopArtifactRun } from "../flowArtifactRunner.js";
+import {
+  resolveFlow as flowResolverResolve,
+  invalidateWorkspaceIndex as flowResolverInvalidate,
+} from "../../../flowdown/lib/resolver.js";
+import { workspaceGet } from "../tools/workspace-manager.js";
+
+/**
+ * Register the UI-facing `flowdown.*` and `provider.test` gateway methods.
+ * Two distinct concerns share this surface:
+ *   - Flow runtime introspection (getRun / getRunEvents / getRunTree /
+ *     listRuns / cancelRun) — read-side helpers the operator UI uses to
+ *     observe in-flight and historical flow runs
+ *   - Flow source navigation (listFlows / resolveFlow /
+ *     invalidateFlowIndex) — used by the visualiser to map a flow name
+ *     to a concrete file on disk
+ *   - provider.test — a CORS-avoiding proxy for the UI to test a
+ *     provider connection (LLM API key etc.)
+ *
+ * The two v1-interpreter entry points (startRun / respondToWait) are
+ * intentionally retained as 410-style "this system is disabled" stubs so
+ * older UI bundles surface a useful message instead of a missing-method
+ * error. v2 is the runtime everyone actually uses now.
+ */
+export function registerFlowdownUiRpcs(api: OpenClawPluginApi): void {
+  api.registerGatewayMethod("flowdown.startRun", async ({ params, respond }: any) => {
+    const flowName = typeof params?.flowName === "string" ? params.flowName : "";
+    respond(false, {
+      error: "flowdown_v1_disabled",
+      message: [
+        "This system has been disabled. We're now using the new Flowdown v2 compiled-artifact runtime.",
+        flowName ? `Requested flow: ${flowName}.` : null,
+        "Compile the FLOW.md through a managed Flowdown compile job, then start the accepted artifact with flow.runs.start.",
+      ].filter(Boolean).join(" "),
+    });
+  });
+  api.registerGatewayMethod("flowdown.getRun", async ({ params, respond }: any) => {
+    const run = flowGetRun(params?.runId);
+    if (!run) return respond(false, { error: "not_found" });
+    respond(true, { run });
+  });
+  api.registerGatewayMethod("flowdown.getRunEvents", async ({ params, respond }: any) => {
+    const events = flowListEvents({
+      runId: params?.runId,
+      limit: typeof params?.limit === "number" ? params.limit : undefined,
+    });
+    respond(true, { events });
+  });
+  api.registerGatewayMethod("flowdown.getRunTree", async ({ params, respond }: any) => {
+    const tree = flowGetRunTree(params?.runId);
+    respond(true, tree);
+  });
+  api.registerGatewayMethod("flowdown.listRuns", async ({ params, respond }: any) => {
+    const filter = {
+      workspaceId: params?.workspaceId,
+      status: params?.status,
+    };
+    const runs = flowListRuns({
+      ...filter,
+      limit: typeof params?.limit === "number" ? params.limit : undefined,
+      offset: typeof params?.offset === "number" ? params.offset : undefined,
+    });
+    const total = flowCountRuns(filter);
+    respond(true, { runs, total });
+  });
+  api.registerGatewayMethod("flowdown.respondToWait", async ({ params: _params, respond }: any) => {
+    respond(false, {
+      error: "flowdown_interpreter_removed",
+      message: "Flowdown v1 operator waits were removed. Compiled artifacts must use the Flowdown v2 runtime API.",
+    });
+  });
+  api.registerGatewayMethod("flowdown.cancelRun", async ({ params, respond }: any) => {
+    try {
+      const run = await stopArtifactRun(params?.runId, params?.reason ?? "cancelled_by_operator");
+      respond(true, { cancelled: true, run });
+    } catch (e: any) {
+      respond(false, { error: "cancel_failed", message: e?.message ?? String(e) });
+    }
+  });
+
+  // --- Flow definitions (walks workspace flows/ dirs + joins triggers) ---
+
+  api.registerGatewayMethod("flowdown.listFlows", async ({ params, respond }: any) => {
+    try {
+      const flows = await flowListFlows({
+        workspaceId: typeof params?.workspaceId === "string" ? params.workspaceId : undefined,
+      });
+      respond(true, { flows });
+    } catch (e: any) {
+      respond(false, { error: "list_flows_failed", message: e?.message ?? String(e) });
+    }
+  });
+
+  // Resolve a flow name (or workspace-relative path) to a concrete file
+  // using the same registry the engine uses at runtime. This is what the
+  // visualiser calls when the operator clicks a RUN FLOW chip -- without
+  // it the UI was guessing by filesystem convention and breaking for any
+  // non-flat layout.
+  //
+  // Params: { workspaceId: string, name: string }
+  // Response on success: { path, name, filename, modifiedAt, workspaceId }
+  //   where `path` is workspace-relative (e.g. "flows/handle-new-enquiry.flow.md")
+  //   so the UI can pass it straight to openFlowdown / pushFlowdownSubflow.
+  api.registerGatewayMethod("flowdown.resolveFlow", async ({ params, respond }: any) => {
+    const workspaceId = params?.workspaceId as string | undefined;
+    const name = params?.name as string | undefined;
+    if (!workspaceId) return respond(false, { error: "missing_workspace_id" });
+    if (!name) return respond(false, { error: "missing_name" });
+    try {
+      const ws = await workspaceGet(workspaceId);
+      if (!ws?.localPath) {
+        return respond(false, { error: "workspace_not_found", message: `No local path for workspace ${workspaceId}` });
+      }
+      const entry = flowResolverResolve(name, {
+        workspaceLocalPath: ws.localPath,
+        workspaceId,
+      });
+      if (!entry) {
+        return respond(false, {
+          error: "flow_not_found",
+          message: `No flow "${name}" in workspace ${ws.name || workspaceId}. Check that it exists under flows/ and its "# Flow:" header matches.`,
+        });
+      }
+      // Return the path as workspace-relative so the UI can use it with
+      // openFlowdown / pushFlowdownSubflow (which take relative paths).
+      const abs = entry.path.replace(/\\/g, "/");
+      const root = ws.localPath.replace(/\\/g, "/").replace(/\/+$/, "");
+      const relative = abs.startsWith(root + "/")
+        ? abs.slice(root.length + 1)
+        : entry.filename;
+      respond(true, {
+        workspaceId,
+        name: entry.name,
+        filename: entry.filename,
+        path: relative,
+        absolutePath: abs,
+        modifiedAt: entry.modifiedAt,
+      });
+    } catch (e: any) {
+      respond(false, { error: "resolve_failed", message: e?.message ?? String(e) });
+    }
+  });
+
+  // Proxy a provider connection test from the UI (avoids CORS).
+  api.registerGatewayMethod("provider.test", async ({ params, respond }: any) => {
+    const { url, authKey, body, method: httpMethod } = params ?? {};
+    if (!url) return respond(false, { error: "missing_params", message: "url required" });
+    try {
+      const headers: Record<string, string> = {};
+      const isPost = body !== undefined && body !== null;
+      if (isPost) headers["Content-Type"] = "application/json";
+      if (authKey) headers["Authorization"] = `Bearer ${authKey}`;
+      const res = await fetch(url, {
+        method: httpMethod ?? (isPost ? "POST" : "GET"),
+        headers,
+        body: isPost ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(60_000),
+      });
+      const text = await res.text();
+      if (!res.ok) {
+        let errMsg = `${res.status} ${res.statusText}`;
+        try { const j = JSON.parse(text); errMsg = j.error?.message || j.error || errMsg; } catch {}
+        return respond(false, { error: "provider_error", message: errMsg });
+      }
+      respond(true, { data: JSON.parse(text) });
+    } catch (e: any) {
+      respond(false, { error: "fetch_failed", message: e?.message ?? String(e) });
+    }
+  });
+
+  // Drop the flow registry cache for a workspace (e.g. after the LLM
+  // writes a new flow file). The resolver already has a 60s TTL so this
+  // is only needed for immediate visibility.
+  api.registerGatewayMethod("flowdown.invalidateFlowIndex", async ({ params, respond }: any) => {
+    const workspaceId = params?.workspaceId as string | undefined;
+    if (!workspaceId) return respond(false, { error: "missing_workspace_id" });
+    flowResolverInvalidate(workspaceId);
+    respond(true, { ok: true });
+  });
+}
