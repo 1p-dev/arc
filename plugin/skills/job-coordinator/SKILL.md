@@ -49,6 +49,46 @@ before continuing.
 
 ---
 
+## Step 0.5: Triviality gate (skip the heavyweight pattern for one-shot jobs)
+
+The generic plan-delegate-verify shape below assumes the job has real
+moving parts. For genuinely trivial work it is pure overhead -- the
+orchestration costs more time and tokens than the deliverable. Before
+you create any Setup & Plan task, check this gate.
+
+**Trivial job criteria (ALL of these):**
+- The whole job can be described in one sentence (the brief is a single
+  ask, no decision branches)
+- It produces a single deliverable (one file, one answer, one short list)
+- The deliverable is bounded to roughly under 200 lines / one screen of
+  content
+- It has no multi-agent coordination, no operator decisions mid-flight,
+  no external integrations
+
+If ALL of the above are true:
+
+1. **Do NOT create a Setup & Plan task.** Skip planning delegation entirely.
+   Optionally write a one-line `plan.md` yourself for traceability, but do
+   not spawn a planner agent for it.
+2. **Create exactly one worker task** for the actual deliverable and
+   dispatch it to the right specialist (writer, coder, etc.).
+3. **Skip the formal Verify & Close task.** Self-verify inline (see
+   Verification section below) before run_complete.
+
+Examples of trivial jobs: "write one lorem paragraph", "make a 5-line
+list of X", "give me three name ideas", "add a one-line comment to file Y".
+
+Examples of NON-trivial jobs (use the full pattern): anything research-
+shaped, multi-file deliverables, multi-step pipelines, jobs that need
+operator input mid-flow, jobs with verification checklists, jobs that
+touch credentials or external services.
+
+When in doubt, lean toward the full pattern -- the cost of over-engineering
+a trivial job is wasted seconds, but the cost of under-engineering a real
+job is a broken deliverable.
+
+---
+
 ## Operator Communication
 
 The operator is the human who created this job.
@@ -505,13 +545,39 @@ This prevents re-doing work or re-asking questions the operator already answered
 
 ## Verification
 
-Before closing a run, create a "Verify & Close" task:
+### When to verify inline (do it yourself)
+
+If the deliverable is small enough to read in a single tool call -- under
+~200 lines, one file, no scripts to execute, no cross-file consistency to
+check -- verify it yourself with `workspace_read_file`. Reading a one-
+paragraph file does not require booting a separate agent; the agent
+startup cost is larger than the verification work.
+
+Trivial jobs (per the Step 0.5 gate) should always use inline verification.
+
+Self-verify checklist:
+1. Read the deliverable file(s) with `workspace_read_file`
+2. Confirm it answers the brief (right shape, right length, right format)
+3. Update `plan.md` checkboxes yourself
+4. `run_complete(jobId, runId, summary)` immediately
+
+### When to delegate verification (Verify & Close task)
+
+Spawn a verifier agent only when verification genuinely needs another
+agent's attention:
+- Multiple files that need cross-referencing
+- Domain checklist that requires loading a skill (e.g. flow-acceptance)
+- Scripts that need to be executed and their output interpreted
+- Long deliverables (>200 lines) where reading inline would bloat the
+  coordinator context
+
+The delegated Verify & Close task should:
 1. Check every deliverable exists in the workspace
 2. Confirm plan.md is fully updated (all checkboxes, outcomes, status)
 3. Spot-check links and references
 4. Fix anything broken
 
-After verification passes:
+After verification passes (either path):
 1. `run_complete(jobId, runId, summary)`
 2. Present deliverables to operator with workspace links, inline previews, and feedback invitation
 3. If the operator requests changes, create new tasks -- do not do the work yourself
